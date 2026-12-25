@@ -21,7 +21,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  const names=['inclined-board-solid','box-body','release-handbar'];const watched=names.map(n=>model.roots.map(r=>r.getObjectByName(n)).find(Boolean));
  const caps=['release-thumb-cap','release-thumb-mark'].map(n=>model.arm.getObjectByName(n));
  if([...watched,...caps].some(o=>!o?.isMesh||!within(o,mount.carrier))||caps.some(o=>!model.releasePick.has(o)))return null;
- let dead=false,active=false,parked=false,home=null,ticket=null,receipt=null,viewFrame=null,image=false,pending=null,staged=null,press=null;
+ let dead=false,active=false,parked=false,home=null,ticket=null,receipt=null,viewFrame=null,image=false,pending=null,staged=null,press=null,forceWanted=false;
  const remembered=new Map(),ray=new T.Raycaster();
  const target=o=>{
    const g=o.geometry,a=g.attributes.position,i=g.index,N=i?.count??a.count,samples=[];
@@ -35,6 +35,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  const head=el('div',null);head.className='incline-hall-row';const title=el('strong',null,'斜面木箱');const back=btn('incline-hall-return','返回上一个实验台',()=>go(home));head.append(title,back);
  const status=el('small','incline-hall-status','等待实际画面');status.setAttribute('role','status');
  const toggle=btn('incline-hall-near','自由观察',()=>near.active?leaveNear():enterNear());head.insertBefore?.(toggle,back);if(!head.contains(toggle))head.append(toggle);
+ const forceButton=btn('incline-hall-vectors','受力',()=>{forceWanted=!forceWanted;sync();});forceButton.hidden=true;forceButton.setAttribute('aria-label','受力图示开关，同一屏幕牛顿标尺');forceButton.setAttribute('aria-pressed','false');head.append(forceButton);
  const views=el('div','incline-hall-views');views.hidden=true;
  const buttons={};for(const [k,label,f] of [['all','全台',()=>orient({focus:null,zoom:1})],['front','正',()=>{cancelPress();rollback();paramCancel();revoke();const ok=near.front();returnFocus();return ok;}],['top','顶',()=>orient({pitch:90})],['bottom','底',()=>orient({pitch:-90})],['minus','−',()=>orient({zoom:near.look.zoom-.15})],['plus','+',()=>orient({zoom:near.look.zoom+.15})]]){buttons[k]=btn('incline-hall-'+k,label,f);views.append(buttons[k]);}
  const near=nearFactory.create({T,mount,region:root,camera:scope().camera,scene,document:d});if(!near)return null;
@@ -42,6 +43,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  const motionUI=motionControlsFactory.create({d,parent:panel,sample:()=>clock.sample,command:(kind,value)=>command(kind,value),can:kind=>can(kind)});if(!motionUI){near.end();return null;}
  const recordUI=recordsFactory.create({d,parent:panel,canRecord:()=>!!recordCurrent(),witness:()=>recordWitness(),canOpen:()=>canCompare(),onChange:()=>{revoke();sync();},returnFocus});if(!recordUI){near.end();return null;}
  const params=parametersFactory.create({d,core,parent:panel,getQ:()=>q,canEdit:()=>authority(),request:next=>request(next)});if(!params){near.end();return null;}panel.append(status);controlsHost.append(panel);
+ const forceSvg=d.createElementNS('http://www.w3.org/2000/svg','svg');forceSvg.id='incline-hall-force-diagram';forceSvg.hidden=true;forceSvg.setAttribute('hidden','');forceSvg.setAttribute('role','img');forceSvg.setAttribute('aria-label','当前真实模型受力图示');forceSvg.setAttribute('data-force-state','off');root.append(forceSvg);
  const entry=btn('physics-incline-entry','斜面实验台',()=>go(station));entry.hidden=true;entry.disabled=true;root.parentElement.append(entry);
  function mounted(r){const f=refs.get(r);return !dead&&!!f&&within(hall,scene)&&r.stage?.root===f.root&&r.anchor===f.anchor&&f.root.parent===f.parent&&f.anchor.parent===f.anchorParent&&shown(f.root)&&shown(f.anchor)&&within(f.root,hall)&&within(f.anchor,hall);}
  function connected(a,b){return a===station&&peers.includes(b)||b===station&&peers.includes(a);}
@@ -72,6 +74,135 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    ray.setFromCamera({x:p.x,y:p.y},cam);ray.near=cam.near;ray.far=Math.min(cam.far,w.clone().sub(ray.ray.origin).dot(ray.ray.direction)+.04);
    const h=ray.intersectObjects(meshes,false).find(solid);return h?.object===o?F({name:o.name,point:F(h.point.toArray()),local:lp,screen:F([x,y])}):null;}
  const actualMeshes=()=>{const a=[];scene.traverseVisible(o=>{if(o.isMesh&&!o.userData.decoration)a.push(o);});return a;};
+ // This is a quantitative screen-space free-body diagram, not another
+ // 3D object or renderer: each direction is the projection of the
+ // original world force at the original crate centre; all lengths share
+ // one linear CSS-pixel/Newton ruler. Perspective foreshortening is not
+ // used as a force magnitude. A nearly unresolvable direction is omitted.
+ const forceRay=new T.Raycaster(),svgNS='http://www.w3.org/2000/svg';
+ const svgNode=(name,attrs={},text=null)=>{const n=d.createElementNS(svgNS,name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(text!==null)n.textContent=text;return n;};
+ const forceFmt=v=>v===0?'0':Math.abs(v)<.0005?v.toExponential(2):v.toFixed(3).replace(/\.?0+$/,'');
+ function clearForce(reason='await-frame'){
+   if(!forceSvg.hidden||forceSvg.childNodes?.length||forceSvg.children?.length)forceSvg.replaceChildren();
+   forceSvg.hidden=true;forceSvg.setAttribute('hidden','');for(const k of ['data-frame','data-px-per-n','data-stage','data-origin','data-omitted'])forceSvg.removeAttribute(k);forceSvg.setAttribute('data-force-state',reason);
+ }
+ function forceSpecs(f){
+   const z=f.solution,s=Math.sin(z.rad),c=Math.cos(z.rad),held=f.stage==='ready',onlyLatch=held&&z.paramsExact.ms==='0';
+   return [{key:'G',label:'G',color:'#a64232',n:z.G,envelope:z.G,dir:V(0,-1,0)},
+     {key:'N',label:'N',color:'#275d99',n:z.N,envelope:z.N,dir:V(-s,c,0)},
+     {key:held?(onlyLatch?'R':'H'):'F',label:held?(onlyLatch?'R':'约束'):'f',color:held?'#9c5e24':'#21765e',n:held?z.par:z.F,envelope:Math.max(z.par,z.F),dir:V(c,s,0)}];
+ }
+ function foldFrame(r,a){
+   if(!matches(r,a)||!authority()||receipt!==r)return false;
+   scene.updateMatrixWorld(true);a.camera.updateMatrixWorld(true);
+   if(!matches(r,a)||!stateMatches(r.sample))return false;
+   // Intervening real solids can appear even before the next RAF.
+   const meshes=actualMeshes();
+   for(const v of r.source.filter(x=>names.slice(0,2).includes(x.name))){
+     const o=watched.find(o=>o.name===v.name),lp=o?.worldToLocal(V(...v.point));
+     if(!o||!lp)return false;
+     const h=hitPoint(o,lp,a.camera,a,meshes);
+     if(!h||h.point.some((n,i)=>Math.abs(n-v.point[i])>1e-8)||h.screen.some((n,i)=>Math.abs(n-v.screen[i])>1e-6))return false;
+   }
+   return meshes;
+ }
+ function point2(v,a){const p=v.clone().project(a.camera);
+   if(![p.x,p.y,p.z].every(Number.isFinite)||Math.abs(p.z)>=1)return null;
+   return [(1+p.x)*a.r.width/2,(1-p.y)*a.r.height/2];}
+ function centerSeen(w,p,a,meshes){
+   if(!p||!screen({clientX:a.r.left+p[0],clientY:a.r.top+p[1]},a))return false;
+   const z=w.clone().project(a.camera);forceRay.setFromCamera({x:z.x,y:z.y},a.camera);
+   forceRay.near=a.camera.near;forceRay.far=Math.min(a.camera.far,w.clone().sub(forceRay.ray.origin).dot(forceRay.ray.direction)+.04);
+   const h=forceRay.intersectObjects(meshes,false).find(solid);
+   return !!h&&within(h.object,model.crate);
+ }
+ const containsRect=(r,p)=>p[0]>=r.left&&p[0]<=r.right&&p[1]>=r.top&&p[1]<=r.bottom;
+ const overlapRect=(a,b,pad=0)=>a.left<b.right+pad&&a.right>b.left-pad&&a.top<b.bottom+pad&&a.bottom>b.top-pad;
+ const rectAt=(x,y,w,h)=>({left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2});
+ function segmentNear(a,b,r,pad=0){let lo=0,hi=1;
+   for(const [x,u,min,max] of [[a[0],b[0]-a[0],r.left-pad,r.right+pad],[a[1],b[1]-a[1],r.top-pad,r.bottom+pad]]){
+     if(Math.abs(u)<1e-10){if(x<min||x>max)return false;continue;}
+     const p=(min-x)/u,z=(max-x)/u;lo=Math.max(lo,Math.min(p,z));hi=Math.min(hi,Math.max(p,z));if(lo>hi)return false;
+   }return true;}
+ const insideRect=(outer,inner)=>inner.left>=outer.left&&inner.right<=outer.right&&inner.top>=outer.top&&inner.bottom<=outer.bottom;
+ function roomFor(p,unit,r){const limits=[];for(const [v,x,min,max] of [[unit[0],p[0],r.left,r.right],[unit[1],p[1],r.top,r.bottom]]){if(v>1e-9)limits.push((max-x)/v);else if(v< -1e-9)limits.push((min-x)/v);}return Math.min(...limits);}
+ // Uniform scale throughout the force group; use the same upslope
+ // envelope before/after release so the force switch itself cannot
+ // secretly enlarge the remaining arrow.
+ function forceDrawing(r,a,meshes){
+   const f=r.sample,z=f.solution,surf=near.surface(a),center=model.crate.localToWorld(V(0,.53,0)),p0=point2(center,a);
+   if(!surf||!centerSeen(center,p0,a,meshes))return null;
+   const safe={left:surf.left+7,right:surf.right-7,top:surf.top+7,bottom:surf.bottom-7};
+   if(!containsRect(safe,p0))return null;
+   const localCenter=mount.carrier.worldToLocal(center.clone()),defs=forceSpecs(f).map(o=>{
+     const end=point2(mount.carrier.localToWorld(localCenter.clone().add(o.dir)),a);
+     const d0=end?[end[0]-p0[0],end[1]-p0[1]]:null,n=d0?Math.hypot(...d0):0;
+     return {...o,unit:n>=1.35?[d0[0]/n,d0[1]/n]:null,viewUnitPx:n};
+   });
+   const rulerN=[.5,1,2.5,5].find(n=>z.G<=n)??Math.ceil(z.G/10)*10,
+     nominal=Math.min(126,(safe.right-safe.left)*.42,(safe.bottom-safe.top)*.48)/rulerN;
+   const pxPerN=Math.min(nominal,...defs.filter(o=>o.unit&&o.envelope>0).map(o=>roomFor(p0,o.unit,safe)/o.envelope));
+   if(!Number.isFinite(pxPerN)||pxPerN<=0)return null;
+   const arrows=[],omitted=[];
+   for(const o of defs){
+     if(o.n===0){omitted.push(o.key+':zero');continue;}
+     if(!o.unit||o.n*pxPerN<4){omitted.push(o.key+':unresolved');continue;}
+     const tip=[p0[0]+o.unit[0]*pxPerN*o.n,p0[1]+o.unit[1]*pxPerN*o.n];
+     if(!containsRect(safe,tip)){omitted.push(o.key+':outside');continue;}
+     arrows.push({...o,tip,len:pxPerN*o.n});
+   }
+   if(!arrows.length)return null;
+   const made=[],labels=[],occupied=[rectAt(p0[0],p0[1],9,9)];
+   const freeLabel=r0=>insideRect(safe,r0)&&occupied.every(b=>!overlapRect(b,r0,2))&&arrows.every(o=>!segmentNear(p0,o.tip,r0,5));
+   const caption=f.stage==='ready'?(z.paramsExact.ms==='0'?'锁止：R 是挡杆推力':'锁止：约束为挡杆与静摩擦的沿面总合力，不能拆成已知单力'):(z.slides?'松手后滑动：f 是动摩擦':'松手后静止：f 是实际静摩擦');
+   made.push(svgNode('title',{},'受力图示：方向为当前真实三维模型投影；长度按同一屏幕牛顿标尺（非透视几何物长）。'+caption+'。'+defs.map(x=>x.label+' '+forceFmt(x.n)+' N').join('；')));
+   made.push(svgNode('circle',{cx:p0[0],cy:p0[1],r:2.7,fill:'#fffdf0',stroke:'#35545a','stroke-width':1.25,'data-force-origin':'true'}));
+   for(const o of arrows){
+     const [u,v]=o.unit,side=[-v,u],h=Math.min(8.4,o.len*.52),half=Math.min(2.15,Math.max(.9,o.len*.16)),wide=Math.min(4.2,Math.max(half,h*.55));
+     const at=(x,y)=>[p0[0]+u*x+side[0]*y,p0[1]+v*x+side[1]*y];
+     const path=[at(0,-half),at(o.len-h,-half),at(o.len-h,-wide),o.tip,at(o.len-h,wide),at(o.len-h,half),at(0,half)];
+     made.push(svgNode('path',{d:path.map((p,i)=>(i?'L':'M')+p.join(' ')).join(' ')+'Z',fill:o.color,stroke:'#fffaf0','stroke-width':Math.min(1.5,o.len*.25),'stroke-linejoin':'round','paint-order':'stroke',
+       'data-force':o.key,'data-newtons':o.n,'data-start':p0.join(','),'data-end':o.tip.join(','),'data-project-unit':o.unit.join(','),'data-screen-length':o.len,'data-world-direction':o.dir.toArray().join(',')}));
+   }
+   // The visible linear scale repeats the same numerical ruler used by
+   // every arrow. If no safe slot exists, omit the scale graphic rather
+   // than put it on top of a true force; the diagram metadata remains.
+   const scaleForce=rulerN*.5,scaleLen=scaleForce*pxPerN,scaleText=forceFmt(scaleForce)+' N',sw=scaleText.length*6.9+scaleLen+14,sh=17;
+   let legend=null;
+   if(scaleLen>=6)for(const [x,y] of [[safe.left+sw/2+2,safe.bottom-sh/2-2],[safe.left+sw/2+2,safe.top+sh/2+2],[safe.right-sw/2-2,safe.bottom-sh/2-2],[safe.right-sw/2-2,safe.top+sh/2+2]]){
+     const b=rectAt(x,y,sw,sh);if(freeLabel(b)){legend=b;occupied.push(b);break;}
+   }
+   if(legend){const x=legend.left+5,y=(legend.top+legend.bottom)/2,g0=svgNode('g',{'data-force-ruler':scaleForce,'data-ruler-length':scaleLen});
+     g0.append(svgNode('rect',{x:legend.left,y:legend.top,width:sw,height:sh,rx:4,fill:'#fffdf2','fill-opacity':.94,stroke:'#a4b3a5','stroke-width':.7}),
+       svgNode('path',{d:'M'+x+' '+y+'h'+scaleLen+' M'+x+' '+(y-3)+'v6 M'+(x+scaleLen)+' '+(y-3)+'v6',stroke:'#374f52','stroke-width':1.35,fill:'none'}),
+       svgNode('text',{x:x+scaleLen+5,y:y+3.7,fill:'#25464b','font-size':11,'font-family':'ui-monospace,monospace','font-weight':650},scaleText));made.push(g0);}
+   for(const o of arrows){
+     const tag=o.label+' '+forceFmt(o.n)+' N',w=Array.from(tag).reduce((sum,ch)=>sum+(/[\u4e00-\u9fff]/.test(ch)?12:7.1),10),h=17,[ux,uy]=o.unit,possible=[];
+     for(const d1 of [1,.6,1.8])for(const [tx,ty] of [[ux,uy],[-uy,ux],[uy,-ux],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
+       const x=o.tip[0]+tx*(w/2+5)*d1,y=o.tip[1]+ty*(h/2+5)*d1;possible.push(rectAt(x,y,w,h));}
+     const b=possible.find(freeLabel);if(!b)continue;occupied.push(b);labels.push(o.key);
+     const g0=svgNode('g',{'data-force-label':o.key,'data-label-rect':[b.left,b.top,b.right,b.bottom].join(',')});
+     g0.append(svgNode('rect',{x:b.left,y:b.top,width:w,height:h,rx:4,fill:'#fffdf1','fill-opacity':.96,stroke:o.color,'stroke-opacity':.72,'stroke-width':.9}),
+       svgNode('text',{x:(b.left+b.right)/2,y:b.top+12,fill:o.color,'font-size':11,'font-family':'ui-monospace,monospace','font-weight':700,'text-anchor':'middle'},tag));made.push(g0);
+   }
+   return {made,caption,arrows,omitted,labels,pxPerN,rulerN,legend:!!legend,p0,defs};
+ }
+ function syncForce(){
+   forceButton.hidden=!near.active||recordUI.open;forceButton.disabled=!near.active||!validSeat()||recordUI.open;
+   forceButton.setAttribute('aria-pressed',String(forceWanted));
+   if(!forceWanted){forceButton.title='受力图示：方向取真实三维投影；长度共用屏幕牛顿标尺。';clearForce('off');return;}
+   if(!authority()||press||params.draft||params.requested){forceButton.title='等待当前可见、已提交的板和木箱；旧画面不显示受力。';clearForce('await-frame');return;}
+   const r=receipt,a=area(),meshes=a&&foldFrame(r,a);
+   if(!meshes){clearForce('stale-source');return;}
+   const d0=forceDrawing(r,a,meshes);
+   if(!d0||!matches(r,a)||receipt!==r){forceButton.title='真实质心或受力方向不可见，转回全台查看；不绘制透视假箭头。';clearForce('occluded-or-unresolved');return;}
+   const f=r.sample;
+   forceSvg.setAttribute('viewBox','0 0 '+a.r.width+' '+a.r.height);forceSvg.setAttribute('data-force-state','active');forceSvg.setAttribute('data-frame',r.seq);
+   forceSvg.setAttribute('data-stage',f.stage);forceSvg.setAttribute('data-px-per-n',d0.pxPerN);forceSvg.setAttribute('data-origin',d0.p0.join(','));forceSvg.setAttribute('data-omitted',d0.omitted.join('|'));
+   forceSvg.setAttribute('aria-label','同一屏幕牛顿标尺受力示意。'+d0.caption+'。'+d0.defs.map(x=>x.label+' '+forceFmt(x.n)+' 牛').join('；')+'。方向是实际三维投影，长度不是透视物长。');
+   forceButton.title=d0.caption+'；方向取真实投影，箭头长度共用屏幕牛顿标尺，不按透视缩短。'+(d0.omitted.length?'零力、过短或不可分辨方向不画。':'');
+   forceSvg.replaceChildren(...d0.made);forceSvg.hidden=false;forceSvg.removeAttribute('hidden');
+ }
  function visibility(cam,s,previous=null){const meshes=actualMeshes(),results=[];
    for(let i=0;i<targets.length;i++){const {o,samples}=targets[i];let p=null;
      if(previous){const old=previous.find(x=>x.name===o.name);if(old)p=hitPoint(o,old.local,cam,s,meshes);}
@@ -142,7 +273,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    }
    try{root.setPointerCapture(e.pointerId);if(!root.hasPointerCapture?.(e.pointerId)){if(lift)near.release();return false;}}catch(_){if(lift)near.release();return false;}
    press={kind:latch?'latch':lift?'lift':'orbit',lift,id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,time:e.timeStamp,key:a.key,pose:ph,part:pick,cap:latch?h.object:null,sample:clock.sample,moved:false};
-   clock.park();root.style.cursor=latch?'pointer':lift?'grabbing':'move';returnFocus();e.preventDefault();return true;}
+   clock.park();clearForce('gesture');root.style.cursor=latch?'pointer':lift?'grabbing':'move';returnFocus();e.preventDefault();return true;}
  function validPress(e,p,up=false){const a=area();return !!a&&a.key===p.key&&validSeat()&&near.active&&e.isPrimary&&e.pointerType===p.type&&(!up||e.button===0)&&e.buttons===(up?0:1)&&root.hasPointerCapture?.(p.id)&&Number.isFinite(e.timeStamp)&&e.timeStamp>=p.time&&screen(e,a)&&
    ((p.kind!=='lift'&&p.kind!=='latch')||same(pose(a.camera),p.pose));}
  function liftMove(e,p){if(!authority()||params.draft||pending||!pointerRay(e))return false;const v=localRay().intersectPlane(p.lift.plane,V()),h=model.board.position;if(!v||Math.hypot(v.x-h.x,v.y-h.y)<.2)return false;
@@ -173,8 +304,8 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    const seen=current(),full=seen&&receipt.source.length===3;
    const canPredict=seen&&physicalSource(receipt.source);
    const text=full?'已看到原斜面模型':canPredict?'板与木箱可见；挡杆未见':near.active&&viewCurrent()?'未同时看到板与木箱；可转回全台':'等待实际画面';if(status.textContent!==text)status.textContent=text;
-   params.sync(near.active&&!recordUI.open,!!canPredict,!!pending,clock.sample);motionUI.sync(near.active&&!recordUI.open,!!canPredict,pending?.kind??null);recordUI.sync(near.active);}
- function revoke(park=true){ticket=null;receipt=null;viewFrame=null;if(park)clock.park();}
+   params.sync(near.active&&!recordUI.open,!!canPredict,!!pending,clock.sample);motionUI.sync(near.active&&!recordUI.open,!!canPredict,pending?.kind??null);recordUI.sync(near.active);syncForce();}
+ function revoke(park=true){ticket=null;receipt=null;viewFrame=null;clearForce('await-frame');if(park)clock.park();}
  function suspend(){recordUI.close(false);cancelPress();rollback();paramCancel();if(near.active){near.end();root.classList.remove('incline-hall-near');}revoke();sync();}
  function park(){parked=true;suspend();}function resume(){parked=false;suspend();}function adjustLayout(){suspend();}
  function setVisible(yes){if(!yes)suspend();revoke();active=!!yes;panel.hidden=!yes;sync();}
@@ -210,7 +341,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    const witness=v=>F({name:v.name,point:v.point,screen:v.screen});
    receipt=after.length?F({...base,source:F(after.map(witness)),caps:F(actualCaps.map(witness))}):null;ticket=null;
    clock.observe(t.now,near.active&&physicalSource(after)&&!press);sync();return true;}
- function dispose(){if(dead)return false;suspend();dead=true;active=false;for(const {o,old,hook} of hooks)if(o.onAfterRender===hook)o.onAfterRender=old;panel.remove();entry.remove();return true;}
+ function dispose(){if(dead)return false;suspend();dead=true;active=false;for(const {o,old,hook} of hooks)if(o.onAfterRender===hook)o.onAfterRender=old;forceSvg.remove();panel.remove();entry.remove();return true;}
  return F({station,healthy,mounted,connected,canRoute,plan,nearPeer,onTransfer,activate,updateNav,prepare,prepareNear,present,ordinaryDraw,suspend,park,resume,adjustLayout,dispose,key,wheel,pointerDown,pointerMove,pointerEnd,blocksCanvas:()=>near.active||image||!!press,
    get near(){return near.active;},get image(){return image;},get look(){return near.look;},get solution(){return q;},get sample(){return clock.sample;},get rows(){return recordUI.rows;},get pending(){return pending?.q??null;},get viewFrame(){return viewCurrent()?viewFrame:null;},get home(){return home;},get receipt(){return current()?receipt:null;}});
 }

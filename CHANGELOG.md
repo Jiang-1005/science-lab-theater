@@ -1,5 +1,13 @@
 # Changelog / 更新记录
 
+## Source snapshot 605 (2026-12)
+
+- Add same-bench series/parallel circuit comparison with connected physical terminals, model-linked meter readings, and reversible selection.
+- Keep optical workbench screen readings tied to the real source-model light spots and original apparatus states.
+- Improve incline force diagrams with model-linked vectors, observation and record controls.
+- Preserve precise heating-power inputs in the boiling model instead of quantizing distinct classroom settings into the same power.
+- Audit 765 static HTTP resources, 1,310 local references, 543 JS/CJS files, 5 inline scripts, 5 model checks, and 10 compatibility checks. Eight controlled two-width interaction replays passed; no claim of physical-lab, full Chrome/GPU, or classroom validation.
+
 ## Source snapshot 602 (2026-12)
 
 - Independent A/B pendulum release angle controls use the existing finite mathematical pendulum model, with original small-angle contract and simulation clock preserved.

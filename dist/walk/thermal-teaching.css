@@ -23,7 +23,7 @@ main[data-thermal-read] .touch-controls{bottom:86px}
 #thermal-records{font-size:11px;text-align:center;margin:3px 0 0;max-height:min(180px,38vh);overflow:auto}
 #thermal-records summary{cursor:pointer;font-weight:700;display:inline-block}
 #thermal-records table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:4px;background:#fffdf3}
-#thermal-records :is(th,td){padding:3px 2px;border-bottom:1px solid #dce4da;text-align:center}
+#thermal-records :is(th,td){padding:3px 2px;border-bottom:1px solid #dce4da;text-align:center;overflow-wrap:anywhere}
 #thermal-condition-editor{max-height:min(220px,57vh);overflow:auto;overscroll-behavior:contain;padding:4px 1px}
 #thermal-condition-editor form{display:grid;gap:5px}
 .thermal-condition-grid{display:grid;grid-template-columns:minmax(86px,1.05fr) repeat(2,minmax(0,1fr));gap:4px;align-items:center;text-align:center}

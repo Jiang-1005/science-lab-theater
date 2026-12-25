@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 602. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 605. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -44,8 +44,12 @@ The wider collection covers physics, chemistry, biology, mathematics, primary sc
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent work · 602
+### Recent work · 605
 
+- DC circuits: compare series and parallel on the same virtual bench, with actual model-linked wiring and voltage, current, and power readings.
+- Optics: model-linked light spots and screen readings.
+- Incline: actual force diagram, controls, and records stay consistent.
+- Boiling: fine-grained heating-power adjustment preserves the original temperature/time model.
 - Acceleration: sequential A/B trials using one cart, two-point slopes, and signed displacement.
 - Pendulums: independent A/B release angles, keeping the original apparatus and timing records.
 - Condensation: separate cup and thermometer observation, with unreadable rear-facing displays correctly rejected.
@@ -111,7 +115,7 @@ python3 scripts/check-links.py
 node scripts/check.mjs
 ```
 
-The public audit for runtime snapshot 602 covered HTTP byte verification of 762 static files, 1,307 local references, 541 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. The microscope, pressure-experiment entrance, and natural-language search were also replayed at two viewport sizes in a controlled environment. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
+The public audit for runtime snapshot 605 covered HTTP byte verification of 765 static files, 1,310 local references, 543 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. DC circuits, optics, boiling power, and incline forces each passed the controlled 345px / 1280px replay. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
 
 ## Contributing
 

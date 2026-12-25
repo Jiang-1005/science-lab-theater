@@ -148,7 +148,7 @@ function presentSensorPanel(draw){
 function cancelDayInspection(r=physicalRoom){dayInspection(r)?.cancel();}
 let heatViewport=null,heatHallStation=null;
 let forceViewport=null,forceHallStation=null,forceTouch=null;
-let physicsCircuit=null,circuitInspect=null,circuitInspectPointer=null,transformerDisplay=null,inductionHall=null;
+let physicsCircuit=null,circuitInspect=null,circuitInspectPointer=null,transformerDisplay=null,inductionHall=null,circuitCompare=null;
 let opticalHall=null,opticalLocalTrip=null,opticalLocalReturn=null,opticalPrismReceipt=null,opticalNearDraw=false,opticalQueuedMode=null,slitOnCanvas=false;
 let slitFinderPending=null;
 let opticalFinderMenu=null,opticalFinderPending=null;
@@ -218,10 +218,11 @@ function drawCircuitInspect(){
  renderer.render(scene,eye);last=null;return true;
 }
 const circuitSeatEligible=()=>!!physicsCircuit&&physicalRoom===physicsCircuit.station&&closeToBench()&&!roomTransit&&!path.length&&!document.hidden&&!busy()&&!$('destinations').open;
-const circuitSeated=()=>circuitSeatEligible()&&!transformerDisplay?.blocks&&!inductionHall?.blocks;
+const circuitOrdinarySeat=()=>circuitSeatEligible()&&!transformerDisplay?.blocks&&!inductionHall?.blocks&&!circuitCompare?.blocksOrdinary;
+const circuitSeated=()=>circuitOrdinarySeat()&&!circuitCompare?.blocks;
  // A catalogue modal is the only busy state allowed to offer this local
  // transformer mode; the actual change still waits for the shared draw.
- const circuitFinderSeat=()=>!!physicsCircuit&&physicalRoom===physicsCircuit.station&&closeToBench()&&!roomTransit&&!path.length&&!document.hidden&&!lab.open&&!$('destinations').open;
+ const circuitFinderSeat=()=>!!physicsCircuit&&physicalRoom===physicsCircuit.station&&closeToBench()&&!roomTransit&&!path.length&&!document.hidden&&!lab.open&&!$('destinations').open&&!circuitCompare?.blocks;
 let seedRuntime=null,seedHallStation=null,seedPress=null,seedOrbit=null,seedSpatialImageOnCanvas=false;
 let stirStation=null,stirMount=null,stirRoutes=null;
 let stirRuntime=null;
@@ -4001,6 +4002,7 @@ function fractionKey(e,k){
  return false;
 }
 function deactivateRoom(leave=false){
+ circuitCompare?.close("离开原台");
  if(leftPorcelainInputOwned())leftPorcelainStop('departure');
  if(massTicket||massPending)massStop('departure');if(leave)massHandback=false;
  const r=physicalRoom;if(!r)return;
@@ -4296,6 +4298,7 @@ function cancelLeafFinderTrip(){
  if(!cancelTravel())abandonEarthTrip(true);
 }
 function planGeoSwitch(r,walk=false,fromFinder=false,pressurePeer=false,leafPeer=false){
+ if(circuitCompare?.active)return false;
  if(leftPorcelainInputOwned())return false;
  if(leafPeer&&(!fromFinder||!walk||pressurePeer||!leafFinderSeat(r)||r===physicalRoom))return false;
  if(pressurePeer&&(!fromFinder||!walk||!pressurePeerFinderSeat(r)))return false;
@@ -4461,6 +4464,7 @@ function returnToChemistrySeat(){
  root.focus({preventScroll:true});return true;
 }
 function interact(trigger){
+ if(circuitCompare?.active)return;
  if(leftPorcelainInputOwned())return;
  if(massBlocked())return;
  if(weakAcidHall?.blocked)return;
@@ -5240,6 +5244,7 @@ function refreshMenu(){
 }
 function openHall(id,trigger){
  if(microscopeInspection?.blocks())microscopeInspection.park('directory');
+ if(circuitCompare?.active){circuitCompare.close("返回原台",true);return;}
  retireSlitFinder();opticalFinderPending=null;
  reliabilityFinderCancel();
  cellFinderCancel();
@@ -5376,7 +5381,7 @@ $('destinations').addEventListener('focusout',e=>{
  // A null target can precede a real pointer click, not a Tab exit.
  if(menu.open&&e.relatedTarget&&!menu.contains(e.relatedTarget))menu.open=false;
 });
-$('destinations').addEventListener('toggle',()=>{if($('destinations').open){microscopeInspection?.park('destinations');retireSlitFinder();cancelOpticalFinder();if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);if(leftPorcelainInputOwned()){leftPorcelainStop('destinations');$('destinations').open=false;return;}if(massBlocked())massStop('destinations');cancelStir('destinations');inductionHall?.deactivate();if(crystalArea?.claimed()){$('destinations').open=false;crystalArea.back();}}});
+$('destinations').addEventListener('toggle',()=>{if($('destinations').open){microscopeInspection?.park('destinations');if(circuitCompare?.active){circuitCompare.close('返回原台');$('destinations').open=false;return;}retireSlitFinder();cancelOpticalFinder();if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);if(leftPorcelainInputOwned()){leftPorcelainStop('destinations');$('destinations').open=false;return;}if(massBlocked())massStop('destinations');cancelStir('destinations');inductionHall?.deactivate();if(crystalArea?.claimed()){$('destinations').open=false;crystalArea.back();}}});
 $('enter-hall').onclick=e=>{if(!path.length&&!seedActive()&&!stirViewActive()&&!heatInspection()?.active()&&!forceInspection()?.active()&&!inspectionRoom?.titrationReading&&!titrationImageOnCanvas&&!(physicalRoom?.labName==='过滤'&&(inspectionRoom?.filterLooking||opticalBenchImageOnCanvas))&&!digestiveBolusHeld())interact(e.currentTarget);};
 $('stop-travel').onclick=()=>{if(crystalArea?.claimed()){crystalArea.back();root.focus({preventScroll:true});return;}if(thermalArea?.claimed()){thermalArea.back();root.focus({preventScroll:true});return;}if(cancelTravel())root.focus({preventScroll:true});};
 function reset(){
@@ -5428,6 +5433,7 @@ function plan(goal,portal=null){
 }
 function busy(){return directory.open||lab.open;}
 addEventListener('keydown',e=>{
+ if(circuitCompare?.key(e))return;
  retireSlitFinder();
  if(!e.defaultPrevented&&!e.isComposing)crystalArea?.cancelFinder();
  let k=e.key.toLowerCase();
@@ -5586,7 +5592,10 @@ canvas.addEventListener('webglcontextlost',cancelCellFinderTrip);
 canvas.addEventListener('webglcontextlost',retireSlitFinder);
 canvas.addEventListener('webglcontextlost',reliabilityFinderCancel);
 canvas.addEventListener('webglcontextlost',()=>{if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);});
-canvas.addEventListener('webglcontextlost',()=>{microscopeInspection?.park('contextlost');leftPorcelainStop('contextlost');massStop('contextlost');});
+canvas.addEventListener('webglcontextlost',()=>{microscopeInspection?.park('contextlost');circuitCompare?.close('画布失效');leftPorcelainStop('contextlost');massStop('contextlost');});
+addEventListener('blur',()=>circuitCompare?.close('窗口失焦'));
+addEventListener('pagehide',()=>circuitCompare?.close('离开页面'));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)circuitCompare?.close('页面隐藏');});
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)microscopeInspection?.park('hidden');
  if(document.hidden){leftPorcelainStop('hidden');massStop('hidden');}
@@ -5617,7 +5626,7 @@ addEventListener('blur',()=>{weakAcidHall?.suspend();weakAcidMount?.revoke();mol
 root.addEventListener('blur',()=>{clearFractionTrial();moleculeHall?.cancelPointer();if(slitOwns(physicalRoom)&&opticalHall.slit.isHeld())opticalHall.slit.release();});
 for(const button of document.querySelectorAll('[data-move]')){
  const k=button.dataset.move;
- const padBlocked=()=>microscopeInspection?.blocks()||leftPorcelainInputOwned()||massBlocked()||weakAcidHall?.blocked||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||reliabilityHall?.near||reliabilityHall?.handback||condensationHall?.pendingInput()||crystalArea?.claimed()||thermalArea?.claimed()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||transformerDisplay?.blocks||inductionHall?.blocks||slitOnCanvas||slitOwns(physicalRoom)||opticalNearDraw||opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null)||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image||circuitInspect||digestiveRear?.wants||digestiveBolusHeld()||seedActive()||seedSpatialImageOnCanvas||stirViewActive()||busy()||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||cubeNearOnCanvas||fractionOnCanvas||circleOnCanvas||galvanicNearOnCanvas||moleculeNearOnCanvas||cupPaperOnCanvas||dayInspection(physicalRoom)?.active()||heatInspection()?.active()||forceInspection()?.active()||drag?.paper;
+ const padBlocked=()=>circuitCompare?.active||microscopeInspection?.blocks()||leftPorcelainInputOwned()||massBlocked()||weakAcidHall?.blocked||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||reliabilityHall?.near||reliabilityHall?.handback||condensationHall?.pendingInput()||crystalArea?.claimed()||thermalArea?.claimed()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||transformerDisplay?.blocks||inductionHall?.blocks||slitOnCanvas||slitOwns(physicalRoom)||opticalNearDraw||opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null)||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image||circuitInspect||digestiveRear?.wants||digestiveBolusHeld()||seedActive()||seedSpatialImageOnCanvas||stirViewActive()||busy()||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||cubeNearOnCanvas||fractionOnCanvas||circleOnCanvas||galvanicNearOnCanvas||moleculeNearOnCanvas||cupPaperOnCanvas||dayInspection(physicalRoom)?.active()||heatInspection()?.active()||forceInspection()?.active()||drag?.paper;
  const owner=id=>'pad-pointer-'+id;
  button.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
@@ -5661,8 +5670,9 @@ addEventListener('pointerdown',e=>{
  if(forceTouch?.plan&&forceTouch.id!==e.pointerId){cancelForceTouch();e.preventDefault();e.stopPropagation();}
  if(drag?.lensFixed&&drag.id!==e.pointerId){retireLensFixedPress();e.preventDefault();e.stopPropagation();return;}
 },true);
-root.addEventListener('wheel',e=>{if(microscopeInspection?.wheel(e))return;reliabilityFinderCancel();cellFinderCancel();thermalArea?.cancelFinder();if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}if(massBlocked()){e.preventDefault();return;}if(inductionHall?.blocks){e.preventDefault();return;}if(weakAcidHall?.blocked){e.preventDefault();return;}if(crystalArea?.claimed()){e.preventDefault();return;}if(reliabilityHall?.wheel(e)){e.preventDefault();return;}if(physicsSoundHall?.wheel(e)||physicsInclineHall?.wheel(e))return;condensationHall?.wheel(e);},{passive:false});
+root.addEventListener('wheel',e=>{if(circuitCompare?.active){e.preventDefault();return;}if(microscopeInspection?.wheel(e))return;reliabilityFinderCancel();cellFinderCancel();thermalArea?.cancelFinder();if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}if(massBlocked()){e.preventDefault();return;}if(inductionHall?.blocks){e.preventDefault();return;}if(weakAcidHall?.blocked){e.preventDefault();return;}if(crystalArea?.claimed()){e.preventDefault();return;}if(reliabilityHall?.wheel(e)){e.preventDefault();return;}if(physicsSoundHall?.wheel(e)||physicsInclineHall?.wheel(e))return;condensationHall?.wheel(e);},{passive:false});
 root.addEventListener('pointerdown',e=>{
+ if(circuitCompare?.pointerDown(e))return;
  if(microscopeInspection?.pointerDown(e)){e.preventDefault();return;}
  retireSlitFinder();
  if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target)){e.preventDefault();if(leftPorcelain.snapshot().phase==='pending')leftPorcelainStop('pending-pointer');}return;}
@@ -5876,6 +5886,7 @@ function commitMicroscopeSlideDrag(g,offset){
  if(state!==before)paintRoom(g.station,state);
 }
 root.addEventListener('pointermove',e=>{
+ if(circuitCompare?.pointerMove(e))return;
  if(microscopeInspection?.pointerMove(e)){e.preventDefault();return;}
  if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}
  if(massBlocked()){if(massTicket)massAdapter?.visit.pointerMove(e);e.preventDefault();return;}
@@ -6033,6 +6044,7 @@ root.addEventListener('pointerleave',e=>{
  if(!screenDrag)root.classList.remove('screen-can-grab','slide-can-grab');
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEventListener(type,e=>{
+ if(circuitCompare?.pointerEnd(e,type))return;
  if(microscopeInspection?.pointerEnd(e,type)){e.preventDefault();return;}
  if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target)){e.preventDefault();if(type!=='pointerup')leftPorcelainStop('pointer-cancel');}return;}
  if(massBlocked()){if(massTicket)massAdapter?.visit.pointerEnd(e);e.preventDefault();return;}
@@ -6353,6 +6365,7 @@ function worldVisible(node){
 }
 function resize(){
  microscopeInspection?.park('resize');
+ circuitCompare?.close("窗口尺寸变化，返回原台");
  cancelOpticalFinder();
  thermalArea?.cancelFinder();condensationHall?.cancelFinder();
  retireSlitFinder();
@@ -6434,6 +6447,12 @@ function simulate(t){
  crystalArea?.finderFrame();thermalArea?.finderFrame();reliabilityFinderFrame();cellFinderFrame();
  if(massDraw())return;
  if(leftPorcelainDraw())return;
+ if(circuitCompare?.active){
+   const p=circuitCompare.prepare();
+   if(p){try{renderer.render(scene,p.cam);circuitCompare.present(p);}catch(_){circuitCompare.close("同帧渲染失败，返回原台");}}
+   last=null;return;
+ }
+ circuitCompare?.updateEntry();
  if(leftPorcelain?.snapshot().phase==='handback'&&physicalRoom!==weakAcidHall?.station)leftPorcelain.departed();
  if(massPending&&(!massPendingValid()||++massPending.attempts>4))massCancelPending();
  condensationHall?.sync();
@@ -6927,7 +6946,7 @@ function simulate(t){
  if(rr?.labName==='酸碱滴定'&&!(t<rr.nextTitrationLayoutCheck)){
    rr.nextTitrationLayoutCheck=t+180;refreshTitrationLevel(rr);
  }
- const otherGeo=nearOtherGeo(),seatedCircuit=circuitSeated();
+ const otherGeo=nearOtherGeo(),seatedCircuit=circuitOrdinarySeat();
  const circuitFrame=seatedCircuit?physicsCircuit.prepare():null;
  const priorKnife=circuitKnifeDraw;circuitKnifeDraw=null;
  if(!seatedCircuit&&rr===physicsCircuit?.station)physicsCircuit.suspend();
@@ -7196,7 +7215,7 @@ function simulate(t){
       display===renderer&&walkCamera===camera&&origin===scene&&dayDrawCommitted(display,origin,circuitSurface.gl,circuitSurface.frame))
      physicsCircuit.observe(circuitFrame,walkCamera);
    else physicsCircuit.suspend();
-   const state=physicsCircuit.state();
+   let state=physicsCircuit.state();
    if(state&&knifeSurface&&dayDrawCommitted(display,origin,knifeSurface.gl,knifeSurface.frame)){
      const s=sensorSurface(display);
      if(s&&s.gl===knifeSurface.gl&&s.layout===knifeSurface.layout&&s.frame!==knifeSurface.frame){
@@ -7208,6 +7227,7 @@ function simulate(t){
       circuitKnifeDraw.seq=s.frame;
      }
    }
+   circuitCompare?.finishHandback(circuitKnifeDraw,state);state=physicsCircuit.state();
    enter.setAttribute('data-circuit-control','series');
    if(state){
      enter.removeAttribute('aria-disabled');enter.setAttribute('aria-pressed',String(state.closed));
@@ -7225,6 +7245,7 @@ function simulate(t){
    }
    transformerDisplay?.finishFinder(!!state,circuitSurface?.frame);
    inductionHall?.finishFinder(!!state&&!!circuitPresentedKnife(),circuitSurface?.frame);
+   circuitCompare?.updateEntry();
  }
  if(rear&&digestiveRear===rear){
    if(!rear.wants){
@@ -7297,7 +7318,7 @@ function showFallback(){
  invalidateOpticalHall();if(opticalHall&&tableOwns(physicalRoom))opticalDeparture(physicalRoom);slitOnCanvas=false;
  retireScienceHereDraw();retireFinderPreview(false);
  dayImageOnCanvas=false;opticalBenchImageOnCanvas=false;titrationImageOnCanvas=false;filterImageOnCanvas=false;seedSpatialImageOnCanvas=false;fractionOnCanvas=false;circleOnCanvas=false;cupPaperOnCanvas=false;
- deactivateRoom(true);inductionHall?.dispose();inductionHall=null;transformerDisplay?.dispose();transformerDisplay=null;physicsSoundHall?.dispose();physicsSoundHall=null;physicsSoundMount?.dispose();physicsSoundMount=null;physicsInclineHall?.dispose();physicsInclineHall=null;physicsInclineMount?.dispose();physicsInclineMount=null;physicsAccelerationHall?.dispose();physicsAccelerationHall=null;physicsAccelerationMount?.dispose();physicsAccelerationMount=null;physicsPendulumHall?.dispose();physicsPendulumHall=null;physicsPendulumMount?.dispose();physicsPendulumMount=null;biologyCell?.dispose();biologyCell=null;biologyLeaf?.dispose();biologyLeaf=null;moleculeHall?.dispose();moleculeHall=null;moleculeNearOnCanvas=false;galvanicHall?.dispose();galvanicHall=null;galvanicNearOnCanvas=false;retireStir();renderer?.dispose?.();renderer=null;$('no-webgl').hidden=false;$('place').textContent='目录模式';$('reset').disabled=true;$('enter-hall').hidden=true;$('stop-travel').hidden=true;document.querySelector('.movement').hidden=true;$('destinations').hidden=true;
+ deactivateRoom(true);circuitCompare?.dispose();circuitCompare=null;inductionHall?.dispose();inductionHall=null;transformerDisplay?.dispose();transformerDisplay=null;physicsSoundHall?.dispose();physicsSoundHall=null;physicsSoundMount?.dispose();physicsSoundMount=null;physicsInclineHall?.dispose();physicsInclineHall=null;physicsInclineMount?.dispose();physicsInclineMount=null;physicsAccelerationHall?.dispose();physicsAccelerationHall=null;physicsAccelerationMount?.dispose();physicsAccelerationMount=null;physicsPendulumHall?.dispose();physicsPendulumHall=null;physicsPendulumMount?.dispose();physicsPendulumMount=null;biologyCell?.dispose();biologyCell=null;biologyLeaf?.dispose();biologyLeaf=null;moleculeHall?.dispose();moleculeHall=null;moleculeNearOnCanvas=false;galvanicHall?.dispose();galvanicHall=null;galvanicNearOnCanvas=false;retireStir();renderer?.dispose?.();renderer=null;$('no-webgl').hidden=false;$('place').textContent='目录模式';$('reset').disabled=true;$('enter-hall').hidden=true;$('stop-travel').hidden=true;document.querySelector('.movement').hidden=true;$('destinations').hidden=true;
 }
 try{
  const T=window.THREE;
@@ -7581,7 +7602,7 @@ try{
    if(physicsCircuit&&window.ScienceTransformerHallDisplay)try{
      transformerDisplay=window.ScienceTransformerHallDisplay.install({T,world:scene,circuit:physicsCircuit,
        donor:window.TurnsRatioStage,core:window.TransformerTurnsCore,orbit:window.BuoyancyOrbit,renderer,root,canvas,
-       scope:()=>({eligible:circuitSeatEligible()&&!inductionHall?.blocks&&!inductionHall?.finderPending,finderEligible:circuitFinderSeat()&&!inductionHall?.blocks&&!inductionHall?.finderPending,seat:[pos.x,pos.z,yaw,pitch],renderer,scene,focused:document.hasFocus?.()!==false,
+       scope:()=>({eligible:circuitSeatEligible()&&!circuitCompare?.blocks&&!inductionHall?.blocks&&!inductionHall?.finderPending,finderEligible:circuitFinderSeat()&&!inductionHall?.blocks&&!inductionHall?.finderPending,seat:[pos.x,pos.z,yaw,pitch],renderer,scene,focused:document.hasFocus?.()!==false,
          inspection:!!(circuitInspect||inspectionRoom||opticalNearDraw||physicsBuoyancy?.near||physicsBuoyancy?.holding||slitHeldView()),
          drag,screenDrag,moving:['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k))}),
        retireCircuit:()=>{inductionHall?.cancelFinder();circuitKnifeDraw=null;physicsCircuit.suspend();keys.clear();last=null;},
@@ -7590,7 +7611,7 @@ try{
    if(physicsCircuit&&window.ScienceInductionHallSession&&window.ScienceInductionHallSupport)try{
      inductionHall=window.ScienceInductionHallSession.install({T,world:scene,circuit:physicsCircuit,transformer:transformerDisplay,
        donor:window.InductionStage,core:window.InductionCore,orbit:window.BuoyancyOrbit,support:window.ScienceInductionHallSupport,renderer,root,canvas,
-       scope:()=>({ready:circuitSeatEligible(),finderEligible:circuitFinderSeat(),currentOrdinary:!!circuitPresentedKnife(),
+       scope:()=>({ready:circuitSeatEligible()&&!circuitCompare?.blocks,finderEligible:circuitFinderSeat(),currentOrdinary:!!circuitPresentedKnife(),
          seat:[pos.x,pos.z,yaw,pitch],anchor:physicsCircuit.station.anchor,door:physicsCircuit.station.door,rects:physicsCircuit.station.door.rects,renderer,scene,
          focused:document.hasFocus?.()!==false,
          inspection:!!(circuitInspect||inspectionRoom||opticalNearDraw||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||slitHeldView()||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()),
@@ -7598,6 +7619,20 @@ try{
        retireCircuit:()=>{transformerDisplay?.cancelFinder();circuitKnifeDraw=null;physicsCircuit.suspend();keys.clear();last=null;const enter=$('enter-hall');enter.hidden=true;return true;},
        returnFocus:()=>{keys.clear();root.focus({preventScroll:true});}})??null;
    }catch(_){inductionHall=null;}
+   if(physicsCircuit&&window.ScienceCircuitHallCompareVisit&&window.ScienceCircuitHallCompareBench)try{
+     circuitCompare=window.ScienceCircuitHallCompareVisit.install({T,world:scene,circuit:physicsCircuit,benchFactory:window.ScienceCircuitHallCompareBench,
+       core:window.ScienceCircuitCore,physical:window.CircuitPhysical,passives:window.CircuitModelPassives,power:window.CircuitModelPower,switches:window.CircuitModelSwitch,
+       renderer,root,canvas,surface:()=>forceReadSurface(renderer),ordinary:()=>circuitPresentedKnife(),
+       scope:()=>({eligible:circuitSeatEligible()&&inRoom(),renderer,scene,camera,station:physicalRoom,focused:document.hasFocus?.()!==false,
+         seat:[pos.x,pos.z,yaw,pitch],conflict:!!(drag||screenDrag||circuitInspect||circuitInspectPointer||inspectionRoom||opticalNearDraw||slitHeldView()||microscopeInspection?.blocks()||
+         transformerDisplay?.blocks||transformerDisplay?.finderPending||inductionHall?.blocks||inductionHall?.finderPending||
+         leftPorcelainInputOwned()||massBlocked()||crystalArea?.claimed()||thermalArea?.claimed()||physicsBuoyancy?.near||physicsBuoyancy?.holding||
+         physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||
+         ['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k)))}),
+       retireCircuit:()=>{transformerDisplay?.cancelFinder();inductionHall?.cancelFinder();circuitKnifeDraw=null;physicsCircuit.suspend();keys.clear();last=null;
+         transformerDisplay?.updateNav();inductionHall?.updateNav();if(circuitInspectButton)circuitInspectButton.hidden=true;return true;},
+       muteHud:()=>muteCircuitWalkHud(),restoreHud:leased=>restoreCircuitWalkHud(leased),returnFocus:()=>{keys.clear();root.focus({preventScroll:true});}})??null;
+   }catch(_){circuitCompare=null;}
    if(physicsCircuit&&window.ScienceBuoyancyHallRuntime)try{
      physicsBuoyancy=window.ScienceBuoyancyHallRuntime.install({T,scene,campus,prism,lens,circuit:physicsCircuit,
        core:window.BuoyancyCore,donor:window.BuoyancyStage,orbit:window.BuoyancyOrbit,tableFactory:window.ScienceForceMeterTable,
@@ -7776,7 +7811,7 @@ try{
        r.closeOcular=()=>{if(!shot.hidden){shot.hidden=true;ctl.setOcularVisible(false);}r.ocularJournal.park();};
        microscopeInspection=window.ScienceMicroscopeInspection?.install({T,room:r,ctl,shot,scene,renderer,root,canvas,
          ordinaryCamera:()=>camera,orbit:window.BuoyancyOrbit,
-         scope:()=>({room:physicalRoom,atBench:closeToBench(),busy:busy()||$('destinations').open,hidden:document.hidden,traveling:roomTransit||path.length>0,other:!!(inspectionRoom||biologyLeaf?.near||biologyCell?.near||circuitInspect),drag,screenDrag,moving:['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k)),scene,renderer}),
+         scope:()=>({room:physicalRoom,atBench:closeToBench(),busy:busy()||$('destinations').open,hidden:document.hidden,traveling:roomTransit||path.length>0,other:!!(inspectionRoom||biologyLeaf?.near||biologyCell?.near||circuitInspect||circuitCompare?.active),drag,screenDrag,moving:['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k)),scene,renderer}),
          surface:()=>forceReadSurface(renderer),focus:()=>{keys.clear();root.focus({preventScroll:true});},
          openEye:()=>{shot.hidden=false;ctl.setOcularVisible(true);r.drawOcular();},closeEye:r.closeOcular,reduced:()=>optionallyReduced.matches})??null;
        return ctl;

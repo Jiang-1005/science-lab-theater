@@ -1499,7 +1499,7 @@ function receiver(id){
 // the returned pose can be applied to the host's existing perspective
 // camera. Never create a rendering surface, mutate the walker or submit
 // a frame on the caller's behalf.
-function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true}={}){
+function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,faceName=null}={}){
  const view=receiver(id);
  if(!view||!view.spots.length||!camera?.isPerspectiveCamera||!Number.isFinite(width)||!Number.isFinite(height)||width<320||height<300||!Array.isArray(opaqueRoots))return null;
  glScene.updateWorldMatrix(true,true);
@@ -1550,6 +1550,7 @@ function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true}={}
  // solid-clearance tests still gate every candidate.
  const fovs=[55,...(aspect<345/430?[Math.min(72,2*Math.atan(Math.tan(55*Math.PI/360)*(345/430)/aspect)*180/Math.PI)]:[])];
  for(const fov of fovs)for(const face of view.faces){
+  if(faceName!==null&&face.name!==faceName)continue; // requested real film, never turn the beam or hide a blocker
   const normal=worldNormal(face),centre=worldCenter(face),p=face.geometry.attributes.position;
   const points=[];for(let i=0;i<p.count;i++)points.push(face.localToWorld(V().fromBufferAttribute(p,i)));
   const matching=view.spots.filter(mark=>worldNormal(mark).dot(normal)>.90&&worldCenter(mark).clone().sub(centre).dot(normal)>-1e-5);

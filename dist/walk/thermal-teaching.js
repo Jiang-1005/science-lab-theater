@@ -17,7 +17,7 @@
    if(JSON.stringify(next.paramsExact)===JSON.stringify(q.paramsExact))return done(false);
    q=next;revision++;resetMarks();return done(true);
   }
-  const offers=new WeakSet(),fields=['mass','initialTemperature','pressure'];
+  const offers=new WeakSet(),fields=['mass','initialTemperature','pressure'],fullFields=['power',...fields];
   function exactKeys(o,keys){return !!o&&Object.prototype.toString.call(o)==='[object Object]'&&Object.keys(o).length===keys.length&&keys.every(key=>Object.prototype.hasOwnProperty.call(o,key));}
   function propose(kind,value,id){
    let next;
@@ -30,8 +30,12 @@
     const p=config();p[id].power=String(value);next=core.solve({...p,t:'0'});
    }else if(kind==='conditions'){
     // Conditions are a fresh two-cup trial, never a change to an ongoing time.
-    if(dirty||!exactKeys(value,['a','b'])||!['a','b'].every(k=>exactKeys(value[k],fields)&&fields.every(field=>typeof value[k][field]==='string')))return fail('invalid-conditions');
-    const p=config();for(const k of ['a','b'])for(const field of fields)p[k][field]=value[k][field];
+    if(dirty||!exactKeys(value,['a','b']))return fail('invalid-conditions');
+    // Keep the established six-field transaction; both cups can now opt in
+    // together to the exact original net-input power as a fresh trial.
+    const keys=['a','b'].every(k=>exactKeys(value[k],fullFields))?fullFields:fields;
+    if(!['a','b'].every(k=>exactKeys(value[k],keys)&&keys.every(field=>typeof value[k][field]==='string')))return fail('invalid-conditions');
+    const p=config();for(const k of ['a','b'])for(const field of keys)p[k][field]=value[k][field];
     next=core.solve({...p,t:'0'});
     if(!next.ok)return next; // original field-specific exact range/number error
    }else return fail('bad-action');
@@ -47,6 +51,16 @@
   function showExample(){return applyOr(propose('example'));}
   function showPressureExample(){return applyOr(propose('pressure-example'));}
   function setPower(id,watts){return applyOr(propose('power',watts,id));}
+  // Identical adjacent 5 W rule to the independent page: use the core's
+  // canonical exact power, not a rounded pointer or Float64 detent.
+  function adjacentPower(id,direction){
+   if(!['a','b'].includes(id)||![-1,1].includes(direction))return fail('bad-detent-direction');
+   const text=q.paramsExact[id].power,[digits,exponent='0']=text.toLowerCase().split('e'),scale=(digits.split('.')[1]?.length||0)-Number(exponent);
+   let n=BigInt(digits.replace('.','')),d=1n;if(scale<0)n*=10n**BigInt(-scale);else d=10n**BigInt(scale);
+   const unit=5n*d;let tick=n/unit+(direction>0?1n:n%unit===0n?-1n:0n);
+   tick=tick<0n?0n:tick>100n?100n:tick;
+   return propose('power',Number(tick*5n),id);
+  }
   function applyOr(p){return p.ok?apply(p):p;}
   function observed(id,snapshot){
    if(dirty||snapshot!==q||!['a','b'].includes(id))return false;
@@ -59,7 +73,7 @@
   function draft(v){dirty=!!v;if(dirty)resetMarks();}
   function state(){const records=journal.getRecords(),recordLimit=evidence.MAX_RECORDS,full=records.length>=recordLimit;return Object.freeze({solution:q,revision,dirty,seenA:marked.a===q,seenB:marked.b===q,
     canSetPower:!dirty&&q.paramsExact.t==='0',canRecord:!dirty&&!full&&marked.a===q&&marked.b===q,records,recordLimit});}
-  return Object.freeze({state,propose,apply,seek,newTrial,showExample,showPressureExample,setPower,observed,record,draft,resetMarks,example});
+  return Object.freeze({state,propose,apply,seek,newTrial,showExample,showPressureExample,setPower,adjacentPower,observed,record,draft,resetMarks,example});
  }
  return Object.freeze({create});
 });

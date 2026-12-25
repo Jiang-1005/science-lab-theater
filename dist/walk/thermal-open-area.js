@@ -7,7 +7,7 @@
   if(!lesson||!doc?.createElement||!controlsHost?.append)return null;
   let solution=lesson.state().solution,court=null,reader=null,solids=[],press=null,powerPress=null,panel=null,frameAt=null,image=false,dead=false,signCount=0,drawCount=0,lastSide=null,submitted=null,finder=null,conditionDraft=null,conditionRecovery=null;const finderOffers=new WeakSet();
   const host=viewport.parentElement;let message='',timeInput,trialButton,exampleButton,pressureButton,readButton,recordButton,seekButton,timeLabel,statusLabel,seekRow,review,reviewSummary,reviewRows,reviewCount=-1,actionRow,conditionsButton,conditionEditor,conditionForm,conditionApply,conditionCancel;
-  const conditionFields=['mass','initialTemperature','pressure'],conditionLabels={mass:['初始水量','g'],initialTemperature:['初温','°C'],pressure:['环境气压','kPa']},conditionInputs={a:{},b:{}};
+  const conditionFields=['power','mass','initialTemperature','pressure'],conditionLabels={power:['净输入功率','W'],mass:['初始水量','g'],initialTemperature:['初温','°C'],pressure:['环境气压','kPa']},conditionInputs={a:{},b:{}};
   const span=returnButton.querySelector('span'),word=span?.textContent,hidden=returnButton.hidden,oldLabel=viewport.getAttribute('aria-label');
   const P=(...a)=>new T.Vector3(...a),ray=new T.Raycaster();
   function restore(){host?.removeAttribute?.('data-thermal-read');if(span)span.textContent=word;returnButton.hidden=hidden;viewport.setAttribute('aria-label',oldLabel||'三维广场');}
@@ -98,7 +98,7 @@
    review.hidden=!!finder||!!conditionDraft||near||state.records.length===0;if(review.hidden)review.open=false;
    if(reviewCount!==state.records.length){reviewCount=state.records.length;putText(reviewSummary,'模型记录（'+reviewCount+'/'+state.recordLimit+'）');reviewRows.replaceChildren(...state.records.map(row=>{
     const n=el('tr'),v=row.snap;const clock=el('td',timeText(v.time.text));clock.title='精确时刻 '+v.time.text+' s';n.append(clock);
-    const pressureDiff=v.changed.includes('pressure'),watts=k=>short(v[k].power)+(pressureDiff?' W · '+v.conf.exact[k].pressure.text+' kPa':'');
+    const pressureDiff=v.changed.includes('pressure'),watts=k=>v.conf.exact[k].power.text+(pressureDiff?' W · '+v.conf.exact[k].pressure.text+' kPa':'');
     for(const val of [watts('a'),watts('b'),realReading(v.a)+' / '+realPhase(v.a),realReading(v.b)+' / '+realPhase(v.b),massText(v.a.remaining),massText(v.b.remaining)])n.append(el('td',val));
     const conf=el('tr');conf.className='thermal-record-conditions';const cell=el('td');cell.setAttribute('colspan','7');
     for(const k of ['a','b']){const p=v.conf.exact[k];cell.append(el('span',k.toUpperCase()+' 初始：'+p.mass.text+' g · '+p.initialTemperature.text+' °C · '+p.pressure.text+' kPa'));}conf.append(cell);return [n,conf];}).flat());}
@@ -108,7 +108,7 @@
    readButton.disabled=!ok||!read||state.dirty;recordButton.disabled=!ok||near||!state.canRecord;
    if(read)putText(readButton,'核对 '+read.toUpperCase());
    const pressureText=solution.paramsExact.a.pressure!==solution.paramsExact.b.pressure?'环境气压 '+solution.paramsExact.a.pressure+' / '+solution.paramsExact.b.pressure+' kPa（模型） · ':'';
-   const hint=powerPress?.preview!=null?'预调 '+powerPress.preview+' W，松手确认':focus?(focus.toUpperCase()+' 净功率 '+short(solution.groups[focus].power)+' W · '+(state.canSetPower?'转动刻线':'新一轮后可调整')):'同一时刻核对 A / B：'+(state.seenA?'A✓':'A○')+' '+(state.seenB?'B✓':'B○')+' · 已记 '+state.records.length+'/'+state.recordLimit+(state.records.length>=state.recordLimit?'（已满）':'');
+   const hint=powerPress?.preview!=null?'预调 '+powerPress.preview+' W，松手确认':focus?(focus.toUpperCase()+' 净功率 '+solution.paramsExact[focus].power+' W · '+(state.canSetPower?'转动刻线':'新一轮后可调整')):'同一时刻核对 A / B：'+(state.seenA?'A✓':'A○')+' '+(state.seenB?'B✓':'B○')+' · 已记 '+state.records.length+'/'+state.recordLimit+(state.records.length>=state.recordLimit?'（已满）':'');
    if(editing){putText(statusLabel,conditionDraft.message||'条件未应用 · 仍显示上一轮');return;}
    if(conditionRecovery){putText(statusLabel,'画面待恢复 · 原记录保留');return;}
    putText(statusLabel,(powerPress?.preview!=null?'':message)+(message&&powerPress?.preview==null?' · ':'')+(powerPress?.preview==null?pressureText:'')+hint);
@@ -212,11 +212,14 @@
     scene.updateMatrixWorld(true);const nodes=[];const at=(n,v)=>Number.isFinite(n)&&Math.abs(n-v)<1e-10;
     const get=name=>model.getObjectByName(name),add=(n,shown=true)=>{if(!n)return false;for(let x=n;;x=x.parent){if(!x||shown&&x.visible===false)return false;if(x===scene)break;}nodes.push(n);return true;};
     for(const k of ['a','b']){const g=q.groups[k],Y=stage.waterline(g.remainingMass),h=Y-stage.waterBase,top=g.temperature===null?null:stage.temperatureLine(g.temperature);
-     const cup=get('cup-'+k),water=get('water-'+k),wall=get('water-volume-'+k),plane=get('water-plane-'+k),pointer=get('mass-indicator-'+k),column=get('temperature-column-'+k),card=get('thermometer-card-'+k),gauge=get('ambient-barometer-'+k),rotor=get('heater-power-rotor-'+k),probe=get('thermometer-probe-'+k);
-     if(![cup,pointer,card,gauge,rotor,probe].every(n=>add(n))||!add(water,h>0)||!add(wall,h>0)||!add(plane,h>0)||!add(column,top!==null)||water.visible!==(h>0)||column.visible!==(top!==null)||initial&&(g.temperature===null||!at(g.temperature,g.initialTemperature)||!at(g.remainingMass,g.mass))||
+     const cup=get('cup-'+k),water=get('water-'+k),wall=get('water-volume-'+k),plane=get('water-plane-'+k),pointer=get('mass-indicator-'+k),column=get('temperature-column-'+k),card=get('thermometer-card-'+k),gauge=get('ambient-barometer-'+k),rotor=get('heater-power-rotor-'+k),probe=get('thermometer-probe-'+k),
+      powerIndex=get('heater-power-index-'+k),powerTip=get('heater-power-reading-tip-'+k);
+     if(![cup,pointer,card,gauge,rotor,probe,powerIndex,powerTip].every(n=>add(n))||!add(water,h>0)||!add(wall,h>0)||!add(plane,h>0)||!add(column,top!==null)||water.visible!==(h>0)||column.visible!==(top!==null)||initial&&(g.temperature===null||!at(g.temperature,g.initialTemperature)||!at(g.remainingMass,g.mass))||
       cup.userData.waterMassG!==g.remainingMass||cup.userData.temperature!==g.temperature||cup.userData.pressureKPa!==g.pressure||cup.userData.powerW!==g.power||cup.userData.phase!==g.phase||
       water.userData.massG!==g.remainingMass||!at(water.userData.waterline,Y)||!at(wall.scale.y,h)||!at(wall.position.y,stage.waterBase+h/2)||!at(plane.position.y,Y)||!at(pointer.position.y,Y)||column.userData.temperature!==g.temperature||(top===null?column.userData.topY!==null:!at(column.userData.topY,top))||
-      card.userData.modelTemperature!==g.temperature||card.userData.phase!==g.phase||card.userData.probeExposed!==stage.probeExposed(g)||rotor.userData.committedW!==g.power)return null;
+      card.userData.modelTemperature!==g.temperature||card.userData.phase!==g.phase||card.userData.probeExposed!==stage.probeExposed(g)||
+      rotor.userData.committedW!==g.power||rotor.userData.watts!==g.power||rotor.userData.preview!==false||
+      !at(rotor.rotation.z,(135-g.power*270/500)*Math.PI/180)||powerIndex.parent!==rotor||powerTip.parent!==rotor)return null;
      // Real fixed sensing sleeve, not only the painted thermometer. Compare
      // the actual copper/brass bounds in the cup datum against its waterline.
      const sense=get('probe-sensing-tip-'+k),metal=[get('probe-tip-copper-'+k),get('probe-tip-brass-'+k)];
@@ -363,11 +366,14 @@
    if(conditionDraft){if(e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey)return false;if(e.key==='Escape'||['w','a','s','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home',' '].includes(e.key)&&!conditionEditor.contains(e.target)){dismissConditions(e.key==='Escape','条件未应用');return true;}return false;}
    if(finder){cancelFinder();return true;}
    if(!owns()||reader.phase()!=='ready'||!dialFocus()||!lesson.state().canSetPower||!actionable()||
-     !['ArrowLeft','ArrowRight'].includes(e.key)||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.target!==viewport)return false;
+     !['ArrowLeft','ArrowRight'].includes(e.key)||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.target!==viewport)return false;
    const id0=dialFocus(),old=solution.groups[id0].power,theta=(-135+old*270/500)*Math.PI/180,n=dials.find(d=>d.userData.powerTarget===id0);
-   if(!n||!certify())return true;const p=n.localToWorld(P(.65*Math.sin(theta),.65*Math.cos(theta),0)).project(camera),b=r();
+   if(!n||!certify())return true;const p=n.localToWorld(P(.65*Math.sin(theta),.65*Math.cos(theta),0)).project(camera),b=r(),rotor=rotors[id0];
    const hit=reader.dialAt(b.left+(p.x+1)*b.width/2,b.top+(1-p.y)*b.height/2);
-   if(hit?.id===id0&&hit.w===old)transaction(lesson.propose('power',Math.max(0,Math.min(500,old+(e.key==='ArrowRight'?5:-5))),id0));
+   // A genuine ray to the selected dial is still mandatory. Its nearest
+   // engraved tick only confirms the hit, never overwrites an exact setting.
+   if(hit?.id===id0&&Number.isInteger(hit.w)&&Math.abs(hit.w-old)<=5&&rotor?.userData.committedW===old&&rotor.userData.watts===old&&rotor.userData.preview===false&&Math.abs(rotor.rotation.z+theta)<1e-10)
+    transaction(lesson.adjacentPower(id0,e.key==='ArrowRight'?1:-1));
    return true;
   }
   function owns(){return !dead&&(image||reader.active());}

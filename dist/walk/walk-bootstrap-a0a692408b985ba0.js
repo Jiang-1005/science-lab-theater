@@ -31781,7 +31781,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
       shell:makeMat(0xe5e4d8,.64,.07), base:makeMat(0x515958,.67,.13), seam:makeMat(0xa3aaa1,.71,.08),
       rubber:makeMat(0x333d3b,.91), dark:makeMat(0x293432,.81), inset:makeMat(0x151f1c,.78),
       gauge:makeMat(0x3b473b,.56,.02), glaze:makeMat(0x576354,.54,.04),
-      serif:new T.MeshBasicMaterial({color:0xe9f5c8}), legend:new T.MeshBasicMaterial({color:0xfcfbee}),
+      serif:new T.MeshBasicMaterial({color:0xe9f5c8}), legend:new T.MeshBasicMaterial({color:0xfcfbee,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),
       metal:makeMat(0x929d9b,.38,.62), brass:makeMat(0xc59d60,.39,.63),
       plus:makeMat(0xa54434,.57), plusDark:makeMat(0x713b2d,.73),
       minus:makeMat(0x353d43,.59), minusDark:makeMat(0x222a31,.78)
@@ -31811,6 +31811,42 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
     }
     const geom={round:unitBox(),box:new T.BoxGeometry(1,1,1),post:new T.CylinderGeometry(.5,.5,1,20),
       screw:new T.CylinderGeometry(.5,.5,1,12),washer:new T.TorusGeometry(.42,.08,7,20),saddle:unitSaddle()};
+    // Retain the original engraved +/- stencil widths. Fold that ink
+    // onto the actual faceted upper surface of the existing round shroud;
+    // a flat raised block over a curved casing was floating off its housing.
+    // The two shared meshes are expressed in unit terminal radius.
+    function polarityInk(plus){
+      const outline=new Map(),p=geom.post.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const y=-2*p.getZ(i),height=2*p.getX(i);
+        if(height < -1e-7)continue;
+        const key=Math.round(y*1e8);
+        if(!outline.has(key)||outline.get(key)[1]<height)outline.set(key,[y,height]);
+      }
+      const profile=[...outline.values()].sort((a,b)=>a[0]-b[0]);
+      const height=y=>{
+        for(let j=1;j<profile.length;j++)if(y<=profile[j][0]){
+          const [a,u]=profile[j-1],[b,v]=profile[j];
+          return u+(v-u)*(y-a)/(b-a);
+        }
+        return profile.at(-1)[1];
+      };
+      const s=1.23,w=.30*s,t=.0515*s,h=.28*s,rects=[[-w,w,-t,t]];
+      if(plus)rects.push([-t,t,-h,-t],[-t,t,t,h]);
+      const v=[];
+      // Split the stencil at every actual cylinder facet, so both the
+      // triangle interiors and their borders follow the same real shell.
+      for(const [left,right,lo,hi] of rects){
+        const levels=[lo,...profile.map(p=>p[0]).filter(y=>lo<y&&y<hi),hi];
+        for(let i=1;i<levels.length;i++){
+          const a=levels[i-1],b=levels[i],z0=height(a)+.004,z1=height(b)+.004;
+          v.push(left,a,z0,right,a,z0,right,b,z1,left,a,z0,right,b,z1,left,b,z1);
+        }
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.computeBoundingSphere();return g;
+    }
+    geom.positiveInk=polarityInk(true);geom.negativeInk=polarityInk(false);
     const makeMesh=(name,geometry,material,parent,x,y,z,w,h,d,shadow=true)=>{
       const q=new T.Mesh(geometry,material);
       q.name=name;q.position.set(x,y,z);q.scale.set(w,h,d);q.castShadow=shadow;q.receiveShadow=shadow;parent.add(q);
@@ -31943,8 +31979,10 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
         const rim=makeMesh('source-terminal-protective-rim',geom.washer,colour,terminal,-dir*nearFace*.081,0,0,r*2,r*2,Math.min(r*2,nearFace*.64),false);
         rim.rotation.y=Math.PI/2;
         const stamp=new T.Group();stamp.name='source-terminal-engraving-'+key;
-        stamp.position.set(-dir*nearFace*.46,r+.007,0);stamp.rotation.x=-Math.PI/2;terminal.add(stamp);
-        glyphs('source-polarity-symbol-'+key,stamp,positive?'+':'-',ink.legend,r*1.29,r*1.23);
+        stamp.position.set(-dir*nearFace*.46,0,0);stamp.rotation.x=-Math.PI/2;terminal.add(stamp);
+        const symbol=new T.Mesh(positive?geom.positiveInk:geom.negativeInk,ink.legend);
+        symbol.name='source-polarity-symbol-'+key;symbol.scale.setScalar(r);
+        symbol.userData.text=positive?'+':'-';stamp.add(symbol);
       }
       owned.add(device);
       return device;
@@ -33013,6 +33051,40 @@ function parallelConstraints(sources,find){
   }
   return {keep,shared,families};
 }
+// The virtual source's accepted Number is presented and edited as its
+// canonical decimal value (0.5–24 V, step=any). Check exact KVL on every
+// source-only loop after collapsing ideal conductors, before numerical
+// elimination can confuse a tiny contradiction with a redundant equation.
+// Resistive paths are not voltage constraints and do not participate.
+function conflictingSourceCycle(sources,find){
+  if(sources.length<3||!sources.every(p=>validSourceVoltage(p.v)))return false;
+  const digits=sources.map(p=>String(p.v).split('.'));
+  const places=Math.max(...digits.map(([,f])=>f?.length??0));
+  const graph=new Map();
+  function edge(from,to,change){
+    if(!graph.has(from))graph.set(from,[]);
+    graph.get(from).push({to,change});
+  }
+  for(const [i,p] of sources.entries()){
+    const a=find(p.a),b=find(p.b),[whole,frac='']=digits[i],
+      volts=BigInt(whole+frac.padEnd(places,'0'));
+    edge(a,b,-volts);edge(b,a,volts);
+  }
+  const volts=new Map();
+  for(const origin of graph.keys()){
+    if(volts.has(origin))continue;
+    const queue=[origin];volts.set(origin,0n);
+    for(let i=0;i<queue.length;i++){
+      const a=queue[i];
+      for(const {to,change} of graph.get(a)){
+        const expected=volts.get(a)+change;
+        if(volts.has(to)){if(volts.get(to)!==expected)return true;}
+        else{volts.set(to,expected);queue.push(to);}
+      }
+    }
+  }
+  return false;
+}
 function solve({nodes,parts,ground}){
   const id=nodes.map(n=>n.id),parent=new Map(id.map(k=>[k,k]));
   const find=k=>{while(parent.get(k)!==k){parent.set(k,parent.get(parent.get(k)));k=parent.get(k);}return k};
@@ -33049,7 +33121,7 @@ function solve({nodes,parts,ground}){
       }
     }
     const paired=shorted?null:parallelConstraints(sources,find);
-    const r=shorted?{status:'short'}:paired.conflict?{status:'conflict'}:gaussian(m,rhs);
+    const r=shorted?{status:'short'}:paired.conflict||conflictingSourceCycle(sources,find)?{status:'conflict'}:gaussian(m,rhs);
     let x=r.x,partial=false,retained=null;
     if(r.status==='singular'&&paired.shared.size){
       // Strip only identical redundant constraints. The full network still

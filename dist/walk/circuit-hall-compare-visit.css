@@ -1,0 +1,32 @@
+/* Same-table DC: real apparatus occupies the clear center; compact controls
+   are siblings rather than a second canvas/embedded laboratory. */
+#circuit-compare-entry[hidden],#circuit-compare-top[hidden],#circuit-compare-bottom[hidden]{display:none!important}
+#circuit-compare-entry{position:absolute;right:18px;top:231px;z-index:4;min-height:38px;padding:6px 12px;border:1px solid #acbeb2;border-radius:9px;background:#f6faf5;color:#244c43;font:650 14px/1.3 system-ui;box-shadow:0 3px 8px #183d2f1c}
+main:has(#circuit-inspection-entry:not([hidden])) #circuit-compare-entry{top:250px}
+#circuit-compare-top,#circuit-compare-bottom{position:absolute;z-index:7;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(690px,calc(100% - 16px));padding:6px 8px;border:1px solid #c4d3c8;border-radius:11px;background:#fafbf5;color:#214a41;box-shadow:0 4px 12px #183e2f20;font:13px/1.3 system-ui}
+#circuit-compare-top{top:8px;display:flex;justify-content:space-between;align-items:center;gap:5px}
+#circuit-compare-modes{display:flex;gap:4px}
+#circuit-compare-top button,#circuit-compare-bottom button,#circuit-compare-bottom input{box-sizing:border-box;min-height:35px;min-width:0;border:1px solid #adbdaf;border-radius:7px;background:white;color:#234b43;padding:4px 7px;font:inherit}
+#circuit-compare-top button[aria-pressed=true],#circuit-compare-switch[aria-pressed=true]{background:#e4efe5;border-color:#71997c;color:#194d2c;font-weight:700}
+#circuit-compare-top button:disabled,#circuit-compare-bottom button:disabled,#circuit-compare-bottom input:disabled{opacity:.58}
+#circuit-compare-bottom{bottom:8px;padding:6px 8px;display:grid;gap:5px}
+#circuit-compare-params{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1fr);gap:5px;align-items:end}
+#circuit-compare-params label{display:grid;gap:2px;font-size:11px;font-weight:650;white-space:nowrap}
+#circuit-compare-params input{width:100%;font-variant-numeric:tabular-nums;padding-inline:4px}
+#circuit-compare-reads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#circuit-compare-reads>div{padding:4px 5px;border-radius:6px;background:#edf3eb;min-width:0}
+#circuit-compare-reads strong{display:block;font-size:11px;line-height:1.15}
+#circuit-compare-reads output{display:block;font-variant-numeric:tabular-nums;font-size:11px;line-height:1.25;min-height:1.25em;white-space:nowrap;overflow-x:auto;overflow-y:hidden}
+#circuit-compare-status{display:block;color:#496257;font-size:10px;min-height:12px;line-height:1.2}
+#viewport[data-circuit-compare=true]{touch-action:none}
+#viewport[data-circuit-compare=true] canvas{cursor:pointer}
+@media(max-width:650px){
+ #circuit-compare-entry{right:10px;top:191px;min-height:34px;padding:4px 10px;font-size:12px}
+ main:has(#circuit-inspection-entry:not([hidden])) #circuit-compare-entry{top:209px}
+ #circuit-compare-top,#circuit-compare-bottom{font-size:12px;padding:5px 6px;gap:4px}
+ #circuit-compare-top button,#circuit-compare-bottom button,#circuit-compare-bottom input{min-height:30px}
+ #circuit-compare-reads{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+ #circuit-compare-reads>div{padding:3px 4px}
+ #circuit-compare-reads strong{font-size:10px}
+ #circuit-compare-reads output{font-size:10px;line-height:1.2}
+}
