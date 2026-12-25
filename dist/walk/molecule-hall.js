@@ -17,7 +17,7 @@ function controls(parent,request,donor){
  const status=d.createElement('div');status.className='molecule-hall-status';status.textContent='分子空间示意 · 同一比例';
  for(const side of ['A','B']){const o=d.createElement('output');o.setAttribute('data-mol-side',side);o.textContent='—';out.push(o);read.append(o);}
  function button(root,k,text,label=text,value){const b=d.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',label);b.setAttribute('data-mol-action',k);b.disabled=true;b.addEventListener('click',()=>request(k,value));root.append(b);buttons[k]=b;return b;}
- button(nav,'near','近看双模型');button(nav,'return','返回化学馆');button(nav,'settings','构型和图示');button(nav,'record','记一次','记录本次同屏模型观察');button(nav,'history','记录','本次参观的模型示意记录');button(nav,'axis-probe','测角','选择两个实际模型电子域的示意方向');
+ button(nav,'near','近看双模型');button(nav,'return','返回化学馆');button(nav,'settings','构型和图示');button(nav,'record','记一次','记录本次同屏模型观察');button(nav,'history','记录','本次参观的模型示意记录');button(nav,'axis-probe','测角','选择同一模型的两个实际方向；A/B可分别重选示意角');
  button(actions,'left','←','两模型同步向左转');button(actions,'right','→','两模型同步向右转');button(actions,'up','↑','两模型同步向上转');button(actions,'down','↓','两模型同步向下转');button(actions,'face','正视','两模型同步恢复正视');
  for(let i=0;i<2;i++){const l=d.createElement('label'),n=d.createElement('select');l.textContent=i?'B':'A';n.setAttribute('aria-label',(i?'B':'A')+'侧分子');n.setAttribute('data-mol-specimen',String(i));
   for(const k of donor.KEYS){const o=d.createElement('option');o.value=k;o.textContent=donor.DATA[k].formula;n.append(o);}n.addEventListener('change',()=>request('select',[i,n.value]));l.append(n);selects.append(l);inputs.push(n);}
@@ -95,14 +95,15 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;textures.push(tex);const m=new T.MeshBasicMaterial({map:tex,transparent:true,depthTest:true,depthWrite:false,toneMapped:false,side:T.DoubleSide});materials.push(m);
   const o=shape(new T.PlaneGeometry(1,1),m,x,y,z,name,owner);o.scale.set(width,height,1);o.castShadow=false;o.receiveShadow=false;o.renderOrder=8;o.userData.annotation=true;return o;
  }
- let lease=null,dead=false,held=null,probe=false,probeQ=null,probeFirst=null,probePair=null,probeFrame=null,probeArm=null,probeInk=null,probeNote='';
+ const probePairs=[null,null],probeInks=[null,null];
+ let lease=null,dead=false,held=null,probe=false,probeQ=null,probeFirst=null,probeFrame=null,probeArm=null,probeNote='';
  function clearProbeArm(){
   if(!probeArm)return;
   for(const e of probeArm.entries)if(e.o.onAfterRender===e.hook)e.o.onAfterRender=e.before;
   probeArm=null;
  }
- function clearProbeInk(){if(!probeInk)return;probeInk.removeFromParent();probeInk.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});probeInk=null;}
- function resetProbe(){clearProbeArm();clearProbeInk();probe=false;probeQ=null;probeFirst=null;probePair=null;probeFrame=null;probeNote='';r?.controls?.setProbe(false,'');}
+ function clearProbeInk(side){const ink=probeInks[side];if(!ink)return;ink.removeFromParent();ink.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});probeInks[side]=null;}
+ function resetProbe(){clearProbeArm();for(let i=0;i<2;i++){clearProbeInk(i);probePairs[i]=null;}probe=false;probeQ=null;probeFirst=null;probeFrame=null;probeNote='';r?.controls?.setProbe(false,'');}
  function probeAllowed(){return r.controls?.nearActive()&&!r.controls.configOpen()&&!r.controls.historyOpen()&&!state.q.quiz&&probeQ===state.q;}
  function revoke(){lease=null;probeFrame=null;clearProbeArm();if(probe&&!probeAllowed())resetProbe();r?.controls?.invalidate();}
  function dispose(){if(dead)return;cancelPointer();if(probe)resetProbe();dead=true;apps.forEach(a=>a.dispose());table.removeFromParent();owned.forEach(o=>o.dispose());materials.forEach(o=>o.dispose());textures.forEach(o=>o.dispose());}
@@ -175,7 +176,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
  function present(eye,rect){
   if(dead||!badgesComplete||apps.length!==2||!validRect(rect)||!eye?.isCamera||!live(model,scene))return false;eye.updateWorldMatrix(true,false);
   for(let i=0;i<apps.length;i++){const scale=pixels(eye,rect,pair[i])*dims.scale;if(JSON.stringify(apps[i].state)!==JSON.stringify(state.q)||!Number.isFinite(scale)||scale<=0||!apps[i].present(eye,{scale,viewportWidth:rect.width,orientation:state.orientation}))return false;}
-  if(probeInk&&probePair){const a=apps[probePair.side];probeInk.position.copy(a.root.position);probeInk.quaternion.copy(a.root.quaternion);probeInk.scale.copy(a.root.scale);}
+  for(let i=0;i<2;i++)if(probeInks[i]&&probePairs[i]){const a=apps[i],ink=probeInks[i];ink.position.copy(a.root.position);ink.quaternion.copy(a.root.quaternion);ink.scale.copy(a.root.scale);}
   model.updateWorldMatrix(true,true);const q=eye.getWorldQuaternion(new T.Quaternion());
   for(const b of badges){const p=b.p,px=pixels(eye,rect,pair[b.a.side]);p.position.copy(model.worldToLocal(b.a.root.localToWorld(b.origin.clone())));
    p.quaternion.copy(model.getWorldQuaternion(new T.Quaternion()).invert().multiply(q));const em=Math.min(12,Math.max(10,rect.width*.01)),width=Math.min(.19,em*4.2/px);p.scale.set(width,width*80/176,1);p.updateWorldMatrix(true,false);}
@@ -251,7 +252,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
  }
  function eligibleAxisMeshes(){const list=[];for(const a of apps){for(const o of a.bodies)if(axisFor(a.side,o))list.push(o);a.root.traverseVisible(o=>{if(o.isMesh&&o.userData.role==='lone-pair-region'&&axisFor(a.side,o))list.push(o);});}return list;}
  function armProbeFrame(d){
-  const members=eligibleAxisMeshes();if(probeInk)probeInk.traverse(o=>{if(o.isMesh&&live(o,scene))members.push(o);});
+  const members=eligibleAxisMeshes();for(const ink of probeInks)ink?.traverse(o=>{if(o.isMesh&&live(o,scene))members.push(o);});
   const arm={d,entries:[],seen:new Set()};probeArm=arm;
   for(const o of members){const entry={o,before:o.onAfterRender,g:o.geometry,m:o.material,world:o.matrixWorld.clone(),hook:null};
    entry.hook=function(renderer,origin,eye,geometry,material,...rest){
@@ -266,13 +267,27 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   if(!arm||arm.d!==d||rec.surface.frame!==d.surface.frame+1||!probeAllowed()){clearProbeArm();r.controls.setProbe(true,'等待实际模型画面');return;}
   const seen=new Set(arm.entries.filter(e=>arm.seen.has(e.o)&&e.o.geometry===e.g&&e.o.material===e.m&&e.o.matrixWorld.equals(e.world)&&live(e.o,scene)).map(e=>e.o));
   clearProbeArm();probeFrame={rec,seen};
-  if(probePair){
-   const first=axisFor(probePair.side,probePair.first),second=axisFor(probePair.side,probePair.second);
-   const ink=[];probeInk?.traverse(o=>{if(o.isMesh)ink.push(o);});
-   if(!first||!second||!seen.has(first.o)||!seen.has(second.o)||ink.length!==3||!ink.every(o=>seen.has(o)))r.controls.setProbe(true,'等待实际模型画面');
-   else r.controls.setProbe(true,probePair.text);
-  }else if(probeFirst)r.controls.setProbe(true,probeNote||((probeFirst.side?'B':'A')+' · '+probeFirst.label+' 已选，再点一个'));
-  else r.controls.setProbe(true,probeNote||'点两个端原子或孤对');
+  const results=probePairs.map((p,i)=>{
+   if(!p)return null;
+   const first=axisFor(i,p.first),second=axisFor(i,p.second),ink=[];
+   probeInks[i]?.traverse(o=>{if(o.isMesh)ink.push(o);});
+   const ready=!!first&&!!second&&seen.has(first.o)&&seen.has(second.o)&&ink.length===3&&ink.every(o=>seen.has(o));
+   return {side:i,full:ready?p.text:'等待实际模型画面',short:ready?p.short:(i?'B':'A')+' 等待画面'};
+  });
+  // Each specimen is authorized independently by its current actual
+  // source and three annotation meshes. A dropped B draw may not
+  // overwrite, fabricate or disqualify a freshly submitted A result.
+  if(results[0]&&results[1])r.controls.setProbe(true,results.map(p=>p.short).join(' | ')+' · 模型示意');
+  else {
+   const result=results.find(Boolean);
+   if(result&&probeFirst){
+    const pending=(probeFirst.side?'B':'A')+' '+probeFirst.label.replace('孤对','孤')+' '+(probeNote==='须在同一侧选择两个方向'?'需同侧':probeNote==='请选择另一个方向'?'另选':'已选');
+    const pieces=[];pieces[result.side]=result.short;pieces[probeFirst.side]=pending;
+    r.controls.setProbe(true,pieces.join(' | ')+' · 模型示意');
+   }else if(result)r.controls.setProbe(true,result.full);
+   else if(probeFirst)r.controls.setProbe(true,probeNote||((probeFirst.side?'B':'A')+' · '+probeFirst.label+' 已选，再点一个'));
+   else r.controls.setProbe(true,probeNote||'点两个端原子或孤对');
+  }
  }
  function probeSurface(rec,scope){return probe&&probeAllowed()&&probeFrame?.rec===rec&&rec===lease&&scope?.surface?.gl===rec.surface.gl&&scope.surface.frame===rec.surface.frame&&scope.surface.layout===rec.surface.layout;}
  function probeTarget(rec,scope,x,y){
@@ -289,8 +304,10 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
  }
  function chooseAxis(axis){
   if(!axis)return false;
-  if(probePair){clearProbeInk();probePair=null;probeFirst=null;}
-  if(!probeFirst){probeFirst=axis;probeNote='';return true;}
+  // A completed specimen remains independent while the other is
+  // sampled. Re-selecting a completed side retires only its own old
+  // geometry; an incomplete pair still rejects a cross-side endpoint.
+  if(!probeFirst){clearProbeInk(axis.side);probePairs[axis.side]=null;probeFirst=axis;probeNote='';return true;}
   if(probeFirst.side!==axis.side||probeFirst.i===axis.i){probeNote=probeFirst.side!==axis.side?'须在同一侧选择两个方向':'请选择另一个方向';return false;}
   const a=axisFor(probeFirst.side,probeFirst.o),b=axisFor(axis.side,axis.o);
   if(!a||!b){probeFirst=null;probeNote='所选方向已改变，请重新选择';return false;}
@@ -304,10 +321,11 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
     mesh.name='Selected directional angle '+id;mesh.userData={annotation:true,modelAngleProbe:true};mesh.renderOrder=9;group.add(mesh);
    }
   }catch(_){group.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});return false;}
-  pair[a.side].add(group);probeInk=group;
+  pair[a.side].add(group);probeInks[a.side]=group;
   const text=(a.side?'B':'A')+' '+a.label+'–'+b.label+' '+angle.toFixed(2)+'° · '+(a.bond&&b.bond?'模型键角':'示意方向');
-  probePair=F({side:a.side,key:a.key,first:a.o,second:b.o,indices:F([a.i,b.i]),angle,text,kind:'VSEPR-model-direction-angle',measured:false});
-  probeNote='';return true;
+  const short=(a.side?'B':'A')+' '+a.label.replace('孤对','孤')+'–'+b.label.replace('孤对','孤')+' '+angle.toFixed(2)+'°';
+  probePairs[a.side]=F({side:a.side,key:a.key,first:a.o,second:b.o,indices:F([a.i,b.i]),angle,text,short,kind:'VSEPR-model-direction-angle',measured:false});
+  probeFirst=null;probeNote='';return true;
  }
  function cancelPointer(){
   if(!held)return false;const h=held;held=null;

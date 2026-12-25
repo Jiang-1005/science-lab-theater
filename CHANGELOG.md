@@ -1,5 +1,11 @@
 # Changelog / 更新记录
 
+## Source snapshot 610 (2026-12)
+
+- Crystal coordination: inspect nearest-neighbor shells in NaCl, simple cubic, body-centered cubic and face-centered cubic models. Exact current geometry and visible markers determine record eligibility; a hidden or changed marker or missing current frame cannot yield a record.
+- Molecular geometry: independent A/B angle selection preserves the other side's valid observation and the original model. Existing history and shared experiment transitions are retained.
+- Audit 766 static HTTP resources, 1,313 local references, 544 JS/CJS and 5 inline scripts, 5 model checks and 10 compatibility checks. Eight same-version controlled interaction replays passed; no real device/physical instrument claim.
+
 ## Source snapshot 608 (2026-12)
 
 - Microscope: add horizontal/vertical adjustable reticle and model-linked scale observations while retaining raw ocular images and prior records.

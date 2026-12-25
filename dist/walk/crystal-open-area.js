@@ -5,8 +5,9 @@
  function install({THREE:T,scene,camera,renderer,canvas,viewport,campus,motion,core,stage,factory,makeCanvas,returnButton,scope,uncovered,resetKeys,reduced=()=>false,hidden=()=>false,teaching,evidence,panelFactory,document:doc,controlsHost}={}){
   if(!T?.Raycaster||!scene?.isScene||!camera?.isPerspectiveCamera||renderer?.domElement!==canvas||!viewport?.setPointerCapture||
      !factory?.create||!core?.solve||!stage?.buildApparatus||!motion?.step||!Array.isArray(campus?.colliders)||!returnButton?.querySelector||!scope||!uncovered||!resetKeys)return null;
+  const inspectCore=globalThis.CrystalInspectCore,inspectStage=globalThis.CrystalInspectStage;
   let island=null,solid=null;
-  try{island=factory.create({THREE:T,mount:scene,stage,core,makeCanvas});if(!island)return null;solid=island.collisionBounds();if(!solid)throw Error('crystal footprint missing');campus.colliders.push(solid);}
+  try{island=factory.create({THREE:T,mount:scene,stage,core,makeCanvas,inspectCore,inspectStage});if(!island)return null;solid=island.collisionBounds();if(!solid)throw Error('crystal footprint missing');campus.colliders.push(solid);}
   catch(_){island?.dispose();return null;}
   const V=(...a)=>new T.Vector3(...a),ray=new T.Raycaster(),span=returnButton.querySelector('span'),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),smooth=x=>x*x*(3-2*x);
   const model=island.model.root,plate=island.label,ink=island.furniture.getObjectByName('Inlaid identification ink'),site=factory.site,targets=[model,plate,ink].filter(Boolean),r0=.38;
@@ -44,7 +45,7 @@
    const eye=orbitReturn[0],a=camera.getWorldPosition(V()),next=fitEye(eye,layout(),true);if(!next||!route(a,eye)||!route(eye,a)){park();return;}
    setEye(next);orbitReturn=orbitReturn.slice(1);invalidateView();}
 
-  try{lesson=teaching?.create(core,evidence,verifyTeaching)??null;if(lesson&&panelFactory?.create&&doc&&controlsHost){shown=lesson.state().current;panel=panelFactory.create({document:doc,host:controlsHost,core,lesson,apply:applyTeaching,record:recordTeaching,cancel:cancelDraft,closed:verifyCurrent});}if(!panel)lesson=shown=null;}catch(_){panel?.dispose();panel=lesson=shown=null;}
+  try{lesson=teaching?.create(core,evidence,verifyTeaching,inspectCore)??null;if(lesson&&panelFactory?.create&&doc&&controlsHost){shown=lesson.state().current;panel=panelFactory.create({document:doc,host:controlsHost,core,lesson,inspectCore,apply:applyTeaching,record:recordTeaching,cancel:cancelDraft,closed:verifyCurrent});}if(!panel)lesson=shown=null;}catch(_){panel?.dispose();panel=lesson=shown=null;}
   function visible(o){for(let n=o;n;n=n.parent){if(!n.visible)return false;if(n===scene)return true;}return false;}
   function available(){return !dead&&visible(island.root)&&visible(model)&&visible(plate)&&targets.every(x=>scene.getObjectById(x.id)===x);}
   function layout(){const b=canvas.getBoundingClientRect?.();return b&&[b.left,b.top,b.width,b.height].every(Number.isFinite)&&b.width>=280&&b.height>=320?{left:b.left,top:b.top,width:b.width,height:b.height}:null;}
@@ -83,7 +84,7 @@
   }
   function finderRay(r,menu){
    const points=[],bb=island.bounds();if(!bb)return null;
-   model.traverseVisible(o=>{if(points.length<30&&o.isMesh&&(o.name==='atom-shell'||o.name==='atom-cut-faces'))points.push(o.getWorldPosition(V()));});
+   model.traverseVisible(o=>{if(points.length<30&&o.isMesh&&(o.name==='atom-shell'||o.name==='atom-cut-faces'||o.name==='coordination-center'||o.name==='coordination-neighbor'))points.push(o.getWorldPosition(V()));});
    points.push(bb.getCenter(V()));const cs=corners(bb).map(p=>p.project(camera));
    const xs=cs.map(p=>p.x),ys=cs.map(p=>p.y);
    const hit=(u,v)=>{if(!Number.isFinite(u)||!Number.isFinite(v)||Math.abs(u)>=1||Math.abs(v)>=1)return null;
@@ -138,17 +139,42 @@
    // lattice. Sample the actual projected atom/rod geometry, never weaken
    // the eight distinct real rays or ignore an opaque obstruction.
    if(n<8&&!bad){const atoms=[],frames=[];
-    model.traverseVisible(o=>{if(!o.isMesh)return;if(o.name==='atom-shell'||o.name==='atom-cut-faces'){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b0=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld),v=corners(b0).map(p=>p.project(camera));if(v.some(p=>p.z<=-1||p.z>=1))return;const xx=v.map(p=>p.x),yy=v.map(p=>p.y),a=[Math.min(...xx),Math.max(...xx),Math.min(...yy),Math.max(...yy)];atoms.push({a,size:(a[1]-a[0])*(a[3]-a[2])});}
+    model.traverseVisible(o=>{if(!o.isMesh)return;if(o.name==='atom-shell'||o.name==='atom-cut-faces'||o.name==='coordination-center'||o.name==='coordination-neighbor'){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b0=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld),v=corners(b0).map(p=>p.project(camera));if(v.some(p=>p.z<=-1||p.z>=1))return;const xx=v.map(p=>p.x),yy=v.map(p=>p.y),a=[Math.min(...xx),Math.max(...xx),Math.min(...yy),Math.max(...yy)];atoms.push({a,size:(a[1]-a[0])*(a[3]-a[2])});}
      else if(o.isInstancedMesh&&o.userData?.reference===true)frames.push(o);});
     atoms.sort((a,b)=>b.size-a.size);for(const {a}of atoms.slice(0,3))for(const u of [.25,.5,.75])for(const v of [.25,.5,.75])sample(a[0]+(a[1]-a[0])*u,a[2]+(a[3]-a[2])*v);
     if(n<8&&!bad){const m=new T.Matrix4(),w=new T.Matrix4();for(const o of frames)for(let i=0;i<o.count&&n<12&&!bad;i++){o.getMatrixAt(i,m);w.multiplyMatrices(o.matrixWorld,m);for(const y of [-.35,0,.35]){const p=V(0,y,0).applyMatrix4(w).project(camera);if(p.z>-1&&p.z<1)sample(p.x,p.y);}}}
    }
    return n>=8&&!bad?Object.freeze({points:n,span:[(x1-x0)*r.width/2,(y1-y0)*r.height/2]}):null;
   }
-  // The current teaching ledger does not own coordination inspection.
-  // A fresh geometric frame alone must never authorize its old record.
-  function matchesTeachingInspection(){return island.model.inspection?.()==null;}
-  function certifyReady(gl){if(!matchesTeachingInspection()){readyWitness=readyProof=null;return false;}const proof=readyVisible(),geo=proof?geometry():null,r=layout();if(!proof||!geo||!r){readyWitness=readyProof=null;return false;}readyProof=proof;readyWitness={geo,r,gl,key:stamp(),frame:renderer.info.render.frame,buf:[gl.drawingBufferWidth,gl.drawingBufferHeight]};return true;}
+  // Only the committed (or pending, actually shown) exact original shell may own a coordination frame.
+  function coordMarkers(){
+   const conf=shown?.options?.inspection,actual=island.model.inspection?.();
+   if(!conf)return actual==null?[]:null;
+   if(conf.mode!=='coord'||actual?.mode!=='coord'||actual.center?.primarySiteId!==conf.siteId||!inspectCore?.coordination)return null;
+   const shell=inspectCore.coordination(shown.solution,conf.siteId),nodes=[],guides=[];
+   if(!shell?.ok||shell.center.id!==actual.center.id||shell.nearest.length!==actual.nearest?.length||shell.nearest.some((x,i)=>x.id!==actual.nearest[i].id||x.element!==actual.nearest[i].element||x.position.some((v,j)=>v!==actual.nearest[i].position[j])))return null;
+   model.traverseVisible(o=>{if(o.isMesh&&(o.name==='coordination-center'||o.name==='coordination-neighbor'))nodes.push(o);if(o.isMesh&&o.name==='nearest-neighbor-guide')guides.push(o);});
+   const entries=[shell.center,...shell.nearest],scale=shown.solution.a*stage.WORLD_PER_NM,seen=new Set();
+   if(!(scale>0)||nodes.length!==entries.length||guides.length!==shell.count)return null;
+   for(const entry of entries){const node=nodes.find(o=>o.userData.site===entry.id&&o.userData.element===entry.element&&o.name===(entry===shell.center?'coordination-center':'coordination-neighbor'));if(!node||seen.has(node)||!node.visible||node.position.distanceTo(V(...entry.position).multiplyScalar(scale))>1e-7)return null;seen.add(node);}
+   const center=V(...shell.center.position).multiplyScalar(scale),taken=new Set();
+   for(const entry of shell.nearest){const b=V(...entry.position).multiplyScalar(scale),mid=center.clone().lerp(b,.5),dv=b.clone().sub(center),len=dv.length();
+    const g=guides.find(o=>!taken.has(o)&&o.position.distanceTo(mid)<1e-7&&Math.abs(o.scale.y-len)<1e-7);
+    if(!g||V(0,1,0).applyQuaternion(g.quaternion).dot(dv.normalize())<1-1e-7)return null;taken.add(g);}
+   return nodes;
+  }
+  function matchesTeachingInspection(){return coordMarkers()!==null;}
+  function coordVisible(nodes,r){
+   if(!nodes.length)return true;const all=objects();
+   function seen(o){const v=o.getWorldPosition(V()).project(camera);if(!v.toArray().every(Number.isFinite)||v.z<=-1||v.z>=1)return false;
+    const x=r.left+(v.x+1)*r.width/2,y=r.top+(1-v.y)*r.height/2;
+    for(const [dx,dy] of [[0,0],[3,0],[-3,0],[0,3],[0,-3]]){if(!rectPoint(x+dx,y+dy,r))continue;
+     ray.setFromCamera({x:(x+dx-r.left)*2/r.width-1,y:1-(y+dy-r.top)*2/r.height},camera);ray.near=camera.near;ray.far=camera.far;const hit=ray.intersectObject(o,false).find(solidHit);if(!hit)continue;ray.far=Math.min(ray.far,hit.distance+1e-6);if(ray.intersectObjects(all,false).find(solidHit)?.object===o)return true;}
+    return false;
+   }
+   return seen(nodes.find(o=>o.name==='coordination-center'))&&nodes.some(o=>o.name==='coordination-neighbor'&&seen(o));
+  }
+  function certifyReady(gl){const nodes=coordMarkers();if(nodes===null){readyWitness=readyProof=null;return false;}const proof=readyVisible(),geo=proof?geometry():null,r=layout();if(!proof||!geo||!r||!coordVisible(nodes,r)){readyWitness=readyProof=null;return false;}readyProof=proof;readyWitness={geo,r,gl,key:stamp(),frame:renderer.info.render.frame,buf:[gl.drawingBufferWidth,gl.drawingBufferHeight]};return true;}
   function readyFresh(){const w=readyWitness,gl=live();return mode==='ready'&&!orbitPress&&!hidden()&&scope()&&available()&&matchesTeachingInspection()&&!!readyProof&&!!w&&!!gl&&gl===w.gl&&w.frame===renderer.info.render.frame&&same(w.r,layout())&&w.key===stamp()&&w.buf[0]===gl.drawingBufferWidth&&w.buf[1]===gl.drawingBufferHeight&&w.geo===geometry();}
   function canEdit(){const w=drawWitness,gl=live();return !!lesson&&!!panel&&mode==='ready'&&image&&!press&&!orbitPress&&scope()&&available()&&matchesTeachingInspection()&&!!w&&!!gl&&w.gl===gl&&w.frame===renderer.info.render.frame&&w.key===stamp()&&same(w.r,layout());}
   function verifyTeaching(proof,target,purpose){return !!actualTicket&&proof===actualTicket&&proof.purpose===purpose&&proof.target===target&&proof.frame===renderer.info.render.frame&&target===shown&&panel?.collapsed()===true&&readyFresh();}
