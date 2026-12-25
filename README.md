@@ -1,78 +1,131 @@
-# 科学实验剧场 · Science Experiment Theater
+<p align="center">
+  <img src="docs/images/hero-zh.png" alt="科学实验剧场的科学教具主题主视觉" width="100%">
+</p>
 
-以真实可操作的三维虚拟教具辅助 K12 课堂讲解。老师选择学科、年级或知识点，进入同一科学广场的实验场景，调整模型中的参数、观察变化并比较记录。独立实验页也可按教学需要打开。
+<h1 align="center">科学实验剧场</h1>
 
-A browser-based K–12 science teaching environment with interactive 3D apparatus, editable model parameters, virtual observations, and independent experiment pages. The apparatus is the focus; the teacher supplies the explanation.
+<p align="center"><strong>把抽象知识变成可以操作、观察和讨论的实验。</strong></p>
+<p align="center">
+  <a href="https://science-lab-theater-jc.jiangcj05.chatgpt.site/">在线体验</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#实验图鉴">实验图鉴</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-[公开演示 / Public demo](https://science-lab-theater-jc.jiangcj05.chatgpt.site/) 当前线上为 v705，与本仓源码快照（602）属于不同发布序列，尚未同步；本仓源码不代表已经部署到该站。
+---
 
-## 运行 / Run
+科学实验剧场是面向 K12 课堂的浏览器三维虚拟教具项目。老师可以进入科学广场，找到对应学科和年级的实验，直接操作模型、调节参数、观察现象并比较数据；学生既能看见规律，也能提出自己的问题。
 
-无需安装 npm 依赖，也不需要账号、API 密钥或 CDN。完整保留 `dist/` 目录。使用 Python 3 启动静态服务：
+**不需要账号、不依赖外部 API 或 CDN。** 下载完整源码，在本地静态服务中即可运行。
 
-```sh
+> 在线演示和 GitHub 源码独立迭代。目前在线演示为 v705，仓库的运行源码为 602 公开审计快照。虚拟实验读数来自数学或几何模型，不是实物仪器测量。
+
+## 实验图鉴
+
+<p align="center">
+  <img src="docs/images/optics.png" width="48%" alt="凸透镜光具座：物屏、凸透镜、光屏与标尺">
+  <img src="docs/images/circuits.png" width="48%" alt="直流电路：串联和并联原始预设">
+</p>
+
+<p align="center">
+  <img src="docs/images/microscope.png" width="48%" alt="显微镜：目镜、物镜、载物台与调节旋钮">
+  <img src="docs/images/crystal.png" width="48%" alt="氯化钠晶胞：两类离子的空间排布">
+</p>
+
+以上为 602 公开源码模型的软件渲染配图，并非浏览器截图或实物照片。
+
+更多教具覆盖物理、化学、生物、数学、小学科学、地理、信息科技及通用技术。进入 [在线剧场](https://science-lab-theater-jc.jiangcj05.chatgpt.site/) 或本地科学广场，按学科、年级和知识点寻找适合课堂的实验。
+
+## 核心体验
+
+- **同场景探索**：从科学广场走进实验馆，就地操作真实三维模型，而不是只看静态插图。
+- **变量可调**：在已支持的教具中修改物距、质量、摩擦、温度、角度等科学参数，观察实时变化。
+- **模型数据可比较**：部分实验可保留原始采样、比较 A/B 条件、读取图表与记录；不同教具会明确自己的模型边界。
+- **教师优先**：教具负责演示，老师负责引导。支持独立实验页、投屏和教师跟做卡，减少不必要的界面干扰。
+- **离线可运行**：本地保存渲染与物理依赖，适合在网络不稳定的教学环境中使用。
+
+### 近期进展 · 602
+
+- 加速度：同轨单车 A/B 两轮真实模型采样、两点斜率及有符号位移。
+- 单摆：A/B 可分别设置释放角，保留同一原台架与真实计时记录。
+- 凝结杯：分别观察两杯和原测温片，纠正不可读背面误授权。
+- 显微镜：同实体开放承托升降、水平和垂直观察，返回原相机与记录。
+
+详见 [更新日志](CHANGELOG.md)。
+
+## 快速开始
+
+**需要：** Python 3、支持 WebGL 的现代浏览器。无需安装 npm 依赖。
+
+```bash
+git clone https://github.com/Jiang-1005/science-lab-theater.git
+cd science-lab-theater
 python3 -m http.server 8000 --directory dist
 ```
 
-Windows 上如使用 Python 启动器，可将 `python3` 换成 `py -3`。打开：
+Windows 可将 `python3` 换成 `py -3`。
 
-- [科学广场 / Interactive campus](http://localhost:8000/walk/index.html)
-- [剧场首页 / Theater home](http://localhost:8000/)
-- [实验目录 / Search and filter](http://localhost:8000/plaza/index.html)
-- [知识与实验 / Curriculum paths](http://localhost:8000/learning/routes.html)
-- [教师跟做卡 / Teacher cards](http://localhost:8000/exhibits/teacher-cards.html)
+打开以下本地入口：
 
-The site needs no dependency installation or external service. Serve `dist/` as the **HTTP document root**: campus navigation uses root-relative paths. A GitHub repository is not itself a running web server. If deploying to a repository subpath (e.g. GitHub project Pages), configure the serving base or adapt routing rather than assuming it works unchanged.
+- `http://localhost:8000/walk/index.html` — 科学广场
+- `http://localhost:8000/` — 剧场首页
+- `http://localhost:8000/plaza/index.html` — 学科与年级实验目录
+- `http://localhost:8000/learning/routes.html` — 知识与实验
+- `http://localhost:8000/exhibits/teacher-cards.html` — 教师跟做卡
 
-3D apparatus requires WebGL and a compatible browser. Some independent HTML pages also work under `file://`; test the exact browser/OS and keep all local dependencies. The local HTTP method is preferred for the integrated campus. No internet connection is needed for the supplied runtime assets; external scientific references are links, not bundled documents.
+建议将 `dist/` 作为 HTTP 服务根目录。部分独立实验页可直接打开 HTML，但整个广场包含根路径导航，不能直接假定运行于 GitHub Pages 仓库子路径；如需部署到子路径，请适配路由。
 
-## 目录 / Layout
+## 项目结构
 
-| 路径 / Path | 用途 / Purpose |
-|---|---|
-| `dist/walk/` | 科学广场实时场景、同一渲染器的馆内操作与教具目录 |
-| `dist/plaza/`, `dist/learning/` | 学科、学段、知识路径与实验索引 |
-| `dist/{motion,fluids,optical,circuits,thermal,acoustics,electromagnetism}/` | 力、流体、光、电、热、声的独立页、计算和阶段模型 |
-| `dist/{chemistry,biology,primary,math,geography,astronomy,information,computing,technology}/` | 化学、生物、小学科学、数学、地理、天文、信息与通用技术（实际存在的学科子目录） |
-| `dist/exhibits/`, `dist/lessons/`, `dist/sandbox/` | 专题演示、引导课和自由力学实验场 |
-| `dist/exhibits/vendor/`, `dist/sandbox/vendor/` | 本地 Three.js 与 Rapier 及其原许可文本 |
-| `scripts/` | 不依赖第三方包的语法、目录、链接和模型核对 |
-
-本仓保留当前静态运行源与已组装的馆内 bootstrap。`walk/index.html` 实际加载旧有 bundle 及独立扩展源；修改模块时必须检查入口真正加载的版本，若模块进入 bundle，应同步维护或完整重建。当前未提供独立的全量 bundle 构建器，不宣称生成链已完全自动化。
-
-`dist/plaza/catalog/catalog.json` 与 `catalog.js` 同步维护。目录标签区分学段和明确年级，不将拓展知识点或已有引导入口冒充独立实验。当前目录列有 69 个互动入口及 6 个引导入口；它们不是 75 个已经完成真机验收的实验。
-
-## 教师离线使用 / Teacher reuse
-
-将完整静态目录保存到本地后，按前述方式离线启动，老师可直接打开独立教具页面。学习数据和读数为页面内虚拟模型结果，不是实物传感器记录。先在实际教室设备上预演，按教材与课程目标选取内容。单独制作教师培训压缩包时，应选定所需独立页并保留全部引用依赖；不要把广场或课堂 iframe 套壳当作独立教具。
-
-This source snapshot represents the full theater, not a replacement for a selected teacher-training ZIP. The project includes a teacher follow-along card and a [classroom-use guide](dist/public-guide.html). Avoid entering personal student information.
-
-## 核验 / Checks
-
-从项目根运行：
-
-```sh
-python3 scripts/check-links.py
-node scripts/check.mjs
-node scripts/check-portability.cjs
+```text
+science-lab-theater/
+├── dist/
+│   ├── walk/          # 科学广场、馆内模型和交互
+│   ├── plaza/         # 学科与年级实验目录
+│   ├── learning/      # 知识点和学习路径
+│   ├── exhibits/      # 独立专题教具与教师资料
+│   ├── motion/        # 力学与运动
+│   ├── optical/       # 光学
+│   ├── circuits/      # 电路
+│   ├── fluids/        # 流体
+│   ├── thermal/       # 热学
+│   ├── chemistry/     # 化学
+│   ├── biology/       # 生物
+│   └── ...            # 其他学科与本地资源
+├── scripts/           # 可复跑的链接、语法与模型检查
+├── docs/              # 项目说明与视觉资料
+├── CHANGELOG.md
+└── THIRD_PARTY_NOTICES.md
 ```
 
-第一项核对静态 HTML/CSS/Markdown 与目录文件引用的本地文件；第二项解析 JavaScript、核对双目录数据，执行独立化学、电路、光学和自由力学测试；第三项核对10个本地 CommonJS 模块及 SVG 绘图的实际调用，无须旧工作区路径。无需 npm 安装。
+使用浏览器原生 HTML、CSS、JavaScript、Three.js 与 Rapier。馆内广场共用原场景和渲染器；各实验使用专属模型与交互模块。保留完整本地依赖和原第三方许可证。
 
-科学模型、同场景几何、受控 DOM 与计算测试是不同验收层级。此源码发布候选通过本地静态及 Node 核对、真实场景受控渲染的抽样复验；独立实验页和馆内整合是分别验收的，未由真实 Chrome/GPU、实体手机、真实课堂或物理仪器完成全面同版验收。所选37项已有目录访问入口，不等于每项所有独立操作均已原生馆内实现，也不代表全能力真机验收。不能从可运行代码、目录数量或示意图推论实物精度、教学效果或完整 K12 覆盖。每页的模型边界和有效条件仍然适用。
+## 教学与质量
 
-The code is educational simulation, not a calibrated measurement instrument, laboratory safety guide, or empirical teaching-outcome claim. A new SVG preview is an illustration, never a screenshot of a tested classroom/device.
+当前目录包含 **69 个互动入口、6 个引导入口**，不是 75 个已经完成真机验收的实验。此前为教师培训单独整理的 37 件独立教具，是另外一个受控交付包；本仓库是完整科学剧场源码。按教材和课堂目标选取实验，课前在实际设备预演。请勿输入学生身份信息。
 
-## 更新与贡献 / Updates and contributions
+运行公开版自检：
 
-- 修改一个实验，保留原科学公式及明确的量纲、有效区间、原状态/记录契约；模型变化应写清楚科学理由。
-- 若可能，提供同一版窄屏/宽屏复现、模型正确性检查、正反交互案例，并把旧失败与新增失败分列。真机和浏览器测试请单独标注。
-- 提交应仅包含所需代码、测试源和可合法分发的素材。不要提交凭据、账号标识、学生或企业资料、私有审计日志、旧备份、未经确认的图像或统计数据。对新增依赖保留来源、版本和许可证。
-- 先通过回归和审核再合并，不能因为发布速度降低实验质量。公开站点部署与源代码更新分开进行。
+```bash
+python3 scripts/check-links.py
+node scripts/check.mjs
+```
 
-## 许可 / Licensing
+602 运行源码公开审计覆盖 762 个静态文件的 HTTP 字节回读、1,307 个本地引用、541 个 JS/CJS 及 5 段内联脚本、5 组独立模型检查与 10 组兼容性检查。显微镜、压力入口及自然搜索也完成双尺寸受控场景回归。**这些检查不等同于真实 Chrome/GPU、手机、物理实验或真实课堂效果的全面验收。**
 
-Third-party software is provided under its respective license; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Public visibility alone is not a grant of an open-source license. No project-wide open-source license has been designated in this snapshot; the project owner must explicitly select one before others can rely on extended redistribution/modification rights for the original project code.
+## 参与改进
 
-第三方文件的许可证不自动覆盖本项目的原创部分。公开源码不等于项目已选定开源许可。欢迎提出问题和改进建议，实际许可范围以权利人明确授予为准。
+欢迎提供实际复现步骤、课堂使用反馈和改进建议。
+
+- 科学公式、量纲、模型有效区间与记录契约优先。
+- 不使用凭据、学生或企业资料、私有审计日志、备份和未经许可的素材。
+- 提交前运行公开自检；新增依赖注明来源、版本与许可证。
+- 重要交互需要真实可复现的正反测试，把软件模型验证与实机、实物测量分开记录。
+
+公开源码持续更新，只合入实际通过质量与公开审计的改进。新功能开发、在线站点部署与教师离线包是独立版本。
+
+## 许可
+
+第三方软件按各自许可证提供，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+仓库公开可见并不表示已经选定项目级开源许可证。本项目原创部分尚未指定通用开源许可，使用和再分发范围以权利人明确授予为准。
