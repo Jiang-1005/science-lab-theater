@@ -2150,6 +2150,19 @@ function requestBenchInspection(r,requested){
 }
 function clearScreenDrag(){
  const id=screenDrag?.id,g=screenDrag;
+ if(g?.plan.kind==='prismScreen'){
+   const r=g.station,stage=g.plan.draw.stage;prismScreenDraw=null;stage.retireReceiver();
+   if(g.seen&&g.live!==g.seen&&r.stage===stage&&r.session?.getState()===g.live&&stage.view().solution===g.live.solution){
+     const restored=r.session.dispatch('screen',g.seen.screenShift);if(restored!==g.live)paintRoom(r,restored);
+   }
+ }
+ if(g?.plan.kind==='microscopeTraverse'){
+   const r=g.station,axis=g.plan.axis;
+   microscopeTraverseDraw=null;r.stage?.retireTraverse?.();
+   if(g.seen&&g.live!==g.seen&&r.session?.getState()===g.live&&r.stage?.view().state===g.live.solution){
+     const restored=r.session.dispatch(axis,g.seen[axis]);if(restored!==g.live)paintRoom(r,restored);
+   }
+ }
  if(g?.plan.kind==='galvanicTap')galvanicHall?.native.showKeyPress(null);
  if(g?.plan.kind==='cubeLayout')g.station.stage?.clearWorkshopPreview?.();
  if(g?.plan.kind==='frontLift'&&g.plan.parameter==='front'){
@@ -2170,7 +2183,7 @@ function screenRay(e){
 }
 // The native microscope's direct controls use the actual presented
 // viewport, not their drawn labels or a parallel session.
-let microscopeObjectiveDraw=null;
+let microscopeObjectiveDraw=null,microscopeTraverseDraw=null;
 // A real tap on the mounted brass key brings the same instrument nearer.
 // In close view the valve is momentary. Only displayed simulation time
 // enters the existing exact-dose lesson; no hidden dosing, overlay or refill.
@@ -2607,6 +2620,109 @@ function microscopeFocusPlan(r,e){
  const cast=screenRay(e),plan=cast&&r.stage.planFocus(cast,scene);
  return plan?.origin===draw.solution.z?{...plan,kind:'microscopeFocus',draw,at:e.timeStamp,type:e.pointerType}:null;
 }
+function microscopeTraverseCanvas(e){
+ if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return false;
+ const top=document.elementFromPoint?.(e.clientX,e.clientY);
+ return top===canvas||top===root;
+}
+function stopMicroscopeTraverse(){
+ if(screenDrag?.plan.kind==='microscopeTraverse')clearScreenDrag();
+ microscopeTraverseDraw?.r.stage?.retireTraverse?.();microscopeTraverseDraw=null;
+}
+function microscopeTraverseScope(r){
+ return microscopeObjectiveScope(r)&&document.hasFocus?.()!==false&&document.visibilityState!=='hidden'&&
+   root.isConnected!==false&&canvas.isConnected!==false&&lensRecordCanvasVisible()&&inRoom()&&
+   r.anchor&&scene?.getObjectById(r.anchor.id)===r.anchor&&scene?.getObjectById(r.stage.root.id)===r.stage.root&&worldVisible(r.anchor)&&worldVisible(r.stage.root)&&
+   (!screenDrag||screenDrag.plan.kind==='microscopeTraverse'&&screenDrag.station===r)&&
+   !drag&&typeof r.stage?.prepareTraverse==='function';
+}
+function prepareMicroscopeTraverse(r,display,origin,view){
+ microscopeTraverseDraw=null;r?.stage?.retireTraverse?.();
+ if(!microscopeTraverseScope(r)||display!==renderer||origin!==scene||view!==camera)return null;
+ const rect=microscopeObjectiveRect(),surface=rect&&forceReadSurface(display);
+ if(!surface)return null;
+ const q=r.session.getState().solution;
+ if(q!==r.stage.view().state)return null;
+ const token=r.stage.prepareTraverse(display,origin,view,surface);
+ return token?{r,stage:r.stage,display,origin,view,rect,surface,q,token}:null;
+}
+function presentMicroscopeTraverse(p){
+ if(!p||p.display!==renderer||p.origin!==scene||p.stage!==p.r.stage||!microscopeTraverseScope(p.r)||p.q!==p.r.session.getState().solution||
+   p.q!==p.r.stage.view().state||p.rect.key!==microscopeObjectiveRect()?.key){
+   p?.r.stage?.retireTraverse?.();microscopeTraverseDraw=null;return null;
+ }
+ const shown=forceReadSurface(p.display),proof=p.r.stage.presentTraverse(p.token,shown);
+ return microscopeTraverseDraw=proof?{...p,surface:shown,proof}:null;
+}
+function microscopeTraverseReceipt(r,mesh){
+ const p=microscopeTraverseDraw,now=p&&forceReadSurface(renderer),rect=microscopeObjectiveRect();
+ if(!p||p.r!==r||p.stage!==r.stage||p.display!==renderer||p.origin!==scene||!microscopeTraverseScope(r)||!now||now.frame!==p.surface.frame||now.gl!==p.surface.gl||
+    now.layout!==p.surface.layout||rect?.key!==p.rect.key||p.q!==r.session.getState().solution||
+    p.q!==r.stage.view().state||p.view!==camera||!r.stage.validTraverse(p.proof,mesh))return null;
+ return p;
+}
+function microscopeTraversePlan(r,e){
+ if(!Number.isFinite(e.timeStamp)||(e.type==='pointerdown'&&e.buttons!==1)||!microscopeTraverseCanvas(e)||
+   !microscopePresentedInput(r,e))return null;
+ const p=microscopeTraverseReceipt(r),cast=p&&screenRay(e);
+ if(!cast)return null;
+ const plan=r.stage.planTraverse(cast,scene,camera,p.rect.v,e,p.proof);
+ return plan&&['x','y'].includes(plan.axis)&&plan.origin===p.q[plan.axis]?
+   {...plan,kind:'microscopeTraverse',draw:p,at:e.timeStamp,type:e.pointerType}:null;
+}
+function microscopeTraverseSameHost(g){
+ const r=g.station,p=g.plan.draw,now=forceReadSurface(renderer),rect=microscopeObjectiveRect();
+ return p.stage===r.stage&&p.display===renderer&&p.origin===scene&&microscopeTraverseScope(r)&&now&&now.gl===p.surface.gl&&now.layout===p.surface.layout&&rect?.key===p.rect.key&&
+   p.view===camera&&p.proof.world.equals(camera.matrixWorld)&&p.proof.projection.equals(camera.projectionMatrix)&&
+   p.proof.parent===r.stage.root.parent&&p.proof.model.equals(r.stage.root.matrixWorld)&&
+   r.session.getState()===g.live&&r.stage.view().state===g.live.solution;
+}
+function microscopeTraverseEvent(g,e,up){
+ return e.isPrimary===true&&(up?e.button===0:e.button===0||e.button===-1)&&e.buttons===(up?0:1)&&
+   e.pointerType===g.plan.type&&Number.isFinite(e.timeStamp)&&e.timeStamp>=g.lastPointerTime&&
+   root.hasPointerCapture?.(g.id)&&microscopeTraverseCanvas(e)&&microscopeTraverseSameHost(g)&&
+   // Original ocular/journal overlays remain blocking even in held mode.
+   microscopePresentedInput(g.station,e);
+}
+function commitMicroscopeTraverseDrag(g,e,up){
+ if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.lastPointerTime)return;
+ if(!microscopeTraverseEvent(g,e,up)){clearScreenDrag();return;}
+ const r=g.station,p=microscopeTraverseReceipt(r,g.plan.mesh);
+ g.lastPointerTime=e.timeStamp;
+ // If our last change has not actually appeared on the same wheel, retain
+ // at most the latest live move. Never let release/cancel finish unseen q.
+ if(!p||p.q!==g.live.solution){if(up)clearScreenDrag();else if(g.live!==g.seen)g.traversePending={pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:e.button,buttons:e.buttons,timeStamp:e.timeStamp,clientX:e.clientX,clientY:e.clientY};else clearScreenDrag();return;}
+ g.traversePending=null;
+ if(!g.active){
+   const length=Math.hypot(e.clientX-g.x,e.clientY-g.y);if(length<3)return;
+   const k=3/length,edge={clientX:g.x+(e.clientX-g.x)*k,clientY:g.y+(e.clientY-g.y)*k};
+   if(!microscopeTraverseCanvas(edge)||!microscopePresentedInput(r,edge)){clearScreenDrag();return;}
+   const ray=screenRay(edge),v=ray&&g.plan.sample(ray.ray,edge.clientX,edge.clientY);
+   if(!Number.isFinite(v)){clearScreenDrag();return;}g.traverseBaseline=v;g.active=true;
+ }
+ // The shared screenRay reuses a Raycaster; take the endpoint only
+ // after sampling the original 3 CSS px dead-zone boundary.
+ const cast=screenRay(e),travel=cast&&g.plan.sample(cast.ray,e.clientX,e.clientY);
+ if(!Number.isFinite(travel)||!Number.isFinite(g.traverseBaseline)){clearScreenDrag();return;}
+ const before=g.live,axis=g.plan.axis,limit=window.MicroscopeCore.limits[axis],
+   value=Math.max(-limit,Math.min(limit,Math.round((g.plan.origin+travel-g.traverseBaseline)/10)*10))||0;
+ if(value===before[axis])return;
+ // Only the touched axis is snapped: do not snap the historical other axis.
+ g.live=r.session.dispatch(axis,value);
+ if(g.live!==before){microscopeTraverseDraw=null;r.stage.retireTraverse();paintRoom(r,g.live);}
+}
+function drawMicroscopeTraverseHeld(g){
+ const r=g.station;
+ if(!root.hasPointerCapture?.(g.id)||!microscopeTraverseSameHost(g)){clearScreenDrag();return;}
+ const frame=prepareMicroscopeTraverse(r,renderer,scene,camera);
+ if(!frame){clearScreenDrag();return;}
+ try{renderer.render(scene,camera);}catch(_){clearScreenDrag();return;}
+ const p=presentMicroscopeTraverse(frame);
+ if(!p||!r.stage.validTraverse(p.proof,g.plan.mesh)){clearScreenDrag();return;}
+ g.seen=g.live;
+ const next=g.traversePending;g.traversePending=null;
+ if(next&&screenDrag===g)commitMicroscopeTraverseDrag(g,next,false);
+}
 function commitMicroscopeLightDrag(g,e,up){
  if(e.isPrimary!==true||(e.button!==0&&(up||e.button!==-1))||e.buttons!==(up?0:1)||
     e.pointerType!==g.plan.type||!Number.isFinite(e.timeStamp)||e.timeStamp<g.lastPointerTime||
@@ -2781,6 +2897,115 @@ function commitCupLift(g,e,up){
 }
 let prismSourceDraw=null;
 function invalidatePrismSourceFrame(){prismSourceDraw=null;}
+ // Actual same-screen input owner. A pending slider value is not a
+ // committed physical screen position until its own receiver is drawn.
+ let prismScreenDraw=null,prismScreenPageActive=true;
+ function stopPrismScreen(){
+   if(screenDrag?.plan.kind==='prismScreen')clearScreenDrag();
+   prismScreenDraw?.stage.retireReceiver?.();prismScreenDraw=null;
+ }
+ function prismScreenCanvas(e){
+   if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return false;
+   const top=document.elementFromPoint?.(e.clientX,e.clientY);
+   return top===canvas||top===root;
+ }
+ function prismScreenScope(r){
+   return !!(prismScreenPageActive&&r&&r===physicalRoom&&r===opticalHall?.room&&r.labName==='三棱镜色散'&&r.session&&
+     typeof r.stage?.prepareReceiver==='function'&&r.controls?.element.hidden===false&&!tableOwns(r)&&
+     !opticalLocalTrip&&!opticalLocalReturn&&!opticalQueuedMode&&!inspectionRoom&&!opticalBenchImageOnCanvas&&!opticalNearDraw&&!slitOnCanvas&&
+     !roomTransit&&!path.length&&!busy()&&!document.hidden&&document.visibilityState!=='hidden'&&document.hasFocus?.()!==false&&!$('destinations').open&&
+     closeToBench()&&inRoom()&&slitFinderSurface()&&r.anchor&&scene?.getObjectById(r.anchor.id)===r.anchor&&worldVisible(r.anchor)&&
+     scene?.getObjectById(r.stage.root.id)===r.stage.root&&worldVisible(r.stage.root)&&!drag&&
+     (!screenDrag||screenDrag.plan.kind==='prismScreen'&&screenDrag.station===r));
+ }
+ function preparePrismScreen(r,display,origin,view){
+   prismScreenDraw=null;r?.stage?.retireReceiver?.();
+   if(!prismScreenScope(r)||display!==renderer||origin!==scene||view!==camera)return null;
+   const rect=microscopeObjectiveRect(),surface=rect&&forceReadSurface(display),q=r.session.getState();
+   if(!surface||q.solution!==r.stage.view().solution)return null;
+   const token=r.stage.prepareReceiver(display,origin,view,surface);
+   return token?{r,stage:r.stage,display,origin,view,rect,surface,q,token}:null;
+ }
+ function presentPrismScreen(p){
+   if(!p||p.stage!==p.r.stage||p.display!==renderer||p.origin!==scene||p.view!==camera||!prismScreenScope(p.r)||
+      p.q!==p.r.session.getState()||p.q.solution!==p.stage.view().solution||p.rect.key!==microscopeObjectiveRect()?.key){
+     p?.stage.retireReceiver?.();prismScreenDraw=null;return null;
+   }
+   const shown=forceReadSurface(p.display),proof=p.stage.presentReceiver(p.token,shown);
+   return prismScreenDraw=proof?{...p,surface:shown,proof}:null;
+ }
+ function prismScreenReceipt(r,mesh,material){
+   const p=prismScreenDraw,now=p&&forceReadSurface(renderer),rect=microscopeObjectiveRect();
+   if(!p||p.r!==r||p.stage!==r.stage||p.display!==renderer||p.origin!==scene||p.view!==camera||!prismScreenScope(r)||!now||
+      now.frame!==p.surface.frame||now.gl!==p.surface.gl||now.layout!==p.surface.layout||rect?.key!==p.rect.key||
+      p.q!==r.session.getState()||p.q.solution!==r.stage.view().solution||!p.stage.validReceiver(p.proof,mesh,material))return null;
+   return p;
+ }
+ function prismScreenPlan(r,e){
+   if(!Number.isFinite(e.timeStamp)||!prismScreenCanvas(e)||!opticalOldReady()||
+      e.type==='pointerdown'&&(e.button!==0||e.buttons!==1||e.isPrimary!==true||typeof e.pointerType!=='string'||!e.pointerType))return null;
+   const p=prismScreenReceipt(r),cast=p&&screenRay(e);
+   if(!cast)return null;
+   const plan=window.SciencePrismScreenGrab?.plan(window.THREE,{stage:r.stage,raycaster:cast,opaqueRoots:[campus.root],initial:p.q.screenShift});
+   return plan&&prismScreenReceipt(r,plan.mesh,plan.material)?{...plan,kind:'prismScreen',draw:p,at:e.timeStamp,type:e.pointerType}:null;
+ }
+ function prismScreenNearest(r,e){
+   if(r?.labName!=='三棱镜色散'||r!==physicalRoom||tableOwns(r)||!closeToBench()||r.controls?.element.hidden!==false||
+      !Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return false;
+   const cast=screenRay(e);
+   return !!(cast&&window.SciencePrismScreenGrab?.receiverHit({stage:r.stage,raycaster:cast,opaqueRoots:[campus.root]}));
+ }
+ function prismScreenSameHost(g){
+   const r=g.station,p=g.plan.draw,now=forceReadSurface(renderer),rect=microscopeObjectiveRect();
+   if(p.stage!==r.stage||p.display!==renderer||p.origin!==scene||p.view!==camera)return false;
+   r.stage.root.updateWorldMatrix(true,false);camera.updateMatrixWorld(true);
+   return !!(p.stage===r.stage&&p.display===renderer&&p.origin===scene&&p.view===camera&&prismScreenScope(r)&&now&&now.gl===p.surface.gl&&
+      now.layout===p.surface.layout&&rect?.key===p.rect.key&&p.proof.world.equals(camera.matrixWorld)&&p.proof.projection.equals(camera.projectionMatrix)&&
+      p.proof.parent===r.stage.root.parent&&p.proof.model.equals(r.stage.root.matrixWorld)&&r.session.getState()===g.live&&
+      r.stage.view().solution===g.live.solution);
+ }
+ function prismScreenEvent(g,e,up){
+   return e.isPrimary===true&&(up?e.button===0:e.button===0||e.button===-1)&&e.buttons===(up?0:1)&&e.pointerType===g.plan.type&&
+      e.pointerId===g.id&&Number.isFinite(e.timeStamp)&&e.timeStamp>=g.lastPointerTime&&root.hasPointerCapture?.(g.id)&&
+      prismScreenCanvas(e)&&prismScreenSameHost(g);
+ }
+ function applyPrismScreenSample(g,e){
+   // Preserve original 5px activation gate AND its un-subtracted endpoint.
+   if(!g.active&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<5)return true;
+   const offset=screenDragOffset(g,e);
+   if(!Number.isInteger(offset))return false;
+   if(offset===g.live.screenShift)return true;
+   const before=g.live;
+   g.live=g.station.session.dispatch('screen',offset);g.last=g.live.screenShift;
+   if(g.live!==before){prismScreenDraw=null;g.plan.draw.stage.retireReceiver();paintRoom(g.station,g.live);}
+   return true;
+ }
+ function commitPrismScreenMove(g,e){
+   if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.lastPointerTime)return;
+   if(!prismScreenEvent(g,e,false)){clearScreenDrag();return;}
+   g.lastPointerTime=e.timeStamp;
+   if(!prismScreenReceipt(g.station,g.plan.mesh,g.plan.material)){
+     if(g.live===g.seen){clearScreenDrag();return;}
+     g.prismScreenPending={pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:e.button,buttons:e.buttons,
+       timeStamp:e.timeStamp,clientX:e.clientX,clientY:e.clientY};return;
+   }
+   g.prismScreenPending=null;
+   if(!applyPrismScreenSample(g,e))clearScreenDrag();
+ }
+ function submitPrismScreenFrame(g){
+   if(!root.hasPointerCapture?.(g.id)||!prismScreenSameHost(g))return false;
+   const p=preparePrismScreen(g.station,renderer,scene,camera);if(!p)return false;
+   try{renderer.render(scene,camera);}catch(_){p.stage.retireReceiver();prismScreenDraw=null;return false;}
+   const seen=presentPrismScreen(p);
+   if(!seen||!seen.stage.validReceiver(seen.proof,g.plan.mesh,g.plan.material)||!root.hasPointerCapture?.(g.id)||!prismScreenSameHost(g))return false;
+   g.seen=g.live;return true;
+ }
+ function drawPrismScreenHeld(g){
+   if(!submitPrismScreenFrame(g)){clearScreenDrag();return;}
+   const next=g.prismScreenPending;g.prismScreenPending=null;
+   if(next&&screenDrag===g)commitPrismScreenMove(g,next);
+ }
+
 function prismSourceScope(r){
  return r?.labName==='三棱镜色散'&&r===physicalRoom&&typeof r.stage?.planPrismSource==='function'&&
   typeof canvas!=='undefined'&&r.controls?.element.hidden===false&&closeToBench()&&!roomTransit&&!path.length&&
@@ -3186,13 +3411,15 @@ function getScreenGrab(e){
    const light=microscopeLightPlan(r,e);
    if(light)return light;
    const focus=microscopeFocusPlan(r,e);if(focus)return focus;
+   const traverse=microscopeTraversePlan(r,e);if(traverse)return traverse;
+   if(r.stage.isTraverseNearest?.(pointer,scene))return null;
    const plan=window.ScienceMicroscopeSlideGrab?.plan(window.THREE,{stage:r.stage,core:window.MicroscopeCore,raycaster:pointer,opaqueRoots:[campus.root]});
    if(!plan)return null;
    const state=r.session.getState();
    return {kind:'slide',origin:{x:state.x,y:state.y},sample:plan.sample};
  }
  const source=typeof prismSourcePlan==='function'&&prismSourcePlan(r,e);
- return source||window.SciencePrismScreenGrab?.plan(window.THREE,{stage:r.stage,raycaster:pointer,opaqueRoots:[campus.root],initial:r.session.getState().screenShift})||null;
+ return source||prismScreenPlan(r,e)||null;
 }
 const filterPaperTap=window.ScienceFilterPaperTap;
 function paperTarget(e,r,state){
@@ -3448,6 +3675,7 @@ function requestOpticalMode(mode){
  return false;
 }
 function opticalDeparture(r){
+ if(r===opticalHall?.room)stopPrismScreen();
  retireSlitFinder();opticalFinderPending=null;
  if(!opticalHall||r!==opticalHall.room)return;cancelOpticalFinder();opticalPrismReceipt=null;
  if(!opticalLocalReturn||opticalLocalReturn.route!==path)opticalQueuedMode=null;
@@ -3487,7 +3715,7 @@ function opticalNearFrame(t){
  if(!Number.isSafeInteger(display.info?.render?.frame)||!dayDrawCommitted(display,origin,gl,before)){opticalHall.lab.leaveNear();return false;}
  opticalNearDraw=true;last=t;opticalHall.lab.present(opticalFrameInput(view));return true;
 }
-function invalidateOpticalHall(){retireSlitFinder();opticalFinderPending=null;opticalPrismReceipt=null;opticalQueuedMode=null;if(opticalHall?.slit?.active())opticalHall.slit.invalidate();if(opticalHall?.lab.active())opticalHall.lab.invalidate();if(opticalLocalTrip){opticalLocalTrip=null;opticalHall.departure=null;}}
+function invalidateOpticalHall(){stopPrismScreen();retireSlitFinder();opticalFinderPending=null;opticalPrismReceipt=null;opticalQueuedMode=null;if(opticalHall?.slit?.active())opticalHall.slit.invalidate();if(opticalHall?.lab.active())opticalHall.lab.invalidate();if(opticalLocalTrip){opticalLocalTrip=null;opticalHall.departure=null;}}
 function slitFrame(t){
  if(!slitOwns(physicalRoom))return false;
  if(!slitScope()){opticalHall.slit.invalidate();last=t;return true;}
@@ -4065,7 +4293,7 @@ function deactivateRoom(leave=false){
  if(leftPorcelainInputOwned())leftPorcelainStop('departure');
  if(massTicket||massPending)massStop('departure');if(leave)massHandback=false;
  const r=physicalRoom;if(!r)return;
- if(r===roomMap.get('biology'))microscopeInspection?.depart();
+ if(r===roomMap.get('biology')){stopMicroscopeTraverse();microscopeInspection?.depart();}
  if(r.stationId==='physics-lens')retireLensRecord(r);
  if(r.waterRecords){waterRecordDraw=null;syncWaterRecords(r,null);}
  if(condensationHall?.room===r)condensationHall.suspend();
@@ -4145,6 +4373,7 @@ function activateRoom(){
    r.stage=r.createStage();r.session=r.createSession();
    if(!r.stage||!r.session)return false;
    r.controls=r.createControls($('live-bench-anchor'),(action,value)=>{
+    if(r===opticalHall?.room&&screenDrag?.plan.kind==='prismScreen'&&['incidence','screen','reset','mode'].includes(action))stopPrismScreen();
     if(r===roomMap.get('biology')&&microscopeInspection?.blocks())return false;
     if(condensationHall?.blocksOld(r))return false;
     if(tableOwns(r))return false;
@@ -5651,12 +5880,12 @@ canvas.addEventListener('webglcontextlost',cancelCellFinderTrip);
 canvas.addEventListener('webglcontextlost',retireSlitFinder);
 canvas.addEventListener('webglcontextlost',reliabilityFinderCancel);
 canvas.addEventListener('webglcontextlost',()=>{if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);});
-canvas.addEventListener('webglcontextlost',()=>{microscopeInspection?.park('contextlost');circuitCompare?.close('画布失效');leftPorcelainStop('contextlost');massStop('contextlost');});
+canvas.addEventListener('webglcontextlost',()=>{stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('contextlost');circuitCompare?.close('画布失效');leftPorcelainStop('contextlost');massStop('contextlost');});
 addEventListener('blur',()=>circuitCompare?.close('窗口失焦'));
 addEventListener('pagehide',()=>circuitCompare?.close('离开页面'));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)circuitCompare?.close('页面隐藏');});
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden)microscopeInspection?.park('hidden');
+ if(document.hidden){stopMicroscopeTraverse();microscopeInspection?.park('hidden');}
  if(document.hidden){leftPorcelainStop('hidden');massStop('hidden');}
  if(document.hidden&&physicalRoom?.stationId==='physics-lens'){physicalRoom.controls?.cancelClear?.();retireLensRecord(physicalRoom);}
  if(document.hidden)weakAcidHall?.suspend();weakAcidMount?.revoke();
@@ -5677,12 +5906,12 @@ document.addEventListener('visibilitychange',()=>{
  }
  if(!document.hidden)restartFinderPreview();
 });
-addEventListener('pageshow',()=>{weakAcidHall?.journalPageShow();moleculePageActive=true;physicsSoundHall?.resume();physicsInclineHall?.resume();physicsPendulumHall?.resume();physicsAccelerationHall?.resume();physicsBuoyancy?.resume();biologyLeaf?.resume();biologyCell?.resume();if(directory.open&&!lab.open)restartFinderPreview();});
+addEventListener('pageshow',()=>{stopPrismScreen();prismScreenPageActive=true;weakAcidHall?.journalPageShow();moleculePageActive=true;physicsSoundHall?.resume();physicsInclineHall?.resume();physicsPendulumHall?.resume();physicsAccelerationHall?.resume();physicsBuoyancy?.resume();biologyLeaf?.resume();biologyCell?.resume();if(directory.open&&!lab.open)restartFinderPreview();});
 addEventListener('pagehide',()=>retireHeatRecords(heatHallStation));
-addEventListener('pagehide',()=>{microscopeInspection?.park('pagehide');crystalArea?.cancelFinder();leftPorcelainStop('pagehide');massStop('pagehide');if(physicalRoom?.stationId==='physics-lens'){physicalRoom.controls?.cancelClear?.();retireLensRecord(physicalRoom);}weakAcidHall?.journalPageHide();weakAcidMount?.revoke();moleculePageActive=false;moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();condensationHall?.suspend();physicsSoundHall?.park();physicsInclineHall?.park();physicsPendulumHall?.park();physicsAccelerationHall?.park();crystalArea?.retire();thermalArea?.retire();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.park();biologyLeaf?.park();biologyCell?.park();retireScienceHereDraw();retireFinderPreview(false);if(cubeNear)cancelCubeNear();if(fractionView)closeFractionView();if(circleView)closeCircleView();cancelStir('pagehide');if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.frontLooking)endBenchInspection();if(screenDrag?.plan.kind==='cubeLayout'||screenDrag?.plan.kind==='galvanicTap')clearScreenDrag();if(inspectionRoom?.galvLooking)endBenchInspection();galvanicHall?.revoke();});
+addEventListener('pagehide',()=>{prismScreenPageActive=false;stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('pagehide');crystalArea?.cancelFinder();leftPorcelainStop('pagehide');massStop('pagehide');if(physicalRoom?.stationId==='physics-lens'){physicalRoom.controls?.cancelClear?.();retireLensRecord(physicalRoom);}weakAcidHall?.journalPageHide();weakAcidMount?.revoke();moleculePageActive=false;moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();condensationHall?.suspend();physicsSoundHall?.park();physicsInclineHall?.park();physicsPendulumHall?.park();physicsAccelerationHall?.park();crystalArea?.retire();thermalArea?.retire();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.park();biologyLeaf?.park();biologyCell?.park();retireScienceHereDraw();retireFinderPreview(false);if(cubeNear)cancelCubeNear();if(fractionView)closeFractionView();if(circleView)closeCircleView();cancelStir('pagehide');if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.frontLooking)endBenchInspection();if(screenDrag?.plan.kind==='cubeLayout'||screenDrag?.plan.kind==='galvanicTap')clearScreenDrag();if(inspectionRoom?.galvLooking)endBenchInspection();galvanicHall?.revoke();});
 addEventListener('keyup',e=>{if(e.key===' '&&titrationPress?.id===null){stopTitrationPress();e.preventDefault();}});
-addEventListener('blur',()=>{weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();physicsSoundHall?.suspend();physicsInclineHall?.suspend();condensationHall?.suspend();invalidateOpticalHall();if(titrationPress)stopTitrationPress();});
-root.addEventListener('blur',()=>{clearFractionTrial();moleculeHall?.cancelPointer();if(slitOwns(physicalRoom)&&opticalHall.slit.isHeld())opticalHall.slit.release();});
+addEventListener('blur',()=>{stopMicroscopeTraverse();weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();physicsSoundHall?.suspend();physicsInclineHall?.suspend();condensationHall?.suspend();invalidateOpticalHall();if(titrationPress)stopTitrationPress();});
+root.addEventListener('blur',()=>{stopPrismScreen();stopMicroscopeTraverse();clearFractionTrial();moleculeHall?.cancelPointer();if(slitOwns(physicalRoom)&&opticalHall.slit.isHeld())opticalHall.slit.release();});
 for(const button of document.querySelectorAll('[data-move]')){
  const k=button.dataset.move;
  const padBlocked=()=>circuitCompare?.active||microscopeInspection?.blocks()||leftPorcelainInputOwned()||massBlocked()||weakAcidHall?.blocked||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||reliabilityHall?.near||reliabilityHall?.handback||condensationHall?.pendingInput()||crystalArea?.claimed()||thermalArea?.claimed()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||transformerDisplay?.blocks||inductionHall?.blocks||slitOnCanvas||slitOwns(physicalRoom)||opticalNearDraw||opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null)||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image||circuitInspect||digestiveRear?.wants||digestiveBolusHeld()||seedActive()||seedSpatialImageOnCanvas||stirViewActive()||busy()||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||cubeNearOnCanvas||fractionOnCanvas||circleOnCanvas||galvanicNearOnCanvas||moleculeNearOnCanvas||cupPaperOnCanvas||dayInspection(physicalRoom)?.active()||heatInspection()?.active()||forceInspection()?.active()||drag?.paper;
@@ -5722,7 +5951,7 @@ addEventListener('pointerdown',e=>{
  if(circleView?.press&&circleView.press.id!==e.pointerId){releaseCirclePress();e.preventDefault();e.stopPropagation();return;}
  if(cubeNear?.press&&cubeNear.press.id!==e.pointerId){clearCubeNearPress();e.preventDefault();e.stopPropagation();return;}
  if(drag?.paper)filterPaperTap.competing(drag.paper,e);
- if(screenDrag&&['microscopeObjective','microscopeLight','microscopeFocus','waterTarget','frontLift','cupLift','prismSource','circuitKnife','cubeFace','flowerPetal','galvanicTap'].includes(screenDrag.plan.kind)&&screenDrag.id!==e.pointerId){
+ if(screenDrag&&['microscopeObjective','microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','frontLift','cupLift','prismSource','prismScreen','circuitKnife','cubeFace','flowerPetal','galvanicTap'].includes(screenDrag.plan.kind)&&screenDrag.id!==e.pointerId){
    clearScreenDrag();e.preventDefault();e.stopPropagation();return;
  }
  if(seedPress&&seedPress.id!==e.pointerId){resetSeedPress();e.preventDefault();e.stopPropagation();return;}
@@ -5845,6 +6074,8 @@ root.addEventListener('pointerdown',e=>{
   root.focus({preventScroll:true});return;
  }
  let plan=getScreenGrab(e);
+ if(!plan&&prismScreenNearest(physicalRoom,e)){e.preventDefault();keys.clear();return;}
+ if(!plan&&microscopeObjectiveScope(physicalRoom)&&physicalRoom.stage.isTraverseNearest?.(screenRay(e),scene)){e.preventDefault();keys.clear();return;}
  if(!plan&&physicalRoom?.stationId==='biology-brassica'&&e.buttons===1&&e.isPrimary===true&&Number.isFinite(e.timeStamp)){
    const petal=flowerPetalPick(physicalRoom,e);
    if(petal)plan={kind:'flowerPetal',petal,type:e.pointerType,at:e.timeStamp};
@@ -5859,14 +6090,16 @@ root.addEventListener('pointerdown',e=>{
   if(plan.wheel===true)screenDrag.pointerTime=plan.at;
   if(plan.kind==='cubeFace'){screenDrag.live=screenDrag.seen=plan.draw.state;screenDrag.pointerTime=plan.at;}
   if(plan.kind==='cubeLayout')screenDrag.pointerTime=plan.at;
-  if(['microscopeLight','microscopeFocus','waterTarget','cupLift','prismSource'].includes(plan.kind)){
+  if(['microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','cupLift','prismSource','prismScreen'].includes(plan.kind)){
    screenDrag.live=physicalRoom.session.getState();screenDrag.lastPointerTime=plan.at;
+   if(plan.kind==='microscopeTraverse'||plan.kind==='prismScreen')screenDrag.seen=screenDrag.live;
   }
   if(physicalRoom?.labName==='三棱镜色散'&&plan.kind!=='prismSource'){
    const {left,top,width,height}=root.getBoundingClientRect();
    screenDrag.prismPress={left,top,width,height,type:e.pointerType,at:e.timeStamp};
   }
   try{root.setPointerCapture(e.pointerId);}catch(_){clearScreenDrag();return;}
+  if(['microscopeTraverse','prismScreen'].includes(plan.kind)&&!root.hasPointerCapture?.(e.pointerId)){clearScreenDrag();return;}
   root.classList.add('screen-grabbing');root.focus({preventScroll:true});return;
  }
  const state=physicalRoom?.labName==='过滤'?physicalRoom.session?.getState():null;
@@ -5909,22 +6142,16 @@ function screenDragOffset(g,e){
  return pointer?g.plan.sample(pointer.ray):null;
 }
 function finishPrismScreenDrag(g,e){
- const p=g.prismPress,r=g.station;
- if(!p||e.isPrimary!==true||e.button!==0||e.buttons!==0||e.pointerType!==p.type||
-    !Number.isFinite(e.timeStamp)||!Number.isFinite(p.at)||e.timeStamp<p.at||
-    !root.hasPointerCapture?.(g.id)||r!==physicalRoom||r.controls?.element.hidden!==false||
-    !closeToBench()||roomTransit||busy()||document.hidden||!stirCanvasContext(renderer)||
-    r.session.getState().screenShift!==g.last)return;
- const {left,top,width,height}=root.getBoundingClientRect();
- if(p.left!==left||p.top!==top||p.width!==width||p.height!==height||
-    !(e.clientX>=left&&e.clientX<left+width&&e.clientY>=top&&e.clientY<top+height))return;
- // The last hardware sample can cross one actual screen graduation after
- // its last move. Only this still-captured, unchanged native optical seat
- // may derive that sample; route/blur/cancellation never replays it.
- const offset=screenDragOffset(g,e);
- if(!Number.isInteger(offset)||offset===g.last)return;
- const state=r.session.dispatch('screen',offset);
- if(state.screenShift!==g.last)paintRoom(r,state);
+ // Preserve the last hardware endpoint, including a sparse pointerup with
+ // no pointermove. A valid terminal event still owns capture synchronously.
+ // Confirm an unseen prior move first, then any actual endpoint, on the
+ // same single renderer. No queued release may finish a different state.
+ if(!prismScreenEvent(g,e,true)){clearScreenDrag();return;}
+ g.lastPointerTime=e.timeStamp;g.prismScreenPending=null;
+ if(g.live!==g.seen&&!submitPrismScreenFrame(g)){clearScreenDrag();return;}
+ if(!prismScreenReceipt(g.station,g.plan.mesh,g.plan.material)||!applyPrismScreenSample(g,e)){clearScreenDrag();return;}
+ if(g.live!==g.seen&&!submitPrismScreenFrame(g)){clearScreenDrag();return;}
+ clearScreenDrag();
 }
 function commitEarthHourDrag(g,offset){
  if(!Number.isFinite(offset)||offset===g.last)return;
@@ -6050,8 +6277,16 @@ root.addEventListener('pointermove',e=>{
    screenDrag=null;root.classList.remove('screen-grabbing');root.classList.add('rotating');
    drag={id:g.id,x:g.x,y:g.y,total:0,cupPressOwner:g.station};
  }
+ if(screenDrag?.plan.kind==='prismScreen'){
+   if(screenDrag.id===e.pointerId){commitPrismScreenMove(screenDrag,e);e.preventDefault();}
+   return;
+ }
  if(screenDrag?.plan.kind==='waterTarget'){
    if(screenDrag.id===e.pointerId){commitWaterTarget(screenDrag,e,false);e.preventDefault();}
+   return;
+ }
+ if(screenDrag?.plan.kind==='microscopeTraverse'){
+   if(screenDrag.id===e.pointerId){commitMicroscopeTraverseDrag(screenDrag,e,false);e.preventDefault();}
    return;
  }
  if(['microscopeLight','microscopeFocus'].includes(screenDrag?.plan.kind)){
@@ -6076,6 +6311,8 @@ root.addEventListener('pointermove',e=>{
        commitLensRailDrag(g,offset);
      }else if(g.plan.kind==='earthHour'){
        commitEarthHourDrag(g,offset);
+     }else if(g.prismPress){
+       clearScreenDrag();
      }else if(offset!=null&&offset!==g.last){
        g.last=offset;g.station.session.dispatch('screen',offset);paintRoom(g.station,g.station.session.getState());
      }
@@ -6195,9 +6432,20 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
      if(type==='pointerup')commitCupLift(g,e,true);
      if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
    }
+   if(g.plan.kind==='prismScreen'){
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.lastPointerTime||(type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)))return;
+     if(type==='pointerup')finishPrismScreenDrag(g,e);else clearScreenDrag();
+     e.preventDefault();return;
+   }
    if(g.plan.kind==='waterTarget'){
      if(e.timeStamp<g.plan.at||(type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)))return;
      if(type==='pointerup')commitWaterTarget(g,e,true);
+     if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
+   }
+   if(g.plan.kind==='microscopeTraverse'){
+     if(!Number.isFinite(e.timeStamp)||e.timeStamp<g.lastPointerTime||(type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)))return;
+     // Only last actually visible q survives terminal events. A release
+     // cannot invent an additional unseen angular step.
      if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
    }
    if(['microscopeLight','microscopeFocus'].includes(g.plan.kind)){
@@ -6241,7 +6489,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
       root.hasPointerCapture?.(g.id)&&g.station===physicalRoom&&g.station.controls?.element.hidden===false&&
       closeToBench()&&!busy()&&!document.hidden&&g.station.session.getState().referenceHour===g.last)
      commitEarthHourDrag(g,screenDragOffset(g,e));
-   if(type==='pointerup'&&g.prismPress)finishPrismScreenDrag(g,e);
+   // The prism-screen terminal is handled by its actual owner above.
    clearScreenDrag();return;
  }
  if(drag?.id!==e.pointerId)return;
@@ -6425,7 +6673,7 @@ function worldVisible(node){
  return true;
 }
 function resize(){
- microscopeInspection?.park('resize');
+ stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('resize');
  circuitCompare?.close("窗口尺寸变化，返回原台");
  cancelOpticalFinder();
  thermalArea?.cancelFinder();condensationHall?.cancelFinder();
@@ -6841,6 +7089,8 @@ function simulate(t){
    if(journey)haltFinderJourney(journey);else cancelTravel();
  }
  // A held knife still needs the ordinary circuit draw receipt; other instruments own their special pass.
+ if(screenDrag?.plan.kind==='prismScreen'){last=t;drawPrismScreenHeld(screenDrag);return;}
+ if(screenDrag?.plan.kind==='microscopeTraverse'){last=t;drawMicroscopeTraverseHeld(screenDrag);return;}
  if(screenDrag&&!['circuitKnife','galvanicTap'].includes(screenDrag.plan.kind)){
    last=t;
    // A changed hour restores both pins. Apply rear-side occlusion on held frames, too.
@@ -7127,6 +7377,7 @@ function simulate(t){
  const microRect=microscopeObjectiveScope(rr)?microscopeObjectiveRect():null,
    microGL=microRect&&dayCanvasWitness(display),microSolution=microGL&&rr.session.getState().solution;
  const priorMicro=microscopeObjectiveDraw;microscopeObjectiveDraw=null;
+ const traverseFrame=prepareMicroscopeTraverse(rr,display,origin,walkCamera);
  const microStructureFrame=microscopeInspection?.prepareOrdinary(walkCamera)??null;
  const ocularJournalFrame=rr?.ocularJournal?.prepare(display,origin,walkCamera)??null;
  const waterRect=waterTargetScope(rr)?microscopeObjectiveRect():null,
@@ -7140,6 +7391,7 @@ function simulate(t){
  const slitFinderFrame=prepareSlitFinderFrame(rr,display,origin,walkCamera);
  const opticFinderProof=opticalFinderPrepare(rr,display,origin,walkCamera,opticGL,dayBefore);
  const sourceDraw=typeof prismSourceFrame==='function'?prismSourceFrame(rr,display,origin,walkCamera):null;
+ const receiverFrame=preparePrismScreen(rr,display,origin,walkCamera);
  const cubeDraw=rr?.stationId==='math'&&typeof cubeFoldFrame==='function'?cubeFoldFrame(rr,walkCamera,display,origin):null;
  const wheelBox=atBench&&rr?.stage?.clockWheel&&rr.controls?.element.hidden===false&&walkCamera===camera&&
    typeof canvas!=='undefined'&&canvas&&display?.domElement===canvas&&
@@ -7186,7 +7438,7 @@ function simulate(t){
  const heatRecordPending=prepareHeatRecord(rr,display,origin,walkCamera);
  const condensationTicket=condensationHall?.prepare();
  try{thermalArea?.refresh();thermalArea?.prepareFinder(display,origin,walkCamera);display.render(origin,walkCamera);thermalArea?.ordinary(dayBefore,display,origin,walkCamera);crystalArea?.ordinary(dayBefore,display,origin,walkCamera);condensationHall?.present(condensationTicket);}
- catch(error){microscopeInspection?.park('ordinary-render-failure');opticalFinderPending=null;reliabilityFinderCancel();cellFinderCancel();crystalArea?.cancelFinder();thermalArea?.cancelFinder();if(slitFinderFrame)retireSlitFinder();if(lensRecordFrame)retireLensRecord(rr);leftPorcelainStop('ordinary-render-throw');massCancelPending();transformerDisplay?.cancelFinder();inductionHall?.cancelFinder();if(ocularJournalFrame)rr?.ocularJournal?.present(null);if(moleculeToken)moleculeHall.revoke();if(buoyPending)physicsBuoyancy.suspend();if(leafPending)biologyLeaf.suspend();if(cellPending)biologyCell.suspend();physicsAccelerationMount?.revoke();reliabilityMount?.revoke();weakAcidMount?.revoke();weakAcidHall?.retireRecordFrame();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();throw error;}
+ catch(error){receiverFrame?.stage.retireReceiver();prismScreenDraw=null;microscopeInspection?.park('ordinary-render-failure');opticalFinderPending=null;reliabilityFinderCancel();cellFinderCancel();crystalArea?.cancelFinder();thermalArea?.cancelFinder();if(slitFinderFrame)retireSlitFinder();if(lensRecordFrame)retireLensRecord(rr);leftPorcelainStop('ordinary-render-throw');massCancelPending();transformerDisplay?.cancelFinder();inductionHall?.cancelFinder();if(ocularJournalFrame)rr?.ocularJournal?.present(null);if(moleculeToken)moleculeHall.revoke();if(buoyPending)physicsBuoyancy.suspend();if(leafPending)biologyLeaf.suspend();if(cellPending)biologyCell.suspend();physicsAccelerationMount?.revoke();reliabilityMount?.revoke();weakAcidMount?.revoke();weakAcidHall?.retireRecordFrame();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();throw error;}
 
  finally{okRear=bolusOptic?rearPass?.finishBolusDraw()===true:rearPass?.finishRearDraw()===true;}
  if(slitOnCanvas&&!slitOwns(rr)&&dayDrawCommitted(display,origin,dayCanvasWitness(display),dayBefore))slitOnCanvas=false;
@@ -7237,6 +7489,7 @@ function simulate(t){
      {r:rr,scene:origin,camera:walkCamera,gl:microGL,box:microRect.key,solution:microSolution,
        world:walkCamera.matrixWorld.clone(),lens:walkCamera.projectionMatrix.clone()};
  }
+ presentMicroscopeTraverse(traverseFrame);
  rr?.ocularJournal?.present(ocularJournalFrame);
  microscopeInspection?.presentOrdinary(microStructureFrame);
  const waterShown=waterSurface&&forceReadSurface(display);
@@ -7251,6 +7504,7 @@ function simulate(t){
  presentHeatRecord(heatRecordPending,rr);
  presentLensRecord(lensRecordFrame,rr);presentSensorPanel(receipt);if(liftDraw)presentFrontLift(liftDraw);if(cupDraw)presentCupLift(cupDraw);
  if(sourceDraw)presentPrismSource(sourceDraw);
+ if(receiverFrame)presentPrismScreen(receiverFrame);
  if(fractionOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,fractionGL,dayBefore))fractionOnCanvas=false;
  if(circleOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,circleGL,dayBefore))circleOnCanvas=false;
  if(cubeNearOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,cubeNearGL,dayBefore))cubeNearOnCanvas=false;
@@ -7856,14 +8110,14 @@ try{
        observed.hidden=true;observed.setAttribute('role','status');
        caption.append(label,observed,measured);shot.append(sample,caption);
        document.querySelector('main').append(shot);
-       const ctl=window.ScienceMicroscopeControls.build({parent,onAction,onExitFocus:()=>{
+       const ctl=window.ScienceMicroscopeControls.build({parent,onAction:(kind,value)=>{if(screenDrag?.plan.kind==='microscopeTraverse')stopMicroscopeTraverse();onAction(kind,value);},onExitFocus:()=>{
          // The native HUD consumes Escape before the window handler. A
          // still-held physical slide must release along with any HUD grip.
-         if(screenDrag?.station===r&&['slide','microscopeLight','microscopeFocus'].includes(screenDrag.plan?.kind))clearScreenDrag();
+         if(screenDrag?.station===r&&['slide','microscopeLight','microscopeFocus','microscopeTraverse'].includes(screenDrag.plan?.kind))clearScreenDrag();
          root.focus({preventScroll:true});
        },onOcular:()=>{
          if(microscopeInspection?.blocks())return;
-         if(screenDrag?.station===r&&['microscopeLight','microscopeFocus'].includes(screenDrag.plan.kind))clearScreenDrag();
+         if(screenDrag?.station===r&&['microscopeLight','microscopeFocus','microscopeTraverse'].includes(screenDrag.plan.kind))clearScreenDrag();
          shot.hidden=!shot.hidden;ctl.setOcularVisible(!shot.hidden);if(shot.hidden)r.ocularJournal?.park();r.drawOcular();
        }});
        ctl.ocular.setAttribute('aria-controls',shot.id);

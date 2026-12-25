@@ -19,6 +19,9 @@
   const journal=E?.create?.(), saveReceipt='已保存此刻三处的物料。', failedReceipt='这次没有新增记录，可能已存过或已满。';
   let duplicateProgress=null;
   let settlingSeek=false,pumpPress=null,receiverOut=false,gaugeChoice='overview';
+  let pageParked=false,retiringInactiveSample=false;
+  const pageInactive=()=>pageParked||document.hidden;
+  let selectedParticles=at('particles').checked;
   const examining=()=>gaugeChoice!=='overview'&&at('particles').checked&&q?.initial?.containsParticles;
   const seenView=()=>examining()?gaugeView:view;
   const seenCamera=()=>examining()?gaugeCamera:camera;
@@ -63,7 +66,7 @@
     return {key,card,amount,info};
   });
   function redrawStage(){
-    if(!stage)return;
+    if(!stage||pageInactive())return;
     try{
       const observation=stage.render({solution:q,camera:seenCamera(),view:seenView(),showParticles:at('particles').checked,showTransfer:running,receiverOut,compareBatch:gaugeChoice==='overview'?null:gaugeChoice});
       if(observation===false){noStage();return;}
@@ -73,7 +76,7 @@
     }catch(err){console.warn('Filtration stage render failed.',err);noStage();}
   }
   function nextStage(){
-    if(!frame)frame=requestAnimationFrame(()=>{frame=0;redrawStage();});
+    if(!pageInactive()&&!frame)frame=requestAnimationFrame(()=>{frame=0;redrawStage();});
   }
   // Observe the same material snapshot in the ledger and the 3-D scene.
   // Camera-only interactions can still wait for their next frame.
@@ -97,14 +100,7 @@
       if(c.info.textContent!==text)c.info.textContent=text;
     }
   }
-  function draw(){
-    const status=at('evidence-status');
-    if(!settlingSeek&&status.textContent===saveReceipt&&
-        journal?.getRecords?.().at(-1)?.snap.progress.text!==q.paramsExact.progress)status.textContent='';
-    if(!settlingSeek&&duplicateProgress!==null&&duplicateProgress!==q.paramsExact.progress){
-      duplicateProgress=null;
-      if(status.textContent===failedReceipt)status.textContent='';
-    }
+  function syncProgress(){
     const now=at('now'),progress=at('progress'),shown=fmt(q.params.progress);
     const label=shown==='100'&&q.paramsExact.progress!=='100'?'接近 100%':shown+'%';
     now.value=label;now.textContent=label;now.dataset.exactProgress=q.paramsExact.progress;
@@ -114,6 +110,16 @@
     const nearest=Math.round(q.params.progress);
     progress.value=String(q.status==='transferring'?Math.max(1,Math.min(99,nearest)):nearest);
     progress.setAttribute('aria-valuetext',label);
+  }
+  function draw(){
+    const status=at('evidence-status');
+    if(!settlingSeek&&status.textContent===saveReceipt&&
+        journal?.getRecords?.().at(-1)?.snap.progress.text!==q.paramsExact.progress)status.textContent='';
+    if(!settlingSeek&&duplicateProgress!==null&&duplicateProgress!==q.paramsExact.progress){
+      duplicateProgress=null;
+      if(status.textContent===failedReceipt)status.textContent='';
+    }
+    syncProgress();
     for(const c of cards){
       const v=q[c.key];
       c.amount.textContent=fmt(v.total)+' g';
@@ -125,6 +131,13 @@
   }
   const transport=Clock.create({
     onTime(t){
+      if(retiringInactiveSample)return;
+      if(pageInactive()){
+        retiringInactiveSample=true;
+        try{transport.suspend();transport.seek(q.params.progress*6/5);}
+        finally{retiringInactiveSample=false;}
+        return;
+      }
       const next=C.solve({...params,progress:String(t*5/6)});
       if(next.ok){receiverOut=false;q=next;updateCheckState();locks();draw();}
     },
@@ -149,7 +162,7 @@
     el.textContent=receiverOut?'推回接收杯':'抽出接收杯';el.setAttribute('aria-pressed',String(receiverOut));
   }
   at('receiver-slide').addEventListener('click',()=>{
-    if(!stage||dirty||running||document.hidden||!q.filtrate.containsLiquid)return;
+    if(!stage||dirty||running||pageInactive()||!q.filtrate.containsLiquid)return;
     clearPumpPress();
     // Pulling this real carrier should be visible, not move it silently
     // outside the selected mineral-gauge crop. Restore the saved general
@@ -165,7 +178,7 @@
     el.value=gaugeChoice;syncView();
   }
   function setGauge(choice){
-    if(document.hidden||at('gauge-batch').disabled||!['overview','a','b','c'].includes(choice)){
+    if(pageInactive()||at('gauge-batch').disabled||!['overview','a','b','c'].includes(choice)){
       syncGauge();return;
     }
     clearPumpPress();cancelGestures();
@@ -182,6 +195,7 @@
     at('clear').disabled=!journal?.getRecords?.().length;
   }
   function seek(raw){
+    if(pageInactive())return false;
     clearPumpPress();
     const n=C.solve({...params,progress:raw});
     if(!n.ok){invalid(at('seek-error'),at('progress-exact'),n.message);return false;}
@@ -204,6 +218,7 @@
   }
   function syncFields(){for(const key of fields)at(key).value=appliedField(key);}
   function configure(next,progress,retains){
+    if(pageInactive())return false;
     clearPumpPress();
     transport.pause();
     const res=C.solve({...next,progress});
@@ -231,7 +246,7 @@
     at(field).addEventListener('compositionend',editField);
   }
   at('revert-draft').addEventListener('click',()=>{
-    if(!dirty)return;
+    if(pageInactive()||!dirty)return;
     const hadFocus=document.activeElement===at('revert-draft');
     // Only discard fields. The presented sample, solution and clock stay paused.
     syncFields();clear(at('error'),fields.map(at));dirty=false;
@@ -243,8 +258,8 @@
   for(const [name,value] of [['pore-fine','0.02'],['pore-wide','0.1']])at(name).addEventListener('click',()=>{
     if(!dirty&&params.pore!==value)configure({...params,pore:value},q.paramsExact.progress,true);
   });
-  at('progress').addEventListener('input',e=>seek(e.target.value));
-  at('progress-exact').addEventListener('input',()=>{transport.suspend();clear(at('seek-error'),[at('progress-exact')]);});
+  at('progress').addEventListener('input',e=>{if(pageInactive()){syncProgress();return;}seek(e.target.value);});
+  at('progress-exact').addEventListener('input',()=>{if(pageInactive())return;transport.suspend();clear(at('seek-error'),[at('progress-exact')]);});
   at('seek-form').addEventListener('submit',e=>{e.preventDefault();if(!dirty)seek(at('progress-exact').value);});
   at('step').addEventListener('click',()=>{
     const [n, f='']=q.paramsExact.progress.split('.');
@@ -255,6 +270,7 @@
   });
   at('end').addEventListener('click',()=>seek('100'));at('back').addEventListener('click',()=>seek('0'));
   at('run').addEventListener('click',()=>{
+    if(pageInactive())return;
     if(running){transport.suspend();return;}
     if(transport.getState().time===120){
       if(q.paramsExact.progress!=='100'){seek('100');return;}
@@ -262,17 +278,33 @@
     }
     transport.start();
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPumpPress();transport.suspend();}});
   const orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,
-    onCamera(c){clearPumpPress();camera=c;nextStage();},enabled:()=>Boolean(stage)&&!examining()&&view==='orbit'});
+    onCamera(c){clearPumpPress();camera=c;nextStage();},enabled:()=>Boolean(stage)&&!pageInactive()&&!examining()&&view==='orbit'});
   const gaugeOrbit=stage&&Orbit?.mount(canvas,{getCamera:()=>gaugeCamera,homePose:gaugeHome,
-    onCamera(c){clearPumpPress();gaugeCamera=c;nextStage();},enabled:()=>Boolean(stage)&&examining()&&gaugeView==='orbit'});
+    onCamera(c){clearPumpPress();gaugeCamera=c;nextStage();},enabled:()=>Boolean(stage)&&!pageInactive()&&examining()&&gaugeView==='orbit'});
   function cancelGestures(){orbit?.cancel();gaugeOrbit?.cancel();}
+  // Park the last presented sample, not elapsed wall time while RAF is stopped.
+  // Keep the separate page lease until pageshow, even if visibility changes first.
+  function parkObservation(){
+    clearPumpPress();cancelGestures();transport.suspend();
+    if(frame){cancelAnimationFrame(frame);frame=0;}
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)parkObservation();
+    else if(!pageParked)presentStage();
+  });
+  window.addEventListener('pagehide',()=>{
+    pageParked=true;parkObservation();
+  });
+  window.addEventListener('pageshow',()=>{
+    const wasParked=pageParked;pageParked=false;
+    if(wasParked&&!document.hidden)presentStage();
+  });
   const activeOrbit=()=>examining()?gaugeOrbit:orbit;
   // Observe a tap without taking a free-orbit drag or a two-finger zoom.
   // The form button remains the keyboard / large-target equivalent.
   function controlAt(e){
-    if(dirty||frame||document.hidden||canvas.hidden||!stage)return null;
+    if(dirty||frame||pageInactive()||canvas.hidden||!stage)return null;
     if(!at('gauge-batch').disabled&&stage.hitGauge?.(e.clientX,e.clientY))return 'gauge';
     if(!running&&q.filtrate.containsLiquid&&stage.hitReceiver?.(e.clientX,e.clientY))return 'receiver-slide';
     return stage.hitPump?.(e.clientX,e.clientY)===true?'run':null;
@@ -329,13 +361,17 @@
   });
   window.addEventListener('blur',clearPumpPress);
   for(const name of views)at(name).addEventListener('click',()=>{
+    if(pageInactive())return;
     clearPumpPress();cancelGestures();if(examining())gaugeView=name;else view=name;
     syncView();nextStage();
   });
   at('yaw').addEventListener('click',()=>activeOrbit()?.turn(30,0));
   at('pitch').addEventListener('click',()=>activeOrbit()?.turn(0,30));
-  at('view-reset').addEventListener('click',()=>{clearPumpPress();cancelGestures();if(examining())gaugeCamera={...gaugeHome};else camera={...camBase};nextStage();});
-  at('particles').addEventListener('change',()=>{clearPumpPress();cancelGestures();syncGauge();nextStage();});
+  at('view-reset').addEventListener('click',()=>{if(pageInactive())return;clearPumpPress();cancelGestures();if(examining())gaugeCamera={...gaugeHome};else camera={...camBase};nextStage();});
+  at('particles').addEventListener('change',()=>{
+    if(pageInactive()){at('particles').checked=selectedParticles;return;}
+    selectedParticles=at('particles').checked;clearPumpPress();cancelGestures();syncGauge();nextStage();
+  });
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();contextEpoch++;cancelGestures();
     // Keep Three's existing context-restore listener and apparatus intact.
@@ -359,21 +395,25 @@
   if(typeof ResizeObserver==='function')new ResizeObserver(nextStage).observe(viewport);
   else window.addEventListener('resize',nextStage);
   for(const el of document.querySelectorAll('[name=wf-prediction]'))el.addEventListener('change',()=>{
+    if(pageInactive()){
+      for(const input of document.querySelectorAll('[name=wf-prediction]'))input.checked=input.value===prediction;
+      return;
+    }
     prediction=el.value;checked=false;at('evidence-status').textContent='';
     locks();seeEvidence();
   });
   at('check').addEventListener('click',()=>{
-    if(!q.filtrate.containsLiquid||q.initial.salt<=0)return;
+    if(pageInactive()||!q.filtrate.containsLiquid||q.initial.salt<=0)return;
     checked=true;seeEvidence();at('evidence-status').textContent='已核对；可以对照下方盐的去向。';
   });
   at('store').addEventListener('click',()=>{
-    if(dirty||!journal)return;
+    if(pageInactive()||dirty||!journal)return;
     const r=journal.record(q);
     duplicateProgress=r?.code==='duplicate'?q.paramsExact.progress:null;
     at('evidence-status').textContent=r?.ok?saveReceipt:failedReceipt;
     seeEvidence();locks();
   });
-  at('clear').addEventListener('click',()=>{journal?.clear?.();duplicateProgress=null;seeEvidence();locks();at('evidence-status').textContent='已清空记录。';});
+  at('clear').addEventListener('click',()=>{if(pageInactive())return;journal?.clear?.();duplicateProgress=null;seeEvidence();locks();at('evidence-status').textContent='已清空记录。';});
   at('full').addEventListener('click',async()=>{try{fullFrom=at('full');await lab.requestFullscreen();}
     catch(_){at('full-status').textContent='当前窗口未能全屏，仍可直接投屏使用。';}});
   at('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});

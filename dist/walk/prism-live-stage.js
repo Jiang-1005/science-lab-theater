@@ -158,6 +158,65 @@ function build(T,parent,{core=global.DispersionCore}={}){
  for(const o of pickables)o.userData.livePrismPickable=true;
  const anchor=new T.Object3D();anchor.name='physical prism station approach anchor';anchor.position.set(X,1.19,.38);fixture.add(anchor);
  let state=null,paths=[],freePaths=[],markPoints=[],grabEpoch=0;
+ // Actual, concrete receiver submissions are separate from an ordinary scene draw.
+ // A drawn floor, lamp or another mode cannot authorize this physical carriage.
+ const receiverMeshes=[screen,screenEdge,...mainScreenSolids],receiverSet=new Set(receiverMeshes);
+ let receiverToken=null,receiverProof=null;
+ const receiverShown=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true;};
+ const receiverSolid=m=>!!(m&&m.visible&&m.colorWrite&&m.depthTest&&m.depthWrite&&!m.transparent&&m.opacity>=.98&&!(m.alphaTest>0&&(m.map||m.alphaMap)));
+ const receiverMatStamp=m=>[m,m?.visible,m?.colorWrite,m?.depthTest,m?.depthWrite,m?.transparent,m?.opacity,m?.alphaTest,m?.map,m?.map?.version,m?.alphaMap,m?.alphaMap?.version,m?.side,m?.version];
+ function retireReceiver(){receiverToken=receiverProof=null;}
+ function sameReceiver(o,s,view){
+   if(!s)return false;o.updateWorldMatrix(true,false);
+   return !!(s&&receiverSet.has(o)&&receiverShown(o)&&o.parent===s.parent&&o.geometry===s.geometry&&o.material===s.material&&
+     o.geometry.attributes.position===s.position&&o.geometry.attributes.position?.version===s.positionVersion&&
+     o.geometry.index===s.index&&o.geometry.index?.version===s.indexVersion&&o.geometry.drawRange.start===s.start&&o.geometry.drawRange.count===s.count&&
+     o.matrixWorld.equals(s.matrix)&&o.layers.mask===s.layers&&o.layers.test(view.layers)&&
+     s.materials.length===[].concat(o.material).length&&s.materials.every((m,i)=>m===[].concat(o.material)[i]&&receiverMatStamp(m).every((v,j)=>v===s.matStamps[i][j])));
+ }
+ function receiverOwner(world){let o=fixture;while(o.parent)o=o.parent;return o===world&&detector.parent===fixture&&receiverShown(fixture)&&receiverShown(detector);}
+ function validReceiver(p,mesh,material){
+   if(!p||p!==receiverProof)return false;fixture.updateWorldMatrix(true,false);p.camera.updateMatrixWorld(true);
+   if(!p||p!==receiverProof||state!==p.q||!receiverOwner(p.scene)||fixture.parent!==p.parent||!fixture.matrixWorld.equals(p.model)||
+      !p.camera.matrixWorld.equals(p.world)||!p.camera.projectionMatrix.equals(p.projection))return false;
+   const submitted=o=>sameReceiver(o,p.stamps.get(o),p.camera)&&[...(p.materialsDrawn.get(o)||[])].some(m=>receiverSolid(m)&&(material===undefined||m===material));
+   return mesh?p.submitted.has(mesh)&&submitted(mesh):[...p.submitted].some(submitted);
+ }
+ for(const o of receiverMeshes){
+   const old=o.onAfterRender;
+   o.onAfterRender=function(display,world,view,geometry,material,...args){
+     old?.call(this,display,world,view,geometry,material,...args);
+     const t=receiverToken,s=t?.stamps.get(o);
+     if(t&&s&&display===t.display&&world===t.scene&&view===t.camera&&geometry===s.geometry&&
+       s.materials.includes(material)&&receiverSolid(material)&&sameReceiver(o,s,view)){
+       t.submitted.add(o);let mats=t.materialsDrawn.get(o);
+       if(!mats)t.materialsDrawn.set(o,mats=new Set());mats.add(material);
+     }
+   };
+ }
+ function prepareReceiver(display,world,view,surface){
+   retireReceiver();
+   if(!state||!display||!world?.isScene||!view?.isPerspectiveCamera||!surface||!receiverOwner(world))return null;
+   fixture.updateWorldMatrix(true,true);view.updateMatrixWorld(true);
+   const stamps=new Map();
+   for(const o of receiverMeshes)if(receiverShown(o)&&o.layers.test(view.layers)&&[].concat(o.material).some(receiverSolid))
+     stamps.set(o,{parent:o.parent,geometry:o.geometry,position:o.geometry.attributes.position,positionVersion:o.geometry.attributes.position?.version,
+       index:o.geometry.index,indexVersion:o.geometry.index?.version,start:o.geometry.drawRange.start,count:o.geometry.drawRange.count,material:o.material,
+       materials:[].concat(o.material),matStamps:[].concat(o.material).map(receiverMatStamp),matrix:o.matrixWorld.clone(),layers:o.layers.mask});
+   if(!stamps.size)return null;
+   return receiverToken={display,scene:world,camera:view,surface,q:state,parent:fixture.parent,model:fixture.matrixWorld.clone(),
+     world:view.matrixWorld.clone(),projection:view.projectionMatrix.clone(),stamps,submitted:new Set(),materialsDrawn:new Map()};
+ }
+ function presentReceiver(t,surface){
+   if(!t||t!==receiverToken){retireReceiver();return null;}
+   receiverToken=null;fixture.updateWorldMatrix(true,false);t.camera.updateMatrixWorld(true);
+   if(!surface||surface.gl!==t.surface.gl||surface.layout!==t.surface.layout||surface.frame!==t.surface.frame+1||
+      !t.display.info?.render?.triangles||state!==t.q||!receiverOwner(t.scene)||fixture.parent!==t.parent||!fixture.matrixWorld.equals(t.model)||
+      !t.camera.matrixWorld.equals(t.world)||!t.camera.projectionMatrix.equals(t.projection)){receiverProof=null;return null;}
+   for(const o of t.submitted)if(!sameReceiver(o,t.stamps.get(o),t.camera)||![...(t.materialsDrawn.get(o)||[])].some(receiverSolid))t.submitted.delete(o);
+   return receiverProof=t.submitted.size?{...t,surface}:null;
+ }
+
  function pose(q){
    const {source:origin,screen:s}=q.geometry;
    source.position.copy(at(origin));source.rotation.z=Math.atan2(q.red.incidentDirection[1],q.red.incidentDirection[0]);
@@ -363,7 +422,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
    if(!q?.ok||!q.geometry?.screen||!Array.isArray(q.rays)||!q.red?.incidentDirection)return false;
    const rays=Array.isArray(input.rays)?input.rays:q.rays;
    if(!rays.length||rays.some(r=>!q.rays.includes(r)))return false;
-   pose(q);hide();state=q;
+   retireReceiver();pose(q);hide();state=q;
    if(!visible)return true;
    prepareBeams(measured);
    const singleMaterial=q.materialDispersion==='none'&&rays.length>1;
@@ -570,7 +629,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
       return Math.min(max,Math.max(min,Math.round(i+delta+1e-10)));
      }});
  }
- return {root:fixture,anchor,pickables,update,planPrismSource,detectorObservation,drawDetectorObservation,grabEpoch:()=>grabEpoch,deactivate:()=>{grabEpoch++;pose(src0);hide();},
+ return {root:fixture,anchor,pickables,update,planPrismSource,detectorObservation,drawDetectorObservation,prepareReceiver,presentReceiver,validReceiver,retireReceiver,grabEpoch:()=>grabEpoch,deactivate:()=>{retireReceiver();grabEpoch++;pose(src0);hide();},
    getWorldAnchor:out=>anchor.getWorldPosition(out??V()),view:()=>({solution:state,paths:paths.slice(),freePaths:freePaths.slice(),freeShafts:missShafts,hits:markPoints.slice(),source,aperture,detector,screen,prism,shafts,spots:hits,scale:S})};
 }
 global.ScienceLivePrismStage=Object.freeze({build});

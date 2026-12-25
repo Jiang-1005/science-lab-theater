@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 617. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 620. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -54,30 +54,15 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent work · 617
+### Recent apparatus improvements · 620
 
-- Double slit: display the model intensity profile derived from the original same-frame screen and its varying fringe contrast.
-- Galvanic cell: record three matched-parameter circuit conditions on the original chemistry bench, distinguishing theory and unavailable readings.
-- Leaf-light experiment: genuine two-finger magnification of the existing scene without changing shade, A/B light or records.
-- Friction: correct the original steel spring surface-normal seam without changing geometry or model forces.
-- DC circuits: move the designated R2 return lead between D and E at the existing bench; compare an open switch and a conducting bypass.
-- Cold fronts: drag the physical blue front marker in its original section while retaining the terrain, lift and condensation model.
-- Curriculum directory: correct primary boiling and day/night, molecular-geometry source alignment, and animal oral epithelial cell discovery.
-- Crystal structures: inspect nearest-neighbor coordination in NaCl, simple cubic, body-centered cubic, and face-centered cubic models with synchronized model geometry and guides.
-- Molecular geometry: choose directions independently on both A/B models and compare their angles; reselecting one side preserves the other.
-- Microscope: adjustable horizontal and vertical reticles tied to the original field of view, preserving simulated eyepiece images without the reticle overlay and records.
-- Molecular geometry: select two directions on the original model to compare their angles; lone-pair directions are schematic.
-- Rolling circle: measure the original 3D tire diameter from visible geometric endpoints; suppress readings when occluded.
-- DC circuits: compare series and parallel on the same virtual bench, with actual model-linked wiring and voltage, current, and power readings.
-- Optics: model-linked light spots and screen readings.
-- Incline: actual force diagram, controls, and records stay consistent.
-- Boiling: fine-grained heating-power adjustment preserves the original temperature/time model.
-- Acceleration: sequential A/B trials using one cart, two-point slopes, and signed displacement.
-- Pendulums: independent A/B release angles, keeping the original apparatus and timing records.
-- Condensation: separate cup and thermometer observation, with unreadable rear-facing displays correctly rejected.
-- Microscope: open structural lift and horizontal/vertical observation of the same instrument, with the original camera and records restored on exit.
+- **Biology · Microscope:** turn the X/Y stage knobs on the original 3D mechanism to move the specimen in 10 μm steps; correct the independent horizontal and vertical eyepiece reticles without losing measurements or the original viewing angle. The narrow-screen knobs still have touch-usability limitations.
+- **Chemistry · Filtration:** an interrupted demonstration retains the last displayed transfer, material readings, and records; return to the same state and explicitly press Run to continue.
+- **Physics · Prism:** screen manipulation requires a submitted frame of the same receiver; on returning to the page, a fresh frame is required.
+- **Physics · Friction and optics:** improve the surface normals of the steel spring, and show a double-slit intensity profile driven by the same model as the screen.
+- **Across subjects:** continue improving same-scene manipulation and recording, including physical circuit connections, crystal coordination, and molecular-angle comparisons; discover experiments by subject and grade.
 
-See the [changelog](CHANGELOG.md) for details, and the [three-minute classroom demonstrations](docs/classroom-demos.en.md).
+See the [changelog](CHANGELOG.md) for changes and validation scope, and the [three-minute classroom demonstrations](docs/classroom-demos.en.md) for classroom use.
 
 ## Quick start
 

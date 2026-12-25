@@ -1,5 +1,13 @@
 # Changelog / 更新记录
 
+## Source snapshot 620 (2026-12)
+
+- Original microscope: rotate physical X/Y specimen-stage wheels in 10 μm steps; preserve the optical model, measurement eligibility, and previous records. Tiny controls on narrow displays still need touch-usability improvement.
+- Standalone filtration: park and resume the last presented progress, reject stale terminal edits, and require explicit restart after returning to the page. The original material and conservation model is unchanged.
+- In-hall prism: commit screen changes only after the actual same-receiver frame; reject stale capture, camera changes, missed frame submissions and page-parked input. Preserve legal sparse releases, original optical geometry and readouts.
+- Add six short bilingual classroom demonstrations (day shadow, filtration, buoyancy, rolling circle, microscope, prism) and a matched-ruler-scale source-model prism figure. Demo instructions refer to the repository served locally; the public GPT Site remains v705.
+- Verification: controlled source/Three/DOM (not real Chrome/mobile/GPU or physical measurements), including final independent actual prism optics grid and source actuator, same-scene buoyancy, day shadow and microscope regression, and screen-specific page lifecycle recovery. Local static audit: 766 HTTP files byte-exact, 1,313 local references, 544 JS/CJS and 5 inline scripts, 5 model and 10 compatibility checks passed.
+
 ## Source snapshot 617 (2026-12)
 
 - Double-slit intensity profile from the same-frame original screen model; preserve original geometry, parameters, and old scalar records.

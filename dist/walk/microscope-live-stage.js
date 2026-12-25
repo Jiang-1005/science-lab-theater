@@ -583,6 +583,10 @@
     let cache=null;
     const lensMeshes=[...objectivePower.keys()],lampGrip=new Set();
     dial.traverse(o=>{if(o.isMesh)lampGrip.add(o);});
+    const traverseGrips=new Map(),traverseTurns={x:5.41,y:4.13},traverseCallbacks=new Map();
+    for(const [axis,node,radius] of [['x',travelX,.285],['y',travelY,.214]])
+      node.traverse(o=>{if(o.isMesh)traverseGrips.set(o,{axis,node,radius});});
+    let traverseToken=null,traverseProof=null;
     const focusGrips=new Map();
     for(const [knob,kind] of [[coarse,'coarse'],[fine,'fine']])
       knob.traverse(o=>{if(o.isMesh)focusGrips.set(o,{knob,kind});});
@@ -671,6 +675,105 @@
         level=target;return level;
       }});
     }
+    // The original two mounted travel drums each own their actual draw.
+    // No whole-scene draw may authorize a missing, covered or stale wheel.
+    const traverseSolid=m=>!!(m&&m.visible&&m.colorWrite&&m.depthTest&&m.depthWrite&&!m.transparent&&m.opacity>=.98&&
+      !(m.alphaTest>0&&(m.map||m.alphaMap)));
+    const traverseMaterialStamp=m=>[m,m?.visible,m?.colorWrite,m?.depthTest,m?.depthWrite,m?.transparent,m?.opacity,m?.alphaTest,m?.map,m?.map?.version,m?.alphaMap,m?.alphaMap?.version,m?.version];
+    const sameMesh=(o,s,view)=>!!(s&&shown(o)&&o.parent===s.parent&&o.geometry===s.geometry&&o.material===s.material&&
+      o.geometry.attributes.position===s.position&&o.geometry.attributes.position?.version===s.positionVersion&&
+      o.geometry.index===s.index&&o.geometry.index?.version===s.indexVersion&&o.geometry.drawRange.start===s.start&&o.geometry.drawRange.count===s.count&&
+      o.matrixWorld.equals(s.matrix)&&o.layers.mask===s.layers&&o.layers.test(view.layers)&&
+      s.materials.length===[].concat(o.material).length&&s.materials.every((m,i)=>m===[].concat(o.material)[i]&&
+        traverseMaterialStamp(m).every((v,j)=>v===s.materialStamps[i][j])));
+    function retireTraverse(){traverseToken=traverseProof=null;}
+    function validTraverse(proof,mesh){
+      if(!proof||proof!==traverseProof||disposed||state!==proof.q||scene.parent!==proof.parent||
+        !scene.matrixWorld.equals(proof.model)||!proof.camera.matrixWorld.equals(proof.world)||
+        !proof.camera.projectionMatrix.equals(proof.projection)||!shown(scene))return false;
+      return mesh?proof.submitted.has(mesh)&&sameMesh(mesh,proof.stamps.get(mesh),proof.camera)&&[...(proof.materialsDrawn.get(mesh)||[])].some(traverseSolid):[...proof.submitted].some(o=>sameMesh(o,proof.stamps.get(o),proof.camera)&&[...(proof.materialsDrawn.get(o)||[])].some(traverseSolid));
+    }
+    for(const o of traverseGrips.keys()){
+      const old=o.onAfterRender;traverseCallbacks.set(o,old);
+      o.onAfterRender=function(display,world,view,geometry,material,...args){
+        old?.call(this,display,world,view,geometry,material,...args);
+        const t=traverseToken,s=t?.stamps.get(o);
+        if(t&&display===t.display&&world===t.scene&&view===t.camera&&geometry===s?.geometry&&
+           s.materials.includes(material)&&traverseSolid(material)&&sameMesh(o,s,view)){t.submitted.add(o);let mats=t.materialsDrawn.get(o);if(!mats)t.materialsDrawn.set(o,mats=new Set());mats.add(material);}
+      };
+    }
+    function prepareTraverse(display,world,view,surface){
+      retireTraverse();
+      if(disposed||!shown(scene)||!display||!world?.isScene||!view?.isPerspectiveCamera||!surface)return null;
+      let owner=scene;while(owner.parent)owner=owner.parent;if(owner!==world)return null;
+      scene.updateWorldMatrix(true,true);view.updateMatrixWorld(true);
+      const stamps=new Map();
+      for(const o of traverseGrips.keys())if(shown(o)&&o.layers.test(view.layers)&&[].concat(o.material).some(traverseSolid))
+        stamps.set(o,{parent:o.parent,geometry:o.geometry,position:o.geometry.attributes.position,positionVersion:o.geometry.attributes.position?.version,index:o.geometry.index,indexVersion:o.geometry.index?.version,start:o.geometry.drawRange.start,count:o.geometry.drawRange.count,material:o.material,materials:[].concat(o.material),materialStamps:[].concat(o.material).map(traverseMaterialStamp),matrix:o.matrixWorld.clone(),layers:o.layers.mask});
+      if(!stamps.size)return null;
+      return traverseToken={display,scene:world,camera:view,surface,q:state,parent:scene.parent,model:scene.matrixWorld.clone(),
+        world:view.matrixWorld.clone(),projection:view.projectionMatrix.clone(),stamps,submitted:new Set(),materialsDrawn:new Map()};
+    }
+    function presentTraverse(t,surface){
+      if(!t||t!==traverseToken){retireTraverse();return null;}
+      traverseToken=null;
+      if(!surface||surface.gl!==t.surface.gl||surface.layout!==t.surface.layout||surface.frame!==t.surface.frame+1||
+        !t.display.info?.render?.triangles||state!==t.q||scene.parent!==t.parent||!scene.matrixWorld.equals(t.model)||
+        !t.camera.matrixWorld.equals(t.world)||!t.camera.projectionMatrix.equals(t.projection)||!shown(scene)){
+        traverseProof=null;return null;
+      }
+      for(const o of t.submitted)if(!sameMesh(o,t.stamps.get(o),t.camera)||![...(t.materialsDrawn.get(o)||[])].some(traverseSolid))t.submitted.delete(o);
+      return traverseProof=t.submitted.size?{...t,surface}:null;
+    }
+    function isTraverseNearest(ray,renderedScene){return traverseGrips.has(firstInstrumentHit(ray,renderedScene,[...traverseGrips.keys()])?.object);}
+    function planTraverse(ray,renderedScene,view,rect,pointer,proof){
+      if(!validTraverse(proof)||proof.camera!==view||proof.scene!==renderedScene||
+        ![rect?.left,rect?.top,rect?.width,rect?.height,pointer?.clientX,pointer?.clientY].every(Number.isFinite)||
+        rect.width<=0||rect.height<=0)return null;
+      const hit=firstInstrumentHit(ray,renderedScene,[...traverseGrips.keys()]),grip=traverseGrips.get(hit?.object);
+      if(!grip||!validTraverse(proof,hit.object))return null;
+      const {axis,node,radius}=grip,other=axis==='x'?'y':'x',
+        frame=node.parent.matrixWorld.clone(),inverse=frame.clone().invert(),pivot=node.position.clone(),
+        contact=hit.point.clone().applyMatrix4(inverse).sub(pivot),
+        local=new T.Ray(),work=new T.Vector3(),sector=new T.Vector2(contact.x,contact.z),next=new T.Vector2(),
+        min=.34*radius,max=2*radius,
+        origin=state[axis],otherValue=state[other],objective=state.objective,z=state.z,light=state.light,
+        factor=C.limits[axis]/traverseTurns[axis],viewWorld=view.matrixWorld.clone(),viewLens=view.projectionMatrix.clone();
+      if(sector.lengthSq()<(.72*radius)**2)return null;
+      const plane=new T.Plane(new T.Vector3(0,1,0),-contact.y-pivot.y),
+        edge=Math.abs(local.copy(ray.ray).applyMatrix4(inverse).direction.y)<.25;
+      let tangent=null,previous=0,angle=Math.atan2(sector.x,sector.y),sum=0;
+      if(edge){
+        // Perspective-correct CSS derivative of the very same contact in
+        // the drum parent's local coordinates, not a guessed world ruler.
+        const eps=1e-4,pixel=a=>{
+          const cs=Math.cos(a),sn=Math.sin(a),p=new T.Vector3(contact.x*cs+contact.z*sn,contact.y,contact.z*cs-contact.x*sn).add(pivot).applyMatrix4(frame).project(view);
+          return new T.Vector2((p.x+1)*rect.width*.5,-p.y*rect.height*.5);
+        };
+        tangent=pixel(eps).sub(pixel(-eps)).multiplyScalar(.5/eps);
+        if(!Number.isFinite(tangent.lengthSq())||tangent.lengthSq()<4)return null;
+      }
+      return Object.freeze({axis,mesh:hit.object,origin,sample(r,clientX,clientY){
+        if(disposed||!shown(node)||!frame.equals(node.parent.matrixWorld)||!node.position.equals(pivot)||
+           !view.matrixWorld.equals(viewWorld)||!view.projectionMatrix.equals(viewLens)||
+           state[other]!==otherValue||state.objective!==objective||state.z!==z||state.light!==light||
+           !Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
+        if(edge){
+          const a=((clientX-pointer.clientX)*tangent.x+(clientY-pointer.clientY)*tangent.y)/tangent.lengthSq();
+          if(!Number.isFinite(a)||Math.abs(a-previous)>=.75*PI)return null;previous=a;return a*factor;
+        }
+        local.copy(r).applyMatrix4(inverse);
+        if(Math.abs(local.direction.y)<.25||!local.intersectPlane(plane,work))return null;
+        next.set(work.x-pivot.x,work.z-pivot.z);
+        if(next.lengthSq()<min**2||next.lengthSq()>max**2)return null;
+        const dx=next.x-sector.x,dy=next.y-sector.y,d2=dx*dx+dy*dy,
+          t=d2?clamp(-(sector.x*dx+sector.y*dy)/d2,0,1):0;
+        if((sector.x+t*dx)**2+(sector.y+t*dy)**2<min**2)return null;
+        const observed=Math.atan2(next.x,next.y),step=Math.atan2(Math.sin(observed-angle),Math.cos(observed-angle));
+        if(Math.abs(step)>=.75*PI)return null;
+        sector.copy(next);angle=observed;sum+=step;return sum*factor;
+      }});
+    }
     function ocularRaster(d=144){
       if(!Slide?.raster||disposed)return null;
       const key=d+'|'+opticalKey(state);
@@ -710,8 +813,8 @@
     }
     function getWorldAnchor(){return anchor.getWorldPosition(new T.Vector3());}
     function getOcularWorldAnchor(){return ocularAnchor.getWorldPosition(new T.Vector3());}
-    function dispose(){if(disposed)return;disposed=true;scene.removeFromParent();for(const x of resources)x.dispose();resources.clear();cache=null;}
-    return {root:scene,anchor,ocularAnchor,pickables:[...lensMeshes,...slideParts],pickObjective,planIllumination,planFocus,update,getWorldAnchor,getOcularWorldAnchor,ocularRaster,drawOcular,dispose,
+    function dispose(){if(disposed)return;disposed=true;retireTraverse();for(const [o,old] of traverseCallbacks)o.onAfterRender=old;traverseCallbacks.clear();scene.removeFromParent();for(const x of resources)x.dispose();resources.clear();cache=null;}
+    return {root:scene,anchor,ocularAnchor,pickables:[...lensMeshes,...slideParts],pickObjective,planIllumination,planFocus,prepareTraverse,presentTraverse,validTraverse,retireTraverse,isTraverseNearest,planTraverse,update,getWorldAnchor,getOcularWorldAnchor,ocularRaster,drawOcular,dispose,
       view(){return {state,nose,focus,carriage,ocular:ocularAnchor,illumination:beam};}};
   }
   root.ScienceLiveMicroscopeStage=Object.freeze({build});
