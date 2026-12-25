@@ -351,12 +351,48 @@
       for(let j=0;j<9;++j)x+=original[3*(i+j)];
       station.push(clamp(x/(9*rest),0,1));
     }
+    // TubeGeometry repeats its UV seam, but its two coincident edges still
+    // belong to the same continuous steel surface. Keep those normals joined
+    // after a pitch change without welding positions or altering the wire.
+    const coilNormal=coil.geometry.attributes.normal,restNormals=coilNormal.array.slice();
+    const radial=coil.geometry.parameters.radialSegments,stride=radial+1;
+    const seamTotals=new Float64Array(3*pos.count/stride),seamFaces=[];
+    const indices=coil.geometry.index.array;
+    for(let i=0;i<indices.length;i+=3) {
+      const a=indices[i],b=indices[i+1],c=indices[i+2];
+      const rings=[a,b,c].filter(v=>v%stride===0||v%stride===radial).map(v=>Math.floor(v/stride));
+      if(rings.length)seamFaces.push({a,b,c,rings});
+    }
+    const edgeA=new T.Vector3(),edgeB=new T.Vector3(),origin=new T.Vector3();
+    function updateCoilNormals(length) {
+      if(length===rest) {
+        coilNormal.array.set(restNormals);coilNormal.needsUpdate=true;
+        return;
+      }
+      coil.geometry.computeVertexNormals();
+      seamTotals.fill(0);
+      for(const {a,b,c,rings} of seamFaces) {
+        origin.fromBufferAttribute(pos,a);
+        edgeA.fromBufferAttribute(pos,b).sub(origin);
+        edgeB.fromBufferAttribute(pos,c).sub(origin);
+        edgeA.cross(edgeB);
+        for(const r of rings) {
+          seamTotals[3*r]+=edgeA.x;seamTotals[3*r+1]+=edgeA.y;seamTotals[3*r+2]+=edgeA.z;
+        }
+      }
+      for(let i=0,r=0;i<pos.count;i+=stride,++r) {
+        edgeA.fromArray(seamTotals,3*r).normalize();
+        coilNormal.setXYZ(i,edgeA.x,edgeA.y,edgeA.z);
+        coilNormal.setXYZ(i+radial,edgeA.x,edgeA.y,edgeA.z);
+      }
+      coilNormal.needsUpdate=true;
+    }
     coil.frustumCulled=false;
     let priorLength=rest;
     function extend(length) {
       if(Math.abs(length-priorLength)<1e-7)return;
       for(let i=0;i<pos.count;++i)pos.setX(i,original[i*3]+(length-rest)*station[Math.floor(i/10)]);
-      pos.needsUpdate=true;coil.geometry.computeVertexNormals();coil.geometry.computeBoundingSphere();priorLength=length;
+      pos.needsUpdate=true;updateCoilNormals(length);coil.geometry.computeBoundingSphere();priorLength=length;
     }
     rod(hand,.012,.017,steel,-.064,0,0,'x');
     rod(hand,.023,.016,teal,-.053,0,0,'x').name='pull-stem-collar';

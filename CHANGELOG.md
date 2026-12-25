@@ -1,5 +1,13 @@
 # Changelog / 更新记录
 
+## Source snapshot 617 (2026-12)
+
+- Double-slit intensity profile from the same-frame original screen model; preserve original geometry, parameters, and old scalar records.
+- Galvanic-cell notebook: three matched conditions, explicit unavailable U/P readings and original evidence model; keep original standalone page.
+- Leaf-light same-scene two-finger magnification without changing experimental inputs or data.
+- Standard friction spring surface normals corrected while preserving original mesh vertices, model forces and records.
+- Audit 766 static resources, 1,313 local references, 544 JS/CJS and 5 inline scripts, 5 model checks and 10 compatibility checks. Twenty-four same-version controlled two-width replays passed across changed modules and independent peers; no real device, browser or physical measurement claim.
+
 ## Source snapshot 613 (2026-12)
 
 - Direct-current bench: move the physical designated R2 return lead between D and E; observe the difference between an open switch and a bypass while preserving the old comparison and independent circuit models.

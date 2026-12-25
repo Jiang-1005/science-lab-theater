@@ -1776,6 +1776,12 @@ function galvanicRequest(r,k,v){
  const near=inspectionRoom===r&&r.galvLooking===true;
  if(k==='return'&&near){endBenchInspection();root.focus({preventScroll:true});return true;}
  if(!galvanicSeated(r,near))return false;
+ if(k==='history'||k==='history-close'){if(near||(k==='history')===r.controls.historyOpen())return false;if(screenDrag?.plan.kind==='galvanicTap')clearScreenDrag();const changed=r.controls.toggleHistory();if(changed)galvanicHall.revoke();return changed;}
+ if(k==='clear-arm')return r.controls.armClear();
+ if(k==='clear-cancel')return r.controls.cancelClear();
+ if(k==='clear-confirm')return galvanicHall.clearRecords();
+ if(r.controls.historyOpen())return false;
+ if(k==='record'){if(near||screenDrag||drag)return false;const observed=galvanicReceipt();return observed?galvanicHall.recordObserved(observed):false;}
  if(screenDrag?.plan.kind==='galvanicTap')clearScreenDrag();
  if(k!=='draft'&&!galvanicReceipt())return false;
  const old=r.session.getState(),next=r.session.dispatch(k,v);
@@ -2040,7 +2046,7 @@ function galvanicTravelled(g,e){
 }
 function claimGalvanic(e){
  const r=galvanicHall?.station,near=inspectionRoom===r&&r?.galvLooking===true;
- if(!r||!galvanicSeated(r,near)||screenDrag||drag)return false;
+ if(!r||!galvanicSeated(r,near)||r.controls?.historyOpen()||screenDrag||drag)return false;
  const d=galvanicReceipt(),el=document.elementFromPoint?.(e.clientX,e.clientY);
  if(el&&el!==root&&el!==canvas)return near?(e.preventDefault(),true):false;
  const target=d&&galvanicHall.pick(d,e.clientX,e.clientY);

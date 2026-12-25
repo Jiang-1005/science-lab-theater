@@ -14,15 +14,105 @@
   const d=controlsHost.ownerDocument,stage=G.createApparatus({THREE:T,orbit:O,scene,mount:holder,makeCanvas:()=>d.createElement('canvas'),maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()??1,opaqueRoots:[scene]});
   if(!stage){holder.removeFromParent();return null;}holder.visible=false;
   const eye=new T.OrthographicCamera();eye.name='Hall double slit shared inspection camera';
-  let mode=false,dead=false,oldSession=null,oldVisibility=null,q=C.initial(),clearPercent=100,records=[],invalid=false,notice='',view='walk',orbit={...FRONT},shown=null,dirty=true,held=null,ui=null,frameOwner=null,fail=0;
+  let mode=false,dead=false,oldSession=null,oldVisibility=null,q=C.initial(),clearPercent=100,records=[],invalid=false,notice='',view='walk',orbit={...FRONT},shown=null,dirty=true,held=null,ui=null,frameOwner=null,fail=0,profileWanted=false;
   const active=()=>mode&&!dead,visible=()=>active()&&scope();
+  // Optional model intensity cross-section of the original submitted
+  // receiving screen. Use its same 601 solved source samples, never
+  // infer irradiance from display RGB or create a second optical model.
+  const profileNS='http://www.w3.org/2000/svg',profileSVG=(n,a={},text=null)=>{
+   const x=d.createElementNS(profileNS,n);for(const [k,v] of Object.entries(a))x.setAttribute(k,String(v));if(text!==null)x.textContent=text;return x;
+  };
+  function clearProfile(reason='await-frame'){
+   const y=ui?.profileSvg;if(!y)return;
+   if(!y.hidden||y.children?.length)y.replaceChildren();
+   y.hidden=true;y.setAttribute('hidden','');y.setAttribute('data-profile-state',reason);
+   for(const k of ['data-frame','data-profile-points','data-profile-basis','data-profile-wavelength','data-profile-filter','data-profile-width'])y.removeAttribute(k);
+  }
+  function profileReady(){
+   if(!visible()||view!=='screen'||!profileWanted||held||d.hidden||d.visibilityState==='hidden'||d.hasFocus?.()===false||!shown||shown.solution!==q||!frameOwner)return null;
+   const s=stage.sharedStatus(q);if(!s||s.solution!==q||s.view!=='screen'||s.frame!==shown.frame||s.frame!==renderer.info?.render?.frame||
+     !['shown','no-fringes','single-diffraction'].includes(s.status)||s.sight==='not-facing'||!overlayClear())return null;
+   const paper=receiverNodes()[0],r=canvas.getBoundingClientRect();if(!paper?.isMesh||!r.width||!r.height)return null;
+   paper.geometry.computeBoundingBox();const bounds=paper.geometry.boundingBox;if(!bounds)return null;
+   const front=new T.Vector3(0,0,1).transformDirection(paper.matrixWorld),way=frameOwner.getWorldDirection(new T.Vector3());
+   if(front.dot(way)>-.20)return null;
+   // Verify actual nearest solid on the real paper across its width, not
+   // an inferred 2D screen. The original built-in cursor may cross a ray;
+   // it can use the other visible row. Any unrelated foreground hit
+   // invalidates the graph, rather than seeking around a real obstruction.
+   scene.updateMatrixWorld(true);frameOwner.updateMatrixWorld(true);
+   const ray=new T.Raycaster(),solid=h=>{
+    const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;
+    if(!o.isMesh||!m||m.transparent||m.visible===false||m.colorWrite===false||m.depthWrite===false||m.depthTest===false)return false;
+    for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;
+   };
+   const isCursor=o=>{for(let n=o;n&&n!==stage.root;n=n.parent)if(/^slit-cursor-(?:a|b|solid|dash|tag|letter)/.test(n.name||''))return true;return false;};
+   const points=[],height=bounds.max.y-bounds.min.y,midY=(bounds.max.y+bounds.min.y)/2;
+   for(const mm of [-14,-7,0,7,14]){
+    let hitPaper=false;
+    for(const t of [0,.24,-.24]){
+     const p=paper.localToWorld(new T.Vector3(bounds.min.x+(bounds.max.x-bounds.min.x)*(mm+15)/30,midY+t*height,(bounds.min.z+bounds.max.z)/2)),z=p.clone().project(frameOwner);
+     if(![z.x,z.y,z.z].every(finite)||Math.max(Math.abs(z.x),Math.abs(z.y),Math.abs(z.z))>=1)return null;
+     ray.setFromCamera({x:z.x,y:z.y},frameOwner);ray.near=frameOwner.near;ray.far=frameOwner.far;
+     const h=ray.intersectObject(scene,true).find(solid);
+     if(h?.object===paper){hitPaper=true;points.push(mm);break;}
+     if(!h||!isCursor(h.object))return null;
+    }
+    if(!hitPaper)return null;
+   }
+   // The original shared receipt remains authoritative after the live
+   // ray check. Different normalizations reflect the original model's
+   // semantics, not texture light/color or invented measured values.
+   const now=stage.sharedStatus(q);if(!now||now.frame!==s.frame||now.solution!==q)return null;
+   if(!Array.isArray(q.profile)||q.profile.length!==601||q.profile.some((x,i)=>!finite(x.intensity)||x.intensity<0||x.intensity>1||Math.abs(x.xMm-(-15+i*.05))>1e-8))return null;
+   return {receipt:s,solution:q,points};
+  }
+  function syncProfile(){
+   if(!ui)return;
+   const wanted=visible()&&view==='screen'&&profileWanted;ui.profileToggle.hidden=view!=='screen'||!visible();
+   ui.profileToggle.disabled=ui.profileToggle.hidden||!profileWanted&&(!shown||!!held);
+   ui.profileToggle.setAttribute('aria-pressed',String(profileWanted));
+   // Reserve the identical fixed dock slot before the new real render,
+   // never resize the view when publishing an actual profile.
+   ui.profileBox.hidden=!wanted;
+   if(!wanted){clearProfile('off');return;}
+   const x=profileReady();
+   if(!x){ui.profileToggle.title='等待当前真实可见光屏；不保留旧光强曲线。';clearProfile('await-visible-screen');return;}
+   const Q=x.solution,s=x.receipt,y=ui.profileSvg,basis=Q.diffraction?'single-slit-peak':'unattenuated-double-peak',
+    title=Q.diffraction?'模型光强 · 单缝各自峰=1':'模型光强 · 双缝无减光峰=1',X=28,X1=308,Y=16,Y1=63,
+    xx=v=>X+(v+15)*(X1-X)/30,yy=v=>Y1-v*(Y1-Y),ink='#215b54';
+   const nodes=[profileSVG('title',{},title+'；横轴是原光屏的毫米位置，相对模型光强而非实物测量。'),profileSVG('text',{x:160,y:11,'text-anchor':'middle','font-size':10.5,'font-weight':700,fill:ink},title)];
+   for(const i of [0,.5,1]){nodes.push(profileSVG('line',{x1:X,x2:X1,y1:yy(i),y2:yy(i),stroke:i===0?'#657e73':'#d3e0d8','stroke-width':.65}));
+    nodes.push(profileSVG('text',{x:24,y:yy(i)+3.6,'text-anchor':'end','font-size':10,fill:'#476a61'},String(i)));
+   }
+   for(const mm of [-15,0,15]){nodes.push(profileSVG('line',{x1:xx(mm),x2:xx(mm),y1:Y1,y2:Y1+4,stroke:'#657e73','stroke-width':.7}));
+    nodes.push(profileSVG('text',{x:xx(mm),y:Y1+15,'text-anchor':mm===15?'end':'middle','font-size':10.5,fill:'#476a61'},mm===15?'15 mm':String(mm)));
+   }
+   const data=Q.profile.map(p=>xx(p.xMm)+','+yy(p.intensity)).join(' ');
+   nodes.push(profileSVG('polyline',{points:data,fill:'none',stroke:'#146e68','stroke-width':1.3,'stroke-linecap':'round','stroke-linejoin':'round','data-slit-intensity-curve':'601'}));
+   if(Q.filter?.percent!==0){
+    const marks=[['A',Q.params.leftMm,'#9b5f26',''],['B',Q.params.rightMm,'#425b9b','3 2']];
+    for(const [name,mm,color,dash] of marks){const a=xx(mm);
+     nodes.push(profileSVG('line',{x1:a,x2:a,y1:Y,y2:Y1,stroke:color,'stroke-width':.85,'stroke-dasharray':dash,'data-profile-cursor':name,'data-mm':mm}));
+     // Different baseline heights if A/B are close, keeping their letters
+     // clear at both edges while retaining exact same-axis markers.
+     const v=name==='A'?Y+9:Y1-3;
+     nodes.push(profileSVG('text',{x:a+(a>X1-10?-3:3),y:v,'text-anchor':a>X1-10?'end':'start','font-size':10,'font-weight':700,fill:color,stroke:'#fffdf1','stroke-width':2,'paint-order':'stroke'},name));}
+   }else if(Q.diffraction){
+    for(const mm of Q.diffraction.firstMinimaOnScreen){const a=xx(mm);nodes.push(profileSVG('path',{d:'M'+(a-2.6)+' '+(Y1-4)+'L'+a+' '+Y1+' '+(a+2.6)+' '+(Y1-4),fill:'none',stroke:'#875629','stroke-width':1.35,'data-profile-first-minimum':mm}));}
+   }
+   y.setAttribute('data-frame',String(s.frame));y.setAttribute('data-profile-points','601');y.setAttribute('data-profile-basis',basis);y.setAttribute('data-profile-wavelength',String(Q.params.wavelengthNm));y.setAttribute('data-profile-filter',String(Q.filter?.percent??100));y.setAttribute('data-profile-width',String(Q.diffraction?.widthMm??0));
+   y.setAttribute('data-profile-state','active');y.setAttribute('aria-label',title+'；原屏横轴−15至15毫米，601模型点，非真实物理测量。');
+   y.replaceChildren(...nodes);y.hidden=false;y.removeAttribute('hidden');ui.profileToggle.title=title+'，同一实际光屏模型；非实测。';
+  }
+
   function mark(){dirty=true;shown=null;fail=0;onDirty?.();sync();}
   function release(redraw=true){
    const p=held;held=null;if(!p)return false;
    if(p.source&&stage.pressSource(false)&&redraw)mark();
    try{if(host.hasPointerCapture?.(p.id))host.releasePointerCapture(p.id);}catch(_){}sync();return true;
   }
-  function invalidate(){const changed=!!(held||shown||frameOwner||!dirty||fail);release(false);stage.retireShared();frameOwner=null;if(changed)mark();else if(ui)ui.element.hidden=!visible();}
+  function invalidate(){const changed=!!(held||shown||frameOwner||!dirty||fail);release(false);stage.retireShared();frameOwner=null;if(changed)mark();else if(ui){ui.element.hidden=!visible();syncProfile();}}
   function begin(){
    if(dead||active()||workbench?.active()||!canEnter()||!prism.session||!prism.controls)return false;
    const children=parent.children.filter(x=>x!==holder),kept=children.filter(o=>KEEP.has(o.name));
@@ -32,7 +122,7 @@
    catch(_){mode=false;holder.visible=false;holder.removeFromParent();for(const [o,v] of oldVisibility)o.visible=v;old.update(oldSession.getState());oldVisibility=oldSession=null;return false;}
   }
   function end({restoreControls=true}={}){
-   if(!active())return false;release(false);stage.retireShared();mode=false;holder.visible=false;holder.removeFromParent();view='walk';shown=null;frameOwner=null;dirty=true;
+   if(!active())return false;profileWanted=false;release(false);stage.retireShared();mode=false;holder.visible=false;holder.removeFromParent();view='walk';shown=null;frameOwner=null;dirty=true;
    for(const [o,v] of oldVisibility??[])o.visible=v;const prior=oldSession;oldVisibility=oldSession=null;parent.updateWorldMatrix(true,true);
    if(prior&&prior===prism.session){old.update(prior.getState());prism.controls?.update?.(prior.getState());if(restoreControls)prism.controls?.setVisible?.(true);}
    sync();return true;
@@ -306,7 +396,9 @@
    const views=add('div','',el,'slit-hall-views');views.className='optical-hall-row';const fullBtn=button(views,'slit-hall-full','全台',()=>changeView('walk')),apertureBtn=button(views,'slit-hall-aperture','缝片',()=>changeView('aperture')),readBtn=button(views,'slit-hall-read','读屏',()=>changeView('screen'));
    const count=add('select','',views,'slit-hall-near-intervals');count.setAttribute('aria-label','读屏间隔数');for(let i=1;i<=12;i++){const o=add('option',i+' 间隔',count);o.value=String(i);}count.addEventListener('change',()=>{if(!adjust('intervals',count.value))sync();});
    const saveBtn=button(views,'slit-hall-save','记一次',save);
+   const profileToggle=button(views,'slit-hall-profile-toggle','光强',()=>{if(!visible()||view!=='screen'||!profileWanted&&!current())return;profileWanted=!profileWanted;mark();});profileToggle.hidden=true;profileToggle.setAttribute('aria-pressed','false');profileToggle.setAttribute('aria-label','显示原屏横向模型光强曲线');
    const live=add('output','',el,'slit-hall-diagnosis');live.setAttribute('aria-live','polite');
+   const profileBox=add('div','',el,'slit-hall-profile-box');profileBox.hidden=true;const profileSvg=profileSVG('svg',{id:'slit-hall-profile-svg',viewBox:'0 0 320 82',role:'img',hidden:'','aria-label':'当前光屏模型相对光强'});profileSvg.id='slit-hall-profile-svg';profileSvg.hidden=true;profileBox.append(profileSvg);
    const drawer=add('details','',el,'slit-hall-params');drawer.className='optical-hall-drawer';add('summary','器材与参数',drawer);
    const fields=add('div','',drawer);fields.className='optical-hall-param';const inputs=new Map();
    const values={wavelengthNm:C.limits.wavelengthNm,screenDistanceM:C.limits.screenDistanceM,slitGapMm:C.limits.slitGapMm,filterPercent:[100,50,25,0],singleWidthMm:[0,.05,.08,.12],intervals:Array.from({length:12},(_,i)=>i+1)};
@@ -316,7 +408,7 @@
    const modelRead=add('output','',drawer,'slit-hall-model-reading');modelRead.hidden=true;modelRead.setAttribute('aria-label','当前呈现模型的光学数据');modelRead.setAttribute('aria-live','polite');
    button(drawer,'slit-hall-reset','复位仪器',reset);
    const journal=add('details','',el,'slit-hall-journal');journal.className='optical-hall-drawer';const summary=add('summary','对照记录 0',journal),evidence=add('div','',journal,'slit-hall-evidence');evidence.className='optical-hall-evidence';const clearBtn=button(journal,'slit-hall-clear','清空记录',clear);
-   controlsHost.append(el);return {element:el,row,views,fullBtn,apertureBtn,readBtn,count,saveBtn,live,drawer,inputs,modelRead,journal,summary,evidence,clearBtn};
+   controlsHost.append(el);return {element:el,row,views,fullBtn,apertureBtn,readBtn,count,saveBtn,live,drawer,inputs,modelRead,journal,summary,evidence,clearBtn,profileToggle,profileBox,profileSvg};
   }
   const mm=v=>Number(v).toFixed(2).replace('-','−');
   function modelReading(solution){
@@ -334,7 +426,7 @@
    return 'Δx '+mm(m.separationMm)+' mm／'+m.inputIntervals+' 间隔 · 估读 '+approx+rounded+' nm';
   }
   function sync(){
-   if(!ui)return;ui.element.hidden=!visible();if(!active())return;
+   if(!ui)return;ui.element.hidden=!visible();if(!active()){syncProfile();return;}
    const close=view!=='walk',screen=view==='screen';ui.row.hidden=close;ui.drawer.hidden=close;ui.journal.hidden=close;ui.element.toggleAttribute('data-near',close);
    ui.fullBtn.hidden=!close;ui.apertureBtn.hidden=close;ui.count.hidden=!screen;ui.saveBtn.hidden=!screen;ui.readBtn.textContent=screen?'对正':'读屏';ui.count.value=String(q.params.intervals);ui.count.disabled=!shown||!!held||q.filter?.percent===0;
    for(const [key,{n,lab,val}] of ui.inputs){const v=key==='filterPercent'?q.filter?.percent??100:key==='singleWidthMm'?q.diffraction?.widthMm??0:q.params[key];n.value=String(v);n.disabled=!shown||!!held||key==='intervals'&&q.filter?.percent===0;lab.hidden=key==='singleWidthMm'&&q.filter?.percent!==0;val.textContent=key==='leftMm'||key==='rightMm'?Number(v).toFixed(2)+' mm':'';}
@@ -344,6 +436,7 @@
    ui.live.textContent=msg||[observed,notice].filter(Boolean).join(' · ');ui.live.setAttribute('data-capture-state',msg?'blocked':'ready');
    ui.summary.textContent='对照记录 '+records.length;ui.clearBtn.hidden=!records.length;ui.clearBtn.disabled=!shown||!!held;
    if(view==='walk')try{E.render(ui.evidence,{solution:q,records:records.slice(),showResult:false});}catch(_){}
+   syncProfile();
   }
   try{ui=buildControls();sync();}catch(_){stage.destroy();holder.removeFromParent();ui?.element.remove();return null;}
   return F({active,visible,begin,end,dispose,invalidate,frame,current,changeView,adjust,save,reset,clear,down,move,up,key,release,holder,stage,eye,controls:()=>ui,view:()=>view,isHeld:()=>!!held,get state(){return F({solution:q,clearPercent,records:records.slice(),view,invalid,notice,mode:active(),shown:shown?{frame:shown.frame,status:shown.status,sight:shown.sight}:null,dirty,fail});}});

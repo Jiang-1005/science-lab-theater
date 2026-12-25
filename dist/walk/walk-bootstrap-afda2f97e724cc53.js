@@ -36783,9 +36783,209 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
 });
 
 ;
+/* 双液电池共用核心；导线与盐桥各有开合，虚拟读数不代替真实测量。 */
+(function(root,factory){
+  const api=factory();
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  else if(typeof define==='function'&&define.amd)define([],()=>api);
+  if(root)root.GalvanicCellEvidence=api;
+})(typeof globalThis==='object'?globalThis:this,function(){
+  'use strict';
+  const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const finite=Number.isFinite;
+  const fields=['zinc','copper','load','internal'];
+  const cases=['bridge-open','wire-open','conducting'];
+  const names={'conducting':'两路都接通','bridge-open':'导线通，盐桥缺','wire-open':'导线断，盐桥接','both-open':'两路都断'};
+  const readMemory=new WeakMap(), mountMemory=new WeakMap();
+  const official='https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=70';
+  const textbook='https://openstax.org/books/chemistry-2e/pages/17-2-galvanic-cells';
+
+  // One display precision across the live panel, diagram and saved observations.
+  const f4=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4,useGrouping:false});
+  const fmt=v=>f4.format(v).replace('-','−');
+  const stateLabel=(bridge,wire)=>bridge?(wire?'conducting':'wire-open'):wire?'bridge-open':'both-open';
+  function read(q){
+    if(q&&typeof q==='object'&&readMemory.has(q))return readMemory.get(q);
+    if(!q?.ok||!q.params||!fields.every(k=>finite(q.params[k])&&q.params[k]>=0)||
+      typeof q.params.bridge!=='boolean'||typeof q.params.wire!=='boolean')return null;
+    const {bridge,wire}=q.params,status=stateLabel(bridge,wire),working=status==='conducting';
+    if(q.status!==status||q.conducting!==working||!q.readings||!q.theory||!finite(q.theory.emf)||q.theory.emf<=0||
+      !finite(q.current)||q.current<0)return null;
+    const meters=q.readings,d=q.directions;
+    if(working){
+      if(meters.current!==q.current||q.current<=0||!finite(meters.loadVoltage)||meters.loadVoltage<=0||
+        meters.loadVoltage!==q.loadVoltage||d?.electrons!=='zn-to-cu'||d?.current!=='cu-to-zn'||
+        d?.anions!=='to-zn'||d?.cations!=='to-cu')return null;
+    }else if(q.current!==0||meters.current!==null||meters.loadVoltage!==null||q.loadVoltage!==null||
+      !d||Object.values(d).some(value=>value!==null))return null;
+    const profile=Object.freeze(Object.fromEntries(fields.map(k=>{
+      const e=q.paramsExact?.[k];
+      return [k,typeof e==='string'&&e.length<=100&&/^\d+(?:\.\d+)?$/.test(e)?e:String(q.params[k])];
+    })));
+    const steady=q.steady;
+    const power=working&&finite(steady?.loadPower)&&steady.loadPower>=0&&
+      finite(steady?.internalPower)&&steady.internalPower>=0
+      ?Object.freeze({load:steady.loadPower,internal:steady.internalPower,total:steady.loadPower+steady.internalPower}):null;
+    const drop=working&&finite(steady?.internalDrop)&&steady.internalDrop>0?steady.internalDrop:null;
+    const m=Object.freeze({status,bridge,wire,working,profile,key:JSON.stringify(profile),current:q.current,
+      voltage:meters.loadVoltage,ampere:meters.current,E:q.theory.emf,shift:q.theory.emfShift,
+      standard:q.theory.standardEMF,power,drop,directions:Object.freeze({...d})});
+    if(Object.isFrozen(q)&&Object.isFrozen(q.params)&&Object.isFrozen(q.readings)&&Object.isFrozen(q.theory)&&(!steady||Object.isFrozen(steady)))readMemory.set(q,m);
+    return m;
+  }
+  const readNote=r=>read(r?.snapshot??r?.solution??r?.result??r);
+  const ready=(q,records)=>{
+    if(!q||!Array.isArray(records))return false;
+    const present=new Set(records.map(readNote).filter(r=>r&&r.key===q.key).map(r=>r.status));
+    return cases.every(code=>present.has(code));
+  };
+  function model(args={}){
+    const q=read(args.solution);
+    if(!q)return {ok:false};
+    const notes=[];
+    if(Array.isArray(args.records))for(const x of args.records){
+      const rec=readNote(x);
+      if(rec)notes.push({rec,same:rec.key===q.key});
+    }
+    const seen=new Set(notes.filter(x=>x.same).map(x=>x.rec.status));
+    const canCheck=cases.every(c=>seen.has(c));
+    const checked=args.checked===true&&['yes','no'].includes(args.prediction);
+    return {ok:true,q,notes,canCheck,seen,feedback:!checked?null:canCheck?
+      args.prediction==='no'?'correct':'explain':'pending',showMethod:args.showMethod===true};
+  }
+  function emf(q){
+    return finite(q.shift)&&q.shift!==0&&finite(q.standard)&&fmt(q.E)===fmt(q.standard)?
+      (q.shift>0?'略高于 ':'略低于 ')+q.standard.toFixed(2):fmt(q.E);
+  }
+
+  function diagram(m){
+    if(!m?.ok)return '';
+    const q=m.q,W=338,H=241;
+    const ink='#23464e',wire='#216d74',bridge='#78542a',muted='#5b7880',
+      grey='#739196',e='#125e4e',neg='#674394',pos='#a65622';
+    const rect=(x,y,w,h,fill,more='')=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+fill+'" '+more+'/>';
+    const path=(d,stroke,more='')=>'<path d="'+d+'" fill="none" stroke="'+stroke+'" '+more+'/>';
+    const txt=(x,y,t,anchor='start',size=12.4,w=690)=>'<text x="'+x+'" y="'+y+'" fill="'+ink+'" font-size="'+size+'" font-weight="'+w+
+      '" text-anchor="'+anchor+'">'+esc(t)+'</text>';
+    const circle=(x,y,r,fill,stroke)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="1.5"/>';
+    const arrow=(d,tip,color,label,from,to)=>'<g data-galvanic-direction="'+label+'" data-from="'+from+'" data-to="'+to+'">'+
+      path(d,color,'stroke-width="2.4" stroke-linecap="round" '+(label==='current'?'stroke-dasharray="4 3"':''))+path(tip,color,'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"')+'</g>';
+    const aria='锌侧在左，铜侧在右。外部导线'+(q.wire?'接通':'断开')+'，盐桥'+(q.bridge?'接通':'缺失')+'。'+
+      (q.working?'外线电子从锌到铜，约定电流方向相反（铜到锌）；盐桥阴离子移向锌侧，阳离子移向铜侧。方向符号，不是粒子计数。':'没有持续的电子或盐桥离子流。');
+    let s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" role="img" data-galvanic-diagram="true" '+
+      'font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, Arial, sans-serif" aria-label="'+esc(aria)+'">'+
+      '<title>'+esc(aria)+'</title>'+rect(1.5,1.5,W-3,H-3,'#fcfefe','rx="15" stroke="#cfe3e6"')+
+      rect(16,12,W-32,72,'#eef7f7','rx="10"')+
+      txt(25,31,'外部导线','start',13.1,750)+txt(W-24,31,q.wire?'接通':'断开','end',12.3,740)+
+      '<g data-galvanic-path="wire" data-open="'+String(!q.wire)+'">'+
+      path(q.wire?'M70 151V55H268V151':'M70 151V55H148M190 55H268V151',q.wire?wire:grey,'stroke-width="2.6" stroke-linejoin="round"')+
+      (!q.wire?path('M148 55l25 -15',grey,'stroke-width="2.4" stroke-linecap="round"')+
+        circle(148,55,2.6,'#fff',grey)+circle(190,55,2.6,'#fff',grey):'')+
+      rect(222,48,26,14,'#fcfefe','rx="2.2" stroke="#719095" stroke-width="1.2" data-galvanic-load="model"')+
+      txt(235,59,'R','middle',10.5,750)+'</g>';
+    if(q.working){
+      s+=arrow('M146 55H192','M186 49l6 6-6 6',e,'electrons','Zn','Cu')+txt(133,48,'e⁻','end',12.4,780)+
+        arrow('M195 73H153','M159 67l-6 6 6 6','#395666','current','Cu','Zn')+txt(207,77,'I 约定方向','start',11.8,700);
+    }
+    const frame=(left,fill,solution)=>'<g>'+rect(left,127,112,76,'#f9fcfc','rx="10" stroke="#bcd8de"')+
+      rect(left+4,154,104,44,fill,'rx="4" stroke="#d1e4e6"')+txt(left+54,190,solution,'middle',11.3,670)+'</g>';
+    s+=frame(27,'#eff4f5','锌侧溶液')+frame(199,'#b9e4fb','铜侧溶液')+
+      rect(63,124,14,49,'#e5ecee','rx="2" stroke="#86a3a8"')+rect(261,124,14,49,'#e0af8f','rx="2" stroke="#a36d50"')+
+      circle(70,124,3.15,'#fcffff',wire)+circle(268,124,3.15,'#fcffff',wire)+
+      txt(70,221,'锌  Zn  −','middle',14,760)+txt(268,221,'铜  Cu  +','middle',14,760);
+    const y=115;
+    s+='<g data-galvanic-path="bridge" data-open="'+String(!q.bridge)+'">';
+    if(q.bridge){
+      s+=path('M121 166V'+(y+10)+'Q121 '+y+' 131 '+y+'H207Q217 '+y+' 217 '+(y+10)+'V166',
+        '#c4b194','stroke-width="8" stroke-linecap="round" stroke-linejoin="round"')+
+        path('M121 166V'+(y+10)+'Q121 '+y+' 131 '+y+'H207Q217 '+y+' 217 '+(y+10)+'V166',bridge,
+          'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"');
+    }else{
+      s+=path('M121 166V126M217 126V166',muted,'stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round" data-guide="bridge-absent"')+
+        path('M154 113h14m3 0h14',muted,'stroke-width="1.8" stroke-dasharray="2 3"')+
+        path('M163 107l12 12m0 -12l-12 12',neg,'stroke-width="1.7" stroke-linecap="round"');
+    }
+    s+='</g>'+txt(169,94,q.bridge?'盐桥接通':'盐桥缺失','middle',12.8,750);
+    if(q.working){
+      s+=arrow('M148 126H132V156','M128 150l4 6 4 -6',neg,'anions','bridge','Zn')+
+        arrow('M190 126H206V156','M202 150l4 6 4 -6',pos,'cations','bridge','Cu')+
+        txt(145,147,'−','start',13.8,850)+txt(193,147,'+','end',13.8,850);
+    }
+    return s+'</svg>';
+  }
+
+  const css='<style>'+
+    '.gce{min-width:0;color:#23464e;font-variant-numeric:tabular-nums}.gce h3,.gce p{margin:0;line-height:1.42}.gce h3{font-size:1rem}.gce-diagram svg{width:100%;height:auto;display:block;max-height:350px;max-width:570px;margin-inline:auto}.gce-flex{display:grid;gap:8px;min-width:0}.gce-readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.gce-readouts div{min-width:0;border:1px solid #cfe3e6;border-radius:11px;padding:6px 8px;background:#f9fcfd}.gce-readouts small{display:block;color:#456a73;font-size:.77rem}.gce-readouts strong{display:block;font-size:1.1rem;overflow-wrap:anywhere;margin-bottom:2px}.gce-readouts p{font-size:.76rem;line-height:1.3}.gce-basis{font-size:.83rem;color:#426773;margin:5px 0!important}.gce-detail{color:#3b606a;font-size:.79rem;margin-top:4px!important}[data-galvanic-power-split]>span{display:inline-block;white-space:nowrap}.gce-log{margin-top:9px;border:1px solid #cfe3e6;border-radius:12px;padding:8px 9px;background:#fcfefe}.gce-log ol{list-style:none;margin:0;padding:0}.gce-log li{padding-top:5px;margin-top:5px;border-top:1px solid #dfebee}.gce-log p{font-size:.81rem;overflow-wrap:anywhere}.gce-log .gce-ineligible{color:#65552d}.gce-progress{display:flex;gap:4px 6px;flex-wrap:wrap;margin:5px 0}.gce-progress span{border:1px solid #cadcdb;border-radius:6px;padding:1px 4px;font-size:.76rem}.gce-progress span[data-observed=true]{border-color:#a7cec4;background:#ebf8f3;color:#225f56}.gce-answer{margin-top:7px;padding:8px 9px;border:1px solid #b9dbd1;background:#eff8f4;border-radius:11px;font-size:.83rem}.gce-answer[data-galvanic-feedback=pending]{background:#fff8eb;border-color:#ecdab6}.gce-method{font-size:.81rem;margin-top:5px!important}.gce-method a{color:#15626e}@media(min-width:850px){.gce-flex{grid-template-columns:minmax(310px,1fr) minmax(0,1fr);align-items:center}}@media(max-width:359px){.gce-readouts div{padding-inline:4px}.gce-readouts strong{font-size:1rem}}'+
+    '</style>';
+
+  function dropLabel(q){
+    return q.drop===null?'':'<span data-galvanic-internal-drop="true" data-model-volts="'+q.drop+'">模型内阻压降 Ir：'+fmt(q.drop)+' V</span>';
+  }
+  function readings(m){
+    const q=m.q;
+    const tile=(key,label,value,detail,num)=>'<div data-galvanic-reading="'+key+'" data-reading-value="'+(num===null?'none':num)+'"'+(key==='current'?' data-model-value="'+q.current+'"':'')+'>'+
+      '<small>'+label+'</small><strong>'+esc(value)+'</strong><p>'+detail+'</p></div>';
+    return '<p class="gce-basis">'+names[q.status]+'</p><div class="gce-readouts">'+
+      tile('emf','理论 E',emf(q)+' V','按虚拟条件计算',q.E)+
+      tile('voltage','负载 U',q.voltage===null?'未读':fmt(q.voltage)+' V',q.voltage===null?'没有负载读数':'虚拟表读数',q.voltage)+
+      tile('current',q.working?'电流 I':'稳态 I',fmt(q.current)+' A',q.working?'虚拟表读数':'没有持续电流，表未读',q.ampere)+'</div>'+
+      (q.drop===null?'':'<p class="gce-detail">'+dropLabel(q)+'</p>')+
+      (q.power?'<p class="gce-detail" data-galvanic-power-split="true">模型功率（mW）：<span>负载 '+(1000*q.power.load).toFixed(3)+
+        '</span> <span>· 等效内耗 '+(1000*q.power.internal).toFixed(3)+'</span> <span>· 电源总功率 '+(1000*q.power.total).toFixed(3)+'</span></p>':'')+
+      (q.working?'<p class="gce-detail">e⁻：锌 → 铜；约定电流：铜 → 锌。盐桥阴离子往锌侧，阳离子往铜侧。符号只标方向。</p>':
+        '<p class="gce-detail">E 是计算值；这里没有 U 或 I 的电表读数。</p>');
+  }
+  function journal(m){
+    const chip=cases.map(c=>'<span data-galvanic-observed="'+c+'" data-observed="'+m.seen.has(c)+'">'+(m.seen.has(c)?'✓ ':'○ ')+names[c]+'</span>').join('');
+    let out='<h3>手记 <small>· 同条件三组</small></h3><div class="gce-progress" aria-label="同参数三组证据完成状态">'+chip+'</div>';
+    if(!m.notes.length)return out+'<p class="gce-detail">用「存本次接法」留下观察。没有自动填好的读数。</p>';
+    out+='<ol>';
+    for(const [i,{rec:r,same}] of m.notes.entries()){
+      const v=r.voltage===null?'未读':fmt(r.voltage)+' V';
+      const I=r.ampere===null?'稳态 0 A，表未读':fmt(r.ampere)+' A';
+      const profile='锌 '+esc(r.profile.zinc)+'、铜 '+esc(r.profile.copper)+' mol/L；外载 '+esc(r.profile.load)+' Ω、内阻 '+esc(r.profile.internal)+' Ω';
+      out+='<li data-galvanic-case="'+r.status+'" data-same="'+same+'"><p><strong>第 '+(i+1)+' 笔 · '+names[r.status]+'</strong>'+
+        (!same?' <span class="gce-ineligible">另有条件，不参与核对</span>':'')+'</p><p>E '+esc(emf(r))+
+        ' V（理论） · U '+esc(v)+' · I '+esc(I)+(r.drop===null?'':' · '+dropLabel(r))+'</p><p class="gce-detail">'+profile+'</p></li>';
+    }
+    return out+'</ol>';
+  }
+  function verdict(m){
+    if(!m.feedback)return '';
+    let text='先在相同浓度、外载和内阻下，手存这三种开合的真实观察。';
+    if(m.feedback!=='pending')text=(m.feedback==='correct'?'<strong>猜对了。</strong> ':'<strong>再看三笔手记。</strong> ')+
+      '只有外线和盐桥都接通，模型才有持续电流。电子经过外线；盐桥里的离子帮助两侧维持电荷平衡。';
+    return '<div class="gce-answer" role="status" data-galvanic-feedback="'+m.feedback+'">'+text+'</div>';
+  }
+
+  function render(host,args={}){
+    if(!host||typeof host!=='object')return null;
+    const m=model(args);
+    if(!m.ok){host.innerHTML='';mountMemory.delete(host);return m;}
+    const structure=css+'<section class="gce" aria-label="双液电池两条通路的证据"><div class="gce-flex">'+
+      '<div class="gce-diagram" data-gce-slot="diagram"></div><div data-gce-slot="readings"></div></div>'+
+      '<section class="gce-log" data-gce-slot="journal"></section><div data-gce-slot="verdict"></div><div data-gce-slot="method"></div></section>';
+    const parts={diagram:diagram(m),readings:readings(m),journal:journal(m),verdict:verdict(m),method:m.showMethod?
+      '<p class="gce-method">相同配方与电阻只分别变一条通路。数值来自理想模型，不是实物读数。'+
+      '<a href="'+official+'" target="_blank" rel="noopener noreferrer">实验目录第 28 项</a> · <a href="'+textbook+'" target="_blank" rel="noopener noreferrer">原电池</a></p>':''};
+    let state=mountMemory.get(host);
+    if(!state||!host.querySelector?.('[data-gce-slot]')){state={};host.innerHTML=structure;mountMemory.set(host,state);}
+    if(!host.querySelector?.('[data-gce-slot]')){
+      host.innerHTML=structure.replace(/(data-gce-slot="([a-z]+)"[^>]*>)(<\/(?:div|section)>)/g,(_,a,k,b)=>a+parts[k]+b);
+      return m;
+    }
+    for(const [k,v] of Object.entries(parts))if(state[k]!==v){
+      const el=host.querySelector('[data-gce-slot="'+k+'"]');
+      if(el){el.innerHTML=v;state[k]=v;}
+    }
+    return m;
+  }
+  return Object.freeze({render,model,canCheck:(q,records)=>ready(read(q),records),diagram});
+});
+
 (function(g,f){'use strict';const api=f();if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceGalvanicHall=api;})(globalThis,function(){
 'use strict';
-const freeze=Object.freeze,dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),point=p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z),fields=['zinc','copper','load','internal'];
+const freeze=Object.freeze,dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),point=p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z),fields=['zinc','copper','load','internal'],recordLimit=24,caseNames=freeze({'wire-open':'导线断','bridge-open':'盐桥断','conducting':'两路通','both-open':'两路断'}),requiredCases=['wire-open','bridge-open','conducting'];
 const dims=freeze({x:2.65,z:-1.15,width:1.55,depth:1.04,deck:.89,scale:.075});
 const fmt=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4,useGrouping:false}),number=n=>Number.isFinite(n)?fmt.format(n):'—';
 const live=n=>{for(let p=n;p;p=p.parent)if(!p.visible)return false;return true;};
@@ -36824,27 +37024,61 @@ function session(core,initialMotion=true){
  return freeze({getState:()=>state,dispatch:action});
 }
 function controls(parent,onAction){
- const d=parent.ownerDocument,el=d.createElement('section'),main=d.createElement('div'),near=d.createElement('div'),reads=d.createElement('div'),switches=d.createElement('div'),details=d.createElement('details'),summary=d.createElement('summary'),form=d.createElement('form'),status=d.createElement('p'),probeValue=d.createElement('output'),buttons={},outputs={},inputs={};
+ const d=parent.ownerDocument,el=d.createElement('section'),main=d.createElement('div'),near=d.createElement('div'),reads=d.createElement('div'),switches=d.createElement('div'),details=d.createElement('details'),summary=d.createElement('summary'),form=d.createElement('form'),status=d.createElement('p'),probeValue=d.createElement('output'),history=d.createElement('section'),historyTitle=d.createElement('div'),historyProgress=d.createElement('div'),historyList=d.createElement('ol'),historyActions=d.createElement('div'),clearActions=d.createElement('div'),buttons={},outputs={},inputs={};
  el.className='galvanic-hall-controls';el.hidden=true;el.setAttribute('aria-label','锌铜原电池虚拟实验');main.className='gc-hall-main';near.className='gc-hall-near';reads.className='gc-hall-readings';switches.className='gc-hall-actions';details.className='gc-hall-details';summary.textContent='浓度与电阻';form.noValidate=true;status.className='gc-hall-note';status.setAttribute('role','status');
  function output(k,title){const row=d.createElement('div'),label=d.createElement('span'),value=d.createElement('output');label.textContent=title;value.textContent='—';value.setAttribute('data-galv-reading',k);row.append(label,value);reads.append(row);outputs[k]=value;}
  for(const [k,title]of [['emf','理论电动势'],['current','稳态电流'],['voltage','负载电压']])output(k,title);
  function addButton(host,k,text){const b=d.createElement('button');b.type='button';b.textContent=text;b.setAttribute('data-galv-action',k);b.addEventListener('click',()=>onAction(k));host.append(b);buttons[k]=b;return b;}
  addButton(switches,'wire','外导线');addButton(switches,'bridge','盐桥');addButton(switches,'meter','测负载');
- const motion=addButton(switches,'motion','方向动效');
+ const motion=addButton(switches,'motion','方向动效');addButton(switches,'record','记一次');addButton(switches,'history','手记 0');
  for(const [k,title]of [['zinc','Zn²⁺ 模型浓度'],['copper','Cu²⁺ 模型浓度'],['load','外接负载 Ω'],['internal','模型内阻 Ω']]){
   const label=d.createElement('label'),input=d.createElement('input');input.type='text';input.setAttribute('inputmode','decimal');input.setAttribute('data-galv-field',k);label.textContent=title;
   input.addEventListener('input',()=>onAction('draft',{field:k,value:input.value}));label.append(input);form.append(label);inputs[k]=input;
  }
  addButton(form,'apply','应用参数');addButton(form,'reset','恢复示例');form.addEventListener('submit',e=>{e.preventDefault();onAction('apply');});details.append(summary,form);
  main.append(reads,switches,details,status);
- addButton(near,'return','返回电池台');addButton(near,'reverse','对调表笔');probeValue.setAttribute('data-galv-reading','meter');probeValue.setAttribute('aria-live','polite');probeValue.textContent='—';near.append(probeValue);near.hidden=true;el.append(main,near);parent.append(el);
- let ready=false,s=null,isNear=false;
+ addButton(near,'return','返回电池台');addButton(near,'reverse','对调表笔');probeValue.setAttribute('data-galv-reading','meter');probeValue.setAttribute('aria-live','polite');probeValue.textContent='—';near.append(probeValue);near.hidden=true;
+ history.className='gc-hall-history';history.hidden=true;historyTitle.className='gc-hall-history-title';historyProgress.className='gc-hall-history-progress';historyList.className='gc-hall-history-list';historyActions.className='gc-hall-history-actions';clearActions.className='gc-hall-history-actions';
+ historyTitle.setAttribute('data-galv-history-title','');historyProgress.setAttribute('data-galv-progress','');
+ addButton(historyActions,'history-close','返回实验');addButton(historyActions,'clear-arm','清空手记');addButton(clearActions,'clear-confirm','确认清空');addButton(clearActions,'clear-cancel','取消');
+ history.append(historyTitle,historyProgress,historyList,historyActions,clearActions);el.append(main,near,history);parent.append(el);
+ const empty=freeze([]);let ready=false,s=null,isNear=false,hist=false,armed=false,statusBase='',data=freeze({rows:empty,profileKey:'',duplicate:false,drawable:false,complete:false,seen:empty,notice:''}),oldRows=null,oldProfile=null;
+ function recordNote(q){const v=q.readings.loadVoltage===null?'未读':number(q.readings.loadVoltage)+' V',i=q.readings.current===null?'稳态 0 A（表未读）':number(q.readings.current)+' A',w=q.steady.loadPower===null?'未读':Number(q.steady.loadPower.toPrecision(5))+' W';
+  return 'U '+v+' · I '+i+' · P '+w;}
+ function updateLedger(next){if(!next)return;
+  // The current physical receipt is renewed separately; equal visible
+  // notebook data must not churn the DOM on every submitted frame.
+  if(data.rows===next.rows&&data.profileKey===next.profileKey&&data.duplicate===next.duplicate&&data.drawable===next.drawable&&data.complete===next.complete&&data.notice===next.notice&&data.seen.length===next.seen.length&&data.seen.every((k,i)=>k===next.seen[i]))return;
+  data=next;
+  if(oldRows!==data.rows||oldProfile!==data.profileKey){oldRows=data.rows;oldProfile=data.profileKey;historyList.replaceChildren();
+   for(const row of data.rows){const li=d.createElement('li'),title=d.createElement('strong'),values=d.createElement('div'),params=d.createElement('small'),q=row.snapshot,same=row.profileKey===data.profileKey;
+    li.setAttribute('data-galv-same',String(same));li.setAttribute('data-galv-case',q.status);
+    title.textContent=row.sequence+' · '+caseNames[q.status]+(same?'':' · 另一条件');values.textContent='E '+number(q.emf)+' V（理论） · '+recordNote(q);
+    params.textContent='模型浓度 Zn '+q.paramsExact.zinc+' / Cu '+q.paramsExact.copper+' mol/L · R '+q.paramsExact.load+' Ω / r '+q.paramsExact.internal+' Ω';
+    li.append(title,values,params);historyList.append(li);
+   }
+  }
+  locks();
+ }
+ function layout(){main.hidden=isNear||hist;near.hidden=!isNear||hist;history.hidden=!hist;el.setAttribute('data-galv-near',String(isNear));}
+ details.addEventListener('toggle',()=>{data=freeze({...data,drawable:false});locks();});
  function locks(){
   const clean=!s?.dirty;for(const k of ['wire','bridge','meter','motion','reverse'])buttons[k].disabled=!ready||!clean;
   buttons.apply.disabled=!ready;buttons.reset.disabled=!ready;
-  buttons.return.disabled=!isNear;
+  buttons.return.disabled=!isNear;buttons.record.textContent=data.rows.length>=recordLimit?'已满':data.duplicate?'已记':'记一次';
+  buttons.record.disabled=!ready||!clean||isNear||hist||details.open||!data.drawable||data.duplicate||data.rows.length>=recordLimit;
+  buttons.history.textContent='手记 '+data.rows.length;buttons.history.disabled=isNear||hist||el.hidden;buttons['history-close'].disabled=!hist;
+  buttons['clear-arm'].hidden=armed;buttons['clear-arm'].disabled=!hist||armed||!data.rows.length;
+  clearActions.hidden=!armed;buttons['clear-confirm'].disabled=!hist||!armed||!data.rows.length;buttons['clear-cancel'].disabled=!hist||!armed;
+  historyTitle.textContent='模型观察 '+data.rows.length+'/'+recordLimit+(data.rows.length>=recordLimit?'（已满）':'');
+  historyProgress.textContent='同参数三组 · '+requiredCases.map(k=>(data.seen.includes(k)?'✓ ':'○ ')+caseNames[k]).join(' · ')+(data.complete?' · 已齐':'');
+  if(ready)status.textContent=data.notice||statusBase;
  }
- function setNear(v){isNear=!!v;near.hidden=!isNear;main.hidden=isNear;el.setAttribute('data-galv-near',String(isNear));locks();}
+ function setNear(v){isNear=!!v;hist=false;armed=false;layout();locks();}
+ function toggleHistory(){if(isNear)return false;hist=!hist;armed=false;layout();return true;}
+ function armClear(){if(!hist||!data.rows.length)return false;armed=true;locks();return true;}
+ function cancelClear(){armed=false;locks();return true;}
+ function takeClear(){if(!hist||!armed||!data.rows.length)return false;armed=false;locks();return true;}
  function invalidate(){ready=false;for(const o of Object.values(outputs))o.textContent='—';probeValue.textContent='—';status.textContent='';locks();}
  function publish(state){
   if(ready&&s===state)return;
@@ -36856,12 +37090,12 @@ function controls(parent,onAction){
   motion.setAttribute('aria-pressed',String(s.motion));
   if(s.probe){const v=q.readings.loadVoltage;probeValue.textContent=q.conducting&&Number.isFinite(v)?(s.probe==='cu'?'+':'−')+Math.abs(v).toFixed(3)+' V':'未取得读数';}
   const off=q.status==='wire-open'?'外导线断开 · 无持续电流':q.status==='bridge-open'?'盐桥移出 · 无持续电流':'两路均断 · 无持续电流';
-  status.textContent=s.error|| (s.dirty?'草稿未应用，通路已锁定。':q.conducting?'方向：电子 Zn→Cu · 电流 Cu→Zn · 阴离子→Zn · 阳离子→Cu · '+Number(q.steady.loadPower.toPrecision(5))+'\u00a0W':off);
+  statusBase=s.error|| (s.dirty?'草稿未应用，通路已锁定。':q.conducting?'方向：电子 Zn→Cu · 电流 Cu→Zn · 阴离子→Zn · 阳离子→Cu · '+Number(q.steady.loadPower.toPrecision(5))+'\u00a0W':off);
   for(const k of fields)if(inputs[k].value!==s.values[k])inputs[k].value=s.values[k];
   locks();
  }
  function setVisible(v){el.hidden=!v;if(!v){setNear(false);invalidate();}}
- invalidate();return freeze({element:el,update:publish,setVisible,setNear,invalidate});
+ invalidate();return freeze({element:el,update:publish,updateLedger,setVisible,setNear,invalidate,historyOpen:()=>hist,canRecordLayout:()=>!isNear&&!hist&&!details.open,toggleHistory,armClear,cancelClear,takeClear});
 }
 function routes({door,filter,titration,station,scene,roots,motion,bounds,radius,extra=null}){
  const own=new Map([[filter,roots[0]],[titration,roots[1]],[station,roots[2]],...(extra?[[extra,extra.stationObject]]:[])]),same=door.rects,V=door.toWorld,S=V(1.5,.06),F=V(1.5,1.85),J=V(0,1.85),W=titration.arrive[0],P=[J,W,F,S,V(0,2.55),V(-3.97,2.20),V(-3.97,-2.08)];
@@ -36939,19 +37173,103 @@ function install({T,scene,wet,filter,titration,core,source,motion,bounds,radius=
   if(!next){peers.forEach(o=>o.door=shared);return false;}
   peers.forEach(o=>o.scienceRouting=next);router=next;extension=extra;return true;
  }
- let lease=null,tick=null,elapsed=0,lastQ=null;
+ let lease=null,tick=null,elapsed=0,lastQ=null,recordRows=freeze([]),recordNotice='',noticeQ=null,recordArm=null,recordProof=null;
+ const Evidence=globalThis.GalvanicCellEvidence;
+ // Original standalone Evidence owns grouping/three-case semantics.
+ let evidenceQ=null,evidenceRows=null,evidenceResult=null;
+ function evidenceModel(q){
+  // Original frozen source q and immutable observation rows determine
+  // original Evidence exactly. Pose, render frame and repeated DOM reads
+  // do not change the scientific comparison; no second calculation.
+  if(evidenceQ===q&&evidenceRows===recordRows)return evidenceResult;
+  evidenceQ=q;evidenceRows=recordRows;return evidenceResult=Evidence?.model({solution:q,records:recordRows});
+ }
+ const seenMeshes={wire:[],bridge:[],load:[]},names={wire:'soft-switch-lift-tab',bridge:'salt-collar',load:'round-bodied-insulated-limiter'};
+ native.root.traverse(o=>{if(o.isMesh)for(const k of Object.keys(names))if(o.name===names[k])seenMeshes[k].push(o);});
+ function recordView(){const q=lesson.getState().solution,m=evidenceModel(q),key=m?.q?.key||'';
+  if(noticeQ!==q){recordNotice='';noticeQ=null;}
+  return freeze({rows:recordRows,profileKey:key,duplicate:!!key&&recordRows.some(row=>row.profileKey===key&&row.snapshot.status===q.status),drawable:recordProof?.lease===lease&&!!lease,
+    complete:!!m?.canCheck,seen:freeze(m?.seen?Array.from(m.seen):[]),notice:recordNotice});
+ }
+ function clearRecordArm(){if(!recordArm)return;for(const e of recordArm.entries)if(e.o.onAfterRender===e.hook)e.o.onAfterRender=e.before;recordArm=null;}
+ function invalidateRecord(){recordProof=null;clearRecordArm();r.controls?.updateLedger(recordView());}
+ const finiteRect=b=>b&&[b.left,b.top,b.width,b.height].every(Number.isFinite)&&b.width>0&&b.height>0;
+ const rectKey=b=>[b.left,b.top,b.width,b.height].join('|');
+ function aperture(d){
+  const root=document.getElementById('viewport'),head=document.querySelector('.topbar')?.getBoundingClientRect(),dock=r.controls.element.getBoundingClientRect(),rect=root?.getBoundingClientRect();
+  if(!root||!finiteRect(rect)||!finiteRect(head)||!finiteRect(dock)||rectKey(rect)!==rectKey(d.rect))return null;
+  return {root,rect,head,dock,key:[rectKey(rect),rectKey(head),rectKey(dock)].join(';')};
+ }
+ function modelLive(o){return o&&scene.getObjectById(o.id)===o&&live(o);}
+ function armRecord(d){
+  if(!Evidence?.model||d.s.probe||d.s.dirty||!r.controls.canRecordLayout()||Object.values(seenMeshes).some(xs=>!xs.length))return;
+  const arm={d,entries:[],seen:new Set()};recordArm=arm;
+  for(const o of Object.values(seenMeshes).flat()){if(!modelLive(o))continue;
+   const e={o,before:o.onAfterRender,g:o.geometry,m:o.material,world:o.matrixWorld.clone()};
+   e.hook=function(renderer,origin,eye,geometry,material,...args){
+    e.before?.call(this,renderer,origin,eye,geometry,material,...args);
+    if(recordArm===arm&&renderer===d.display&&origin===scene&&eye===d.eye&&geometry===e.g&&material===e.m&&o.geometry===e.g&&o.material===e.m&&modelLive(o)&&o.matrixWorld.equals(e.world))arm.seen.add(o);
+   };o.onAfterRender=e.hook;arm.entries.push(e);
+  }
+ }
+ function acceptRecord(d,a){
+  const arm=recordArm;recordProof=null;
+  if(!arm||arm.d!==d||a.surface.frame!==d.surface.frame+1||!r.controls.canRecordLayout()){clearRecordArm();return;}
+  const seen=new Set(arm.entries.filter(e=>arm.seen.has(e.o)&&e.o.geometry===e.g&&e.o.material===e.m&&e.o.matrixWorld.equals(e.world)&&modelLive(e.o)).map(e=>e.o));
+  clearRecordArm();const ap=aperture(a),q=a.s.solution,u=native.root.userData;
+  if(ap&&u.status===q.status&&u.conducting===q.conducting&&u.externalWire===q.params.wire&&u.saltBridge===q.params.bridge&&Object.values(seenMeshes).every(xs=>xs.some(o=>seen.has(o))))recordProof={lease:a,seen,layout:ap.key};
+ }
+ function inRect(x,y,b){return x>=b.left&&x<=b.left+b.width&&y>=b.top&&y<=b.top+b.height;}
+ function screenPoint(v,rec,ap){const z=v.clone().project(rec.eye),rect=ap.rect,x=rect.left+(z.x+1)*rect.width/2,y=rect.top+(1-z.y)*rect.height/2;
+  if(![x,y,z.z].every(Number.isFinite)||z.z<-1||z.z>1||!inRect(x,y,rect)||inRect(x,y,ap.head)||inRect(x,y,ap.dock))return null;
+  const el=document.elementFromPoint?.(x,y);if(el&&el!==ap.root&&el!==rec.display.domElement)return null;return {x,y,z};
+ }
+ function meshSamples(o){const v=[o.getWorldPosition(new T.Vector3())],points=o.geometry?.attributes.position,idx=o.geometry?.index;
+  if(points){const n=idx?idx.count:points.count;for(let i=0;i+2<n;i+=3){const a=new T.Vector3();for(let j=0;j<3;j++)a.add(new T.Vector3().fromBufferAttribute(points,idx?idx.getX(i+j):i+j));v.push(o.localToWorld(a.multiplyScalar(1/3)));}}
+  return v;
+ }
+ function realLoadVisible(rec,ap,seen){
+  const ray=new T.Raycaster(),box=new T.Box3(),solids=[],rootLoad=native.root.getObjectByName('variable-external-load');
+  const solid=m=>m&&m.visible!==false&&!m.transparent&&m.depthWrite!==false&&m.colorWrite!==false;
+  scene.traverseVisible(o=>{if(!o.isMesh||!o.geometry?.attributes.position||!(Array.isArray(o.material)?o.material:[o.material]).some(solid))return;
+   if(o.isInstancedMesh){if(!o.boundingBox)o.computeBoundingBox();box.copy(o.boundingBox);}
+   else{if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();box.copy(o.geometry.boundingBox);}
+   solids.push({o,b:box.clone().applyMatrix4(o.matrixWorld)});
+  });
+  const belongs=o=>{for(let x=o;x;x=x.parent)if(x===rootLoad)return true;return false;};
+  for(const o of seenMeshes.load.filter(z=>seen.has(z)))for(const v of meshSamples(o)){const pt=screenPoint(v,rec,ap);if(!pt)continue;
+   ray.setFromCamera(new T.Vector2(pt.z.x,pt.z.y),rec.eye);
+   const hit=ray.intersectObjects(solids.filter(s=>ray.ray.intersectsBox(s.b)).map(s=>s.o),false).find(h=>solid(Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex??0]:h.object.material));
+   if(hit&&belongs(hit.object))return true;
+  }return false;
+ }
+ function realSwitchVisible(which,rec,ap,seen){
+  return seenMeshes[which].some(o=>seen.has(o)&&meshSamples(o).some(v=>{const pt=screenPoint(v,rec,ap);return pt&&native.pick(scene,rec.eye,rec.rect,pt.x,pt.y)===which;}));
+ }
+ function recordObserved(rec){
+  const s=lesson.getState(),q=s.solution,proof=recordProof,m=evidenceModel(q);
+  if(!rec||rec!==lease||!proof||proof.lease!==rec||rec.s!==s||s.dirty||s.probe||!r.controls.canRecordLayout()||!m?.ok||recordRows.length>=recordLimit||recordRows.some(z=>z.profileKey===m.q.key&&z.snapshot.status===q.status))return false;
+  const ap=aperture(rec);
+  if(!ap||ap.key!==proof.layout||!realSwitchVisible('wire',rec,ap,proof.seen)||!realSwitchVisible('bridge',rec,ap,proof.seen)||!realLoadVisible(rec,ap,proof.seen)){
+   recordNotice='请先让导线、盐桥与负载实际可见，再记';noticeQ=q;r.controls.updateLedger(recordView());return false;
+  }
+  const row=freeze({kind:'virtual-classroom-galvanic-observation',measured:false,sequence:recordRows.length+1,profileKey:m.q.key,snapshot:q,renderFrame:rec.surface.frame,
+   view:freeze({width:rec.rect.width,height:rec.rect.height,kind:'same-scene-circuit-overview'})});
+  recordRows=freeze([...recordRows,row]);recordNotice='';noticeQ=null;r.controls.updateLedger(recordView());return true;
+ }
+ function clearRecords(){if(!r.controls.takeClear())return false;recordRows=freeze([]);recordNotice='';noticeQ=null;r.controls.updateLedger(recordView());return true;}
  const ready=()=>r.controls?.element.hidden===false;
- function revoke(){lease=null;tick=null;r.controls?.invalidate();}
+ function revoke(){lease=null;tick=null;invalidateRecord();r.controls?.invalidate();}
  function renderState(now){const s=lesson.getState(),q=s.solution;if(lastQ!==q){lastQ=q;elapsed=0;tick=null;}
   if(Number.isFinite(now)&&tick!==null&&s.motion&&!s.probe&&q.conducting)elapsed+=Math.max(0,Math.min(120,now-tick));tick=Number.isFinite(now)?now:null;
   const motion=s.motion&&!s.probe&&q.conducting;
   return native.update({solution:q,probeRedAt:s.probe,showElectrons:motion,showIons:motion,showStationary:!motion&&q.conducting,elapsedMs:elapsed});}
- function prepare(now,eye,rect,surface,display,origin){lease=null;if(!ready()||!surface||!eye||origin!==scene||!renderState(now)||!native.present(eye,rect))return null;
-  return {s:lesson.getState(),eye,rect,surface,display,origin,world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone()};}
+ function prepare(now,eye,rect,surface,display,origin){lease=null;recordProof=null;clearRecordArm();if(!ready()||!surface||!eye||origin!==scene||!renderState(now)||!native.present(eye,rect))return null;
+  const d={s:lesson.getState(),eye,rect,surface,display,origin,world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone()};armRecord(d);return d;}
  function accept(d,surface,display,origin){if(!d||!ready()||!surface||d.display!==display||d.origin!==origin||origin!==scene||d.s!==lesson.getState()||
   surface.gl!==d.surface.gl||surface.layout!==d.surface.layout||surface.frame<=d.surface.frame||!d.world.equals(d.eye.matrixWorld)||!d.projection.equals(d.eye.projectionMatrix)){
    revoke();return false;}
-  lease={...d,surface};r.controls.update(d.s);return true;}
+  lease={...d,surface};r.controls.update(d.s);acceptRecord(d,lease);r.controls.updateLedger(recordView());return true;}
  function receipt(surface,display,origin,near){const a=lease;return a&&ready()&&surface&&a.display===display&&a.origin===origin&&a.s===lesson.getState()&&
   (!!a.s.probe)===near&&surface.gl===a.surface.gl&&surface.layout===a.surface.layout&&surface.frame===a.surface.frame&&a.world.equals(a.eye.matrixWorld)&&a.projection.equals(a.eye.projectionMatrix)?a:null;}
  function pick(a,x,y){return a===lease&&!a.s.dirty?native.pick(scene,a.eye,a.rect,x,y):null;}
@@ -36968,7 +37286,7 @@ function install({T,scene,wet,filter,titration,core,source,motion,bounds,radius=
  }
  r.repaintBench=()=>{revoke();renderState(null);};
  r.cancelBenchAction=()=>{native.showKeyPress(null);lesson.dispatch('return');revoke();r.controls?.setNear(false);renderState(null);};
- return freeze({station:r,session:lesson,native,get router(){return router;},extendExhibit,table,prepare,accept,receipt,revoke,pick,nearView,dispose});
+ return freeze({station:r,session:lesson,native,get router(){return router;},extendExhibit,table,prepare,accept,receipt,revoke,pick,nearView,records:()=>recordRows,recordObserved,clearRecords,recordView,dispose});
 }
 return freeze({install,dims,session,controls});
 });

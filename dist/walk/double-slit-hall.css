@@ -10,3 +10,9 @@
 #slit-hall-evidence table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #slit-hall-evidence th,#slit-hall-evidence td{padding:.22rem;text-align:left}
 #slit-hall-evidence tr+tr{border-top:1px solid #dbe5de}
+#slit-hall-profile-box{box-sizing:border-box;min-height:94px;height:94px;max-height:94px;overflow:hidden;border:1px solid #ccdbd2;border-radius:6px;background:#fffdf4}
+#slit-hall-profile-svg{display:block;width:100%;height:100%;pointer-events:none}
+#slit-hall-profile-toggle{white-space:nowrap}
+#slit-hall-profile-toggle[aria-pressed=true]{background:#cfe7db;border-color:#77a799;color:#234e47}
+@media(max-width:650px){#slit-hall-profile-box{min-height:80px;height:80px;max-height:80px}}
+

@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 613. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 617. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -54,8 +54,12 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent work · 613
+### Recent work · 617
 
+- Double slit: display the model intensity profile derived from the original same-frame screen and its varying fringe contrast.
+- Galvanic cell: record three matched-parameter circuit conditions on the original chemistry bench, distinguishing theory and unavailable readings.
+- Leaf-light experiment: genuine two-finger magnification of the existing scene without changing shade, A/B light or records.
+- Friction: correct the original steel spring surface-normal seam without changing geometry or model forces.
 - DC circuits: move the designated R2 return lead between D and E at the existing bench; compare an open switch and a conducting bypass.
 - Cold fronts: drag the physical blue front marker in its original section while retaining the terrain, lift and condensation model.
 - Curriculum directory: correct primary boiling and day/night, molecular-geometry source alignment, and animal oral epithelial cell discovery.
@@ -73,7 +77,7 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - Condensation: separate cup and thermometer observation, with unreadable rear-facing displays correctly rejected.
 - Microscope: open structural lift and horizontal/vertical observation of the same instrument, with the original camera and records restored on exit.
 
-See the [changelog](CHANGELOG.md) for details, and the [three-minute circuit and cold-front demonstrations](docs/classroom-demos.en.md).
+See the [changelog](CHANGELOG.md) for details, and the [three-minute classroom demonstrations](docs/classroom-demos.en.md).
 
 ## Quick start
 
@@ -133,7 +137,7 @@ python3 scripts/check-links.py
 node scripts/check.mjs
 ```
 
-The public audit for runtime snapshot 613 covered HTTP byte verification of 766 static files, 1,313 local references, 544 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. Directory navigation, primary science, chemistry, biology, optics, circuits and the cold front passed 20 core controlled replays at 345px / 1280px. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
+The public audit for runtime snapshot 617 covered HTTP byte verification of 766 static files, 1,313 local references, 544 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. Double slits, galvanic cells, leaf light, friction and original directory, DC circuits, mass conservation and cold-front peers passed 24 controlled replays at 345px / 1280px. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
 
 ## Contributing
 
