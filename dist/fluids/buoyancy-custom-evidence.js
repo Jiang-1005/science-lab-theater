@@ -26,6 +26,19 @@
   const near = (a,b) => Math.abs(a-b) < 1e-7 * Math.max(1,Math.abs(a),Math.abs(b));
   const clamp = (n,lo,hi) => Math.min(hi,Math.max(lo,n));
 
+  // One common representation scale for the actual 3D arrows and the
+  // side-view SVG. Broad deterministic bands preserve meaningful same-scale
+  // comparisons across ordinary mass/force settings; the visible ruler
+  // changes explicitly at a band boundary. Force values are never changed.
+  const forceReferenceBands=Object.freeze([.0025,.01,.025,.1,.25,1,2.5,10,25,100,250,1000]);
+  function arrowScale(q){
+    if(!q||!Number.isFinite(q.weight)||q.weight<=0||!Number.isFinite(q.blockHeight)||q.blockHeight<=0)return null;
+    const reference=forceReferenceBands.find(x=>x>=q.weight)??forceReferenceBands.at(-1);
+    const extent=6,division=reference/4;
+    const divisionLabel=division<.1?String(Number((division*1000).toPrecision(12)))+' mN':String(division)+' N';
+    return Object.freeze({reference,division,divisionLabel,extent,worldPerNewton:extent/reference,svgPerNewton:145/reference});
+  }
+
   // Ceil to a stable 1/2/5 decade. This controls ticks only; never quantizes
   // the molecule, force or marker coordinates and never adjusts the input.
   function nice(target) {
@@ -72,7 +85,7 @@
     if (!svg || typeof svg.setAttribute !== 'function') return;
     const W=boxWidth(svg), show=options?.showForces===true, ok=valid(q);
     const attrs={viewBox:'0 0 '+W+' '+H,role:'img',preserveAspectRatio:'xMidYMid meet',
-      'data-state':ok?q.mode:'invalid','data-forces':ok&&show};
+      'data-state':ok?q.mode:'invalid','data-forces':ok&&show,'data-force-scale-reference':''};
     for (const [k,v] of Object.entries(attrs)) svg.setAttribute(k,String(v));
     if (!ok) {
       cache.delete(svg);
@@ -225,7 +238,8 @@
       text(cardMid,214,'浸入 '+(q.immersed>0&&q.immersed<.005?'＜0.01':display(q.immersed,2))+' cm',palette.blue,narrow?15:16.5,730);
     } else {
       text(cardMid,29,'受力对照 / N',palette.ink,narrow?14.5:16,760);
-      const tick=nice(q.weight/4), rate=145/(tick*4), origin=198;
+      const scale=arrowScale(q),tick=scale.division,rate=scale.svgPerNewton,origin=198;
+      svg.setAttribute('data-force-scale-reference',String(scale.reference));
       const join=origin-q.tension*rate, head=origin-q.weight*rate;
       const forceX=cardMid-10, weightX=cardMid+10;
       for(const py of [head,origin])line(forceX-6,py,weightX+6,py,'#809fa9',1.35,dashes);
@@ -258,7 +272,7 @@
       line(sx,sy,sx+sw,sy,palette.muted,1.4);
       line(sx,sy-3,sx,sy+3,palette.muted,1.2);
       line(sx+sw,sy-3,sx+sw,sy+3,palette.muted,1.2);
-      text(sx+sw+6,sy+4,number(tick,5)+' N',palette.muted,11.6,650,'start','data-force-scale="'+tick+'"');
+      text(sx+sw+6,sy+4,scale.divisionLabel,palette.muted,11.6,650,'start','data-force-scale="'+tick+'"');
     }
     text(cardMid,253,'密度 '+number(q.density/1000,4)+' g/cm³',palette.muted,narrow?11.9:13,650);
     text(cx,compact?270:284,'水槽 宽 '+number(q.width,2)+' × 深 '+number(q.depth,2)+' cm',palette.muted,narrow?11:12,620);
@@ -272,5 +286,5 @@
     rect(cx-wHit/2,yHit,wHit,heightHit,7,'none','pointer-events="all" cursor="ns-resize" data-lift="block"');
     svg.innerHTML=parts.join('');
   }
-  return Object.freeze({render,liftAt});
+  return Object.freeze({render,liftAt,arrowScale});
 });

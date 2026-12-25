@@ -72,7 +72,9 @@ function route(start,end,walls,limits){
  const nx=Math.floor((B.maxX-B.minX)/step),nz=Math.floor((B.maxZ-B.minZ)/step);
  const loc=(i,j)=>({x:B.minX+(i+.5)*step,z:B.minZ+(j+.5)*step});
  const grid=p=>[Math.floor((p.x-B.minX)/step),Math.floor((p.z-B.minZ)/step)];
- const blocked=(i,j)=>{if(i<1||i>=nx-1||j<1||j>=nz-1)return true;const {x,z}=loc(i,j);return walls.some(w=>x>w.minX-pad&&x<w.maxX+pad&&z>w.minZ-pad&&z<w.maxZ+pad);};
+ // The collision grid is immutable for this synchronous route search.
+ const blockedMemo=new Map();
+ const blocked=(i,j)=>{if(i<1||i>=nx-1||j<1||j>=nz-1)return true;const key=j*nx+i;if(blockedMemo.has(key))return blockedMemo.get(key);const {x,z}=loc(i,j),hit=walls.some(w=>x>w.minX-pad&&x<w.maxX+pad&&z>w.minZ-pad&&z<w.maxZ+pad);blockedMemo.set(key,hit);return hit;};
  function snap(p){
    const [ix,iz]=grid(p);let best=null,score=Infinity;
    for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
@@ -86,7 +88,10 @@ function route(start,end,walls,limits){
  const k=(i,j)=>j*nx+i, startKey=k(...a),endKey=k(...b);
  if(startKey===endKey)return [];
  const open=[a], parent=new Map(), cost=new Map([[startKey,0]]), seen=new Set(),dirs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
- const score=([i,j])=>cost.get(k(i,j))+Math.hypot(i-b[0],j-b[1]);
+ // Keep the same current cost and strict tie/order semantics, without
+ // recomputing the same hypot for every open-list comparison.
+ const scores=new Map([[startKey,Math.hypot(a[0]-b[0],a[1]-b[1])]]);
+ const score=([i,j])=>scores.get(k(i,j));
  while(open.length){
    let n=0;for(let i=1;i<open.length;i++)if(score(open[i])<score(open[n]))n=i;
    const [x,z]=open.splice(n,1)[0], v=k(x,z);
@@ -101,7 +106,7 @@ function route(start,end,walls,limits){
      if(blocked(x+i,z+j)||(i&&j&&(blocked(x+i,z)||blocked(x,z+j))))continue;
      const v2=k(x+i,z+j),s=cost.get(v)+(i&&j?Math.SQRT2:1);
      if(seen.has(v2)||s>=(cost.get(v2)??Infinity))continue;
-     cost.set(v2,s);parent.set(v2,v);open.push([x+i,z+j]);
+     cost.set(v2,s);scores.set(v2,s+Math.hypot(x+i-b[0],z+j-b[1]));parent.set(v2,v);open.push([x+i,z+j]);
    }
  }
  return [];
@@ -23126,6 +23131,39 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
     const dragPlane=new T.Plane(),viewDir=new T.Vector3();
     let width=1,height=1,dpr=0,frameReady=false,dead=false,verticalDot=1,paintedQ=null,paintedRig=null;
     const rect=()=>canvas.getBoundingClientRect?.()||{left:0,top:0,width,height};
+    let shownFrame=null;
+    function surfaceStamp(){
+      const r=canvas.getBoundingClientRect?.(),density=root.devicePixelRatio||1;
+      return !dead&&!canvas.hidden&&r&&[r.left,r.top,r.width,r.height,density].every(Number.isFinite)&&
+        r.width>1&&r.height>1?{left:r.left,top:r.top,width:r.width,height:r.height,density}:null;
+    }
+    function sameSurface(a,b){
+      return !!(a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height&&a.density===b.density);
+    }
+    function bufferStamp(){
+      const gl=renderer.getContext?.(),frame=renderer.info?.render?.frame,
+        w=gl?.drawingBufferWidth,h=gl?.drawingBufferHeight;
+      return !dead&&gl&&gl.canvas===canvas&&gl.isContextLost?.()===false&&
+        renderer.getRenderTarget?.()===null&&renderer.getScissorTest?.()===false&&
+        Number.isSafeInteger(frame)&&frame>=0&&Number.isSafeInteger(w)&&Number.isSafeInteger(h)&&
+        w>1&&h>1&&w===Math.floor(width*dpr)&&h===Math.floor(height*dpr)&&
+        canvas.width===w&&canvas.height===h?{gl,frame,w,h}:null;
+    }
+    const sameBuffer=(a,b)=>!!(a&&b&&a.gl===b.gl&&a.w===b.w&&a.h===b.h);
+    const nonemptyFrame=()=>Number.isSafeInteger(renderer.info?.render?.triangles)&&renderer.info.render.triangles>0;
+    // A prepared CPU mesh or a normal return from renderer.render is not
+    // evidence that its visible drawing buffer was ever submitted.
+    function presented(q,rig){
+      const a=shownFrame,b=bufferStamp();
+      const valid=!!(a&&a.q===q&&a.rig===rig&&paintedQ===q&&paintedRig===rig&&
+        sameSurface(a.surface,surfaceStamp())&&sameBuffer(a.buffer,b)&&b.frame===a.buffer.frame&&
+        nonemptyFrame()&&a.eye.equals(camera.matrixWorld)&&a.lens.equals(camera.projectionMatrix));
+      // A known-invalid submitted observation cannot revive merely because
+      // its canvas metadata later matches the old frame. Only render can
+      // issue a new current receipt.
+      if(!valid){shownFrame=null;paintedQ=null;paintedRig=null;}
+      return valid;
+    }
     function project(x,y,z){
       tmp.set(x,y,z).project(camera);return [(tmp.x+1)*width*.5,(1-tmp.y)*height*.5];
     }
@@ -23324,8 +23362,10 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
       }
     }
     function render({solution,state,camera:rig,view='orbit',selectedLoad,drag}={}){
-      if(dead)return;
-      const q=solution||state;
+      // Revoke the old read authority before changing any part of the model.
+      shownFrame=null;paintedQ=null;paintedRig=null;
+      if(dead)return false;
+      const q=solution||state,surface=surfaceStamp(),gl=renderer.getContext?.();
       if(!kit.accepts(q))throw new TypeError('Expected a ForceMeterCore snapshot');
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -23333,6 +23373,9 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
       if(w!==width||h!==height||pr!==dpr){
         width=w;height=h;dpr=pr;renderer.setPixelRatio(pr);renderer.setSize(width,height,false);
       }
+      const before=bufferStamp();
+      if(!surface||!before||before.gl!==gl||!sameSurface(surface,surfaceStamp())||
+        before.frame===Number.MAX_SAFE_INTEGER)return false;
       const carried=!!(drag&&Number.isFinite(drag.clientX)&&Number.isFinite(drag.clientY)&&!q.overload);
       const specimen=selectedLoad??drag?.load;
       const same=carried&&drag.gesture&&held?.gesture===drag.gesture&&held.q===q&&held.specimen===specimen;
@@ -23352,7 +23395,15 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
         }
       }
       scene.updateMatrixWorld(true);
-      renderer.render(scene,camera);paintedQ=q;paintedRig=rig;
+      const ready=bufferStamp();
+      if(!sameBuffer(before,ready)||ready.frame!==before.frame||!sameSurface(surface,surfaceStamp()))return false;
+      const eye=camera.matrixWorld.clone(),lens=camera.projectionMatrix.clone();
+      renderer.render(scene,camera);
+      const after=bufferStamp();
+      if(!sameBuffer(ready,after)||after.frame!==ready.frame+1||!sameSurface(surface,surfaceStamp())||
+        !nonemptyFrame()||!eye.equals(camera.matrixWorld)||!lens.equals(camera.projectionMatrix))return false;
+      paintedQ=q;paintedRig=rig;shownFrame={q,rig,surface,buffer:after,eye,lens};
+      return true;
     }
     function readingRisk(q,rig){
       if(!Number.isFinite(q?.readStep)||q.readStep<=0)return null;
@@ -23365,7 +23416,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
       if(dead)return;dead=true;kit.dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=oldBg;
     }
-    return Object.freeze({render,project,pick,handlePosition,zeroDelta,readingRisk,destroy});
+    return Object.freeze({render,presented,project,pick,handlePosition,zeroDelta,readingRisk,destroy});
   }
   return Object.freeze({create,buildApparatus,yForReading});
 });
@@ -36443,7 +36494,7 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
 
     const labelItems=[...electric,...minus,...plus],labelLive=[],labelPlaced=[],
       labelSide=new T.Vector3(),labelUp=new T.Vector3(),labelWorld=new T.Vector3(),
-      labelProbe=new T.Raycaster(),labelNdc=new T.Vector2(),labelRooms=new Map();
+      labelProbe=new T.Raycaster(),labelNdc=new T.Vector2(),labelHit=new T.Vector3(),labelRooms=new Map();
     const labelSteps=[[0,0],[.94,0],[-.94,0],[.65,.68],[-.65,.68],[.65,-.68],[-.65,-.68],
       [0,1.04],[0,-1.04],[1.18,0],[-1.18,0]];
     let labelBoundsFor=null;
@@ -36474,7 +36525,11 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
         labelProbe.far=labelWorld.copy(a.world).sub(labelProbe.ray.origin).dot(labelProbe.ray.direction)-.001;
         for(const n of labelHardware){
           const box=labelRooms.get(n);
-          if(!box||!labelProbe.ray.intersectsBox(box))continue;
+          if(!box||!labelProbe.ray.intersectBox(box,labelHit))continue;
+          const far=labelProbe.far+1e-6;
+          // Only discard boxes whose *nearest* hit is behind the finite ray.
+          // A ray starting inside/on a box must still test its actual faces.
+          if(far>=0&&!box.containsPoint(labelProbe.ray.origin)&&labelHit.distanceToSquared(labelProbe.ray.origin)>far*far)continue;
           if(labelProbe.intersectObject(n,false).length)return false;
         }
         return true;
@@ -37940,12 +37995,17 @@ return freeze({install,dims,session,controls});
     }
     // A painted datum follows the material around the true tread and both
     // shoulders. A raised decal would have no support near its tangent tip.
-    const sw=1024,sh=128,ink=new Uint8Array(sw*sh*4),rubberRGB=[84,103,94],markRGB=[224,143,83];
+    const sw=1024,sh=128,ink=new Uint8Array(sw*sh*4),rubberRGB=[84,103,94],markRGB=[224,143,83],datumRGB=[252,232,92];
     for(let j=0;j<sh;j++){
       const v=(j+.5)/sh, taper=clamp(Math.min(v-.09,.88-v)*28,0,1);
       for(let i=0;i<sw;i++){
-        const edge=clamp((.019-Math.abs((i+.5)/sw-.5))*260,0,1)*taper,k=(j*sw+i)*4;
-        for(let c=0;c<3;c++)ink[k+c]=Math.round(rubberRGB[c]+edge*(markRGB[c]-rubberRGB[c]));
+        const phaseOffset=Math.abs((i+.5)/sw-.5),edge=clamp((.019-phaseOffset)*260,0,1)*taper,k=(j*sw+i)*4;
+        // The original broad orange stripe identifies the marked material.
+        // Its high-contrast, narrow central datum makes the actual lowest
+        // point easier to compare at a few degrees short of a full turn.
+        // Same UV phase, same taper and no new surface, texture or solver.
+        const datum=clamp((.005-phaseOffset)*sw,0,1)*edge;
+        for(let c=0;c<3;c++)ink[k+c]=Math.round(rubberRGB[c]+edge*(markRGB[c]-rubberRGB[c])+datum*(datumRGB[c]-markRGB[c]));
         ink[k+3]=255;
       }
     }

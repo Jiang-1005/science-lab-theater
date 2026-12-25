@@ -462,18 +462,29 @@
       guide.userData={eyeLevelVector:[viewDirection.x,viewDirection.y,viewDirection.z],
         referenceY:level(q.cylinderReading),notSurfaceRim:true};
     }
-    let shownFront=null,oldAir=null;
+    let shownFrame=null,oldAir=null;
     function surfaceStamp(){
-      const gl=renderer.getContext?.(),frame=renderer.info?.render?.frame,rect=canvas.getBoundingClientRect?.();
-      return gl&&gl.canvas===canvas&&gl.isContextLost?.()===false&&Number.isSafeInteger(frame)&&
-        renderer.getRenderTarget?.()==null&&!renderer.getScissorTest?.()&&rect?.width>0&&rect?.height>0&&
-        Math.abs(rect.width-width)<1&&Math.abs(rect.height-height)<1?{gl,frame,rect}:null;
+      const gl=renderer.getContext?.(),frame=renderer.info?.render?.frame,rect=canvas.getBoundingClientRect?.(),
+        bufferWidth=gl?.drawingBufferWidth,bufferHeight=gl?.drawingBufferHeight;
+      return !disposed&&gl&&gl.canvas===canvas&&gl.isContextLost?.()===false&&Number.isSafeInteger(frame)&&
+        Number.isSafeInteger(bufferWidth)&&Number.isSafeInteger(bufferHeight)&&bufferWidth>=30&&bufferHeight>=30&&
+        bufferWidth===Math.floor(width*dpr)&&bufferHeight===Math.floor(height*dpr)&&renderer.getRenderTarget?.()==null&&!renderer.getScissorTest?.()&&rect?.width>0&&rect?.height>0&&
+        Math.abs(rect.width-width)<1&&Math.abs(rect.height-height)<1?{gl,frame,rect,bufferWidth,bufferHeight}:null;
     }
-    function frontShown(q){
-      const a=shownFront,b=surfaceStamp();
-      return a&&a.q===q&&b&&b.gl===a.gl&&b.frame===a.frame&&b.rect.width===a.rect.width&&b.rect.height===a.rect.height&&
-        a.eye.equals(camera.matrixWorld)&&a.lens.equals(camera.projectionMatrix)?b:null;
+    function sameSurface(a,b){
+      return !!(a&&b&&b.gl===a.gl&&b.rect.width===a.rect.width&&b.rect.height===a.rect.height&&
+        b.bufferWidth===a.bufferWidth&&b.bufferHeight===a.bufferHeight);
     }
+    // The normal bench and front grip consume the same actual submission,
+    // never the scene just prepared in CPU memory for an unsubmitted draw.
+    function presented(q){
+      const a=shownFrame;if(!a||a.q!==q||snapshot!==q)return null;
+      const b=surfaceStamp();
+      if(!sameSurface(a,b)||b.frame!==a.frame||!(renderer.info.render.triangles>0)||
+        !a.eye.equals(camera.matrixWorld)||!a.lens.equals(camera.projectionMatrix)){shownFrame=null;return null;}
+      return b;
+    }
+    function frontShown(q){return shownFrame?.front?presented(q):null;}
     // Intersect the rendered specimen or its moving collar, not the stand,
     // a CSS halo, the through-glass ruler or the suspended sample's bounding box.
     function grabSample(q,x,y){
@@ -511,11 +522,11 @@
       if(q!==old||air!==oldAir){setSample(q,sampleSize(q.params.volume),air);oldAir=air;}
       frame(o,q);
       scene.userData={phase:q.phase,readMode:o.view||'orbit',sharedCm:true,noOverflow:true,liquidVolumeMl:q.params.water};
-      const before=o.view==='front'?surfaceStamp():null;shownFront=null;
+      const before=surfaceStamp();shownFrame=null;
       renderer.render(scene,camera);
-      const after=before&&surfaceStamp();
-      if(after&&before.gl===after.gl&&after.frame>before.frame&&renderer.info.render.triangles>0){
-        shownFront={...after,q,eye:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
+      const after=surfaceStamp();
+      if(sameSurface(before,after)&&after.frame===before.frame+1&&renderer.info.render.triangles>0){
+        shownFrame={...after,q,front:o.view==='front',eye:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
       }
       return true;
     }
@@ -532,7 +543,7 @@
     }
     function destroy(){if(disposed)return;disposed=true;scene.clear();assets.forEach(g=>g.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=previous??'';}
-    return Object.freeze({render,project,grabSample,frontShown,destroy});
+    return Object.freeze({render,project,grabSample,frontShown,presented,destroy});
   }
   return Object.freeze({create,defaults,level,meniscusHeight,sampleSize,rim,cylinderRadius:R,cylinderArea:AREA,cylinderFloor:FLOOR,scalePanY:REST});
 });

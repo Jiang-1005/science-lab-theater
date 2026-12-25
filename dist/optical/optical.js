@@ -1696,6 +1696,7 @@ const initialPreset=Object.prototype.hasOwnProperty.call(E.presets,queryPreset)?
 const zoomStep=1.18;
 let orbitRig={...(Orbit?.DEFAULT||{azimuth:336,elevation:31,zoom:1})}, editInOrbit=false, cameraDrag=null;
 const cameraPointers=new Map();
+let cameraPageActive=true;
 const rigHeight=()=>preset==='focus'?4.4:1;
 const beamHeight=()=>rayY*rigHeight();
 const CATALOG={
@@ -2447,7 +2448,44 @@ function capture(p){
  try{el.setPointerCapture(p)}catch(_){}
 }
 function cancelCamera(){
- cameraPointers.clear();cameraDrag=null;$('viewport').classList.remove('orbit-drag');
+ const el=$('viewport'),ids=[...cameraPointers.keys()];
+ cameraPointers.clear();cameraDrag=null;el.classList.remove('orbit-drag');
+ for(const id of ids)if(el.hasPointerCapture?.(id))try{el.releasePointerCapture(id)}catch(_){}
+}
+// The camera-only gesture owns its visible frame and its actual pointer(s).
+// A camera move may advance orbitRig itself, but another view, model edit,
+// wheel/key orbit or changed viewport invalidates the old owner.
+function cameraFrame(d){
+ const r=$('viewport').getBoundingClientRect(),q=d?.frame;
+ return !!d&&cameraPageActive&&!document.hidden&&!$('world').hidden&&
+   viewMode==='orbit'&&!editInOrbit&&renderer===d.renderer&&preset===d.preset&&
+   scene===d.scene&&selected===d.selected&&orbitRig===d.rig&&d.dpr===(devicePixelRatio||1)&&
+   !!q&&r.width>0&&r.height>0&&q[0]===r.left&&q[1]===r.top&&q[2]===r.width&&q[3]===r.height;
+}
+function cameraIdentity(owner,ev){
+ return !!owner&&owner.device===ev.pointerType&&owner.primary===(ev.isPrimary!==false)&&
+   Number.isFinite(ev.timeStamp)&&ev.timeStamp>=owner.time;
+}
+function cameraEvent(owner,ev,release=false){
+ if(!cameraIdentity(owner,ev))return null;
+ return cameraFrame(cameraDrag)&&$('viewport').hasPointerCapture?.(ev.pointerId)&&
+   Number.isFinite(ev.clientX)&&Number.isFinite(ev.clientY)&&
+   (release?ev.button===0&&ev.buttons===0:
+    owner.device==='mouse'?ev.buttons===1:Number.isFinite(ev.buttons)&&!!(ev.buttons&1));
+}
+function advanceCameraPointer(owner,p,ev,terminal=false){
+ const prev=owner.point,second=[...cameraPointers].find(([id])=>id!==ev.pointerId)?.[1]?.point;
+ if(second){
+  if(!terminal){
+   const length=q=>Math.hypot(q[0]-second[0],q[1]-second[1]);
+   if(length(prev)>1)zoomBy(length(p)/length(prev));
+  }
+ }else if((!terminal||!cameraDrag.hadPinch)&&
+    (cameraDrag.moved||Math.hypot(p[0]-cameraDrag.start[0],p[1]-cameraDrag.start[1])>=2)){
+   cameraDrag.moved=true;
+   if(!terminal||p[0]!==prev[0]||p[1]!==prev[1])orbitBy((p[0]-prev[0])*.5,(prev[1]-p[1])*.4);
+ }
+ owner.point=p;owner.time=ev.timeStamp;cameraDrag.rig=orbitRig;
 }
 // The pointer must actually see and hit the copper grip. Neither a
 // screen-space halo, a hidden knob, nor the ordinary selection fallback
@@ -2586,11 +2624,23 @@ function pointerStart(ev){
  const p=pixel(ev);
  if(startSlitTravel(ev,p)||startMirrorTurn(ev,p))return;
  if(viewMode==='orbit'&&!editInOrbit&&renderer&&!ev.shiftKey){
-  if(cameraPointers.size>=2)return;
-  cameraPointers.set(ev.pointerId,p);
-  if(cameraPointers.size===1)cameraDrag={start:p,moved:false};
-  else if(cameraDrag)cameraDrag.moved=true;
-  capture(ev.pointerId);$('viewport').classList.add('orbit-drag');ev.preventDefault();return;
+  const device=ev.pointerType,primary=ev.isPrimary!==false,rect=$('viewport').getBoundingClientRect();
+  if(!cameraPageActive||document.hidden||$('world').hidden||!Number.isFinite(ev.pointerId)||!Number.isFinite(ev.timeStamp)||
+     !p.every(Number.isFinite)||!['mouse','touch','pen'].includes(device)||cameraPointers.has(ev.pointerId)||
+     (device==='mouse'?ev.buttons!==1:!Number.isFinite(ev.buttons)||!(ev.buttons&1))||cameraPointers.size>=2)return;
+  if(!cameraPointers.size){
+   if(!primary||!poseFresh()||renderedScene!==scene||Math.floor(rect.width)!==renderedW||Math.floor(rect.height)!==renderedH)return;
+   cameraDrag={start:p,moved:false,hadPinch:false,renderer,preset,scene,selected,rig:orbitRig,
+     frame:[rect.left,rect.top,rect.width,rect.height],dpr:devicePixelRatio||1};
+  }else{
+   if(!cameraFrame(cameraDrag)){cancelCamera();return;}
+   if(device!=='touch'||primary||[...cameraPointers.values()].some(owner=>owner.device!=='touch'))return;
+   cameraDrag.moved=cameraDrag.hadPinch=true;
+  }
+  cameraPointers.set(ev.pointerId,{point:p,device,primary,time:ev.timeStamp});
+  capture(ev.pointerId);
+  if(!cameraFrame(cameraDrag)||!$('viewport').hasPointerCapture?.(ev.pointerId)){cancelCamera();ev.preventDefault();return;}
+  $('viewport').classList.add('orbit-drag');ev.preventDefault();return;
  }
  if(cameraPointers.size)return;
  const ctx=inspection(p),o=frontPart(p,ctx);
@@ -2625,16 +2675,12 @@ function pointerStart(ev){
  $('viewport').classList.add('dragging');ev.preventDefault();
 }
 function pointerMove(ev){
- const p=pixel(ev), prev=cameraPointers.get(ev.pointerId);
- if(prev&&cameraDrag){
-   const second=[...cameraPointers].find(([id])=>id!==ev.pointerId)?.[1];
-   if(second){
-    const length=q=>Math.hypot(q[0]-second[0],q[1]-second[1]);
-    if(length(prev)>1)zoomBy(length(p)/length(prev));
-   }else if(cameraDrag.moved||Math.hypot(p[0]-cameraDrag.start[0],p[1]-cameraDrag.start[1])>=2){
-    cameraDrag.moved=true;orbitBy((p[0]-prev[0])*.5,(prev[1]-p[1])*.4);
-   }
-   cameraPointers.set(ev.pointerId,p);ev.preventDefault();return;
+ const p=pixel(ev), owner=cameraPointers.get(ev.pointerId);
+ if(owner&&cameraDrag){
+   const valid=cameraEvent(owner,ev);
+   if(valid===null)return;
+   if(!valid){cancelCamera();return;}
+   advanceCameraPointer(owner,p,ev);ev.preventDefault();return;
  }
  if(drag?.pointer!==ev.pointerId)return;
  if(drag.aperture){
@@ -2676,8 +2722,25 @@ function translateHeldPart(ev,p){
 function endMirrorGrip(){if(drag)pointerEnd();}
 function pointerEnd(ev){
  if(ev&&cameraPointers.has(ev.pointerId)){
-   const p=cameraPointers.get(ev.pointerId), asClick=!cameraDrag?.moved&&ev.type==='pointerup';
+   const owner=cameraPointers.get(ev.pointerId),el=$('viewport');
+   if(ev.type==='lostpointercapture'){
+    // The actual capture is the authority for loss, not optional device /
+    // timing fields in the notification. A late loss while the new owner
+    // really holds capture cannot retire that owner.
+    if(!el.hasPointerCapture?.(ev.pointerId))cancelCamera();
+    return;
+   }
+   if(!cameraIdentity(owner,ev))return;
+   if(ev.type!=='pointerup'){cancelCamera();return;}
+   if(!cameraEvent(owner,ev,true)){cancelCamera();return;}
+   // A legal lone pointer can deliver its final motion only on release.
+   // Use precisely the ordinary camera delta / threshold, never reinterpret
+   // a long drag as a tap. A pinch ending is not a new single-finger drag.
+   const p=owner.point;
+   if(cameraPointers.size===1&&!cameraDrag.hadPinch)advanceCameraPointer(owner,pixel(ev),ev,true);
+   const asClick=!cameraDrag.moved&&!cameraDrag.hadPinch;
    cameraPointers.delete(ev.pointerId);
+   if(el.hasPointerCapture?.(ev.pointerId))try{el.releasePointerCapture(ev.pointerId)}catch(_){}
    if(!cameraPointers.size){cancelCamera();if(asClick){const o=frontPart(p);if(o)select(o.id);}}
    return;
  }
@@ -2796,10 +2859,12 @@ $('viewport').addEventListener('pointerdown',pointerStart);
 $('viewport').addEventListener('pointermove',pointerMove);
 for(const kind of ['pointerup','pointercancel','lostpointercapture'])$('viewport').addEventListener(kind,pointerEnd);
 $('viewport').addEventListener('keydown',stageKeys);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&drag)pointerEnd();});
-window.addEventListener('scroll',()=>{if(drag&&(drag.turn?!sameMirrorFrame(drag):!samePlacementFrame(drag)))pointerEnd();},true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(drag)pointerEnd();else cancelCamera();}});
+window.addEventListener('pagehide',()=>{cameraPageActive=false;cancelCamera();});
+window.addEventListener('pageshow',()=>{cancelCamera();cameraPageActive=true;});
+window.addEventListener('scroll',()=>{if(drag&&(drag.turn?!sameMirrorFrame(drag):!samePlacementFrame(drag)))pointerEnd();if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();},true);
 window.addEventListener('blur',()=>{pointerEnd();finish()});
-function resizeBench(){if(drag&&!drag.turn&&!samePlacementFrame(drag))pointerEnd();queue(false);}
+function resizeBench(){if(drag&&!drag.turn&&!samePlacementFrame(drag))pointerEnd();if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();queue(false);}
 window.addEventListener('resize',resizeBench,{passive:true});
 new ResizeObserver(resizeBench).observe($('viewport'));
 syncPanel();syncLesson();if(!makeThree())fallback();else{$('display-mode').textContent='3D 实时';view('orbit');}

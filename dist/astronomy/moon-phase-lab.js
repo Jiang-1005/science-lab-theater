@@ -8,9 +8,14 @@ const home={azimuth:22,elevation:41,zoom:1,allowCrop:false,...S.defaults};
 const guess=[...document.querySelectorAll('[name="mp-guess"]')], history=E.create();
 let solution=C.solve(),stage=S.create(canvas),view=stage?'orbit':'front',camera={...home},clock=null,orbit=null,prediction=null,checked=false;
 let replaying=false,contextLost=false,restoreReady=false,restoreEpoch=0,observationReceipt=null;
+// A retained document needs a real pageshow, not an ordinary visibility event,
+// to regain observation authority after pagehide.
+let pageParked=false,mirrorShown=$('mirror').checked,observationEpoch=0;
+const orbitStarts=new WeakMap();
+const pageInactive=()=>pageParked||document.hidden;
 // An observation receipt describes the displayed Earth disk, not the free
 // camera or a later angle. Keep the saved entries when the view changes.
-const observationKey=q=>q.angleExact+'|'+String($('mirror').checked);
+const observationKey=q=>q.angleExact+'|'+String(mirrorShown);
 
 let moonHold=null,quarantined=false;
 const shown=()=>moonHold?.preview||solution;
@@ -22,27 +27,46 @@ function releaseMoon(redraw=true,restoreInput=true){
   if(redraw)draw();
 }
 function startMoon(e){
+  orbitStarts.set(e,observationEpoch);
+  if(pageInactive()){parkObservation();return;}
   quarantined=false;
   if(moonHold){if(e.pointerId!==moonHold.id){quarantined=true;e.stopImmediatePropagation?.();releaseMoon();}return;}
-  if(dirty()||replaying||clock?.getState().running||contextLost||restoreReady||canvas.hidden||document.hidden||
+  if(dirty()||replaying||clock?.getState().running||contextLost||restoreReady||canvas.hidden||pageInactive()||
     !stage||e.isPrimary!==true||e.button!==0||e.buttons!==1||e.ctrlKey||e.metaKey||e.altKey||
     !Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp))return;
-  const track=stage.grabMoon?.(solution,e.clientX,e.clientY);if(!track)return;
+  const source=stage,base=solution,sourceView=view,epoch=observationEpoch;
+  const track=source.grabMoon?.(base,e.clientX,e.clientY);if(!track)return;
+  const sameScope=()=>epoch===observationEpoch&&!pageInactive()&&stage===source&&solution===base&&view===sourceView&&
+    !contextLost&&!restoreReady&&!replaying&&!dirty()&&!canvas.hidden;
+  const liveTrack=()=>sameScope()&&track.map(e.clientX,e.clientY)!==null&&sameScope();
+  const releaseAttempt=()=>{try{if(canvas.hasPointerCapture?.(e.pointerId))canvas.releasePointerCapture(e.pointerId);}catch(_){}};
+  const rejectStale=attempt=>{
+    if(attempt)releaseAttempt();
+    if(pageInactive())parkObservation();
+    // The old press had a real Moon hit; don't hand it to the new camera.
+    e.stopImmediatePropagation?.();e.preventDefault();
+  };
   orbit?.cancel();
-  try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture(e.pointerId))return;}catch(_){return;}
-  moonHold={id:e.pointerId,kind:e.pointerType,base:solution,preview:solution,want:solution.angleExact,
+  if(!liveTrack()){rejectStale(false);return;}
+  let got=false;
+  try{canvas.setPointerCapture(e.pointerId);got=canvas.hasPointerCapture(e.pointerId);}catch(_){}
+  if(!liveTrack()){rejectStale(true);return;}
+  if(!got||!canvas.hasPointerCapture(e.pointerId)){releaseAttempt();return;}
+  if(!sameScope()){rejectStale(true);return;}
+  moonHold={id:e.pointerId,kind:e.pointerType,base,preview:base,want:base.angleExact,
     track,view,t:e.timeStamp,x:e.clientX,y:e.clientY,previous:track.angle,delta:0,moved:false,raf:null};
   for(const k of ['play','step','store','clear','check'])$(k).disabled=true;
   canvas.focus?.({preventScroll:true});e.stopImmediatePropagation?.();e.preventDefault();
 }
 function paintHeld(a){
   if(moonHold!==a||a.preview.angleExact===a.want)return;
+  if(pageInactive()){parkObservation();return;}
   const next=a.want===a.base.angleExact?a.base:C.solve({angle:a.want});if(!next.ok){releaseMoon();return;}
   a.preview=next;input.value=next.angleExact;draw();
 }
 function moveMoon(e,up){
   const a=moonHold;if(!a||e.pointerId!==a.id)return;
-  if(a.base!==solution||a.view!==view||contextLost||restoreReady||dirty()||canvas.hidden||document.hidden||
+  if(a.base!==solution||a.view!==view||contextLost||restoreReady||dirty()||canvas.hidden||pageInactive()||
     !canvas.hasPointerCapture?.(a.id)||e.isPrimary!==true||e.pointerType!==a.kind||!Number.isFinite(e.timeStamp)||e.timeStamp<a.t||
     (up?e.buttons!==0||e.button!==0:e.buttons!==1||![-1,0].includes(e.button))){releaseMoon();return;}
   const angle=a.track.map(e.clientX,e.clientY);if(angle===null){releaseMoon();return;}
@@ -57,9 +81,20 @@ function moveMoon(e,up){
   e.stopImmediatePropagation?.();e.preventDefault();
   if(up){
     if(a.raf!=null)cancelAnimationFrame(a.raf);a.raf=null;paintHeld(a);if(moonHold!==a)return;
-    const final=a.preview;releaseMoon(false);solution=final;input.value=final.angleExact;draw();
+    const final=a.preview,epoch=observationEpoch,source=stage,base=solution,sourceView=view;
+    releaseMoon(false);
+    // Releasing real capture may synchronously run a lifecycle callback. A
+    // pointerup from the previous observation epoch cannot commit afterwards.
+    const current=()=>epoch===observationEpoch&&!pageInactive()&&!moonHold&&
+      stage===source&&solution===base&&view===sourceView&&!contextLost&&!restoreReady&&
+      !canvas.hidden&&!replaying&&!dirty();
+    if(!current()||canvas.hasPointerCapture?.(a.id)||a.track.map(e.clientX,e.clientY)===null||!current()){
+      if(pageInactive())parkObservation();else draw();
+      return;
+    }
+    solution=final;input.value=final.angleExact;draw();
   }else if(a.raf==null&&a.want!==a.preview.angleExact){
-    a.raf=requestAnimationFrame(()=>{a.raf=null;if(moonHold===a){if(a.track.map(e.clientX,e.clientY)===null)releaseMoon();else paintHeld(a);}});
+    a.raf=requestAnimationFrame(()=>{a.raf=null;if(moonHold===a){if(pageInactive())parkObservation();else if(a.track.map(e.clientX,e.clientY)===null)releaseMoon();else paintHeld(a);}});
   }
 }
 canvas.addEventListener('pointerdown',startMoon);
@@ -90,6 +125,7 @@ function zoomOnCanvas(p){
 function dirty(){return norm(input.value)!==shown().angleExact;}
 function say(s){$('input-note').textContent=s;}
 function perspective({zoomAnchor}={}){
+  if(pageInactive())return;
   let recovered=false;
   if(stage&&restoreReady&&!document.hidden&&!gl?.isContextLost()){
     const epoch=restoreEpoch;
@@ -118,7 +154,10 @@ function perspective({zoomAnchor}={}){
 }
 function draw(){
   perspective();
-  const q=shown(),d=dirty(),guard=!!moonHold,a=q.params.angle,n=history.getRecords().length;
+  const q=shown(),d=dirty(),guard=!!moonHold,inactive=pageInactive(),a=q.params.angle,n=history.getRecords().length;
+  // A retained form can restore properties without a change event; keep the
+  // displayed checkbox bound to the same mirror state as the observed disk.
+  if(!inactive)$('mirror').checked=mirrorShown;
   if(observationReceipt!==null&&observationReceipt!==observationKey(q)){
     observationReceipt=null;$('evidence-status').textContent='';
   }
@@ -128,15 +167,17 @@ function draw(){
   // A draw presents the published angle. Reading a wall-time getter here
   // can publish 360° reentrantly, then let the old outer evidence overwrite it.
   $('play').textContent=replaying?'暂停绕行':'播放绕行';
-  $('range').disabled=d;for(const k of ['step','play','store'])$(k).disabled=d||guard;
-  $('clear').disabled=d||guard||!n;
-  $('check').disabled=d||guard||!prediction;
+  $('range').disabled=d||inactive;for(const k of ['step','play','store'])$(k).disabled=d||guard||inactive;
+  $('clear').disabled=d||guard||inactive||!n;
+  $('check').disabled=d||guard||inactive||!prediction;
+  for(const k of ['number','apply','reset','mirror','replace','earth','rays','track','full'])$(k).disabled=inactive;
+  if(inactive)for(const k of ['orbit','front','yaw','pitch','view-reset'])$(k).disabled=true;
   $('check').textContent=checked?'收起解释':'核对解释';
-  $('check').setAttribute('aria-expanded',String(checked&&!d&&!guard));
+  $('check').setAttribute('aria-expanded',String(checked&&!d&&!guard&&!inactive));
   $('replace-label').hidden=n<2;
   if(n<2)$('replace').value='';
-  for(const r of guess)r.disabled=d||guard;
-  const opts={solution:q,mirror:$('mirror').checked,prediction,checked:checked&&!d&&!guard,showMethod:true};
+  for(const r of guess)r.disabled=d||guard||inactive;
+  const opts={solution:q,mirror:mirrorShown,prediction,checked:checked&&!d&&!guard,showMethod:true};
   if(history.render)history.render(evidence,opts);else E.render(evidence,{...opts,records:history.getRecords()});
 }
 function setAngle(raw,{focus=false}={}){
@@ -152,8 +193,10 @@ function setAngle(raw,{focus=false}={}){
   draw();return true;
 }
 clock=Q.create({
+  // Gate the queued callback before the transport samples an unseen wall time.
+  request:fn=>requestAnimationFrame(()=>{if(pageInactive())parkObservation();else fn();}),
   onTime:t=>{
-    if(!replaying)return;
+    if(!replaying||pageInactive())return;
     // This playback angle is a visual transport, not a real lunar ephemeris.
     const a=Math.max(0,Math.min(360,t*3));
     setAngle(String(Number(a.toFixed(4))));
@@ -161,20 +204,27 @@ clock=Q.create({
   onStatus:state=>{if(!state.running&&state.time>=120)replaying=false;draw();}
 });
 function pause(){replaying=false;clock.pause();}
+function parkObservation(){
+  observationEpoch++;replaying=false;quarantined=false;releaseMoon(false);orbit?.cancel();
+  // suspend() keeps the last published time rather than sampling wall time.
+  if(!clock?.suspend())draw();
+}
 input.addEventListener('input',()=>{
+  if(pageInactive())return;
   releaseMoon(false,false);pause();input.removeAttribute('aria-invalid');
   say(dirty()?'有角度还没应用，画面保持原来的位置。':'角度与画面已同步。');
   draw();
 });
 $('form').addEventListener('submit',ev=>{
-  ev.preventDefault();pause();
+  ev.preventDefault();if(pageInactive())return;pause();
   if(setAngle(norm(input.value),{focus:true}))say('已应用角度。全景和地球观察图显示的是同一个月球。');
 });
 $('range').addEventListener('input',ev=>{
+  if(pageInactive())return;
   const val=ev.currentTarget.value;releaseMoon(false);pause();if(!dirty())setAngle(val);
 });
 $('range').addEventListener('keydown',ev=>{
-  if(dirty()||ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey)return;
+  if(pageInactive()||dirty()||ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey)return;
   // The original slider is in whole degrees. Its thumb rounds a typed
   // fraction for display; the next key must step from the shown exact
   // angle, not from that rounded thumb (89.6° → 90°, not 91°).
@@ -186,6 +236,7 @@ $('range').addEventListener('keydown',ev=>{
   pause();setAngle(String(next[ev.key]));
 });
 $('step').addEventListener('click',()=>{
+  if(pageInactive())return;
   pause();if(dirty())return;
   // Both the 15° step and the full turn are integers: keep the
   // submitted decimal tail unchanged rather than re-reading a rounded double.
@@ -195,7 +246,7 @@ $('step').addEventListener('click',()=>{
   setAngle(fraction?degrees+'.'+fraction:String(degrees));
 });
 $('play').addEventListener('click',()=>{
-  if(dirty())return;
+  if(pageInactive()||dirty())return;
   // Preserve the visible angle if the frame clock stalls at the end
   // of the orbit. Sampling it here can change Pause into a new orbit.
   if(replaying){pause();return;}
@@ -208,34 +259,47 @@ $('play').addEventListener('click',()=>{
   replaying=false;clock.seek(a/3);replaying=true;clock.start();
 });
 $('reset').addEventListener('click',()=>{
+  if(pageInactive())return;
   pause();setAngle(C.solve().angleExact);say('已恢复示例。主动保存的观察仍在。');
 });
-function changeView(next){if(stage&&!contextLost){releaseMoon();orbit?.cancel();view=next;perspective();}}
+function changeView(next){if(!pageInactive()&&stage&&!contextLost){releaseMoon();orbit?.cancel();view=next;perspective();}}
 $('orbit').addEventListener('click',()=>changeView('orbit'));
 $('front').addEventListener('click',()=>changeView('front'));
 $('yaw').addEventListener('click',()=>orbit?.turn(30,0));
 $('pitch').addEventListener('click',()=>orbit?.turn(0,30));
-$('view-reset').addEventListener('click',()=>{orbit?.cancel();camera={...home};perspective();});
+$('view-reset').addEventListener('click',()=>{if(pageInactive())return;orbit?.cancel();camera={...home};perspective();});
 for(const t of ['earth','rays','track'])$(t).addEventListener('change',perspective);
-$('mirror').addEventListener('change',()=>draw());
-for(const g of guess)g.addEventListener('change',ev=>{if(!moonHold&&!dirty()){prediction=ev.currentTarget.value;checked=false;draw();}});
-$('check').addEventListener('click',()=>{if(!moonHold&&!dirty()&&prediction){checked=!checked;draw();}});
+$('mirror').addEventListener('change',()=>{
+  if(pageInactive()){$('mirror').checked=mirrorShown;return;}
+  mirrorShown=$('mirror').checked;draw();
+});
+for(const g of guess)g.addEventListener('change',ev=>{if(pageInactive()){for(const r of guess)r.checked=r.value===prediction;return;}if(!moonHold&&!dirty()){prediction=ev.currentTarget.value;checked=false;draw();}});
+$('check').addEventListener('click',()=>{if(!pageInactive()&&!moonHold&&!dirty()&&prediction){checked=!checked;draw();}});
 $('store').addEventListener('click',()=>{
-  if(moonHold||dirty())return;
-  const slot=Number($('replace').value)||undefined,r=history.record(solution,{mirror:$('mirror').checked,slot});
+  if(pageInactive()||moonHold||dirty())return;
+  const slot=Number($('replace').value)||undefined,r=history.record(solution,{mirror:mirrorShown,slot});
   observationReceipt=r.ok||r.code==='duplicate'||r.code==='invalid'?observationKey(solution):null;
   $('evidence-status').textContent=r.ok?'已记下这个角度的地球所见。':r.code==='duplicate'?'这一角度和朝向已经记过。':r.code==='full'?'两条记录已满。可选一条替换，或先清空。':'这个状态不能保存。';
   if(r.ok)$('replace').value='';draw();
 });
-$('clear').addEventListener('click',()=>{if(!moonHold&&!dirty()){history.clear();observationReceipt=null;$('evidence-status').textContent='观察记录已清空。';draw();}});
+$('clear').addEventListener('click',()=>{if(!pageInactive()&&!moonHold&&!dirty()){history.clear();observationReceipt=null;$('evidence-status').textContent='观察记录已清空。';draw();}});
 if(stage&&O)orbit=O.mount(canvas,{homePose:home,getCamera:()=>camera,anchorZoom:true,onCamera:(c,p)=>{
-  releaseMoon();camera=c;perspective({zoomAnchor:zoomOnCanvas(p)});
-},enabled:()=>!!stage&&!contextLost&&!moonHold&&!quarantined&&view==='orbit'});
+  if(pageInactive())return;releaseMoon();camera=c;perspective({zoomAnchor:zoomOnCanvas(p)});
+},enabled:()=>!pageInactive()&&!!stage&&!contextLost&&!moonHold&&!quarantined&&view==='orbit'});
+// The shared orbit acquires a pointer synchronously before remembering it.
+// Recheck after its original down listener, without changing shared code.
+canvas.addEventListener('pointerdown',e=>{
+  const epoch=orbitStarts.get(e);orbitStarts.delete(e);
+  if(epoch===undefined||(epoch===observationEpoch&&!pageInactive()))return;
+  orbit?.cancel();
+  try{if(canvas.hasPointerCapture?.(e.pointerId))canvas.releasePointerCapture(e.pointerId);}catch(_){}
+  e.preventDefault();
+});
 canvas.addEventListener('webglcontextlost',e=>{
   if(!stage)return;
   e.preventDefault();
   ++restoreEpoch;contextLost=true;restoreReady=false;releaseMoon();orbit?.cancel();
-  if(document.activeElement===canvas||['orbit','front','yaw','pitch','view-reset'].some(k=>document.activeElement===$(k)))
+  if(!pageInactive()&&(document.activeElement===canvas||['orbit','front','yaw','pitch','view-reset'].some(k=>document.activeElement===$(k))))
     input.focus({preventScroll:true});
   perspective();
 });
@@ -248,10 +312,12 @@ canvas.addEventListener('webglcontextrestored',()=>{
     restoreReady=true;perspective();
   });
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseMoon();pause();}else if(restoreReady)perspective();});
-$('full').addEventListener('click',async()=>{try{await lab.requestFullscreen();$('full-status').textContent='';}catch{$('full-status').textContent='此窗口无法进入全屏，可用浏览器全屏。';}});
-$('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});});
-document.addEventListener('fullscreenchange',()=>{const open=document.fullscreenElement===lab;$('exit').hidden=!open;(open?$('exit'):$('full')).focus();perspective();});
+document.addEventListener('visibilitychange',()=>{if(pageInactive())parkObservation();else draw();});
+window.addEventListener('pagehide',()=>{pageParked=true;parkObservation();});
+window.addEventListener('pageshow',()=>{pageParked=false;if(pageInactive())parkObservation();else draw();});
+$('full').addEventListener('click',async()=>{if(pageInactive())return;try{await lab.requestFullscreen();$('full-status').textContent='';}catch{$('full-status').textContent='此窗口无法进入全屏，可用浏览器全屏。';}});
+$('exit').addEventListener('click',()=>{if(!pageInactive()&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});});
+document.addEventListener('fullscreenchange',()=>{const open=document.fullscreenElement===lab;$('exit').hidden=!open;if(!pageInactive())(open?$('exit'):$('full')).focus();perspective();});
 if(typeof ResizeObserver==='function'){const size=new ResizeObserver(perspective);size.observe(viewport);}else window.addEventListener('resize',perspective);
 input.value=solution.angleExact;draw();
 })();

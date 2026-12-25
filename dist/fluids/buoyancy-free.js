@@ -10,12 +10,13 @@
   const volume=n=>reading(n,2,'cm³'),force=n=>reading(n,3,'N');
   function forceNote(s){
     const values=[s.weight,s.tension,s.buoyancy],[air,now,buoy]=values.map(force);
+    const scale=Plan.arrowScale(s),ruler=' · 箭尺 '+scale.divisionLabel+(previousArrowScale?'（已由 '+previousArrowScale+' 换尺）':'（同刻度才比箭长）');
     if([air,now,buoy].some(text=>text.startsWith('＜')))
-      return '空气读数 '+air+' · 当前 '+now+'；浮力 '+buoy+'（按未舍入差值）';
+      return '空气读数 '+air+' · 当前 '+now+'；浮力 '+buoy+'（按未舍入差值）'+ruler;
     // Compare the exact decimal labels as integer millinewtons. Never
     // replace a solver force with the subtraction of two rounded displays.
     const [a,b,c]=values.map(n=>Number(fmt(n,3).replace('.',''))),approx=a-b!==c;
-    return '同一物块的空气读数 '+air+' − 当前 '+now+(approx?' ≈ 浮力 ':' ＝ 浮力 ')+buoy+(approx?'（显示值有舍入）':'');
+    return '同一物块的空气读数 '+air+' − 当前 '+now+(approx?' ≈ 浮力 ':' ＝ 浮力 ')+buoy+(approx?'（显示值有舍入）':'')+ruler;
   }
   const eq=(a,b)=>Math.abs(a-b)<1e-8,short=n=>String(Number(fmt(n,4))),positionText=n=>String(n); // This editable number must round-trip the committed position on Enter.
   // Round physical pointer positions identically from either projection.
@@ -27,7 +28,7 @@
     return parts?parts[1]+'e'+(Number(parts[2]??0)+3):null;
   }
   let data={...Core.defaults},q=Core.solve(data),bounds=Core.presets(data),camera={...START},stage,view='orbit';
-  let rows=[],vectors=false,drawID=0,holding=null,dirty=false,waterMode=false,waterDirty=false;
+  let rows=[],vectors=false,drawID=0,holding=null,dirty=false,waterMode=false,waterDirty=false,previousArrowScale='';
   let parked=null,contextEpoch=0,restorePending=false;const turns=new Map();
   try{stage=globalThis.BuoyancyCustomStage?.create(canvas)??null;}catch(_){}
   if(!stage)view='side';
@@ -161,6 +162,7 @@
     const result=Core.solve(next);
     if(!result.ok){if(draft)notice(result);else if(water)waterNotice(result);return false;}
     if((draft||water)&&holding)drop();
+    if(draft){const before=Plan.arrowScale(q),after=Plan.arrowScale(result);previousArrowScale=before.reference===after.reference?'':before.divisionLabel;}
     data=next;q=result;bounds=Core.presets(data);
     if(draft){dirty=false;hideError();clearBottom();clearImmersion();id('immersion').value=percentInput();tuneWater(false);t('setting-state','参数已应用');}
     if(water){clearWater();id('initialWaterline').value=String(next.initialWaterline);t('observation-status','已应用初始液位 '+String(next.initialWaterline)+' cm');}

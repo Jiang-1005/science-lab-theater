@@ -8,7 +8,12 @@
   const deg=x=>((Math.round(x)%360)+360)%360,opt=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   let q=C?.solve(),stage=null,orbit=null,view='orbit',sectionMode='sample',camera={...homeCamera};
   let motion=!opt?.matches,inView=true,raf=0,motionTimer=0,startTime=null,dirty=false,fullFrom=null;
-  let checked=false,prediction=null,records=[];
+  let checked=false,prediction=null,records=[],presented=null,waiting=false,pendingRetries=0;
+  const currentViewPresented=()=>!!(stage&&presented&&presented.q===q&&presented.mode===sectionMode&&presented.view===view&&presented.camera===camera&&presented.motion===motion&&inView&&!document.hidden&&stage.hasPresented?.()===true);
+  function waitingForFrame(on){
+    waiting=on;
+    if(canvas.style)canvas.style.visibility=on?'hidden':'';
+  }
   const seen=new Set(),note=(id,x)=>{if(g(id).textContent!==x)g(id).textContent=x;};
   const num=x=>Number.isFinite(x)?f.format(x):'—';
 
@@ -16,7 +21,7 @@
     // Snapshot before hiding the canvas or disabling controls that can currently own focus.
     const active=document.activeElement;
     const retiresFocus=stage&&(active===canvas||stageOnlyControls.some(id=>active===g(id)));
-    stage?.destroy?.();stage=null;orbit?.cancel?.();
+    stage?.destroy?.();stage=null;orbit?.cancel?.();presented=null;pendingRetries=0;waitingForFrame(false);
     canvas.hidden=true;g('fallback').hidden=false;note('angle','');setSectionMode('sample');
     if(q?.ok)paintViewReadout();
     for(const id of stageOnlyControls)g(id).disabled=true;
@@ -42,21 +47,45 @@
   function drawDiagram(){if(!stage&&q?.ok)E?.renderDiagram?.(g('diagram'),{solution:q,selected:q.highlight.id,showLabels:true,showFlow:motion});}
   function schedule(){
     if(motionTimer){clearTimeout(motionTimer);motionTimer=0;}
-    if(stage&&inView&&!document.hidden&&!raf)raf=requestAnimationFrame(draw);
+    if(stage&&inView&&!document.hidden){
+      if(!currentViewPresented())paintViewReadout();
+      if(!raf)raf=requestAnimationFrame(draw);
+    }
   }
   function continueMotion(){
     if(!motionTimer&&stage&&inView&&!document.hidden)motionTimer=setTimeout(()=>{
       motionTimer=0;schedule();
     },58);
   }
+  function deferUnpresented(){
+    presented=null;waitingForFrame(true);paintViewReadout();
+    const box=canvas.getBoundingClientRect?.();
+    if(pendingRetries++<8)continueMotion();
+    else if(inView&&!document.hidden&&Number.isFinite(box?.width)&&Number.isFinite(box?.height)&&
+      box.width>1&&box.height>1)fallback();
+  }
   function draw(now){
     raf=0;if(!stage||!inView||document.hidden)return;
     if(startTime===null)startTime=now;
     const animate=motion&&q.flux.positive&&(sectionMode==='whole'||q.flux.visibleAtWindow);
     try{
-      if(stage.render({solution:q,camera,view,sectionMode,showVapor:animate,elapsedMs:animate?now-startTime:0})===false){fallback();return;}
+      const owner=stage,receipt={q,mode:sectionMode,view,camera,motion},
+        passed=owner.render({solution:q,camera,view,sectionMode,showVapor:animate,elapsedMs:animate?now-startTime:0});
+      if(stage!==owner)return;
+      if(passed===false){fallback();return;}
+      if(passed!==true||receipt.q!==q||receipt.mode!==sectionMode||receipt.view!==view||receipt.camera!==camera||receipt.motion!==motion||
+        !inView||document.hidden||owner.hasPresented?.()!==true){
+        deferUnpresented();return;
+      }
+      presented=receipt;
+      const selection=selectionText(),phase=phaseText();
+      // Querying visibility or the flow cue can itself retire the stage's
+      // presentation. Publish neither observation until the complete receipt
+      // still belongs to the same rendered scene, controls and view.
+      if(stage!==owner||!currentViewPresented()){deferUnpresented();return;}
+      pendingRetries=0;waitingForFrame(false);
       note('angle',view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'');
-      paintSelection();note('phase',phaseText());
+      note('location-note',selection);note('phase',phase);
     }catch(e){console.warn('Could not render leaf scene.',e);fallback();return;}
     if(animate)continueMotion();
   }
@@ -72,7 +101,7 @@
       if(!motion)return flow+'方向提示已关闭。';
       // The SVG has its own outside-only cue for a sub-resolution opening.
       if(!stage)return '模型显示水汽从气孔向外。';
-      const drawn=inView&&!document.hidden?stage.directionCueDrawn?.(q,sectionMode,true):null;
+      const drawn=currentViewPresented()?stage.directionCueDrawn?.(q,sectionMode,true):null;
       if(drawn===false)return (sectionMode==='whole'?'整片叶有净水汽外流；':'模型有净水汽外流；')+'三维开口太小，未画箭头。';
       return drawn===true?flow+'箭头在叶片下侧'+(view==='top'?'，俯视可能遮挡。':'。'):flow;
     }
@@ -86,14 +115,15 @@
     g('section-mode').setAttribute('aria-pressed',String(whole));
     note('section-mode',whole?'看局部剖面':'看整片叶');
   }
-  function paintSelection(){
+  function selectionText(){
     const sel=q.highlight;
     const covered=stage?.selectionOccluded?.(q,sectionMode)===true,
       unresolved=stage?.selectionUnresolved?.(q,sectionMode)===true;
     const loc=sectionMode!=='sample'||!sel.selected?'':!sel.visible?'这个部位不在当前剖面视野。':
       unresolved?'当前切片太薄，三维无法指示保卫细胞。':covered?sel.label+'被遮挡。':'已高亮'+sel.label+'。';
-    note('location-note',loc);
+    return loc;
   }
+  function paintSelection(){note('location-note',selectionText());}
   function paintViewReadout(){
     const sel=q.highlight;
     // Slice membership is not visibility: any selected part may be
@@ -102,6 +132,7 @@
     // have a known state, even when the 3D frame is deliberately paused.
     if(!stage||sectionMode!=='sample'||!sel.selected||!sel.visible)paintSelection();
     else if(!inView||document.hidden)note('location-note','');
+    else if(!currentViewPresented())note('location-note','等待画面更新后观察。');
     note('phase',phaseText());locks();
   }
   function ribCoverage(mid){

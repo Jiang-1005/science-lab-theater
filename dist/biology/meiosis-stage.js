@@ -550,6 +550,11 @@
       if(k?.kind==='connection')return null;
       if(k?.kind==='masked-by-fitting')return k.slot;
       if(k?.kind==='token'||prefer==='slot')return k;
+      // A teacher who has picked an unplaced piece can tap an exposed
+      // real destination face. Keep direct solid-piece hits above, but
+      // never let a nearby placed piece's pickup tolerance steal that tap.
+      if(k?.kind==='slot'&&typeof o.destinationFor==='string'&&
+        current.units.some(u=>u.id===o.destinationFor&&u.interactive===true&&u.target===null))return k;
       const candidates=[];
       for(const [id,{node}] of shown){
         if(!node.userData.interactive)continue;

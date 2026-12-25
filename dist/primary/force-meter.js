@@ -10,6 +10,8 @@
   let state=Core.initial(),q=Core.solve(state),stage=null,view='orbit',camera={...Zoom.DEFAULT,...proto};
   let frame=0,drag=null,show=false,rows=[],parked=null,webglEpoch=0,viewBeforeLoss='orbit',presented=null;
   const pointers=new Map();
+  let pageAway=false,pageEpoch=0;
+  const pageActive=()=>!pageAway&&!document.hidden&&document.visibilityState!=='hidden'&&document.visibilityState!=='prerender';
   try{stage=globalThis.ForceMeterStage?.create(canvas)??null;}catch(_){}
   if(!stage)view='side';
   const surface=()=>stage&&view==='orbit'?canvas:svg;
@@ -26,8 +28,14 @@
   // A reading is certified only from the current actually submitted pose.
   // The pupil can still explore parallax, but not certify an edge-on or
   // cropped ruler whose count is not visible.
-  const observed=()=>q.recordable&&!removing()&&presented?.q===q&&presented.surface===surface()&&presented.steady&&!document.hidden&&measurable()&&
-    (presented.surface!==canvas||presented.camera===camera);
+  function observed(){
+    const valid=q.recordable&&!removing()&&presented?.q===q&&presented.surface===surface()&&presented.steady&&pageActive()&&measurable()&&
+      (presented.surface!==canvas||presented.camera===camera&&presented.stage===stage&&stage?.presented?.(q,camera)===true);
+    // The controller can reject before calling the stage (for example a
+    // collapsed surface). Retire that old receipt here as well.
+    if(!valid)presented=null;
+    return valid;
+  }
   const canRead=()=>observed()&&presented.risk!=='edge'&&presented.risk!=='cropped';
   function readout(){
     if(!q.recordable||!Number.isFinite(q.needle)||!Number.isFinite(q.estimate))return '';
@@ -81,21 +89,32 @@
   function emit(){
     frame=0;
     if(drag?.kind==='pickup'&&!ownsPickup(drag))release();
-    if(document.hidden)return;
+    if(!pageActive())return;
     if(!measurable()){presented=null;sync();return;}
+    const wasReady=canRead(),visit=pageEpoch;
     if(surface()===canvas){
-      try{stage.render({solution:q,camera,view,drag:drag?.kind==='pickup'?{gesture:drag,clientX:drag.x,clientY:drag.y,load:selectedLoad()}:null,selectedLoad:selectedLoad()});}
-      catch(_){try{stage.destroy();}catch(__){}stage=null;view='side';presented=null;release();sync();}
+      const owner=stage,requested=q,pose=camera,epoch=webglEpoch;
+      let accepted=false;
+      presented=null;
+      try{accepted=owner.render({solution:requested,camera:pose,view,drag:drag?.kind==='pickup'?{gesture:drag,clientX:drag.x,clientY:drag.y,load:selectedLoad()}:null,selectedLoad:selectedLoad()})===true;}
+      catch(_){if(owner===stage){try{owner.destroy();}catch(__){}stage=null;view='side';release();sync();}}
+      // Only the same real current 3D submission may certify a reading.
+      // Actual context-loss fallback can still paint the genuine fixed SVG.
+      if(surface()===canvas&&(!accepted||owner!==stage||epoch!==webglEpoch||visit!==pageEpoch||!pageActive()||q!==requested||camera!==pose||
+        owner.presented?.(requested,pose)!==true)){
+        presented=null;sync();
+        if(pageActive()&&q.recordable){reword(note,'当前画面未更新。点「正面读针」或复位视角后再读数。');note.dataset.tone='caution';}
+        return;
+      }
     }
     const delivered=surface();
-    if(!measurable()){presented=null;sync();return;}
+    if(!pageActive()||visit!==pageEpoch||!measurable()){presented=null;sync();return;}
     if(delivered===svg)Evidence.render(svg,q,{showReading:false,interactiveZero:!q.loaded});
-    if(!measurable()){presented=null;sync();return;}
-    const wasReady=canRead();
+    if(!pageActive()||visit!==pageEpoch||!measurable()){presented=null;sync();return;}
     // A removal preview keeps the last static force, but no longer
     // depicts that hanging sample. It must not certify an observation.
     presented={q,surface:delivered,steady:!removing(),camera:delivered===canvas?camera:null,
-      risk:delivered===canvas?stage?.readingRisk?.(q,camera):null};
+      stage:delivered===canvas?stage:null,risk:delivered===canvas?stage?.readingRisk?.(q,camera):null};
     const ready=canRead();
     if(wasReady!==ready||id('read-input').disabled===ready)sync();
     else if(observed()&&stage&&view==='orbit'){
@@ -103,7 +122,7 @@
       const [t,tone]=noteFor();reword(note,t);note.dataset.tone=tone;
     }
   }
-  function queue(){if(!frame)frame=requestAnimationFrame(emit);}
+  function queue(){if(!frame&&pageActive())frame=requestAnimationFrame(emit);}
   function clearFeedback(){msg.hidden=true;id('read-input').value='';show=false;}
   function step(type,value){
     const next=Core.step(state,{type,value});
@@ -115,7 +134,7 @@
   const detach=()=>{if(q.loaded)step('load','empty');};
   function checkReading(e){
     e.preventDefault();
-    if(!canRead())return;
+    if(!canRead()){sync();return;}
     const a=id('read-input').value.normalize('NFKC').trim().replace(/\s*N$/i,'');
     let words;
     if(!/^\d+(?:\.\d+)?$/.test(a)){words='填一个数字，按要求读到小数点后一位。不用输入单位。';msg.dataset.tone='caution';}
@@ -131,7 +150,7 @@
   function rotate(x,y){camera=Orbit.turn(camera,x,y);sync();queue();}
   function mode(next){release();if(parked)viewBeforeLoss=next;view=stage?next:'side';sync();queue();}
   function start(e){
-    if(e.button!==0||drag||pointers.size>=2)return;
+    if(!pageActive()||e.button!==0||drag||pointers.size>=2)return;
     const p=[e.clientX,e.clientY],kind=view==='side'?(!q.loaded&&e.target.closest?.('[data-zero]')?'zero':null):stage&&!pointers.size?stage.pick?.(...p):null;
     if(kind==='pickup'&&(!q.loaded||q.attached)){
       if(e.isPrimary===false||Number.isFinite(e.buttons)&&e.buttons!==1)return;
@@ -156,7 +175,7 @@
   // A responsive layout or camera change can move a different target under a still hand.
   function ownsPickup(d,e,ending=false){
     const rect=zeroRect();
-    if(!stage||view!=='orbit'||document.hidden||d.surface!==surface()||!rect||!d.rect||
+    if(!stage||view!=='orbit'||!pageActive()||d.surface!==surface()||!rect||!d.rect||
        !rect.every((n,i)=>n===d.rect[i])||camera!==d.camera||q!==d.state||selectedLoad()!==d.specimen||
        d.fullscreen!==ownFullscreen()||node.hasPointerCapture?.(d.id)!==true)return false;
     return !e||(e.pointerType===d.source&&e.isPrimary!==false&&[e.clientX,e.clientY].every(Number.isFinite)&&
@@ -168,7 +187,7 @@
   // never calibrate a frame whose actual pointer or camera was lost.
   function applyZero(d,e,ending=false){
     const p=[e.clientX,e.clientY],rect=zeroRect();
-    if(document.hidden||q.loaded||d.surface!==surface()||!rect||!d.rect||
+    if(!pageActive()||q.loaded||d.surface!==surface()||!rect||!d.rect||
        !rect.every((n,i)=>n===d.rect[i])||(view==='orbit'&&camera!==d.camera)||
        node.hasPointerCapture?.(d.id)!==true||e.pointerType!==d.source||e.isPrimary===false||
        (ending?e.button!==0: e.pointerType==='mouse'&&Number.isFinite(e.buttons)&&e.buttons!==1)||
@@ -241,9 +260,16 @@
   node.addEventListener('pointerdown',start);node.addEventListener('pointermove',move);
   for(const k of ['pointerup','pointercancel','lostpointercapture'])node.addEventListener(k,release);
   window.addEventListener('blur',()=>release());
+  function retirePageObservation(){
+    pageEpoch++;presented=null;release();
+    if(frame){cancelAnimationFrame(frame);frame=0;}
+    sync();
+  }
+  window.addEventListener('pagehide',()=>{pageAway=true;retirePageObservation();});
+  window.addEventListener('pageshow',()=>{pageAway=false;retirePageObservation();queue();});
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){presented=null;release();}
-    sync();queue();
+    if(!pageActive())retirePageObservation();
+    else {sync();queue();}
   });
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();webglEpoch++;presented=null;

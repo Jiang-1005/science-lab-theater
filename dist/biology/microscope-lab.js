@@ -12,7 +12,7 @@
   const qs=[...document.querySelectorAll('button[data-micro-objective]')];
   const state={objective:4,x:0,y:0,z:DEPTH,light:64};
   let q=Core.solve(state),shownOcular=null,camera={...START},view='orbit',stage=null,instrumentUnavailable=false,labels=false,labelSession=0,frame=0,key='',records=[],guide='';
-  const pointers=new Map();let slideDrag=null,focusDrag=null,lensPress=null,parked=null,lossEpoch=0,shownMarks=[];
+  const pointers=new Map();let slideDrag=null,focusDrag=null,lensPress=null,parked=null,lossEpoch=0,shownMarks=[],instrumentPicture=null,instrumentAway=false;
   const lensSlop=4; // CSS pixels of tap tolerance; blank and slide drags remain immediate.
   try{stage=globalThis.MicroscopeStage?.create(canvas)??null;}catch(_){}
   if(!stage)view='side';else instrumentUnavailable=!!stage.hasPresented;
@@ -162,14 +162,17 @@
   }
   function draw(){
     frame=0;renderSlide();renderMeasure();
-    if(!stage){fallback();return;}
+    if(!stage){instrumentPicture=null;fallback();return;}
     try{
-      if(stage.render({solution:q,camera,view})===false){
-        instrumentUnavailable=true;leaveInstrument();refresh();fallback();return;
+      // Record the exact ordinary instrument state that actually rendered.
+      const picture={stage,solution:q,camera,view};
+      if(stage.render({solution:picture.solution,camera:picture.camera,view:picture.view})===false){
+        instrumentPicture=null;instrumentUnavailable=true;leaveInstrument();refresh();fallback();return;
       }
+      instrumentPicture=!document.hidden&&!instrumentAway?picture:null;
       if(instrumentUnavailable){instrumentUnavailable=false;refresh();}
     }
-    catch(_){try{stage.destroy();}catch(__){}stage=null;view='side';leaveInstrument();refresh();fallback();}
+    catch(_){instrumentPicture=null;try{stage.destroy();}catch(__){}stage=null;view='side';leaveInstrument();refresh();fallback();}
   }
   function queue(){if(!frame)frame=requestAnimationFrame(draw);}
   function orbit(dx,dy){
@@ -258,7 +261,7 @@
         const ctx=ocular.getContext('2d');
         if(ctx&&!ctx.isContextLost?.()&&renderSlide(true)&&!ctx.isContextLost?.()&&pupilShown()){
           const bar=id('bar-scale'),priorBar=bar.hidden;
-          const reticle=id('measure').open?renderMeasure():null;
+          const reticle=renderMeasure()??null;
           // A record can precede the scheduled frame: a new vertical guide
           // may hide the old scale, changing which tissue marks really show.
           if(labels&&priorBar!==bar.hidden&&!renderSlide(true))throw Error('ocular not painted');
@@ -302,7 +305,12 @@
     return false;
   }
   vp.addEventListener('pointerdown',e=>{
-    if(e.button!==0||!stage||document.hidden||pointers.size>=2||!instrumentReady())return;
+    if(e.button!==0||!stage||document.hidden||instrumentAway||pointers.size>=2||!instrumentReady())return;
+    // Do not acquire a new physical grip from the previous camera/model
+    // while the current legitimate controls are awaiting their first draw.
+    // A held grip keeps its existing continuous travel contract.
+    if(!pointers.size&&(!instrumentPicture||instrumentPicture.stage!==stage||
+      instrumentPicture.solution!==q||instrumentPicture.camera!==camera||instrumentPicture.view!==view)){queue();return;}
     if(focusDrag?.wheel.kind==='light'){stop();return;}
     const first=!pointers.size,free=view==='orbit',map=first&&free&&stage.beginSlide?.(e.clientX,e.clientY),
       wheel=first&&!map&&(stage.beginIllumination?.(e.clientX,e.clientY,q,camera,view)||
@@ -423,8 +431,12 @@
       if(vp.hasPointerCapture?.(id))vp.releasePointerCapture(id);
     }catch(_){}
   };
-  window.addEventListener('pagehide',leaveInstrument);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)leaveInstrument();});
+  window.addEventListener('pagehide',()=>{instrumentAway=true;instrumentPicture=null;leaveInstrument();});
+  window.addEventListener('pageshow',()=>{instrumentAway=false;if(!document.hidden)queue();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){instrumentPicture=null;leaveInstrument();}
+    else if(!instrumentAway)queue();
+  });
   vp.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&lensPress&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
       e.preventDefault();leaveInstrument();return;

@@ -744,7 +744,51 @@
     // Separate parallel indications horizontally in the observer's frame,
     // never rescale short buoyancy vectors to give them a visible minimum.
     const forces=group(scene,'forces');
+    // The free-page and SVG use the same presentation-only scale. The
+    // CommonJS entry supports original independent geometry QA too.
+    const commonArrowScale=root.BuoyancyCustomEvidence?.arrowScale||
+      (typeof module==='object'&&module.exports?require('./buoyancy-custom-evidence.js').arrowScale:null);
     let forceScale=1.95;
+    const ruler=group(forces,'force-reference-ruler'),rulerInk=flat('#486674',{transparent:true,depthWrite:false,depthTest:false}),
+      rulerRod=rod(ruler,0,0,0,.047,1,rulerInk),rulerEnds=[rod(ruler,0,0,0,.047,.28,rulerInk,'x'),rod(ruler,0,0,0,.047,.28,rulerInk,'x')],
+      rulerMap=texture(210,76),rulerLabel=add(ruler,new T.Sprite(own(new T.SpriteMaterial({map:rulerMap,transparent:true,depthTest:false,depthWrite:false}))));
+    rulerRod.renderOrder=16;rulerEnds.forEach(o=>o.renderOrder=16);rulerLabel.renderOrder=17;
+    let rulerValue=null;
+    function forceRuler(scale,pixel){
+      const length=scale.extent/4,tagSize=clamp(68*pixel,2.20,5.80);
+      // A parallel reference is foreshortened exactly as the arrows by
+      // orbit. It occupies the empty right-hand lower force comparison side.
+      ruler.position.set(Math.max(2.10,pixel*17),-.36,0);
+      rulerRod.position.y=-length/2;rulerRod.scale.y=length;
+      rulerRod.scale.x=rulerRod.scale.z=clamp(pixel*.56,.044,.16);
+      rulerEnds[0].position.y=0;rulerEnds[1].position.y=-length;
+      for(const end of rulerEnds){end.scale.x=end.scale.z=rulerRod.scale.x;end.scale.y=clamp(pixel*5,.25,.50);}
+      rulerLabel.scale.set(tagSize,tagSize*76/210,1);
+      rulerLabel.position.set(tagSize*.61,-length/2,0);
+      if(rulerValue!==scale.division){
+        rulerValue=scale.division;const ctx=rulerMap.image.getContext('2d');
+        ctx.clearRect(0,0,210,76);ctx.fillStyle='#ffffff';ctx.fillRect(0,0,210,76);
+        print(ctx,scale.divisionLabel,105,38,49,'#315461',196);rulerMap.needsUpdate=true;
+      }
+      rulerLabel.visible=true;
+      ruler.userData={referenceN:scale.reference,divisionN:scale.division,divisionLabel:scale.divisionLabel,lengthModelCm:length,worldPerNewton:scale.worldPerNewton};
+      // Only label placement, never the calibrated reference line, yields
+      // to actual force-label screen rectangles near the upper/lower pole.
+      forces.updateWorldMatrix(true,true);
+      const center=o=>{const p=o.getWorldPosition(new T.Vector3()).project(camera);return [(p.x+1)*width/2,(1-p.y)*height/2];};
+      const rectOf=o=>{const p=center(o),x=o.scale.x/pixel/2,y=o.scale.y/pixel/2;return [p[0]-x,p[1]-y,p[0]+x,p[1]+y];};
+      const anchor=rulerLabel.getWorldPosition(new T.Vector3()),r0=rectOf(rulerLabel),tw=r0[2]-r0[0],th=r0[3]-r0[1];
+      const peers=forces.children.filter(o=>o!==ruler&&o.visible).map(o=>o.children.find(c=>c.isSprite)).filter(Boolean).map(rectOf);
+      const fits=(dx,dy)=>{const r=[r0[0]+dx,r0[1]+dy,r0[2]+dx,r0[3]+dy];
+        return r[0]>=2&&r[1]>=2&&r[2]<=width-2&&r[3]<=height-2&&peers.every(p=>r[2]+2<=p[0]||p[2]+2<=r[0]||r[3]+2<=p[1]||p[3]+2<=r[1]);};
+      const candidates=[[0,0],[0,th*.55],[0,-th*.55],[0,th],[0,-th],[tw*.32,0],[-tw*.32,0],[tw*.32,th*.58],[-tw*.32,th*.58],[tw*.32,-th*.58],[-tw*.32,-th*.58],[0,th*1.55],[0,-th*1.55]];
+      const fit=candidates.find(([x,y])=>fits(x,y));
+      if(fit){
+        const right=new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0),up=new T.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
+        rulerLabel.position.copy(ruler.worldToLocal(anchor.addScaledVector(right,fit[0]*pixel).addScaledVector(up,-fit[1]*pixel)));
+      }else rulerLabel.visible=false; // The original adjacent numeric force note still explicitly labels the ruler.
+      ruler.userData.labelVisible=rulerLabel.visible;
+    }
     function vector(name,colour,caption,sign,lateral){
       const g=group(forces,name),mat=flat(colour,{transparent:true,depthWrite:false,depthTest:false});
       const shaft=rod(g,0,0,0,.096,1,mat),head=mesh(g,new T.ConeGeometry(1,1,22),mat);
@@ -969,8 +1013,10 @@
       bound(-W*.5-.43,W*.5+.43,0,H+.15,-D*.5-.43,D*.5+.43);
       bound(mast-2.51,mast+2.51,-.3,topOfMast+.56,-2.42,2.42);
       bound(mast-1.9,.13,low+liftOffset-1.87,high+liftOffset+3.57,-1.94,1.94);
-      const fx=vectors?Math.max(3.22,bw*.5,bd*.5):bw*.5;
-      const fz=vectors?Math.max(3.22,bw*.5,bd*.5):bd*.5;
+      // Reserve actual authored reference-ruler and label margin, not
+      // an unbounded extension of the load.
+      const fx=vectors?Math.max(4.8,bw*.5,bd*.5):bw*.5;
+      const fz=vectors?Math.max(4.8,bw*.5,bd*.5):bd*.5;
       bound(-fx,fx,vectors?Math.min(-3.49,low+bh*.5-forceExtent-1.39):low,
         Math.max(high+bh+.9,vectors?high+bh*.5+forceExtent+1.56:high+bh+.9),-fz,fz);
       const margin=.96+.026*Math.max(W,D,topOfMast);
@@ -1025,10 +1071,11 @@
       sampleShade.material.opacity=.32-.24*q.bottom/q.height;
       sampleShade.scale.x=Math.min(q.width,q.blockWidth*1.42+q.bottom*.50);
       sampleShade.scale.y=Math.min(q.depth,q.blockDepth*1.42+q.bottom*.50);
-      forceExtent=clamp(q.blockHeight*.65+1.3,2.5,8.6);forceScale=forceExtent/q.weight;
+      const arrow=commonArrowScale?.(q);if(!arrow)return;
+      forceExtent=arrow.extent;forceScale=arrow.worldPerNewton;
       const pixel=frame(rig,view,!!vectors);
       forces.visible=!!vectors;
-      if(vectors){showW(q.weight,pixel);showT(q.tension,pixel);showB(q.buoyancy,pixel);}
+      if(vectors){showW(q.weight,pixel);showT(q.tension,pixel);showB(q.buoyancy,pixel);forceRuler(arrow,pixel);}
       renderer.render(scene,camera);
     }
     function drawRestored(model){

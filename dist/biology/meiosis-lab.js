@@ -276,9 +276,10 @@ canvas.addEventListener('pointerdown',e=>{
   // A resize can precede its observer. Do not pick from an old camera
   // using a freshly resized CSS box, even for a new press.
   if(!box||box[4]!==paintedPlaceWidth||box[5]!==paintedPlaceHeight)return;
-  const hit=stage.pick(e.clientX,e.clientY);if(!hit)return;
+  const destinationFor=current()?.target===null?selected:null;
+  const hit=stage.pick(e.clientX,e.clientY,{destinationFor});if(!hit)return;
   try{canvas.setPointerCapture(e.pointerId);}catch{return;}
-  press={id:e.pointerId,hit,box,x:e.clientX,y:e.clientY,moved:false};
+  press={id:e.pointerId,hit,box,x:e.clientX,y:e.clientY,moved:false,destinationFor};
   canvas.focus({preventScroll:true});e.preventDefault();
 });
 function ownsPlacement(e){return e.isPrimary===true&&canvas.hasPointerCapture?.(e.pointerId)===true;}
@@ -314,7 +315,7 @@ canvas.addEventListener('pointerup',e=>{
   if(e.pointerId!==press?.id||retireReflowedPress())return;
   if(!ownsPlacement(e)||e.button!==0){cancelPress();return;}
   const start=press,moved=start.moved||pastSlop(e,start);
-  const hit=stage?.pick(e.clientX,e.clientY,moved&&start.hit.kind==='token'?{prefer:'slot',returning:start.hit.id}:undefined);
+  const hit=stage?.pick(e.clientX,e.clientY,moved&&start.hit.kind==='token'?{prefer:'slot',returning:start.hit.id}:{destinationFor:start.destinationFor});
   cancelPress();
   if(start.hit.kind==='token'){
     if(moved&&hit?.kind==='slot'){selected=start.hit.id;place(hit.id);}

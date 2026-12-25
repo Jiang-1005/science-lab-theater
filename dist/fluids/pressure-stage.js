@@ -1028,7 +1028,23 @@
     const {things,height,depth,opaque,gripOwner,sliderOwner,placeProbe,panes,glassTint,glassBack,update}=
       makeInstrument(T,scene,root.document,Math.min(8,renderer.capabilities?.getMaxAnisotropy?.()||1),own);
     const cursor=new T.Vector2(),temp=new T.Vector3(),ray=new T.Raycaster(),aimShift=new T.Vector3();
-    const firstSolid=()=>ray.intersectObjects(opaque,false).find(hit=>hit.object.visible)?.object;
+    // One synchronous pointer contact can query the same original ray for
+    // grip, turn, ruler and datum. Keep full sorted hits, not one filtered hit.
+    // No hit cache survives a pointer handler, scene preview or render.
+    let contactHits=null;
+    function withContactHits(callback){
+      const previous=contactHits;contactHits=[];
+      try{return callback();}
+      finally{if(previous)previous.length=0;contactHits=previous;}
+    }
+    function opaqueHits(){
+      if(!contactHits)return ray.intersectObjects(opaque,false);
+      const key=[...ray.ray.origin.toArray(),...ray.ray.direction.toArray(),ray.near,ray.far,ray.layers.mask,ray.camera];
+      const cached=contactHits.find(r=>r.key.every((v,i)=>Object.is(v,key[i])));
+      if(cached)return cached.hits;
+      const hits=ray.intersectObjects(opaque,false);contactHits.push({key,hits});return hits;
+    }
+    const firstSolid=()=>opaqueHits().find(hit=>hit.object.visible)?.object;
     let width=1,heightPx=1,dpr=0,dead=false,last=null,selectedLast=null,isReady=false;
     const fitCamera=(target,rig,view,w,h)=>fitLocalCamera(target,rig,view,w,h,orbit,aimShift);
     function frame(rig,view){
@@ -1078,7 +1094,7 @@
         return null;
       };
       const visible=o=>{for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;};
-      const first=ray.intersectObjects(opaque,false).find(h=>visible(h.object))?.object;
+      const first=opaqueHits().find(h=>visible(h.object))?.object;
       const id=headOf(first);if(!id)return null; // real head or its visible normal arrow, never an occluded/invisible handle
       const center=things[id].gimbal.getWorldPosition(new T.Vector3()),at=new T.Vector3(),
         world=camera.matrixWorld.clone(),projection=camera.projectionMatrix.clone(),sourceHeight=last.probes[id].height;
@@ -1189,11 +1205,13 @@
       }
       // Preview only mesh transforms for the ray; do not render or modify
       // meter data, materials or the accepted measurements in this check.
+      const previous=contactHits;contactHits=null;
       try{positions(q,o.selected);return pick(x,y)===id;}
-      finally{positions(last,selectedLast);}
+      finally{try{positions(last,selectedLast);}finally{if(previous)previous.length=0;contactHits=previous;}}
     }
     const contextLost=()=>dead||renderer.getContext?.()?.isContextLost?.()===true;
     function render(o={}){
+      if(contactHits)contactHits.length=0;
       if(contextLost())return false;
       const result=o.result?.ok?o.result:last;
       if(!result)return false;
@@ -1210,11 +1228,12 @@
       return !contextLost()&&(!Number.isFinite(before)||renderer.info.render.frame>before);
     }
     function destroy(){
+      if(contactHits)contactHits.length=0;
       if(dead)return;
       dead=true;own.forEach(o=>o.dispose());own.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original||'';
     }
-    return Object.freeze({render,contextLost,projectProbe,projectGrip,pick,openHeadTurn,openLevelSlide,rulerFaceAt,verticalDelta,canBeginProbeAt,beginDrag(){},endDrag(){},destroy});
+    return Object.freeze({render,contextLost,projectProbe,projectGrip,pick,openHeadTurn,openLevelSlide,rulerFaceAt,verticalDelta,canBeginProbeAt,withContactHits,beginDrag(){},endDrag(){},destroy});
   }
   return Object.freeze({create,buildApparatus});
 });

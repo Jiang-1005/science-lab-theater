@@ -637,11 +637,11 @@
     // plane, so labels stay separable when world Y becomes camera depth.
     const viewRows={wall:.62,vacuole:.23,cytoplasm:-.17,membrane:.56,chloroplast:.17,nucleus:-.23};
     const levelsBySide={wall:-1,membrane:1,cytoplasm:-1,nucleus:1,vacuole:-1,chloroplast:1};
-    function tag(g,id,hypothesis=false){
+    function tag(g,id,hypothesis=false,swatch=colors[id]){
       const isHyp=hypothesis&&id==='chloroplast',glyph=paint(isHyp?650:450,137,(c,w,h)=>{
         c.fillStyle=isHyp?'#f8ead1':'#fcfaf1';c.fillRect(0,0,w,h);
         c.strokeStyle=isHyp?'#9f6944':'#8ba18c';c.lineWidth=5;c.strokeRect(7,7,w-14,h-14);
-        c.fillStyle=colors[id];c.fillRect(23,18,17,h-36);
+        c.fillStyle=swatch;c.fillRect(23,18,17,h-36);
         text(c,isHyp?'叶绿体 · 建模件':names[id],w*.55,h*.53,isHyp?80:89,'#304b3e',w*.78,'700','"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif');
       });
       const image=at(g,new T.Sprite(keep(new T.SpriteMaterial({map:glyph,depthTest:false,depthWrite:false,transparent:true}))));
@@ -782,7 +782,12 @@
         keep(new T.LineBasicMaterial({color:'#91a28b',transparent:true,opacity:.48,depthWrite:false}))));scaffold.name='neutral-placement-outline';
       const tags={};
       const ids=Object.keys(parts);
-      for(const id of ids)tags[id]=tag(group(scene,'label-'+key+'-'+id),id,key==='onion');
+      for(const id of ids){
+        // A homogeneous component's key follows its own authored section
+        // material. Plastids have several greens: keep the category key.
+        const swatch=cutPaint.get(parts[id].cap)?.color??colors[id];
+        tags[id]=tag(group(scene,'label-'+key+'-'+id),id,key==='onion',swatch);
+      }
       const labelAlt=!d.animal&&tag(group(scene,key==='onion'?'hypothesis-placard':'hypothesis-placard-leaf'),'chloroplast',true);
       if(labelAlt)labelAlt.g.visible=false;
       const chloroplastCuts=parts.chloroplast?.children.map(c=>c.envelope.shape)||[];

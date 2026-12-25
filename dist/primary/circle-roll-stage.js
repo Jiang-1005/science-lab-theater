@@ -195,12 +195,17 @@
     }
     // A painted datum follows the material around the true tread and both
     // shoulders. A raised decal would have no support near its tangent tip.
-    const sw=1024,sh=128,ink=new Uint8Array(sw*sh*4),rubberRGB=[84,103,94],markRGB=[224,143,83];
+    const sw=1024,sh=128,ink=new Uint8Array(sw*sh*4),rubberRGB=[84,103,94],markRGB=[224,143,83],datumRGB=[252,232,92];
     for(let j=0;j<sh;j++){
       const v=(j+.5)/sh, taper=clamp(Math.min(v-.09,.88-v)*28,0,1);
       for(let i=0;i<sw;i++){
-        const edge=clamp((.019-Math.abs((i+.5)/sw-.5))*260,0,1)*taper,k=(j*sw+i)*4;
-        for(let c=0;c<3;c++)ink[k+c]=Math.round(rubberRGB[c]+edge*(markRGB[c]-rubberRGB[c]));
+        const phaseOffset=Math.abs((i+.5)/sw-.5),edge=clamp((.019-phaseOffset)*260,0,1)*taper,k=(j*sw+i)*4;
+        // The original broad orange stripe identifies the marked material.
+        // Its high-contrast, narrow central datum makes the actual lowest
+        // point easier to compare at a few degrees short of a full turn.
+        // Same UV phase, same taper and no new surface, texture or solver.
+        const datum=clamp((.005-phaseOffset)*sw,0,1)*edge;
+        for(let c=0;c<3;c++)ink[k+c]=Math.round(rubberRGB[c]+edge*(markRGB[c]-rubberRGB[c])+datum*(datumRGB[c]-markRGB[c]));
         ink[k+3]=255;
       }
     }

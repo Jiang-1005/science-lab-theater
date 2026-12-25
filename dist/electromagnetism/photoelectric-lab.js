@@ -194,15 +194,24 @@
   canvas.addEventListener('pointerdown',ev=>{
     if(freqDrag){if(ev.pointerId!==freqDrag.id)releaseDial();return;}
     if(!dialUsable()||ev.isPrimary===false||(ev.button??0)!==0||ev.ctrlKey||ev.metaKey||ev.altKey||!Number.isFinite(ev.pointerId))return;
+    if(ev.pointerType==='mouse'&&Number.isFinite(ev.buttons)&&ev.buttons!==1)return;
     const hit=stage.frequencyPoint?.(ev.clientX,ev.clientY,true);if(!hit)return;
     if(!canvas.setPointerCapture)return;
     try{canvas.setPointerCapture(ev.pointerId);if(canvas.hasPointerCapture?.(ev.pointerId)===false)return;}catch(_){return;}
-    freqDrag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,at:hit.angle,rect:hit.rect,planeY:hit.planeY,starting:hit.onScale?Math.max(350,Math.min(1100,350+(hit.angle+3*Math.PI/4)*750/(1.5*Math.PI))):q.params.frequency,delta:0,dragged:false,onScale:hit.onScale};
+    freqDrag={id:ev.pointerId,mouse:ev.pointerType==='mouse',x:ev.clientX,y:ev.clientY,at:hit.angle,rect:hit.rect,planeY:hit.planeY,starting:hit.onScale?Math.max(350,Math.min(1100,350+(hit.angle+3*Math.PI/4)*750/(1.5*Math.PI))):q.params.frequency,delta:0,dragged:false,onScale:hit.onScale};
     canvas.focus?.({preventScroll:true});ev.preventDefault?.();
   });
   function moveDial(ev,finish){
     const t=freqDrag;if(!t||ev.pointerId!==t.id)return;
-    if(!dialUsable()||ev.isPrimary===false||(!finish&&ev.buttons===0)||canvas.hasPointerCapture?.(t.id)===false){releaseDial();return;}
+    // The dial owns only the original primary mouse contact. Adding a
+    // mouse button, or releasing left while right remains, retires that
+    // lease; an unrelated final release cannot publish a new frequency.
+    // Touch/pen keep their existing ownership rules and the last legitimate
+    // live dial value is never rolled back.
+    const wrongMouse=t.mouse&&(finish
+      ? (ev.button??0)!==0||(Number.isFinite(ev.buttons)&&ev.buttons!==0)
+      : (Number.isFinite(ev.button)&&ev.button!==-1&&ev.button!==0)||(Number.isFinite(ev.buttons)&&ev.buttons!==1));
+    if(!dialUsable()||wrongMouse||ev.isPrimary===false||(!finish&&ev.buttons===0)||canvas.hasPointerCapture?.(t.id)===false){releaseDial();return;}
     const h=stage.frequencyPoint?.(ev.clientX,ev.clientY,false,t.planeY);
     if(!h||!h.rect.every((n,i)=>n===t.rect[i])){releaseDial();return;}
     const delta=Math.atan2(Math.sin(h.angle-t.at),Math.cos(h.angle-t.at));

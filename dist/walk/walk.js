@@ -5726,6 +5726,12 @@ function plan(goal,portal=null){
 }
 function busy(){return directory.open||lab.open;}
 addEventListener('keydown',e=>{
+ // Native top dialog owns Escape, including during deferred scene handback.
+ // Do not let a parked experiment's retained image suppress its cancel.
+ if(e.key==='Escape'){
+  const modal=lab.open?lab:directory.open?directory:null;
+  if(modal&&e.target?.ownerDocument===document&&modal.contains(e.target)&&modal.contains(document.activeElement))return;
+ }
  if(circuitCompare?.key(e))return;
  retireSlitFinder();
  if(!e.defaultPrevented&&!e.isComposing)crystalArea?.cancelFinder();

@@ -3,7 +3,7 @@
 
 Ask students to predict what happens when an already fully submerged block, hanging from a scale without touching the tank, is lowered.
 
-1. Open `http://localhost:8000/fluids/pressure-to-buoyancy.html`. Enter a 2.5 cm lowering distance; under **其他实验条件** (other conditions), set density 1120 kg/m³, gravity 8.7 m/s², face area 72 cm², block thickness 3 cm and initial top depth 1.75 cm. Apply the conditions and choose **不变** (unchanged); check the prediction.
+1. Open `http://localhost:8000/fluids/pressure-to-buoyancy.html`. Enter a 2.5 cm lowering distance; under **其他实验条件** (other conditions), set density 1120 kg/m³, gravity 8.7 m/s², horizontal face area (水平面面积) 72 cm², block thickness 3 cm and initial top depth 1.75 cm. Click 应用条件 above the details and choose **不变** (unchanged); check the prediction.
 2. Open `http://localhost:8000/fluids/pressure-lab.html`. Under **精确参数** (exact parameters), use the same density and gravity and a liquid level 12.5 cm above the floor. Apply each pair of probe heights and select **记录当前读数** (record current readings):
 
 | State | A / B heights above floor | Top / bottom gauge pressure |
@@ -13,7 +13,7 @@ Ask students to predict what happens when an already fully submerged block, hang
 
 Both give a pressure difference of **292.32 Pa**. Multiply by 0.0072 m²: the net upward force is **2.104704 N**.
 
-3. Open `http://localhost:8000/fluids/buoyancy-free.html`. Under **实验参数** (experiment parameters), enter tank 18×20×18 cm, block 8×9×3 cm, initial liquid level 11.9 cm (rises to 12.5 cm at full immersion), mass 600 g, density **1.12 g/cm³**, and gravity 8.7 m/s². Apply. First select **空气中** (in air), then enter bottom heights 7.75 and 5.25 cm in the **升降** (lift) numeric field, pressing Enter each time. Under **读数工具** (reading tools), select **看受力与读数差** (show forces and reading difference). Select **记读数** (record) at each position.
+3. Open `http://localhost:8000/fluids/buoyancy-free.html`. Under **实验参数** (experiment parameters), enter width×depth×height: tank 18×20×18 cm, block 8×9×3 cm, initial liquid level 11.9 cm (rises to 12.5 cm at full immersion), mass 600 g, density **1.12 g/cm³**, and gravity 8.7 m/s². Click 应用参数 (Apply parameters). Expand **读数工具** (reading tools) and select **看受力与读数差** (show forces and reading difference). Choose **空气中** (in air) → **记读数** (record); select **升降** (lift), enter bottom height 7.75 cm, press Enter → **记读数**; enter 5.25 cm, press Enter → **记读数**.
    - Spring scale in air: 5.220 N.
    - In both fully submerged positions: scale 3.115 N; buoyancy 2.105 N, rounded for display.
 

@@ -79,8 +79,13 @@
       const along=B.clone().sub(A),L=along.length();if(!(L>0))return result;along.multiplyScalar(1/L);
       const ups=[v3(0,1,0),v3(0,0,1),v3(1,0,0)].sort((a,b)=>Math.abs(a.dot(along))-Math.abs(b.dot(along)));
       const basis=along.clone().cross(ups[0]).normalize(),across=along.clone().cross(basis),defV=v3(-.53,.39,.76).normalize();
-      const proj=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,
-        u=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy+(p.z-a.z)*dz)/(dx*dx+dy*dy+dz*dz)));
+      // All segment endpoints are fixed for one candidate direction. Reuse
+      // their original vector arithmetic across sites; keep projection and
+      // depth-score operation order unchanged (including Math.hypot).
+      const segment=(a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+        return {a,dx,dy,dz,den:dx*dx+dy*dy+dz*dz};};
+      const proj=(p,seg)=>{const {a,dx,dy,dz,den}=seg,
+        u=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy+(p.z-a.z)*dz)/den));
         return Math.hypot(p.x-a.x-u*dx,p.y-a.y-u*dy,p.z-a.z-u*dz);};
       // A projection exactly along AB is genuinely end-on. Otherwise prefer
       // a visibly offset dimension line in both front and normal teaching views.
@@ -94,13 +99,15 @@
         let support=-Infinity;for(const s of sites)support=Math.max(support,n.dot(s.p)+s.r);
         const reach=Math.max(.29,support+.062-A.dot(n)),
           ra=A.clone().addScaledVector(n,reach),rb=B.clone().addScaledVector(n,reach);
+        const beamSegment=segment(ra,rb),armA=segment(A,ra),armB=segment(B,rb),
+          sightSegments=[.2,.5,.8].map(k=>{const p=ra.clone().lerp(rb,k);return segment(p,p.clone().addScaledVector(defV,5));});
         let gap=Infinity,mask=0;
         for(const s of sites){
-          gap=Math.min(gap,proj(s.p,ra,rb)-s.r-.027);
-          if(s!==sA)gap=Math.min(gap,proj(s.p,A,ra)-s.r-.012);
-          if(s!==sB)gap=Math.min(gap,proj(s.p,B,rb)-s.r-.012);
-          for(const k of [.2,.5,.8]){const p=ra.clone().lerp(rb,k);
-            if(s.p.clone().sub(p).dot(defV)>0&&proj(s.p,p,p.clone().addScaledVector(defV,5))<s.r*.88)mask++;}
+          gap=Math.min(gap,proj(s.p,beamSegment)-s.r-.027);
+          if(s!==sA)gap=Math.min(gap,proj(s.p,armA)-s.r-.012);
+          if(s!==sB)gap=Math.min(gap,proj(s.p,armB)-s.r-.012);
+          for(const ray of sightSegments){const p=ray.a;
+            if((s.p.x-p.x)*defV.x+(s.p.y-p.y)*defV.y+(s.p.z-p.z)*defV.z>0&&proj(s.p,ray)<s.r*.88)mask++;}
         }
         const frontGap=screenNormals[0]?Math.abs(reach*n.dot(screenNormals[0])):1,
           orbitGap=screenNormals[1]?Math.abs(reach*n.dot(screenNormals[1])):1,
@@ -217,7 +224,7 @@
           c.userData={modelSection:true,axis:mode.axis,site:n.g.userData.id,distance:delta,sectionRadius:r};
           if(n.g.userData.reference&&counted.has(n.g.userData.id)){
             const style=stamp(),mark=new T.Mesh(style.geometry,style.material);
-            mark.name='slice-counted-center-mark';mark.renderOrder=2;
+            mark.name='slice-counted-center-mark';mark.renderOrder=2;mark.rotation.z=Math.PI/4;mark.scale.setScalar(1.2);
             mark.userData={exactModelCenter:true,site:n.g.userData.id};
             c.add(mark);
           }

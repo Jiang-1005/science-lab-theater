@@ -841,7 +841,7 @@
 
     const labelItems=[...electric,...minus,...plus],labelLive=[],labelPlaced=[],
       labelSide=new T.Vector3(),labelUp=new T.Vector3(),labelWorld=new T.Vector3(),
-      labelProbe=new T.Raycaster(),labelNdc=new T.Vector2(),labelRooms=new Map();
+      labelProbe=new T.Raycaster(),labelNdc=new T.Vector2(),labelHit=new T.Vector3(),labelRooms=new Map();
     const labelSteps=[[0,0],[.94,0],[-.94,0],[.65,.68],[-.65,.68],[.65,-.68],[-.65,-.68],
       [0,1.04],[0,-1.04],[1.18,0],[-1.18,0]];
     let labelBoundsFor=null;
@@ -872,7 +872,11 @@
         labelProbe.far=labelWorld.copy(a.world).sub(labelProbe.ray.origin).dot(labelProbe.ray.direction)-.001;
         for(const n of labelHardware){
           const box=labelRooms.get(n);
-          if(!box||!labelProbe.ray.intersectsBox(box))continue;
+          if(!box||!labelProbe.ray.intersectBox(box,labelHit))continue;
+          const far=labelProbe.far+1e-6;
+          // Only discard boxes whose *nearest* hit is behind the finite ray.
+          // A ray starting inside/on a box must still test its actual faces.
+          if(far>=0&&!box.containsPoint(labelProbe.ray.origin)&&labelHit.distanceToSquared(labelProbe.ray.origin)>far*far)continue;
           if(labelProbe.intersectObject(n,false).length)return false;
         }
         return true;

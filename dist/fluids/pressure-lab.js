@@ -286,19 +286,22 @@ function currentProjection(probe,x,y){
 }
 frame.addEventListener('pointerdown',e=>{
   if(view!=='orbit'||!stage||pointers.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
-  const probe=!pointers.size&&!dirty?stage.pick?.(e.clientX,e.clientY):null;
-  const turn=!probe&&!pointers.size&&!dirty&&e.button===0&&e.isPrimary!==false&&(!Number.isFinite(e.buttons)||e.buttons===1)&&
-    !e.altKey&&!e.ctrlKey&&!e.metaKey?stage.openHeadTurn?.(e.clientX,e.clientY):null;
-  const tapEligible=!probe&&!turn&&!pointers.size&&e.button===0&&e.isPrimary!==false&&
-    (!Number.isFinite(e.buttons)||e.buttons===1)&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey;
-  const face=tapEligible?stage.rulerFaceAt?.(e.clientX,e.clientY):null;
-  const level=face?.startsWith('depth:')&&!dirty?stage.openLevelSlide?.(e.clientX,e.clientY):null;
-  if((turn||face)&&!presented()){e.preventDefault();return;}
-  if((probe==='a'||probe==='b')&&!currentProjection(probe,e.clientX,e.clientY)){
-    // The grip belongs to the last painted projection. A pending pole
-    // crossing must never reverse or rescale the start of this gesture.
-    e.preventDefault();return;
-  }
+  const classify=()=>{
+    const probe=!pointers.size&&!dirty?stage.pick?.(e.clientX,e.clientY):null;
+    const turn=!probe&&!pointers.size&&!dirty&&e.button===0&&e.isPrimary!==false&&(!Number.isFinite(e.buttons)||e.buttons===1)&&
+      !e.altKey&&!e.ctrlKey&&!e.metaKey?stage.openHeadTurn?.(e.clientX,e.clientY):null;
+    const tapEligible=!probe&&!turn&&!pointers.size&&e.button===0&&e.isPrimary!==false&&
+      (!Number.isFinite(e.buttons)||e.buttons===1)&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey;
+    const face=tapEligible?stage.rulerFaceAt?.(e.clientX,e.clientY):null;
+    const level=face?.startsWith('depth:')&&!dirty?stage.openLevelSlide?.(e.clientX,e.clientY):null;
+    const unseen=(turn||face)&&!presented();
+    const staleGrip=!unseen&&(probe==='a'||probe==='b')&&!currentProjection(probe,e.clientX,e.clientY);
+    return {probe,turn,face,level,unseen,staleGrip};
+  };
+  const {probe,turn,face,level,unseen,staleGrip}=typeof stage.withContactHits==='function'?stage.withContactHits(classify):classify();
+  // Exactly the original projection and visibility gate, with no hit reuse
+  // outside this synchronous classification.
+  if(unseen||staleGrip){e.preventDefault();return;}
   if(drag?.kind==='probe'){finish(true);}
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===1){

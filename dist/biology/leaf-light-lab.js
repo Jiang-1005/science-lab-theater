@@ -12,7 +12,7 @@
   const initial=C.evaluateLeaf({...controlValues(),revealed:false});
   let inspection=false;
   const inspect=document.getElementById('inspect-assay');
-  let camera={...front},view='front',sol=initial.ok?initial:C.evaluateLeaf(C.DEFAULT_LIGHT),stage=null,retained=null,drawn=false,waiting=false,drag=null,recoveryFrame=0,pageAway=false;
+  let camera={...front},view='front',sol=initial.ok?initial:C.evaluateLeaf(C.DEFAULT_LIGHT),stage=null,retained=null,drawn=false,waiting=false,drag=null,pinch=null,recoveryFrame=0,pageAway=false;
   const t=(el,s)=>{if(el.textContent!==s)el.textContent=s;};
   const statusFor=s=>s?.covered===null?'遮片边缘':s?.covered?'遮光':'受光';
   function renderControls(){
@@ -126,9 +126,9 @@
     canvas.setAttribute('aria-label',view==='top'?'三维叶片。拖动遮片可调整位置，拖空白处可转动视角；也可用遮片位置滑杆。':baseGuide);
   }
   function endDrag(){
-    if(!drag)return;
-    const {id}=drag;drag=null;
-    try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch(_){}
+    const ids=pinch?Array.from(pinch.points.keys()):drag?[drag.id]:[];
+    drag=null;pinch=null;
+    for(const id of ids)try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch(_){}
   }
   function fixed(next,keep=true){endDrag();camera={...front,zoom:keep?camera.zoom:front.zoom};if(next==='top')camera.pitch=Math.PI/2;pressed(next);draw();}
   function orbit(x,y){if(!stage)return;camera={...camera,yaw:wrap(camera.yaw+x),pitch:wrap(camera.pitch+y)};pressed('orbit');draw();}
@@ -182,8 +182,78 @@
     if(!presentedForInput()){endDrag();return false;}
     return true;
   }
+  // Free touch zoom is separate from the physical paper grip. No second
+  // contact can turn an authored mask drag or tap into a camera gesture.
+  function touchBox(){
+    const r=canvas.getBoundingClientRect();
+    return Number.isFinite(r.left)&&Number.isFinite(r.top)&&Number.isFinite(r.width)&&Number.isFinite(r.height)&&r.width>0&&r.height>0?
+      {left:r.left,top:r.top,width:r.width,height:r.height}:null;
+  }
+  const sameBox=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
+  const inside=(p,b)=>b&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=b.left&&p.y>=b.top&&p.x<b.left+b.width&&p.y<b.top+b.height;
+  const contact=e=>({x:e.clientX,y:e.clientY,time:e.timeStamp});
+  const spacing=points=>{const [a,b]=points.values();return Math.hypot(a.x-b.x,a.y-b.y);};
+  function frameAt(owner,box){
+    if(!owner||stage!==owner||!drawn||waiting||pageAway||document.hidden||canvas.hidden||
+       canvas.isConnected===false||!sameBox(box,touchBox())||owner.hasPresented?.()!==true)return false;
+    return stage===owner&&drawn&&!waiting&&!pageAway&&!document.hidden&&!canvas.hidden&&canvas.isConnected!==false&&sameBox(box,touchBox());
+  }
+  function freeTouch(x,y,owner,box){
+    if(typeof owner?.pickShade!=='function'||!frameAt(owner,box))return false;
+    const hit=owner.pickShade(x,y);
+    // A null ray result may instead mean its source stopped presenting.
+    return hit==null&&frameAt(owner,box);
+  }
+  function beginPinch(e){
+    const a=drag,b=contact(e),box=touchBox(),owner=stage,q=sol,assay=inspection,startView=view,startCamera=camera;
+    const current=()=>drag===a&&stage===owner&&sol===q&&inspection===assay&&view===startView&&camera===startCamera&&frameAt(owner,box);
+    if(!a||a.kind!=='touch'||a.maskOffset||a.liftMask||!a.freeTouch||e.pointerType!=='touch'||e.isPrimary!==false||
+       e.button!==0||Number.isInteger(e.buttons)&&e.buttons!==1||!Number.isFinite(b.time)||!Number.isFinite(a.time)||
+       b.time<a.time||!sameBox(a.touchFrame,box)||!inside(a,box)||!inside(b,box)||canvas.hidden||
+       canvas.isConnected===false||!canvas.hasPointerCapture?.(a.id)||!presentedForInput()||drag!==a||
+       !freeTouch(a.x,a.y,owner,box)||!freeTouch(b.x,b.y,owner,box)||!current())return false;
+    const points=new Map([[a.id,{x:a.x,y:a.y,time:a.time}],[e.pointerId,b]]),distance=spacing(points);
+    if(distance<4)return false;
+    try{
+      canvas.setPointerCapture(e.pointerId);
+      if(!current()||!canvas.hasPointerCapture(e.pointerId)||!canvas.hasPointerCapture(a.id)){
+        if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
+        return false;
+      }
+    }catch(_){try{if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);}catch(_){}return false;}
+    pinch={points,distance,zoom:camera.zoom,box,owner:stage,solution:sol,inspect:inspection,view,yaw:camera.yaw,pitch:camera.pitch};
+    drag=null;
+    return true;
+  }
+  function movePinch(e){
+    const held=pinch,old=held?.points.get(e.pointerId);
+    if(!held||!old)return;
+    const next=contact(e);
+    if(Number.isFinite(next.time)&&next.time<old.time)return;
+    if(e.pointerType!=='touch'||!Number.isFinite(next.time)||!inside(next,held.box)||e.button>0||
+       Number.isInteger(e.buttons)&&e.buttons!==1||canvas.hidden||canvas.isConnected===false||
+       held.owner!==stage||held.solution!==sol||held.inspect!==inspection||held.view!==view||held.yaw!==camera.yaw||held.pitch!==camera.pitch||
+       !sameBox(held.box,touchBox())||!Array.from(held.points.keys()).every(id=>canvas.hasPointerCapture?.(id))||
+       !presentedForInput()||pinch!==held){endDrag();return;}
+    held.points.set(e.pointerId,next);
+    const target=Math.max(.75,Math.min(1.6,held.zoom*spacing(held.points)/held.distance));
+    if(!Number.isFinite(target)||target===camera.zoom)return;
+    const prior=camera,attempt={...camera,zoom:target};
+    camera=attempt;draw();
+    if(pinch!==held||camera!==attempt||held.solution!==sol||held.inspect!==inspection||held.view!==view||
+       !frameAt(held.owner,held.box)||!Array.from(held.points.keys()).every(id=>canvas.hasPointerCapture?.(id))){
+      const ownAttempt=camera===attempt;
+      if(ownAttempt)camera=prior;
+      endDrag();
+      // Retire the unseen zoom. A changed layout may now submit a normal
+      // frame using the last legal camera, never falsely grant an old grip.
+      if(ownAttempt&&stage&&!document.hidden&&!pageAway)draw();
+      resumeWaiting();
+    }
+  }
   canvas.addEventListener('pointerdown',e=>{
-    if(drag&&e.pointerId!==drag.id){endDrag();return;}
+    if(pinch){endDrag();return;}
+    if(drag&&e.pointerId!==drag.id){if(!beginPinch(e))endDrag();return;}
     if(!stage||!drawn||drag||document.hidden||!e.isPrimary||e.button!==0||
        (buttonPointer(e)&&!pressedAlone(e))||
        !Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||!presentedForInput())return;
@@ -196,7 +266,9 @@
       canvas.setPointerCapture(e.pointerId);
       if(!canvas.hasPointerCapture(e.pointerId))return;
     }catch(_){return;}
-    drag={id:e.pointerId,kind:e.pointerType,buttonOnly:buttonPointer(e),x:e.clientX,y:e.clientY,moved:false,maskOffset,maskFrame,liftMask};
+    const touchFrame=e.pointerType==='touch'?touchBox():null;
+    drag={id:e.pointerId,kind:e.pointerType,buttonOnly:buttonPointer(e),x:e.clientX,y:e.clientY,time:e.timeStamp,moved:false,maskOffset,maskFrame,liftMask,
+      freeTouch:e.pointerType==='touch'&&!maskOffset&&!liftMask&&freeTouch(e.clientX,e.clientY,stage,touchFrame),touchFrame};
   });
   function moveMask(e){
     const {maskOffset,maskFrame,x,y,moved}=drag,box=canvas.getBoundingClientRect();
@@ -215,14 +287,16 @@
     }
   }
   canvas.addEventListener('pointermove',e=>{
+    if(pinch){movePinch(e);return;}
     if(!stillHeld(e))return;
     if(drag.maskOffset){moveMask(e);return;}
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if(!drag.moved&&Math.hypot(dx,dy)<4)return;
-    drag={...drag,x:e.clientX,y:e.clientY,moved:true,maskOffset:null,maskFrame:null,liftMask:null};
+    drag={...drag,x:e.clientX,y:e.clientY,time:e.timeStamp,moved:true,maskOffset:null,maskFrame:null,liftMask:null};
     orbit(-dx*Math.PI/300,dy*Math.PI/300);
   });
   canvas.addEventListener('pointerup',e=>{
+    if(pinch){const p=pinch.points.get(e.pointerId);if(p&&!(Number.isFinite(e.timeStamp)&&e.timeStamp<p.time))endDrag();return;}
     if(!stillHeld(e,true))return;
     // A real release can be the first sample beyond the shade boundary.
     // Only its captured mask uses that sample; cancelling or orbiting does not.
@@ -236,11 +310,11 @@
     endDrag();if(lift){inspection=true;draw();}
   });
   for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
-    if(drag?.id===e.pointerId)endDrag();
+    if(drag?.id===e.pointerId||pinch?.points.has(e.pointerId))endDrag();
   });
   canvas.addEventListener('keydown',e=>{
     if(e.key==='Escape'){
-      if(drag&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
+      if((drag||pinch)&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
         e.preventDefault();endDrag();
       }
       return;

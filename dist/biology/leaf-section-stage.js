@@ -1544,15 +1544,49 @@
       followHUD(current,notes,{top:high-midY,bottom:low-midY,left:left-midX,right:r-midX,cropped:o?.allowCrop===true&&z>1});
     }
 
+    let committedFrame=null;
+    const readSurface=()=>{
+      const r=canvas.getBoundingClientRect?.(),width=r?r.width:canvas.clientWidth,height=r?r.height:canvas.clientHeight;
+      return Number.isFinite(width)&&Number.isFinite(height)&&width>1&&height>1?
+        {width,height,left:r?.left??0,top:r?.top??0,dpr:root.devicePixelRatio||1}:null;
+    };
+    const sameSurface=(a,b)=>a&&b&&a.width===b.width&&a.height===b.height&&a.left===b.left&&a.top===b.top&&a.dpr===b.dpr;
+    const readBuffer=()=>{
+      const gl=renderer.getContext?.();
+      if(!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||
+        renderer.getRenderTarget?.()!==null||renderer.getScissorTest?.()!==false)return null;
+      const width=gl.drawingBufferWidth,height=gl.drawingBufferHeight;
+      const requestedWidth=Math.floor(w*lastDPR),requestedHeight=Math.floor(h*lastDPR);
+      return Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>1&&height>1&&
+        width===requestedWidth&&height===requestedHeight&&canvas.width===width&&canvas.height===height?
+        {gl,width,height}:null;
+    };
+    const sameBuffer=(a,b)=>a&&b&&a.gl===b.gl&&a.width===b.width&&a.height===b.height;
+    const nonemptyFrame=()=>{
+      const triangles=renderer.info?.render?.triangles;
+      return Number.isSafeInteger(triangles)&&triangles>0;
+    };
+    function hasPresented(){
+      if(!drawn||dead||!committedFrame||!sameSurface(committedFrame.surface,readSurface())||
+        !sameBuffer(committedFrame.buffer,readBuffer())||!nonemptyFrame()||
+        renderer.info?.render?.frame!==committedFrame.id){drawn=false;return false;}
+      return true;
+    }
     function render(o={}) {
       const q=o.solution;
+      drawn=false;committedFrame=null;
       if(dead||q?.ok!==true||!q.geometry?.stomata||!q.highlight||!q.flux)return false;
+      const surface=readSurface(),gl=renderer.getContext?.();
+      if(gl?.isContextLost?.()===true)return false;
+      if(!surface)return undefined;
       const W=Math.round(canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1),
         H=Math.round(canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1),
         dpr=Math.min(root.devicePixelRatio||1,W>800?1.45:1.65);
       if(w!==W||h!==H||dpr!==lastDPR){
         w=W;h=H;lastDPR=dpr;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);
       }
+      const buffer=readBuffer();
+      if(!buffer||buffer.gl!==gl||!sameSurface(surface,readSurface()))return undefined;
       current=q;mode=o.sectionMode==='whole'?'whole':'sample';
       const G=q.geometry, part=G.window, z0=part.min*WIDTH,z1=part.max*WIDTH,
         structuralKey=G.stomata.gapExact,windowKey=part.minExact+'|'+part.maxExact,
@@ -1585,11 +1619,19 @@
         for(const a of (mode==='whole'?hWhole:hSample))anchors[a.id]=p(a.x,a.y,a.z);
         fit(v,c,z0,z1,labels,cues);lastFrame=frame;
       }
-      renderer.render(scene,camera);drawn=true;
+      const prior=renderer.info?.render?.frame;
+      if(!Number.isSafeInteger(prior)||prior<0||prior===Number.MAX_SAFE_INTEGER||
+        !sameBuffer(buffer,readBuffer())||!sameSurface(surface,readSurface()))return undefined;
+      renderer.render(scene,camera);
+      const next=renderer.info?.render?.frame;
+      if(gl?.isContextLost?.()===true)return false;
+      if(!Number.isSafeInteger(next)||next!==prior+1||!sameBuffer(buffer,readBuffer())||
+        !sameSurface(surface,readSurface())||!nonemptyFrame())return undefined;
+      committedFrame={surface,buffer,id:next};drawn=true;
       return true;
     }
     function project(id) {
-      if(!drawn||dead||!anchors[id])return null;
+      if(!hasPresented()||!anchors[id])return null;
       const ndc=normal.copy(anchors[id]).project(camera),rect=canvas.getBoundingClientRect?.()||{left:0,top:0,width:w,height:h};
       return{ x:rect.left+(ndc.x+1)*rect.width*.50,y:rect.top+(1-ndc.y)*rect.height*.50,
         ndcx:ndc.x,ndcy:ndc.y,visible:Math.abs(ndc.x)<=1&&Math.abs(ndc.y)<=1,view:currentView,sectionMode:mode,
@@ -1602,15 +1644,15 @@
       resources.forEach(a=>a.dispose());scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=oldBG??'';
     }
-    const selectionOccluded=(q,viewMode)=>drawn&&current===q&&mode===viewMode&&hud.visible&&hud.userData.occluded===true;
+    const selectionOccluded=(q,viewMode)=>hasPresented()&&current===q&&mode===viewMode&&hud.visible&&hud.userData.occluded===true;
     // A core opening is not necessarily resolvable in the actual Three mesh.
     // Report the last submitted scene only if all inputs relevant to its cue
     // still agree. null is distinct from a submitted scene without a cue.
-    const directionCueDrawn=(q,viewMode,requested)=>drawn&&!dead&&current===q&&mode===viewMode&&
+    const directionCueDrawn=(q,viewMode,requested)=>hasPresented()&&current===q&&mode===viewMode&&
       vapors.userData.requested===requested?vapors.visible:null;
-    const selectionUnresolved=(q,viewMode)=>drawn&&!dead&&current===q&&mode===viewMode&&mode==='sample'&&
+    const selectionUnresolved=(q,viewMode)=>hasPresented()&&current===q&&mode===viewMode&&mode==='sample'&&
       q.highlight.id==='guard-cells'&&q.highlight.visible&&!anchors['guard-cells'];
-    return Object.freeze({render,project,selectionOccluded,selectionUnresolved,directionCueDrawn,destroy});
+    return Object.freeze({render,project,selectionOccluded,selectionUnresolved,directionCueDrawn,hasPresented,destroy});
   }
   return Object.freeze({create,defaults,widthScale:WIDTH,bladeHalfLength:LENGTH,localHalfLength:LOCAL_LENGTH,heightAt:height});
 });
