@@ -133,3 +133,23 @@
 main:has(#viewport.micro-inspection-near) .touch-controls,main:has(#viewport.micro-inspection-near) .keys,main:has(#viewport.micro-inspection-near) #biology-cell-entry,main:has(#viewport.micro-inspection-near) #biology-leaf-entry{visibility:hidden;pointer-events:none}
 #viewport.micro-inspection-near{touch-action:none;cursor:grab}
 @media(max-width:420px){#micro-inspect-controls{width:calc(100% - 18px);box-sizing:border-box;justify-content:space-between;padding:4px;gap:2px}#micro-inspect-controls button{padding-inline:4px}}
+
+/* Calibrated two-endpoint guide; the original pupil pixels are untouched.
+   The compact toggle shares the existing structural row; no extra dock. */
+#micro-reticle-toggle{min-height:44px;grid-column:1}
+.micro-bench-controls:has(#micro-reticle-toggle:not([hidden])) #micro-inspect-enter{grid-column:2}
+#micro-reticle-controls[hidden],.micro-reticle-guide[hidden]{display:none!important}
+#micro-reticle-controls{position:absolute;z-index:4;left:18px;bottom:62px;width:min(226px,calc(100% - 116px));display:grid;gap:3px;box-sizing:border-box;padding:6px;background:#f5f9f5;border:1px solid #a6bdb7;border-radius:9px;color:#194c40;font:650 12px/1.2 system-ui,sans-serif;pointer-events:auto;box-shadow:0 4px 16px #193f382b}
+.micro-reticle-axis{display:flex;align-items:center;gap:3px}
+.micro-reticle-axis button{min-height:44px;min-width:44px;padding:0 4px;border:1px solid #adc1b7;border-radius:5px;background:#fff;color:inherit;font:inherit}
+.micro-reticle-axis button[aria-pressed=true]{background:#225b48;color:white}
+#micro-reticle-value{margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+#micro-reticle-range{width:100%;min-width:0;min-height:44px;margin:0;accent-color:#225b48}
+#micro-reticle-note{min-height:15px;font-size:11px;color:#405d52}
+.micro-reticle-guide{position:absolute;inset:0;pointer-events:none;display:block}
+.micro-reticle-guide i{position:absolute;display:block;transform:translate(-50%,-50%);background:#fff;box-shadow:0 0 0 .5px #142d33}
+.micro-reticle-guide[data-axis=x] i[data-thin=true]{box-shadow:none;background:repeating-linear-gradient(to bottom,#fff 0 3px,#142d33 3px 5px)}
+.micro-reticle-guide[data-axis=y] i[data-thin=true]{box-shadow:none;background:repeating-linear-gradient(to right,#fff 0 3px,#142d33 3px 5px)}
+.micro-record-has-reticle{position:relative}
+.micro-record-reticle-setting{color:#225b48;font-weight:750}
+@media(max-width:650px){#micro-reticle-controls{left:8px;bottom:8px;width:min(225px,calc(100% - 112px));padding:4px;gap:2px}main:has(#micro-reticle-controls:not([hidden])) :is(.movement,.statusWidget){visibility:hidden;pointer-events:none}}

@@ -4,7 +4,8 @@
 .molecule-hall-readings{display:grid;gap:2px;font-variant-numeric:tabular-nums}
 .molecule-hall-readings output{padding:2px 4px;white-space:normal;overflow-wrap:normal;text-align:center}
 .molecule-hall-nav,.molecule-hall-turn{display:grid;gap:4px;grid-template-columns:repeat(5,minmax(0,1fr))}
-.molecule-hall-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.molecule-hall-nav[data-near="true"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.molecule-hall-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.molecule-hall-nav[data-near="true"]{grid-template-columns:repeat(5,minmax(0,1fr))}
+.molecule-hall-status[data-probe="true"]{color:#185e68;white-space:nowrap;font-variant-numeric:tabular-nums}
 .molecule-hall-controls button{min-height:36px;padding:3px 2px;border:1px solid #b3c5b6;border-radius:7px;background:#eef3e8;color:#213d35;font-weight:650;font-size:12px}
 .molecule-hall-controls button:focus-visible{outline:2px solid #216b57;outline-offset:2px}
 .molecule-hall-controls button:disabled{opacity:.48}

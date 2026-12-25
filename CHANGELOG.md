@@ -1,5 +1,13 @@
 # Changelog / 更新记录
 
+## Source snapshot 608 (2026-12)
+
+- Microscope: add horizontal/vertical adjustable reticle and model-linked scale observations while retaining raw ocular images and prior records.
+- Molecular geometry: select two real model directions and show their computed angle, explicitly identifying schematic lone-pair directions.
+- Rolling circle: measure the true geometry of the original tire diameter with visible endpoints and reject occluded or stale frames.
+- Add a short bilingual convex-lens classroom question using the existing 6 cm focal length and 12/7/4 cm presets to distinguish a real image beyond the rail from a virtual image.
+- Audit 766 static HTTP resources, 1,311 local references, 544 JS/CJS and 5 inline scripts, 5 model checks, and 10 compatibility checks. Six controlled interaction replays at two widths passed; no real browser, device or classroom claim.
+
 ## Source snapshot 605 (2026-12)
 
 - Add same-bench series/parallel circuit comparison with connected physical terminals, model-linked meter readings, and reversible selection.

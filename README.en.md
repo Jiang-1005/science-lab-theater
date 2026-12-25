@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 605. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 608. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -36,6 +36,16 @@ These illustrations are software renders of the released snapshot 602 models, no
 
 The wider collection covers physics, chemistry, biology, mathematics, primary school science, geography, information science, and technology. Explore the [live theater](https://science-lab-theater-jc.jiangcj05.chatgpt.site/) or the local campus, then filter by subject, grade, or topic.
 
+### First classroom try: does a missing screen image always mean a virtual image?
+
+Keep the focal length at **6 cm** and select object distances **12, 7, and 4 cm**. Ask students to predict before moving the screen.
+
+- 12 cm: catch an inverted, same-size real image at 12 cm.
+- 7 cm: a real image still forms at 42 cm, beyond the 24 cm bench rail.
+- 4 cm: an upright virtual image forms and cannot be projected onto the screen.
+
+Takeaway: **no captured image does not necessarily mean no real image.** After starting the local server, open `http://localhost:8000/optical/imaging.html`.
+
 ## What you can do
 
 - **Explore one scene:** enter a virtual science hall and operate its 3D apparatus instead of viewing a static illustration.
@@ -44,8 +54,11 @@ The wider collection covers physics, chemistry, biology, mathematics, primary sc
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent work · 605
+### Recent work · 608
 
+- Microscope: adjustable horizontal and vertical reticles tied to the original field of view, preserving unannotated ocular images and records.
+- Molecular geometry: select two directions on the original model to compare their angles; lone-pair directions are schematic.
+- Rolling circle: measure the original 3D tire diameter from visible geometric endpoints; suppress readings when occluded.
 - DC circuits: compare series and parallel on the same virtual bench, with actual model-linked wiring and voltage, current, and power readings.
 - Optics: model-linked light spots and screen readings.
 - Incline: actual force diagram, controls, and records stay consistent.
@@ -115,7 +128,7 @@ python3 scripts/check-links.py
 node scripts/check.mjs
 ```
 
-The public audit for runtime snapshot 605 covered HTTP byte verification of 765 static files, 1,310 local references, 543 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. DC circuits, optics, boiling power, and incline forces each passed the controlled 345px / 1280px replay. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
+The public audit for runtime snapshot 608 covered HTTP byte verification of 766 static files, 1,311 local references, 544 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. Microscope, molecular angles, and wheel diameter each passed controlled 345px / 1280px replay. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
 
 ## Contributing
 

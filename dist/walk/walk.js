@@ -1968,6 +1968,7 @@ function moleculeRequest(r,k,v){
  if(k==='clear-confirm'){moleculeHall.cancelPointer();return moleculeHall.clearRecords();}
  const observed=moleculeReceipt(r,near);
  if(!observed)return false;
+ if(k==='axis-probe'){if(!near||moleculeHall.holding()||r.controls.configOpen()||r.controls.historyOpen())return false;const changed=moleculeHall.toggleAngleProbe(observed,moleculeGripScope());if(changed)inspectionDirty=true;return changed;}
  if(k==='record'){
    if(!near||moleculeHall.holding()||r.controls.configOpen()||r.controls.historyOpen())return false;
    return moleculeHall.recordObserved(observed,moleculeGripScope());
@@ -2010,7 +2011,7 @@ function moleculePointerDown(e){
  keys.clear();root.focus({preventScroll:true});e.preventDefault();return true;
 }
 function moleculePointerMove(e){const held=moleculeHall?.holding();if(!held)return false;const before=moleculeHall.state();moleculeHall.movePointer(e,moleculeGripScope());if(moleculeHall.state()!==before)inspectionDirty=true;e.preventDefault();return true;}
-function moleculePointerEnd(e,type){if(!moleculeHall?.holding())return false;moleculeHall.endPointer(e,type);e.preventDefault();return true;}
+function moleculePointerEnd(e,type){if(!moleculeHall?.holding())return false;moleculeHall.endPointer(e,type,moleculeGripScope());e.preventDefault();return true;}
 function drawMoleculeNear(t,r){
  if(!moleculeSeated(r,true)){moleculeSuspend();return true;}
  const surface=forceReadSurface(renderer);if(!surface){moleculeHall.cancelPointer();moleculeHall.revoke();return true;}
@@ -2316,7 +2317,7 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
  const scaleBar=element('div'),scaleLine=element('i'),scaleLabel=element('b');
  scaleBar.id='micro-ocular-scale';scaleBar.className='micro-ocular-scale';scaleBar.hidden=true;scaleBar.setAttribute('role','img');
  scaleLine.setAttribute('aria-hidden','true');scaleLabel.setAttribute('aria-hidden','true');scaleBar.append(scaleLine,scaleLabel);shot.append(scaleBar);
- let scaleShown=null;
+ let scaleShown=null,reticle=null;
  function seated(){return pageActive&&!document.hidden&&document.visibilityState!=='hidden'&&document.hasFocus?.()!==false&&
    microscopeObjectiveScope(r)&&!shot.hidden&&shot.isConnected!==false;}
  function scope(){return seated()&&!historyOpen&&!drag&&!screenDrag&&!['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k));}
@@ -2332,7 +2333,7 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
    scaleShown=null;scaleBar.hidden=true;scaleBar.removeAttribute('data-scale-frame');
    scaleBar.removeAttribute('data-scale-um');scaleBar.removeAttribute('aria-label');
  }
- function invalidate(retireScale=true){lease=null;pending=null;if(retireScale)hideScale();}
+ function invalidate(retireScale=true){lease=null;pending=null;reticle?.retire(retireScale);if(retireScale)hideScale();}
  function scaleGeometry(s){
    if(!s||s.w<=1||s.h<=1)return null;
    const b=sample.getBoundingClientRect(),f=shot.getBoundingClientRect(),css=getComputedStyle(sample);
@@ -2460,7 +2461,10 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
       dayDrawCommitted(t.display,t.scene,t.surface.gl,t.surface.frame)&&t.camera===camera&&t.paint===paint&&
       scope()&&mounted()&&paintGood(s,t.q)&&r.session.getState().solution===t.q)
       lease={...t,surface:f,world:camera.matrixWorld.clone(),projection:camera.projectionMatrix.clone(),pose:pose()};
-   if(lease)showScale(lease,s);else hideScale();
+   if(lease){
+     const vertical=reticle?.present(lease,s,scaleGeometry(s))===true;
+     if(vertical)hideScale();else showScale(lease,s);
+   }else{reticle?.retire();hideScale();}
    refresh();
  }
  function current(){
@@ -2475,34 +2479,37 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
    const a=current();
    if(!a){notice='等待当前目镜与仪器画面显示后再记录。';refresh();return false;}
    try{
-     const {t,s}=a,live=s.ctx.getImageData(0,0,s.w,s.h);
+     const {t,s}=a,live=s.ctx.getImageData(0,0,s.w,s.h),measure=reticle?.open?reticle.snapshot(t,scaleGeometry(s)):{ready:true,reticle:null};
+     if(!measure.ready){notice='等待当前刻线显示后再记录。';refresh();return false;}
      if(live.data.length!==paint.pixels.length||live.data.some((v,i)=>v!==paint.pixels[i])){unavailable();throw Error('ocular changed');}
      const preview=element('canvas');preview.width=preview.height=140;preview.setAttribute('aria-label','记录时模拟目镜图像');
      const pc=preview.getContext('2d');if(!pc||pc.isContextLost?.())throw Error('preview unavailable');
      pc.drawImage(sample,0,0,140,140);
      const pixels=pc.getImageData(0,0,140,140);
      if(pixels.data.length!==140*140*4||pc.isContextLost?.()||current()?.t!==t)throw Error('record not current');
+     if(reticle?.open){const same=reticle.snapshot(t,scaleGeometry(surface()));if(!same.ready||same.reticle!==measure.reticle)throw Error('reticle not current');}
      const q=t.q,p=t.paint,row=Object.freeze({sequence:rows.length+1,kind:'virtual-onion-ocular-observation',measured:false,q,
        observation:p.observation,lightStatus:p.lightStatus,hostFrame:t.surface.frame,
-       sourceWidth:p.w,sourceHeight:p.h,thumbnailWidth:140,thumbnailHeight:140});
+       sourceWidth:p.w,sourceHeight:p.h,thumbnailWidth:140,thumbnailHeight:140,...(measure.reticle?{reticle:measure.reticle}:{})});
      const figure=element('figure'),cap=element('figcaption'),signed=n=>(n>0?'+':'')+n+' μm';
      cap.append(element('strong','第 '+row.sequence+' 张 · '+q.magnification+'× · '+(q.fovUm/1000).toFixed(2)+' mm'),
       element('span',p.lightStatus==='off'?'照明已关闭':p.text.mood),
       element('span','左右 '+signed(q.x)+' · 前后 '+signed(q.y)),element('span','调焦 '+signed(q.z)+' · 照明 '+q.light+'%'));
-     figure.append(preview,cap);list.append(figure);rows=Object.freeze([...rows,row]);
+     figure.append(preview,cap);if(row.reticle)reticle?.appendRecord(figure,cap,preview,row.reticle);list.append(figure);rows=Object.freeze([...rows,row]);
      notice='已记第 '+row.sequence+' 张模拟视野'+(rows.length===limit?' · 已满6张':'');refresh();return true;
    }catch(_){notice='当前目镜无法记录，请等有效画面恢复。';invalidate();refresh();return false;}
  }
  function closeHistory(toWalk=false){const focus=panel.contains(document.activeElement);historyOpen=false;armed=false;panel.hidden=true;invalidate();refresh();if(toWalk)root.focus({preventScroll:true});else if(focus){if(!menu.hidden)history.focus({preventScroll:true});else root.focus({preventScroll:true});}}
  function toggleHistory(){if(historyOpen){closeHistory();return;}if(!seated())return;historyOpen=true;armed=false;invalidate();refresh();close.focus({preventScroll:true});}
- function clear(){if(!historyOpen||!armed||!seated()||!rows.length)return;rows=Object.freeze([]);list.replaceChildren();armed=false;notice='已明确清空本次参观的对照记录。';refresh();close.focus({preventScroll:true});}
+ function clear(){if(!historyOpen||!armed||!seated()||!rows.length)return;rows=Object.freeze([]);reticle?.clearRecords();list.replaceChildren();armed=false;notice='已明确清空本次参观的对照记录。';refresh();close.focus({preventScroll:true});}
  function refresh(){
    const visible=seated();menu.hidden=!visible;
    if(!visible){historyOpen=false;armed=false;}
-   panel.hidden=!historyOpen;history.setAttribute('aria-expanded',String(historyOpen));
+   panel.hidden=!historyOpen;history.setAttribute('aria-expanded',String(historyOpen));reticle?.setVisible(visible&&!historyOpen);if(historyOpen)reticle?.refreshRecords();
    const set=(o,v)=>{if(o.textContent!==v)o.textContent=v;};
    set(history,'对照'+rows.length);history.setAttribute('aria-label','查看对照 '+rows.length+'/'+limit+' 张');
-   save.disabled=rows.length>=limit||!current();set(save,rows.length>=limit?'已满':'记一次');
+   const live=current(),ready=live&&(!reticle?.open||reticle.snapshot(live.t,scaleGeometry(live.s)).ready);
+   save.disabled=rows.length>=limit||!ready;set(save,rows.length>=limit?'已满':'记一次');
    set(title,'洋葱表皮 · 模拟视野 '+rows.length+'/'+limit+' 张'+(rows.length>=limit?'（已满）':''));
    arm.hidden=armed;arm.disabled=!rows.length||!historyOpen;confirm.hidden=!armed;confirm.disabled=!armed||!historyOpen;cancel.hidden=!armed;cancel.disabled=!armed;
    set(confirm,'确认清空 '+rows.length+' 张');set(status,notice);
@@ -2515,15 +2522,16 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
  sample.addEventListener('contextlost',()=>{unavailable();refresh();});
  sample.addEventListener('contextrestored',()=>{invalidate();paint=null;refresh();});
  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
-   if(!scaleShown)return;
-   try{const g=scaleGeometry(surface());if(g&&g.key===scaleShown.geometry.key)return;}catch(_){}
+   const shown=scaleShown?.geometry??reticle?.geometry;if(!shown)return;
+   try{const g=scaleGeometry(surface());if(g&&g.key===shown.key)return;}catch(_){}
    invalidate();paint=null;refresh();
  }).observe(sample);
  // Assigning a canvas backing size, even to its existing value, retires
  // the previous pixels without a CSS resize; wait for a new real paint.
  if(typeof MutationObserver==='function')new MutationObserver(()=>{invalidate();paint=null;refresh();}).observe(sample,{attributes:true,attributeFilter:['width','height']});
  canvas.addEventListener('webglcontextlost',()=>{invalidate();refresh();});
- function blocks(e){const top=document.elementFromPoint?.(e.clientX,e.clientY);return !!top&&[menu,panel].some(o=>!o.hidden&&(o===top||o.contains(top)));}
+ function blocks(e){const top=document.elementFromPoint?.(e.clientX,e.clientY);return !!top&&[menu,panel].some(o=>!o.hidden&&(o===top||o.contains(top)))||reticle?.blocks(e)===true;}
+ reticle=window.ScienceMicroscopeReticle?.install({ctl,shot,sample,main,root,change:refresh})??null;
  refresh();
  return {draw,prepare,present,park,blocks,rows:()=>rows};
 }

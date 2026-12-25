@@ -17,7 +17,7 @@ function controls(parent,request,donor){
  const status=d.createElement('div');status.className='molecule-hall-status';status.textContent='分子空间示意 · 同一比例';
  for(const side of ['A','B']){const o=d.createElement('output');o.setAttribute('data-mol-side',side);o.textContent='—';out.push(o);read.append(o);}
  function button(root,k,text,label=text,value){const b=d.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',label);b.setAttribute('data-mol-action',k);b.disabled=true;b.addEventListener('click',()=>request(k,value));root.append(b);buttons[k]=b;return b;}
- button(nav,'near','近看双模型');button(nav,'return','返回化学馆');button(nav,'settings','构型和图示');button(nav,'record','记一次','记录本次同屏模型观察');button(nav,'history','记录','本次参观的模型示意记录');
+ button(nav,'near','近看双模型');button(nav,'return','返回化学馆');button(nav,'settings','构型和图示');button(nav,'record','记一次','记录本次同屏模型观察');button(nav,'history','记录','本次参观的模型示意记录');button(nav,'axis-probe','测角','选择两个实际模型电子域的示意方向');
  button(actions,'left','←','两模型同步向左转');button(actions,'right','→','两模型同步向右转');button(actions,'up','↑','两模型同步向上转');button(actions,'down','↓','两模型同步向下转');button(actions,'face','正视','两模型同步恢复正视');
  for(let i=0;i<2;i++){const l=d.createElement('label'),n=d.createElement('select');l.textContent=i?'B':'A';n.setAttribute('aria-label',(i?'B':'A')+'侧分子');n.setAttribute('data-mol-specimen',String(i));
   for(const k of donor.KEYS){const o=d.createElement('option');o.value=k;o.textContent=donor.DATA[k].formula;n.append(o);}n.addEventListener('change',()=>request('select',[i,n.value]));l.append(n);selects.append(l);inputs.push(n);}
@@ -29,7 +29,7 @@ function controls(parent,request,donor){
  challenge.append(answer,choices);settings.append(selects,flags,presets);
  button(clearNav,'clear-arm','清空全部记录');button(clearNav,'clear-confirm','确认清空');button(clearNav,'clear-cancel','取消');
  history.append(historyTitle,historyList,clearNav);el.append(status,read,nav,actions,settings,challenge,history);parent.append(el);
- const empty=F([]);let ready=false,near=false,config=false,hist=false,armed=false,state=null,held=false,ledger=F({rows:empty,limit:recordLimit,duplicate:false,notice:''}),priorRows=null;
+ const empty=F([]);let ready=false,near=false,config=false,hist=false,armed=false,state=null,held=false,ledger=F({rows:empty,limit:recordLimit,duplicate:false,notice:''}),priorRows=null,probeMode=false,probeText='';
  function updateLedger(data){if(!data)return;ledger=data;held=!!data.held;
   if(priorRows!==data.rows){priorRows=data.rows;historyList.replaceChildren();for(const row of data.rows){const li=d.createElement('li'),title=d.createElement('strong');title.textContent='第 '+row.sequence+' 组 · 模型计算示意';li.append(title);
    for(const text of row.text){const p=d.createElement('div');p.textContent=text;li.append(p);}historyList.append(li);}}
@@ -38,9 +38,10 @@ function controls(parent,request,donor){
  function locks(){const q=state?.q,quiz=!!q?.quiz;
   buttons.near.hidden=near;buttons.near.disabled=near||!ready;buttons.return.hidden=!near;buttons.return.disabled=!near;buttons.settings.disabled=el.hidden;buttons.settings.setAttribute('aria-expanded',String(config));buttons.history.disabled=el.hidden;buttons.history.setAttribute('aria-expanded',String(hist));nav.setAttribute('data-near',String(near));
   buttons.record.hidden=!near;buttons.record.textContent=ledger.rows.length>=ledger.limit?'已满':ledger.duplicate?'已记':'记一次';
-  buttons.record.disabled=!ready||!near||config||hist||quiz||held||ledger.duplicate||ledger.rows.length>=ledger.limit;
+  buttons['axis-probe'].hidden=!near||config||hist||quiz;buttons['axis-probe'].disabled=!ready||!near||config||hist||quiz||held;buttons['axis-probe'].setAttribute('aria-pressed',String(probeMode));buttons['axis-probe'].textContent=probeMode?'退出测角':'测角';
+  buttons.record.disabled=probeMode||!ready||!near||config||hist||quiz||held||ledger.duplicate||ledger.rows.length>=ledger.limit;
   const fallback=near?'分子示意 · 拖动同步旋转':'分子空间示意 · 同一比例';
-  status.textContent=ledger.notice||(ledger.rows.length>=ledger.limit?'已满 '+ledger.limit+' 组 · 清空全部后再记':ledger.duplicate?'此组科学条件已记 · 转动不重复':fallback);
+  status.setAttribute('data-probe',String(probeMode));status.textContent=probeMode?(ready?probeText||'点两个端原子或孤对':'等待实际模型画面'):ledger.notice||(ledger.rows.length>=ledger.limit?'已满 '+ledger.limit+' 组 · 清空全部后再记':ledger.duplicate?'此组科学条件已记 · 转动不重复':fallback);
   actions.hidden=!near||config||hist;for(const k of ['left','right','up','down','face'])buttons[k].disabled=!ready||!near||config||hist;
   settings.hidden=!config;challenge.hidden=!quiz||config||hist;read.hidden=config||quiz||hist;status.hidden=config||quiz||hist;
   history.hidden=!hist;historyTitle.textContent='本次参观 · 模型示意观察 '+ledger.rows.length+'/'+ledger.limit+' 组'+(ledger.rows.length>=ledger.limit?'（已满）':'');
@@ -61,14 +62,15 @@ function controls(parent,request,donor){
  function cancelClear(){armed=false;locks();return true;}
  function takeClear(){if(!hist||!armed||!ledger.rows.length)return false;armed=false;locks();return true;}
  function setHeld(v){held=!!v;locks();}
- function recordText(){if(!ready||!near||config||hist||state?.q.quiz||held||el.hidden||read.hidden)return null;return out.map(o=>o.textContent);}
+ function setProbe(on,text){probeMode=!!on;probeText=text||'';locks();}
+ function recordText(){if(probeMode||!ready||!near||config||hist||state?.q.quiz||held||el.hidden||read.hidden)return null;return out.map(o=>o.textContent);}
  function hideSettings(){if(config){config=false;invalidate();}}
  function update(s,data){if(!s?.q)return;state=s;ready=true;
   s.readings.forEach((r,i)=>{out[i].textContent=readingText(s,r,i);});
   if(s.q.quiz){const r=s.readings[1];answer.textContent=s.q.choice===null?'B 侧中心原子有几个电子域？':(s.q.choice===r.total?'答对了。':'看 B 模型：')+r.count+' 个成键方向 + '+r.pairs+' 对孤电子 = '+r.total;}else answer.textContent='';
   if(data)updateLedger(data);else locks();}
  function setVisible(v){el.hidden=!v;if(!v){near=false;config=false;hist=false;armed=false;invalidate();}else locks();}
- invalidate();return F({element:el,update,updateLedger,setNear,setVisible,invalidate,toggleSettings,hideSettings,toggleHistory,historyOpen:()=>hist,configOpen:()=>config,armClear,cancelClear,takeClear,setHeld,recordText});
+ invalidate();return F({element:el,update,updateLedger,setNear,setVisible,invalidate,toggleSettings,hideSettings,toggleHistory,historyOpen:()=>hist,configOpen:()=>config,nearActive:()=>near,setProbe,armClear,cancelClear,takeClear,setHeld,recordText});
 }
 function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onRequest}={}){
  if(!T?.Group||!scene?.isScene||!wet?.isObject3D||!galvanic?.station||!galvanic?.extendExhibit||!donor?.buildApparatus||!orbit?.turn||!document?.createElement||typeof onRequest!=='function')return null;
@@ -93,9 +95,17 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;textures.push(tex);const m=new T.MeshBasicMaterial({map:tex,transparent:true,depthTest:true,depthWrite:false,toneMapped:false,side:T.DoubleSide});materials.push(m);
   const o=shape(new T.PlaneGeometry(1,1),m,x,y,z,name,owner);o.scale.set(width,height,1);o.castShadow=false;o.receiveShadow=false;o.renderOrder=8;o.userData.annotation=true;return o;
  }
- let lease=null,dead=false,held=null;
- function revoke(){lease=null;r?.controls?.invalidate();}
- function dispose(){if(dead)return;cancelPointer();dead=true;apps.forEach(a=>a.dispose());table.removeFromParent();owned.forEach(o=>o.dispose());materials.forEach(o=>o.dispose());textures.forEach(o=>o.dispose());}
+ let lease=null,dead=false,held=null,probe=false,probeQ=null,probeFirst=null,probePair=null,probeFrame=null,probeArm=null,probeInk=null,probeNote='';
+ function clearProbeArm(){
+  if(!probeArm)return;
+  for(const e of probeArm.entries)if(e.o.onAfterRender===e.hook)e.o.onAfterRender=e.before;
+  probeArm=null;
+ }
+ function clearProbeInk(){if(!probeInk)return;probeInk.removeFromParent();probeInk.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});probeInk=null;}
+ function resetProbe(){clearProbeArm();clearProbeInk();probe=false;probeQ=null;probeFirst=null;probePair=null;probeFrame=null;probeNote='';r?.controls?.setProbe(false,'');}
+ function probeAllowed(){return r.controls?.nearActive()&&!r.controls.configOpen()&&!r.controls.historyOpen()&&!state.q.quiz&&probeQ===state.q;}
+ function revoke(){lease=null;probeFrame=null;clearProbeArm();if(probe&&!probeAllowed())resetProbe();r?.controls?.invalidate();}
+ function dispose(){if(dead)return;cancelPointer();if(probe)resetProbe();dead=true;apps.forEach(a=>a.dispose());table.removeFromParent();owned.forEach(o=>o.dispose());materials.forEach(o=>o.dispose());textures.forEach(o=>o.dispose());}
  const deck=box(dims.width,.075,dims.depth,wood,0,dims.top-.075/2,0,'Molecule display grounded worktop');
  for(const x of [-dims.width*.43,dims.width*.43])for(const z of [-dims.depth*.42,dims.depth*.42])box(.064,dims.top-.075,.064,structure,x,(dims.top-.075)/2,z,'Molecule display foot against real floor');
  // These virtual models are instructional schemata, not literal molecules
@@ -165,6 +175,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
  function present(eye,rect){
   if(dead||!badgesComplete||apps.length!==2||!validRect(rect)||!eye?.isCamera||!live(model,scene))return false;eye.updateWorldMatrix(true,false);
   for(let i=0;i<apps.length;i++){const scale=pixels(eye,rect,pair[i])*dims.scale;if(JSON.stringify(apps[i].state)!==JSON.stringify(state.q)||!Number.isFinite(scale)||scale<=0||!apps[i].present(eye,{scale,viewportWidth:rect.width,orientation:state.orientation}))return false;}
+  if(probeInk&&probePair){const a=apps[probePair.side];probeInk.position.copy(a.root.position);probeInk.quaternion.copy(a.root.quaternion);probeInk.scale.copy(a.root.scale);}
   model.updateWorldMatrix(true,true);const q=eye.getWorldQuaternion(new T.Quaternion());
   for(const b of badges){const p=b.p,px=pixels(eye,rect,pair[b.a.side]);p.position.copy(model.worldToLocal(b.a.root.localToWorld(b.origin.clone())));
    p.quaternion.copy(model.getWorldQuaternion(new T.Quaternion()).invert().multiply(q));const em=Math.min(12,Math.max(10,rect.width*.01)),width=Math.min(.19,em*4.2/px);p.scale.set(width,width*80/176,1);p.updateWorldMatrix(true,false);}
@@ -178,9 +189,10 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   eye.left=-rect.width/(2*px);eye.right=rect.width/(2*px);eye.bottom=cy-rect.height/(2*px);eye.top=cy+rect.height/(2*px);eye.updateProjectionMatrix();eye.updateMatrixWorld(true);return eye;
  }
  function visible(eye){return pair.map(o=>o.getWorldPosition(new T.Vector3()).project(eye)).every(v=>[v.x,v.y,v.z].every(Number.isFinite)&&Math.abs(v.x)<.96&&Math.abs(v.y)<.96&&v.z>=-1&&v.z<=1);}
- function prepare(eye,rect,surface,display,origin,near){lease=null;if(!installed||!surface||origin!==scene||r.controls?.element.hidden!==false||!present(eye,rect)||!visible(eye))return null;
-  return {s:state,eye,rect,surface,display,origin,near,world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone()};}
- function accept(d,surface,display,origin){if(!d||!surface||d.s!==state||d.origin!==scene||origin!==scene||display!==d.display||surface.gl!==d.surface.gl||surface.layout!==d.surface.layout||surface.frame<=d.surface.frame||!d.world.equals(d.eye.matrixWorld)||!d.projection.equals(d.eye.projectionMatrix)||!live(model,scene)){revoke();return false;}lease={...d,surface};publishControls();return true;}
+ function prepare(eye,rect,surface,display,origin,near){lease=null;probeFrame=null;clearProbeArm();if(probe&&(!near||!probeAllowed()))resetProbe();if(!installed||!surface||origin!==scene||r.controls?.element.hidden!==false||!present(eye,rect)||!visible(eye))return null;
+  const d={s:state,eye,rect,surface,display,origin,near,world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone()};
+  if(probe)armProbeFrame(d);return d;}
+ function accept(d,surface,display,origin){if(!d||!surface||d.s!==state||d.origin!==scene||origin!==scene||display!==d.display||surface.gl!==d.surface.gl||surface.layout!==d.surface.layout||surface.frame<=d.surface.frame||!d.world.equals(d.eye.matrixWorld)||!d.projection.equals(d.eye.projectionMatrix)||!live(model,scene)){revoke();return false;}lease={...d,surface};acceptProbeFrame(d,lease);publishControls();return true;}
  function receipt(surface,display,origin,near){const a=lease;return a&&surface&&a.s===state&&a.near===near&&a.display===display&&a.origin===origin&&origin===scene&&r.controls?.element.hidden===false&&live(model,scene)&&surface.gl===a.surface.gl&&surface.frame===a.surface.frame&&surface.layout===a.surface.layout&&a.world.equals(a.eye.matrixWorld)&&a.projection.equals(a.eye.projectionMatrix)?a:null;}
  // Direct observation starts only on an actual first opaque source
  // atom/bond, not an invisible padded region of the shared hall.
@@ -219,11 +231,95 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   return {side:owners.get(cloud.object),body:cloud.object};
  }
  function pickBody(rec,x,y){return pickSource(rec,x,y);}
+
+ // A directional teaching probe samples only the original visible source
+ // nuclear centers and schematic lone-pair envelope directions. It is not
+ // a measurement of physical orbitals or experimental molecular geometry.
+ const within=(a,x,y)=>a&&[a.left,a.right,a.top,a.bottom,x,y].every(Number.isFinite)&&x>=a.left&&x<=a.right&&y>=a.top&&y<=a.bottom;
+ function axisFor(side,o){
+  const a=apps[side],key=state.q.keys[side],d=donor.DATA[key];
+  if(!a||!d||!live(o,scene)||state.readings[side].hidden)return null;
+  const ends=a.bodies.filter(n=>n.userData.role==='atom'&&!n.userData.center),center=a.bodies.find(n=>n.userData.role==='atom'&&n.userData.center);
+  if(!center||!live(center,scene)||ends.length!==d.n)return null;
+  const bond=ends.includes(o),i=bond?ends.indexOf(o):o.userData.domainIndex;
+  if(!Number.isInteger(i)||i<0||i>=d.n+d.pairs||!bond&&(!state.q.showPairs||i<d.n||o.userData.role!=='lone-pair-region'||!a.root.getObjectById(o.id)||o.material.transparent!==true||!(o.material.opacity>0)))return null;
+  const delta=o.getWorldPosition(new T.Vector3()).sub(center.getWorldPosition(new T.Vector3()));
+  if(!bond&&new T.Vector3(0,1,0).applyQuaternion(o.getWorldQuaternion(new T.Quaternion())).dot(delta.clone().normalize())<1-1e-8)return null;
+  const vector=a.root.worldToLocal(o.getWorldPosition(new T.Vector3())).sub(a.root.worldToLocal(center.getWorldPosition(new T.Vector3()))).normalize(),expected=donor.directions(key)[i];
+  if(!expected||vector.distanceTo(new T.Vector3(...expected))>1e-8)return null;
+  return {side,key,i,bond,o,vector,label:bond?d.outer+String(i+1):'孤对'+String(i-d.n+1)};
+ }
+ function eligibleAxisMeshes(){const list=[];for(const a of apps){for(const o of a.bodies)if(axisFor(a.side,o))list.push(o);a.root.traverseVisible(o=>{if(o.isMesh&&o.userData.role==='lone-pair-region'&&axisFor(a.side,o))list.push(o);});}return list;}
+ function armProbeFrame(d){
+  const members=eligibleAxisMeshes();if(probeInk)probeInk.traverse(o=>{if(o.isMesh&&live(o,scene))members.push(o);});
+  const arm={d,entries:[],seen:new Set()};probeArm=arm;
+  for(const o of members){const entry={o,before:o.onAfterRender,g:o.geometry,m:o.material,world:o.matrixWorld.clone(),hook:null};
+   entry.hook=function(renderer,origin,eye,geometry,material,...rest){
+    entry.before?.call(this,renderer,origin,eye,geometry,material,...rest);
+    if(probeArm===arm&&renderer===d.display&&origin===d.origin&&eye===d.eye&&geometry===entry.g&&material===entry.m&&o.geometry===entry.g&&o.material===entry.m&&live(o,scene)&&o.matrixWorld.equals(entry.world))arm.seen.add(o);
+   };o.onAfterRender=entry.hook;arm.entries.push(entry);
+  }
+ }
+ function acceptProbeFrame(d,rec){
+  const arm=probeArm;
+  if(!probe){clearProbeArm();return;}
+  if(!arm||arm.d!==d||rec.surface.frame!==d.surface.frame+1||!probeAllowed()){clearProbeArm();r.controls.setProbe(true,'等待实际模型画面');return;}
+  const seen=new Set(arm.entries.filter(e=>arm.seen.has(e.o)&&e.o.geometry===e.g&&e.o.material===e.m&&e.o.matrixWorld.equals(e.world)&&live(e.o,scene)).map(e=>e.o));
+  clearProbeArm();probeFrame={rec,seen};
+  if(probePair){
+   const first=axisFor(probePair.side,probePair.first),second=axisFor(probePair.side,probePair.second);
+   const ink=[];probeInk?.traverse(o=>{if(o.isMesh)ink.push(o);});
+   if(!first||!second||!seen.has(first.o)||!seen.has(second.o)||ink.length!==3||!ink.every(o=>seen.has(o)))r.controls.setProbe(true,'等待实际模型画面');
+   else r.controls.setProbe(true,probePair.text);
+  }else if(probeFirst)r.controls.setProbe(true,probeNote||((probeFirst.side?'B':'A')+' · '+probeFirst.label+' 已选，再点一个'));
+  else r.controls.setProbe(true,probeNote||'点两个端原子或孤对');
+ }
+ function probeSurface(rec,scope){return probe&&probeAllowed()&&probeFrame?.rec===rec&&rec===lease&&scope?.surface?.gl===rec.surface.gl&&scope.surface.frame===rec.surface.frame&&scope.surface.layout===rec.surface.layout;}
+ function probeTarget(rec,scope,x,y){
+  if(!probeSurface(rec,scope)||!within(scope.observation,x,y))return null;
+  const el=document.elementFromPoint?.(x,y);if(el&&el!==scope.root&&el!==rec.display.domElement)return null;
+  const hit=pickSource(rec,x,y,scope.observation);
+  if(!hit||!probeFrame.seen.has(hit.body))return null;
+  return axisFor(hit.side,hit.body);
+ }
+ function toggleAngleProbe(rec,scope){
+  if(!rec||rec!==lease||!rec.near||held||r.controls.configOpen()||r.controls.historyOpen()||state.q.quiz||!scope||scope.surface?.frame!==rec.surface.frame||scope.surface?.gl!==rec.surface.gl)return false;
+  if(probe)resetProbe();else{probe=true;probeQ=state.q;r.controls.setProbe(true,'等待实际模型画面');}
+  revoke();return true;
+ }
+ function chooseAxis(axis){
+  if(!axis)return false;
+  if(probePair){clearProbeInk();probePair=null;probeFirst=null;}
+  if(!probeFirst){probeFirst=axis;probeNote='';return true;}
+  if(probeFirst.side!==axis.side||probeFirst.i===axis.i){probeNote=probeFirst.side!==axis.side?'须在同一侧选择两个方向':'请选择另一个方向';return false;}
+  const a=axisFor(probeFirst.side,probeFirst.o),b=axisFor(axis.side,axis.o);
+  if(!a||!b){probeFirst=null;probeNote='所选方向已改变，请重新选择';return false;}
+  const angle=Math.acos(Math.max(-1,Math.min(1,a.vector.dot(b.vector))))*180/Math.PI;
+  if(!Number.isFinite(angle))return false;
+  const group=new T.Group();group.name='Selected model directional angle annotation';
+  try{
+   for(const {id,r:radius,p} of donor.angleReference([a.vector.toArray(),b.vector.toArray()],state.q.filled)){
+    const line=new T.CatmullRomCurve3(p.map(v=>new T.Vector3(...v)));
+    const mesh=new T.Mesh(new T.TubeGeometry(line,id==='arc'?32:1,radius*1.16,8,false),new T.MeshBasicMaterial({color:0x147987,transparent:true,opacity:.96,depthTest:true,depthWrite:false,toneMapped:false}));
+    mesh.name='Selected directional angle '+id;mesh.userData={annotation:true,modelAngleProbe:true};mesh.renderOrder=9;group.add(mesh);
+   }
+  }catch(_){group.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});return false;}
+  pair[a.side].add(group);probeInk=group;
+  const text=(a.side?'B':'A')+' '+a.label+'–'+b.label+' '+angle.toFixed(2)+'° · '+(a.bond&&b.bond?'模型键角':'示意方向');
+  probePair=F({side:a.side,key:a.key,first:a.o,second:b.o,indices:F([a.i,b.i]),angle,text,kind:'VSEPR-model-direction-angle',measured:false});
+  probeNote='';return true;
+ }
  function cancelPointer(){
   if(!held)return false;const h=held;held=null;
   if(h.root.style)h.root.style.cursor=h.oldCursor;r.controls?.setHeld(false);
   try{if(h.root.hasPointerCapture?.(h.id))h.root.releasePointerCapture?.(h.id);}catch(_){}
   return true;
+ }
+ function probeTravelled(h,e){
+  const slop=h.type==='touch'?5:3;
+  const moved=p=>!Number.isFinite(p?.clientX)||!Number.isFinite(p?.clientY)||Math.hypot(p.clientX-h.x0,p.clientY-h.y0)>=slop;
+  if(moved(e))return true;
+  try{return typeof e.getCoalescedEvents==='function'&&e.getCoalescedEvents().some(moved);}catch(_){return true;}
  }
  const normalInput=e=>e?.isPrimary===true&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&Number.isFinite(e.pointerId)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&Number.isFinite(e.timeStamp)&&['mouse','touch','pen'].includes(e.pointerType);
  function startPointer(e,rec,scope){
@@ -233,7 +329,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   if(held){if(e.timeStamp<held.t||held.root.hasPointerCapture?.(held.id))return false;cancelPointer();}
   const hit=pickSource(rec,e.clientX,e.clientY,scope.observation);if(!hit)return false;
   const root=scope.root;try{root.setPointerCapture(e.pointerId);}catch(_){return false;}if(!root.hasPointerCapture?.(e.pointerId))return false;
-  held={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,t:e.timeStamp,q:state.q,root,layout:scope.layout,gl:scope.surface.gl,side:hit.side,oldCursor:root.style?.cursor||''};
+  held={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,t:e.timeStamp,q:state.q,root,layout:scope.layout,gl:scope.surface.gl,side:hit.side,oldCursor:root.style?.cursor||'',measure:probe,axis:probe?probeTarget(rec,scope,e.clientX,e.clientY):null,s:state,dragged:false,x0:e.clientX,y0:e.clientY};
   if(root.style)root.style.cursor='grabbing';r.controls?.setHeld(true);return true;
  }
  function movePointer(e,scope){
@@ -241,14 +337,19 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   // Delayed events from an older capture cannot retire a new one.
   if(!Number.isFinite(e.timeStamp)||e.timeStamp<h.t)return true;
   if(!normalInput(e)||e.pointerType!==h.type||e.buttons!==1||!scope||scope.root!==h.root||scope.layout!==h.layout||scope.surface?.gl!==h.gl||h.q!==state.q||!h.root.hasPointerCapture?.(h.id)){cancelPointer();return true;}
+  if(h.measure&&!h.dragged){if(!probeTravelled(h,e)){h.t=e.timeStamp;return true;}h.dragged=true;}
   const old=state;turnBy(e.clientX-h.x,e.clientY-h.y);h.x=e.clientX;h.y=e.clientY;h.t=e.timeStamp;
   if(state!==old)revoke();return true;
  }
- function endPointer(e,type){
+ function endPointer(e,type,scope){
   const h=held;if(!h)return false;if(e.pointerId!==h.id)return true;
   if(!Number.isFinite(e.timeStamp)||e.timeStamp<h.t||type==='lostpointercapture'&&h.root.hasPointerCapture?.(h.id)||e.pointerType&&e.pointerType!==h.type)return true;
-  // As in the original independent page, movement owns rotation;
-  // releasing/canceling never applies a fabricated extra angular step.
+  // Release is a sample only for a real click in explicit probe mode.
+  // Original drag movement still owns rotation, never a release delta.
+  if(h.measure&&!h.dragged&&h.axis&&type==='pointerup'&&normalInput(e)&&e.button===0&&e.buttons===0&&h.s===state&&h.q===state.q&&scope?.root===h.root&&scope.layout===h.layout&&scope.surface?.gl===h.gl&&h.root.hasPointerCapture?.(h.id)&&!probeTravelled(h,e)){
+   const selected=probeTarget(lease,scope,e.clientX,e.clientY);
+   if(selected&&selected.o===h.axis.o){chooseAxis(selected);probeFrame=null;r.controls.setProbe(true,'等待实际模型画面');}
+  }
   cancelPointer();return true;
  }
  function fullObservation(rec,scope){
@@ -272,7 +373,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   });});
  }
  function recordObserved(rec,scope){
-  if(!rec||rec!==lease||!rec.near||rec.s!==state||held||state.q.quiz||!badgesComplete||!scope||scope.surface?.gl!==rec.surface.gl||scope.surface?.frame!==rec.surface.frame)return false;
+  if(!rec||rec!==lease||!rec.near||rec.s!==state||held||probe||state.q.quiz||!badgesComplete||!scope||scope.surface?.gl!==rec.surface.gl||scope.surface?.frame!==rec.surface.frame)return false;
   const text=r.controls?.recordText();if(!text||text.length!==2||text.some((v,i)=>v!==readingText(state,state.readings[i],i)))return false;
   const sig=signature();
   if(ledgerRows.length>=recordLimit)return reportRecord('记录已满12组 · 明确清空全部后再记');
@@ -293,7 +394,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   revoke();r.controls?.updateLedger(recordView());return true;
  }
  return F({station:r,table,model,get apps(){return F(apps.slice());},pair:F(pair.slice()),foot,state:()=>state,lesson,present,prepare,accept,receipt,revoke,retryBadges,nearView,pickBody,startPointer,movePointer,endPointer,cancelPointer,holding:()=>held!==null,
-  records:()=>ledgerRows,recordLimit,recordObserved,clearRecords,clearNotice,publishControls,recordView,dispose});
+  toggleAngleProbe,records:()=>ledgerRows,recordLimit,recordObserved,clearRecords,clearNotice,publishControls,recordView,dispose});
 }
 return F({install,dims});
 });
