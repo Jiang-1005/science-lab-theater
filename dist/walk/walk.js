@@ -1584,6 +1584,16 @@ function frontRulerView(r,state=r?.session?.getState(),section=false){
  const lowered=root.parentElement?.hasAttribute?.('data-front-ruler-near')===true,
    expected=lowered?dock.top-v.top:h-12-dock.height;
  const top=Math.max(head.bottom-v.top+8,Number.isFinite(status?.bottom)&&status.top-v.top<h*.4?status.bottom-v.top+8:0);
+ // The section fit follows the front normally. During a genuine front grip,
+ // hold exactly the already presented camera so the real tooth cannot move
+ // under a retargeted ray. Release restores the normal fit and new authority.
+ const g=screenDrag;
+ if(section&&r.frontSectionLooking&&g?.station===r&&g.plan?.parameter==='front'){
+  const d=g.plan.draw,s=forceReadSurface(renderer);
+  if(!s||d.rect.key!==microscopeObjectiveRect()?.key||s.gl!==d.gl||s.layout!==d.surface.layout||
+     !d.view.matrixWorld.equals(d.world)||!d.view.projectionMatrix.equals(d.lens))return null;
+  return d.view;
+ }
  return (section?r.stage?.sectionView:r.stage?.rulerView)?.(state,{w,h,area:[14,w-14,top,expected-8],inside:p=>r.door.classify(p)==='inside'})??null;
 }
 // Record witnesses are derived only after the existing strict rendered-frame
@@ -2136,6 +2146,9 @@ function clearScreenDrag(){
  const id=screenDrag?.id,g=screenDrag;
  if(g?.plan.kind==='galvanicTap')galvanicHall?.native.showKeyPress(null);
  if(g?.plan.kind==='cubeLayout')g.station.stage?.clearWorkshopPreview?.();
+ if(g?.plan.kind==='frontLift'&&g.plan.parameter==='front'){
+   const r=g.station;r.frontRecords?.revoke();r.frontRecordProof=null;r.opticalScreenDraw=null;frontLiftDraw=null;inspectionDirty=true;
+ }
  if(g?.plan.kind==='cubeFace'&&!g.completed&&g.live!==g.seen&&g.seen&&physicalRoom===g.station&&g.station.session?.getState()===g.live)
    paintRoom(g.station,g.station.session.dispatch('angle',g.seen.angleDegrees));
  if(id!=null)keys.clear();
@@ -2647,10 +2660,42 @@ function frontLiftPlan(e,r=physicalRoom){
  if(r?.labName!=='冷锋与抬升')return null;
  const d=currentFrontLift(r,e);
  if(!d||d.state!==r.session.getState())return null;
- const p=r.stage.planLift(d.state,{camera:d.view,rect:d.rect.v,scene:d.origin,x:e.clientX,y:e.clientY});
- return p?{...p,kind:'frontLift',draw:d,at:e.timeStamp,type:e.pointerType}:null;
+ const args={camera:d.view,rect:d.rect.v,scene:d.origin,x:e.clientX,y:e.clientY};
+ const p=r.stage.planLift(d.state,args);
+ if(p)return {...p,kind:'frontLift',draw:d,at:e.timeStamp,type:e.pointerType};
+ if(!d.near||!r.frontSectionLooking||d.state.feedback||!r.controls?.recordInputsApplied?.()||
+    document.hasFocus?.()===false||document.elementFromPoint?.(e.clientX,e.clientY)!==canvas)return null;
+ const front=r.stage.planFront?.(d.state,args);
+ return front?{...front,kind:'frontLift',draw:d,at:e.timeStamp,type:e.pointerType}:null;
+}
+function commitFrontPosition(g,e,up){
+ if(Number.isFinite(e.timeStamp)&&e.timeStamp<(g.frontTime??g.plan.at))return;
+ const r=g.station,a=g.plan.draw;
+ if(!Number.isFinite(e.timeStamp)||e.isPrimary!==true||(e.button!==0&&(up||e.button!==-1))||
+    e.buttons!==(up?0:1)||e.pointerType!==g.plan.type||!root.hasPointerCapture?.(g.id)||
+    document.hasFocus?.()===false){clearScreenDrag();return;}
+ if(!up){
+  let samples=[];try{samples=e.getCoalescedEvents?.()||[];}catch(_){clearScreenDrag();return;}
+  if(samples.some(p=>p.pointerId!==g.id||p.isPrimary!==true||p.buttons!==1||p.pointerType!==g.plan.type)){clearScreenDrag();return;}
+ }
+ g.frontTime=e.timeStamp;
+ const d=currentFrontLift(r,e);
+ if(!d||!d.near||!r.frontSectionLooking||d.view!==a.view||d.rect.key!==a.rect.key||d.gl!==a.gl||
+    !d.world.equals(a.world)||!d.lens.equals(a.lens)||r.session.getState()!==g.live||
+    g.live.feedback||!r.controls?.recordInputsApplied?.()||document.elementFromPoint?.(e.clientX,e.clientY)!==canvas){clearScreenDrag();return;}
+ // Several hardware moves may precede the next draw. Never apply a second
+ // source from the older frame; wait until the current source is presented.
+ if(d.state!==g.live)return;
+ const contact=g.plan.visiblePoint(g.live);
+ if(!contact||document.elementFromPoint?.(contact.x,contact.y)!==canvas){clearScreenDrag();return;}
+ const value=g.plan.sample(e.clientX,e.clientY,g.active);
+ if(value===null)return;
+ g.active=true;if(value===String(g.live.inputs.front))return;
+ r.frontRecords?.revoke();r.frontRecordProof=null;
+ g.live=r.session.dispatch('front',value);paintRoom(r,g.live);
 }
 function commitFrontLift(g,e,up){
+ if(g.plan.parameter==='front')return commitFrontPosition(g,e,up);
  if(e.isPrimary!==true||(e.button!==0&&(up||e.button!==-1))||e.buttons!==(up?0:1)||
     e.pointerType!==g.plan.type||!(Number.isFinite(e.timeStamp)&&e.timeStamp>=g.plan.at)||
     !root.hasPointerCapture?.(g.id))return;
@@ -6129,6 +6174,8 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
      if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
    }
    if(g.plan.kind==='frontLift'){
+     if(g.plan.parameter==='front'&&(Number.isFinite(e.timeStamp)&&e.timeStamp<(g.frontTime??g.plan.at)||
+        type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))){e.preventDefault();return;}
      if(type==='pointerup')commitFrontLift(g,e,true);
      if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
    }

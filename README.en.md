@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 610. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 613. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -40,8 +40,8 @@ The wider collection covers physics, chemistry, biology, mathematics, primary sc
 
 Keep the focal length at **6 cm** and select object distances **12, 7, and 4 cm**. Ask students to predict before moving the screen.
 
-- 12 cm: catch an inverted, same-size real image at 12 cm.
-- 7 cm: a real image still forms at 42 cm, beyond the 24 cm bench rail.
+- 12 cm: move the screen to 12 cm from the lens to observe an inverted real image of equal size.
+- 7 cm: a real image still forms at 42 cm, beyond the screen’s maximum movable distance of 24 cm from the lens.
 - 4 cm: an upright virtual image forms and cannot be projected onto the screen.
 
 Takeaway: **no captured image does not necessarily mean no real image.** After starting the local server, open `http://localhost:8000/optical/imaging.html`.
@@ -54,11 +54,14 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent work · 610
+### Recent work · 613
 
+- DC circuits: move the designated R2 return lead between D and E at the existing bench; compare an open switch and a conducting bypass.
+- Cold fronts: drag the physical blue front marker in its original section while retaining the terrain, lift and condensation model.
+- Curriculum directory: correct primary boiling and day/night, molecular-geometry source alignment, and animal oral epithelial cell discovery.
 - Crystal structures: inspect nearest-neighbor coordination in NaCl, simple cubic, body-centered cubic, and face-centered cubic models with synchronized model geometry and guides.
 - Molecular geometry: choose directions independently on both A/B models and compare their angles; reselecting one side preserves the other.
-- Microscope: adjustable horizontal and vertical reticles tied to the original field of view, preserving unannotated ocular images and records.
+- Microscope: adjustable horizontal and vertical reticles tied to the original field of view, preserving simulated eyepiece images without the reticle overlay and records.
 - Molecular geometry: select two directions on the original model to compare their angles; lone-pair directions are schematic.
 - Rolling circle: measure the original 3D tire diameter from visible geometric endpoints; suppress readings when occluded.
 - DC circuits: compare series and parallel on the same virtual bench, with actual model-linked wiring and voltage, current, and power readings.
@@ -70,7 +73,7 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - Condensation: separate cup and thermometer observation, with unreadable rear-facing displays correctly rejected.
 - Microscope: open structural lift and horizontal/vertical observation of the same instrument, with the original camera and records restored on exit.
 
-See the [changelog](CHANGELOG.md) for details.
+See the [changelog](CHANGELOG.md) for details, and the [three-minute circuit and cold-front demonstrations](docs/classroom-demos.en.md).
 
 ## Quick start
 
@@ -130,7 +133,7 @@ python3 scripts/check-links.py
 node scripts/check.mjs
 ```
 
-The public audit for runtime snapshot 610 covered HTTP byte verification of 766 static files, 1,313 local references, 544 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. Crystal coordination and dual-model molecular angles passed core and failure-boundary controlled replay at 345px / 1280px. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
+The public audit for runtime snapshot 613 covered HTTP byte verification of 766 static files, 1,313 local references, 544 JS/CJS files and 5 inline scripts, 5 independent model checks, and 10 compatibility checks. Directory navigation, primary science, chemistry, biology, optics, circuits and the cold front passed 20 core controlled replays at 345px / 1280px. **These are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
 
 ## Contributing
 

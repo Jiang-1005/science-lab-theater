@@ -1,5 +1,12 @@
 # Changelog / 更新记录
 
+## Source snapshot 613 (2026-12)
+
+- Direct-current bench: move the physical designated R2 return lead between D and E; observe the difference between an open switch and a bypass while preserving the old comparison and independent circuit models.
+- Cold-front bench: grab the original physical front marker and change front position without modifying the original lift or condensation-height conditions.
+- K–12 directory: restore primary-school boiling and day/night discovery; align the high-school molecular geometry curriculum source; make the existing animal oral epithelial cell model discoverable without adding a duplicate experiment.
+- Audit 766 static resources, 1,313 local references, 544 JS/CJS and 5 inline scripts, 5 model checks and 10 compatibility checks. Directory, primary science, chemistry, biology, optics, circuits and cold fronts passed 20 controlled two-width source replays; no real-device or physical experiment claim.
+
 ## Source snapshot 610 (2026-12)
 
 - Crystal coordination: inspect nearest-neighbor shells in NaCl, simple cubic, body-centered cubic and face-centered cubic models. Exact current geometry and visible markers determine record eligibility; a hidden or changed marker or missing current frame cannot yield a record.

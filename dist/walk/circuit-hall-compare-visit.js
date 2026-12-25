@@ -12,14 +12,16 @@
   const entry=button('circuit-compare-entry','串并联对照',()=>enter()),top=make('section','circuit-compare-top'),bottom=make('section','circuit-compare-bottom'),toolbar=make('div','circuit-compare-modes'),params=make('div','circuit-compare-params'),rows=make('div','circuit-compare-reads'),status=make('output','circuit-compare-status','');
   top.setAttribute('aria-label','虚拟串并联对照');bottom.setAttribute('aria-label','虚拟元件参数与同帧模型计算读数');status.setAttribute('role','status');
   const series=button('circuit-compare-series','串联',()=>request('series')),parallel=button('circuit-compare-parallel','并联',()=>request('parallel')),exit=button('circuit-compare-exit','返回原电路台',()=>close('已返回',true));
-  toolbar.append(series,parallel);top.append(toolbar,exit);
+  const wire=button('circuit-compare-wire','改接',()=>request('wire')),wireTargetButton=button('circuit-compare-connect','接 E',()=>{const f=read();if(f?.mode==='wire')request('wire',{target:f.wireTarget==='D'?'E':'D'});});
+  wireTargetButton.hidden=true;wireTargetButton.setAttribute('aria-label','改接实际R2回线到另一空孔');
+  toolbar.append(series,parallel,wire,wireTargetButton);top.append(toolbar,exit);
   const volt=make('input','circuit-compare-volts'),r1=make('input','circuit-compare-r1'),r2=make('input','circuit-compare-r2');
   function field(a,label,min,max,step,key){const l=make('label',null,label);a.type='number';a.setAttribute('min',String(min));a.setAttribute('max',String(max));a.setAttribute('step',String(step));a.setAttribute('aria-label',label);l.append(a);params.append(l);a.addEventListener('change',()=>change(key,a));a.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();change(key,a);}});}
   field(volt,'电源 V',.5,24,.5,'volts');field(r1,'R1 Ω',1,1e6,'any','r1');field(r2,'R2 Ω',1,1e6,'any','r2');
   const knife=button('circuit-compare-switch','S1',()=>toggle());params.append(knife);
   const rowIds=['E1','R1','R2','S1'],rowOut=new Map(),rowName=new Map();for(const id of rowIds){const x=make('div','circuit-compare-row-'+id),label=make('strong',null,id==='E1'?'电源':id),out=make('output',null,'—');x.append(label,out);rows.append(x);rowOut.set(id,out);rowName.set(id,label);}
   bottom.append(params,rows,status);entry.hidden=top.hidden=bottom.hidden=true;main.append(entry,top,bottom);
-  let dead=false,poison=false,visit=null,handback=null,committed=null,waiting=null,shown=null,inFlight=null,pointer=null;
+  let dead=false,poison=false,visit=null,handback=null,committed=null,waiting=null,shown=null,inFlight=null,pointer=null,wireSelection=null;
   const owns=e=>top.contains(e)||bottom.contains(e),block=()=>!!visit||poison||!!handback;
   const visible=o=>{for(let p=o;p;p=p.parent){if(!p.visible)return false;if(p===world)return true;}return false;};
   const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>x===b[i]);
@@ -50,17 +52,18 @@
   // rule, not another circuit solver. The immutable solved data stays raw.
   function displayValue(frame,p,key){const m=frame.answer.ans[p.id],n=m?.[key],conducting=x=>x.t==='R'||x.t==='E'||x.t==='W'||x.t==='S'&&x.closed;if(!Number.isFinite(n)||n===0||Math.abs(n)>=originalDisplayZero||!['ok','float'].includes(m?.status)||!conducting(p)||(key!=='i'&&key!=='w'&&!(p.t==='R'&&key==='v')))return n;const seen=new Set([p.a]),q=[p.a];for(let i=0;i<q.length&&!seen.has(p.b);i++)for(const a of frame.model.parts){if(a===p||!conducting(a))continue;const next=a.a===q[i]?a.b:a.b===q[i]?a.a:null;if(next!==null&&!seen.has(next)){seen.add(next);q.push(next);}}return seen.has(p.b)?n:0;}
   function fmt(n,unit){if(!Number.isFinite(n))return '—';if(n===0)return '0 '+unit;if(Math.abs(n)<originalDisplayZero)return '≈0 '+unit;if(Math.abs(n)<.001)return n.toExponential(1)+' '+unit;return String(Number(n.toFixed(3)))+' '+unit;}
-  function paint(frame,message){const available=!!frame;for(const x of [series,parallel,volt,r1,r2,knife])x.disabled=!available;
-   if(frame){series.setAttribute('aria-pressed',String(frame.mode==='series'));parallel.setAttribute('aria-pressed',String(frame.mode==='parallel'));const x=Object.fromEntries(frame.model.parts.map(p=>[p.id,p]));rowName.get('E1').textContent='电源 '+x.E1.a+'+ / '+x.E1.b+'−';volt.value=String(x.E1.v);r1.value=String(x.R1.r);r2.value=String(x.R2.r);knife.textContent=x.S1.closed?'S1 断开':'S1 闭合';knife.setAttribute('aria-pressed',String(x.S1.closed));
+  function paint(frame,message){const available=!!frame;for(const x of [series,parallel,wire,wireTargetButton,volt,r1,r2,knife])x.disabled=!available;wireTargetButton.hidden=frame?.mode!=='wire';
+   if(frame){series.setAttribute('aria-pressed',String(frame.mode==='series'));parallel.setAttribute('aria-pressed',String(frame.mode==='parallel'));wire.setAttribute('aria-pressed',String(frame.mode==='wire'));top.setAttribute('aria-label',frame.mode==='wire'?'虚拟R2回线改接':'虚拟串并联对照');const x=Object.fromEntries(frame.model.parts.map(p=>[p.id,p]));rowName.get('E1').textContent='电源 '+x.E1.a+'+ / '+x.E1.b+'−';rowName.get('R2').textContent=frame.mode==='wire'?'R2 → '+frame.wireTarget:'R2';if(frame.mode==='wire'){const to=frame.wireTarget==='D'?'E':'D';wireTargetButton.textContent='接 '+to;wireTargetButton.setAttribute('aria-label','将实际R2回线接到 '+to+' 空孔');}volt.value=String(x.E1.v);r1.value=String(x.R1.r);r2.value=String(x.R2.r);knife.textContent=x.S1.closed?'S1 断开':'S1 闭合';knife.setAttribute('aria-pressed',String(x.S1.closed));
     for(const id of rowIds){const p=x[id],u=displayValue(frame,p,'v'),i=displayValue(frame,p,'i'),w=displayValue(frame,p,'w'),isSource=p.t==='E';rowOut.get(id).textContent=[fmt(u,'V'),fmt(isSource&&Number.isFinite(i)?-i:i,'A'),p.t==='R'&&w>0&&w<originalDisplayZero?'＜1 nW':fmt(isSource&&Number.isFinite(w)?-w:w,'W')].join(' · ');}}
-   else{for(const x of rowOut.values())x.textContent='—';for(const x of [series,parallel,knife])x.removeAttribute('aria-pressed');knife.textContent='S1';}
-   status.textContent=message??(available?'模型计算 · 非实际测量':'更新模型…');
+   else{for(const x of rowOut.values())x.textContent='—';for(const x of [series,parallel,wire,knife])x.removeAttribute('aria-pressed');knife.textContent='S1';}
+   status.textContent=message??(available?frame.mode==='wire'?'橙线接 '+frame.wireTarget+' · 点橙线再点另一空孔':'模型计算 · 非实际测量':'更新模型…');
   }
+  function clearWireSelection(){wireSelection=null;}
   function clearPointer(){const id=pointer?.id;pointer=null;if(id!=null&&root.hasPointerCapture?.(id))try{root.releasePointerCapture(id);}catch{}}
   function removeModel(a){if(a){a.root.removeFromParent();a.dispose();}}
   function unbind(p){if(!p)return;for(const [o,prev] of p.hooks)o.onAfterRender=prev;p.hooks.clear();}
   function close(reason='已返回',focus=false){
-   if(!visit)return false;entry.setAttribute('title',reason);const v=visit;visit=null;inFlight&&unbind(inFlight);inFlight=null;shown=null;committed=null;clearPointer();if(waiting&&waiting.model!==v.model)removeModel(waiting.model);waiting=null;removeModel(v.reference);v.reference=null;removeModel(v.model);if(v.previous&&v.previous!==v.model)removeModel(v.previous);
+   if(!visit)return false;entry.setAttribute('title',reason);const v=visit;visit=null;clearWireSelection();inFlight&&unbind(inFlight);inFlight=null;shown=null;committed=null;clearPointer();if(waiting&&waiting.model!==v.model)removeModel(waiting.model);waiting=null;removeModel(v.reference);v.reference=null;removeModel(v.model);if(v.previous&&v.previous!==v.model)removeModel(v.previous);
    board.visible=true;world.updateMatrixWorld(true);const good=structureOK(v.snapshot,null,true);if(!good)poison=true;else handback={snapshot:v.snapshot};retireCircuit();restoreHud(v.hud);root.removeAttribute('data-circuit-compare');root.setAttribute('aria-label',v.aria);top.hidden=bottom.hidden=true;paint(null,reason);if(focus)returnFocus();updateEntry();return good;
   }
   function finishHandback(draw,state){
@@ -108,10 +111,38 @@
     if(l.sign){let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;for(const m of l.signStrokes)vertices(m,p=>{const s=pixel(p,cam,r);xmin=Math.min(xmin,s.x);xmax=Math.max(xmax,s.x);ymin=Math.min(ymin,s.y);ymax=Math.max(ymax,s.y);});if(xmax-xmin<5||l.sign==='+'&&ymax-ymin<7)return null;}}
 
    const digits=model.components.get('E1').getObjectByName('source-voltage-digits');if(!digits?.isInstancedMesh||height(digits)<10)return null;const bm=digits.geometry.boundingBox??(digits.geometry.computeBoundingBox(),digits.geometry.boundingBox),mx=new T.Matrix4();for(let i=0;i<digits.count;i++){digits.getMatrixAt(i,mx);if(!witness(V(0,0,bm.max.z).applyMatrix4(mx).applyMatrix4(digits.matrixWorld),digits))return null;}
+   if(model.frame.mode==='wire'){
+    const info=wireInfo(model);if(!info)return null;
+    // Sample actual mesh face centroids (not an inflated synthetic pick
+    // rectangle). Require at least one currently visible true source lead
+    // face and the unused actual jack's solid mouth or recessed floor.
+    function realWitness(meshes,target){
+      for(const mesh of meshes){if(!mesh?.geometry?.attributes?.position)continue;const a=mesh.geometry.attributes.position,i=mesh.geometry.index,count=i?.count??a.count,st=Math.max(1,Math.floor(count/3/120))*3;
+       for(let k=0;k+2<count;k+=st){const point=V();for(let j=0;j<3;j++)point.add(V().fromBufferAttribute(a,i?i.getX(k+j):k+j));point.multiplyScalar(1/3);if(witness(mesh.localToWorld(point),target))return true;}}
+      return false;
+    }
+    const lead=info.lead.lead,plug=lead.getObjectByName('circuit-lead-plug-b'),sleeve=lead.getObjectByName('circuit-lead-sleeve-b'),dest=info.empty.socket;
+    if(!realWitness([plug,sleeve,info.lead.tube],lead)||!realWitness([dest.getObjectByName('circuit-terminal-open-brass-jack'),dest.getObjectByName('circuit-terminal-recessed-contact'),dest.getObjectByName('circuit-terminal-insulator')],dest))return null;
+   }
    return points;
   }
-  function required(model){const r=new Set();for(const b of model.banks.values()){r.add(b.bridge);for(const s of b.sockets)r.add(s.socket.getObjectByName('circuit-terminal-open-brass-jack'));}for(const l of model.leads)r.add(l.tube);for(const l of model.labels)for(const m of l.strokes)r.add(m);for(const [id,p] of model.components){if(id==='E1'){r.add(p.getObjectByName('source-voltage-digits'));r.add(p.getObjectByName('source-powder-coated-metal-enclosure'));}else if(id==='S1'){for(const m of model.actuators)r.add(m);}else r.add(p.getObjectByName('circuit-resistor-ceramic'));}return [...r];}
-  function meta(model){const f=model.frame,E=f.model.parts.find(p=>p.id==='E1'),S=f.model.parts.find(p=>p.id==='S1');return model.components.get('E1')?.userData.volts===E.v&&model.components.get('E1')?.getObjectByName('source-voltage-digits')?.userData.text===E.v+' V'&&model.components.get('S1')?.userData.closed===S.closed&&f.model.parts.filter(p=>p.t==='R').every(p=>model.components.get(p.id)?.userData.ohms===p.r)&&f.model.parts.every(p=>['a','b'].every(e=>model.banks.get(p[e])?.sockets.some(s=>s.branch===p.id&&s.end===e)));}
+  function required(model){const r=new Set();for(const b of model.banks.values()){r.add(b.bridge);for(const s of b.sockets)r.add(s.socket.getObjectByName('circuit-terminal-open-brass-jack'));}for(const l of model.leads)r.add(l.tube);for(const l of model.labels)for(const m of l.strokes)r.add(m);for(const [id,p] of model.components){if(id==='E1'){r.add(p.getObjectByName('source-voltage-digits'));r.add(p.getObjectByName('source-powder-coated-metal-enclosure'));}else if(id==='S1'){for(const m of model.actuators)r.add(m);}else r.add(p.getObjectByName('circuit-resistor-ceramic'));}
+   if(model.frame.mode==='wire'){const q=wireInfo(model);if(!q)return [null];r.add(q.lead.lead.getObjectByName('circuit-lead-plug-b'));r.add(q.lead.lead.getObjectByName('circuit-lead-sleeve-b'));r.add(q.empty.socket.getObjectByName('circuit-terminal-recessed-contact'));r.add(q.occupied.socket.getObjectByName('circuit-terminal-open-brass-jack'));}
+   return [...r];}
+  function wireInfo(model){
+   const f=model?.frame;if(f?.mode!=='wire'||!['D','E'].includes(f.wireTarget))return null;
+   const t=f.wireTarget,u=t==='D'?'E':'D',part=f.model.parts.find(x=>x.id==='R2');
+   if(!part||part.a!=='C'||part.b!==t)return null;
+   const occupied=model.banks.get(t)?.sockets.find(j=>j.branch==='R2'&&j.end==='b'),empty=model.banks.get(u)?.sockets.find(j=>j.branch==='R2'&&j.end==='b'),matches=model.leads.filter(x=>x.branch==='R2'&&x.side==='b');
+   if(!occupied||!empty||occupied.occupied!==true||empty.occupied!==false||matches.length!==1)return null;
+   const lead=matches[0],plug=lead.lead.getObjectByName('circuit-lead-plug-b'),floor=empty.socket.getObjectByName('circuit-terminal-recessed-contact');
+   if(!plug||!floor||!lead.plugs.b||plug.parent!==lead.lead||!model.root.getObjectById(floor.id)||occupied.socket.parent!==model.root||empty.socket.parent!==model.root||lead.lead.parent!==model.root)return null;
+   model.root.updateWorldMatrix(true,true);
+   const actual=plug.getWorldPosition(V()),expected=model.root.localToWorld(V(occupied.x,occupied.y,occupied.z)),absent=model.root.localToWorld(V(empty.x,empty.y,empty.z));
+   if(actual.distanceTo(expected)>1e-6||actual.distanceTo(absent)<.01||Math.hypot(lead.b.x-occupied.x,lead.b.y-occupied.y,lead.b.z-occupied.z)>1e-7)return null;
+   return {t,u,occupied,empty,lead};
+  }
+  function meta(model){const f=model.frame,E=f.model.parts.find(p=>p.id==='E1'),S=f.model.parts.find(p=>p.id==='S1');return model.components.get('E1')?.userData.volts===E.v&&model.components.get('E1')?.getObjectByName('source-voltage-digits')?.userData.text===E.v+' V'&&model.components.get('S1')?.userData.closed===S.closed&&f.model.parts.filter(p=>p.t==='R').every(p=>model.components.get(p.id)?.userData.ohms===p.r)&&f.model.parts.every(p=>['a','b'].every(e=>model.banks.get(p[e])?.sockets.some(s=>s.branch===p.id&&s.end===e)))&&(f.mode!=='wire'||!!wireInfo(model));}
   function refuse(reason){entry.setAttribute("title",reason);status.textContent=reason;return false;}
   function enter(){
    updateEntry();const s=eligible(),o=ordinary(),before=surface();if(entry.hidden||!s||!o||!before||o.seq!==before.frame||o.gl!==before.gl||o.eye!==s.camera||o.scene!==world)return refuse('原台未取得当前真实普通帧');
@@ -127,11 +158,11 @@
   function stable(p,checkPoints=true){const a=surface(),s=currentScope();return !!(p&&a&&s&&p.model===visit.model&&p.frame===committed&&a.frame===p.surface.frame&&a.gl===p.surface.gl&&a.layout===p.surface.layout&&p.cam.matrixWorld.equals(p.world)&&p.cam.projectionMatrix.equals(p.proj)&&meta(p.model)&&p.stamps.every(([m,v])=>visible(m)&&geomMatches(m,v))&&(!checkPoints||p.points.every(hitLayer)));}
   function read(){return shown&&stable(shown)?shown.frame:null;}
   function request(mode,patch={}){
-   if(waiting||inFlight)return false;const f=read();if(!f||!visit||!sight(visit.model,shown.cam,shown.area)){close('当前实体读数不可用');return false;}if(mode===f.mode&&!Object.keys(patch).length)return true;
+   if(waiting||inFlight)return false;const f=read();if(!f||!visit||!sight(visit.model,shown.cam,shown.area)){close('当前实体读数不可用');return false;}if(mode===f.mode&&!Object.keys(patch).length){if(f.mode==='wire'){clearWireSelection();paint(f);}return true;}
    let next,m;try{next=api.frame(mode,f,patch);if(!next)return false;m=api.build(next,{viewPoints:fixedViews()});}catch{close('模型未能实际构造');return false;}if(!m)return false;
-   if(read()!==f){removeModel(m);close('旧帧失效');return false;}waiting={frame:next,model:m};shown=null;clearPointer();paint(null);return true;
+   if(read()!==f){removeModel(m);close('旧帧失效');return false;}waiting={frame:next,model:m};shown=null;clearWireSelection();clearPointer();paint(null);return true;
   }
-  function change(key,input){const f=read();if(!f)return false;const raw=String(input.value??'').trim(),n=Number(raw),valid=raw!==''&&Number.isFinite(n)&&(key==='volts'?n>=.5&&n<=24&&Number.isInteger(n*2):n>=1&&n<=1e6);if(!valid){paint(f,'请输入有效模型参数');return false;}const p=f.model.parts.find(x=>x.id===(key==='volts'?'E1':key.toUpperCase())),old=key==='volts'?p.v:p.r;if(n===old){paint(f);return true;}return request(f.mode,{[key]:n});}
+  function change(key,input){clearWireSelection();const f=read();if(!f)return false;const raw=String(input.value??'').trim(),n=Number(raw),valid=raw!==''&&Number.isFinite(n)&&(key==='volts'?n>=.5&&n<=24&&Number.isInteger(n*2):n>=1&&n<=1e6);if(!valid){paint(f,'请输入有效模型参数');return false;}const p=f.model.parts.find(x=>x.id===(key==='volts'?'E1':key.toUpperCase())),old=key==='volts'?p.v:p.r;if(n===old){paint(f);return true;}return request(f.mode,{[key]:n});}
   function toggle(){const f=read();return f?request(f.mode,{closed:!f.model.parts.find(p=>p.id==='S1').closed}):false;}
   function prepare(){
    if(!visit)return null;if(!currentScope()){close('原台或画布已变化');return null;}
@@ -152,10 +183,22 @@
    if(!p||token!==p||!visit||!waiting||waiting.frame!==p.frame||!currentScope()||!a||a.gl!==p.before.gl||a.layout!==p.before.layout||a.frame!==p.before.frame+1||!(renderer.info?.render?.triangles>0)||!p.cam.matrixWorld.equals(p.world)||!p.cam.projectionMatrix.equals(p.proj)||p.stamps.some(([m,v])=>!p.submitted.has(m)||!visible(m)||!geomMatches(m,v))||!p.points.every(hitLayer)||!meta(p.model)){close('同帧提交失败，已退回原台');return false;}
    committed=p.frame;shown={...p,surface:a};waiting=null;removeModel(visit.previous);visit.previous=null;paint(committed);if(!safeArea()||!p.points.every(hitLayer)){close('读数被面板遮挡，返回原台');return false;}return true;
   }
-  function raySwitch(e){if(!read()||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;const r=shown.area.r,p={x:e.clientX,y:e.clientY};if(!hitLayer(p)||p.x<r.left||p.x>=r.right||p.y<r.top||p.y>=r.bottom)return null;const ray=new T.Raycaster();ray.setFromCamera({x:(p.x-r.left)*2/r.width-1,y:1-(p.y-r.top)*2/r.height},shown.cam);ray.near=shown.cam.near;ray.far=shown.cam.far;world.updateMatrixWorld(true);const arr=[],fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(shown.cam.projectionMatrix,shown.cam.matrixWorldInverse));world.traverseVisible(o=>{if(o.isMesh&&o.layers.test(shown.cam.layers)&&fr.intersectsObject(o))arr.push(o);});const hit=ray.intersectObjects(arr,false).find(solid);return hit&&shown.model.actuators.includes(hit.object)?hit.object:null;}
-  function pointerDown(e){if(!visit)return false;e.preventDefault();clearPointer();if(e.button!==0||e.isPrimary!==true||e.buttons!==1||!Number.isFinite(e.timeStamp))return true;const m=raySwitch(e);if(!m)return true;try{root.setPointerCapture(e.pointerId);}catch{return true;}pointer={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,type:e.pointerType,m,frame:read()};returnFocus();return true;}
-  function pointerMove(e){if(!visit)return false;e.preventDefault();if(pointer&&e.pointerId===pointer.id&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>4)clearPointer();return true;}
-  function pointerEnd(e,type){if(!visit)return false;e.preventDefault();const p=pointer;if(!p||e.pointerId!==p.id)return true;const ok=type==='pointerup'&&e.isPrimary===true&&e.button===0&&e.buttons===0&&e.pointerType===p.type&&e.timeStamp>=p.time&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=4&&root.hasPointerCapture?.(p.id)&&read()===p.frame&&raySwitch(e)===p.m;clearPointer();if(ok)toggle();return true;}
+  function raySolid(e){if(!read()||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;const r=shown.area.r,p={x:e.clientX,y:e.clientY};if(!hitLayer(p)||p.x<r.left||p.x>=r.right||p.y<r.top||p.y>=r.bottom)return null;const ray=new T.Raycaster();ray.setFromCamera({x:(p.x-r.left)*2/r.width-1,y:1-(p.y-r.top)*2/r.height},shown.cam);ray.near=shown.cam.near;ray.far=shown.cam.far;world.updateMatrixWorld(true);const arr=[],fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(shown.cam.projectionMatrix,shown.cam.matrixWorldInverse));world.traverseVisible(o=>{if(o.isMesh&&o.layers.test(shown.cam.layers)&&fr.intersectsObject(o))arr.push(o);});const hit=ray.intersectObjects(arr,false).find(solid);return hit?.object??null;}
+  function rayTarget(e){const hit=raySolid(e);if(!hit)return null;if(shown.model.actuators.includes(hit))return {kind:'switch',obj:hit};
+   const f=read(),info=wireInfo(shown.model);if(f?.mode!=='wire'||!info)return null;
+   if(hit.parent===info.lead.lead)return {kind:'wire',obj:info.lead.lead};
+   if(wireSelection?.frame===f&&wireSelection.lead===info.lead&&hit.parent===info.empty.socket)return {kind:'jack',obj:info.empty.socket,target:info.u};
+   return null;
+  }
+  function pointerDown(e){if(!visit)return false;e.preventDefault();clearPointer();if(e.button!==0||e.isPrimary!==true||e.buttons!==1||!Number.isFinite(e.timeStamp)){clearWireSelection();const f=read();if(f?.mode==='wire')paint(f);return true;}const m=rayTarget(e);if(!m){clearWireSelection();const f=read();if(f?.mode==='wire')paint(f);return true;}try{root.setPointerCapture(e.pointerId);}catch{return true;}pointer={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,type:e.pointerType,m,frame:read()};returnFocus();return true;}
+  function pointerMove(e){if(!visit)return false;e.preventDefault();if(pointer&&e.pointerId===pointer.id&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>4){clearPointer();clearWireSelection();const f=read();if(f?.mode==='wire')paint(f);}return true;}
+  function pointerEnd(e,type){if(!visit)return false;e.preventDefault();const p=pointer;if(!p||e.pointerId!==p.id)return true;const ok=type==='pointerup'&&e.isPrimary===true&&e.button===0&&e.buttons===0&&e.pointerType===p.type&&e.timeStamp>=p.time&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=4&&root.hasPointerCapture?.(p.id)&&read()===p.frame;const actual=ok?rayTarget(e):null,sameTarget=actual&&actual.kind===p.m.kind&&actual.obj===p.m.obj&&actual.target===p.m.target;clearPointer();
+   if(!sameTarget){clearWireSelection();const f=read();if(f?.mode==='wire')paint(f);return true;}
+   if(actual.kind==='switch'){clearWireSelection();toggle();return true;}
+   const f=read(),q=wireInfo(shown?.model);if(!f||!q){clearWireSelection();return true;}
+   if(actual.kind==='wire'){wireSelection={frame:f,lead:q.lead};paint(f,'已选橙线 · 点 '+q.u+' 空孔');return true;}
+   if(actual.kind==='jack'&&wireSelection?.frame===f&&wireSelection.lead===q.lead&&actual.target===q.u){clearWireSelection();request('wire',{target:q.u});}
+   return true;}
   function key(e){if(!visit)return false;if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return true;if(e.key==='Escape'){e.preventDefault();close('已返回',true);return true;}if(owns(e.target))return true;if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','e',' '].includes(String(e.key).toLowerCase()))e.preventDefault();return true;}
   function dispose(){if(dead)return;close('退出');dead=true;entry.remove();top.remove();bottom.remove();}
   return Object.freeze({get active(){return !!visit;},get blocks(){return block();},get blocksOrdinary(){return !!visit||poison;},get handback(){return !!handback;},finishHandback,get entry(){return entry;},updateEntry,enter,close,prepare,present,read,pointerDown,pointerMove,pointerEnd,key,owns,dispose,current:()=>visit?.model??null});

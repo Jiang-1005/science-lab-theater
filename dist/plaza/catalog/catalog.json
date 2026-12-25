@@ -13,7 +13,7 @@
     {
       "id": "science",
       "label": "科学",
-      "interactiveCount": 12
+      "interactiveCount": 14
     },
     {
       "id": "math",
@@ -224,7 +224,7 @@
     },
     {
       "id": "plant-cell-model",
-      "title": "植物细胞搭建",
+      "title": "动植物细胞搭建",
       "href": "/biology/cell-model.html",
       "url": "/biology/cell-model.html",
       "appUrl": "/biology/cell-model.html",
@@ -259,10 +259,17 @@
         "洋葱表皮",
         "叶肉",
         "细胞结构",
-        "叶绿体"
+        "叶绿体",
+        "植物细胞",
+        "动物细胞",
+        "口腔上皮",
+        "口腔上皮细胞",
+        "人的口腔上皮细胞",
+        "人体口腔上皮细胞",
+        "洋葱鳞片叶内表皮"
       ],
-      "description": "分别给洋葱内表皮和典型绿色叶肉放置模型部件，再剖开检查。",
-      "summary": "分别给洋葱内表皮和典型绿色叶肉放置模型部件，再剖开检查。",
+      "description": "比较洋葱鳞片叶内表皮、典型绿色叶肉和人口腔上皮，搭建结构模型并剖开观察。",
+      "summary": "比较洋葱鳞片叶内表皮、典型绿色叶肉和人口腔上皮，搭建结构模型并剖开观察。",
       "routes": [
         {
           "routeId": "biology",
@@ -1930,8 +1937,8 @@
       ],
       "references": [
         {
-          "url": "https://www.moe.gov.cn/srcsite/A26/s8001/202204/W020230605524875861384.pdf#page=25",
-          "title": "义务教育化学课程标准原文：图书页 18–21"
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=71",
+          "title": "普通高中化学实验目录原文：书页 68，第 47 项"
         }
       ],
       "isIndependent": true,
@@ -2320,11 +2327,13 @@
       "kindLabel": "实验",
       "subject": "geography",
       "subjects": [
-        "geography"
+        "geography",
+        "science"
       ],
       "stage": "middle",
       "stages": [
-        "middle"
+        "middle",
+        "primary"
       ],
       "grades": [],
       "gradePrecision": "stage-only",
@@ -2341,6 +2350,24 @@
           "gradePrecision": "stage-only",
           "gradeLabel": "初中（仅标学段）",
           "source": null
+        },
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（自转与昼夜虚拟观察）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第89项（自转部分）",
+            "url": "https://jyt.hunan.gov.cn/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html"
+          },
+          "boundary": "理想赤道直射下的自转与昼夜观察；不包含公转、季节、可改变自转方向的实验或实地测量，不替代必做探究实践。"
         }
       ],
       "aliases": [
@@ -4159,11 +4186,13 @@
       "kindLabel": "实验",
       "subject": "physics",
       "subjects": [
-        "physics"
+        "physics",
+        "science"
       ],
       "stage": "middle",
       "stages": [
-        "middle"
+        "middle",
+        "primary"
       ],
       "grades": [],
       "gradePrecision": "stage-only",
@@ -4180,6 +4209,24 @@
           "gradePrecision": "stage-only",
           "gradeLabel": "初中（仅标学段）",
           "source": null
+        },
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "3–4年级（仅沸腾虚拟观察）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第17项（沸腾部分）",
+            "url": "https://jyt.hunan.gov.cn/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html"
+          },
+          "boundary": "一般气压下观察水沸腾和模型温度；不包含结冰，不是实物温度测量，也不替代必做探究实践。"
         }
       ],
       "aliases": [

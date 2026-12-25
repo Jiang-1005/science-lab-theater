@@ -3,7 +3,7 @@
  * Requires a later genuine host lease/present transaction before interactive use. */
 (function(g,f){'use strict';const a=f();if(typeof module==='object'&&module.exports)module.exports=a;else g.ScienceCircuitHallCompareBench=a;})(globalThis,function(){
  'use strict';
- const MODES=['series','parallel'], COLORS={E:0xd74b36,R:0x207b71,S:0xb18429,W:0x37759f};
+ const MODES=['series','parallel','wire'], COLORS={E:0xd74b36,R:0x207b71,S:0xb18429,W:0x37759f};
  const deepFreeze=x=>{if(x&&typeof x==='object'&&!Object.isFrozen(x)){for(const v of Object.values(x))deepFreeze(v);Object.freeze(x);}return x;};
  const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
  function create({T,core,physical,passives,power,switches}={}){
@@ -11,8 +11,11 @@
   let revision=0;const issued=new WeakSet();
   function frame(mode,from=null,patch={}){
    if(!MODES.includes(mode)||from!==null&&!issued.has(from))return null;
-   if(!patch||Object.keys(patch).some(k=>!['volts','r1','r2','closed'].includes(k)))return null;
-   const model=core.preset(mode),prior=from?.model.parts;
+   if(!patch||Object.keys(patch).some(k=>!['volts','r1','r2','closed',...(mode==='wire'?['target']:[])].includes(k)))return null;
+   const wireTarget=mode==='wire'?(own(patch,'target')?patch.target:from?.mode==='wire'?from.wireTarget:'D'):null;
+   if(mode==='wire'&&!['D','E'].includes(wireTarget))return null;
+   const model=core.preset(mode==='wire'?'series':mode),prior=from?.model.parts;
+   if(mode==='wire')model.parts.find(p=>p.id==='R2').b=wireTarget;
    for(const x of model.parts){
     const p=prior?.find(z=>z.id===x.id&&z.t===x.t);if(!['E','R','S'].includes(x.t))continue;
     const [field,key]=x.t==='E'?['v','volts']:x.t==='S'?['closed','closed']:['r',x.id.toLowerCase()];
@@ -20,7 +23,7 @@
     if(field==='closed'?typeof v!=='boolean':!Number.isFinite(v)||(field==='v'?v<core.sourceVoltage.min||v>core.sourceVoltage.max:v<1||v>1e6))return null;
     x[field]=v;
    }
-   const answer=core.solve(model),f=deepFreeze({revision:++revision,mode,model,answer});issued.add(f);return f;
+   const answer=core.solve(model),f=deepFreeze({revision:++revision,mode,model,answer,...(mode==='wire'?{wireTarget}:{})});issued.add(f);return f;
   }
   const v3=(x,y,z)=>new T.Vector3(x,y,z);
   function convex(points){
@@ -35,7 +38,7 @@
    // width-specific original seats can be supplied once; geometry never
    // follows live pointer/viewport changes.
    const eyes=viewPoints.map(p=>({x:p.x,y:p.y,z:p.z})),eye=eyes.reduce((a,p)=>({x:a.x+p.x/eyes.length,y:a.y+p.y/eyes.length,z:a.z+p.z/eyes.length}),{x:0,y:0,z:0});
-   const model=f.model,plan=physical.plan(model),pass=passives.create(T),source=power.create(T),sw=switches.create(T),root=new T.Group();
+   const model=f.model,wire=f.mode==='wire',layout=wire?{...model,parts:model.parts.map(p=>p.id==='R2'?{...p,b:'D'}:p)}:model,plan=physical.plan(layout),pass=passives.create(T),source=power.create(T),sw=switches.create(T),root=new T.Group();
    root.name='Virtual DC compare | original components';root.userData.frame=f;root.scale.setScalar(scale);
    const deck=root,materials=[],geometries=[],banks=new Map(),components=new Map(),leads=[],feet=[],labels=[],actuators=[];
    let disposed=false;const mat=(color,roughness=.62,metalness=.05)=>{const m=new T.MeshStandardMaterial({color,roughness,metalness});materials.push(m);return m;};
@@ -53,7 +56,8 @@
      const spread=r<.8?.31:.36;
      return {branch:b.part.id,end,x:pin.x+spread*dx/r,y:pin.y,z:pin.z+spread*dz/r};
     });
-    if(joins.length<2||joins.length>3)throw Error('Only the original preset topology owns this bank');
+    if(wire&&id==='E')joins.push({branch:'R2',end:'b',x:pin.x-.72,y:pin.y,z:pin.z-.40,spare:true});
+    if(joins.length<2||joins.length>3)throw Error('Only the original preset or explicit fixed wire bank owns this site');
     for(let i=0;i<joins.length;i++)for(let j=0;j<i;j++)if(Math.hypot(joins[i].x-joins[j].x,joins[i].z-joins[j].z)<.47)throw Error('Physical sockets overlap');
     const hull=convex(joins.flatMap(q=>Array.from({length:36},(_,i)=>({x:q.x+.192*Math.cos(i*Math.PI/18),z:q.z+.192*Math.sin(i*Math.PI/18)}))));
     const shape=new T.Shape();hull.forEach((p,i)=>(i?shape.lineTo(p.x,-p.z):shape.moveTo(p.x,-p.z)));shape.closePath();
@@ -69,14 +73,14 @@
      socket.name=id+' | '+q.branch+' '+q.end+' socket';socket.position.set(q.x,0,q.z);
      const pad=makeMesh('Bored jack inlay support',new T.LatheGeometry([[.064,0],[.171,0],[.177,.004],[.177,.012],[.064,.012],[.064,0]].map(p=>new T.Vector2(...p)),32),nylon,socket);
      feet.push({partId:id,mesh:pad,kind:'socket-pad',point:v3(.12,0,0)});
-     sockets.push(Object.freeze({...q,socket,pad}));
+     sockets.push(Object.freeze({...q,socket,pad,...(wire?{occupied:model.parts.find(p=>p.id===q.branch)?.[q.end]===id}:{})}));
     }
     const result=Object.freeze({id,bridge,sockets:Object.freeze(sockets),pin:Object.freeze({...pin})});banks.set(id,result);return result;
    }
    function socketFor(branch,end){const id=branch.part[end],b=banks.get(id),j=b.sockets.find(x=>x.branch===branch.part.id&&x.end===end);if(!j)throw Error('physical branch endpoint missing');return j;}
    function point(p){return {x:p.x,y:p.y,z:p.z};}
-   function addLead(b,a,z,plugs,side){
-    const p=b.part,opts={color:COLORS[p.t],rise:.17+b.clearance,plugs,bias:0,radius:.046};
+   function addLead(b,a,z,plugs,side,rise=null){
+    const p=b.part,opts={color:wire&&p.id==='R2'&&side==='b'?0xb75b22:COLORS[p.t],rise:rise??(.17+b.clearance),plugs,bias:0,radius:.046};
     const n=mark(pass.lead(a,z,opts),{kind:'lead',branch:p.id,side});n.name=p.id+' | '+side+' lead';deck.add(n);
     if(n.userData.degenerate)throw Error('Degenerate physical lead');
     const tube=n.getObjectByName('circuit-lead-insulation');if(!tube)throw Error('No actual flexible tube');
@@ -180,9 +184,18 @@
    }
    try{
     for(const [id,p] of plan.pins)bankFor(p,id);
-    for(const b of plan.branches){const a=socketFor(b,'a'),z=socketFor(b,'b');if(b.part.t==='W')addLead(b,a,z,{a:true,b:true},'continuous');else{const c=mountComponent(b);addLead(b,a,c.a,{a:true},'a');addLead(b,c.z,z,{b:true},'b');}}
+    let alternate=null;
+    for(const b of plan.branches){const a=socketFor(b,'a'),z=socketFor(b,'b');if(b.part.t==='W')addLead(b,a,z,{a:true,b:true},'continuous');else{const c=mountComponent(b);addLead(b,a,c.a,{a:true},'a');if(wire&&b.part.id==='R2'){
+      const e=banks.get('E').sockets.find(j=>j.branch==='R2'&&j.end==='b'&&j.spare===true);
+      if(!e)throw Error('Missing real spare return jack');
+      const dLead=addLead(b,c.z,z,{b:true},'b'),eLead=addLead(b,c.z,e,{b:true},'b',.57);
+      alternate=f.wireTarget==='D'?eLead:dLead;
+    }else addLead(b,c.z,z,{b:true},'b');}}
     labelComponentBounds=[...components.values()].map(boxBounds);
     for(const b of banks.values())label(b);
+    // Both candidate routes reserve real label sight and clearance only
+    // during off-tree construction; exactly the submitted route remains.
+    if(alternate){alternate.lead.removeFromParent();leads.splice(leads.indexOf(alternate),1);}
     if(!actuators.length||!components.has('E1'))throw Error('Real original actuators missing');
     return Object.freeze({root,frame:f,scale,banks,components,leads:Object.freeze(leads),feet:Object.freeze(feet),labels:Object.freeze(labels),actuators:Object.freeze(actuators),dispose:release});
    }catch(e){release();throw e;}

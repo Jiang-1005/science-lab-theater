@@ -291,8 +291,57 @@
     return Number.isFinite(target)?Math.max(0,Math.min(meters,Math.round(target))):null;
    }});
   }
+  // A section-only grip on the original rigid blue ground-front group.
+  // The physical x datum is the donor's km scale; neither parcel height nor
+  // an LCL flag becomes a front-position handle.
+  function planFront(state,{camera,rect,scene,x,y}){
+   const origin=state?.solution?.params?.front,exact=String(state?.inputs?.front),rib=model.group.getObjectByName('ground-front-rib'),ground=rib?.parent;
+   const {left,top,width:w,height:h}=rect,[lo,hi]=core.limits.front;
+   if(state!==shownState||state.feedback||!Number.isFinite(origin)||!ground||!camera?.isPerspectiveCamera||
+      !scene?.isScene||x<left||x>=left+w||y<top||y>=top+h)return null;
+   const targets=ground.children.filter(n=>n.isMesh&&(n.name==='ground-front-rib'||n.name==='front-direction-tooth'));
+   if(targets.length!==6)return null;
+   const cast=new T.Raycaster(),ndc=new T.Vector2(),clip=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+   function solid(k){
+    for(let o=k.object;o;o=o.parent)if(o.visible===false)return false;
+    const m=Array.isArray(k.object.material)?k.object.material[k.face?.materialIndex]:k.object.material;
+    const point=new T.Vector4(k.point.x,k.point.y,k.point.z,1).applyMatrix4(clip);
+    return k.object.isMesh&&m?.visible!==false&&m?.depthWrite!==false&&m?.depthTest!==false&&m?.colorWrite!==false&&
+      m?.transparent!==true&&(m?.opacity??0)>=.999&&point.w>0&&Math.abs(point.z)<=point.w;
+   }
+   function hitAt(sx,sy){
+    if(![sx,sy].every(Number.isFinite)||sx<left||sx>=left+w||sy<top||sy>=top+h)return null;
+    cast.layers.mask=camera.layers.mask;cast.far=Infinity;
+    cast.setFromCamera(ndc.set(2*(sx-left)/w-1,1-2*(sy-top)/h),camera);
+    const own=cast.intersectObjects(targets,false).find(solid);if(!own)return null;
+    cast.far=own.distance-.00001;const blocked=cast.far>0&&cast.intersectObject(scene,true).some(solid);cast.far=Infinity;
+    return blocked?null:own;
+   }
+   scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+   const hit=hitAt(x,y);if(!hit)return null;
+   const contact=hit.object.worldToLocal(hit.point.clone()),o=hit.point,
+    kmScale=(volume.frame.xMax-volume.frame.xMin)/(volume.frame.xMaxKm-volume.frame.xMinKm),
+    v=new T.Vector3().setFromMatrixColumn(model.group.matrixWorld,0).multiplyScalar(kmScale),
+    p=new T.Vector4(o.x,o.y,o.z,1).applyMatrix4(clip),q=new T.Vector4(v.x,v.y,v.z,0).applyMatrix4(clip),
+    ux=(q.x-p.x/p.w*q.w)*w/2,uy=-(q.y-p.y/p.w*q.w)*h/2,n=Math.hypot(ux,uy);
+   if(!(p.w>0&&p.w+(lo-origin)*q.w>0&&p.w+(hi-origin)*q.w>0&&n/p.w>=.1))return null;
+   return freeze({parameter:'front',visiblePoint(current){
+    if(current!==shownState||!targets.includes(hit.object)||!hit.object.visible)return null;
+    scene.updateMatrixWorld(true);const world=hit.object.localToWorld(contact.clone()),a=world.project(camera);
+    if(![a.x,a.y,a.z].every(Number.isFinite)||Math.abs(a.z)>=1)return null;
+    const sx=left+(a.x+1)*w/2,sy=top+(1-a.y)*h/2;
+    return hitAt(sx,sy)?{x:sx,y:sy}:null;
+   },sample(nx,ny,active){
+    const dx=nx-x,dy=ny-y,along=(dx*ux+dy*uy)/n;
+    if((!active&&Math.abs(along)<4)||Math.abs((dx*uy-dy*ux)/n)>16+Math.abs(along)*.6)return null;
+    if(Math.abs(along)<1e-7)return exact;
+    const denom=n-along*q.w;if(!(denom>0))return null;
+    const target=origin+along*p.w/denom;
+    return Number.isFinite(target)?String(Math.max(lo,Math.min(hi,Math.round(target)))):null;
+   }});
+  }
   update(createSession(core).getState());
-  return freeze({root,anchor,model,update,rulerView,sectionView,planLift,getWorldAnchor:()=>anchor.getWorldPosition(new T.Vector3())});
+  return freeze({root,anchor,model,update,rulerView,sectionView,planLift,planFront,getWorldAnchor:()=>anchor.getWorldPosition(new T.Vector3())});
  }
  const api=freeze({createSession,build});
  if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFrontBench=api;
