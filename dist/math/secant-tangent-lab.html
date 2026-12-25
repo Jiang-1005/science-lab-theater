@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>割线和切线 · 科学实验剧场</title>
+<link rel="stylesheet" href="secant-tangent-lab.css">
+<script defer src="secant-core.js"></script><script defer src="secant-stage.js"></script><script defer src="secant-tangent-evidence.js"></script><script defer src="secant-tangent-lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#st-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=high-math&amp;node=secant-tangent#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>两点靠近，割线会变成什么？</h1><button id="st-full" type="button">投屏全屏</button></div>
+<section id="st-lab" class="lab" aria-label="割线和切线教具">
+  <figure class="board">
+    <div class="board-head"><button id="st-exit" type="button" hidden>退出全屏</button></div>
+    <div id="st-stage"></div>
+    <figcaption id="st-geometry">拖动 B 或用滑条移动；横纵轴每一单位一样长。</figcaption>
+  </figure>
+  <div class="side">
+    <section class="panel">
+      <div class="title"><h2>固定 A，移动 B</h2><button type="button" id="st-reset" class="plain">恢复示例</button></div>
+      <div class="choice" aria-label="选择函数" role="group">
+        <button type="button" data-function="square" aria-pressed="true">y = x²</button>
+        <button type="button" data-function="absolute" aria-pressed="false">y = |x|</button>
+      </div>
+      <form id="st-form" novalidate>
+        <div class="fields">
+          <label>基点 a<input id="st-a" type="text" inputmode="text" value="1" autocomplete="off" spellcheck="false" aria-describedby="st-range-note"></label>
+          <label>间距 h<input id="st-h" type="text" inputmode="text" value="0.5" autocomplete="off" spellcheck="false" aria-describedby="st-range-note"></label>
+          <button id="st-apply" type="submit">应用</button>
+        </div>
+        <p id="st-range-note" class="hint">a：−1.5 至 1.5；h：−1 至 1。可输入小数或分数。</p>
+        <p id="st-error" class="error" role="alert" hidden></p>
+        <label class="slider-label" for="st-h-range">直接移动 B <span>横坐标为 a + h</span></label>
+        <input id="st-h-range" type="range" min="-1" max="1" step="0.001" value="0.5">
+        <div class="ticks" aria-hidden="true"><span>左侧 −1</span><span id="st-zero-tick">重合 0</span><span>右侧 +1</span></div>
+        <button type="button" id="st-zero" class="small">让两点重合</button>
+      </form>
+    </section>
+    <section class="panel readout" aria-labelledby="st-read-name">
+      <h2 id="st-read-name">图上这一组</h2>
+      <dl>
+        <div><dt>固定点 A</dt><dd id="st-p-a">（1，1）</dd></div>
+        <div><dt>移动点 B</dt><dd id="st-p-b">（1.5，2.25）</dd></div>
+        <div class="slope"><dt>割线斜率</dt><dd id="st-slope">2.5</dd></div>
+      </dl>
+      <button type="button" class="primary" id="st-record">记下这次斜率</button>
+      <p class="hint" id="st-record-status" role="status">试试从两边各靠近几次。</p>
+    </section>
+  </div>
+  <section class="observations" aria-labelledby="st-obs">
+    <div class="title"><h2 id="st-obs">左边和右边，靠近的是同一个数吗？</h2><button type="button" id="st-clear" class="plain" disabled>清空本组记录</button></div>
+    <div id="st-evidence"></div>
+    <button id="st-toggle" type="button" aria-expanded="false" aria-controls="st-theory">核对左右极限</button>
+    <p id="st-theory" hidden></p>
+  </section>
+</section>
+<p id="st-full-status" class="hint" role="status"></p>
+<footer>
+  <details><summary>模型边界</summary><p>两点重合时测不到割线。图窗和像素只决定是否能看清分开，数值运算仍按所填的精确输入。有限次取样是观察，不是极限的证明。此页只比较平方函数和绝对值函数。</p></details>
+  <a href="../math/linear-function-lab.html">先练两点定斜率</a>
+  <a href="../learning/routes.html?route=high-math&amp;node=secant-tangent#route-workbench">返回知识路径</a>
+</footer>
+</main>
+</body></html>

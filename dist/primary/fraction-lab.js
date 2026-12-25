@@ -1,0 +1,288 @@
+(()=>{
+  'use strict';
+  const $=id=>document.getElementById('fraction-'+id), C=globalThis.FractionCore, B=globalThis.FractionBoard, E=globalThis.FractionEvidence;
+  if(!C||!B)return;
+  const svg=$('board'), select=$('piece-select');
+  const label=t=>t==='a'?'甲':t==='b'?'乙':'材料盒';
+  const keys=['a','b'];
+  let state=C.initial(), paintedState=null, edit=false, selected=null, ghost=null, gesture=null, checked=false, previous=null, lastSelect='', q=0;
+  const what=id=>state.pieces.find(p=>p.id===id);
+  const say=(id,s)=>{if($(id).textContent!==s)$(id).textContent=s;};
+  const text=(p)=>p.id.toUpperCase()+'号 · '+label(p.track)+' · '+p.length+' 格'+(p.track==='bank'?'':'，左端在 '+p.start+' 格');
+  const repaint=()=>{if(!q)q=requestAnimationFrame(render);};
+  function formStatus(s,bad=false){$('form-status').dataset.error=String(bad);say('form-status',s);}
+  function sync(){for(const k of keys)$(k).value=String(state[k]);}
+  function render(){
+    q=0;const analysis=C.analyse(state),p=what(selected), active=!!p;
+    B.render(svg,{state,analysis,selection:selected,ghost});paintedState=state;
+    let pick=selected?{pieceId:selected,previous:previous?.id===selected?previous:null}:null;
+    // Compare the actual halves only after the teacher has checked both
+    // rails on this unchanged board. Keep the selection and both strips put.
+    if(checked?.both&&checked.state===state&&keys.every(k=>analysis.tracks[k].through)){
+      const half=k=>p?.track===k?p:analysis.tracks[k].pieces.find(v=>v.start===0);
+      pick={pieceId:half('a').id,comparePieceId:half('b').id};
+    }
+    E?.render($('evidence'),{state,analysis,checked,selection:pick});
+    const signature=JSON.stringify(state.pieces);
+    if(signature!==lastSelect){
+      lastSelect=signature;select.replaceChildren();
+      const ph=document.createElement('option');ph.value='';ph.textContent='先选择一块条';select.append(ph);
+      for(const item of state.pieces){
+        const op=document.createElement('option');op.value=item.id;op.textContent=text(item);select.append(op);
+      }
+    }
+    select.value=selected??'';
+    $('apply').disabled=!edit;$('revert').disabled=!edit;
+    $('check').disabled=$('check-b').disabled=edit||!!ghost||!!gesture;
+    $('to-a').disabled=!active||edit;
+    $('to-b').disabled=!active||edit;
+    $('to-bank').disabled=!active||edit||p?.track==='bank';
+    $('left').disabled=!active||edit||p?.track==='bank'||p.start<=0;
+    $('right').disabled=!active||edit||p?.track==='bank'||p.start+p.length>=state[p.track];
+    $('remove').disabled=!active||edit;
+    $('add').disabled=edit||state.pieces.length>=12;
+  }
+  function closePair(){
+    if(checked?.both)checked={track:checked.track,state:checked.state};
+  }
+  function choose(id,makeAnnouncement=true){
+    if(!what(id))return false;
+    closePair();abortDrag();
+    if(selected!==id)previous=null;selected=id;ghost=null;
+    if(makeAnnouncement)say('board-status','已选 '+text(what(id))+'。可以移到另一个整体。');
+    repaint();return true;
+  }
+  function applyResult(answer,success,keepEdit=false){
+    // An explicit control takes the board even when its requested placement
+    // does not fit. Retire a keyboard trial too, before reporting failure.
+    // Ordinary drag release has already cleared its own grab.
+    abortDrag();ghost=null;
+    if(!answer?.ok){say('board-status',answer?.message||'这里放不下，原位置没有改变。');repaint();return false;}
+    const modified=answer.state!==state;state=answer.state;ghost=null;
+    if(modified)checked=false;
+    if(!keepEdit)edit=false;
+    if(success)say('board-status',success);
+    repaint();return true;
+  }
+  function place(track,start,p=what(selected)){
+    if(!p||edit)return false;
+    const before=state, answer=C.move(state,p.id,track,start);
+    // The materials box has no ratio. Retain the last real whole only
+    // while this same strip stays selected, for a continuous comparison.
+    if(answer.ok&&p.track!==track&&p.track!=='bank')previous={id:p.id,state:before,analysis:C.analyse(before)};
+    return applyResult(answer,track==='bank'?'已放回材料盒。':('已将 '+p.length+' 格的条放到'+label(track)+'，左端在第 '+start+' 格线。'));
+  }
+  function focus(id,fallback){
+    const origin=document.activeElement,originPiece=svg.contains(origin)?origin?.getAttribute('data-piece'):null;
+    requestAnimationFrame(()=>{
+      // Board.render may replace a focused SVG piece, but a newer focus
+      // on another piece or control owns the next keyboard action.
+      const active=document.activeElement;
+      if(active!==origin&&(!originPiece||!svg.contains(active)||active?.getAttribute('data-piece')!==originPiece))return;
+      const targets=svg.querySelectorAll('[data-piece]');
+      [...targets].find(el=>el.getAttribute('data-piece')===id)?.focus?.({preventScroll:true});
+      if(fallback&&!what(id))select.focus({preventScroll:true});
+    });
+  }
+  function keyboard(key){
+    const p=what(selected);
+    if(!p||edit)return false;
+    const current=ghost&&ghost.id===p.id?ghost:(p.track==='bank'?{track:'a',start:0}:p);
+    let track=current.track,start=current.start;
+    if(key==='Escape'){
+      if(!ghost)return false;
+      ghost=null;say('board-status','试摆已取消，原位置不变。');repaint();return true;
+    }
+    if(key==='Enter'||key===' '){
+      if(!ghost)return false;
+      if(ghost.valid===false){say('board-status','这个试摆位置越界，原位置不变。');ghost=null;repaint();return true;}
+      place(track,start,p);focus(p.id,true);return true;
+    }
+    switch(key){
+      case 'ArrowUp':track='a';break;
+      case 'ArrowDown':track='b';break;
+      case 'ArrowLeft':start--;break;
+      case 'ArrowRight':if(p.track!=='bank'||ghost)start++;break;
+      case 'Home':start=0;break;
+      default:return false;
+    }
+    const valid=C.move(state,p.id,track,start).ok;
+    ghost={id:p.id,track,start,valid};
+    say('board-status',valid?(label(track)+'左端 '+start+' 格，试摆未放下。回车放下。'):'这处放不下，仍保留上一位置。');
+    repaint();focus(p.id,true);return true;
+  }
+  const boardKeys=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','Enter',' ','Escape']);
+  svg.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||gesture||!boardKeys.has(e.key))return;
+    // Focus traversal is not selection. Escape cancels the existing trial,
+    // even if Tab has since moved focus to another piece.
+    if(e.key==='Escape'){if(keyboard(e.key))e.preventDefault();return;}
+    const id=e.target.closest?.('[data-piece]')?.getAttribute('data-piece');
+    if(id&&(e.key===' '||e.key==='Enter')&&(!ghost||id!==selected)){if(choose(id))e.preventDefault();return;}
+    if(id&&id!==selected)choose(id,false);
+    if(keyboard(e.key))e.preventDefault();
+  });
+  select.addEventListener('change',()=>{if(!select.value){closePair();abortDrag();selected=null;ghost=null;repaint();}else choose(select.value);});
+  select.addEventListener('keydown',e=>{if(e.key==='Escape'&&keyboard(e.key))e.preventDefault();});
+  // A grab owns the drawn coordinate system, not a fixed screen pixel.
+  // A scroll, responsive reflow or SVG transform can otherwise retarget
+  // a stationary release to the other whole and silently change its ratio.
+  // Sample the real inverse SVG map in two independent directions; this
+  // also detects CTM changes whose bounding rectangle stays unchanged.
+  function boardMapping(x,y){
+    const points=[[x,y],[x+64,y],[x,y+64]].map(([u,v])=>B.clientPoint(svg,u,v));
+    if(points.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))return null;
+    return points;
+  }
+  function currentGrabMapping(){
+    if(!gesture)return true;
+    const base=gesture.mapping,now=boardMapping(gesture.x,gesture.y);
+    if(!base||!now)return false;
+    const scale=Math.min(...base.slice(1).map(p=>Math.hypot(p.x-base[0].x,p.y-base[0].y)))/64;
+    // Ignore sub-quarter-pixel layout noise, not a whole new coordinate frame.
+    const tolerance=Math.max(1e-7,scale*.25);
+    return now.every((p,i)=>Math.hypot(p.x-base[i].x,p.y-base[i].y)<=tolerance);
+  }
+  function guardGrab(e){
+    if(!gesture)return true;
+    // A pending grab must still be owned by the original visible board.
+    // Lost or refused capture, or a reused pointer, cannot authorize a drop.
+    const owns=svg.hasPointerCapture?.(gesture.pointer)===true&&!document.hidden&&
+      (!e||e.pointerType===undefined||e.pointerType===gesture.kind)&&(!e||e.isPrimary!==false);
+    if(!owns){abortDrag();say('board-status','拖动已结束，色条留在原位，请重新拖动。');repaint();return false;}
+    if(currentGrabMapping())return true;
+    abortDrag();say('board-status','板面位置已变化，色条留在原位，请重新拖动。');repaint();return false;
+  }
+  const buttonPointer=e=>e.pointerType==='mouse'||e.pointerType==='pen';
+  const changedGrip=e=>Number.isInteger(e.buttons)&&e.buttons!==1||Number.isInteger(e.button)&&e.button>0;
+  function abortButtonGrip(){abortDrag();say('board-status','拖动按键已变化，色条留在原位。');repaint();}
+  svg.addEventListener('pointerdown',e=>{
+    if(gesture||edit||document.hidden||e.isPrimary===false||(buttonPointer(e)&&(e.button!==0||changedGrip(e))))return;
+    const face=e.target.closest?.('[data-piece]'),hit=face?.getAttribute('data-piece');
+    if(!hit||!svg.contains(face))return;
+    // An explicit move or a new whole can already be committed while
+    // the preceding SVG still shows the old strip. Its actual hit face
+    // and the model used to calculate the grab offset must be one board.
+    // Don't turn a press on a departing board into a drop on the next one.
+    if(paintedState!==state){say('board-status','板面刚更新，请从色条的新位置重新拖动。');return;}
+    const id=B.visiblePieceAt?.(svg,e.clientX,e.clientY,hit)??hit,p=what(id);
+    if(!p||!choose(id,false))return;
+    const mapping=boardMapping(e.clientX,e.clientY);
+    if(!mapping)return;
+    gesture={id,pointer:e.pointerId,kind:e.pointerType,buttonOnly:buttonPointer(e),x:e.clientX,y:e.clientY,moved:false,mapping,
+      offset:B.grabOffset?.(svg,e.clientX,e.clientY,{state,piece:p})??p.length/2,where:null};
+    try{svg.setPointerCapture(e.pointerId);}catch(_){}
+    guardGrab(e);
+    e.preventDefault();
+  });
+  svg.addEventListener('pointermove',e=>{
+    if(!gesture||e.pointerId!==gesture.pointer)return;
+    if(gesture.buttonOnly&&(changedGrip(e)||e.getCoalescedEvents?.().some(changedGrip))){abortButtonGrip();e.preventDefault();return;}
+    if(!guardGrab(e)){e.preventDefault();return;}
+    if(!gesture.moved&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<5)return;
+    gesture.moved=true;const p=what(gesture.id);
+    const where=B.locate(svg,e.clientX,e.clientY,{state,piece:p,offset:gesture.offset,origin:gesture.mapping[0]});
+    gesture.where=where&&C.move(state,p.id,where.track,where.start).ok?where:null;
+    ghost=gesture.where?{id:p.id,...gesture.where,valid:true}:null;repaint();
+  });
+  function release(e,finished){
+    if(!gesture||e.pointerId!==gesture.pointer)return;
+    if(finished&&gesture.buttonOnly&&(Number.isInteger(e.button)&&e.button!==0||Number.isInteger(e.buttons)&&e.buttons!==0)){abortButtonGrip();return;}
+    if(finished&&!guardGrab(e))return;
+    const d=gesture,p=what(d.id);gesture=null;ghost=null;
+    // A short gesture may deliver only its first and last pointer samples.
+    // Judge an actual terminal displacement by the same five-pixel threshold
+    // as pointermove, then use the original grab offset and legal grid site.
+    // A cancellation/lost capture never promotes a terminal sample to a drop.
+    const moved=d.moved||(finished&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+      Math.hypot(e.clientX-d.x,e.clientY-d.y)>=5);
+    if(!finished&&d.moved){say('board-status','已取消拖动，色条留在原位。');}
+    else if(moved&&finished){
+      const target=B.locate(svg,e.clientX,e.clientY,{state,piece:p,offset:d.offset,origin:d.mapping[0]});
+      if(target)place(target.track,target.start,p);
+      else say('board-status','没有放在可用格线上，色条留在原位。');
+    }else if(finished&&p)say('board-status','已选 '+text(p)+'。');
+    repaint();if(finished&&p)focus(p.id,true);
+  }
+  svg.addEventListener('pointerup',e=>release(e,true));
+  for(const e of ['pointercancel','lostpointercapture'])svg.addEventListener(e,event=>release(event,false));
+  function abortDrag(){
+    if(!gesture)return false;
+    const pointerId=gesture.pointer;
+    release({pointerId},false);
+    // Escape/blur do not themselves end a captured pointer. Retire it
+    // here, so a late up cannot turn a canceled preview into a placement.
+    if(svg.hasPointerCapture?.(pointerId))svg.releasePointerCapture(pointerId);
+    return true;
+  }
+  window.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+    if(abortDrag()){e.preventDefault();return;}
+    // A keyboard trial can outlive focus leaving the board. Let its own
+    // existing movement buttons cancel that trial, without taking Escape
+    // away from a number field, native chooser or unrelated control.
+    const focused=document.activeElement;
+    if(!e.defaultPrevented&&!e.shiftKey&&ghost&&e.target===focused&&
+      ['to-a','to-b','to-bank','left','right'].some(id=>focused===$(id)&&!focused.disabled)&&keyboard('Escape'))e.preventDefault();
+  },true);
+  window.addEventListener('blur',abortDrag);
+  window.addEventListener('pagehide',abortDrag);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)abortDrag();});
+  window.addEventListener('scroll',guardGrab,{passive:true});
+  document.addEventListener('scroll',guardGrab,{capture:true,passive:true});
+  function shift(dir){const p=what(selected);if(p&&p.track!=='bank')place(p.track,p.start+dir,p);}
+  for(const k of keys)$('to-'+k).addEventListener('click',()=>{const p=what(selected);if(p)place(k,0,p);});
+  $('to-bank').addEventListener('click',()=>place('bank',null));
+  $('left').addEventListener('click',()=>shift(-1));$('right').addEventListener('click',()=>shift(1));
+  for(const k of keys)$(k).addEventListener('input',()=>{
+    abortDrag();edit=true;ghost=null;$(k).removeAttribute('aria-invalid');formStatus('先应用新的整条长度。当前板面仍保留上一次。');repaint();
+  });
+  $('form').addEventListener('submit',e=>{
+    e.preventDefault();if(!edit)return;
+    const row=Object.fromEntries(keys.map(k=>[k,$(k).value]));
+    const r=C.configure(state,row);
+    if(!r.ok){formStatus(r.message??'请检查整体长度。',true);
+      for(const k of keys)if(!/^[+]?\d+(?:\.0+)?$/.test(row[k].trim())||Number(row[k])<2||Number(row[k])>16)$(k).setAttribute('aria-invalid','true');
+      return;}
+    // Preserve the last actual change to the selected strip's whole, even
+    // if it was placed directly from the materials tray and never crossed rails.
+    const p=what(selected);
+    if(p&&p.track!=='bank'&&state[p.track]!==r.state[p.track])
+      previous={id:p.id,state,analysis:C.analyse(state)};
+    applyResult(r,'整条长度改好了，每块条本身的长度没变。');
+    for(const k of keys)$(k).removeAttribute('aria-invalid');sync();formStatus('');
+  });
+  $('revert').addEventListener('click',()=>{edit=false;sync();for(const k of keys)$(k).removeAttribute('aria-invalid');formStatus('已还原未应用的输入。');repaint();});
+  $('add-form').addEventListener('submit',e=>{
+    e.preventDefault();if(edit||state.pieces.length>=12)return;
+    const r=C.add(state,$('size').value);
+    if(applyResult(r,r.ok?'新条已放进材料盒。':''))choose(r.id,false);
+  });
+  $('remove').addEventListener('click',()=>{
+    if(!selected||edit)return;
+    const active=document.activeElement,needsFocus=active===$('remove')||(svg.contains(active)&&active?.getAttribute('data-piece')===selected);
+    if(applyResult(C.remove(state,selected),'已移除这块色条。')){
+      selected=null;
+      // Give focus to the existing chooser before the active piece is removed
+      // or the remove button becomes disabled; do not steal a newer focus.
+      if(needsFocus&&document.activeElement===active)select.focus({preventScroll:true});
+    }
+  });
+  $('reset').addEventListener('click',()=>{
+    abortDrag();state=C.initial();checked=edit=false;ghost=selected=previous=null;sync();
+    for(const k of keys)$(k).removeAttribute('aria-invalid');formStatus('');
+    say('board-status','课堂默认已恢复：甲 8 格，乙 12 格。');repaint();
+  });
+  for(const [id,track] of [['check','a'],['check-b','b']])$(id).addEventListener('click',()=>{
+    if(edit||ghost||gesture)return;
+    const both=checked?.state===state&&(checked.track!==track||!!checked.both);
+    checked={track,state,both};say('board-status','检查'+label(track)+'：是不是铺满了，且每一份一样长？');repaint();
+  });
+  $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('lab').requestFullscreen();}catch(_){say('board-status','当前浏览器不允许投屏全屏。');}});
+  $('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
+  document.addEventListener('fullscreenchange',()=>{guardGrab();$('exit-full').hidden=!document.fullscreenElement;repaint();});
+  const resizeBoard=()=>{guardGrab();repaint();};
+  if(typeof ResizeObserver==='function')new ResizeObserver(resizeBoard).observe(svg);
+  else window.addEventListener('resize',resizeBoard);
+  sync();render();
+})();

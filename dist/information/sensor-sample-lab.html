@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>最新读数是谁？｜科学实验剧场</title>
+  <link rel="stylesheet" href="sensor-sample-lab.css">
+</head>
+<body>
+<main>
+  <header class="mast">
+    <h1>最新读数是谁？</h1>
+    <a id="catalogue-return" href="../learning/index.html#sensor-sample">返回实验清单</a>
+  </header>
+  <div class="bench">
+    <section class="stage" aria-label="采样和接收仪器">
+      <div id="sensor-viewport">
+        <canvas id="sensor-canvas" tabindex="0" aria-label="三维传感器和接收器。方向键旋转，Home回正面。"></canvas>
+        <svg id="sensor-diagram" viewBox="0 0 800 340" aria-label="二维传感器和接收器" hidden></svg>
+      </div>
+      <div class="view-strip" id="view-tools">
+        <button id="view-front" aria-pressed="true">正面</button>
+        <button id="view-top" aria-pressed="false">俯视</button>
+        <span id="sensor-orientation" data-azimuth="0" data-elevation="0">正面</span>
+      </div>
+      <p id="diagram-status" hidden>二维视图 · 操作和读数相同</p>
+    </section>
+    <section class="panel" aria-labelledby="r-title">
+      <div class="current">
+        <h2 id="r-title">最新读数</h2>
+        <div id="current-temperature">—</div>
+        <p id="current-origin">还没收到样本</p>
+      </div>
+      <div class="commands" role="group" aria-label="送达样本">
+        <button type="button" data-packet="A" id="send-a">送 A</button>
+        <button type="button" data-packet="B" id="send-b">送 B</button>
+        <button type="button" data-packet="C" id="send-c">送 C</button>
+      </div>
+      <p id="delivery-message" role="status" aria-live="polite">先试试送 C，再送 B。</p>
+      <dl class="contrast">
+        <div><dt>最后到</dt><dd id="last-arrived">—</dd></div>
+        <div><dt>已收最高值</dt><dd id="max-reading">—</dd></div>
+      </dl>
+      <details class="tools">
+        <summary>演示与采样记录</summary>
+        <div class="demo" role="group" aria-label="演示控制">
+          <button type="button" id="show-reverse">C → B → A → B</button>
+          <button type="button" id="show-forward">A → B → C</button>
+          <button type="button" id="sensor-reset">重置</button>
+        </div>
+        <div id="ledger"></div>
+      </details>
+    </section>
+  </div>
+  <footer><details>
+    <summary>教研资料</summary>
+    <p>这里用固定模拟样本对照采样和送达，不连接实体传感器，不代表实际传输时延。</p>
+    <a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=55">实验目录第九章第14项：体验传感器数据采集与传输</a>
+    <a href="../learning/routes.html?route=high-technology&amp;node=water-feedback#route-workbench">跨学科拓展：水位反馈（高中通用技术）</a>
+  </details></footer>
+  <noscript>启用 JavaScript 后可以操作教具。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="sensor-sample-core.js"></script>
+<script src="sensor-sample-evidence.js"></script>
+<script src="sensor-stage.js"></script>
+<script src="sensor-sample-lab.js"></script>
+</body>
+</html>

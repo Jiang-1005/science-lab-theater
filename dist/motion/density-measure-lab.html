@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>测固体密度 · 科学实验剧场</title><link rel="stylesheet" href="density-measure-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="density-measure-core.js"></script><script defer src="density-measure-stage.js"></script><script defer src="density-measure-evidence.js"></script><script defer src="density-measure-lab.js"></script>
+</head><body><a class="skip" href="#dm-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=middle-measurement&amp;node=density-measure#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>测固体密度</h1><button id="dm-full" type="button">投屏全屏</button></div>
+<div id="dm-lab" class="lab">
+<div class="projection-exit-rail"><button id="dm-exit" type="button" hidden>退出全屏</button></div>
+<div class="lab-content">
+<section class="theater" id="dm-theater" aria-label="三维固体密度实验台">
+<div class="viewport" id="dm-viewport"><canvas id="dm-canvas" tabindex="0" aria-label="用方向键或拖动环视秤和量筒"></canvas><div id="dm-fallback" hidden><p id="dm-fallback-note" class="hint"></p><div id="dm-fallback-scale"></div></div></div>
+<div class="tools view-tools"><div class="buttons" role="group" aria-label="观察机位">
+<button id="dm-orbit" type="button" aria-pressed="true">自由 3D</button><button id="dm-front" type="button" aria-pressed="false" aria-label="正面看全台" title="存初读后可直接拖样品升降，上下键细调">正面</button><button id="dm-meniscus" type="button" aria-pressed="false" aria-label="平视凹液面">平视液面</button><button id="dm-top" type="button" aria-pressed="false" aria-label="从上面看">俯视</button>
+</div></div>
+</section>
+<aside class="panel" aria-label="读数和实验操作">
+<div class="readouts" id="dm-overview"></div>
+<div class="steps">
+<div class="buttons record-actions" role="group" aria-label="记录读数">
+<button class="primary" id="dm-weigh" type="button">1 称干样</button><button id="dm-baseline" type="button" aria-label="2 存初始液面">2 存初读</button><button id="dm-final" type="button" aria-label="3 存末读数">3 存末读</button><button id="dm-reset" type="button" aria-label="重做这轮">重做</button>
+</div>
+<div class="immersion-controls">
+<div class="immersion-adjust"><div class="immersion-label"><label for="dm-immersion">浸没程度</label><output id="dm-immersion-now">0%</output></div><input type="range" id="dm-immersion" min="0" max="100" step="1" value="0"></div>
+<div class="buttons immersion-actions" role="group" aria-label="快速调整样品浸没"><button id="dm-out" type="button">取出</button><button id="dm-half" type="button">半浸</button><button id="dm-submerge" type="button">全浸</button></div>
+</div>
+<p class="hint" id="dm-progress-note" role="status"></p><p class="error" id="dm-action-error" role="alert" hidden></p>
+</div>
+<form id="dm-volume-form" novalidate autocomplete="off"><div class="time-in">
+<label for="dm-volume-guess">样品体积 <small>cm³</small></label><input id="dm-volume-guess" type="text" inputmode="decimal" placeholder="末读−初读" aria-describedby="dm-progress-note"><div class="buttons"><button id="dm-volume-check" type="submit">核对</button><button id="dm-volume-estimate" type="submit" hidden disabled title="初读、末读各取最近刻线，正中取高，再相减">按刻度估读</button></div>
+</div><p id="dm-volume-status" class="hint" role="status"></p></form>
+<details id="dm-config" class="advanced"><summary>调整样品和量筒</summary>
+<form id="dm-form" novalidate autocomplete="off">
+<div class="fields">
+<label for="dm-mass">样品质量 <small>g</small></label><input id="dm-mass" type="text" inputmode="decimal" value="84">
+<label for="dm-volume">样品体积 <small>cm³</small></label><input id="dm-volume" type="text" inputmode="decimal" value="30">
+<label for="dm-water">初始水量 <small>mL</small></label><input id="dm-water" type="text" inputmode="decimal" value="70">
+<label for="dm-capacity">量筒容量 <small>mL</small></label><select id="dm-capacity"><option value="200">200</option><option value="250">250</option></select>
+</div><p class="hint">样品 5–500 g，体积 5–120 cm³，初水 20–180 mL。</p><div class="buttons"><button id="dm-apply" type="submit">应用，开始新一轮</button></div>
+</form><p class="hint" id="dm-config-status" role="status"></p><p class="error" id="dm-config-error" role="alert" hidden></p>
+</details>
+<details class="camera"><summary>微调视角</summary><div class="tools">
+<div class="buttons"><button id="dm-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="dm-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="dm-view-reset" type="button">复位视角</button><button id="dm-display-2d" type="button" aria-controls="dm-viewport" aria-pressed="false" disabled>二维测量</button></div>
+<span class="hint" id="dm-angle"></span></div></details>
+</aside>
+<details class="evidence" aria-label="称量账本与迁移题"><summary>证据与手记</summary>
+<div class="tools"><div class="buttons"><button id="dm-store" type="button">保存这轮证据</button><button id="dm-clear" type="button" disabled>清空手记</button></div></div>
+<label class="theory"><input id="dm-transfer" type="checkbox">打开一道离屏题</label>
+<div id="dm-question" hidden>
+<fieldset class="guess"><legend>把另一个样品放入量筒，从 55 mL 到 75 mL，已完全浸没且没溢出。体积取哪一个？</legend>
+<label><input type="radio" id="dm-transfer-prediction" name="dm-transfer-prediction" value="difference">20 cm³</label><label><input type="radio" name="dm-transfer-prediction" value="final">75 cm³</label><label><input type="radio" name="dm-transfer-prediction" value="partial">55 cm³</label></fieldset><button id="dm-transfer-check" type="button" disabled>核对</button></div>
+<p class="hint" id="dm-evidence-status" role="status"></p><div id="dm-evidence"></div>
+</details></div></div>
+<footer><details><summary>模型边界</summary><p>只测不吸水、不溶于水的固体。忽略气泡、夹持器和接触造成的读数差异。虚拟样品受支架控制，不由浮沉决定位置。超过容量不产生有效读数；不是实物器材操作说明。</p></details><a href="../learning/routes.html?route=middle-measurement&amp;node=density-measure#route-workbench">返回知识路径</a></footer>
+<p id="dm-full-status" class="hint" role="status"></p>
+</main></body></html>

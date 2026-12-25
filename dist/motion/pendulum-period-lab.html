@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>摆长和周期｜科学实验剧场</title>
+<link rel="stylesheet" href="pendulum-period-lab.css">
+</head>
+<body>
+<main>
+<header><h1>摆长和周期</h1><a id="graph-return" href="../learning/routes.html?route=method&amp;node=compare-one#route-workbench">学习路径</a></header>
+<div class="bench">
+<section class="model" aria-label="双单摆实验装置">
+  <div class="viewport" id="pendulum-viewport" data-render-mode="2d">
+    <canvas id="pendulum-canvas" tabindex="-1" hidden aria-label="三维双单摆。计时前可拖 A/B 实体长度尺指针设置摆长。有限角度模式可在计时前拖 B 球，或近看时拨角尺指针设置释放角；拖空白或用方向键旋转，加减键缩放，Home 回正。"></canvas>
+    <div id="pendulum-diagram" aria-label="二维双单摆"></div>
+  </div>
+  <div id="view-tools" class="views" role="group" aria-label="观察视角" hidden>
+    <button id="view-front" type="button" aria-pressed="true">回正</button>
+    <button id="view-top" type="button" aria-pressed="false">俯视</button>
+    <button id="view-b-angle" type="button" aria-pressed="false" title="正对 B 摆角尺。有限角度模式计时前可拨指针；再次按下回双摆全景">读 B 角尺</button>
+    <button id="zoom-out" type="button" aria-label="缩小模型">−</button>
+    <button id="zoom-in" type="button" aria-label="放大模型">＋</button>
+  </div>
+</section>
+<section class="controls" aria-label="设置摆长和计时">
+  <div class="dials">
+    <label for="length-a">A 摆长 <output id="length-a-value">0.25 m</output></label>
+    <input type="range" id="length-a" min=".20" max="1.20" value=".25" step=".01">
+    <label for="length-b">B 摆长 <output id="length-b-value">1.00 m</output></label>
+    <input type="range" id="length-b" min=".20" max="1.20" value="1.00" step=".01">
+  </div>
+  <div class="meters" aria-label="计时器读数">
+    <section class="meter" id="meter-a"><b>A</b><output id="clock-a" aria-live="off">—</output><span>秒</span><div class="lap-row"><output class="lap" id="laps-a" aria-live="off">0/10</output><output id="period-a" class="period" aria-label="A 十次摆动的平均周期" hidden></output></div></section>
+    <section class="meter" id="meter-b"><b>B</b><output id="clock-b" aria-live="off">—</output><span>秒</span><div class="lap-row"><output class="lap" id="laps-b" aria-live="off">0/10</output><output id="period-b" class="period" aria-label="B 十次摆动的平均周期" hidden></output></div></section>
+  </div>
+  <p id="pendulum-note" role="status" aria-live="polite">同向经过最低点，才算一次完整摆动。</p>
+  <div class="actions">
+    <button id="run" type="button">开始计时</button>
+    <button id="reset" type="button">重来</button>
+    <button id="speed" type="button" aria-label="播放速度：1 倍" aria-pressed="false">1×</button>
+  </div>
+  <details id="other-conditions"><summary>摆球质量与释放角</summary>
+    <label for="mass-a">A <output id="mass-a-value">0.10 kg</output></label><input type="range" id="mass-a" min=".05" max=".50" step=".01" value=".10">
+    <label for="mass-b">B <output id="mass-b-value">0.10 kg</output></label><input type="range" id="mass-b" min=".05" max=".50" step=".01" value=".10">
+    <label for="release-angle">释放角</label><select id="release-angle" aria-label="释放角方案"><option value="small">双摆 5°（小角度）</option><option id="finite-release" value="finite">A 5° / B 15°（有限角度）</option></select>
+    <label id="angle-b-label" for="angle-b" title="计时前也可直接拖 B 摆球" hidden>B 释放角 <output id="angle-b-value">15°</output></label><input id="angle-b" type="range" min="5" max="15" value="15" step="1" hidden>
+    <span>B 此刻摆角</span><output id="pendulum-b-signed" aria-label="B 此刻的有符号摆角，模拟读数" aria-live="off">—</output>
+  </details>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>摆长从支点量到球心。固定刻度只作摆球竖直下垂时的测长参考，摆动中的竖直高度不是摆长。同一重力、无阻力。默认双摆 5° 采用小角度近似；振幅对照按有限角度计算，A 从 5° 释放，B 可调 5° 至 15°。B 角尺以杆竖直为 0°，向原释放侧偏为正；最小分格 1°。「此刻摆角」是同一模拟位置的数值，不是预设的释放角。角尺只显示运动，不计额外惯量。秒数是模拟计时，不是实物测量。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=65">高中物理实验目录第 39 项</a></details></footer>
+<noscript>启用 JavaScript 后可操作。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="pendulum-period-core.js"></script>
+<script src="pendulum-period-evidence.js"></script>
+<script src="pendulum-period-stage.js"></script>
+<script src="pendulum-period-lab.js"></script>
+</body>
+</html>

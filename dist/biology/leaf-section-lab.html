@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>叶片的结构 · 科学实验剧场</title><link rel="stylesheet" href="leaf-section-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script><script defer src="leaf-section-core.js"></script>
+<script defer src="leaf-section-stage.js"></script><script defer src="leaf-section-evidence.js"></script><script defer src="leaf-section-lab.js"></script>
+<script defer src="../learning/k12-bench-return.js"></script>
+</head><body><a class="skip" href="#lf-lab">跳到教具</a>
+<header class="mast"><a data-k12-return href="../learning/routes.html?route=middle-leaf&amp;node=leaf-section#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>叶片剖面</h1><button id="lf-full" type="button">投屏全屏</button></div>
+<div class="lab" id="lf-lab">
+<section class="theater" aria-label="叶片三维剖面">
+<div class="view-strip"><div class="views" role="group" aria-label="观察机位">
+<button id="lf-section-mode" type="button" aria-pressed="false">看整片叶</button>
+<button id="lf-orbit" type="button" aria-pressed="true">自由 3D</button><button id="lf-front" type="button" aria-pressed="false">正看剖面</button><button id="lf-top" type="button" aria-pressed="false">俯视</button>
+</div><div class="buttons projection"><button id="lf-full-tools" type="button" aria-pressed="false" hidden>显示实验控件</button><button id="lf-exit" type="button" hidden>退出全屏</button></div></div>
+<div class="viewport" id="lf-viewport"><canvas id="lf-canvas" tabindex="0" aria-label="拖动或用方向键环视叶片与各层组织"></canvas>
+<div id="lf-fallback" hidden><p>当前设备未开启 3D，仍可看剖面并调参数。</p><div id="lf-diagram"></div></div></div>
+<div class="timeline">
+<div class="cut-title"><label for="lf-section">剖面视野</label><output id="lf-where" for="lf-section">截到主脉横宽 0%</output></div>
+<div class="sweep"><input id="lf-section" type="range" min="0" max="100" step="1" value="32">
+<div class="legend"><span>叶缘</span><span>主脉</span></div></div>
+</div></section>
+<aside class="panel" aria-label="剖面和水汽模型参数">
+<div class="quick-range">
+<div class="metric-slider"><div class="slider-caption"><label for="lf-ap-slider">气孔开度</label><output id="lf-ap-now">60%</output></div>
+<input id="lf-ap-slider" type="range" min="0" max="100" step="1" value="60"></div>
+<div class="metric-slider"><div class="slider-caption"><label for="lf-rh-slider">相对湿度</label><output id="lf-rh-now">40%</output></div>
+<input id="lf-rh-slider" type="range" min="0" max="100" step="1" value="40"></div>
+</div>
+<div id="lf-overview" class="readouts"><article><div><strong>相对水汽通量</strong><small>模型指数，不是实测水量</small></div><output id="lf-flux">—</output></article></div>
+<p id="lf-phase" class="hint"></p>
+<div class="buttons quick-actions"><button id="lf-close" type="button">完全闭孔</button><button id="lf-saturated" type="button">湿度 100%</button></div>
+</aside>
+<details class="options"><summary>机位与精确设置</summary><div class="options-inner">
+<div class="tools camera"><div class="buttons">
+<button id="lf-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="lf-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="lf-view-reset" type="button">复位视角</button>
+</div><span id="lf-angle" class="hint"></span></div>
+<div class="tools samples"><div class="buttons"><button id="lf-blade" type="button">看叶肉与气孔</button><button id="lf-midrib" type="button">看主脉</button></div>
+<button id="lf-motion" type="button" aria-pressed="true">水汽方向提示</button></div>
+<div class="tools layer"><label for="lf-highlight">高亮组织</label><select id="lf-highlight">
+<option value="none">不高亮</option><option value="cuticle">上侧角质层</option><option value="upper-epidermis">上表皮</option><option value="palisade">栅栏组织</option><option value="spongy">海绵组织</option><option value="air-spaces">组织气隙</option><option value="lower-epidermis">下表皮</option><option value="lower-cuticle">下侧角质层</option><option value="stoma">气孔</option><option value="guard-cells">保卫细胞</option><option value="midrib">主脉</option><option value="xylem">木质部</option><option value="phloem">韧皮部</option></select></div>
+<p id="lf-location-note" class="hint" role="status"></p>
+<form id="lf-form" autocomplete="off" novalidate>
+<div class="fields"><label for="lf-aperture">模型气孔开度 <small>%</small></label><input type="text" id="lf-aperture" inputmode="decimal" value="60">
+<label for="lf-humidity">空气相对湿度 <small>%</small></label><input type="text" id="lf-humidity" inputmode="decimal" value="40"></div>
+<div class="buttons"><button id="lf-apply" type="submit" class="primary">应用参数</button></div>
+</form>
+<p id="lf-params-status" class="hint" role="status"></p><p id="lf-error" class="error" role="alert" hidden></p>
+<button id="lf-home" type="button">恢复示例</button>
+</div></details>
+<details class="evidence" aria-label="叶片组织和水汽的观察证据"><summary>观察手记</summary><div class="evidence-inner">
+<div class="tools"><h2>同样开着气孔，湿度变了会怎样？</h2><div class="buttons"><button id="lf-store" type="button">存本次观察</button><button id="lf-clear" type="button" disabled>清空手记</button></div></div>
+<fieldset class="guess"><legend>气孔还张开，模型空气湿度达到 100% 时，还有净水汽流吗？</legend>
+<label><input type="radio" name="lf-prediction" value="yes">有</label><label><input type="radio" name="lf-prediction" value="no">没有</label></fieldset>
+<button id="lf-check" type="button" disabled>核对预测</button><p id="lf-evidence-status" class="hint" role="status"></p><div id="lf-evidence"></div>
+</div></details></div>
+<footer><details><summary>模型边界与出处</summary><p>一片常见陆生双子叶的典型化剖面，不代表所有植物、物种与显微观察。相对量只在固定温度、充分供水的虚拟模型下成立；不含角质层水损失，不计风和叶温差。箭头只示意水汽外出方向，不是可见蒸汽或分子数。</p>
+<p><a href="https://openstax.org/books/biology-2e/pages/30-4-leaves" rel="noreferrer">叶片组织</a> · <a href="https://openstax.org/books/biology-2e/pages/30-5-transport-of-water-and-solutes-in-plants" rel="noreferrer">气孔与水的运输</a></p></details>
+<a data-k12-return href="../learning/routes.html?route=middle-leaf&amp;node=leaf-section#route-workbench">返回知识路径</a></footer><p id="lf-full-status" class="hint" role="status"></p>
+</main></body></html>

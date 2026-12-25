@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光电效应 · 科学实验剧场</title><link rel="stylesheet" href="photoelectric-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="photoelectric-core.js"></script><script defer src="photoelectric-stage.js"></script><script defer src="photoelectric-evidence.js"></script>
+<script defer src="photoelectric-lab.js"></script>
+</head><body><a class="skip" href="#pe-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=high-quantum&amp;node=photoelectric-effect#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>把低频光调得更亮，能打出电子吗？</h1><button id="pe-full" type="button">投屏全屏</button></div>
+<div id="pe-lab" class="lab">
+<section class="theater" aria-label="三维光电管实验台">
+<div class="tools"><div role="group" class="buttons" aria-label="观察机位">
+<button id="pe-orbit" type="button" aria-pressed="true">自由 3D</button><button type="button" id="pe-front" aria-pressed="false">正面看电极</button><button type="button" id="pe-top" aria-pressed="false">从上面看</button>
+</div><button id="pe-exit" type="button" hidden>退出全屏</button></div>
+<div class="viewport" id="pe-viewport"><canvas id="pe-canvas" tabindex="0" aria-label="拖动或用方向键自由观察光电管；拨光源背面刻度盘可调频，亦可用频率输入框" title="点光源尾盘刻度或转动中央旋钮可调频，其余区域拖动观察"></canvas><div id="pe-fallback" hidden></div></div>
+<div class="readouts" id="pe-overview"></div>
+</section>
+<aside class="panel" aria-label="频率、反向电压及其他条件">
+<form novalidate autocomplete="off" id="pe-form">
+<div class="fields primary-fields">
+<label for="pe-f-value" class="knob-label">频率 <small>THz</small></label><input type="text" inputmode="decimal" id="pe-f-value" value="500"><input type="range" id="pe-f" min="350" max="1100" step="1" value="500" aria-label="即时调节频率，太赫兹">
+<label for="pe-reverse-value" class="knob-label">反向电压 <small>V</small></label><input type="text" inputmode="decimal" id="pe-reverse-value" value="0"><input type="range" id="pe-reverse" min="0" max="3" step="0.01" value="0" aria-label="即时调节反向电压大小，伏">
+</div>
+<div class="buttons setup-actions"><button type="submit" id="pe-apply">应用精确值</button><button type="button" id="pe-reset">恢复示例</button></div>
+<p class="hint" id="pe-param-status" role="status"></p><p class="error" id="pe-error" role="alert" hidden></p>
+<details class="instrument-more">
+<summary>材料、通量与对照</summary>
+<div class="fields">
+<label for="pe-work-value" class="knob-label">逸出功 <small>eV</small></label><input type="text" inputmode="decimal" id="pe-work-value" value="2.3"><input type="range" id="pe-work" min="1.5" max="4.2" step="0.01" value="2.3" aria-label="即时调节逸出功，电子伏特">
+<label for="pe-flux-value" class="knob-label">光子通量 <small>%</small></label><input type="text" inputmode="decimal" id="pe-flux-value" value="20"><input type="range" id="pe-flux" min="0" max="100" step="1" value="20" aria-label="即时调节相对光子通量，百分比">
+</div>
+<div class="buttons presets" role="group" aria-label="实验对照">
+<button id="pe-low" type="button" type="button">低频、高通量</button><button id="pe-high" type="button" type="button">过阈、低通量</button><button id="pe-flux-up" type="button" type="button">只把通量调到 80%</button><button id="pe-block" type="button" type="button">加 0.80 V 反向电压</button>
+</div>
+<p class="hint">同频时，增加通量只增加光子数，不提高单个光子的能量。</p>
+</details>
+</form>
+</aside>
+<details class="view-extra">
+<summary>视角与示意</summary>
+<div class="tools camera">
+<div class="buttons"><button id="pe-yaw" type="button" aria-label="水平转 30 度">横转 30°</button>
+<button id="pe-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="pe-view-reset" type="button">复位视角</button></div>
+<div class="buttons"><label><input id="pe-photons" type="checkbox" checked>光子示意</label><label><input id="pe-electrons" type="checkbox" checked>电子示意</label><label><input id="pe-motion" type="checkbox">动态示意</label></div><span id="pe-angle" class="hint"></span></div>
+<p class="hint stage-hint">符号和速度仅作示意，不可见波段用文字标记。</p>
+</details>
+<section class="evidence" aria-label="对照图与取证">
+<div class="tools"><h2>为什么有时收不到电子？</h2><div class="buttons"><button id="pe-store" type="button">存这组条件</button><button id="pe-clear" type="button" disabled>清空记录</button></div></div>
+<fieldset class="guess"><legend>低于材料阈值时，只增加光子通量，会有电子逸出吗？</legend><label><input type="radio" name="pe-prediction" value="yes">会</label><label><input type="radio" name="pe-prediction" value="no">不会</label></fieldset>
+<div class="tools"><button id="pe-check" type="button" disabled>核对预测</button><label class="theory"><input id="pe-theory" type="checkbox">显示理想公式与参考线</label></div>
+<p class="hint" id="pe-evidence-status" role="status"></p><div id="pe-evidence"></div>
+</section></div>
+<footer><details><summary>模型边界</summary><p>单色光、理想材料、真空管内无碰撞。示意不计算发射率、仪表电流、表面状态或实际器件性能，不能替代实物实验或设备使用说明。恰到能量阈值只标边界，不画正动能电子。</p></details><a href="../learning/routes.html?route=high-quantum&amp;node=photoelectric-effect#route-workbench">返回知识路径</a></footer>
+<p id="pe-full-status" class="hint" role="status"></p>
+</main></body></html>

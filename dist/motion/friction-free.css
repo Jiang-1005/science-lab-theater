@@ -1,0 +1,39 @@
+.fr-free-form{display:grid;gap:.38rem;padding:.24rem 0 .5rem;border-bottom:1px solid #c6e0df}
+.fr-free-title{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.fr-free-title h2{font-size:.98rem;margin:0}
+.fr-free-title button{min-height:32px}.fr-free-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.31rem .38rem}
+.fr-free-grid label{display:grid;gap:.12rem;font-size:.76rem;color:#38616b;font-weight:650}
+.fr-free-grid input{width:100%;min-width:0;min-height:38px;padding:.26rem .36rem;border:1px solid #adcbcc;border-radius:.36rem;background:#fff;color:#155947;font:inherit;font-weight:700}
+.fr-free-grid [aria-invalid=true]{outline:2px solid #a85238;outline-offset:-1px}
+.fr-free-form [type=submit]{background:#176a5f;color:#fff;border-color:#176a5f;min-height:38px}
+.fr-free-form [type=submit]:hover{background:#11544b;color:#fff}
+.fr-free-feedback{background:#edf8f1;color:#245e55;border-radius:.35rem;padding:.34rem .4rem;margin:0;font-size:.78rem}
+.fr-free-feedback[data-tone=error]{background:#fff1e1;color:#783d27}
+#friction-journal table{min-width:780px}
+
+/* Start with the instrument and pull controls, not a setup lesson. */
+.mast{min-height:35px}.title-row{margin:.26rem 0 .45rem}.title-row h1{font-size:clamp(1.5rem,2.8vw,2.25rem)}
+.bar.fr-viewbar{justify-content:space-between}.fr-viewbar button,.console>.options button {min-height:44px}
+.fr-viewmore{font-size:.84rem}.fr-viewmore[open]{flex:1 0 100%;border-top:1px solid var(--line)}
+summary{min-height:44px;align-content:center;font-weight:640;cursor:pointer}
+.readings{grid-template-columns:repeat(4,minmax(0,1fr))}.readings .fr-contact{background:#e6f1fb}.readings .fr-contact dd{color:#225d83}
+.readings dd{white-space:nowrap;font-size:clamp(.85rem,1.6vw,1.25rem)}
+.console{gap:.38rem}
+.console>.manual{border:0;padding:0;justify-content:flex-start;flex-wrap:wrap}
+.console>.manual .badge{margin-left:auto;padding:.18rem .5rem}
+.console input[type=range]{min-height:44px}
+.console>.options{gap:.45rem;flex-wrap:wrap}.console>.options button:first-child{background:var(--teal);border-color:var(--teal);color:#fff}
+.console>.options .vector{min-height:44px}
+#friction-status{margin:0;min-height:0}#friction-status:empty{display:none}
+.fr-extra{border-top:1px solid var(--line);margin-top:.2rem}.fr-extra summary{font-size:.86rem}
+.fr-free-form{border-bottom:0}.fr-free-form input{min-height:44px}
+.fr-records:not([open]){padding-block:0}.fr-records #friction-chart{margin-block:.3rem 0}
+.fr-records #friction-journal{box-shadow:none}
+@media(max-width:620px){
+  .mast{min-height:32px}.title-row{margin:.18rem 0 .38rem}
+  .viewport{height:clamp(200px,60vw,351px)}
+  .readings>div{padding:.39rem .33rem}
+  .readings dt{font-size:.71rem}
+  .console{padding:.49rem .59rem}
+}
+
+.fr-quick-record{margin:0;align-self:start;min-height:44px}.fr-quick-record:disabled{display:none}

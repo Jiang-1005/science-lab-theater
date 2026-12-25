@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分子搭建台 · 科学实验剧场</title><link rel="stylesheet" href="molecule-builder-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="reaction-rate-orbit.js"></script><script defer src="molecule-builder-core.js"></script>
+<script defer src="molecule-builder-stage.js"></script><script defer src="molecule-builder-evidence.js"></script><script defer src="molecule-builder-lab.js"></script>
+</head><body><a class="skip" href="#mb-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=high-molecules&amp;node=ball-stick#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>分子搭建台</h1><button id="mb-full" type="button">投屏全屏</button></div>
+<div class="lab" id="mb-lab">
+<section class="theater" aria-label="分子球棍 3D 舞台">
+<div class="tools model-bar"><div class="buttons" role="group" aria-label="观察机位">
+<button id="mb-orbit" type="button" aria-pressed="true">自由 3D</button>
+<button id="mb-front" type="button" aria-pressed="false">正面</button>
+<button id="mb-top" type="button" aria-pressed="false">俯视</button>
+</div><div id="mb-model" class="current-reference" role="status" hidden></div><div class="buttons"><button id="mb-full-tools" type="button" aria-pressed="false" hidden>显示搭建控件</button><button id="mb-exit" type="button" hidden>退出全屏</button></div></div>
+<div class="viewport" id="mb-viewport">
+<canvas id="mb-canvas" tabindex="0" aria-label="拖动或用方向键环视；轻点球选中原子"></canvas>
+<p id="mb-empty" class="empty">取一个原子开始搭建。</p>
+<div id="mb-fallback" hidden><p>当前设备未开启 3D。可用二维观察和原子列表继续搭建。</p><div id="mb-diagram"></div></div>
+</div>
+<div class="tools camera"><div class="buttons">
+<button id="mb-yaw" type="button" aria-label="水平转 30 度">横转</button><button id="mb-pitch" type="button" aria-label="竖直转 30 度">竖转</button><button id="mb-view-reset" type="button">复位视角</button>
+</div><span id="mb-angle" class="hint"></span></div>
+<div class="tools domains"><button id="mb-domains" type="button" aria-pressed="false">孤对电子域</button></div>
+</section>
+<aside class="panel" aria-label="球棍编辑器">
+<div class="atom-palette" role="group" aria-label="添加原子">
+<button data-add="H" aria-label="添加氢 H" type="button"><b>H</b><span>氢</span></button>
+<button data-add="C" aria-label="添加碳 C" type="button"><b>C</b><span>碳</span></button>
+<button data-add="N" aria-label="添加氮 N" type="button"><b>N</b><span>氮</span></button>
+<button data-add="O" aria-label="添加氧 O" type="button"><b>O</b><span>氧</span></button>
+</div>
+<div class="buttons" role="group" aria-label="搭建编辑"><button id="mb-undo" type="button" disabled>撤回</button><button id="mb-clear" type="button" disabled>清空</button></div>
+<div id="mb-atoms" class="buttons atoms" role="group" aria-label="选取工作台上的原子"><span class="hint">这里会列出已取的原子。</span></div>
+<div class="selection"><p id="mb-selection" class="hint">选两个原子可以连键。</p>
+<button id="mb-rem-atom" type="button" disabled>删除所选原子</button></div>
+<div class="bonds"><div class="tools"><label for="mb-order">键级</label><select id="mb-order"><option value="1">单键</option><option value="2">双键</option><option value="3">三键</option></select></div>
+<div class="buttons"><button id="mb-bond" class="primary" type="button" disabled>连接所选</button><button id="mb-rem-bond" type="button" disabled>断开所选键</button></div>
+<ul id="mb-bond-list" aria-label="已连的键"></ul></div>
+<p id="mb-notice" class="hint" role="status"></p><p id="mb-error" class="error" role="alert" hidden></p>
+</aside>
+<section class="evidence" aria-label="分子结构证据">
+<div class="tools"><h2>搭两组，再比较</h2><div class="buttons"><button id="mb-store" type="button" disabled>存本次结构</button><button id="mb-erase" type="button" disabled>清空手记</button></div></div>
+<fieldset class="guess"><legend>水和二氧化碳的中心都接两个原子。形状一样吗？</legend>
+<label><input type="radio" name="mb-prediction" value="same">一样</label>
+<label><input type="radio" name="mb-prediction" value="different">不一样</label></fieldset>
+<button id="mb-check" type="button" disabled>核对预测</button><p id="mb-evidence-status" class="hint" role="status"></p><div id="mb-evidence"></div>
+</section>
+</div>
+<footer><details><summary>模型边界与出处</summary><p>球棍间距和球的大小用于看清结构，不代表真实原子半径或键长。键级约束只适用这套中性示例；草图不是结构或化学稳定性鉴定。孤对显示的是电子域示意，不是静止的点。</p>
+<p><a href="https://openstax.org/books/chemistry-2e/pages/7-6-molecular-structure-and-polarity" rel="noreferrer">典型分子的空间结构</a></p></details>
+<a href="../learning/routes.html?route=high-molecules&amp;node=ball-stick#route-workbench">返回知识路径</a></footer>
+<p id="mb-full-status" class="hint" role="status"></p>
+</main></body></html>

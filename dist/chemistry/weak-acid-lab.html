@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>弱酸稀释 · 科学实验剧场</title>
+<link rel="stylesheet" href="weak-acid-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="weak-acid-core.js"></script><script defer src="weak-acid-stage.js"></script><script defer src="weak-acid-evidence.js"></script><script defer src="weak-acid-lab.js"></script>
+</head><body>
+<a class="skip" href="#weak-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=solutions&amp;node=weak-acid-dilution#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>弱酸稀释</h1><button id="weak-fullscreen" type="button">投屏全屏</button></div>
+<div class="lab" id="weak-lab" aria-label="弱酸稀释前后虚拟对照">
+<section class="theater" aria-label="同一份酸的两种比较状态">
+<div class="toolbar viewbar"><div class="views" role="group" aria-label="观察视角">
+<button id="weak-orbit" type="button" aria-pressed="true">自由 3D</button><button id="weak-front" type="button" aria-pressed="false">正面数据</button><button id="weak-view-reset" type="button">复位视角</button><button id="weak-read-scale" type="button" aria-pressed="false" hidden>近看液位</button><button id="weak-read-ph" type="button" aria-pressed="false" hidden>近看 pH 尺</button></div>
+<a href="#weak-controls" class="jump">跳到参数</a><button id="weak-exit-full" type="button" hidden>退出全屏</button></div>
+<div id="weak-viewport" class="viewport" tabindex="0" aria-label="虚拟双容器，可拖动或用方向键旋转。">
+<canvas id="weak-canvas" aria-hidden="true"></canvas>
+<div class="side" id="weak-side" hidden>
+<div><span>原液 · 相对体积</span><strong>1</strong></div>
+<div><span>稀释后 · 相对体积</span><strong id="weak-visual-factor">—</strong></div>
+<p>相对体积只作数值比较，下方可读电离比例和离子浓度。</p>
+</div>
+</div>
+<div class="read-and-set">
+<div id="weak-controls" class="bench-parameter" tabindex="-1">
+<form id="weak-form" class="parameter-row" autocomplete="off" novalidate aria-label="虚拟稀释参数">
+<label><span>初始浓度 <small>mol/L</small></span><input id="weak-initial" type="number" min="0" max=".1" step="any" inputmode="decimal" value="0.1" aria-label="初始形式浓度，mol/L" aria-describedby="weak-initial-guide"></label>
+<label><span>稀释倍数 <small>×</small></span><input id="weak-factor" type="number" min="1" max="100" step="any" inputmode="decimal" value="10"></label>
+<button id="weak-apply" class="primary" type="submit">应用参数</button>
+</form></div>
+<table class="measure paired-readings" aria-label="两杯的同轮读数">
+<colgroup><col class="measure-label"><col><col></colgroup>
+<thead><tr><td></td><th scope="col">原液</th><th scope="col">稀释后</th></tr></thead>
+<tbody>
+<tr class="ratio"><th scope="row">电离比例</th><td id="weak-stock-alpha">—</td><td id="weak-diluted-alpha">—</td></tr>
+<tr><th scope="row">pH</th><td id="weak-stock-ph">—</td><td id="weak-diluted-ph">—</td></tr>
+<tr><th scope="row">[H₃O⁺] <small>mol/L</small></th><td id="weak-stock-h">—</td><td id="weak-diluted-h">—</td></tr>
+<tr><th scope="row">[A⁻] <small>mol/L</small></th><td id="weak-stock-anion">—</td><td id="weak-diluted-anion">—</td></tr>
+</tbody></table>
+<p id="weak-status" class="hint" role="status"></p>
+<div class="buttons bench-actions"><button id="weak-save" class="primary" type="button">记录本组</button><button id="weak-revert" type="button">还原</button></div>
+<p id="weak-history-status" class="hint" role="status"></p>
+<details class="bench-options">
+<summary>实验选项</summary>
+<p class="hint" id="weak-initial-guide">可输入 1e-12 至 0.1；输入 0 是纯水参照。</p>
+<div class="buttons"><button id="weak-ten" type="button">十倍稀释</button><button id="weak-no-dilution" type="button">不稀释</button><button id="weak-pure" type="button">纯水参照</button></div>
+<div class="option-view"><label><input id="weak-particles" type="checkbox"> 看示意粒子</label><button id="weak-read-aliquot" type="button" aria-pressed="false" hidden>近看等体积取样</button><span id="weak-angle" aria-label="视角读数"></span></div>
+<div class="weak-board-settings"><label id="weak-board-choice-wrap" hidden>量板 <select id="weak-board-choice" aria-label="量板内容"><option value="aliquot">等体积酸根</option><option value="stock">原液电荷</option><option value="diluted">稀释液电荷</option></select></label>
+<p id="weak-charge-values" class="hint" role="status" hidden></p>
+<div id="weak-charge-data" class="wcb" role="img" hidden><div><b>正</b><i class="wcb-plus"></i></div><div><b>负</b><i><span id="weak-charge-anion"></span><span id="weak-charge-oh"></span></i></div></div></div>
+</details>
+</div>
+<p id="weak-view-note" class="hint pad">同一份弱酸，只改变体积。粒子示意不用于计量。</p>
+</section>
+<section class="read-graph" aria-label="电离比例与离子浓度的证据图">
+<div class="toolbar"><h2>读图</h2><label><input id="weak-theory" type="checkbox"> 对照计算</label></div>
+<svg id="weak-graph" role="img" aria-label="电离比例、电离物种浓度与 pH" viewBox="0 0 860 430"></svg>
+</section>
+<section class="notebook" aria-label="对照记录，保留最近 8 组">
+<h2>对照记录（最近 8 组）</h2>
+<div class="table-wrap" tabindex="0" aria-label="最近 8 组稀释记录表"><table>
+<thead><tr><th scope="col">起始浓度</th><th scope="col">倍数</th><th scope="col">电离比例</th><th scope="col">[H₃O⁺] · mol/L</th><th scope="col">[A⁻] · mol/L</th><th scope="col">pH</th></tr></thead><tbody id="weak-records"></tbody>
+</table></div>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>理想稀溶液、25 °C，一元弱酸虚拟模型，计入水的自解离；不模拟活度、真实反应速率、仪器或任何配制操作。台中双游标只展示模型计算的 pH，不是电极测量；液色不表示酸度。酸总量以形式浓度×相对体积守恒。纯水里没有弱酸可谈电离比例。</p></details><a href="../learning/routes.html?route=solutions&amp;node=weak-acid-dilution#route-workbench">返回知识路径</a></footer>
+</main></body></html>

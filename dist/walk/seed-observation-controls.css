@@ -1,0 +1,34 @@
+.seed-observation-hall-controls{
+ box-sizing:border-box;width:min(100%,312px);margin:0;padding:1px 4px;
+ display:grid;grid-template-columns:minmax(0,1fr);gap:2px;
+ border:1px solid #94aca3;border-radius:9px;background:#f8faf1;color:#294247;
+ font:650 .76rem/1.18 system-ui,sans-serif;box-shadow:0 3px 12px #17364120;
+}
+.seed-observation-hall-controls[hidden],.seed-observation-hall-controls [hidden]{display:none!important}
+.seed-hall-observation{
+ margin:0;padding:0 3px;height:16px;line-height:16px;min-width:0;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none;
+}
+.seed-observation-hall-controls[data-seed-source="sample"] .seed-hall-observation{color:#78441d;font-weight:770}
+.seed-observation-hall-controls :is(button,select,input){
+ box-sizing:border-box;min-height:44px;min-width:44px;margin:0;padding:0 .22rem;
+ border:1px solid #91a89f;border-radius:6px;background:#fff;color:#254247;font:inherit;
+ pointer-events:auto;touch-action:manipulation;
+}
+.seed-observation-hall-controls :is(button,select,input):focus-visible{outline:2px solid #185f92;outline-offset:1px}
+.seed-observation-hall-controls :is(button,select,input):disabled{opacity:.56}
+.seed-hall-row{display:flex;gap:4px;align-items:stretch;min-height:44px;min-width:0}
+.seed-hall-row > :is(button,select){flex:1 1 auto;white-space:nowrap}
+.seed-hall-row > :is([data-seed-field="tray"],[data-seed-field="look"]){min-width:47px}
+.seed-hall-row > [data-seed-field="day"]{min-width:65px}
+.seed-hall-row > [data-seed-action="near"]{min-width:48px}
+.seed-hall-row > [data-seed-action="record"],.seed-hall-entry [data-seed-action="save"]{background:#245f51;color:#fff;border-color:#245f51}
+.seed-hall-entry{
+ display:grid;grid-template-columns:minmax(48px,1fr) 44px 44px;
+ margin:0;gap:4px;flex:1 1 auto;min-width:0;
+}
+.seed-hall-entry input{width:100%;font-size:.91rem;font-variant-numeric:tabular-nums}
+.seed-hall-setup{
+ display:grid;grid-template-columns:minmax(57px,1fr) minmax(57px,1fr) 44px minmax(56px,1fr);
+ gap:4px;min-width:0;
+}

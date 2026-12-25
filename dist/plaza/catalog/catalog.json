@@ -1,0 +1,4405 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "paths": [
+      "/learning/routes-data.js",
+      "/learning/routes-facets.js",
+      "/learning/map.js"
+    ],
+    "stagePolicy": "明确教材用教材限定；目录只写所标年级段，不推断全国开课年份。仅有学段时 grades 留空。",
+    "pathMode": "same-origin root-static"
+  },
+  "subjects": [
+    {
+      "id": "science",
+      "label": "科学",
+      "interactiveCount": 12
+    },
+    {
+      "id": "math",
+      "label": "数学",
+      "interactiveCount": 6
+    },
+    {
+      "id": "physics",
+      "label": "物理",
+      "interactiveCount": 28
+    },
+    {
+      "id": "chemistry",
+      "label": "化学",
+      "interactiveCount": 13
+    },
+    {
+      "id": "biology",
+      "label": "生物",
+      "interactiveCount": 7
+    },
+    {
+      "id": "geography",
+      "label": "地理",
+      "interactiveCount": 2
+    },
+    {
+      "id": "information",
+      "label": "信息科技",
+      "interactiveCount": 3
+    },
+    {
+      "id": "technology",
+      "label": "通用技术",
+      "interactiveCount": 1
+    },
+    {
+      "id": "method",
+      "label": "实验方法",
+      "interactiveCount": 0
+    }
+  ],
+  "stages": [
+    {
+      "id": "primary",
+      "label": "小学",
+      "grades": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "id": "middle",
+      "label": "初中",
+      "grades": [
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "id": "high",
+      "label": "高中",
+      "grades": [
+        10,
+        11,
+        12
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "sound-wave",
+      "title": "音调和振幅",
+      "href": "/acoustics/sound-wave-lab.html",
+      "url": "/acoustics/sound-wave-lab.html",
+      "appUrl": "/acoustics/sound-wave-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "声音",
+        "频率",
+        "波形",
+        "振膜",
+        "音调",
+        "响度",
+        "发声振动",
+        "音色",
+        "谐波"
+      ],
+      "description": "比较频率、相对振幅和音色，观察合成波形，可试听；不测实际响度。",
+      "summary": "比较频率、相对振幅和音色，观察合成波形，可试听；不测实际响度。",
+      "routes": [
+        {
+          "routeId": "optics",
+          "nodeId": "sound-pitch-amplitude",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=optics&node=sound-pitch-amplitude#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=39",
+          "title": "初中物理实验目录原文：书页 36"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "moon-phase",
+      "title": "月相观察",
+      "href": "/astronomy/moon-phase-lab.html",
+      "url": "/astronomy/moon-phase-lab.html",
+      "appUrl": "/astronomy/moon-phase-lab.html",
+      "kind": "demonstration",
+      "kindLabel": "交互演示",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        5,
+        6
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "5–6年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学科学实验目录原文：书页 16",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=19"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（原目录年级段）",
+          "source": {
+            "title": "小学科学实验目录原文：书页 16",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=19"
+          }
+        }
+      ],
+      "aliases": [
+        "新月",
+        "上弦",
+        "下弦",
+        "太阳"
+      ],
+      "description": "打开月相观察",
+      "summary": "打开月相观察",
+      "routes": [
+        {
+          "routeId": "primary-astronomy",
+          "nodeId": "moon-phase",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-astronomy&node=moon-phase#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=19",
+          "title": "小学科学实验目录原文：书页 16"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "plant-cell-model",
+      "title": "植物细胞搭建",
+      "href": "/biology/cell-model.html",
+      "url": "/biology/cell-model.html",
+      "appUrl": "/biology/cell-model.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "biology",
+      "subjects": [
+        "biology"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "biology",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "洋葱表皮",
+        "叶肉",
+        "细胞结构",
+        "叶绿体"
+      ],
+      "description": "分别给洋葱内表皮和典型绿色叶肉放置模型部件，再剖开检查。",
+      "summary": "分别给洋葱内表皮和典型绿色叶肉放置模型部件，再剖开检查。",
+      "routes": [
+        {
+          "routeId": "biology",
+          "nodeId": "plant-cell-model",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=biology&node=plant-cell-model#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=44",
+          "title": "初中生物学实验目录原文：书页 41"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "chest-breathing",
+      "title": "胸廓与呼吸",
+      "href": "/biology/chest-breathing-lab.html",
+      "url": "/biology/chest-breathing-lab.html",
+      "appUrl": "/biology/chest-breathing-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "biology",
+      "subjects": [
+        "biology"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "biology",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "肺",
+        "吸气",
+        "呼气",
+        "膈肌"
+      ],
+      "description": "打开胸廓与肺的对照",
+      "summary": "打开胸廓与肺的对照",
+      "routes": [
+        {
+          "routeId": "middle-breathing",
+          "nodeId": "chest-breathing",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=middle-breathing&node=chest-breathing#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=46",
+          "title": "初中生物学实验目录原文：书页 43，第 34 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "circulation",
+      "title": "血液循环",
+      "href": "/biology/circulation-lab.html",
+      "url": "/biology/circulation-lab.html",
+      "appUrl": "/biology/circulation-lab.html",
+      "kind": "demonstration",
+      "kindLabel": "交互演示",
+      "subject": "biology",
+      "subjects": [
+        "biology"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "biology",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "心脏",
+        "肺循环",
+        "体循环",
+        "动脉",
+        "静脉",
+        "动脉与静脉",
+        "肺静脉",
+        "心脏剖面",
+        "瓣膜"
+      ],
+      "description": "沿模型追踪肺循环和体循环。",
+      "summary": "沿模型追踪肺循环和体循环。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=46",
+          "title": "实验目录第31项：观察哺乳动物心脏的形态与结构"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "leaf-light",
+      "title": "叶片遮光对照",
+      "href": "/biology/leaf-light-lab.html",
+      "url": "/biology/leaf-light-lab.html",
+      "appUrl": "/biology/leaf-light-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "biology",
+      "subjects": [
+        "biology"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "biology",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "光合作用",
+        "淀粉",
+        "绿叶",
+        "光照",
+        "光照条件",
+        "绿叶在光下制造有机物",
+        "淀粉检出",
+        "遮光实验"
+      ],
+      "description": "在同一片叶上，用遮片盖住 A 或 B。",
+      "summary": "在同一片叶上，用遮片盖住 A 或 B。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=45",
+          "title": "初中生物实验目录第 24 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "leaf-section",
+      "title": "叶片剖面",
+      "href": "/biology/leaf-section-lab.html",
+      "url": "/biology/leaf-section-lab.html",
+      "appUrl": "/biology/leaf-section-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "biology",
+      "subjects": [
+        "biology"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "biology",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "气孔",
+        "维管束",
+        "表皮",
+        "叶肉"
+      ],
+      "description": "切换叶片剖面，观察表皮、叶肉、气孔和维管束。",
+      "summary": "切换叶片剖面，观察表皮、叶肉、气孔和维管束。",
+      "routes": [
+        {
+          "routeId": "middle-leaf",
+          "nodeId": "leaf-section",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=middle-leaf&node=leaf-section#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=45",
+          "title": "初中生物学实验目录原文：书页 42，第 20 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "meiosis-model",
+      "title": "减数分裂",
+      "href": "/biology/meiosis-lab.html",
+      "url": "/biology/meiosis-lab.html",
+      "appUrl": "/biology/meiosis-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "biology",
+      "subjects": [
+        "biology"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "biology",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "染色体",
+        "同源",
+        "姐妹染色单体"
+      ],
+      "description": "打开减数分裂模型",
+      "summary": "打开减数分裂模型",
+      "routes": [
+        {
+          "routeId": "high-biology",
+          "nodeId": "meiosis-model",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-biology&node=meiosis-model#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=74",
+          "title": "普通高中生物学实验目录原文：书页 71"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "microscope-plant",
+      "title": "植物细胞显微镜",
+      "href": "/biology/microscope-lab.html",
+      "url": "/biology/microscope-lab.html",
+      "appUrl": "/biology/microscope-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "biology",
+      "subjects": [
+        "biology",
+        "science"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "primary"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "biology",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        },
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（虚拟观察，不含制片）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第70项（书页13）",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=16"
+          },
+          "boundary": "只练虚拟洋葱表皮观察、视野定位与调焦；不替代显微镜实物操作或临时玻片制作。"
+        }
+      ],
+      "aliases": [
+        "目镜",
+        "物镜",
+        "调焦",
+        "洋葱",
+        "显微观察"
+      ],
+      "description": "虚拟洋葱表皮，不是显微照片。可换物镜、调焦、移动标本台，练习找回同一个细胞。",
+      "summary": "虚拟洋葱表皮，不是显微照片。可换物镜、调焦、移动标本台，练习找回同一个细胞。",
+      "routes": [
+        {
+          "routeId": "biology",
+          "nodeId": "microscope-plant",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=biology&node=microscope-plant#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=44",
+          "title": "初中生物学实验目录原文：书页 41"
+        },
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=16",
+          "title": "《中小学实验教学基本目录（2023年版）》小学科学第70项（书页13）"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "acid-base-titration",
+      "title": "酸碱滴定",
+      "href": "/chemistry/acid-base-titration-lab.html",
+      "url": "/chemistry/acid-base-titration-lab.html",
+      "appUrl": "/chemistry/acid-base-titration-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "滴定管",
+        "pH",
+        "指示剂",
+        "等当点",
+        "酸碱滴定",
+        "酸碱中和"
+      ],
+      "description": "改变模型加入量，对照液面、指示状态和 pH。",
+      "summary": "改变模型加入量，对照液面、指示状态和 pH。",
+      "routes": [
+        {
+          "routeId": "high-titration",
+          "nodeId": "acid-base-titration",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-titration&node=acid-base-titration#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=71",
+          "title": "普通高中化学实验目录原文：书页 68，第 37 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "selective-filtration",
+      "title": "过滤",
+      "href": "/chemistry/filtration-lab.html",
+      "url": "/chemistry/filtration-lab.html",
+      "appUrl": "/chemistry/filtration-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry",
+        "science"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "primary"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        },
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "3–4年级（目录的过滤部分）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第7项（过滤部分）",
+            "url": "https://jyt.hunan.gov.cn/jyt/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html"
+          }
+        }
+      ],
+      "aliases": [
+        "固液分离",
+        "滤纸",
+        "孔径",
+        "滤液",
+        "过滤",
+        "筛孔"
+      ],
+      "description": "改变虚拟滤纸孔径，对照固体、滤液与保留的溶质。",
+      "summary": "改变虚拟滤纸孔径，对照固体、滤液与保留的溶质。",
+      "routes": [
+        {
+          "routeId": "solutions",
+          "nodeId": "selective-filtration",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=solutions&node=selective-filtration#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=42",
+          "title": "初中化学实验目录原文：书页 39，第 17 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "galvanic-cell",
+      "title": "锌铜双液原电池",
+      "href": "/chemistry/galvanic-cell-lab.html",
+      "url": "/chemistry/galvanic-cell-lab.html",
+      "appUrl": "/chemistry/galvanic-cell-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "盐桥",
+        "电动势",
+        "电化学",
+        "外导线",
+        "双液原电池",
+        "丹尼尔电池",
+        "锌铜电池",
+        "原电池"
+      ],
+      "description": "独立改变虚拟盐桥和外路状态，比较是否有电流。",
+      "summary": "独立改变虚拟盐桥和外路状态，比较是否有电流。",
+      "routes": [
+        {
+          "routeId": "high-electrochemistry",
+          "nodeId": "galvanic-cell",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-electrochemistry&node=galvanic-cell#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=70",
+          "title": "普通高中化学实验目录原文：书页 67，第 28 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "solution-buffer",
+      "title": "酸碱平衡工作台",
+      "href": "/chemistry/index.html",
+      "url": "/chemistry/index.html",
+      "appUrl": "/chemistry/index.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "缓冲液",
+        "乙酸",
+        "pH",
+        "稀释",
+        "物种"
+      ],
+      "description": "比较同量稀释时不同虚拟溶液的 pH 变化。",
+      "summary": "比较同量稀释时不同虚拟溶液的 pH 变化。",
+      "routes": [],
+      "references": [],
+      "isIndependent": true,
+      "guideHref": "/lessons/classroom.html?id=chemistry&mode=guided"
+    },
+    {
+      "id": "mass-conservation",
+      "title": "质量守恒",
+      "href": "/chemistry/mass-lab.html",
+      "url": "/chemistry/mass-lab.html",
+      "appUrl": "/chemistry/mass-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "双秤",
+        "CO₂",
+        "气体",
+        "元素",
+        "分账",
+        "质量守恒定律"
+      ],
+      "description": "比较秤内与秤外的模型质量；不作真实操作流程。",
+      "summary": "比较秤内与秤外的模型质量；不作真实操作流程。",
+      "routes": [
+        {
+          "routeId": "solutions",
+          "nodeId": "mass-conservation",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=solutions&node=mass-conservation#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=43",
+          "title": "初中化学实验目录原文：书页 40"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "ball-stick",
+      "title": "分子球棍搭建",
+      "href": "/chemistry/molecule-builder-lab.html",
+      "url": "/chemistry/molecule-builder-lab.html",
+      "appUrl": "/chemistry/molecule-builder-lab.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "分子搭建",
+        "成键",
+        "键角",
+        "球棍模型"
+      ],
+      "description": "添加原子、连接模型键，旋转球棍模型并比较结构。",
+      "summary": "添加原子、连接模型键，旋转球棍模型并比较结构。",
+      "routes": [
+        {
+          "routeId": "high-molecules",
+          "nodeId": "ball-stick",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-molecules&node=ball-stick#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=71",
+          "title": "普通高中化学实验目录原文：书页 68，第 47 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "molecule-polarity",
+      "title": "分子极性",
+      "href": "/chemistry/polarity-lab.html",
+      "url": "/chemistry/polarity-lab.html",
+      "appUrl": "/chemistry/polarity-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "键偶极",
+        "偶极矩",
+        "对称",
+        "极性"
+      ],
+      "description": "打开分子极性比较",
+      "summary": "打开分子极性比较",
+      "routes": [
+        {
+          "routeId": "solutions",
+          "nodeId": "molecule-polarity",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=solutions&node=molecule-polarity#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=71",
+          "title": "普通高中化学实验目录原文：书页 68"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "reaction-rate",
+      "title": "反应速率",
+      "href": "/chemistry/reaction-rate-lab.html",
+      "url": "/chemistry/reaction-rate-lab.html",
+      "appUrl": "/chemistry/reaction-rate-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "温度",
+        "浓度",
+        "反应快慢",
+        "化学反应速率",
+        "浓度对速率",
+        "温度对速率"
+      ],
+      "description": "在同一模型中调两个对照条件，查看速率和进程。",
+      "summary": "在同一模型中调两个对照条件，查看速率和进程。",
+      "routes": [
+        {
+          "routeId": "solutions",
+          "nodeId": "reaction-rate",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=solutions&node=reaction-rate#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=69",
+          "title": "普通高中化学实验目录原文：书页 66"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "salt-free",
+      "title": "盐水自由实验",
+      "href": "/chemistry/salt-free.html",
+      "url": "/chemistry/salt-free.html",
+      "appUrl": "/chemistry/salt-free.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "溶质",
+        "质量分数",
+        "倒出",
+        "转移"
+      ],
+      "description": "在虚拟台上比较补水、转移和倒出液体后的物料账。",
+      "summary": "在虚拟台上比较补水、转移和倒出液体后的物料账。",
+      "routes": [],
+      "references": [],
+      "isIndependent": true
+    },
+    {
+      "id": "solution-prepare",
+      "title": "配制并稀释盐水",
+      "href": "/chemistry/salt-lab.html",
+      "url": "/chemistry/salt-lab.html",
+      "appUrl": "/chemistry/salt-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "配盐",
+        "比例",
+        "质量分数",
+        "溶液"
+      ],
+      "description": "改变虚拟配比，观察稀释前后各杯质量与溶质比例。",
+      "summary": "改变虚拟配比，观察稀释前后各杯质量与溶质比例。",
+      "routes": [
+        {
+          "routeId": "solutions",
+          "nodeId": "solution-prepare",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=solutions&node=solution-prepare#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.moe.gov.cn/srcsite/A26/s8001/202204/W020230605524875861384.pdf#page=25",
+          "title": "义务教育化学课程标准原文：图书页 18–21"
+        },
+        {
+          "url": "https://jyt.hunan.gov.cn/jyt/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html",
+          "title": "教育部《中小学实验教学基本目录》：湖南省教育厅转载全文"
+        },
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=42",
+          "title": "初中化学实验目录原文：书页 39"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "weak-acid-dilution",
+      "title": "弱酸稀释",
+      "href": "/chemistry/weak-acid-lab.html",
+      "url": "/chemistry/weak-acid-lab.html",
+      "appUrl": "/chemistry/weak-acid-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "电离",
+        "体积",
+        "浓度",
+        "pH"
+      ],
+      "description": "改变稀释倍数，比较虚拟浓度、电离比例和 pH。",
+      "summary": "改变稀释倍数，比较虚拟浓度、电离比例和 pH。",
+      "routes": [
+        {
+          "routeId": "solutions",
+          "nodeId": "weak-acid-dilution",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=solutions&node=weak-acid-dilution#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=71",
+          "title": "普通高中化学实验目录原文：书页 68"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "circuit-workshop",
+      "title": "直流电路工作台",
+      "href": "/circuits/index.html",
+      "url": "/circuits/index.html",
+      "appUrl": "/circuits/index.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中 / 高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle",
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中 / 高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "串联",
+        "并联",
+        "电桥",
+        "电阻",
+        "节点"
+      ],
+      "description": "连接虚拟低压电路，比较串联、并联和电桥。",
+      "summary": "连接虚拟低压电路，比较串联、并联和电桥。",
+      "routes": [
+        {
+          "routeId": "electricity",
+          "nodeId": "circuit-compare",
+          "kind": "transfer",
+          "status": "available",
+          "href": "/learning/routes.html?route=electricity&node=circuit-compare#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://jyt.hunan.gov.cn/jyt/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html",
+          "title": "教育部《中小学实验教学基本目录》：湖南省教育厅转载全文"
+        }
+      ],
+      "isIndependent": true,
+      "guideHref": "/lessons/classroom.html?id=circuit&mode=guided"
+    },
+    {
+      "id": "meter-free",
+      "title": "电表自由接线",
+      "href": "/circuits/meter-free.html",
+      "url": "/circuits/meter-free.html",
+      "appUrl": "/circuits/meter-free.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "电流表",
+        "电压表",
+        "串并联",
+        "接线"
+      ],
+      "description": "自由接虚拟电流表、电压表，并核对有效读数。",
+      "summary": "自由接虚拟电流表、电压表，并核对有效读数。",
+      "routes": [],
+      "references": [],
+      "isIndependent": true
+    },
+    {
+      "id": "circuit-meter",
+      "title": "自己接上电表",
+      "href": "/circuits/meter-lab.html",
+      "url": "/circuits/meter-lab.html",
+      "appUrl": "/circuits/meter-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "电流表",
+        "电压表",
+        "量程",
+        "内阻"
+      ],
+      "description": "打开电表接线台",
+      "summary": "打开电表接线台",
+      "routes": [
+        {
+          "routeId": "electricity",
+          "nodeId": "circuit-meter",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=electricity&node=circuit-meter#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://jyt.hunan.gov.cn/jyt/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html",
+          "title": "教育部《中小学实验教学基本目录》：湖南省教育厅转载全文"
+        },
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=40",
+          "title": "初中物理实验目录原文：书页 37"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "resistance-measure",
+      "title": "伏安法测电阻",
+      "href": "/circuits/resistance-measure-lab.html",
+      "url": "/circuits/resistance-measure-lab.html",
+      "appUrl": "/circuits/resistance-measure-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [
+        9
+      ],
+      "gradePrecision": "textbook-edition",
+      "gradeLabel": "人教版 九年级",
+      "gradeSource": {
+        "title": "人教版物理九年级全一册，第17章第3节；ISBN 9787107262173",
+        "url": "https://www.pep.com.cn/products/jc/czjks/201510/t20151026_1250693.shtml"
+      },
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [
+            9
+          ],
+          "gradePrecision": "textbook-edition",
+          "gradeLabel": "人教版 九年级",
+          "source": {
+            "title": "人教版物理九年级全一册，第17章第3节；ISBN 9787107262173",
+            "url": "https://www.pep.com.cn/products/jc/czjks/201510/t20151026_1250693.shtml"
+          }
+        }
+      ],
+      "aliases": [
+        "电流表",
+        "电压表",
+        "欧姆定律"
+      ],
+      "description": "打开未知电阻实验",
+      "summary": "打开未知电阻实验",
+      "routes": [
+        {
+          "routeId": "electricity",
+          "nodeId": "resistance-measure",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=electricity&node=resistance-measure#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=40",
+          "title": "初中物理实验目录原文：书页 37，第 64 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "pixel-parity",
+      "title": "小图编码与奇偶校验",
+      "href": "/computing/pixel-parity-lab.html",
+      "url": "/computing/pixel-parity-lab.html",
+      "appUrl": "/computing/pixel-parity-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "information",
+      "subjects": [
+        "information"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        3,
+        4
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "3–4年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学信息科技实验目录原文：书页 23",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=26"
+      },
+      "placements": [
+        {
+          "subject": "information",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "3–4年级（原目录年级段）",
+          "source": {
+            "title": "小学信息科技实验目录原文：书页 23",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=26"
+          }
+        }
+      ],
+      "aliases": [
+        "二进制",
+        "数据编码",
+        "奇偶校验"
+      ],
+      "description": "打开小图编码台",
+      "summary": "打开小图编码台",
+      "routes": [
+        {
+          "routeId": "primary-computing",
+          "nodeId": "pixel-parity",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-computing&node=pixel-parity#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=26",
+          "title": "小学信息科技实验目录原文：书页 23"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "induction-direction",
+      "title": "电磁感应：磁铁和线圈",
+      "href": "/electromagnetism/induction-lab.html",
+      "url": "/electromagnetism/induction-lab.html",
+      "appUrl": "/electromagnetism/induction-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "磁通链",
+        "感应电流",
+        "线圈"
+      ],
+      "description": "让虚拟磁铁靠近、移远或停在同一处，并可换磁极。",
+      "summary": "让虚拟磁铁靠近、移远或停在同一处，并可换磁极。",
+      "routes": [
+        {
+          "routeId": "electricity",
+          "nodeId": "induction-direction",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=electricity&node=induction-direction#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=66",
+          "title": "普通高中物理实验目录原文：书页 63"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "photoelectric-effect",
+      "title": "光电效应",
+      "href": "/electromagnetism/photoelectric-lab.html",
+      "url": "/electromagnetism/photoelectric-lab.html",
+      "appUrl": "/electromagnetism/photoelectric-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "光电子",
+        "遏止电压",
+        "光强",
+        "阈频"
+      ],
+      "description": "打开光电效应对照",
+      "summary": "打开光电效应对照",
+      "routes": [
+        {
+          "routeId": "high-quantum",
+          "nodeId": "photoelectric-effect",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-quantum&node=photoelectric-effect#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=67",
+          "title": "普通高中物理实验目录原文：书页 64"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "transformer-turns",
+      "title": "变压器：匝数和电压",
+      "href": "/electromagnetism/transformer-turns-lab.html",
+      "url": "/electromagnetism/transformer-turns-lab.html",
+      "appUrl": "/electromagnetism/transformer-turns-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "原副线圈",
+        "匝数比",
+        "交流",
+        "有效值",
+        "变压器匝数",
+        "交流有效值",
+        "空载"
+      ],
+      "description": "保留原线圈和输入设定，只把副线圈改成 200 匝。",
+      "summary": "保留原线圈和输入设定，只把副线圈改成 200 匝。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=66",
+          "title": "实验目录第65项：探究变压器原、副线圈电压与匝数的关系"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "crystal-sharing",
+      "title": "晶胞共享计数",
+      "href": "/exhibits/crystals.html",
+      "url": "/exhibits/crystals.html",
+      "appUrl": "/exhibits/crystals.html",
+      "kind": "demonstration",
+      "kindLabel": "交互演示",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "晶胞",
+        "晶体",
+        "离子",
+        "角棱面",
+        "晶格"
+      ],
+      "description": "绕转模型，打开晶胞邻格并查看角、棱、面共享。",
+      "summary": "绕转模型，打开晶胞邻格并查看角、棱、面共享。",
+      "routes": [],
+      "references": [],
+      "isIndependent": true,
+      "guideHref": "/lessons/classroom.html?id=crystal&mode=guided"
+    },
+    {
+      "id": "friction-observe",
+      "title": "斜面静滑临界",
+      "href": "/exhibits/incline.html",
+      "url": "/exhibits/incline.html",
+      "appUrl": "/exhibits/incline.html",
+      "kind": "demonstration",
+      "kindLabel": "交互演示",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中 / 高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle",
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中 / 高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "摩擦力",
+        "斜坡",
+        "静摩擦",
+        "动摩擦"
+      ],
+      "description": "同一箱体，对照 20° 和 35°。",
+      "summary": "同一箱体，对照 20° 和 35°。",
+      "routes": [
+        {
+          "routeId": "motion",
+          "nodeId": "friction-observe",
+          "kind": "lab",
+          "status": "extension",
+          "href": "/learning/routes.html?route=motion&node=friction-observe#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://jyt.hunan.gov.cn/jyt/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html",
+          "title": "教育部《中小学实验教学基本目录》：湖南省教育厅转载全文"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "molecule-shape",
+      "title": "分子构型对照",
+      "href": "/exhibits/molecules.html",
+      "url": "/exhibits/molecules.html",
+      "appUrl": "/exhibits/molecules.html",
+      "kind": "demonstration",
+      "kindLabel": "交互演示",
+      "subject": "chemistry",
+      "subjects": [
+        "chemistry"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "chemistry",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "孤电子对",
+        "水",
+        "二氧化碳",
+        "键角"
+      ],
+      "description": "两种分子并排同步转动，比较空间构型。",
+      "summary": "两种分子并排同步转动，比较空间构型。",
+      "routes": [
+        {
+          "routeId": "solutions",
+          "nodeId": "molecule-shape",
+          "kind": "lab",
+          "status": "extension",
+          "href": "/learning/routes.html?route=solutions&node=molecule-shape#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.moe.gov.cn/srcsite/A26/s8001/202204/W020230605524875861384.pdf#page=25",
+          "title": "义务教育化学课程标准原文：图书页 18–21"
+        }
+      ],
+      "isIndependent": true,
+      "guideHref": "/lessons/classroom.html?id=molecules&mode=guided"
+    },
+    {
+      "id": "dispersion",
+      "title": "三棱镜色散",
+      "href": "/exhibits/optics.html",
+      "url": "/exhibits/optics.html",
+      "appUrl": "/exhibits/optics.html",
+      "kind": "demonstration",
+      "kindLabel": "交互演示",
+      "subject": "physics",
+      "subjects": [
+        "physics",
+        "science"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "primary"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        },
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（虚拟色散观察）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第54项（书页11）",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=14"
+          },
+          "boundary": "只观察模型白光经三棱镜分成色带；不替代实物观察，不把色散当作色光混合。"
+        }
+      ],
+      "aliases": [
+        "白光",
+        "光谱",
+        "棱镜",
+        "红光",
+        "紫光"
+      ],
+      "description": "同一块棱镜和屏，只改变入射角。",
+      "summary": "同一块棱镜和屏，只改变入射角。",
+      "routes": [
+        {
+          "routeId": "optics",
+          "nodeId": "dispersion",
+          "kind": "lab",
+          "status": "extension",
+          "href": "/learning/routes.html?route=optics&node=dispersion#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=39",
+          "title": "初中物理实验目录原文：书页 36，第 42 项"
+        },
+        {
+          "url": "https://www.pep.com.cn/products/jc/czjks/201510/t20151026_1250694.shtml",
+          "title": "人教版八年级上册：从折射到色散"
+        },
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=14",
+          "title": "《中小学实验教学基本目录（2023年版）》小学科学第54项（书页11）"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "buoyancy-free",
+      "title": "浮力自由实验",
+      "href": "/fluids/buoyancy-free.html",
+      "url": "/fluids/buoyancy-free.html",
+      "appUrl": "/fluids/buoyancy-free.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "浸入深度",
+        "阿基米德",
+        "排液"
+      ],
+      "description": "",
+      "summary": "",
+      "routes": [],
+      "references": [],
+      "isIndependent": true
+    },
+    {
+      "id": "buoyancy-measure",
+      "title": "用测力计探究浮力",
+      "href": "/fluids/buoyancy-lab.html",
+      "url": "/fluids/buoyancy-lab.html",
+      "appUrl": "/fluids/buoyancy-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "浮力",
+        "排水",
+        "弹簧测力计"
+      ],
+      "description": "升降悬挂的物块，或保持位置不变，只换液体。物块不触底，槽内液体不溢出。",
+      "summary": "升降悬挂的物块，或保持位置不变，只换液体。物块不触底，槽内液体不溢出。",
+      "routes": [
+        {
+          "routeId": "motion",
+          "nodeId": "buoyancy-measure",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=motion&node=buoyancy-measure#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=38",
+          "title": "初中物理实验目录原文：书页 35"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "liquid-pressure",
+      "title": "液体压强",
+      "href": "/fluids/pressure-lab.html",
+      "url": "/fluids/pressure-lab.html",
+      "appUrl": "/fluids/pressure-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [
+        8
+      ],
+      "gradePrecision": "textbook-edition",
+      "gradeLabel": "人教版 八年级",
+      "gradeSource": {
+        "title": "人教版物理八年级下册，第9章第2节；ISBN 9787107253232",
+        "url": "https://www.pep.com.cn/products/jc/czjks/201510/t20151026_1250712.shtml"
+      },
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [
+            8
+          ],
+          "gradePrecision": "textbook-edition",
+          "gradeLabel": "人教版 八年级",
+          "source": {
+            "title": "人教版物理八年级下册，第9章第2节；ISBN 9787107253232",
+            "url": "https://www.pep.com.cn/products/jc/czjks/201510/t20151026_1250712.shtml"
+          }
+        }
+      ],
+      "aliases": [
+        "探头",
+        "压力膜",
+        "液面",
+        "深度"
+      ],
+      "description": "改变水位、密度和探头朝向，比较两只同量程的表。",
+      "summary": "改变水位、密度和探头朝向，比较两只同量程的表。",
+      "routes": [
+        {
+          "routeId": "motion",
+          "nodeId": "liquid-pressure",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=motion&node=liquid-pressure#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=38",
+          "title": "初中物理实验目录原文：书页 35"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "pressure-to-buoyancy",
+      "title": "从液体压强到浮力",
+      "href": "/fluids/pressure-to-buoyancy.html",
+      "url": "/fluids/pressure-to-buoyancy.html",
+      "appUrl": "/fluids/pressure-to-buoyancy.html",
+      "kind": "transfer",
+      "kindLabel": "可操作迁移",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "浮力成因",
+        "压强差",
+        "深度"
+      ],
+      "description": "从上下表面的液体压强差，迁移到浮力解释。",
+      "summary": "从上下表面的液体压强差，迁移到浮力解释。",
+      "routes": [
+        {
+          "routeId": "motion",
+          "nodeId": "pressure-to-buoyancy",
+          "kind": "transfer",
+          "status": "available",
+          "href": "/learning/routes.html?route=motion&node=pressure-to-buoyancy#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=38",
+          "title": "初中物理实验目录原文：书页 35"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "cold-front-lift",
+      "title": "冷锋与抬升",
+      "href": "/geography/cold-front-lab.html",
+      "url": "/geography/cold-front-lab.html",
+      "appUrl": "/geography/cold-front-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "geography",
+      "subjects": [
+        "geography"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "geography",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "锋面",
+        "冷暖空气",
+        "露点",
+        "天气",
+        "高中地理",
+        "冷锋过境"
+      ],
+      "description": "保持抬升一样，只改两侧露点，对照地面图和剖面。",
+      "summary": "保持抬升一样，只改两侧露点，对照地面图和剖面。",
+      "routes": [
+        {
+          "routeId": "high-geography",
+          "nodeId": "cold-front-lift",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-geography&node=cold-front-lift#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=78",
+          "title": "普通高中地理实验目录原文：书页 75"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "earth-rotation",
+      "title": "地球自转与昼夜",
+      "href": "/geography/earth-rotation-lab.html",
+      "url": "/geography/earth-rotation-lab.html",
+      "appUrl": "/geography/earth-rotation-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "geography",
+      "subjects": [
+        "geography"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "geography",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "经度",
+        "晨昏线",
+        "日照",
+        "地方太阳时",
+        "初中地理",
+        "地球自转",
+        "太阳正午"
+      ],
+      "description": "只拨同一只参考钟，比较两地的太阳位置。",
+      "summary": "只拨同一只参考钟，比较两地的太阳位置。",
+      "routes": [
+        {
+          "routeId": "middle-geography",
+          "nodeId": "earth-rotation",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=middle-geography&node=earth-rotation#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=49",
+          "title": "初中地理实验目录原文：书页 46"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "ai-reliability",
+      "title": "AI 可靠性验证",
+      "href": "/information/ai-reliability-lab.html",
+      "url": "/information/ai-reliability-lab.html",
+      "appUrl": "/information/ai-reliability-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "information",
+      "subjects": [
+        "information"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "information",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "误拦",
+        "漏放",
+        "错误代价",
+        "人工智能工具的可靠性验证",
+        "人工智能",
+        "AI审核",
+        "信息技术"
+      ],
+      "description": "选甲或乙，再点「核对结果」。",
+      "summary": "选甲或乙，再点「核对结果」。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=80",
+          "title": "实验目录第十五章第9项：人工智能工具的可靠性验证"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "sensor-sample",
+      "title": "传感数据采样与传输",
+      "href": "/information/sensor-sample-lab.html",
+      "url": "/information/sensor-sample-lab.html",
+      "appUrl": "/information/sensor-sample-lab.html",
+      "kind": "demonstration",
+      "kindLabel": "互动演示",
+      "subject": "information",
+      "subjects": [
+        "information"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "information",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "采集",
+        "延迟",
+        "时间戳",
+        "晚到",
+        "重发",
+        "传感器",
+        "采样时间",
+        "数据采集与传输",
+        "重复到达",
+        "物联网"
+      ],
+      "description": "用固定模拟样本比较最后送达与最新采样，不连接实体传感器。",
+      "summary": "用固定模拟样本比较最后送达与最新采样，不连接实体传感器。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=55",
+          "title": "实验目录第九章第14项：体验传感器数据采集与传输"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "linear-coefficients",
+      "title": "一次函数：斜率和截距",
+      "href": "/math/linear-function-lab.html",
+      "url": "/math/linear-function-lab.html",
+      "appUrl": "/math/linear-function-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "math",
+      "subjects": [
+        "math"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "math",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "k",
+        "b",
+        "坐标",
+        "系数",
+        "直线"
+      ],
+      "description": "打开一次函数对照",
+      "summary": "打开一次函数对照",
+      "routes": [
+        {
+          "routeId": "middle-math",
+          "nodeId": "linear-coefficients",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=middle-math&node=linear-coefficients#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=30",
+          "title": "初中数学实验目录原文：书页 27"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "secant-tangent",
+      "title": "从割线到切线",
+      "href": "/math/secant-tangent-lab.html",
+      "url": "/math/secant-tangent-lab.html",
+      "appUrl": "/math/secant-tangent-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "math",
+      "subjects": [
+        "math"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "math",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "瞬时变化率",
+        "平均变化率",
+        "导数"
+      ],
+      "description": "打开割线与切线",
+      "summary": "打开割线与切线",
+      "routes": [
+        {
+          "routeId": "high-math",
+          "nodeId": "secant-tangent",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-math&node=secant-tangent#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=60",
+          "title": "普通高中数学实验目录原文：书页 57"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "newton-acceleration",
+      "title": "净力、质量与加速度",
+      "href": "/motion/acceleration-lab.html",
+      "url": "/motion/acceleration-lab.html",
+      "appUrl": "/motion/acceleration-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "牛顿第二定律",
+        "小车",
+        "速度",
+        "斜率"
+      ],
+      "description": "改变净力、质量、起点或初速度，做两组共轴的虚拟小车记录。",
+      "summary": "改变净力、质量、起点或初速度，做两组共轴的虚拟小车记录。",
+      "routes": [
+        {
+          "routeId": "motion",
+          "nodeId": "newton-acceleration",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=motion&node=newton-acceleration#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=62",
+          "title": "普通高中物理实验目录原文：书页 59"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "cart-collision",
+      "title": "双车碰撞与动量",
+      "href": "/motion/cart-collision-lab.html",
+      "url": "/motion/cart-collision-lab.html",
+      "appUrl": "/motion/cart-collision-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "弹性碰撞",
+        "动量守恒",
+        "碰撞前后"
+      ],
+      "description": "改变双车质量与运动状态，比较碰撞前后动量。",
+      "summary": "改变双车质量与运动状态，比较碰撞前后动量。",
+      "routes": [
+        {
+          "routeId": "high-momentum",
+          "nodeId": "cart-collision",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-momentum&node=cart-collision#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=64",
+          "title": "普通高中物理实验目录原文：书页 61，第 34 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "density-measure",
+      "title": "用排水法测固体密度",
+      "href": "/motion/density-measure-lab.html",
+      "url": "/motion/density-measure-lab.html",
+      "appUrl": "/motion/density-measure-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "量筒",
+        "质量",
+        "体积",
+        "凹液面"
+      ],
+      "description": "打开固体密度实验",
+      "summary": "打开固体密度实验",
+      "routes": [
+        {
+          "routeId": "middle-measurement",
+          "nodeId": "density-measure",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=middle-measurement&node=density-measure#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=37",
+          "title": "初中物理实验目录原文：书页 34，第 12 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "friction-free",
+      "title": "滑动摩擦自由实验",
+      "href": "/motion/friction-free.html",
+      "url": "/motion/friction-free.html",
+      "appUrl": "/motion/friction-free.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中 / 高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle",
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中 / 高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "摩擦系数",
+        "拉力",
+        "静摩擦",
+        "动摩擦"
+      ],
+      "description": "",
+      "summary": "",
+      "routes": [],
+      "references": [],
+      "isIndependent": true
+    },
+    {
+      "id": "friction-measure",
+      "title": "测滑动摩擦力",
+      "href": "/motion/friction.html",
+      "url": "/motion/friction.html",
+      "appUrl": "/motion/friction.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "摩擦",
+        "材料",
+        "粗糙",
+        "质量",
+        "拉力"
+      ],
+      "description": "打开滑动摩擦实验",
+      "summary": "打开滑动摩擦实验",
+      "routes": [
+        {
+          "routeId": "motion",
+          "nodeId": "friction-measure",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=motion&node=friction-measure#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://jyt.hunan.gov.cn/jyt/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html",
+          "title": "教育部《中小学实验教学基本目录》：湖南省教育厅转载全文"
+        },
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=38",
+          "title": "初中物理实验目录原文：书页 35"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "lever-balance",
+      "title": "杠杆平衡",
+      "href": "/motion/lever-balance-lab.html",
+      "url": "/motion/lever-balance-lab.html",
+      "appUrl": "/motion/lever-balance-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "力臂",
+        "力矩",
+        "支点",
+        "砝码"
+      ],
+      "description": "打开杠杆平衡实验",
+      "summary": "打开杠杆平衡实验",
+      "routes": [
+        {
+          "routeId": "motion",
+          "nodeId": "lever-balance",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=motion&node=lever-balance#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=38",
+          "title": "初中物理实验目录原文：书页 35"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "pendulum-period",
+      "title": "单摆：摆长和周期",
+      "href": "/motion/pendulum-period-lab.html",
+      "url": "/motion/pendulum-period-lab.html",
+      "appUrl": "/motion/pendulum-period-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "摆球",
+        "周期",
+        "单摆",
+        "小角度振动",
+        "单摆周期",
+        "同向计时",
+        "小角度摆动"
+      ],
+      "description": "保持摆球质量不变，只改一侧摆长。",
+      "summary": "保持摆球质量不变，只改一侧摆长。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=65",
+          "title": "高中物理实验目录第 39 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "camera-transfer",
+      "title": "简易照相机调焦",
+      "href": "/optical/camera.html",
+      "url": "/optical/camera.html",
+      "appUrl": "/optical/camera.html",
+      "kind": "transfer",
+      "kindLabel": "可操作迁移",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "成像",
+        "物距",
+        "像距",
+        "感光面"
+      ],
+      "description": "调整虚拟相机的镜头与感光面，观察成像是否清晰。",
+      "summary": "调整虚拟相机的镜头与感光面，观察成像是否清晰。",
+      "routes": [
+        {
+          "routeId": "optics",
+          "nodeId": "camera-transfer",
+          "kind": "transfer",
+          "status": "available",
+          "href": "/learning/routes.html?route=optics&node=camera-transfer#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=39",
+          "title": "初中物理实验目录原文：书页 36，第 40 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "double-slit",
+      "title": "双缝干涉与波长",
+      "href": "/optical/double-slit-lab.html",
+      "url": "/optical/double-slit-lab.html",
+      "appUrl": "/optical/double-slit-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "干涉",
+        "亮纹间距",
+        "光屏",
+        "波长",
+        "测量波长",
+        "双缝光具座",
+        "屏面毫米尺"
+      ],
+      "description": "把 A、B 卡标对准屏上两道亮纹。",
+      "summary": "把 A、B 卡标对准屏上两道亮纹。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=65",
+          "title": "实验目录第54项：用双缝干涉实验测量光的波长"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "lens-image",
+      "title": "凸透镜成像",
+      "href": "/optical/imaging.html",
+      "url": "/optical/imaging.html",
+      "appUrl": "/optical/imaging.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "焦距",
+        "实像",
+        "虚像",
+        "物距",
+        "像距"
+      ],
+      "description": "打开凸透镜成像教具",
+      "summary": "打开凸透镜成像教具",
+      "routes": [
+        {
+          "routeId": "optics",
+          "nodeId": "lens-image",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=optics&node=lens-image#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://jyt.hunan.gov.cn/jyt/sjyt/jyzbc/zbczcwj/syjx/202506/t20250605_33692362.html",
+          "title": "教育部《中小学实验教学基本目录》：湖南省教育厅转载全文"
+        },
+        {
+          "url": "https://www.moe.gov.cn/srcsite/A26/s8001/202204/t20220420_619921.html",
+          "title": "教育部：义务教育课程方案和课程标准（2022 年版）"
+        },
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=39",
+          "title": "初中物理实验目录原文：书页 36"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "optics-workshop",
+      "title": "光路自由工坊",
+      "href": "/optical/index.html",
+      "url": "/optical/index.html",
+      "appUrl": "/optical/index.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中 / 高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle",
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中 / 高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "光具座",
+        "光屏",
+        "反射",
+        "折射",
+        "全反射"
+      ],
+      "description": "移动光源、透镜、镜和光屏，自由搭建不同光路。",
+      "summary": "移动光源、透镜、镜和光屏，自由搭建不同光路。",
+      "routes": [],
+      "references": [],
+      "isIndependent": true,
+      "guideHref": "/lessons/classroom.html?id=optics&mode=guided"
+    },
+    {
+      "id": "total-reflection",
+      "title": "光的全反射",
+      "href": "/optical/total-reflection-lab.html",
+      "url": "/optical/total-reflection-lab.html",
+      "appUrl": "/optical/total-reflection-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "临界角",
+        "折射角",
+        "反射率",
+        "光纤"
+      ],
+      "description": "打开单界面全反射对照",
+      "summary": "打开单界面全反射对照",
+      "routes": [
+        {
+          "routeId": "high-ray-optics",
+          "nodeId": "total-reflection",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-ray-optics&node=total-reflection#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=65",
+          "title": "普通高中物理实验目录原文：书页 62，第 50 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "circle-roll",
+      "title": "滚一圈看圆的周长",
+      "href": "/primary/circle-roll-lab.html",
+      "url": "/primary/circle-roll-lab.html",
+      "appUrl": "/primary/circle-roll-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "math",
+      "subjects": [
+        "math"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        5,
+        6
+      ],
+      "gradePrecision": "catalogue-band",
+      "gradeLabel": "5–6年级（原剧场建议）",
+      "gradeSource": {
+        "title": "原剧场实验清单的教学年级带；未声称统一教材章节",
+        "url": "/learning/index.html"
+      },
+      "placements": [
+        {
+          "subject": "math",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "catalogue-band",
+          "gradeLabel": "5–6年级（原剧场建议）",
+          "source": {
+            "title": "原剧场实验清单的教学年级带；未声称统一教材章节",
+            "url": "/learning/index.html"
+          }
+        }
+      ],
+      "aliases": [
+        "直径",
+        "圆周率",
+        "无滑动",
+        "π",
+        "周长测量",
+        "圆轮滚动"
+      ],
+      "description": "换两个直径，各让圆轮沿尺滚满一周。",
+      "summary": "换两个直径，各让圆轮沿尺滚满一周。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=6",
+          "title": "小学数学实验目录第 32 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "condensation-cup",
+      "title": "冷杯外水珠与凝结",
+      "href": "/primary/condensation-cup-lab.html",
+      "url": "/primary/condensation-cup-lab.html",
+      "appUrl": "/primary/condensation-cup-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        5,
+        6
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "5–6年级（原目录年级段）",
+      "gradeSource": {
+        "title": "《中小学实验教学基本目录（2023年版）》小学科学第19项（凝结部分）",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=10"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（原目录年级段）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第19项（凝结部分）",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=10"
+          }
+        }
+      ],
+      "aliases": [
+        "露点",
+        "湿度",
+        "水蒸气",
+        "冷杯",
+        "水珠",
+        "凝结",
+        "杯外水珠",
+        "空气湿度"
+      ],
+      "description": "同室两只密封杯，换杯壁温度，再只改杯外空气湿度。",
+      "summary": "同室两只密封杯，换杯壁温度，再只改杯外空气湿度。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=10",
+          "title": "小学科学第 19 项：凝结部分"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "cube-net-fold",
+      "title": "正方体展开图",
+      "href": "/primary/cube-net-lab.html",
+      "url": "/primary/cube-net-lab.html",
+      "appUrl": "/primary/cube-net-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "math",
+      "subjects": [
+        "math"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        5,
+        6
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "5–6年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学数学实验目录原文：书页 3",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=6"
+      },
+      "placements": [
+        {
+          "subject": "math",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（原目录年级段）",
+          "source": {
+            "title": "小学数学实验目录原文：书页 3",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=6"
+          }
+        }
+      ],
+      "aliases": [
+        "六个面",
+        "折叠",
+        "面邻接"
+      ],
+      "description": "打开正方体展开图",
+      "summary": "打开正方体展开图",
+      "routes": [
+        {
+          "routeId": "primary-measurement",
+          "nodeId": "cube-net-fold",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-measurement&node=cube-net-fold#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=6",
+          "title": "小学数学实验目录原文：书页 3"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "day-shadow",
+      "title": "一天中的影子变化",
+      "href": "/primary/day-shadow-lab.html",
+      "url": "/primary/day-shadow-lab.html",
+      "appUrl": "/primary/day-shadow-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        3,
+        4
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "3–4年级（原目录年级段）",
+      "gradeSource": {
+        "title": "《中小学实验教学基本目录（2023年版）》小学科学第88项",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=18"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "3–4年级（原目录年级段）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第88项",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=18"
+          }
+        }
+      ],
+      "aliases": [
+        "日影",
+        "杆影",
+        "太阳高度",
+        "影长",
+        "朝向"
+      ],
+      "description": "固定地点和杆高，只改模拟时刻。",
+      "summary": "固定地点和杆高，只改模拟时刻。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=18",
+          "title": "小学科学实验目录第 88 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "digestive-route",
+      "title": "食物经过的消化器官",
+      "href": "/primary/digestive-route-lab.html",
+      "url": "/primary/digestive-route-lab.html",
+      "appUrl": "/primary/digestive-route-lab.html",
+      "kind": "demonstration",
+      "kindLabel": "交互演示",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        3,
+        4
+      ],
+      "gradePrecision": "catalogue-band",
+      "gradeLabel": "3–4年级（原剧场建议）",
+      "gradeSource": {
+        "title": "原剧场实验清单的教学年级带；未声称统一教材章节",
+        "url": "/learning/index.html"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "catalogue-band",
+          "gradeLabel": "3–4年级（原剧场建议）",
+          "source": {
+            "title": "原剧场实验清单的教学年级带；未声称统一教材章节",
+            "url": "/learning/index.html"
+          }
+        }
+      ],
+      "aliases": [
+        "口腔",
+        "食管",
+        "胃",
+        "小肠",
+        "大肠",
+        "肝",
+        "胰",
+        "消化器官",
+        "消化道",
+        "食物路线"
+      ],
+      "description": "沿器官模型追踪食物路径，区分通道和帮助消化的器官。",
+      "summary": "沿器官模型追踪食物路径，区分通道和帮助消化的器官。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=16",
+          "title": "观察人体消化器官模型（小学科学第 74 项）"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "spring-force-read",
+      "title": "弹簧测力计",
+      "href": "/primary/force-meter.html",
+      "url": "/primary/force-meter.html",
+      "appUrl": "/primary/force-meter.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        5,
+        6
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "5–6年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学科学实验教学基本目录原文：书页 9",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=12"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（原目录年级段）",
+          "source": {
+            "title": "小学科学实验教学基本目录原文：书页 9",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=12"
+          }
+        }
+      ],
+      "aliases": [
+        "调零",
+        "量程",
+        "最小刻度",
+        "拉力"
+      ],
+      "description": "虚拟测力计的调零、选量程与读针。",
+      "summary": "虚拟测力计的调零、选量程与读针。",
+      "routes": [
+        {
+          "routeId": "primary-forces",
+          "nodeId": "spring-force-read",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-forces&node=spring-force-read#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=12",
+          "title": "小学科学实验教学基本目录原文：书页 9"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "fraction-whole",
+      "title": "分数条：一半有多长",
+      "href": "/primary/fraction-lab.html",
+      "url": "/primary/fraction-lab.html",
+      "appUrl": "/primary/fraction-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "math",
+      "subjects": [
+        "math"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        3,
+        4
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "3–4年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学数学实验目录原文：书页 1",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=4"
+      },
+      "placements": [
+        {
+          "subject": "math",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "3–4年级（原目录年级段）",
+          "source": {
+            "title": "小学数学实验目录原文：书页 1",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=4"
+          }
+        }
+      ],
+      "aliases": [
+        "单位一",
+        "同一半",
+        "分数"
+      ],
+      "description": "用同一把刻度拼甲、乙两条分数条，能改整体长度和所用色条。",
+      "summary": "用同一把刻度拼甲、乙两条分数条，能改整体长度和所用色条。",
+      "routes": [
+        {
+          "routeId": "primary-measurement",
+          "nodeId": "fraction-whole",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-measurement&node=fraction-whole#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=4",
+          "title": "小学数学实验目录原文：书页 1"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "place-value",
+      "title": "小棒位值：个位与十位",
+      "href": "/primary/place-value-lab.html",
+      "url": "/primary/place-value-lab.html",
+      "appUrl": "/primary/place-value-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "math",
+      "subjects": [
+        "math"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        1,
+        2
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "1–2年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学数学实验目录原文：书页 1",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=4"
+      },
+      "placements": [
+        {
+          "subject": "math",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            1,
+            2
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "1–2年级（原目录年级段）",
+          "source": {
+            "title": "小学数学实验目录原文：书页 1",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=4"
+          }
+        }
+      ],
+      "aliases": [
+        "十进制",
+        "扎捆",
+        "数位"
+      ],
+      "description": "打开小棒位值实验",
+      "summary": "打开小棒位值实验",
+      "routes": [
+        {
+          "routeId": "primary-math",
+          "nodeId": "place-value",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-math&node=place-value#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=4",
+          "title": "小学数学实验目录原文：书页 1"
+        },
+        {
+          "url": "https://www.moe.gov.cn/srcsite/A26/s8001/202204/W020220420582346895190.pdf#page=27",
+          "title": "教育部：数学课标第一学段数的认识教学提示"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "seed-water",
+      "title": "种子萌发对照",
+      "href": "/primary/seed-lab.html",
+      "url": "/primary/seed-lab.html",
+      "appUrl": "/primary/seed-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        5,
+        6
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "5–6年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学科学实验目录原文：书页 14",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=17"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（原目录年级段）",
+          "source": {
+            "title": "小学科学实验目录原文：书页 14",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=17"
+          }
+        }
+      ],
+      "aliases": [
+        "发芽",
+        "缺失",
+        "数据",
+        "干湿",
+        "样本"
+      ],
+      "description": "打开种子发芽实验",
+      "summary": "打开种子发芽实验",
+      "routes": [
+        {
+          "routeId": "primary-life",
+          "nodeId": "seed-water",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-life&node=seed-water#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=17",
+          "title": "小学科学实验目录原文：书页 14"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "stir-dissolve",
+      "title": "搅拌与溶解快慢",
+      "href": "/primary/stir-dissolve-lab.html",
+      "url": "/primary/stir-dissolve-lab.html",
+      "appUrl": "/primary/stir-dissolve-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        3,
+        4
+      ],
+      "gradePrecision": "catalogue-band",
+      "gradeLabel": "3–4年级（原剧场建议）",
+      "gradeSource": {
+        "title": "原剧场实验清单的教学年级带；未声称统一教材章节",
+        "url": "/learning/index.html"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "catalogue-band",
+          "gradeLabel": "3–4年级（原剧场建议）",
+          "source": {
+            "title": "原剧场实验清单的教学年级带；未声称统一教材章节",
+            "url": "/learning/index.html"
+          }
+        }
+      ],
+      "aliases": [
+        "搅拌",
+        "溶解速率",
+        "溶液",
+        "双杯",
+        "溶解速度",
+        "搅拌对照",
+        "物质溶解快慢",
+        "同一时刻",
+        "不搅拌"
+      ],
+      "description": "改变两个虚拟杯的搅拌档位，比较同一时刻的溶解进度。",
+      "summary": "改变两个虚拟杯的搅拌档位，比较同一时刻的溶解进度。",
+      "routes": [
+        {
+          "routeId": "method",
+          "nodeId": "compare-one",
+          "kind": "method",
+          "status": "guide",
+          "href": "/learning/routes.html?route=method&node=compare-one#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=11",
+          "title": "小学科学实验目录第 23 项"
+        },
+        {
+          "url": "https://www.moe.gov.cn/srcsite/A26/s8001/202204/t20220420_619921.html",
+          "title": "教育部：义务教育课程方案和课程标准（2022 年版）"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "trapped-air",
+      "title": "倒扣杯：空气占空间",
+      "href": "/primary/trapped-air-lab.html",
+      "url": "/primary/trapped-air-lab.html",
+      "appUrl": "/primary/trapped-air-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        3,
+        4
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "3–4年级（原目录年级段）",
+      "gradeSource": {
+        "title": "小学科学实验目录原文：书页 7，第 14 项",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=10"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            3,
+            4
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "3–4年级（原目录年级段）",
+          "source": {
+            "title": "小学科学实验目录原文：书页 7，第 14 项",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=10"
+          }
+        }
+      ],
+      "aliases": [
+        "空气",
+        "气压",
+        "封口",
+        "通气",
+        "纸片"
+      ],
+      "description": "调节共同深度，对照封口杯和通气杯的水线及杯顶接触。",
+      "summary": "调节共同深度，对照封口杯和通气杯的水线及杯顶接触。",
+      "routes": [
+        {
+          "routeId": "primary-air",
+          "nodeId": "trapped-air",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=primary-air&node=trapped-air#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=10",
+          "title": "小学科学实验目录原文：书页 7，第 14 项"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "mechanics-sandbox",
+      "title": "三维力学自由实验场",
+      "href": "/sandbox/index.html",
+      "url": "/sandbox/index.html",
+      "appUrl": "/sandbox/index.html",
+      "kind": "workshop",
+      "kindLabel": "自由工作台",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle",
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中 / 高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle",
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中 / 高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "斜面",
+        "碰撞",
+        "能量",
+        "弹簧",
+        "回弹"
+      ],
+      "description": "换坡度、删骨牌、接弹簧；读运动如何改变。",
+      "summary": "换坡度、删骨牌、接弹簧；读运动如何改变。",
+      "routes": [],
+      "references": [],
+      "isIndependent": true,
+      "guideHref": "/lessons/classroom.html?id=mechanics&mode=guided"
+    },
+    {
+      "id": "water-feedback",
+      "title": "水位控制与反馈",
+      "href": "/technology/water-feedback-lab.html",
+      "url": "/technology/water-feedback-lab.html",
+      "appUrl": "/technology/water-feedback-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "technology",
+      "subjects": [
+        "technology"
+      ],
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "technology",
+          "stage": "high",
+          "stages": [
+            "high"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "高中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "开环",
+        "闭环",
+        "液位",
+        "传感器",
+        "水泵",
+        "故障",
+        "高中通用技术",
+        "液位控制"
+      ],
+      "description": "让按时开泵和按水位反馈的两槽面对同一扰动。",
+      "summary": "让按时开泵和按水位反馈的两槽面对同一扰动。",
+      "routes": [
+        {
+          "routeId": "high-technology",
+          "nodeId": "water-feedback",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=high-technology&node=water-feedback#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=88",
+          "title": "普通高中通用技术实验目录原文：书页 85"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "boiling-water",
+      "title": "水的沸腾",
+      "href": "/thermal/boiling-water-lab.html",
+      "url": "/thermal/boiling-water-lab.html",
+      "appUrl": "/thermal/boiling-water-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "physics",
+      "subjects": [
+        "physics"
+      ],
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）",
+      "gradeSource": null,
+      "placements": [
+        {
+          "subject": "physics",
+          "stage": "middle",
+          "stages": [
+            "middle"
+          ],
+          "grades": [],
+          "gradePrecision": "stage-only",
+          "gradeLabel": "初中（仅标学段）",
+          "source": null
+        }
+      ],
+      "aliases": [
+        "双杯",
+        "气压",
+        "沸点",
+        "吸热",
+        "双杯沸腾",
+        "沸腾前后",
+        "水的沸腾",
+        "加热曲线",
+        "气压和沸点"
+      ],
+      "description": "两杯水只改功率或气压，比较各自的升温曲线。",
+      "summary": "两杯水只改功率或气压，比较各自的升温曲线。",
+      "routes": [
+        {
+          "routeId": "middle-thermal",
+          "nodeId": "boiling-water",
+          "kind": "lab",
+          "status": "available",
+          "href": "/learning/routes.html?route=middle-thermal&node=boiling-water#route-workbench"
+        }
+      ],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=37",
+          "title": "初中物理实验目录原文：书页 34"
+        }
+      ],
+      "isIndependent": true
+    },
+    {
+      "id": "heat-rail",
+      "title": "热传导",
+      "href": "/thermal/heat-rail-lab.html",
+      "url": "/thermal/heat-rail-lab.html",
+      "appUrl": "/thermal/heat-rail-lab.html",
+      "kind": "experiment",
+      "kindLabel": "实验",
+      "subject": "science",
+      "subjects": [
+        "science"
+      ],
+      "stage": "primary",
+      "stages": [
+        "primary"
+      ],
+      "grades": [
+        5,
+        6
+      ],
+      "gradePrecision": "official-band",
+      "gradeLabel": "5–6年级（原目录年级段）",
+      "gradeSource": {
+        "title": "《中小学实验教学基本目录（2023年版）》小学科学第62项（观察热传导现象）",
+        "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=15"
+      },
+      "placements": [
+        {
+          "subject": "science",
+          "stage": "primary",
+          "stages": [
+            "primary"
+          ],
+          "grades": [
+            5,
+            6
+          ],
+          "gradePrecision": "official-band",
+          "gradeLabel": "5–6年级（原目录年级段）",
+          "source": {
+            "title": "《中小学实验教学基本目录（2023年版）》小学科学第62项（观察热传导现象）",
+            "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=15"
+          }
+        }
+      ],
+      "aliases": [
+        "温度",
+        "探夹",
+        "导热",
+        "钢",
+        "铜",
+        "小学科学",
+        "铜和钢",
+        "导热材料",
+        "温度色标"
+      ],
+      "description": "把两枚探夹移到距同一热端一样远的位置。",
+      "summary": "把两枚探夹移到距同一热端一样远的位置。",
+      "routes": [],
+      "references": [
+        {
+          "url": "https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=15",
+          "title": "小学科学实验目录第 62 项"
+        }
+      ],
+      "isIndependent": true
+    }
+  ],
+  "guides": [
+    {
+      "id": "guide-optics",
+      "title": "调焦与光屏引导",
+      "href": "/lessons/classroom.html?id=optics&mode=guided",
+      "url": "/lessons/classroom.html?id=optics&mode=guided",
+      "kind": "guided-activity",
+      "kindLabel": "课堂引导入口",
+      "type": "existing-wrapper",
+      "targetId": "optics-workshop",
+      "targetHref": "/optical/index.html",
+      "isIndependent": false,
+      "subject": "physics",
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）"
+    },
+    {
+      "id": "guide-mechanics",
+      "title": "回弹引导",
+      "href": "/lessons/classroom.html?id=mechanics&mode=guided",
+      "url": "/lessons/classroom.html?id=mechanics&mode=guided",
+      "kind": "guided-activity",
+      "kindLabel": "课堂引导入口",
+      "type": "existing-wrapper",
+      "targetId": "mechanics-sandbox",
+      "targetHref": "/sandbox/index.html",
+      "isIndependent": false,
+      "subject": "physics",
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）"
+    },
+    {
+      "id": "guide-circuit",
+      "title": "串并联引导",
+      "href": "/lessons/classroom.html?id=circuit&mode=guided",
+      "url": "/lessons/classroom.html?id=circuit&mode=guided",
+      "kind": "guided-activity",
+      "kindLabel": "课堂引导入口",
+      "type": "existing-wrapper",
+      "targetId": "circuit-workshop",
+      "targetHref": "/circuits/index.html",
+      "isIndependent": false,
+      "subject": "physics",
+      "stage": "middle",
+      "stages": [
+        "middle"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "初中（仅标学段）"
+    },
+    {
+      "id": "guide-chemistry",
+      "title": "稀释与 pH 引导",
+      "href": "/lessons/classroom.html?id=chemistry&mode=guided",
+      "url": "/lessons/classroom.html?id=chemistry&mode=guided",
+      "kind": "guided-activity",
+      "kindLabel": "课堂引导入口",
+      "type": "existing-wrapper",
+      "targetId": "solution-buffer",
+      "targetHref": "/chemistry/index.html",
+      "isIndependent": false,
+      "subject": "chemistry",
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）"
+    },
+    {
+      "id": "guide-crystal",
+      "title": "晶胞共享计数引导",
+      "href": "/lessons/classroom.html?id=crystal&mode=guided",
+      "url": "/lessons/classroom.html?id=crystal&mode=guided",
+      "kind": "guided-activity",
+      "kindLabel": "课堂引导入口",
+      "type": "existing-wrapper",
+      "targetId": "crystal-sharing",
+      "targetHref": "/exhibits/crystals.html",
+      "isIndependent": false,
+      "subject": "chemistry",
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）"
+    },
+    {
+      "id": "guide-molecules",
+      "title": "分子构型引导",
+      "href": "/lessons/classroom.html?id=molecules&mode=guided",
+      "url": "/lessons/classroom.html?id=molecules&mode=guided",
+      "kind": "guided-activity",
+      "kindLabel": "课堂引导入口",
+      "type": "existing-wrapper",
+      "targetId": "molecule-shape",
+      "targetHref": "/exhibits/molecules.html",
+      "isIndependent": false,
+      "subject": "chemistry",
+      "stage": "high",
+      "stages": [
+        "high"
+      ],
+      "grades": [],
+      "gradePrecision": "stage-only",
+      "gradeLabel": "高中（仅标学段）"
+    }
+  ]
+}

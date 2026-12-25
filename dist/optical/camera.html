@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#edf4f7"><title>简易照相机 · 科学实验剧场</title>
+<link rel="stylesheet" href="camera.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="camera-core.js"></script><script defer src="camera-transfer-core.js"></script><script defer src="camera-transfer-evidence.js"></script>
+<script defer src="camera-projection.js"></script><script defer src="camera-stage.js"></script><script defer src="camera.js"></script>
+<script defer src="../learning/k12-bench-return.js"></script>
+</head>
+<body>
+<a class="skip" href="#camera-lab">跳到教具</a>
+<header class="mast"><a data-k12-camera-return href="../learning/routes.html?route=optics&amp;node=camera-transfer#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main class="shell">
+  <div class="title"><h1>简易照相机</h1><button type="button" id="camera-fullscreen">投屏全屏</button></div>
+  <section id="camera-lab" class="lab" aria-label="简易照相机调焦实验">
+    <section class="stage" aria-label="照相机模型">
+      <div class="bar"><div class="views" role="group" aria-label="视角"><button type="button" id="camera-orbit" aria-pressed="true">自由 3D</button><button type="button" id="camera-side" aria-pressed="false">正侧</button><button type="button" id="camera-rear" aria-pressed="false">相机背面</button></div><button type="button" id="camera-reset" aria-label="复位视角">复位</button><label class="ray-toggle" for="camera-rays"><input type="checkbox" id="camera-rays">看光线</label><span class="gesture" id="camera-gesture" aria-hidden="true">拖器材调位</span><button type="button" id="camera-exit-full" hidden>退出全屏</button></div>
+      <div id="camera-viewport" class="viewport" tabindex="0" aria-label="照相机。拖动空白处转动视角；也可以按方向键。">
+        <canvas id="camera-canvas" aria-hidden="true"></canvas>
+        <svg id="camera-schematic" viewBox="0 0 750 365" role="img" aria-label="照相机示意图" hidden></svg>
+        <span class="fallback-note" id="camera-fallback" hidden>当前设备使用二维示意，仍可调焦</span>
+      </div>
+      <dl class="readings"><div><dt>物距</dt><dd id="camera-u-value">30.0 cm</dd></div><div><dt>感光面距</dt><dd id="camera-s-value">7.5 cm</dd></div><div><dt>焦距</dt><dd id="camera-f-value">6.0 cm</dd></div><div><dt>入瞳半径</dt><dd id="camera-a-value">1.3 cm</dd></div></dl>
+    </section>
+    <aside class="console" aria-label="感光面和调焦">
+      <div class="screen-head"><h2>感光面</h2><span id="camera-quality" data-kind="clear">清晰</span><button type="button" id="camera-magnify" aria-pressed="false" aria-controls="camera-photo">放大 2×</button></div>
+      <div class="viewfinder"><canvas id="camera-photo" width="320" height="320" aria-label="从镜头侧观察感光面上的投影" role="img"></canvas></div>
+      <p class="sr-only" id="camera-status" role="status" aria-live="polite">已对焦。</p>
+      <div class="controls">
+        <div class="range-line"><label for="camera-u">物距</label><div class="presets" role="group" aria-label="物体远近"><button type="button" id="camera-far" aria-pressed="true">远</button><button type="button" id="camera-near" aria-pressed="false">近</button></div></div>
+        <input type="range" id="camera-u" min="3" max="36" step="0.1" value="30" aria-describedby="camera-u-value">
+        <div class="range-line sensor"><label for="camera-s">感光面</label><div class="stepper"><button type="button" id="camera-s-minus" aria-label="感光面向镜头移动 0.1 厘米">−</button><button type="button" id="camera-s-plus" aria-label="感光面远离镜头 0.1 厘米">＋</button></div></div>
+        <input type="range" id="camera-s" min="6" max="17" step="0.1" value="7.5" aria-describedby="camera-s-value">
+      </div>
+      <div class="side-actions"><button type="button" id="camera-theory" aria-expanded="false" aria-controls="camera-claim">看理论像位</button></div>
+      <p id="camera-claim" class="theory" hidden></p><p class="camera-geometric">单点弥散半径 <output id="camera-blur-value">0 cm</output></p>
+      <details class="camera-custom"><summary>自由参数</summary><form id="camera-custom-form" autocomplete="off" novalidate><div class="camera-fields">
+        <label for="camera-u-exact">物距 <small>cm</small></label><input type="text" inputmode="decimal" id="camera-u-exact" value="30">
+        <label for="camera-s-exact">感光面位置 <small>cm</small></label><input type="text" inputmode="decimal" id="camera-s-exact" value="7.5">
+        <label for="camera-f-exact">焦距 <small>cm</small></label><input type="text" inputmode="decimal" id="camera-f-exact" value="6">
+        <label for="camera-a-exact">入瞳半径 <small>cm</small></label><input type="text" inputmode="decimal" id="camera-a-exact" value="1.3">
+      </div><div class="camera-actions"><button id="camera-apply" type="submit">应用参数</button><button id="camera-classroom" type="button">恢复课堂起点</button></div></form>
+      <p id="camera-params-note" role="status"></p><p id="camera-error" role="alert" hidden></p></details>
+      <button type="button" class="capture" id="camera-capture" title="也可按模型机顶的橙色快门；两种方式都记录全幅感光面">记录当前画面</button>
+      <p class="sr-only" id="camera-capture-status" role="status"></p>
+    </aside>
+  </section>
+  <section class="journal" id="camera-log" aria-labelledby="camera-log-title" hidden><div class="journal-head"><h2 id="camera-log-title">调焦对照</h2><button type="button" id="camera-clear-log">清空</button></div><div class="snapshots" id="camera-snapshots"></div><div class="camera-aperture-evidence" id="camera-aperture-evidence" aria-label="同条件入瞳对照"></div></section>
+  <footer class="footer">
+    <details class="camera-view-tools"><summary>视角微调</summary><div class="camera-orbit-controls" role="group" aria-label="球面旋转"><button type="button" id="camera-yaw" aria-label="水平转动十五度">横转 15°</button><button type="button" id="camera-pitch" aria-label="竖直转动十五度">竖转 15°</button><span id="camera-angle" class="angle" aria-label="当前视角"></span></div></details>
+    <details><summary>模型边界</summary><p>正放的物标在感光面上形成倒立且左右颠倒的像。这里用理想薄透镜和圆形光孔模拟清晰度；位置相差不超过半个 0.1 cm 刻度时标为清晰，这不是景深模型。缩小入瞳会缩小单点的几何弥散，但不会移动像面；这里不模拟曝光、衍射、自动对焦或真实相机的多片镜头。感光面示窗从镜头侧看；转到箱后从背面看时，左右方向相反。本教具不替代真实相机的制作和观察。</p></details>
+    <div><a href="imaging.html">回到凸透镜成像</a><a data-k12-camera-return href="../learning/routes.html?route=optics&amp;node=camera-transfer#route-workbench">返回原知识点</a></div>
+  </footer>
+</main>
+<noscript><p>开启 JavaScript 后可操作相机。</p></noscript>
+</body>
+</html>

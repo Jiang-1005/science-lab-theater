@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>把题目摆上实验台｜教师跟做卡 V2</title>
+<link rel="stylesheet" href="./reading.css">
+<style>
+main{display:block}.quick{display:flex;flex-wrap:wrap;gap:8px;margin:21px 0 17px}.quick a{background:#e4ece1;border:1px solid var(--line);border-radius:6px;padding:5px 12px;font-size:.9rem;text-decoration:none;font-weight:bold}.quick a:hover,.quick a:focus-visible{text-decoration:underline}.quick a:focus-visible,summary:focus-visible{outline:2px solid var(--pine);outline-offset:1px}summary{cursor:pointer;font-weight:600;color:var(--pine);padding:6px 10px}details{margin:8px 0 12px;border:1px solid var(--line);border-radius:6px}details p{margin:0 10px 9px}table{table-layout:auto}td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){width:auto}td:first-child,th:first-child{white-space:nowrap}td[style*="right"],th[style*="right"]{font-variant-numeric:tabular-nums}h2:target{scroll-margin-top:18px}
+@media(max-width:360px){.quick a{padding:4px 7px}}
+@media print{h2[id$="-card"]{break-before:page}.quick,hr{display:none}details{break-inside:avoid}details p{display:block}details:not([open])::details-content{display:block;content-visibility:visible}}
+</style>
+</head>
+<body>
+<nav aria-label="材料导航"><a href="../index.html">← 返回实验台</a><button type="button" onclick="window.print()">打印 / 保存 PDF</button></nav>
+<main>
+<h1 id="把题目摆上实验台">把题目摆上实验台</h1>
+<h2 id="分钟教师跟做卡选一题试讲一次">30 分钟教师跟做卡｜选一题，试讲一次</h2>
+<p>把现有 PPT 停在一道题上。先让学生猜，再动一个条件。请他们报出前后两组数据，最后关掉教具，出一道新题。老师带走的是这一小段可插进原课的讲法，不必重做 PPT。</p>
+<p><strong>开课前｜</strong> 解压完整 ZIP，双击 <code>index.html</code>，保留 <code>vendor</code> 等子文件夹。准备两张同视角的对照截图，贴在原题后面。教室电脑开不动 3D，就用两张图和读数照样讲。所有读数都是模拟模型的输出，不是实物测量或课堂效果数据。</p>
+<div class="quick" aria-label="跳到教具卡"><a href="#incline-card">01　斜面受力</a><a href="#optics-card">02　三棱镜</a><a href="#molecules-card">03　分子构型</a><a href="#crystals-card">04　晶胞计数</a></div>
+<h3 id="分钟怎么带">30 分钟怎么带</h3>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>时间</th>
+<th>做什么</th>
+<th>带走什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0–5 分钟</td>
+<td>主讲人演示一遍：先猜、只改一个条件、读两组数据。数字分身可用在这段培训视频里。</td>
+<td>一句课堂提问</td>
+</tr>
+<tr class="even">
+<td>5–13 分钟</td>
+<td>两人一组，选下方一题。一个人当老师操作，另一个人记读数、说理由。</td>
+<td>两组可比较的数据</td>
+</tr>
+<tr class="odd">
+<td>13–21 分钟</td>
+<td>复制解压后的整个教具包（含公共资源目录），只改副本的一句提问或一个默认值。生成来不及就保留原版，先把课讲顺。</td>
+<td>一段能插进原 PPT 的讲法</td>
+</tr>
+<tr class="even">
+<td>21–30 分钟</td>
+<td>交给同伴冷开，做下面三项检查。试着在投屏上从 PPT 切到教具，再切回来。</td>
+<td>一个通过三项检查的教具，或一组备用截图</td>
+</tr>
+</tbody>
+</table>
+<p>用能接收文件的 WorkBuddy 或豆包对话时，上传本题指定要改的源文件（斜面 incline.html、三棱镜 dispersion.js、分子 molecules.html、晶胞 crystal-free.js）和卡片里的指令，不传学生姓名、照片、作业或录音。拿到完整的同名文件后按原相对路径放回副本；其他文件不动。只有代码片段，就继续用原版。数字分身只用获得明确授权的形象和声音，并标明「AI 生成」。进入教具后，由老师提问，不用数字人替学生解释。</p>
+<h3 id="上投影前三项检查">上投影前，三项检查</h3>
+<ol type="1">
+<li><strong>现象看得出。</strong> 用同一视角放出前后两种状态。同伴不听讲解，也能指出哪里变了。看不清就先选正视、放大或减少同时显示的内容。</li>
+<li><strong>数据比得上。</strong> 同伴能报出两组数和单位，说明哪一项改了、哪些没改。改过副本要关掉重开，并用原条件跑一遍。读数与下表不符，先查参数，别把错数带进课堂。</li>
+<li><strong>换题还会做。</strong> 关掉教具，给同伴做卡片末尾的新题。能说出理由才算过；只记住按钮和答案，回去改提问，不用再加特效。</li>
+</ol>
+<hr />
+<h2 id="incline-card">01　物理｜斜面抬多高，木箱才会滑？</h2>
+<p><a href="./incline.html">打开斜面教具</a></p>
+<ol type="1">
+<li><strong>先猜：</strong> 20° 时松手，木箱没动。把坡抬到 35°，同一个木箱还会停住吗？先举手，不急着松手。</li>
+<li><strong>控制变量：</strong> 选正视图，保持 1 kg、静摩擦系数 0.45、动摩擦系数 0.30。只改斜面角，分别从静止松手。用「½ 倍速」看开始运动的一刻，或用回放回到刚松手时；仪表显示的是模拟时间。让学生指认重力、支持力和摩擦力，别把重力分量当成第四个力。</li>
+<li><strong>读数：</strong> 比较沿坡向下的重力分量与最大静摩擦力。两列都是 N，别拿滑动摩擦力和最大静摩擦力当成同一个量。想延伸到运动，另记下滑加速度：20° 是 0，35° 约为 3.21 m/s²。</li>
+</ol>
+<table>
+<thead>
+<tr class="header">
+<th>倾角</th>
+<th style="text-align: right;">沿坡向下的重力分量</th>
+<th style="text-align: right;">最大静摩擦力</th>
+<th>从静止松手</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>20°</td>
+<td style="text-align: right;">3.35 N</td>
+<td style="text-align: right;">4.14 N</td>
+<td>不滑</td>
+</tr>
+<tr class="even">
+<td>35°</td>
+<td style="text-align: right;">5.62 N</td>
+<td style="text-align: right;">3.61 N</td>
+<td>下滑</td>
+</tr>
+</tbody>
+</table>
+<ol start="4" type="1">
+<li><strong>解释：</strong> 抬高斜面，沿坡向下的重力分量变大，而最大静摩擦力变小。前者超过后者，就不能保持静止。想找临界点，看力随倾角变化的两条线在哪里相交，约为 24.23°。用 24° 和 25° 各从静止松手一次验证。</li>
+</ol>
+<p><strong>迁移题：</strong> 斜面固定在 30°、同一个 1 kg 木箱。如果换了更粗糙的表面，静摩擦系数从 0.45 变成 0.60，重新从静止松手，还滑吗？给出比较依据。</p>
+<details>
+<summary>老师核对答案</summary>
+<p>不滑。沿坡重力分量还是 4.90 N，最大静摩擦力从约 3.82 N 增至约 5.09 N。停住时实际静摩擦力是 4.90 N，不是它的上限。</p>
+</details>
+<p><strong>只改一处给 AI：</strong></p>
+<blockquote>
+<p>只改副本 incline.html：默认倾角改成 35°，复位也回到 35°。不要改质量、摩擦系数、坐标、公式和其他操作；保留本地 vendor 引用，交付完整 HTML。验收：重开和复位都是 35°；再切到 20° 松手仍不滑。</p>
+</blockquote>
+<hr />
+<h2 id="optics-card">02　物理｜白光分开，谁拐得更厉害？</h2>
+<p><a href="./optics.html">打开三棱镜教具</a></p>
+<ol type="1">
+<li><strong>先猜：</strong> 用「恢复课堂起点」回到原材料和原屏，先看整束白光分开。学生先写红或紫，再切到「正视」，点「只看红光和紫光」。不要凭屏幕上线条的长短判断。</li>
+<li><strong>控制变量：</strong> 先用同一块棱镜、同一个 57° 入射角，比两种颜色。再点「设为 65°」，观测屏位置不变。打开「叠加同条件 57°」，用虚线作参照。偏向角是出射光相对原入射方向的夹角，不是和棱镜边缘的夹角。</li>
+<li><strong>读数：</strong> 先记两束光的总偏向角，再记它们在同一观测屏上的间距。角度用 °，间距用 mm，别混着比。</li>
+</ol>
+<table>
+<thead>
+<tr class="header">
+<th>入射角</th>
+<th style="text-align: right;">红光总偏向角</th>
+<th style="text-align: right;">紫光总偏向角</th>
+<th style="text-align: right;">屏上红紫间距</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>57°</td>
+<td style="text-align: right;">66.2°</td>
+<td style="text-align: right;">76.9°</td>
+<td style="text-align: right;">25.8 mm</td>
+</tr>
+<tr class="even">
+<td>65°</td>
+<td style="text-align: right;">65.2°</td>
+<td style="text-align: right;">71.7°</td>
+<td style="text-align: right;">16.5 mm</td>
+</tr>
+</tbody>
+</table>
+<ol start="4" type="1">
+<li><strong>解释：</strong> 同一块玻璃对紫光的折射率更大。在这两组条件里，紫光总偏向角都更大；光带宽度却不固定。把入射角调到 65° 后，同一观测屏上的红紫间距从 25.8 mm 缩到 16.5 mm。需要讲折射时，再用逐面表分开读入射角、折射角和出射角。</li>
+</ol>
+<p><strong>迁移题：</strong> 换成黄光（波长介于红光与紫光之间）。还是这块示意玻璃、同一个 57° 入射角，黄光的总偏向角落在什么范围？为什么？</p>
+<details>
+<summary>老师核对答案</summary>
+<p>在约 66.2° 到 76.9° 之间。这块模型玻璃在该波段是正常色散，波长越短，折射率越大；此处其他条件不变，黄光偏向角也在两者之间。不必猜具体数值。</p>
+</details>
+<p><strong>只改一处给 AI：</strong></p>
+<blockquote>
+<p>只改教具副本里的 dispersion.js：打开和「恢复课堂起点」时默认只看红、紫两条光路，57°、原材料和原屏不变，仍能切回白光。保留参数、答案和本地依赖；交付完整 dispersion.js，放回副本原路径后，从 optics.html 打开。验收：开场与复位的 57° 都只看红紫；原条件下 57°、65° 都是紫光偏得更多，切回白光仍能看到色散。</p>
+</blockquote>
+<hr />
+<h2 id="molecules-card">03　化学｜都是三个原子，为什么有的弯、有的直？</h2>
+<p><a href="./molecules.html">打开分子教具</a></p>
+<ol type="1">
+<li><strong>先猜：</strong> 先不打开页面，问「CO₂ 是直线形，水也是三个原子，也会排成直线吗？」记下答案，再打开 H₂O / CO₂ 同屏对照。</li>
+<li><strong>控制变量：</strong> 点「正看键角」，让两边都显示「孤电子对」。拖任一模型，两边同步转动。对照同一个分子旋转前后的数字：只改了观察方向，没改键角。</li>
+<li><strong>读数：</strong> 看中心原子。请同伴报出成键方向、孤电子对和键角；再把前两项相加，得到总电子域数。</li>
+</ol>
+<table>
+<thead>
+<tr class="header">
+<th>分子</th>
+<th style="text-align: right;">成键方向</th>
+<th style="text-align: right;">中心孤电子对</th>
+<th style="text-align: right;">总电子域</th>
+<th style="text-align: right;">键角</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>CO₂</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0 对</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">180°</td>
+</tr>
+<tr class="even">
+<td>H₂O</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2 对</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">约 104.5°</td>
+</tr>
+</tbody>
+</table>
+<ol start="4" type="1">
+<li><strong>解释：</strong> 在判断构型时，一个双键算一个成键方向。中心碳只有两个电子域，它们分居两侧；中心氧周围有四个电子域，其中两对是孤电子对。只连原子位置，水看起来是弯的。金色区域是示意，不是电子的运动轨迹。想让学生自己再算一遍，就用「开启课堂挑战」遮住 B 侧数字，答后再揭晓。</li>
+</ol>
+<p><strong>迁移题：</strong> 另一种分子的中心原子有两个成键方向、两对孤电子。它更像水还是二氧化碳？能否据此断言键角也是 104.5°？</p>
+<details>
+<summary>老师核对答案</summary>
+<p>更像水，预期为弯曲形；不能据此读出精确键角。这个模型帮我们判断大致构型，键角还取决于分子本身。</p>
+</details>
+<p><strong>只改一处给 AI：</strong></p>
+<blockquote>
+<p>只改副本 molecules.html：只交换开场顺序，CO₂ 二氧化碳默认放左边，H₂O 水放右边，复位恢复该顺序。保留两边选择与同步旋转。别改分子坐标、键角、孤电子对数和键型；保留本地 vendor 引用，交付完整 HTML。验收：CO₂ 是 180°，H₂O 约 104.5°，转动水分子后数字不变。</p>
+</blockquote>
+<hr />
+<h2 id="crystals-card">04　化学｜一个氯化钠晶胞，究竟该数几个？</h2>
+<p><a href="./crystals.html">打开氯化钠晶胞教具</a></p>
+<ol type="1">
+<li><strong>先猜：</strong> 看见 13 个钠离子的位置，能直接说一个晶胞里就有 13 个 Na⁺ 吗？</li>
+<li><strong>控制变量：</strong> 保持同一个晶胞。先点「从顶点开始」，进入已拉开的「共享放大」，数周围的晶胞；要演示分合就先点「合回去」，再点「拉开看」。亮框是本晶胞，点「切开看」只算框里的那一份。依次点「下一步」查看棱心、面心、体心（体心不跨边界），最后点「揭晓答案」。</li>
+<li><strong>读数：</strong> 每类都记「位置数 × 这个晶胞分到的份额」，分开给 Na⁺、Cl⁻ 记账。</li>
+</ol>
+<table>
+<thead>
+<tr class="header">
+<th>位置</th>
+<th>离子</th>
+<th>位置数 × 这个晶胞分到的份额</th>
+<th style="text-align: right;">计入</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>顶点</td>
+<td>Cl⁻</td>
+<td>8 × 1/8</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="even">
+<td>面心</td>
+<td>Cl⁻</td>
+<td>6 × 1/2</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="odd">
+<td>棱心</td>
+<td>Na⁺</td>
+<td>12 × 1/4</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="even">
+<td>体心</td>
+<td>Na⁺</td>
+<td>1 × 1</td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table>
+<ol start="4" type="1">
+<li><strong>解释：</strong> 只把落在这个晶胞里的那份算给它。最终是 4 个 Na⁺ 和 4 个 Cl⁻，即 4 个 NaCl 化学式单位。不要把它讲成 4 个独立的 NaCl 分子。</li>
+</ol>
+<p><strong>迁移题：</strong> 换一种立方晶胞，同一种粒子只占 8 个顶点和 1 个体心，棱上与面上都没有。一个晶胞里实际折合几个粒子？</p>
+<details>
+<summary>老师核对答案</summary>
+<p>2 个。8 个顶点各算 1/8，体心完整算 1 个。</p>
+</details>
+<p><strong>只改一处给 AI：</strong></p>
+<blockquote>
+<p>保留整个展台副本，只改其中的 crystal-free.js，把「教师设置」里「顶点提问」的默认文字改成「一个角上的氯离子被几个晶胞共用？这一个晶胞能分到多少？」。保留离子位置、均摊公式、数据和本地 vendor 引用，交付完整 crystal-free.js，放回副本原路径后，从 crystals.html 打开。验收：关掉重开仍是新提问；数完两类离子仍各为 4。</p>
+</blockquote>
+<hr />
+<p><strong>备课核对：</strong> <a href="https://openstax.org/books/physics/pages/5-4-inclined-planes">斜面与摩擦</a> · <a href="https://openstax.org/books/college-physics-ap-courses-2e/pages/25-5-dispersion-the-rainbow-and-prisms">色散</a> · <a href="https://openstax.org/books/chemistry-2e/pages/7-6-molecular-structure-and-polarity">分子构型</a> · <a href="https://openstax.org/books/chemistry-2e/pages/10-6-lattice-structures-in-crystalline-solids">晶胞计数</a></p>
+</main>
+<script>
+(function(){
+ const answers = Array.from(document.querySelectorAll('details'));
+ let restore = [];
+ addEventListener('beforeprint', function(){ restore = answers.map(el=>el.open); answers.forEach(el=>el.open=true); });
+ addEventListener('afterprint', function(){ answers.forEach((el,i)=>el.open=!!restore[i]); });
+})();
+</script>
+</body>
+</html>

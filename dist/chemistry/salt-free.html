@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eef6f8"><title>盐水自由实验 · 科学实验剧场</title>
+<link rel="stylesheet" href="salt-lab.css"><link rel="stylesheet" href="salt-free.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="salt-core.js"></script><script defer src="salt-custom.js"></script><script defer src="salt-custom-evidence.js"></script><script defer src="salt-fx.js"></script><script defer src="salt-custom-stage.js"></script><script defer src="salt-free.js"></script>
+</head>
+<body>
+<a class="skip" href="#sf-experiment">跳到教具</a>
+<main class="shell">
+ <div class="title sf-heading"><h1>盐水自由实验</h1><div class="sf-page-actions"><a href="../index.html#workshops">全部教具</a><button type="button" id="sf-full">全屏</button></div></div>
+ <section class="experiment" id="sf-experiment" aria-label="可自定分杯与转移的盐水实验">
+  <div class="workbench sf-bench">
+   <section class="board" aria-label="A、B 两杯及操作台">
+    <div class="bar"><div class="tools" role="group" aria-label="视角"><button type="button" id="sf-orbit" aria-pressed="true">自由 3D</button><button type="button" id="sf-side" aria-pressed="false">正侧观察</button><button type="button" id="sf-view-reset">复位视角</button></div><span id="sf-angle" class="sf-angle" aria-label="视角读数"></span><span id="sf-hint" class="sf-pour-hint" aria-hidden="true">先点来源，再点接收杯</span><button type="button" id="sf-exit" hidden>退出全屏</button></div>
+    <div class="viewport" id="sf-viewport" tabindex="0" aria-label="盐水实验台"><canvas id="sf-canvas" aria-hidden="true"></canvas><svg id="sf-svg" role="img" aria-label="A、B 两杯质量对照" hidden></svg></div>
+   </section>
+   <aside class="console" aria-label="操作、配制与分杯">
+    <form class="sf-form sf-action-form" id="sf-operation-form" novalidate aria-label="操作烧杯">
+     <div class="sf-grid">
+      <label>操作<select id="sf-kind"><option value="addWater">加入清水</option><option value="discard">倒出杯中液体</option><option value="transfer">倒入另一杯</option></select></label>
+      <label id="sf-cup-label">作用杯<select id="sf-from"><option value="a">A 杯</option><option value="b">B 杯</option></select></label>
+      <label>质量（g）<input id="sf-amount" type="number" min="0" max="180" step="any" inputmode="decimal" value="20"></label>
+      <div class="sf-action-slot"><button class="primary" id="sf-apply" type="submit">给 A 杯加水</button><button id="sf-cancel" type="button" hidden>取消这次动作</button></div>
+      <span class="sf-visually-hidden" id="sf-direction"></span>
+     </div>
+    </form>
+    <div class="sf-quick"><button id="sf-all" type="button" hidden>倒完这杯</button><label class="sf-reveal"><input type="checkbox" id="sf-reveal">显示成分</label></div>
+    <p class="status" id="sf-status" role="status" aria-live="polite" hidden></p>
+    <section class="readouts sf-readouts" id="sf-readouts" data-reveal="false" aria-label="杯内质量与成分">
+   <article class="result a"><div class="result-title"><h2>A 杯</h2><span id="sf-a-fraction" data-fraction>未揭晓</span></div><dl><div><dt id="sf-a-measure-label">总质量</dt><dd id="sf-a-mass">50.00 g</dd></div><div data-ingredient><dt>盐</dt><dd id="sf-a-salt">—</dd></div><div data-ingredient><dt>水</dt><dd id="sf-a-water">—</dd></div></dl></article>
+   <article class="result b"><div class="result-title"><h2>B 杯</h2><span id="sf-b-fraction" data-fraction>未揭晓</span></div><dl><div><dt id="sf-b-measure-label">总质量</dt><dd id="sf-b-mass">50.00 g</dd></div><div data-ingredient><dt>盐</dt><dd id="sf-b-salt">—</dd></div><div data-ingredient><dt>水</dt><dd id="sf-b-water">—</dd></div></dl></article>
+  </section>
+    <details class="sf-prepare-options" id="sf-prepare-options"><summary>配制与分杯</summary>
+    <form class="sf-form" id="sf-prepare-form" novalidate aria-label="配制原液并分杯">
+     <div class="sf-title"><button type="button" id="sf-defaults">默认配方</button><button type="button" id="sf-undo" hidden>撤销改动</button></div>
+     <div class="sf-grid">
+      <label>食盐（g）<input id="sf-salt" type="number" min="0" max="20" step="any" inputmode="decimal" value="10"></label>
+      <label>清水（g）<input id="sf-water" type="number" min="0" max="180" step="any" inputmode="decimal" value="90"></label>
+      <label>A 杯分到（%）<input id="sf-portion" type="number" min="0" max="100" step="any" inputmode="decimal" value="50"></label>
+      <div class="sf-bsplit">B 杯分到：<output id="sf-portion-b">50%</output></div>
+     </div>
+     <button class="primary" id="sf-prepare" type="submit">重新配制并分杯</button>
+    </form>
+    </details>
+   </aside>
+  </div>
+  <details class="sf-extra" id="sf-extra" hidden><summary>质量账与记录</summary>
+  <section class="balance" id="sf-ledger" aria-labelledby="sf-ledger-title" hidden><h2 id="sf-ledger-title">质量去向</h2><dl><div><dt>总质量</dt><dd id="sf-ledger-mass"></dd></div><div data-ingredient><dt>盐</dt><dd id="sf-ledger-salt"></dd></div><div data-ingredient><dt>水</dt><dd id="sf-ledger-water"></dd></div></dl><p>按未舍入值核算，显示保留两位小数。</p></section>
+  <section class="sf-journal" id="sf-journal" aria-labelledby="sf-log-title" hidden><div class="sf-title"><h2 id="sf-log-title">实验记录</h2><button id="sf-clear" type="button">清空记录</button></div><div class="sf-table"><table><thead><tr><th scope="col">操作</th><th scope="col">A 杯</th><th scope="col">B 杯</th><th scope="col">外加水</th><th scope="col">倒到杯外</th></tr></thead><tbody id="sf-log"></tbody></table></div></section>
+  </details>
+ </section>
+ <footer class="footer sf-footer"><details><summary>模型限制</summary><p>盐完全溶解并混匀。刻度按质量，不模拟体积（毫升）；每杯上限 180 g。空杯没有质量分数。</p></details><a href="./salt-lab.html">预设实验</a><a href="../learning/routes.html?route=solutions&amp;node=solution-prepare#route-workbench">返回原知识点</a></footer>
+</main>
+</body></html>

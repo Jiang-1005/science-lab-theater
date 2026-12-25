@@ -1,0 +1,40 @@
+/* Existing virtual teaching model, with a compact front-only control strip. */
+#transformer-display-entry{position:absolute;right:22px;top:134px;z-index:3;min-height:42px;padding:0 13px;border:1px solid #c9d8d0;border-radius:12px;background:#f9fbf4;color:#244b58;font-weight:700;box-shadow:0 3px 10px #19394025}
+main:has(#circuit-inspection-entry:not([hidden])) #transformer-display-entry{top:154px}
+#transformer-display-controls{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);width:min(338px,calc(100% - 16px));z-index:3;padding:7px 8px;border:1px solid #cadbd2;border-radius:13px;background:#fbfcf6;color:#274d48;box-shadow:0 5px 18px #19394030;text-align:center;font-size:12px}
+#transformer-display-controls strong{font-size:13px;display:block;margin-bottom:4px}
+#transformer-display-controls>div{display:flex;gap:5px;align-items:center;justify-content:center}
+#transformer-display-controls button{min-height:36px;min-width:44px;padding:0 8px;border:1px solid #bed0c7;border-radius:8px;background:#e9f2e8;color:#274d48;font-weight:650;white-space:nowrap}
+#transformer-display-controls button:disabled{opacity:.48}
+#transformer-display-return{background:#2e5e55!important;color:#fff!important}
+#viewport.transformer-display-near~.touch-controls,#viewport.transformer-display-near~.keys,#viewport.transformer-display-near~.statusWidget,#viewport.transformer-display-near~#physics-buoyancy-entry,#viewport.transformer-display-near~#circuit-inspection-entry{display:none!important}
+@media(max-width:650px){#transformer-display-entry{top:106px;right:10px;min-height:36px;font-size:12px;padding:0 9px}main:has(#circuit-inspection-entry:not([hidden])) #transformer-display-entry{top:154px}#transformer-display-controls{bottom:8px}#transformer-display-controls button{min-height:40px}}
+
+#transformer-display-controls{box-sizing:border-box}
+#transformer-display-controls strong{margin-bottom:3px}
+#transformer-display-setup{margin-top:4px;gap:4px!important;align-items:flex-end!important}
+#transformer-display-setup label{font-size:10px;display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;text-align:left;white-space:nowrap}
+#transformer-display-setup select{box-sizing:border-box;border:1px solid #bed0c7;border-radius:7px;background:#fff;color:#274d48;width:100%;min-height:36px;padding:0 3px;font-size:12px}
+#transformer-display-setup button{background:#e9f2e8;min-width:0;font-size:11px;padding:0 4px!important}
+#transformer-display-guide{display:block;color:#506b65;min-height:13px;line-height:13px;font-size:10px;margin-top:2px}
+@media(max-width:650px){#transformer-display-setup select{min-height:40px}}
+
+/* A one-row observation action and an explicit read-only drawer. */
+#transformer-display-record-bar{margin-top:4px;justify-content:flex-end!important;gap:4px!important}
+#transformer-display-record-bar small{margin:0!important;flex:1;min-width:0;text-align:left;line-height:1.15;font-size:10px}
+#transformer-display-record-bar button{padding:0 7px;font-size:11px}
+#transformer-display-save{background:#dfeee3;color:#244d45}
+#transformer-display-history{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:4;box-sizing:border-box;background:#fbfcf6;border:1px solid #cadbd2;border-radius:12px;padding:8px;box-shadow:0 5px 18px #19394030;text-align:left;color:#274d48;max-height:min(40vh,300px);overflow:auto;overscroll-behavior:contain}
+#transformer-display-history[hidden],#transformer-display-history button[hidden]{display:none!important}
+#transformer-display-history>div{display:flex;align-items:center;gap:5px;justify-content:space-between}
+#transformer-display-history>div:first-child{position:sticky;top:0;background:#fbfcf6;z-index:1}
+#transformer-display-history>div strong{margin:0;font-size:12px}
+#transformer-display-history-summary{display:block;color:#506b65;font-size:10px;margin:4px 0}
+#transformer-display-history-list{max-height:min(31vh,250px);overflow-y:auto;margin:3px 0 5px;padding:0;list-style:none;overscroll-behavior:contain}
+#transformer-display-history-list li{border-top:1px solid #dbe7dd;padding:6px 2px;overflow-wrap:anywhere}
+#transformer-display-history-list li strong{margin:0 0 2px;font-size:11px}
+#transformer-display-history-list li span,#transformer-display-history-list li small{display:block;font-size:11px;line-height:1.45}
+#transformer-display-history-list li small{color:#506b65;font-size:10px}
+#transformer-display-history>div:last-child{justify-content:flex-end}
+#transformer-display-history-confirm{color:#8c2f2f!important;border-color:#d9b5af!important;background:#fff8f5!important}
+@media(max-width:650px){#transformer-display-history{bottom:calc(100% + 5px)}#transformer-display-history-list{max-height:min(27vh,155px)}#transformer-display-record-bar small{font-size:10px}}

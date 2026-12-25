@@ -1,0 +1,14 @@
+.mass-hall-visit{position:absolute;left:50%;bottom:max(8px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(520px,calc(100% - 20px));z-index:5;background:#f6fbf8f2;border:1px solid #b2cbc2;border-radius:12px;padding:8px;color:#22423d;box-shadow:0 4px 18px #23443b28;box-sizing:border-box;font:14px/1.32 system-ui,sans-serif;max-height:48%;overflow:auto}
+.mass-hall-visit[hidden],.mass-hall-visit [hidden]{display:none!important}
+.mass-hall-visit .mass-act,.mass-hall-visit .mass-param{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.mass-hall-visit button,.mass-hall-visit input[type=range]{min-height:44px;box-sizing:border-box}
+.mass-hall-visit button{flex:1 1 auto;min-width:44px;padding:6px 8px;border-radius:7px;border:1px solid #b6ccc7;background:#fff;color:#284740;font:inherit;cursor:pointer}
+.mass-hall-visit button:disabled,.mass-hall-visit button[aria-disabled=true]{opacity:.48;cursor:default}
+.mass-hall-visit input[type=range][aria-disabled=true]{opacity:.68}
+.mass-hall-visit button:focus-visible,.mass-hall-visit input:focus-visible{outline:2px solid #176f65;outline-offset:2px}
+.mass-hall-visit .mass-param label{display:flex;gap:6px;align-items:center;flex:1 1 180px;min-width:0}
+.mass-hall-visit .mass-param input{flex:1;min-width:48px}
+.mass-hall-visit .mass-rows{max-height:130px;overflow:auto;margin:4px 0;padding-left:22px}
+.mass-hall-visit output{font-variant-numeric:tabular-nums}
+.mass-hall-visit .mass-status{margin:2px 0;color:#3e5953;font-size:12px}
+@media(max-width:500px){.mass-hall-visit .mass-param label{flex-basis:100%}.mass-hall-visit{max-height:50%}.mass-hall-visit button{font-size:12px}}

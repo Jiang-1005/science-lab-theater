@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>建模、粒子与物理效果｜科学剧场制作指南</title>
+<meta name="description" content="科学教具的行业参考、制作优先级与可复现验收清单。">
+<style>
+:root{color-scheme:light;--ink:#112f34;--accent:#265d57;--mint:#e3efea;--paper:#fbfaf4;--line:#ccdad4;--hint:#48605d;--orange:#983e21}
+*{box-sizing:border-box}html{scroll-padding-top:1rem}
+body{margin:0;background:radial-gradient(ellipse at 100% 0%,#dbeee8 0%,transparent 39rem),var(--paper);color:var(--ink);font:17px/1.7 system-ui,"Microsoft YaHei","PingFang SC",sans-serif}
+header{border-bottom:1px solid var(--line);background:#f4faf6}
+.head,main{max-width:1050px;margin:auto;padding-inline:clamp(18px,4vw,60px)}
+.head{padding-block:11px;display:flex;align-items:center;justify-content:space-between;gap:0 15px;flex-wrap:wrap;font-size:.88rem}
+.head strong{letter-spacing:.06em}.head a{width:max-content}
+main{padding-block:clamp(24px,5.2vw,70px) 70px}
+a{color:var(--accent);text-underline-offset:.24em;overflow-wrap:anywhere}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
+a:hover{text-decoration-thickness:2px}
+.eyebrow{font-size:.8rem;letter-spacing:.13em;color:var(--orange);font-weight:780;text-transform:uppercase;margin:0 0 10px}
+h1,h2{line-height:1.25;text-wrap:balance}
+h1{font-size:clamp(2rem,6vw,4.25rem);letter-spacing:-.045em;margin:.15em 0 .55em;max-width:20ch}
+h1+p{font-size:1.15rem;line-height:1.62;margin-top:0}
+h1+p+p{font-size:.87rem;color:var(--hint)}
+.jump{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin:24px 0;padding:12px;background:#ecefe5;border-radius:14px;font-size:.90rem}
+.jump a{background:#fbfaf4;border:1px solid #ccdcd4;border-radius:9px;padding:.24em .60em;text-decoration:none}.jump a:hover{border-color:var(--accent)}
+h2{margin:2.15em 0 .6em;padding-top:.80em;border-top:1px solid var(--line);font-size:clamp(1.25rem,3vw,1.74rem)}
+ul,ol{padding-left:1.4em}li+li{margin-top:.5em}
+p,strong,li,td{overflow-wrap:break-word}
+table{width:100%;border-collapse:collapse;margin:1.2em 0;background:#fffdF7;font-size:.93rem;line-height:1.6;font-variant-numeric:tabular-nums}
+th,td{text-align:left;vertical-align:top;padding:.75em 1em;border:1px solid var(--line)}
+th{background:var(--mint)}
+th:first-child,td:first-child{width:17%}
+tr:nth-child(even) td{background:#f4f8f3}
+td::before{display:none}
+#references+ol{font-size:.93rem}
+@media(max-width:590px){
+ body{font-size:16px}
+ main{padding-block:26px 52px}
+ h1{max-width:none}
+ h1+p{font-size:1.06rem}
+ table,tbody,tr,td{display:block}
+ table{background:transparent}
+ thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+ table tr{margin-bottom:.6rem;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fffdf7}
+ table td{padding:.56em .75em;border:0;border-bottom:1px solid var(--line)}
+ table td:last-child{border-bottom:0}
+ table td:first-child{width:auto;background:var(--mint)}
+ table td::before{display:block;content:attr(data-label);color:var(--hint);font-size:.82em;font-weight:700}
+}
+@media print{body,header{background:white}main{max-width:none;padding:0}.head{padding:0}h1{font-size:25pt}h2{break-after:avoid}tr{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body>
+<header><div class="head"><strong>科学剧场</strong><a href="../index.html">← 返回科学剧场</a></div></header>
+<main>
+
+<p class="eyebrow">科学剧场 · 制作与验收</p>
+<h1
+id="做出质感但别让特效替科学作答">做出质感，但别让特效替科学作答</h1>
+<p>建模让器材像真的，求解让结果经得起计算，课堂设计让学生能解释变化。三者必须分开验。<strong>第一优先做一个能拿来讲题的棱镜：实物感来自模型、光照与玻璃边缘；角度、光路和屏上落点来自同一个求解结果。</strong></p>
+<p>一手资料核对：2026 年 12 月 13
+日（北京时间）。下列做法、预算和允差是项目建议，不是本版实测结果。</p>
+<nav class="jump" aria-label="浏览章节"><a href="#rendering">怎么做画面</a>
+<a
+href="#particles">粒子该怎么用</a>
+<a
+href="#validation">怎么验数据</a>
+<a href="#coverage">学习覆盖</a>
+<a href="#references">一手参考</a></nav>
+<h2 id="rendering">01　建模先做实体感，不拿滤镜补几何</h2>
+<ul>
+<li><strong>材质：</strong>
+先把轮廓、真实比例和接触关系做对。棱镜厚度和倒角能读出来，木箱真实接触斜面，晶胞边界看得清。木质、托架、橡胶先用金属度／粗糙度
+PBR；用主光、补光、轮廓反射及接触阴影区分材质，而不是铺满高光、泛光。可见的倒角和装配缝优先，镜头看不到的三角面不加。</li>
+<li><strong>玻璃：</strong> Three.js
+的透射材质用于表现玻璃，不能拿低透明度代替光学透射。先只给主棱镜一层透射，少叠透明网格；用环境反射读出硬边。若渲染版本支持，再
+A/B
+测透射目标分辨率；低档切为轮廓加淡色实体，仍保留法线、光路和落点。Khronos
+的薄表面透射扩展本身不等于宏观折射或色散。参考 <a
+href="#ref-three">Three.js 材质与官方样例</a> 和 <a
+href="#ref-khronos">Khronos 透射规范</a>。</li>
+<li><strong>证据：</strong>
+光线用几何求解的入射点、出射点和方向绘制，不从画面反推。主件画面提供空间感；正视视图说明法线、夹角与投影，文字和角度弧放独立可读层。转视角只改变看法，不改变实际键角或折射角。透明面后可见内容有排序限制，不能以「玻璃里看起来像折过去了」作为验收。</li>
+</ul>
+<p><strong>今天能做：</strong>
+同一个场景给一张好看的斜视图、一键正视读数、普通档与轻量档一眼对照。<strong>以后再做：</strong>
+网格和贴图资产管线、精细焦散、全局照明。光学专题上线不依赖这些效果。</p>
+<h2 id="particles">02　粒子分两类，关掉特效后教学仍成立</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>层</th>
+<th>合适用途</th>
+<th>不该表现成什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td data-label="层"><strong>证据层：跟随模型</strong></td>
+<td data-label="合适用途">斜面小球的位置留点来自等模拟时间采样；折射光点只沿已求解折线，用来示意传播方向；电路流点跟随当前支路状态，可由方向箭头或电流读数替代</td>
+<td data-label="不该表现成什么">不把光点的屏幕移动速度说成光速，不把电路点的颗数当电子数，不用随机轨迹代替碰撞、扩散或分子运动</td>
+</tr>
+<tr class="even">
+<td data-label="层"><strong>装饰层：跟随动作</strong></td>
+<td data-label="合适用途">点选一闪、器材放置时很短的微光、玻璃表面浅反光。选中时显眼，讲解时退场</td>
+<td data-label="不该表现成什么">不给每次碰撞加「火花」，不把装饰泡沫暗示成化学反应，非模拟层不写入图表</td>
+</tr>
+</tbody>
+</table>
+<p><strong>预算怎么落地：</strong>
+同种粒子共用几何、材质或缓冲；重复球体多了再用实例化。离屏、静止、切后台时停止不必要更新；设置粒子数、寿命和同屏半透明面积上限，性能不足先砍装饰、模糊和泛光，再降采样显示密度。保留仪表读数、方向和有效数据；提供少动效／无动效，结论不依赖颜色或动态才看得懂。注意实例化只能减少一部分提交开销，不能消除重叠像素的混合开销。参考
+<a href="#ref-niagara">Epic Niagara 的预算做法</a> 和 <a
+href="#ref-instancing">Three.js 实例化与指标</a>。</p>
+<h2 id="validation">03　数据要有独立答案，不能只比截图</h2>
+<p><strong>时间推进：</strong>
+连续运动按固定模拟步长积分，显示帧之间插值；选择实际适用的步长并记录。掉帧时限制每帧补步，避免越补越卡；若显示降速，读数沿模拟时钟推进。改帧率、视角、画质不应改变同一模拟时刻的输出。暂停再回到标签页不要偷偷跃过一大段模拟时间。静态分子、几何光路和理想直流电路不需要硬套刚体积分，各用自己的计算规则。参考
+<a href="#ref-timestep">固定步长原文</a>。</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>夹具</th>
+<th>独立参考与负例</th>
+<th>建议验收口径（非本次结果）</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td data-label="夹具"><strong>斜面</strong></td>
+<td data-label="独立参考与负例">1 kg，g = 9.8 m/s²，静／动摩擦系数 0.45／0.30，木箱从静止释放：20°
+实际静摩擦 3.35 N、上限 4.14 N；35° 要静止需 5.62 N，大于 3.61 N
+上限；滑动后为 2.41 N。加一次零坡度和临界角两侧的负例。</td>
+<td data-label="建议验收口径">两位小数显示对照理论值；静／滑状态和方向单独断言。约 24.23°
+是该双系数公式的临界角，不能用来替只有单一摩擦系数的任意刚体场景背书。</td>
+</tr>
+<tr class="even">
+<td data-label="夹具"><strong>几何折射</strong></td>
+<td data-label="独立参考与负例">从空气 n = 1.00 以距法线 30° 入射介质 n = 1.50，由斯涅尔定律得到约
+19.47°；反向介质到空气、入射 45°
+应走全反射支路。拆走棱镜，色散结果必须消失。</td>
+<td data-label="建议验收口径">建议角读数误差不超过
+0.1°，在设计域内比较未舍入值；相机旋转或开关辉光不得改变数据、分支或屏上落点。玻璃参数随波长而变时，测试锁定波长和模型。</td>
+</tr>
+<tr class="odd">
+<td data-label="夹具"><strong>理想直流</strong></td>
+<td data-label="独立参考与负例">6 V、两个 10 Ω：串联 0.30 A；并联总 1.20 A、每支 0.60
+A；断开一并联支路，另一支仍通。</td>
+<td data-label="建议验收口径">拓扑、单位、方向先验，再比电流。短路或不支持器件明确报错，不能当作零电流继续画。</td>
+</tr>
+<tr class="even">
+<td data-label="夹具"><strong>分子／晶胞</strong></td>
+<td data-label="独立参考与负例">从三维坐标独立算夹角：H₂O 约 104.5°、CO₂ 180°；常规 NaCl
+晶胞共享权重给出 Na⁺、Cl⁻各 4
+个当量。转镜头、换球棍外观，数值不变。</td>
+<td data-label="建议验收口径">键角建议显示误差不超过
+0.1°，晶胞权重精确比较。球大小和色彩是模型约定；不要从屏幕投影量角、不把周期性晶格画成独立
+NaCl 分子。</td>
+</tr>
+</tbody>
+</table>
+<p>实际执行时分开留三种凭据：</p>
+<ol type="1">
+<li><strong>数值快照：</strong>
+发布前锁定参数、版本、步长（若适用）和允差，在单位中比较参考与结果；接近
+0
+用绝对误差，非零大值再加相对误差。对会／不会、连通／断开、整数计数做精确断言。没做条件压测就不写「准确率」。</li>
+<li><strong>浏览器操作：</strong>
+冷开、拨参数、暂停、复位，检查画面／文字／导出是否一致；模拟不同绘制频率对比同一模拟时刻。关闭装饰和透射后重走一遍，科学输出不变。</li>
+<li><strong>画面与性能：</strong>
+记录浏览器、硬件、分辨率和版本，在普通教师电脑接投影跑「冷开、连续拖动、反复复位」，同时看末排能否读出单位、p95
+帧耗时和卡顿尖峰；再跑低档。截图只验遮挡、色彩与排版，不能代替前两项。参考
+<a href="#ref-ray">Ray Optics 的分层测试</a>。</li>
+</ol>
+<h2 id="coverage">04　学习覆盖：先把一道题讲透，再横向铺开</h2>
+<p>学生入口不直接打开一张答案图。每章都要有 <strong>预测 → 只改一项 →
+读数与画面 → 用证据解释 → 换一题</strong>，另留空场供老师搭例题。可学
+PhET 把同一个模型里的测量、解释开关拆开，让学生先观察，再揭晓。参见 <a
+href="#ref-phet">分子形状原版</a>。</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>学科任务</th>
+<th>第一批值得验的例题</th>
+<th>明示不覆盖</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td data-label="学科任务"><strong>力学</strong></td>
+<td data-label="第一批值得验的例题">斜面角度与静、动摩擦；删除一张骨牌，观察传播何时中断。空场可先用同一器材迁移两题。</td>
+<td data-label="明示不覆盖">忽略材料形变、空气阻力的题不能说等同实物；不把单一摩擦系数场景当双系数演示。</td>
+</tr>
+<tr class="even">
+<td data-label="学科任务"><strong>光学</strong></td>
+<td data-label="第一批值得验的例题">斯涅尔折射 → 棱镜色散，或用真实摆位改变到屏距离。</td>
+<td data-label="明示不覆盖">几何光学不模拟波动干涉、衍射。不用贴图显示虚假的全反射或彩虹。</td>
+</tr>
+<tr class="odd">
+<td data-label="学科任务"><strong>电学</strong></td>
+<td data-label="第一批值得验的例题">虚拟搭建同样的两只电阻，改连法口头说明各表读数。</td>
+<td data-label="明示不覆盖">理想直流不等于交流、电容瞬态、发热或真实短路实验。</td>
+</tr>
+<tr class="even">
+<td data-label="学科任务"><strong>化学</strong></td>
+<td data-label="第一批值得验的例题">H₂O／CO₂：为什么都是两个成键方向，一个弯、一个直；NaCl
+晶胞：每个边界离子究竟算多少。</td>
+<td data-label="明示不覆盖">分子构型／晶胞主要是结构观察，不能推断任意反应、浓度、动力学或配套实验结果。</td>
+</tr>
+<tr class="odd">
+<td data-label="学科任务"><strong>后续补题</strong></td>
+<td data-label="第一批值得验的例题">热学、波与声、电磁；另选一项能读真实量纲的基础化学定量模型，单独设模型边界和验证参考。</td>
+<td data-label="明示不覆盖">这些是路线，不是已交付；不承诺覆盖生物或校内教材全章节。</td>
+</tr>
+</tbody>
+</table>
+<p>上表是选题法，不是当前页面清单或课程标准覆盖表。各地各版本教材编排有差别；分子空间构型、晶胞共享等先按拓展例题使用，再由教研核对学段与难度。使用
+<a href="#ref-moe">教育部义务教育课程标准发布入口</a>
+核对最近的对应要求，不替代课标要求的实物实验与课堂试用。</p>
+<h2 id="references">05　一手参考：打开看什么</h2>
+<ol type="1">
+<li><strong>Three.js 玻璃</strong>：读 <a
+href="https://threejs.org/docs/pages/MeshPhysicalMaterial.html">MeshPhysicalMaterial</a>，打开<a
+href="https://threejs.org/examples/webgl_materials_physical_transmission">官方玻璃透射演示</a>。看透明材质为何仍有反光，以及渲染观感与读数为何应分开。
+<span id="ref-three"></span></li>
+<li id="ref-khronos"><strong>Khronos glTF</strong>：<a
+href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_transmission/README.md">正式透射扩展
+KHR_materials_transmission</a> 区分 alpha
+覆盖率和真实透射，并讨论多层透明实时排序的取舍。</li>
+<li id="ref-niagara"><strong>Epic Games</strong>：<a
+href="https://dev.epicgames.com/documentation/unreal-engine/scalability-and-best-practices-for-niagara">Niagara
+性能与扩展性指南</a>
+说明按系统、发射器和渲染器控制成本。这里借预算和裁剪思路，不引入
+Unreal。</li>
+<li id="ref-instancing"><strong>Three.js 性能</strong>：<a
+href="https://threejs.org/docs/pages/InstancedMesh.html">InstancedMesh</a>
+说明为何重复相同几何和材质可以批量提交；<a
+href="https://threejs.org/docs/pages/WebGLRenderer.html">WebGLRenderer</a>
+文档给出统计和透射分辨率字段。核对随包版本是否支持再用。</li>
+<li id="ref-timestep"><strong>Glenn Fiedler</strong>：<a
+href="https://gafferongames.com/post/fix_your_timestep/">Fix Your
+Timestep</a>
+原文对比可变步长、固定步长与显示插值，同时点出补步过载问题。</li>
+<li id="ref-ray"><strong>PhyDemo Ray Optics</strong>：打开<a
+href="https://phydemo.app/ray-optics/cn/gallery/chromatic-dispersion">简体中文三棱镜色散样例</a>，借鉴光源、介质和出射光线的清楚关系；看<a
+href="https://github.com/ricktu288/ray-optics#testing">项目测试说明</a>，分别比公式工具、拖动操作和场景
+PNG／探测 CSV。其样例是二维几何光学。</li>
+<li id="ref-phet"><strong>PhET</strong>：<a
+href="https://phet.colorado.edu/sims/html/molecule-shapes/latest/molecule-shapes_all.html">Molecule
+Shapes 原版演示</a>，对照电子域几何和分子外形，不以球棍好看代替原理。</li>
+<li id="ref-nist"><strong>NIST CCCBDB</strong>：<a
+href="https://cccbdb.nist.gov/expgeom2x.asp?casno=7732185&amp;charge=0">水的实验几何</a>列出平衡
+H–O–H 角 104.4776°；<a
+href="https://cccbdb.nist.gov/expgeom2x.asp?casno=124389">中性二氧化碳的实验几何</a>列出
+O–C–O 角 180°。用来锁教学数值，不让生成模型猜。</li>
+<li id="ref-moe"><strong>教育部</strong>：<a
+href="https://www.moe.gov.cn/srcsite/A26/s8001/202204/t20220420_619921.html?fromColId=194">义务教育课程方案与课标发布通知</a>与<a
+href="https://www.moe.gov.cn/srcsite/A26/s8001/202204/W020230605524875861384.pdf">化学课程标准原
+PDF</a>。用作教研对照入口；选题表未做教材或课标逐条验收。</li>
+</ol>
+<p><a href="../index.html">返回科学剧场</a></p>
+
+</main>
+</body>
+</html>

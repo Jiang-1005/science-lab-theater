@@ -1,0 +1,44 @@
+.lens-hall-controls{width:min(100%,312px);background:#f7f8f2;color:#193542;border:1px solid #90aaa7;border-radius:12px;padding:.3rem .4rem;box-shadow:0 3px 16px #153c4633;display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:4px;font:650 .75rem/1.25 system-ui,sans-serif}
+.lens-hall-controls[hidden],.lens-hall-controls [hidden]{display:none!important}
+.lens-hall-controls :is(label,button,input){pointer-events:auto}
+.lens-hall-live,.lens-hall-setup{grid-row:1;grid-column:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(52px,.8fr);gap:4px;align-items:end;margin:0}
+.lens-hall-live{grid-template-columns:minmax(66px,.8fr) repeat(2,minmax(0,1fr))}
+.lens-hall-setup>.lens-hall-aux{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.lens-hall-setup>.lens-hall-aux button:disabled{background:#edf3ee;border-color:#a4b7b0;color:#536662}
+.lens-hall-controls label{display:grid;gap:2px;min-width:0}
+.lens-hall-controls input,.lens-hall-controls button{min-width:0;min-height:44px;max-width:100%;border:1px solid #829b96;border-radius:7px;background:#fff;color:#193542;font:inherit}
+.lens-hall-controls input{width:100%;height:44px;padding:0 .28rem;font-size:1rem;font-variant-numeric:tabular-nums}
+.lens-hall-controls button{padding:0 .25rem;font-weight:750}
+.lens-hall-controls button[aria-pressed=true],.lens-hall-controls button[aria-expanded=true]{background:#225444;color:#fff}
+.lens-hall-controls input[aria-invalid=true]{border-color:#903b20}
+.lens-hall-footer{display:contents}
+.lens-hall-parameters{grid-row:1;grid-column:2;align-self:end}
+.lens-hall-results{grid-row:2;grid-column:1;align-self:center;min-height:2.46em;line-height:1.23;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.lens-hall-reset{grid-row:2;grid-column:2;align-self:center}
+.lens-hall-results span:not(:empty){display:block}
+/* One contextual action beside the existing result. Reserve its column
+   on the lit normal dock before measuring whether the real face fits. */
+.lens-hall-controls[data-lens-optical-light] .lens-hall-live:not([hidden]) ~ .lens-hall-footer .lens-hall-results{padding-inline-end:68px}
+.lens-hall-journal{grid-row:3;grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.lens-hall-history{grid-column:1/-1;display:grid;gap:4px}
+.lens-hall-record-rows{max-height:96px;overflow:auto;overscroll-behavior:contain;font-variant-numeric:tabular-nums;background:#fff}
+.lens-record-row{margin:0;padding:4px;border-bottom:1px solid #cad4d1;font-size:.73rem;line-height:1.4;overflow-wrap:anywhere}
+.lens-hall-journal button:disabled{color:#50635e;background:#edf3ee;border-color:#a4b7b0}
+.lens-hall-controls .lens-hall-screen-view{grid-row:2;grid-column:1;align-self:center;justify-self:end;min-width:62px;white-space:nowrap}
+@media(min-width:320px) and (max-width:650px) and (min-height:440px) and (max-height:600px){
+ #live-bench-anchor:has(> .lens-hall-controls:not([hidden])){bottom:62px}
+}
+/* Short browser panels can expose the same dock without covering the optical seat. */
+@media(min-width:320px) and (max-width:650px) and (min-height:380px) and (height < 440px){
+ #live-bench-anchor:has(> .lens-hall-controls:not([hidden])){bottom:62px}
+}
+@media(min-width:320px) and (max-width:650px) and (min-height:380px) and (max-height:600px){
+ .lens-hall-controls{position:relative}
+ .lens-hall-controls:has(.lens-hall-setup:not([hidden])) .lens-hall-results{padding-right:104px;min-height:44px}
+ .lens-hall-setup>.lens-hall-aux{position:absolute;right:56px;bottom:.3rem;width:96px}
+ main:has(> #live-bench-anchor > .lens-hall-controls:not([hidden])) > .statusWidget{top:66px;bottom:auto}
+ main:has(> #live-bench-anchor > .lens-hall-controls:not([hidden])) > .touch-controls{bottom:6px}
+ main:has(> #live-bench-anchor > .lens-hall-controls:not([hidden])) .movement{grid-template-columns:repeat(4,44px);grid-template-rows:44px;padding:3px;flex:0 0 auto}
+ main:has(> #live-bench-anchor > .lens-hall-controls:not([hidden])) .movement button{grid-area:auto}
+ main:has(> #live-bench-anchor > .lens-hall-controls:not([hidden])) .touch-controls > :is(#enter-hall,#stop-travel){min-width:0;white-space:normal;padding-inline:.4rem;font-size:.8rem;line-height:1.15}
+}

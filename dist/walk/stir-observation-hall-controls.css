@@ -1,0 +1,275 @@
+/* An in-room tool, not a dialog. Only the controls intercept pointer input.
+   The inspector measures the actual dock and supplies its own safe rectangle. */
+.stir-observation-hall-controls {
+ box-sizing:border-box;display:grid;gap:3px;width:min(100%,312px);min-width:0;
+ margin:0;padding:2px;border:1px solid #9ba9a2;border-radius:9px;
+ color:#222d31;background:#fbfaf3;font:650 .75rem/1.2 system-ui,sans-serif;
+ box-shadow:0 3px 14px #17364118;pointer-events:none;
+}
+.stir-observation-hall-controls[hidden],.stir-observation-hall-controls [hidden] {display:none!important}
+.stir-hall-gears,.stir-hall-readings {
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;min-width:0;
+}
+.stir-hall-gears > * {min-width:0}
+.stir-hall-gears select {width:100%}
+.stir-hall-readings {
+ min-height:30px;align-items:center;text-align:center;font-variant-numeric:tabular-nums;
+}
+.stir-hall-readings > * {min-width:0}
+.stir-hall-readings :is(p,output) {margin:0;display:block}
+.stir-hall-actions {
+ display:grid;grid-template-columns:52px minmax(130px,1fr) 44px 56px;
+ gap:3px;align-items:stretch;min-width:0;
+}
+.stir-observation-hall-controls :is(button,select,input) {
+ box-sizing:border-box;min-width:44px;min-height:44px;margin:0;pointer-events:auto;
+ color:inherit;font:inherit;touch-action:manipulation;
+}
+.stir-observation-hall-controls :is(button,select) {
+ background:#fff;border:1px solid #96a9a0;border-radius:6px;padding:0 3px;white-space:nowrap;
+}
+.stir-observation-hall-controls [data-stir-action="run"] {
+ color:#fff;background:#2e6256;border-color:#2e6256;
+}
+.stir-observation-hall-controls :is(button,select,input):focus-visible {
+ outline:2px solid #155b8b;outline-offset:1px;
+}
+.stir-observation-hall-controls :is(button,select,input):is(:disabled,[aria-disabled="true"]) {opacity:.58}
+.stir-hall-timeline {position:relative;min-width:0}
+.stir-hall-timeline input {width:100%;accent-color:#2e6256}
+.stir-hall-timeline output {
+ position:absolute;top:1px;inset-inline:0;text-align:center;z-index:1;line-height:12px;
+ pointer-events:none;font-variant-numeric:tabular-nums;
+}
+main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) :is(.movement,.keys) {
+ display:none;
+}
+@media (max-width:650px) {
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > #live-bench-anchor {
+  inset-inline:10px;top:auto;bottom:max(8px,env(safe-area-inset-bottom,0px));transform:none;width:auto;
+ }
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > .statusWidget {top:64px;bottom:auto}
+}
+/* Follow the existing 650px stack break; the safe rectangle, not another
+   width table, decides whether the full-size teaching apparatus will fit. */
+@media (width > 650px) and (max-height:440px) and (orientation:landscape) {
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > #live-bench-anchor {
+  left:auto;right:max(10px,env(safe-area-inset-right,0px));
+  bottom:max(8px,env(safe-area-inset-bottom,0px));transform:none;width:312px;
+ }
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > .statusWidget {
+  left:auto;right:max(10px,env(safe-area-inset-right,0px));top:auto;
+  bottom:calc(144px + env(safe-area-inset-bottom,0px));
+ }
+}
+/* Leave the 44px hit area intact without creating a fourth row for the A/B marks. */
+.stir-hall-gear {display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center}
+.stir-hall-gear > span {text-align:center;color:#365954}
+/* Keep the geometry witness valid across withdrawal and data commits:
+   the same area is reserved when status text is temporarily empty. */
+.stir-observation-hall-controls .stir-hall-observation {
+ box-sizing:border-box;min-width:0;block-size:28px;margin:0;padding-inline:4px;
+ color:#52645b;font:600 .72rem/14px system-ui,sans-serif;overflow-wrap:anywhere;
+ overflow:hidden;pointer-events:none;
+}
+
+/* On a short phone, keep each cup's control next to its own two readings.
+   Keep the existing place and next-station action below the main header;
+   no control or camera has to pretend the old bottom overlay is empty. */
+@media (320px <= width <= 480px) and (max-height:500px) and (orientation:portrait) {
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) {
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;
+  grid-template-rows:max-content max-content;align-content:start;column-gap:4px;
+  padding-block-start:max(2px,env(safe-area-inset-top,0px));
+  padding-inline:max(9px,env(safe-area-inset-left,0px)) max(9px,env(safe-area-inset-right,0px));
+ }
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > .topbar {
+  position:relative;inset:auto;grid-column:1/-1;grid-row:1;
+ }
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > .topbar > .tools {padding-block:1px}
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > .statusWidget {
+  position:relative;inset:auto;grid-area:2/1;align-self:center;justify-self:start;
+  min-inline-size:0;max-inline-size:100%;gap:.4em;padding:4px .55em;
+ }
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > .touch-controls {
+  position:relative;inset:auto;grid-area:2/2;align-self:center;justify-content:end;
+ }
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) .touch-controls > :is(#enter-hall,#stop-travel) {
+  min-inline-size:44px;min-block-size:44px;margin:0;padding-inline:8px;font-size:.8125rem;white-space:nowrap;
+ }
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > #live-bench-anchor {
+  inset-inline:max(10px,env(safe-area-inset-left,0px)) max(10px,env(safe-area-inset-right,0px));
+ }
+ .stir-observation-hall-controls {
+  --stir-gear-inline:max(60px,5.15em);
+  grid-template-columns:var(--stir-gear-inline) minmax(0,1fr) var(--stir-gear-inline) minmax(0,1fr);
+  grid-template-rows:minmax(max(44px,4.4em),auto) minmax(44px,auto) auto;
+  row-gap:1px;
+ }
+ .stir-observation-hall-controls > :is(.stir-hall-gears,.stir-hall-readings) {display:contents}
+ .stir-observation-hall-controls .stir-hall-gear {
+  grid-row:1;grid-template-columns:.9em minmax(0,1fr);align-self:center;
+ }
+ .stir-observation-hall-controls .stir-hall-gear[data-stir-cup="a"] {grid-column:1}
+ .stir-observation-hall-controls .stir-hall-gear[data-stir-cup="b"] {grid-column:3}
+ .stir-observation-hall-controls .stir-hall-gear select {padding-inline:2px}
+ .stir-observation-hall-controls .stir-hall-reading {
+  grid-row:1;align-self:center;min-inline-size:0;text-align:start;
+  line-height:1.1;overflow-wrap:anywhere;
+ }
+ .stir-observation-hall-controls .stir-hall-reading[data-stir-cup="a"] {grid-column:2}
+ .stir-observation-hall-controls .stir-hall-reading[data-stir-cup="b"] {grid-column:4}
+ .stir-observation-hall-controls [data-stir-reading="recent"] {color:#52645b}
+ .stir-observation-hall-controls .stir-hall-actions {
+  grid-row:2;grid-column:1/-1;grid-template-columns:52px minmax(0,1fr) 44px 56px;
+ }
+ .stir-observation-hall-controls .stir-hall-observation {
+  grid-row:3;grid-column:1/-1;
+ }
+}
+
+/* Short portrait: compare each cup's full mass first, then its physical
+   setting and its change over the last model second. The original tab order,
+   four-action row, accessible names, status line and camera stay as before.
+   Subgrid keeps the native label and its readout group intact. */
+@media (320px <= width <= 480px) and (max-height:500px) and (orientation:portrait) {
+ @supports (grid-template-rows:subgrid) {
+  .stir-observation-hall-controls {
+   --stir-select-inline:max(46px,3.8em);
+   grid-template-columns:var(--stir-select-inline) minmax(0,1fr) var(--stir-select-inline) minmax(0,1fr);
+   grid-template-rows:minmax(16px,max-content) minmax(44px,max-content) minmax(44px,max-content) 28px;
+   column-gap:2px;row-gap:.5px;padding-block:0;
+  }
+  .stir-observation-hall-controls :is(.stir-hall-gear,.stir-hall-reading) {
+   display:grid;grid-template-rows:subgrid;grid-row:1/3;align-self:stretch;min-width:0;
+  }
+  .stir-observation-hall-controls .stir-hall-gear {grid-template-columns:minmax(0,1fr)}
+  .stir-observation-hall-controls .stir-hall-gear > span {
+   grid-area:1/1;align-self:center;justify-self:start;padding-inline-start:1px;
+   line-height:1;font-weight:750;
+  }
+  .stir-observation-hall-controls .stir-hall-gear > select {
+   grid-area:2/1;align-self:center;inline-size:100%;padding-inline:0;
+  }
+  .stir-observation-hall-controls .stir-hall-reading {
+   grid-template-columns:subgrid;align-items:center;pointer-events:none;text-align:start;
+   font-family:Arial,"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;
+   font-variant-numeric:tabular-nums;overflow-wrap:normal;
+  }
+  .stir-observation-hall-controls .stir-hall-reading[data-stir-cup="a"] {grid-column:1/3}
+  .stir-observation-hall-controls .stir-hall-reading[data-stir-cup="b"] {grid-column:3/5}
+  .stir-observation-hall-controls [data-stir-reading="mass"] {
+   grid-area:1/1/2/3;padding-inline-start:1.15em;min-width:0;
+   font-size:.75rem;font-weight:700;line-height:1.25;word-break:keep-all;
+  }
+  .stir-observation-hall-controls [data-stir-reading="recent"] {
+   grid-area:2/2;min-width:0;font-size:.72rem;font-weight:600;line-height:1.22;
+   word-break:normal;
+  }
+  .stir-observation-hall-controls .stir-hall-actions {grid-row:3}
+  .stir-observation-hall-controls .stir-hall-timeline input {display:block}
+  .stir-observation-hall-controls .stir-hall-observation {grid-row:4}
+ }
+}
+
+
+/* Place the native view picker beside, not on top of, the existing controls.
+   Same number of rows: the optical fit still sees the actual, measured dock. */
+.stir-observation-hall-controls .stir-hall-actions[data-stir-views] {
+ grid-template-columns:minmax(44px,max-content) minmax(44px,1fr) minmax(44px,max-content) minmax(52px,max-content) minmax(52px,max-content);
+}
+.stir-observation-hall-controls select[data-stir-field="view"] {inline-size:100%;padding-inline:1px}
+
+/* Short landscape with a mouse/keyboard: leave the actual teaching area
+   clear of the existing next-station action. Do not move the action while
+   walking, move the dock, or reserve less clearance around either. */
+@media (width > 650px) and (max-height:440px) and (orientation:landscape) and (pointer:fine),
+       (width > 650px) and (max-height:440px) and (orientation:landscape) and (pointer:none) {
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > .touch-controls > #enter-hall:not([hidden]) {
+  transform:translateY(12px);
+ }
+}
+
+
+/* Large Chinese text in the existing sidecar. A size query responds to the
+   actual text/rail fit; the default row and every world/portrait layout remain. */
+.stir-observation-hall-controls .stir-hall-viewport-note {display:none}
+@media (width > 650px) and (max-height:440px) and (orientation:landscape) {
+ main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > #live-bench-anchor {
+  --stir-header-space:calc(58px + 1.2em);
+  container:stir-aisle / size;
+  display:grid;align-content:end;
+  block-size:max(0px,calc(100% - max(8px,env(safe-area-inset-bottom,0px)) - var(--stir-header-space) - env(safe-area-inset-top,0px)));
+ }
+ @media (pointer:coarse) {
+  main:has(> #live-bench-anchor > .stir-observation-hall-controls:not([hidden])) > #live-bench-anchor {
+   --stir-header-space:68px;
+  }
+ }
+ @container stir-aisle (inline-size < 14em) {
+  .stir-observation-hall-controls {
+   grid-template-columns:max(calc(.72em + 44px),calc(3.5em + 4px)) minmax(0,1.22fr) minmax(0,1fr);
+   grid-template-rows:repeat(2,max(44px,2.2em)) auto auto;
+   row-gap:2px;padding-block:1px;
+   font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  }
+  .stir-observation-hall-controls > :is(.stir-hall-gears,.stir-hall-readings) {display:contents}
+  .stir-observation-hall-controls :is(.stir-hall-gear,.stir-hall-reading)[data-stir-cup="a"] {grid-row:1}
+  .stir-observation-hall-controls :is(.stir-hall-gear,.stir-hall-reading)[data-stir-cup="b"] {grid-row:2}
+  .stir-observation-hall-controls .stir-hall-gear {
+   grid-column:1;grid-template-columns:.72em minmax(0,1fr);align-self:center;
+  }
+  /* Keep the native select/popup and guarantee space for its compact arrow. */
+  .stir-observation-hall-controls select {
+   appearance:none;padding-inline:2px 14px;
+   background:linear-gradient(45deg,transparent 49%,#365954 51%) right 9px center/4px 4px no-repeat,
+     linear-gradient(135deg,#365954 49%,transparent 51%) right 5px center/4px 4px no-repeat,#fff;
+  }
+  .stir-observation-hall-controls select[data-stir-field="view"] {padding-inline:2px 14px}
+  .stir-observation-hall-controls .stir-hall-reading {
+   display:grid;grid-column:2/4;grid-template-columns:subgrid;
+   align-items:center;text-align:start;line-height:1.1;white-space:nowrap;
+  }
+  .stir-observation-hall-controls .stir-hall-reading output > span {display:block}
+  .stir-observation-hall-controls .stir-hall-reading :is(.stir-hall-mass-separator,.stir-hall-recent-qualifier) {display:none}
+  .stir-observation-hall-controls .stir-hall-actions[data-stir-views] {
+   grid-area:3/1/4/-1;
+   grid-template-columns:minmax(max(44px,calc(2em + 8px)),1fr) minmax(44px,1fr)
+     minmax(max(44px,calc(2em + 8px)),1fr) minmax(max(44px,calc(2em + 24px)),1fr)
+     minmax(max(44px,calc(2em + 8px)),1fr);
+   grid-template-rows:1.15em max(44px,calc(2.2em + 2px));row-gap:2px;
+  }
+  .stir-observation-hall-controls .stir-hall-timeline {display:contents}
+  .stir-observation-hall-controls .stir-hall-timeline output {
+   position:static;grid-area:1/1/2/-1;line-height:1.15;white-space:nowrap;
+  }
+  .stir-observation-hall-controls .stir-hall-timeline input {grid-area:2/2}
+  .stir-observation-hall-controls .stir-hall-actions > :is(button,select) {
+   grid-row:2;align-content:center;line-height:1.1;
+  }
+  .stir-observation-hall-controls .stir-hall-actions [data-stir-action="run"] {
+   grid-column:1;white-space:normal;
+  }
+  .stir-observation-hall-controls .stir-hall-actions [data-stir-action="reset"] {grid-column:3}
+  .stir-observation-hall-controls .stir-hall-actions [data-stir-field="view"] {grid-column:4}
+  .stir-observation-hall-controls .stir-hall-actions [data-stir-action="back"] {
+   grid-column:5;white-space:normal;
+  }
+  .stir-observation-hall-controls .stir-hall-observation {
+   grid-area:4/1/5/-1;block-size:2.3em;line-height:1.15;overflow:visible;
+  }
+ }
+ /* Reserve the same envelope with no text, longest feedback, or seven live
+    targets: shell + cup rows + clock/targets + feedback. Don't start to
+    paint readings if placing those controls would put them outside the rail. */
+ @container stir-aisle (inline-size < 14em) and
+    (block-size < calc(12px + max(88px,3.3em) + max(44px,1.65em + 2px) + 2.5185em)) {
+  .stir-observation-hall-controls {display:block;--stir-aisle-unavailable:1}
+  .stir-observation-hall-controls > :is(.stir-hall-gears,.stir-hall-readings,.stir-hall-actions,.stir-hall-observation) {
+   display:none;
+  }
+  .stir-observation-hall-controls .stir-hall-viewport-note {
+   display:block;margin:0;padding:4px;line-height:1.25;overflow-wrap:anywhere;
+  }
+ }
+}

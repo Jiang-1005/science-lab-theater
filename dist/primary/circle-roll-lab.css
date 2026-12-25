@@ -1,0 +1,63 @@
+:root{color-scheme:light;font:16px/1.42 "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:#faf9f5;color:#293d3a;--ink:#28574d;--line:#d9e2d7}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{max-width:1450px;margin:auto;padding:clamp(12px,2.65vw,38px)}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:9px;margin-bottom:12px}
+h1{font-size:clamp(22px,3.15vw,43px);line-height:1.11;font-weight:740;letter-spacing:-.035em;margin:0}
+a{color:#2f6052;text-decoration-thickness:1px;text-underline-offset:.22em}
+header>a{white-space:nowrap;font-size:.83rem}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) clamp(246px,25vw,324px);gap:clamp(12px,2vw,28px);align-items:start}
+.model,.controls{min-width:0}
+.model{position:relative}
+.viewport{position:relative;isolation:isolate;height:min(68svh,670px);min-height:375px;overflow:hidden;border:1px solid #dce3d5;border-radius:17px;background:radial-gradient(ellipse at 42% 30%,#fffdf4 0%,#eff4e8 75%,#e4ece2 100%)}
+canvas,#wheel-diagram{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas{touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#wheel-diagram svg{display:block;width:100%;height:100%}
+.views{position:absolute;z-index:1;right:9px;top:9px;display:flex;gap:5px;max-width:calc(100% - 18px);flex-wrap:wrap;justify-content:flex-end}
+button,select{font:inherit}
+button{min-height:41px;padding:5px 10px;border:1px solid var(--line);border-radius:9px;background:#fcfdf8;color:#295349;cursor:pointer}
+button:hover{background:#eaf4e9}
+.views button{min-width:41px;padding:3px 8px;background:#fffff7ed;font-size:.82rem}
+.views button[aria-pressed=true]{border-color:#678d7e}
+:focus-visible{outline:2px solid #215e51;outline-offset:2px}
+canvas:focus-visible{outline-offset:-4px}
+.inputs{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;align-items:center;font-size:.86rem;font-weight:650}
+.inputs label{display:flex;justify-content:space-between;column-gap:7px}
+.inputs output{min-width:2.6rem;text-align:right;font-weight:550;font-variant-numeric:tabular-nums}
+#angle-value{flex:none;inline-size:6.25em;white-space:nowrap}
+input[type=range]{width:100%;height:37px;margin:0;accent-color:#337463}
+select{max-width:100%;background:#fffefa;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:2px 5px;min-height:35px}
+.meters{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;border-top:1px solid var(--line);padding:9px 0 0;margin:12px 0 7px}
+.meters>div{min-width:0}
+.meters dt{font-size:.74rem;color:#496459}
+.meters dd{margin:0;display:flex;gap:3px;align-items:baseline;white-space:nowrap}
+.meters output{font-weight:710;font-size:clamp(.95rem,2vw,1.24rem);font-variant-numeric:tabular-nums}
+.meters span{font-size:.66rem}
+#wheel-note{margin:0 0 8px;min-height:1.4em;font-size:.85rem;font-weight:650;color:#34594e}
+#wheel-note[data-reason=spin]{color:#82552d}
+.actions{display:flex;gap:7px}
+#run{flex:1;background:var(--ink);border-color:var(--ink);color:white}
+#run:not(:disabled):hover{background:#1c4f42}
+#run:disabled,#wheel-keep:disabled{opacity:.57;cursor:default}
+#wheel-keep{min-height:44px;white-space:nowrap}
+#wheel-reference{display:flex;align-items:baseline;gap:.38em;flex-wrap:wrap;min-width:0;margin:6px 0 0;color:#245771;font-size:.81rem;font-weight:620;font-variant-numeric:tabular-nums}
+#wheel-reference::before{content:"";width:.56em;height:.56em;background:#347991;border-radius:2px;flex:none}
+#wheel-reference span{white-space:nowrap}
+footer{margin-top:8px;font-size:.8rem;color:#49645a}
+summary{cursor:pointer;width:max-content;max-width:100%;padding:6px 0}
+footer p{margin:0 0 5px;max-width:60ch}
+@media(max-width:740px){
+main{padding:10px 10px 14px}
+header{margin-bottom:8px}
+.bench{display:block}
+.viewport{height:42svh;min-height:235px;max-height:425px;border-radius:13px}
+.model .views{position:static;max-width:100%;padding-top:4px}
+.controls{padding-top:6px}
+.inputs{gap:0 8px}
+input[type=range]{height:34px}
+.meters{margin:8px 0 5px;padding-top:6px}
+#wheel-note{margin-bottom:5px}
+}
+@media(max-width:370px){.views button{min-width:38px;min-height:38px}}

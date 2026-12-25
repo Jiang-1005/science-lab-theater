@@ -1,0 +1,60 @@
+:root{font-family:system-ui,sans-serif;background:#f8f5ec;color:#223c39;--deep:#174f46;--dim:#4d635e;--border:#bed0c3;--ground:#fffdf5}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}
+main{width:min(1400px,100%);margin:auto;padding:clamp(8px,2vw,28px)}
+.mast{display:flex;justify-content:space-between;align-items:center;gap:9px;margin-bottom:8px}
+h1{font-size:clamp(1.48rem,3.1vw,2.65rem);line-height:1.12;margin:0}
+a{color:#1d5e54;text-underline-offset:4px}
+.mast a{min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
+.lab-grid{display:grid;grid-template-columns:minmax(0,2.15fr) minmax(260px,1fr);align-items:start;gap:clamp(8px,2vw,20px)}
+.rig,.panel{min-width:0;border:1px solid var(--border);border-radius:17px;overflow:hidden;background:var(--ground)}
+.panel{padding:clamp(8px,1.8vw,20px)}
+#turns-viewport{height:clamp(330px,calc(100svh - 202px),535px);background:radial-gradient(ellipse at 48% 50%,#fffdf2,#e8ece1)}
+#turns-canvas,#turns-diagram{width:100%;height:100%;display:block}
+#turns-canvas{touch-action:none;cursor:grab}#turns-canvas:active{cursor:grabbing}
+.view{display:flex;align-items:center;gap:6px;padding:5px 9px;border-top:1px solid var(--border)}
+#turns-orientation,#diagram-mode{margin:0 0 0 4px;color:var(--dim);font-size:.8rem}
+#diagram-mode{padding:8px 9px}
+button,select,summary{min-height:44px;font:inherit;font-weight:650;color:inherit}
+button,select{border:1px solid #9dbbac;background:#fffcf2;border-radius:9px;padding:4px 8px;max-width:100%}
+button{min-width:44px;cursor:pointer}button[aria-pressed=true],button[aria-checked=true]{background:#e2eee0;border-color:#779e8d}
+button.accent{background:var(--deep);color:white;border-color:var(--deep)}
+button:disabled{cursor:default;opacity:.55}
+:focus-visible{outline:3px solid #2a608b;outline-offset:2px}
+.meters,.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.meters>div{border:1px solid var(--border);border-radius:9px;padding:6px 9px;min-width:0}
+.meters label,.ratio-row,.pair label{font-size:.85rem;color:var(--dim)}
+.meters p{margin:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 4px;white-space:nowrap}
+.meters output{font-variant-numeric:tabular-nums;font-weight:770;letter-spacing:-.05em;--rms-readout-size:clamp(1.9rem,3.9vw,3.25rem);font-size:var(--rms-readout-size);line-height:1.09}
+.ratio-row{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:6px 1px 7px}
+.ratio-row output{font-variant-numeric:tabular-nums;font-weight:720;color:var(--deep)}
+.pair label{border-top:1px solid var(--border);padding-top:5px;min-width:0}
+.pair output{font-variant-numeric:tabular-nums;font-weight:740;color:var(--deep)}
+.pair input{display:block;width:100%;margin:3px 0;min-height:44px;accent-color:var(--deep)}
+.supply,.records-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.supply{margin-bottom:6px}.supply label{color:var(--dim)}
+.records-head>span{color:var(--dim);font-size:.82rem}
+#record-status{font-size:.85rem;line-height:1.43;color:var(--dim);margin:5px 0}
+details{border-top:1px solid var(--border)}
+summary{font-size:.87rem;color:var(--deep);cursor:pointer;padding:10px 0 5px}
+#turns-evidence{overflow-wrap:anywhere}
+#turns-evidence table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.84rem}
+#turns-evidence th,#turns-evidence td{padding:5px 2px;text-align:left}
+#turns-evidence tr+tr{border-top:1px solid #dfe7de}
+footer{color:var(--dim);font-size:.84rem;margin-top:14px}footer p{margin:0 0 8px}
+@media(max-width:740px){main{padding:8px}.lab-grid{grid-template-columns:minmax(0,1fr);gap:7px}
+  #turns-viewport{height:clamp(215px,76vw,380px)}.view{padding-block:3px;gap:4px}.panel{padding:8px}
+  /* The pressed button already names the view. Do not make this duplicate
+     label steal horizontal space from the five real touch targets. */
+  #turns-orientation{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .meters output{--rms-readout-size:clamp(1.85rem,9vw,2.8rem)}}
+@supports (font-size:1cqi){
+  .meters>div{container-type:inline-size}
+  /* Size against each card, not the viewport: leave both the rounding
+     mark and the original V inside the card at the 2-column breakpoint. */
+  .meters output{font-size:max(.85rem,min(var(--rms-readout-size),calc((100cqi - 1.15rem)/3.55)))}
+}
+@media(max-width:740px) and (max-height:700px){#turns-viewport{height:clamp(196px,35svh,237px)}.ratio-row{margin-block:3px}.pair input{margin:0}}
+@media print{.view,.supply,.records-head,.mast a,footer{display:none}.lab-grid{display:block}main{padding:0}}
+
+.view{flex-wrap:wrap}.view #coil-close{padding-inline:.32rem;font-size:.89rem}
+@media(max-width:440px){.view{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.view>*{min-width:0}.view button,.view select{width:100%}}

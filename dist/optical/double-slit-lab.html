@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>数两道之间有多宽｜科学实验剧场</title>
+<link rel="stylesheet" href="double-slit-lab.css">
+</head>
+<body><main>
+<header class="mast"><h1>数两道之间有多宽</h1><a href="../learning/routes.html?route=high-ray-optics&amp;node=total-reflection#route-workbench">学习路径</a></header>
+<div class="workspace">
+<section class="instrument" aria-label="虚拟双缝光具座与条纹屏">
+  <div id="slit-viewport">
+    <canvas id="slit-canvas" tabindex="0" aria-label="三维双缝仪。按光源上的 λ 键切换波长；在「缝片」近景点或横推铜色拨柄遮住一缝，再拉开对照条纹；拖屏车握把或滑座调屏距；读屏时可拖动 A 或 B 卡标，空白处拖动旋转。方向键旋转，正号读屏，负号退出读屏。"></canvas>
+    <svg id="slit-diagram" viewBox="0 0 820 420" aria-label="二维条纹显示" hidden></svg>
+  </div>
+  <div class="views" id="slit-view-tools">
+    <button type="button" id="view-front" aria-pressed="true">正面</button>
+    <button type="button" id="view-top" aria-pressed="false">俯视</button>
+    <button type="button" id="near-aperture" aria-label="近看、开合单侧遮片" aria-pressed="false">缝片</button>
+    <button type="button" id="zoom-out" aria-label="缩小模型">−</button>
+    <button type="button" id="zoom-in" aria-label="读屏近景">读屏</button>
+    <span id="slit-orientation" data-azimuth="312" data-elevation="29" data-zoom="1">正面</span>
+  </div>
+  <p id="slit-diagram-mode" hidden>二维视图 · 同一条纹与刻度</p>
+</section>
+<section class="panel" aria-label="屏幕卡标与波长">
+  <div class="measurement">
+    <div class="readout"><span>波长估读</span><output id="measured-wavelength">600 nm</output></div>
+    <p id="measurement-diagnosis" role="status" aria-live="polite">数间隔，不数亮纹。</p>
+  </div>
+  <div class="optics">
+    <label>模拟光源<select id="slit-wavelength"><option value="450">450 nm</option><option value="532">532 nm</option><option value="600" selected>600 nm</option><option value="650">650 nm</option></select></label>
+    <label>屏距<select id="slit-distance"><option value=".75">0.75 m</option><option value="1" selected>1.00 m</option><option value="1.25">1.25 m</option><option value="1.5">1.50 m</option></select></label>
+    <label>缝距<select id="slit-gap"><option value=".20">0.20 mm</option><option value=".30" selected>0.30 mm</option><option value=".40">0.40 mm</option><option value=".50">0.50 mm</option></select></label>
+    <label>单侧减光片<select id="slit-filter"><option value="100" selected>无 · 100%</option><option value="50">50% 透过</option><option value="25">25% 透过</option><option value="0">完全遮挡 · 0%</option></select></label>
+    <label id="slit-width-wrap" hidden>单缝宽度<select id="slit-width"><option value="0" selected>仅比较双缝条纹</option><option value=".05">0.05 mm</option><option value=".08">0.08 mm</option><option value=".12">0.12 mm</option></select></label>
+  </div>
+  <output id="slit-filter-reading" hidden aria-live="polite"></output>
+  <div class="markers">
+    <label><span>A 实线 <output id="marker-a-value">−2.00</output> mm</span><input type="range" id="marker-a" min="-15" max="15" step=".05" value="-2" aria-label="A 卡标位置，毫米"></label>
+    <label><span>B 虚线 <output id="marker-b-value">2.00</output> mm</span><input type="range" id="marker-b" min="-15" max="15" step=".05" value="2" aria-label="B 卡标位置，毫米"></label>
+  </div>
+  <div class="capture">
+    <label for="interval-count">间隔</label><select id="interval-count"></select>
+    <button type="button" id="capture-slit" class="primary">记一次</button><button type="button" id="reset-slit">复位教具</button>
+  </div>
+  <details id="slit-log">
+    <summary>对照记录 <output id="record-count">0</output></summary>
+    <div id="slit-evidence" role="region" aria-label="对照记录与测量结果" tabindex="0"></div>
+    <button type="button" id="clear-slit-records" aria-label="清空本页对照记录" hidden>清空记录</button>
+  </details>
+</section>
+</div>
+<footer><details><summary>模型与教研资料</summary>
+<p>近看缝片时，铜色拨柄只切换两个实物定位档。合上黑片只挡住一条缝；拉开回到原来的透过率。图示器材的运动距离不是缝距。双缝量测采用小角度模型，不算单缝包络。单侧全挡后，可选择只对照条纹消失，或调整余下的缝宽，观察远场单缝衍射。单缝亮度各自以中央峰值为 1，不比较绝对亮度。器材采用不同示意比例；不替代实际实验。</p>
+<a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=65">实验目录第54项：用双缝干涉实验测量光的波长</a>
+</details></footer>
+<noscript>启用 JavaScript 后可操作教具。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="double-slit-core.js"></script>
+<script src="double-slit-evidence.js"></script>
+<script src="double-slit-stage.js"></script>
+<script src="double-slit-lab.js"></script>
+</body></html>

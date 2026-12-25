@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#edf6f7"><title>浮力自由实验 · 科学实验剧场</title>
+<link rel="stylesheet" href="buoyancy-lab.css"><link rel="stylesheet" href="buoyancy-free.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script><script defer src="buoyancy-orbit.js"></script>
+<script defer src="buoyancy-custom.js"></script><script defer src="buoyancy-custom-evidence.js"></script><script defer src="buoyancy-custom-stage.js"></script><script defer src="buoyancy-free.js"></script>
+</head>
+<body>
+<a class="skip" href="#bc-experiment">跳到教具</a>
+<header class="mast bc-mast"><a href="./buoyancy-lab.html">← 课堂预设</a><h1>浮力自由实验</h1><button type="button" id="bc-full">投屏全屏</button></header>
+<main class="shell">
+ <section id="bc-experiment" class="experiment" aria-label="可自定参数的浮力实验">
+  <div class="bench bc-bench">
+   <section id="bc-station" class="station" aria-label="可操作水槽、物块和测力计">
+    <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="bc-orbit" aria-pressed="true">自由 3D</button><button type="button" id="bc-side" aria-pressed="false">正侧测量</button><button type="button" id="bc-view-reset">复位视角</button></div><output id="bc-angle" aria-live="off" aria-label="视角读数"></output><button type="button" id="bc-exit" hidden>退出全屏</button></div>
+    <div id="bc-viewport" class="viewport" tabindex="0" aria-label="浮力自由实验台"><canvas id="bc-canvas" aria-hidden="true"></canvas><svg id="bc-side-diagram" role="img" aria-label="水槽正侧测量图" hidden></svg><span id="bc-hint" class="interaction">拖画面环视 · 拖橙色拉柄升降</span></div>
+    <dl class="readings"><div><dt title="静止时测力计读数">测力计</dt><dd id="bc-tension">1.568 N</dd></div><div><dt>当前液面</dt><dd id="bc-waterline">8.00 cm</dd></div><div><dt>排液量</dt><dd id="bc-volume">0.00 cm³</dd></div></dl>
+    <div class="bc-position">
+     <div class="bc-motion">
+      <div class="bc-kind" role="group" aria-label="选择要调整的量"><button id="bc-tune-lift" type="button" aria-controls="bc-lift" aria-pressed="true">升降</button><button id="bc-tune-water" type="button" aria-controls="bc-water-edit" aria-pressed="false">液位</button></div>
+      <div class="bc-lift" id="bc-lift"><input id="bc-bottom" aria-label="物块底面距槽底（厘米）" type="range" min=".25" max="12" step="any" value="10">
+       <label class="bc-height-number" for="bc-bottom-number"><input id="bc-bottom-number" type="number" aria-label="物块底高数值，厘米" inputmode="decimal" step="any" value="10"><span class="bc-unit">cm</span></label><output id="bc-height-read" class="bc-sr">10.00 cm</output>
+      </div>
+      <form class="bc-lift bc-water-edit" id="bc-water-edit" novalidate hidden>
+       <label class="bc-height-number" for="bc-water-number"><span>初始</span><input id="bc-water-number" type="number" aria-label="初始液位，厘米" inputmode="decimal" step="any" value="8"><span class="bc-unit">cm</span></label><button id="bc-water-apply" type="submit">应用</button>
+      </form>
+     </div>
+     <div class="choices" role="group" aria-label="浸没对照与记录"><button id="bc-air" type="button">空气中</button><button id="bc-half" type="button">浸一半</button><button id="bc-submerged" type="button">完全浸没</button><button class="record" id="bc-record" type="button" aria-label="记读数：记下这组读数">记读数</button></div>
+     <output id="bc-observation-status" class="bc-sr" role="status"></output>
+     <p id="bc-bottom-error" class="bc-alert" role="alert" hidden></p><p id="bc-water-error" class="bc-alert" role="alert" hidden></p>
+    </div>
+   </section>
+   <details class="bc-console" id="bc-parameters">
+    <summary id="bc-settings-title">实验参数 <span id="bc-draft-flag" hidden>未应用</span></summary>
+    <form id="bc-settings" class="bc-form" novalidate aria-labelledby="bc-settings-title">
+     <div class="bc-action">
+      <button id="bc-apply" type="submit">应用参数</button><button type="button" id="bc-reset">恢复默认</button>
+      <output id="bc-setting-state" aria-live="polite"></output>
+      <p id="bc-error" class="bc-alert" role="alert" hidden></p>
+     </div>
+     <fieldset><legend>水槽内尺寸（cm）</legend><div class="bc-grid3"><label>宽<input id="bc-width" name="width" type="number" inputmode="decimal" step="any"></label><label>深<input id="bc-depth" name="depth" type="number" inputmode="decimal" step="any"></label><label>高<input id="bc-height" name="height" type="number" inputmode="decimal" step="any"></label></div></fieldset>
+     <fieldset><legend>物块尺寸（cm）</legend><div class="bc-grid3"><label>宽<input id="bc-blockWidth" name="blockWidth" type="number" inputmode="decimal" step="any"></label><label>深<input id="bc-blockDepth" name="blockDepth" type="number" inputmode="decimal" step="any"></label><label>高<input id="bc-blockHeight" name="blockHeight" type="number" inputmode="decimal" step="any"></label></div></fieldset>
+     <div class="bc-grid2">
+      <label>初始液位（cm）<input id="bc-initialWaterline" name="initialWaterline" type="number" inputmode="decimal" step="any"></label>
+      <label>物块质量（g）<input id="bc-mass" name="mass" type="number" inputmode="decimal" step="any"></label>
+      <label>液体密度（g/cm³）<input id="bc-density" name="density" type="number" inputmode="decimal" step="any"></label>
+      <label>重力加速度（m/s²）<input id="bc-g" name="g" type="number" inputmode="decimal" step="any"></label>
+     </div>
+    </form>
+   </details>
+   <details class="bc-observations">
+    <summary>读数工具</summary>
+    <div class="bc-observation-tools">
+     <label class="vectors"><input type="checkbox" id="bc-vectors">看受力与读数差</label>
+    </div>
+    <form id="bc-immersion-form" class="bc-immersion-form" novalidate>
+     <label for="bc-immersion">浸没比例（%）</label>
+     <input id="bc-immersion" type="number" inputmode="decimal" min="0" max="100" step="any" aria-describedby="bc-immersion-error">
+     <button type="submit" id="bc-immersion-apply">定位物块</button>
+     <output id="bc-immersion-live" for="bc-immersion" aria-live="off"></output>
+     <p id="bc-immersion-error" class="bc-alert" role="alert" hidden></p>
+    </form>
+    <div class="balance" id="bc-balance" hidden></div>
+   </details>
+  </div>
+  <section class="journal" id="bc-journal" aria-labelledby="bc-journal-title" hidden><div class="journal-head"><h2 id="bc-journal-title">参数和结果</h2><button id="bc-clear" type="button">清空</button></div><div class="table-wrap"><table><thead><tr><th scope="col">物块底高</th><th scope="col">水槽 / 物块（cm）</th><th scope="col">初始液位 · 质量</th><th scope="col">密度 · 重力</th><th scope="col">液面 / 排液</th><th scope="col">测力计读数</th></tr></thead><tbody id="bc-log"></tbody></table></div></section>
+ </section>
+ <footer class="footer"><details><summary>模型边界</summary><p>理想静水：悬线不能推物块，物块不触底，液体不溢出。改变水槽和物块后重新建模，不能拿读数代替实物测量。</p></details><a href="../index.html">科学实验剧场</a></footer>
+</main>
+</body>
+</html>

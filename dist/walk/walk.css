@@ -1,0 +1,84 @@
+:root{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#172941;--frost:rgba(249,249,241,.94);--ink:#172941;--a:#325e64;--gold:#c88636}
+*{box-sizing:border-box}html,body,main{height:100%;height:100dvh;margin:0;overflow:hidden}body{background:#bdd9e5}button,select,input,a{font:inherit}button{cursor:pointer}button,[href],select,input{touch-action:manipulation}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,#viewport:focus-visible{outline:3px solid #187a83;outline-offset:2px}[hidden]{display:none!important}#viewport,#view{position:absolute;inset:0;width:100%;height:100%;display:block}#viewport{touch-action:none;cursor:grab}#viewport.rotating{cursor:grabbing}
+.topbar{position:absolute;inset:20px 22px auto;display:flex;gap:12px;justify-content:space-between;pointer-events:none}.topbar>*{pointer-events:auto}.brand,.tools,.statusWidget,.keys,.movement,#enter-hall,#stop-travel{background:var(--frost);border:1px solid #fff9;box-shadow:0 6px 18px #10293128}.brand{text-decoration:none;color:var(--ink);font-weight:800;letter-spacing:.08em;display:flex;align-items:center;gap:10px;padding:8px 15px 8px 10px;border-radius:16px}.brandMark{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;background:#24465a;color:#e9c38a;font-size:20px}.brand small{display:block;color:#536770;letter-spacing:.16em;font-size:10px;margin-top:2px;font-weight:600}.tools{display:flex;align-items:center;gap:2px;border-radius:15px;padding:3px}.tools button{background:transparent;border:0;border-radius:12px;min-height:44px;padding:0 12px;color:var(--ink);font-weight:650;font-size:13px;white-space:nowrap}.tools button:last-child{background:#243e51;color:#fff}.statusWidget{position:absolute;left:24px;bottom:25px;border-radius:99px;padding:9px 14px;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650;pointer-events:none}.statusDot{width:7px;height:7px;background:#bf7f34;border-radius:50%}.keys{position:absolute;right:22px;bottom:25px;border-radius:99px;padding:8px 12px;font-size:12px;pointer-events:none}.keys span{padding:0 4px;color:#53727c}kbd{font-family:inherit;font-size:11px;display:inline-block;background:#eef1eb;border:1px solid #c6cfcb;border-radius:5px;padding:2px 5px;font-weight:750;white-space:nowrap}
+.touch-controls{pointer-events:none;position:absolute;bottom:78px;inset-inline:22px;display:flex;align-items:flex-end;justify-content:space-between}.touch-controls>*{pointer-events:auto}.movement{visibility:hidden;display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px);gap:2px;padding:5px;border-radius:18px}.movement button{border:0;border-radius:9px;color:#1d4052;background:#e6ede8;font-size:20px;touch-action:none;font-weight:750}.movement button:first-child{grid-column:2}.movement button:nth-child(2){grid-column:1;grid-row:2}.movement button:nth-child(3){grid-row:2}.movement button:nth-child(4){grid-row:2}.movement button:active{color:#fff;background:#305c69}#enter-hall,#stop-travel{font-weight:800;min-height:46px;padding:0 12px;border-radius:13px;color:var(--ink);display:flex;align-items:center;gap:10px}#enter-hall kbd,#stop-travel kbd{background:#fae9ce;border-color:#d9c390}
+#no-webgl{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);max-width:30rem;width:calc(100% - 32px);background:var(--frost);padding:22px;border-radius:15px}#no-webgl a{color:#115c64}
+dialog{border:0;color:var(--ink);padding:0;background:#f7f7ef;border-radius:20px;max-width:none}dialog::backdrop{background:#122637aa;backdrop-filter:blur(3px)}#directory{width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:22px;overscroll-behavior:contain;box-shadow:0 18px 64px #06172678}.directoryHead,.filterRow,.labHead{display:flex;align-items:center;justify-content:space-between;gap:10px}.directoryHead small{color:var(--a);font-weight:750;letter-spacing:.14em}.directoryHead h1{margin:3px 0 14px;font-size:26px}.directoryHead button,.labHead button,.labHead a{min-height:44px;border:1px solid #c9d1c5;border-radius:10px;padding:0 10px;background:#fffefa;color:var(--ink);font-size:13px;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}.filterRow{align-items:flex-start;justify-content:flex-start;flex-wrap:wrap}.filterRow label{display:grid;gap:5px;min-width:98px;font-size:12px;font-weight:700}.filterRow select,.filterRow input{max-width:100%;min-width:0;min-height:44px;border:1px solid #bdc9bd;background:#fffefa;border-radius:8px;padding:0 8px;color:var(--ink)}.searchLabel{flex:1 0 125px;display:flex;align-items:flex-end;gap:8px;min-width:0}
+.searchLabel>label{flex:1 1 0;min-width:0}
+#clear-query{flex:none;min-width:44px;min-height:44px;padding:0 8px;border:1px solid #bdc9bd;border-radius:8px;background:#fffefa;color:#2d5662;font-size:12px;font-weight:700;white-space:nowrap}
+.searchLabel:has(>#clear-query:not([hidden])) #query::-webkit-search-cancel-button{display:none;-webkit-appearance:none}
+.count{font-size:12px;color:#3d5d64;margin:16px 0 6px}.entry{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #dce1d7;padding:7px 0}.entry strong{font-size:15px}.entry small{display:block;color:#4c6669;font-size:11px;margin-top:3px}.entry button{min-width:60px;min-height:44px;border:0;border-radius:8px;background:#2d5662;color:#fff;font-weight:700}.empty{font-size:14px;color:#536770}
+#lab{position:fixed;inset:0;margin:0;width:100%;height:100%;max-height:none;border-radius:0;background:#fff}.labHead{height:59px;padding:7px 12px;border-bottom:1px solid #cbd7d4;background:#f7f7ef}.labHead h1{font-size:17px;min-width:0;margin:0 auto 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#frame{height:calc(100% - 59px)}#frame iframe{width:100%;height:100%;border:0;display:block}
+@media(max-width:650px),(pointer:coarse){.topbar{inset:10px 9px auto;gap:4px}.brand{padding:5px 6px;gap:5px;font-size:12px;letter-spacing:0}.brandMark{width:25px;height:25px;font-size:13px}.brand small{font-size:9px}.tools button{font-size:11px;padding:0 7px}.statusWidget{left:10px;bottom:12px}.keys{display:none}.touch-controls{bottom:54px;inset-inline:10px}.movement{visibility:visible}.touch-controls #enter-hall,.touch-controls #stop-travel{margin-left:5px}.touch-controls kbd{display:none}#directory{padding:14px}.directoryHead button{padding:0 8px}.labHead{gap:5px;padding-inline:5px}.labHead h1{font-size:14px}.labHead button,.labHead a{font-size:11px;padding-inline:6px}}
+
+.tools details{position:relative;min-height:44px}
+.tools summary{list-style:none;cursor:pointer;display:grid;place-items:center;height:44px;padding:0 10px;color:var(--ink);font-weight:650;font-size:13px;white-space:nowrap;border-radius:12px}
+.tools summary::-webkit-details-marker{display:none}#destination-list{position:absolute;z-index:1;right:0;top:calc(100% + 7px);width:145px;padding:5px;background:var(--frost);border:1px solid #fff;border-radius:13px;box-shadow:0 7px 22px #11293538;display:grid;max-height:70dvh;overflow:auto}#destination-list button{background:transparent;color:var(--ink);text-align:left;padding-left:11px}#destination-list button:hover{background:#e1eee6}
+@media(max-width:650px),(pointer:coarse){.tools summary{font-size:11px;padding:0 5px}.tools button{padding:0 5px}}
+
+#live-bench-anchor{position:absolute;bottom:62px;left:var(--bench-x,50%);width:min(312px,calc(100% - 20px));transform:translateX(-50%);pointer-events:none;z-index:2}
+@media(max-width:650px),(pointer:coarse){#live-bench-anchor{bottom:156px}}
+
+#viewport.screen-can-grab{cursor:ew-resize}
+#viewport.screen-grabbing{cursor:grabbing}
+
+#viewport.slide-can-grab{cursor:grab}
+
+/* The open destination chooser is interactive above native bench controls. */
+.topbar:has(#destinations[open]){z-index:4}
+
+/* Split only physically reachable Science Hall results; keep the original rows. */
+.science-finder-actions{display:flex;flex:none;gap:6px}
+.science-finder-actions button{padding:0 8px;font-size:13px;line-height:1.25}
+.science-finder-route-slot{display:grid;flex:none}
+.science-finder-route-slot>*{grid-area:1/1}
+.science-finder-route-ghost{visibility:hidden;display:flex;align-items:center;justify-content:center;min-width:60px;min-height:44px;padding:0 8px;font-size:13px;line-height:1.25;font-weight:700}
+.entry .science-finder-standalone{border:1px solid #bdc9bd;background:#fffefa;color:var(--a)}
+@media(max-width:480px){.science-finder-actions{display:grid;gap:4px}}
+
+/* Draw the rim above the scene canvas but below sibling Walk controls. */
+#viewport{isolation:isolate}
+#viewport:focus-visible{outline:none}
+#viewport:not(.walk-pointer-input):is(:focus-visible,:focus.walk-keyboard-return)::after{
+ content:"";position:absolute;inset:1px;z-index:1;pointer-events:none;
+ border:2px solid #06343b;box-shadow:inset 0 0 0 1px #fff
+}
+@media(forced-colors:active){
+ #viewport:not(.walk-pointer-input):is(:focus-visible,:focus.walk-keyboard-return)::after{border-color:Highlight}
+}
+
+#circuit-inspection-entry{position:absolute;inset:105px 10px auto auto;min-width:44px;min-height:44px;padding:0 12px;border:1px solid #fff9;border-radius:12px;background:var(--frost);color:var(--ink);z-index:6}
+
+/* The flower shares the existing native bench dock. The apparatus, not a
+   menu, is the main control. Open the one folded row for keyboard equivalents. */
+.brassica-hall-controls{pointer-events:auto;box-sizing:border-box;max-width:100%;font-size:13px;color:#24443b}
+.brassica-hall-controls[hidden]{display:none}
+.brassica-hall-controls details{width:fit-content;max-width:100%;margin-inline:auto;border:1px solid #b8c9ba;border-radius:10px;background:#fbfdf6}
+.brassica-hall-controls summary{display:flex;gap:12px;align-items:center;min-height:34px;padding:2px 10px;cursor:pointer;font-weight:650}
+.brassica-hall-controls summary::before{content:'▸';color:#557260}
+.brassica-hall-controls details[open] summary::before{content:'▾'}
+.brassica-hall-controls output{white-space:nowrap;font-weight:500}
+.flower-ops{display:grid;grid-template-columns:repeat(5,minmax(36px,1fr));gap:4px;padding:0 8px 6px}
+.flower-ops button{min-height:34px;border:1px solid #becdbd;border-radius:6px;color:inherit;font:inherit;background:#f3f7ee;cursor:pointer}
+.flower-ops button[aria-pressed=true]{background:#d8e8d3;border-color:#749879}
+.flower-ops label{grid-column:1 / -1;display:flex;align-items:center;gap:8px}
+.flower-ops input{flex:1;min-width:0;height:26px;accent-color:#357b65}
+.brassica-hall-controls :focus-visible{outline:2px solid #285e50;outline-offset:2px}
+@media(max-width:650px),(pointer:coarse){
+ #live-bench-anchor:has(>.brassica-hall-controls:not([hidden])){bottom:7px;right:8px;left:auto;transform:none;width:auto;max-width:calc(100% - 16px)}
+ .brassica-hall-controls details{margin-inline:0}
+}
+
+/* Native shared-scene galvanic model: only its current compact teaching controls. */
+.galvanic-hall-controls{pointer-events:auto;color:#24444c;background:#f8fbf9f2;border:1px solid #d4e0da;border-radius:12px;padding:6px;box-shadow:0 5px 18px #10293122;font-size:12px}
+.gc-hall-main,.gc-hall-near{display:grid;gap:4px}
+.gc-hall-readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;text-align:center}
+.gc-hall-readings span{display:block;font-size:10px;color:#516e72}.gc-hall-readings output{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.gc-hall-actions,.gc-hall-near{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.galvanic-hall-controls button{min-height:32px;border:1px solid #b8ccc3;border-radius:7px;background:#edf5ef;color:inherit;font:inherit;font-weight:650}
+.galvanic-hall-controls button[aria-pressed=true]{background:#d7e9da;border-color:#74957f}.galvanic-hall-controls button:disabled{opacity:.55;cursor:default}
+.gc-hall-details summary{cursor:pointer;color:#416861;font-weight:650}.gc-hall-details form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-top:4px;max-height:110px;overflow:auto}
+.gc-hall-details label{font-size:11px;display:grid;gap:1px}.gc-hall-details input{width:100%;min-width:0;border:1px solid #b8ccc3;border-radius:5px;color:inherit;padding:4px;line-height:1.2}
+.gc-hall-note{margin:0;min-height:13px;font-size:10px;color:#45626a;line-height:1.3}.gc-hall-near output{grid-column:1/-1;text-align:center;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+main[data-galvanic-near] #live-bench-anchor{left:50%;bottom:8px;width:min(310px,calc(100% - 20px))}main[data-galvanic-near] .touch-controls,main[data-galvanic-near] .movement,main[data-galvanic-near] .keys,main[data-galvanic-near] .statusWidget{visibility:hidden!important}
+@media(max-width:650px),(pointer:coarse){.gc-hall-actions{grid-template-columns:repeat(4,minmax(0,1fr))}.galvanic-hall-controls button{min-height:44px;padding:0 3px}.gc-hall-actions button{font-size:11px}main:has(#live-bench-anchor>.galvanic-hall-controls:not([hidden])) .touch-controls{bottom:8px}main:has(#live-bench-anchor>.galvanic-hall-controls:not([hidden])) :is(#enter-hall,#stop-travel){min-height:46px}main:has(#live-bench-anchor>.galvanic-hall-controls:not([hidden])) .statusWidget{visibility:hidden}#live-bench-anchor:has(>.galvanic-hall-controls:not([hidden])){left:50%;bottom:112px}main[data-galvanic-near] #live-bench-anchor:has(>.galvanic-hall-controls:not([hidden])){bottom:8px}}

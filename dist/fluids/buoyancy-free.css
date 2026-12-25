@@ -1,0 +1,101 @@
+.bc-mast{
+  display:grid;grid-template-columns:1fr auto 1fr;gap:.37rem;min-height:56px;
+  border:0;max-width:1240px;margin-bottom:4px;
+}
+.bc-mast h1{margin:0;font-size:clamp(1.12rem,2.05vw,1.69rem);line-height:1.18;color:#1a433e}
+.bc-mast a{justify-self:start;display:flex;align-items:center;min-height:44px;text-decoration:none}
+.bc-mast button{justify-self:end;min-height:44px;min-width:44px}
+.bc-bench{display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem;max-width:1240px;margin:0 auto}
+.bc-bench .station{width:100%;min-width:0}
+.bc-bench .toolbar{padding:.33rem .55rem;gap:.32rem;color:#335c62}
+.bc-bench .tools{gap:.26rem}
+.bc-bench button{min-height:44px;min-width:44px;touch-action:manipulation}
+.bc-bench .viewport,
+.experiment:fullscreen .bc-bench .viewport{
+  flex:none;min-height:0;aspect-ratio:auto;width:100%;
+  height:clamp(225px,calc(100svh - 308px),585px);
+}
+.experiment:fullscreen .bc-bench .viewport{height:clamp(220px,calc(100svh - 257px),680px)}
+.bc-bench .interaction{font-size:.73rem;padding:.19rem .35rem;opacity:.93}
+.bc-bench .readings{gap:0}
+.bc-bench .readings div{overflow:hidden;padding:.38rem .62rem}
+.bc-bench .readings dt{font-size:.78rem}
+.bc-bench .readings dd{font-size:clamp(1.14rem,1.94vw,1.6rem);line-height:1.24;white-space:normal;overflow-wrap:anywhere}
+.bc-position{border-top:1px solid var(--line);padding:.35rem .57rem .52rem;display:grid;gap:.32rem}
+.bc-motion{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.52rem;align-items:center}
+.bc-kind{display:flex;gap:.23rem;align-items:center}
+.bc-kind button,.bc-lift button{padding-inline:.46rem}
+.bc-lift{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.36rem;align-items:center;margin:0}
+.bc-lift .bc-height-number{display:flex;align-items:center;min-width:0;gap:.23rem;color:#3b666e;font-size:.85rem}
+.bc-lift .bc-height-number input,.bc-form input[type=number]{
+  width:100%;min-width:0;min-height:44px;border:1px solid #acc7cc;border-radius:.43rem;
+  padding:.31rem .39rem;background:#fcffff;color:#174b48;font:inherit;font-variant-numeric:tabular-nums
+}
+.bc-lift .bc-height-number input{width:5.15rem;text-align:right;font-weight:720}
+#bc-bottom{
+  display:block;width:100%;min-width:0;height:44px;margin:0;accent-color:#206a5a;
+  cursor:pointer;touch-action:pan-y
+}
+.bc-position .choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.3rem}
+.bc-position .choices button{font-size:.88rem;min-width:44px;padding-inline:.3rem}
+.bc-position .record{margin:0;min-height:44px}
+.bc-position .choices [aria-pressed=true]{border-color:#5b998a;box-shadow:inset 0 0 0 1px #5b998a}
+.bc-water-edit .bc-height-number input{width:min(12rem,100%);text-align:left}
+.bc-water-edit .bc-height-number span{white-space:nowrap}
+.bc-console,.bc-observations{
+  min-width:0;border:1px solid var(--line);border-radius:.67rem;padding:0 .65rem;background:var(--paper)
+}
+.bc-console[open],.bc-observations[open]{padding-bottom:.55rem}
+.bc-console summary,.bc-observations summary{
+  min-height:44px;align-content:center;color:#276454;cursor:pointer;font-size:.87rem;font-weight:680
+}
+#bc-draft-flag{color:#884920;margin-left:.35rem;font-weight:650}
+.bc-form{display:grid;gap:.48rem}
+.bc-action{
+  position:sticky;top:0;z-index:2;display:grid;grid-template-columns:auto auto minmax(0,1fr);
+  align-items:center;gap:.38rem;margin:0 -.35rem;padding:.22rem .35rem .38rem;
+  border-bottom:1px solid var(--line);background:var(--paper)
+}
+.bc-action .bc-alert{grid-column:1/-1}
+.bc-observation-tools{display:flex;align-items:center}
+.bc-immersion-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(4rem,6rem) auto;gap:.35rem;align-items:center}
+.bc-immersion-form label,.bc-immersion-form output{font-size:.8rem;color:#395e68}
+.bc-immersion-form input{min-width:0;width:100%;box-sizing:border-box}
+.bc-immersion-form output,.bc-immersion-form .bc-alert{grid-column:1/-1}
+
+.bc-form fieldset{min-width:0;border:0;padding:0;margin:0}
+.bc-form legend{font-size:.85rem;font-weight:720;color:#284e59;margin-bottom:.25rem}
+.bc-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.29rem}
+.bc-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.33rem .4rem}
+.bc-form label{display:grid;gap:.14rem;color:#395e68;font-size:.83rem;font-weight:630}
+.bc-bench input[aria-invalid=true]{outline:2px solid #af4f34;outline-offset:-1px}
+#bc-apply{border-color:#167567;color:#fff;background:#166b5c}
+#bc-apply:hover{color:#fff;background:#105749}
+.bc-action output{font-size:.81rem;color:#34596a;overflow-wrap:anywhere}
+.bc-action output:empty{display:none}
+.bc-form input[type=number]{scroll-margin-top:8rem;scroll-margin-bottom:1rem}
+.bc-alert{margin:0;padding:.4rem .49rem;border-radius:.39rem;color:#783b24;background:#fff0e0;font-size:.82rem}
+.bc-observation-tools .vectors{min-height:44px;font-size:.82rem}
+#bc-log tr:nth-child(even){background:#f6faf9}
+.bc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+#bc-station{scroll-margin-top:5px}
+@media(max-width:700px){
+ .bc-mast{min-height:52px}
+ .bc-mast a,.bc-mast button{font-size:.78rem;padding-inline:.38rem}
+ .bc-bench .toolbar{padding:.26rem .43rem}
+ .bc-bench .toolbar button{padding-inline:.42rem}
+ .bc-bench #bc-angle{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+ .bc-bench .viewport,
+ .experiment:fullscreen .bc-bench .viewport{height:clamp(192px,calc(100svh - 311px),436px)}
+ .bc-bench .interaction{display:none}
+ .bc-bench .readings div{padding:.32rem .38rem}
+ .bc-bench .readings dt{font-size:.70rem}.bc-bench .readings dd{font-size:clamp(.91rem,4.55vw,1.07rem)}
+ .bc-position{padding:.29rem .38rem .39rem;gap:.25rem}
+ .bc-position .choices{gap:.22rem}
+ .bc-position .choices button{font-size:.81rem;padding-inline:.20rem;white-space:nowrap}
+ .bc-motion{gap:.29rem}.bc-lift{gap:.33rem}.bc-kind{gap:.18rem}
+ .bc-kind button,.bc-lift button{padding-inline:.27rem;font-size:.82rem}
+ .bc-lift .bc-height-number{gap:.22rem;font-size:.81rem}
+ .bc-lift .bc-height-number input{width:3.73rem;padding-inline:.3rem}
+ .bc-water-edit .bc-height-number input{width:100%;max-width:8.4rem}
+}

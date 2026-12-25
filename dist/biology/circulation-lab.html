@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>血液循环｜科学实验剧场</title>
+  <link rel="stylesheet" href="circulation-lab.css">
+</head>
+<body>
+<main class="lab">
+  <header class="lab-head">
+    <h1>血液循环</h1>
+    <a href="../learning/routes.html?route=middle-breathing&amp;node=chest-breathing#route-workbench" class="home">学习路径</a>
+  </header>
+  <section class="main-panel" aria-labelledby="model-title">
+    <div class="scene">
+      <h2 id="model-title" class="sr-only">心脏和循环示意</h2>
+      <div class="viewport" id="viewbox">
+        <canvas id="heart" tabindex="0" title="暂停时点露出的瓣膜看流向；拖动环视" aria-label="心脏三维视图。暂停时点露出的瓣膜看流向；在主动脉瓣观察中点瓣叶看开闭。方向键转向，Home 回正面" aria-describedby="orientation"></canvas>
+        <p class="unavailable" id="no3d" hidden>当前设备无法显示三维心脏。下方线路图和追踪仍可使用。</p>
+      </div>
+      <div class="camera-line" id="cameras">
+        <div class="buttons" role="group" aria-label="观察视角">
+          <button type="button" data-camera="front" aria-pressed="true">正面</button>
+          <button type="button" data-camera="rear" aria-pressed="false">背面</button>
+          <button type="button" data-camera="top" aria-pressed="false">顶部</button>
+          <button type="button" data-camera="bottom" aria-pressed="false">底部</button>
+        </div>
+        <div class="buttons" role="group" aria-label="心脏结构视图">
+          <button type="button" id="section" aria-pressed="true" aria-label="切换瓣膜剖面和外观">剖面</button>
+          <button type="button" id="four-chambers" aria-pressed="false" aria-label="切换四腔剖面">四腔</button>
+          <button type="button" id="aortic-cusps" aria-pressed="false" aria-label="观察主动脉瓣的打开和关闭" hidden>主动脉瓣</button>
+        </div>
+        <div class="view-tag" id="orientation">正面 · 画面左是人体右</div>
+      </div>
+    </div>
+    <section class="trace" aria-labelledby="trace-title">
+      <div class="trace-head"><h2 id="trace-title" class="sr-only">追踪一小团血</h2>
+        <label class="start">从哪儿出发<select id="start"></select></label>
+        <a class="diagram-link" href="#circuit-diagram">看线路图</a>
+      </div>
+      <p class="flow-step"><span id="stepcount">第 1 步</span><b id="from">腔静脉</b><span class="flow-arrow" aria-hidden="true">→</span><span class="sr-only">流向</span><b id="to">右心房</b></p>
+      <p class="context" id="current-note"></p>
+      <p class="sr-only" id="step-announcement" role="status" aria-live="polite" aria-atomic="true"></p>
+      <div class="buttons controls">
+        <button type="button" id="back">上一步</button>
+        <button type="button" id="next" class="accent">下一步</button>
+        <button type="button" id="play" aria-pressed="false">自动追踪</button>
+        <button type="button" id="reset">重置</button>
+      </div>
+      <details>
+        <summary>观察设置</summary>
+        <div class="settings">
+          <label>播放速度
+            <select id="speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+          </label>
+          <label id="zoom-label">观察倍率
+            <select id="zoom"><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+          </label>
+          <label>线路视窗
+            <select id="filter"><option value="both">全循环</option><option value="pulmonary">肺循环</option><option value="systemic">体循环</option></select>
+          </label>
+          <label class="check"><input id="valves" type="checkbox" checked>标四处瓣膜</label>
+        </div>
+        <small id="angles">横向 0° · 纵向 0°</small>
+        <p class="context"><span id="occlusion-note">暂停时点露出的瓣膜看血流方向；虚线表示这段被心壁挡住。</span>调速只改变示踪播放，不代表真实心率。</p>
+      </details>
+    </section>
+  </section>
+  <div class="lower">
+    <section class="map-box" aria-labelledby="map-title">
+      <h2 id="map-title">双循环线路图</h2>
+      <svg id="circuit-diagram" viewBox="0 0 350 439" aria-label="循环线路图加载中"></svg>
+      <details>
+        <summary>核对动脉、静脉与含氧</summary>
+        <div id="circulation-proof"></div>
+      </details>
+    </section>
+    <details class="practice" aria-labelledby="practice-title">
+      <summary id="practice-title">自己接一圈</summary>
+      <p class="context">从当前起点出发，每次加一个站。练习区不改变真实线路。</p>
+      <p class="student-path" id="draft-path"></p>
+      <label>你认为下一站是<select id="draft-node"></select></label>
+      <div class="buttons">
+        <button type="button" class="accent" id="draft-add">接上</button>
+        <button type="button" id="draft-back">撤一步</button>
+        <button type="button" id="draft-check">核对一圈</button>
+        <button type="button" id="draft-reset">重新接</button>
+      </div>
+      <div id="student-feedback" class="feedback" role="status"></div>
+      <a class="paper-card" href="circulation-student-card.html">打印一张练习卡</a>
+    </details>
+  </div>
+  <footer>
+    <details class="sources">
+      <summary>教研资料</summary>
+      <p>健康人体血流示意，不能用于诊断。本页不能替代实物观察。</p>
+      <nav aria-label="教研资料链接">
+        <a href="../learning/routes.html?route=middle-breathing&amp;node=chest-breathing#route-workbench">气道与血路对照</a>
+        <a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=46">实验目录第31项：观察哺乳动物心脏的形态与结构</a>
+        <a href="https://www.nhlbi.nih.gov/health/heart/blood-flow">血流示意参考</a>
+      </nav>
+    </details>
+  </footer>
+  <noscript><p>开启 JavaScript 后可用互动教具。</p></noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="circulation-core.js"></script>
+<script src="circulation-session.js"></script>
+<script src="circulation-evidence.js"></script>
+<script src="circulation-coach.js"></script>
+<script src="circulation-stage.js"></script>
+<script src="circulation-lab.js"></script>
+</body>
+</html>

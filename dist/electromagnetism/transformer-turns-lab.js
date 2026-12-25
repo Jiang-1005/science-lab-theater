@@ -1,0 +1,298 @@
+(() => {
+  'use strict';
+  const {TransformerTurnsCore:C,TurnsRatioEvidence:E,TurnsRatioStage:G,BuoyancyOrbit:O}=globalThis;
+  const ids='turns-canvas turns-diagram turns-viewport turns-orientation turns-view diagram-mode view-front view-top view-connect coil-close zoom-in zoom-out primary-turns secondary-turns primary-turns-value secondary-turns-value input-rms power-toggle primary-rms secondary-rms turns-ratio record-reading record-count record-status record-log turns-evidence reset-turns'.split(' ');
+  const e=Object.fromEntries(ids.map(k=>[k,document.getElementById(k)]));
+  if(Object.values(e).some(n=>!n))return;
+  const canvas=e['turns-canvas'], svg=e['turns-diagram'], box=e['turns-viewport'];
+  const frontPose={azimuth:0,elevation:24,zoom:1}, topPose={azimuth:0,elevation:90,zoom:1};
+  // The front-facing meter heads hide their two rear branch leads at 24°.
+  // The connection view shows their actual routes without moving any part.
+  const connectPose={azimuth:0,elevation:69,zoom:1};
+  let q=C?.initial?.(), records=[], comparison=null, stage=null, retained=null, pointer=null, drawn=false, presented=null, contextEpoch=0;
+  let camera={...connectPose}, view='connect';
+  const eq=(a,b)=>a.n1===b.n1&&a.n2===b.n2&&a.u1===b.u1&&a.powered===b.powered;
+  const text=(k,v)=>{const s=String(v??'');if(e[k].textContent!==s)e[k].textContent=s;};
+  const active=(k,on)=>{e[k].hidden=!on;};
+  const svgOn=on=>{svg.toggleAttribute?.('hidden',!on);svg.hidden=!on;};
+  const norm=x=>((x%360)+360)%360;
+  const recordStatus=s=>text('record-status',s);
+  function decimal(value){const v=value.toFixed(2);return Math.abs(Number(v)-value)>1e-9?'≈'+v:v;}
+  const fmt=value=>{
+    const shown=Number(value.toFixed(2));return (Math.abs(shown-value)>1e-9?'约':'')+shown;
+  };
+  function comparisonStatus(c,recorded=false){
+    const label=recorded?'两条记录：':'与上次记录对照：';
+    if(c.kind==='turns'||c.kind==='voltage'){
+      const changed=c.kind==='voltage'?'只改输入电压':c.variable==='n2'?'只改副匝':'只改原匝';
+      const reading='副侧 '+fmt(c.reference.secondaryRms)+' → '+fmt(c.current.secondaryRms)+' V';
+      return label+changed+'，'+reading+(c.kind==='voltage'?'（不作匝数对照）。':'。');
+    }
+    return label+({
+      unpowered:'至少一次未供电，不能比较匝数。',
+      multiple:'变了不止一项，不能比较匝数。',
+      unchanged:'设置相同。'
+    }[c.kind]??c.message);
+  }
+  function details(){
+    try{E?.render(e['turns-evidence'],{solution:q,records:records.slice(),comparison});}catch(_){}
+  }
+  function facts(){
+    text('primary-rms',decimal(q.primaryRms));text('secondary-rms',decimal(q.secondaryRms));
+    e['primary-rms'].setAttribute('aria-label',q.primaryRmsExact+'伏，原侧有效值');
+    e['secondary-rms'].setAttribute('aria-label',q.secondaryRmsExact+'伏，副侧有效值');
+    text('turns-ratio',q.turns.ratioExact);
+    for(const [key,id] of [['n1','primary-turns'],['n2','secondary-turns']]){
+      e[id].value=String(q.params[key]);text(id+'-value',q.params[key]);
+      e[id].setAttribute('aria-valuetext',q.params[key]+'匝');
+    }
+    e['input-rms'].value=String(q.params.u1);
+    e['power-toggle'].setAttribute('aria-checked',String(q.params.powered));
+    text('power-toggle',q.params.powered?'已供电':'已断电');
+    text('record-count',records.length);details();
+  }
+  function flat(){
+    try{
+      const ok=E?.renderDiagram(svg,{solution:q})===true,r=svg.getBoundingClientRect();
+      presented=ok&&!document.hidden&&!svg.hidden&&r.width>=30&&r.height>=30?q:null;
+    }catch(_){presented=null;}
+  }
+  function stopDial(){const d=pointer;if(!d?.dial)return;pointer=null;
+    try{if(canvas.hasPointerCapture?.(d.id))canvas.releasePointerCapture(d.id);}catch(_){}
+  }
+  function fallback(keep=false){
+    stopDial();
+    pointer=null;const old=stage;stage=null;drawn=false;
+    if(old){if(keep)retained=old;else try{old.destroy?.();}catch(_){}}
+    if(document.activeElement===canvas||e['turns-view'].contains(document.activeElement))e['primary-turns'].focus();
+    canvas.hidden=true;canvas.tabIndex=-1;svgOn(true);
+    active('turns-view',false);active('diagram-mode',true);flat();
+  }
+  function draw(){
+    if(!q?.ok)return;
+    if(!stage){flat();return;}
+    // Default views fit both meters; only an explicit zoom-in may crop the
+    // apparatus. The separately rendered readouts never depend on framing.
+    try{
+      if(stage.render({solution:q,camera:{...camera,allowCrop:camera.zoom>1},view})===false){fallback();return;}
+      if(stage.hasPresented)drawn=stage.hasPresented(q);
+      else{const r=canvas.getBoundingClientRect();drawn=r.width>=30&&r.height>=30;}
+      presented=drawn&&!document.hidden?q:null;
+    }
+    catch(_){fallback();}
+  }
+  function ownCamera(){
+    const el=e['turns-orientation'];e['coil-close'].value=view==='coil-primary'?'primary':view==='coil-secondary'?'secondary':'';
+    el.dataset.azimuth=String(Math.round(norm(camera.azimuth))%360);
+    el.dataset.elevation=String(Math.round(norm(camera.elevation+180)-180));
+    el.dataset.zoom=String(camera.zoom);
+    text('turns-orientation',view==='coil-primary'?'近看原线圈':view==='coil-secondary'?'近看副线圈':view==='front'?'正面':view==='top'?'俯视':view==='connect'?'接线视角':'自由视角');
+    e['view-front'].setAttribute('aria-pressed',String(view==='front'));
+    e['view-top'].setAttribute('aria-pressed',String(view==='top'));
+    e['view-connect'].setAttribute('aria-pressed',String(view==='connect'));
+    if(document.activeElement!==e['zoom-out'])e['zoom-out'].disabled=camera.zoom<=.75;
+    if(document.activeElement!==e['zoom-in'])e['zoom-in'].disabled=camera.zoom>=1.5;
+  }
+  function mount(){
+    if(!G||!O){fallback();return;}
+    svgOn(false);canvas.hidden=false;canvas.tabIndex=0;active('turns-view',true);active('diagram-mode',false);
+    try{stage=retained||G.create(canvas)||null;}catch(_){stage=null;}
+    retained=null;
+    if(!stage){fallback();return;}
+    ownCamera();draw();
+  }
+  function apply(claim,holder=null){
+    if(holder!==pointer)stopDial();
+    const n=C.solve({...q.params,...claim});
+    if(!n.ok){recordStatus(n.message);facts();return false;}
+    if(eq(q.params,n.params))return true;
+    q=n;
+    const reference=records.at(-1);
+    if(reference)recordStatus(comparisonStatus(C.compare(reference,q)));
+    facts();draw();return true;
+  }
+  function observableSurface(){
+    const surface=stage?canvas:svg,r=surface.getBoundingClientRect();
+    return !document.hidden&&!surface.hidden&&r.width>=30&&r.height>=30;
+  }
+  function saved(){
+    stopDial();
+    // A layout change may already hide the apparatus before its observer
+    // callback, even though the last rendered snapshot still equals q.
+    // On a visible restored surface, commit its current frame before saving.
+    if(observableSurface()&&(presented!==q||stage?.hasPresented?.(q)===false))draw();
+    if(!observableSurface()||presented!==q||stage?.hasPresented?.(q)===false){
+      recordStatus('仪表还未显示这组读数。展开实验画面后，再记一次。');return;
+    }
+    const qSaved=C.capture(q);
+    if(!qSaved.ok)return;
+    const old=records.at(-1), current=qSaved.record;
+    if(old&&eq(old.params,current.params)){recordStatus('读数未改变，保留上一条记录。');return;}
+    // Hand observations are kept until the teacher explicitly restarts.
+    // In a full turn-count comparison, the ninth save must not erase the
+    // first reference or silently renumber its original evidence.
+    records=[...records,current];
+    comparison=old?C.compare(old,current):null;
+    if(!comparison)recordStatus(qSaved.eligibleForTurnsEvidence?'已记。现在只改一个线圈的匝数。':'已记断电状态，不用于匝数对照。');
+    else recordStatus(comparisonStatus(comparison,true));
+    facts();
+  }
+  function fixed(v,preserveZoom=true){
+    const old=pointer;pointer=null;
+    if(old)try{if(canvas.hasPointerCapture?.(old.id))canvas.releasePointerCapture(old.id);}catch(_){}
+    const zoom=camera.zoom;camera=v==='coil-primary'||v==='coil-secondary'?
+      {azimuth:v==='coil-primary'?9:-9,elevation:6,zoom:1}:
+      {...(v==='top'?topPose:v==='connect'?connectPose:frontPose)};
+    if(preserveZoom)camera.zoom=zoom;
+    view=v;ownCamera();draw();
+  }
+  function scale(f){
+    stopDial();
+    if(!stage)return;
+    camera={...camera,zoom:Math.max(.75,Math.min(1.5,Math.round((camera.zoom+f)*100)/100))};
+    ownCamera();draw();
+  }
+  function orbit(dx,dy){
+    stopDial();
+    if(!stage||!O)return;
+    camera={...camera,...O.turn(camera,dx,dy)};
+    // A drag in a close view orbits that same winding; do not jump back to
+    // the center and scale of the whole transformer on the first movement.
+    if(view!=='coil-primary'&&view!=='coil-secondary')view='orbit';
+    ownCamera();draw();
+  }
+  if(!q?.ok){recordStatus('教具未完整加载，请刷新。');return;}
+  for(const [id,k,ev] of [['primary-turns','n1','input'],['secondary-turns','n2','input'],['input-rms','u1','change']])
+    e[id].addEventListener(ev,()=>apply({[k]:e[id].value}));
+  e['power-toggle'].addEventListener('click',()=>apply({powered:!q.params.powered}));
+  e['record-reading'].addEventListener('click',saved);
+  e['reset-turns'].addEventListener('click',()=>{
+    q=C.initial();records=[];comparison=null;e['record-log'].open=false;
+    recordStatus('先记一次，再只改副线圈匝数。');facts();fixed('connect',false);
+  });
+  e['view-front'].addEventListener('click',()=>fixed('front'));
+  e['view-top'].addEventListener('click',()=>fixed('top'));
+  e['view-connect'].addEventListener('click',()=>fixed('connect'));
+  e['coil-close'].addEventListener('change',()=>{const v=e['coil-close'].value;
+    if(v==='primary'||v==='secondary')fixed('coil-'+v,false);else fixed('front',false);});
+  e['zoom-in'].addEventListener('click',()=>scale(.15));
+  e['zoom-out'].addEventListener('click',()=>scale(-.15));
+  for(const k of ['zoom-in','zoom-out'])e[k].addEventListener('blur',ownCamera);
+  const bounds=()=>{const a=canvas.getBoundingClientRect();return [a.left,a.top,a.width,a.height];};
+  const sameBox=(a,b)=>a.every((v,i)=>v===b[i]);
+  const clampSlide=i=>Math.max(0,Math.min(6,i));
+  function turnDial(d,w){
+    if(d?.power){
+      if(pointer!==d||!canvas.hasPointerCapture?.(d.id)||stage!==d.stage||!drawn||q!==d.lease||
+        view!==d.view||!sameBox(d.box,bounds())||canvas.hidden||document.hidden){stopDial();return;}
+      if(!w.isPrimary||w.pointerType!==d.kind||!Number.isFinite(w.timeStamp)||w.timeStamp<d.time)return;
+      if(w.ctrlKey||w.metaKey||w.shiftKey||w.altKey||Math.hypot(w.clientX-d.x,w.clientY-d.y)>5||
+        (w.type==='pointermove'&&w.buttons!==1)){stopDial();return;}
+      d.time=w.timeStamp;
+      if(w.type==='pointerup'&&w.button===0&&w.buttons===0){
+        const hit=stage.pickPower?.(w.clientX,w.clientY,q),wanted=d.power.powered;
+        if(hit&&typeof wanted==='boolean'&&hit.powered===wanted&&wanted!==q.params.powered)
+          apply({powered:wanted},d);
+      }
+      return;
+    }
+    if(d?.slider){
+      if(pointer!==d||!canvas.hasPointerCapture?.(d.id)||stage!==d.stage||!drawn||q!==d.lease||
+        view!==d.view||!sameBox(d.box,bounds())||canvas.hidden||document.hidden||q.params.powered){stopDial();return;}
+      if(!w.isPrimary||w.pointerType!==d.kind||!Number.isFinite(w.timeStamp)||w.timeStamp<d.time)return;
+      if(w.ctrlKey||w.metaKey||w.shiftKey||w.altKey||(w.type==='pointermove'&&w.buttons!==1)){stopDial();return;}
+      const pos=d.slider.delta(w.clientX,w.clientY,q);if(pos==null){stopDial();return;}
+      const where=clampSlide(d.from+pos);d.time=w.timeStamp;
+      if(!d.moved&&Math.hypot(w.clientX-d.x,w.clientY-d.y)<2.3)return;
+      d.moved=true;if(Math.abs(where-d.index)<.59)return;
+      const j=Math.round(where);if(j!==d.index){d.index=j;apply({[d.slider.key]:100+50*j},d);d.lease=q;}return;
+    }
+    if(!d||pointer!==d||!canvas.hasPointerCapture?.(d.id)||!stage||stage!==d.stage||!drawn||canvas.hidden||
+      document.hidden||view!==d.view||!sameBox(d.box,bounds())||q.params.u1!==2+2*d.index){stopDial();return;}
+    if(!w.isPrimary||w.pointerType!==d.kind||!Number.isFinite(w.timeStamp)||w.timeStamp<d.time||
+      !Number.isFinite(w.clientX)||!Number.isFinite(w.clientY))return;
+    if(w.ctrlKey||w.shiftKey||w.metaKey||w.altKey||(w.type==='pointermove'&&w.buttons!==1)){stopDial();return;}
+    const a=stage.selectorCoords?.(w.clientX,w.clientY,q.params.u1);if(a==null){d.reacquire=true;return;}
+    if(d.reacquire){d.last=a;d.time=w.timeStamp;d.reacquire=false;return;}
+    const delta=Math.atan2(Math.sin(a-d.last),Math.cos(a-d.last));
+    if(Math.abs(delta)>5*Math.PI/6){d.last=a;d.time=w.timeStamp;return;}
+    // The three positions have physical end stops, not an indefinitely winding control.
+    d.travel=Math.max(0,Math.min(2,d.travel+delta/(55*Math.PI/180)));d.last=a;d.time=w.timeStamp;
+    if(!d.travelled&&Math.hypot(w.clientX-d.x,w.clientY-d.y)>=2)d.travelled=true;
+    if(!d.travelled||Math.abs(d.travel-d.index)<.58)return;
+    const i=Math.round(d.travel);if(i!==d.index){d.index=i;apply({u1:2+2*i},d);}
+  }
+  canvas.addEventListener('pointerdown',w=>{
+    // A second contact ends a manual adjustment; it must not turn the voltage
+    // selector while the hands are being used to inspect the instrument.
+    if(pointer?.dial&&pointer.id!==w.pointerId){stopDial();return;}
+    if(!stage||!drawn||!w.isPrimary||w.button!==0||pointer)return;
+    const power=!w.ctrlKey&&!w.shiftKey&&!w.metaKey&&!w.altKey&&w.buttons===1&&!canvas.hidden&&!document.hidden&&
+      Number.isFinite(w.timeStamp)&&Number.isFinite(w.pointerId)&&stage.pickPower?.(w.clientX,w.clientY,q);
+    if(power){
+      pointer={id:w.pointerId,x:w.clientX,y:w.clientY,dial:true,power,lease:q,stage,view,
+        time:w.timeStamp,kind:w.pointerType,box:bounds()};
+      try{canvas.focus?.({preventScroll:true});canvas.setPointerCapture?.(w.pointerId);}catch(_){}
+      if(!canvas.hasPointerCapture?.(w.pointerId))stopDial();w.preventDefault();return;
+    }
+    const slide=!w.ctrlKey&&!w.shiftKey&&!w.metaKey&&!w.altKey&&w.buttons===1&&!canvas.hidden&&!document.hidden&&
+      Number.isFinite(w.timeStamp)&&Number.isFinite(w.pointerId)?stage.pickTurnsGrip?.(w.clientX,w.clientY,q):null;
+    if(slide){
+      if(slide.locked){recordStatus('绕组拨片只能在虚拟电源断开时调节。');return;}
+      const i=(q.params[slide.key]-100)/50;
+      pointer={id:w.pointerId,x:w.clientX,y:w.clientY,dial:true,slider:slide,index:i,from:i,lease:q,stage,view,
+        time:w.timeStamp,kind:w.pointerType,box:bounds()};
+      try{canvas.focus?.({preventScroll:true});canvas.setPointerCapture?.(w.pointerId);}catch(_){}
+      if(!canvas.hasPointerCapture?.(w.pointerId))stopDial();w.preventDefault();return;
+    }
+    const a=!canvas.hidden&&!document.hidden&&Number.isFinite(w.timeStamp)&&Number.isFinite(w.pointerId)?
+      stage.pickSelector?.(w.clientX,w.clientY,q.params.u1):null;
+    if(a!=null&&(w.buttons!==1||w.ctrlKey||w.shiftKey||w.metaKey||w.altKey))return;
+    pointer={id:w.pointerId,x:w.clientX,y:w.clientY,drag:false};
+    if(a!=null){const i=[2,4,6].indexOf(q.params.u1);Object.assign(pointer,{dial:true,index:i,travel:i,
+      time:w.timeStamp,last:a,box:bounds(),stage,view,kind:w.pointerType});canvas.focus?.({preventScroll:true});w.preventDefault();}
+    try{canvas.setPointerCapture?.(w.pointerId);}catch(_){}
+    if(pointer?.dial&&!canvas.hasPointerCapture?.(w.pointerId))stopDial();
+  });
+  canvas.addEventListener('pointermove',w=>{
+    if(pointer?.id!==w.pointerId)return;
+    if(pointer.dial){if(w.pointerType!==pointer.kind||!w.isPrimary||!Number.isFinite(w.timeStamp)||w.timeStamp<pointer.time)return;
+      if(w.buttons===0){stopDial();return;}turnDial(pointer,w);w.preventDefault();return;}
+    if(!pointer.drag&&Math.hypot(w.clientX-pointer.x,w.clientY-pointer.y)<4)return;
+    pointer.drag=true;orbit((pointer.x-w.clientX)*.6,(w.clientY-pointer.y)*.6);
+    pointer.x=w.clientX;pointer.y=w.clientY;
+  });
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,w=>{
+    if(pointer?.id!==w.pointerId)return;
+    if(pointer.dial){
+      if(name==='lostpointercapture'){if(!canvas.hasPointerCapture?.(w.pointerId)&&
+        (!Number.isFinite(w.timeStamp)||w.timeStamp>=pointer.time))stopDial();return;}
+      if(!Number.isFinite(w.timeStamp)||w.timeStamp<pointer.time||w.pointerType!==pointer.kind)return;
+      if(name==='pointerup'&&w.button===0&&w.buttons===0)turnDial(pointer,w);
+    }
+    pointer=null;try{if(canvas.hasPointerCapture?.(w.pointerId))canvas.releasePointerCapture(w.pointerId);}catch(_){}
+  });
+  canvas.addEventListener('blur',stopDial);globalThis.addEventListener?.('blur',stopDial);
+  document.addEventListener?.('visibilitychange',()=>{
+    if(document.hidden){stopDial();presented=null;}
+    else if(presented!==q)draw();
+  });
+  canvas.addEventListener('keydown',w=>{
+    if(w.ctrlKey||w.metaKey||w.altKey)return;
+    if(w.key==='Escape'&&pointer?.dial){w.preventDefault();stopDial();return;}
+    if(!stage)return;
+    const keys={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,15],ArrowDown:[0,-15]};
+    if(w.key==='Home'){w.preventDefault();fixed('front');}
+    else if(w.key==='+'||w.key==='='||w.key==='-'){w.preventDefault();scale(w.key==='-'?-.15:.15);}
+    else if(Object.hasOwn(keys,w.key)){w.preventDefault();orbit(...keys[w.key]);}
+  });
+  canvas.addEventListener('webglcontextlost',w=>{w.preventDefault();contextEpoch++;fallback(true);});
+  canvas.addEventListener('webglcontextrestored',()=>{
+    // The retained Three stage may recover in a later listener of this event.
+    const ticket=contextEpoch;
+    const resume=()=>{if(ticket===contextEpoch&&!stage)mount();};
+    if(typeof requestAnimationFrame==='function')requestAnimationFrame(resume);else setTimeout(resume,0);
+  });
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(pointer?.dial&&!sameBox(pointer.box,bounds()))stopDial();draw();}).observe(box);
+  facts();mount();
+})();

@@ -1,0 +1,63 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>地球自转 · 科学实验剧场</title><link rel="stylesheet" href="earth-rotation-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-clock.js"></script><script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="earth-rotation-core.js"></script><script defer src="earth-rotation-stage.js"></script>
+<script defer src="earth-rotation-evidence.js"></script><script defer src="earth-rotation-lab.js"></script>
+</head><body>
+<a class="skip" href="#er-lab">跳到教具</a>
+<header class="mast"><h1>地球自转</h1><nav aria-label="返回"><a data-er-finder-return href="../learning/routes.html?route=middle-geography&amp;node=earth-rotation#route-workbench">知识路径</a><a href="../index.html" aria-label="返回科学实验剧场首页">首页</a></nav></header>
+<main>
+<div class="lab" id="er-lab" aria-label="地球自转与两个地点">
+<section class="theater" aria-label="昼夜三维地球">
+<div class="tools orbit-rail"><div class="buttons" role="group" aria-label="观察相机">
+<button id="er-orbit" type="button" aria-pressed="true">自由 3D</button><button id="er-sun" type="button" aria-pressed="false" aria-label="向阳面斜视">向阳面</button><button id="er-top" type="button" aria-pressed="false" aria-label="从北极上方看，可沿球面绕地轴手拨">北极俯视 · 手拨</button></div>
+<button id="er-full" type="button" aria-label="投屏全屏">投屏</button><button type="button" id="er-exit" hidden>退出全屏</button></div>
+<div id="er-viewport" class="viewport"><canvas id="er-canvas" tabindex="0" aria-label="拖动或用方向键环视；点甲乙标钉（或按 A、B），再点球面移动地点。北极俯视可手拨时钟"></canvas><div id="er-fallback" hidden></div></div>
+</section>
+<aside class="panel" aria-label="参考时刻与两地读数">
+<section class="timeline" aria-label="参考时刻">
+<div class="tools"><label for="er-time">参考钟（0°经线）</label><output id="er-time-now">06:00</output></div>
+<input id="er-time" type="range" min="0" max="24" step="0.05" value="6">
+<div class="timeline-actions">
+<button id="er-run" type="button" class="primary">开始自转</button><button id="er-step" type="button">＋1 小时</button><button id="er-home-time" type="button">回 06:00</button>
+</div>
+</section>
+<div class="readouts" id="er-readings" role="group" aria-label="两地地方太阳时、昼夜和高度"></div>
+<p id="er-params-status" class="hint" role="status"></p>
+<div class="secondary-options">
+<details id="er-settings"><summary>地点与精确参考钟</summary>
+<div class="options-body">
+<form id="er-form" autocomplete="off" novalidate>
+<div class="fields">
+<span></span><strong>甲 A</strong><strong>乙 B</strong>
+<span>经度 °</span><input id="er-a-lon" type="text" inputmode="decimal" aria-label="甲经度，度" value="0"><input id="er-b-lon" type="text" inputmode="decimal" aria-label="乙经度，度" value="90">
+<span>纬度 °</span><input id="er-a-lat" type="text" inputmode="decimal" aria-label="甲纬度，度" value="0"><input id="er-b-lat" type="text" inputmode="decimal" aria-label="乙纬度，度" value="0">
+</div><p class="hint">东经、北纬为正。经度 −180° 至 180°，纬度 −60° 至 60°。</p>
+<div class="buttons"><button type="submit" id="er-apply">应用地点</button><button type="button" id="er-reset">恢复示例</button></div><p id="er-error" class="error" role="alert" hidden></p>
+</form>
+<form id="er-clock-form" novalidate autocomplete="off">
+<div class="time-in"><label for="er-time-input">跳到参考时刻</label><input id="er-time-input" type="text" inputmode="decimal" placeholder="小时 0–24" aria-describedby="er-clock-error"><button id="er-seek" type="submit">跳转</button></div><p id="er-clock-error" class="error" role="alert" hidden></p>
+</form>
+<label class="speed-setting">播速 <select id="er-speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select></label>
+</div></details>
+<details id="er-camera-tools"><summary>视角设置</summary>
+<div class="options-body camera"><div class="buttons">
+<button type="button" id="er-yaw" aria-label="水平转 30 度">横转 30°</button><button type="button" id="er-pitch" aria-label="竖直转 30 度">竖转 30°</button><button type="button" id="er-view-reset">复位视角</button>
+</div><div class="buttons camera-switches">
+<label><input id="er-grid" type="checkbox" checked>经纬网</label><label><input id="er-rays" type="checkbox" checked>太阳光</label>
+</div><span id="er-camera-angle" class="hint"></span>
+<p id="er-stage-note" class="hint">点标钉或钟牌（键盘 A / B），再点球面布点，精度 0.1°。Esc 取消。背面仍计时；陆海轮廓不表示国界。</p>
+</div></details>
+</div>
+</aside>
+<details class="evidence" id="er-observation"><summary>时间轴与观察记录</summary>
+<div class="buttons"><button id="er-store" type="button">存这一刻</button><button id="er-clear" type="button" disabled>清空记录</button></div>
+<div id="er-evidence"></div>
+<fieldset class="guess"><legend>这一个参考日，哪地先到当地太阳正午？</legend><label><input type="radio" name="er-guess" value="a">甲</label><label><input type="radio" name="er-guess" value="b">乙</label><label><input type="radio" name="er-guess" value="same">同一时刻</label></fieldset>
+<button type="button" id="er-check" disabled>核对这一圈</button><p id="er-evidence-status" class="hint" role="status"></p>
+</details>
+</div>
+<footer><details><summary>模型边界</summary><p>这里把阳光看作平行光，太阳直射赤道。不计算真实日期、季节、地形、折射或法定时区。地方太阳时由该地面对太阳的方向而定，不等于手机上的标准时间。</p><p>离线底图：Natural Earth 1:1.1 亿陆地 v4.1.0、湖泊 v5.0.0（公有领域）。不显示行政边界；小岛、窄海峡与岸线细节有所省略，颜色不代表实时天气或冰况。</p></details><a data-er-finder-return href="../learning/routes.html?route=middle-geography&amp;node=earth-rotation#route-workbench">返回知识路径</a></footer>
+<p id="er-full-status" class="hint" role="status"></p>
+</main></body></html>

@@ -1,0 +1,104 @@
+.live-water-controls[hidden]{display:none!important}
+.live-water-controls{
+  box-sizing:border-box;inline-size:min(100%,19.5rem);padding:.5rem .6rem;
+  border:1px solid #b8c8bd;border-radius:.65rem;color:#18372f;background:#f3f8f3;
+  box-shadow:0 .25rem 1rem #143b2a29;pointer-events:auto;font:500 .8125rem/1.35 system-ui,sans-serif
+}
+.live-water-readings,.live-water-buttons{display:grid;margin:0;gap:.3rem}
+.live-water-readings{grid-template-columns:repeat(3,minmax(0,1fr));margin-block-end:.4rem}
+.live-water-readings>div{min-width:0}
+.live-water-readings dt{color:#3f5d52}
+.live-water-readings dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.live-water-buttons{grid-template-columns:repeat(4,minmax(0,1fr))}
+.live-water-buttons button{
+  min-inline-size:44px;min-block-size:44px;border:1px solid #afc4b7;border-radius:.38rem;
+  padding:0 .18rem;color:inherit;background:#fff;font:inherit;font-weight:650;white-space:nowrap;
+  touch-action:manipulation
+}
+.live-water-buttons button:first-child{background:#225b48;border-color:#225b48;color:#fff}
+.live-water-buttons button:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+
+.live-water-with-duration .live-water-readings{grid-template-columns:repeat(4,minmax(0,1fr));align-items:center}
+/* A setpoint sits in the existing instrument row, not a new panel.
+   At the smallest width, compact only telemetry type, not touch targets. */
+.live-water-with-target .live-water-readings{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:400px){
+ .live-water-with-target .live-water-readings{gap:.22rem}
+ .live-water-with-target .live-water-readings>div:nth-child(-n+3){font-size:.72rem}
+ .live-water-with-target .live-water-duration-label>span{font-size:.61rem}
+}
+.live-water-duration-label{display:block;position:relative}
+.live-water-duration-label>span{position:absolute;top:.18rem;left:.27rem;pointer-events:none;font-size:.69rem;color:#3f5d52;z-index:1}
+.live-water-duration-label select{
+  width:100%;min-inline-size:44px;min-block-size:44px;padding:.9rem .12rem .08rem .24rem;
+  border:1px solid #afc4b7;border-radius:.38rem;color:inherit;background:#fff;font:inherit;
+}
+.live-water-duration-label select:disabled{color:#213b33;background:#e9f1eb;opacity:1}
+.live-water-duration-label select:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+.live-water-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Keep the actual water and mechanical selector between the two existing
+   rails until the normal mobile dock fits below them. Keep this scoped to the
+   native water bench and its existing narrow/near-square width ratio. */
+@media (min-width:320px) and (max-width:650px) and (min-height:380px) and (max-height:720px) and (max-aspect-ratio:11/10){
+ #live-bench-anchor:has(> .live-water-controls:not([hidden])){bottom:max(10px,env(safe-area-inset-bottom,0px))}
+ #live-bench-anchor > .live-water-controls{padding-block:6px}
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) > .statusWidget{
+  top:66px;bottom:auto;left:auto;right:10px;max-width:100px;padding:6px;
+ }
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) > .touch-controls{top:66px;bottom:auto}
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) .movement{
+  grid-template-columns:repeat(4,44px);grid-template-rows:44px;padding:3px;flex:0 0 auto;
+ }
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) .movement button{grid-area:auto}
+}
+
+
+/* Compact landscape, including the narrower native touch view, belongs to the original tanks. The
+   same worksheet stays out of the physical 40/50cm comparison, and
+   the ordinary Walk help and location get their existing free edge. */
+@media (min-width:660px) and (min-height:350px) and (max-height:470px) and (min-aspect-ratio:7/5){
+ #live-bench-anchor:has(> .live-water-controls:not([hidden])){
+  left:10px;bottom:12px;transform:none
+ }
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) > .statusWidget{
+  left:auto;right:22px;bottom:66px
+ }
+}
+
+/* A coarse-pointer landscape already has permanent mobility keys.
+   Keep that same operable row above the original viewing area instead
+   of letting it land over the lower worksheet. */
+@media (min-width:660px) and (min-height:350px) and (max-height:470px) and (min-aspect-ratio:7/5) and (pointer:coarse){
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) > .touch-controls{
+  top:66px;bottom:auto
+ }
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) .movement{
+  grid-template-columns:repeat(4,44px);grid-template-rows:44px;padding:3px;flex:0 0 auto
+ }
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) .movement button{grid-area:auto}
+ main:has(> #live-bench-anchor > .live-water-controls:not([hidden])) > .statusWidget{
+  top:66px;bottom:auto;right:10px;max-width:156px;padding:6px
+ }
+}
+
+/* One current-model save action plus a separate held-sensor reading. The
+   comparison replaces the native controls only while explicitly opened. */
+.live-water-with-records .live-water-buttons{grid-template-columns:repeat(5,minmax(0,1fr));gap:.18rem}
+.live-water-record-save:disabled{color:#52675f;background:#e8efe8}
+.live-water-record-strip{display:flex;align-items:center;gap:4px;margin-top:.3rem;min-width:0}
+.live-water-held-reading{font-size:.74rem;flex:1;min-width:0;color:#35584a;font-variant-numeric:tabular-nums}
+.live-water-review,.live-water-history-heading button{
+ min-inline-size:44px;min-block-size:44px;border:1px solid #afc4b7;border-radius:.38rem;padding:0 .2rem;color:inherit;background:#fff;
+ font:inherit;font-weight:650;white-space:nowrap;touch-action:manipulation
+}
+.live-water-with-records [hidden]{display:none!important}
+.live-water-record-history{font-size:.75rem;line-height:1.35;overflow-wrap:anywhere}
+.live-water-history-heading{display:flex;align-items:center;gap:4px;margin-bottom:5px}
+.live-water-history-heading strong{margin-inline-end:auto}
+.live-water-record-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:180px;overflow:auto}
+.live-water-record-pair>div{min-width:0}
+.live-water-record-pair select{width:100%;min-width:0;min-height:44px;border:1px solid #afc4b7;border-radius:.38rem;color:inherit;background:#fff;font:inherit}
+.live-water-record-pair output{display:block;white-space:pre-line;overflow-wrap:anywhere;font-size:.72rem;line-height:1.36}
+.live-water-record-history>small{display:block;margin-top:4px;color:#35584a}
+.live-water-review:focus-visible,.live-water-history-heading button:focus-visible,.live-water-record-pair select:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}

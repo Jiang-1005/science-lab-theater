@@ -1,0 +1,27 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>小图编码 · 科学实验剧场</title>
+<link rel="stylesheet" href="pixel-parity-lab.css"><link rel="stylesheet" href="pixel-parity-board.css"><script defer src="pixel-parity-core.js"></script><script defer src="pixel-parity-board.js"></script><script defer src="pixel-parity-evidence.js"></script><script defer src="pixel-parity-lab.js"></script></head>
+<body><a class="skip" href="#px-lab">跳到教具</a><header class="mast"><a href="../learning/routes.html?route=primary-computing&amp;node=pixel-parity#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>把一张小图编码传过去</h1><button type="button" id="px-full">投屏全屏</button></div><p class="status" id="px-full-note" role="status"></p>
+<div class="lab" id="px-lab">
+<section class="send" aria-labelledby="px-send-title">
+<div class="toolbar"><h2 id="px-send-title">1. 发一张 3×3 小图</h2><button type="button" id="px-exit-full" hidden>退出全屏</button></div>
+<div id="px-send-board" class="board"></div><p class="status">从左上逐行编号，1 表示深色，0 表示浅色。</p>
+<div class="row"><button type="button" id="px-clear">清空画板</button><button type="button" id="px-step">标下一格</button><label for="px-mode">校验规则</label><select id="px-mode"><option value="even">偶校验</option><option value="odd">奇校验</option></select></div>
+<div id="px-draft-bits" class="strip" aria-label="按逐行读取的编码预览"></div>
+<div class="row"><button type="button" class="primary" id="px-send">发送这一帧</button></div><p id="px-sent-note" class="status" role="status">前 9 位装图片，第 10 位用于校验。</p>
+</section>
+<section class="receive" aria-labelledby="px-receive-title">
+<div class="toolbar"><h2 id="px-receive-title">2. 在接收端看看</h2><span id="px-rule-badge" class="rule">尚未发送</span></div>
+<div id="px-receive-board" class="board"></div>
+<p class="status" id="px-receive-note">收到后点下面的位，可以模拟传输时翻转。</p>
+<div id="px-receive-bits" class="strip" aria-label="模拟接收到的十位，每位可翻转"></div>
+<div class="row"><button type="button" id="px-restore" disabled>恢复刚发送的帧</button></div>
+</section>
+<section class="proof" aria-label="核对接收校验">
+<div class="toolbar"><h2>3. 接收方能发现吗？</h2><label id="px-method-label" hidden><input type="checkbox" id="px-method">看怎么数</label></div>
+<fieldset class="guess" id="px-guess-area" disabled><legend>接收方的校验会报异常吗？</legend><div class="row"><label><input type="radio" name="px-guess" value="detected">会报告异常</label><label><input type="radio" name="px-guess" value="missed">不会报告异常</label></div></fieldset>
+<button type="button" class="primary" id="px-check" disabled>核对判断</button><p id="px-status" class="status" role="status">先发送一张小图。</p><div id="px-evidence"></div>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>这是一条模拟线路，不使用真实网络。前九位译成图，第十位不进图。奇偶校验只检查收到的十位中，1 的个数是不是约定的奇数或偶数，不能保证数据没变或指出哪一位变了。</p></details><a href="../learning/routes.html?route=primary-computing&amp;node=pixel-parity#route-workbench">返回知识路径</a></footer>
+</main></body></html>

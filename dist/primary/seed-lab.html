@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>种子萌发对照 · 科学实验剧场</title>
+<link rel="stylesheet" href="seed-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="seed-lab-core.js"></script><script defer src="seed-lab-stage.js"></script><script defer src="seed-lab-evidence.js"></script><script defer src="seed-lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#seed-lab">跳到教具</a>
+<header class="mast"><h1>种子萌发对照</h1><nav aria-label="返回"><a href="../learning/routes.html?route=primary-life&amp;node=seed-water#route-workbench">知识路径</a><a href="../index.html" aria-label="返回科学实验剧场首页">首页</a></nav></header>
+<main>
+<div class="lab" id="seed-lab">
+<section class="theater" aria-label="两盒同日观察">
+<div class="toolbar camera-tools"><div class="row" role="group" aria-label="视角与投屏"><button type="button" id="seed-orbit" aria-pressed="true">自由 3D</button><button type="button" id="seed-front" aria-pressed="false">正视</button><button type="button" id="seed-reset-view">视角复位</button><button type="button" id="seed-full">投屏全屏</button><button type="button" id="seed-exit-full" hidden>退出全屏</button></div></div>
+<p id="seed-full-note" class="status" role="status"></p>
+<div id="seed-view" class="view" tabindex="0" aria-label="拖动或用方向键环视，按加减键缩放"><canvas id="seed-canvas" aria-hidden="true"></canvas><div id="seed-flat" hidden></div><span class="view-chip" id="seed-angle"></span></div>
+<div class="daybar"><label for="seed-day">同一观察日 <output id="seed-day-read" for="seed-day">第 0 天</output></label><input type="range" id="seed-day" min="0" max="10" step="1" value="0" aria-label="共同观察日"><span id="seed-source" class="source">课堂自记</span></div>
+<p class="status design-note" id="seed-design" role="status"></p>
+</section>
+<aside class="bench" aria-label="条件与记录">
+<section class="notes" aria-labelledby="seed-record-title">
+<h2 class="sr-only" id="seed-record-title">记录露出胚根的累计颗数</h2>
+<div class="record-pair">
+<div class="record-box"><div class="record-head"><label for="seed-a-count">A 盒 · 露胚根<span class="sr-only">累计颗数</span></label><strong id="seed-a-reading">未记录</strong><button type="button" class="record-drop" id="seed-a-drop" aria-label="删除 A 盒当天记录" disabled>删</button></div>
+<div class="record-actions"><input type="number" id="seed-a-count" min="0" max="30" step="1" inputmode="numeric"><button type="button" id="seed-a-save" class="primary">记 A 盒</button></div></div>
+<div class="record-box"><div class="record-head"><label for="seed-b-count">B 盒 · 露胚根<span class="sr-only">累计颗数</span></label><strong id="seed-b-reading">未记录</strong><button type="button" class="record-drop" id="seed-b-drop" aria-label="删除 B 盒当天记录" disabled>删</button></div>
+<div class="record-actions"><input type="number" id="seed-b-count" min="0" max="30" step="1" inputmode="numeric"><button type="button" id="seed-b-save" class="primary">记 B 盒</button></div></div>
+</div>
+<section class="evidence" aria-labelledby="seed-evidence-title">
+<h2 id="seed-evidence-title" class="sr-only">同日观察证据</h2>
+<input type="checkbox" id="seed-open-book" class="sr-only" aria-controls="seed-evidence">
+<label for="seed-open-book" class="book-switch">观察本<span class="sr-only">：曲线、文字表和解释</span></label>
+<div id="seed-evidence"></div>
+</section>
+<p class="status" id="seed-record-mode" role="status"></p>
+<button type="button" id="seed-manual" class="leave-example" hidden>开始一轮手填</button>
+</section>
+<section class="controls" aria-label="下一轮实验条件">
+<details id="seed-next-round"><summary>设置下一轮 · 返回上一轮</summary>
+<form id="seed-conditions" novalidate>
+<div id="seed-fields" class="groups"></div>
+<div class="row"><button id="seed-apply" class="primary" type="submit">应用并开始新一轮</button><button id="seed-restore" type="button" disabled>返回上一轮</button><button id="seed-empty-round" type="button">同条件开新一轮</button></div></form>
+<div class="row sample"><label for="seed-sample">虚构示例</label><select id="seed-sample"><option value="controlled">只改供水</option><option value="confounded">同时改水和温度</option></select><button type="button" id="seed-load">载入示例</button></div>
+</details>
+</section>
+</aside>
+</div>
+<footer><details><summary>模型边界</summary><p>这是设计与记录工具，不会产生真实发芽数据，不预测下一天。图里豆粒位置仅用于数数，不识别单颗种子的生长轨迹。手填记录仅留在此浏览器，不随链接发送。用普通植物种子开展的连续实物观察、相同操作和重复组由老师组织。</p></details><a href="../learning/routes.html?route=primary-life&amp;node=seed-water#route-workbench">返回知识路径</a></footer>
+</main>
+</body></html>

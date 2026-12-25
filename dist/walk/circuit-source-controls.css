@@ -1,0 +1,32 @@
+.circuit-source-controls{
+ position:absolute;right:0;bottom:54px;display:flex;width:min(228px,100%);
+ min-height:46px;align-items:center;gap:8px;padding:0 9px;border-radius:12px;
+ border:1px solid #f7fffa;background:var(--frost);color:var(--ink);
+ box-shadow:0 5px 17px #10293128;font-size:.75rem;font-weight:700
+}
+.circuit-source-controls label,.circuit-source-controls output{flex:none;white-space:nowrap}
+.circuit-source-controls output{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+.circuit-source-controls input{width:100%;min-width:0;min-height:44px;margin:0;accent-color:#245b4e;touch-action:pan-y}
+
+/* Keep the actual switch name intact, and line-break before a reading, not its unit. */
+#enter-hall[data-circuit-control="series"]{min-width:44px}
+#enter-hall[data-circuit-control="series"] #enter-text:has(>.circuit-current-reading){
+ display:flex;flex-wrap:wrap;justify-content:center;column-gap:.375em;min-width:0
+}
+.circuit-current-reading{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* At this narrow seat the normal supply rail covers the W hit target.
+   Use the existing left space above the model, reserving the right flip entry. */
+@media(min-width:320px) and (max-width:348px) and (min-height:400px){
+ .touch-controls>.circuit-source-controls{
+  position:fixed;inset:74px auto auto 10px;width:min(188px,calc(100% - 4rem - 54px));
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 4px;padding:3px 4px 0;font-size:.6875rem
+ }
+ .circuit-source-controls label{grid-area:1/1}
+ .circuit-source-controls output{grid-area:1/2;min-width:0}
+ .circuit-source-controls input{grid-area:2/1/3/3;min-width:44px}
+ .touch-controls>#enter-hall[data-circuit-control="series"][aria-pressed]{
+  max-width:calc(100% - 153px);padding-inline:3px;line-height:1.2;transform:translateY(clamp(21px,calc(1.5rem - 3px),44px))
+ }
+ .circuit-switch-command{font-size:.875em}
+}

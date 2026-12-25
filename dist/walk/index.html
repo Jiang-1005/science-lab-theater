@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light">
+<title>漫游科学广场 · 科学实验剧场</title>
+<link rel="stylesheet" href="./walk.css">
+<link rel="stylesheet" href="./front-controls.css">
+<link rel="stylesheet" href="./titration-controls.css">
+<link rel="stylesheet" href="./optical-hall-workbench.css">
+<script src="/exhibits/vendor/three.min.js" defer></script>
+<script src="/plaza/catalog/catalog.js" defer></script>
+<script src="./walk-catalog.js" defer></script>
+<script src="./walk-bootstrap-6f686ad99f7447b6.js" defer></script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<link rel="stylesheet" href="./earth-controls.css">
+
+
+
+
+
+
+
+
+
+<link rel="stylesheet" href="./cube-controls.css">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<link rel="stylesheet" href="./sensor-controls.css">
+
+
+
+
+
+
+
+<link rel="stylesheet" href="./trapped-air-controls.css">
+<link rel="stylesheet" href="./digestive-controls.css">
+
+
+
+
+
+
+
+<link rel="stylesheet" href="./live-water-controls.css">
+
+
+
+<link rel="stylesheet" href="./prism-controls.css">
+<link rel="stylesheet" href="./lens-hall-controls.css">
+<link rel="stylesheet" href="./day-shadow-hall-controls.css">
+<link rel="stylesheet" href="./heat-rail-hall-controls.css">
+<link rel="stylesheet" href="./force-meter-hall-controls.css">
+<link rel="stylesheet" href="./force-meter-viewport.css">
+<link rel="stylesheet" href="./seed-observation-controls.css">
+<link rel="stylesheet" href="./seed-observation-viewport.css">
+<link rel="stylesheet" href="./stir-observation-hall-controls.css">
+
+
+
+<link rel="stylesheet" href="./filter-controls.css">
+<link rel="stylesheet" href="./circuit-source-controls.css">
+
+
+
+
+
+
+<link rel="stylesheet" href="./microscope-controls.css">
+
+
+
+<link rel="stylesheet" href="./slide-control.css">
+<link rel="stylesheet" href="./fraction-controls.css">
+<link rel="stylesheet" href="./circle-hall-controls.css">
+
+<link rel="stylesheet" href="./buoyancy-hall-controls.css">
+<script src="../fluids/buoyancy-core.js" defer></script>
+<script src="../fluids/buoyancy-orbit.js" defer></script>
+<script src="../fluids/buoyancy-stage.js" defer></script>
+<script src="../fluids/pressure-core.js" defer></script>
+<script src="../fluids/pressure-stage.js" defer></script>
+<script src="./buoyancy-hall-runtime.js" defer></script>
+<script src="../motion/pendulum-period-core.js" defer></script>
+<script src="../motion/pendulum-period-evidence.js" defer></script>
+<script src="../motion/pendulum-period-stage.js" defer></script>
+<script src="./pendulum-hall-bench.js" defer></script>
+<script src="./pendulum-hall-mount.js" defer></script>
+<link rel="stylesheet" href="./pendulum-hall-controls.css">
+<script src="./pendulum-hall-visit.js" defer></script>
+<script src="../optical/engine.js" defer></script>
+<script src="../optical/source-assembly.js" defer></script>
+<script src="../optical/observation.js" defer></script>
+<script src="../optical/optical.js" defer></script>
+<script src="./optical-hall-support.js" defer></script>
+<script src="./optical-hall-workbench.js" defer></script>
+<link rel="stylesheet" href="./leaf-light-hall-controls.css">
+<script src="../biology/leaf-light-core.js" defer></script>
+<script src="../biology/leaf-light-evidence.js" defer></script>
+<script src="../biology/leaf-light-stage.js" defer></script>
+<script src="./leaf-light-hall-runtime.js" defer></script>
+<link rel="stylesheet" href="./double-slit-hall.css">
+<script src="../optical/double-slit-core.js" defer></script>
+<script src="../optical/double-slit-evidence.js" defer></script>
+<script src="../optical/double-slit-stage.js" defer></script>
+<script src="./double-slit-hall.js" defer></script>
+<link rel="stylesheet" href="./cell-hall-controls.css">
+<script src="../biology/cell-core.js" defer></script>
+<script src="../biology/cell-stage.js" defer></script>
+<script src="./cell-hall-runtime.js" defer></script>
+<script src="../thermal/boiling-water-core.js" defer></script>
+<script src="../thermal/boiling-water-stage.js" defer></script>
+<script src="../thermal/boiling-water-evidence.js" defer></script>
+<link rel="stylesheet" href="./thermal-teaching.css">
+<script src="./thermal-teaching.js" defer></script>
+<script src="./thermal-court.js" defer></script>
+<script src="./thermal-read-view.js" defer></script>
+<script src="./thermal-open-area.js" defer></script>
+<script src="../motion/acceleration-core.js" defer></script>
+<script src="../motion/acceleration-stage.js" defer></script>
+<script src="./acceleration-hall-mount.js" defer></script>
+<link rel="stylesheet" href="./acceleration-hall-controls.css">
+<script src="../motion/acceleration-evidence.js" defer></script>
+<script src="./acceleration-hall-ab.js" defer></script>
+<script src="./acceleration-hall-runtime.js" defer></script>
+<script src="../exhibits/incline-parameters.js" defer></script>
+<script src="../exhibits/incline-stage.js" defer></script>
+<script src="./incline-hall-mount.js" defer></script>
+<link rel="stylesheet" href="./incline-hall-visit.css">
+<script src="./incline-hall-near.js" defer></script>
+<script src="./incline-hall-parameters.js" defer></script>
+<script src="./incline-hall-clock.js" defer></script>
+<script src="./incline-hall-motion-controls.js" defer></script>
+<script src="./incline-hall-records.js" defer></script>
+<script src="./incline-hall-visit.js" defer></script>
+<link rel="stylesheet" href="./transformer-hall-display.css">
+<script src="../electromagnetism/transformer-turns-core.js" defer></script>
+<script src="../electromagnetism/transformer-turns-stage.js" defer></script>
+<script src="./transformer-hall-display.js" defer></script>
+<link rel="stylesheet" href="./induction-hall-session.css">
+<script src="../electromagnetism/induction-core.js" defer></script>
+<script src="../electromagnetism/induction-stage.js" defer></script>
+<script src="./induction-hall-support.js" defer></script>
+<script src="./induction-hall-session.js" defer></script>
+<link rel="stylesheet" href="./condensation-cup-hall-switch.css">
+<script src="../primary/condensation-cup-core.js" defer></script>
+<script src="../primary/condensation-cup-stage.js" defer></script>
+<script src="./condensation-cup-hall-mount.js" defer></script>
+<script src="./condensation-cup-hall-parameters.js" defer></script>
+<script src="./condensation-cup-hall-near.js" defer></script>
+<script src="./condensation-cup-hall-records.js" defer></script>
+<script src="./condensation-cup-hall-switch.js" defer></script>
+<script src="./circle-hall-view.js" defer></script>
+<script src="../information/ai-reliability-core.js" defer></script>
+<script src="../information/ai-reliability-evidence.js" defer></script>
+<script src="../information/ai-reliability-stage.js" defer></script>
+<script src="./reliability-hall-mount.js" defer></script>
+<script src="./reliability-hall-near.js" defer></script>
+<script src="./reliability-hall-records.js" defer></script>
+<link rel="stylesheet" href="./reliability-hall-entry.css">
+<script src="./reliability-hall-entry.js" defer></script>
+<script src="../exhibits/crystal-free-core.js" defer></script>
+<script src="../exhibits/crystal-free-stage.js" defer></script>
+<script src="./crystal-island.js" defer></script>
+<script src="../exhibits/crystal-free-evidence.js" defer></script>
+<link rel="stylesheet" href="./crystal-panel.css">
+<script src="./crystal-teaching.js" defer></script>
+<script src="./crystal-panel.js" defer></script>
+<script src="./crystal-open-area.js" defer></script>
+<script defer src="../exhibits/molecule-orbit.js"></script>
+<script defer src="../exhibits/molecule-exhibit-apparatus.js"></script>
+<script defer src="./molecule-hall.js"></script>
+<script src="../chemistry/mass-core.js" defer></script>
+<script src="../chemistry/mass-stage.js" defer></script>
+<script src="./physical-slot-owner.js" defer></script>
+<script src="./mass-table-trial.js" defer></script>
+<script src="./mass-hall-visit.js" defer></script>
+<script src="./mass-slot-adapter.js" defer></script>
+<link rel="stylesheet" href="./mass-hall-visit.css">
+<script src="../chemistry/weak-acid-core.js" defer></script>
+<script src="../chemistry/weak-acid-stage.js" defer></script>
+<script src="./weak-acid-hall-mount.js" defer></script>
+<link rel="stylesheet" href="./weak-acid-hall-visit.css">
+<script src="./weak-acid-hall-visit.js" defer></script>
+<script src="../chemistry/engine.js" defer></script>
+<script src="../chemistry/acetate-free-core.js" defer></script>
+<script src="../chemistry/acetate-free-stage.js" defer></script>
+<script src="./acetate-physical-fit.js" defer></script>
+<script src="./acetate-local-control.js" defer></script>
+<script src="./acetate-slot-adapter.js" defer></script>
+<script src="../chemistry/reaction-rate-core.js" defer></script>
+<script src="../chemistry/reaction-rate-clock.js" defer></script>
+<script src="../chemistry/reaction-rate-evidence.js" defer></script>
+<script src="../chemistry/reaction-rate-stage.js" defer></script>
+<script src="./reaction-rate-hall-visit.js" defer></script>
+<script src="./reaction-rate-slot-adapter.js" defer></script>
+<script src="./porcelain-support-proof.js" defer></script>
+<script src="./porcelain-host-flow.js" defer></script>
+<script src="./left-porcelain-host.js" defer></script>
+<script src="./acetate-porcelain-ui.js" defer></script>
+<script src="./reaction-rate-camera.js" defer></script>
+<script src="./reaction-rate-ui.js" defer></script>
+<link rel="stylesheet" href="./left-porcelain.css">
+<link rel="stylesheet" href="./reaction-rate-native-ui.css">
+<link rel="stylesheet" href="./left-porcelain-touch.css">
+<script src="./front-records.js" defer></script>
+<script src="../technology/water-feedback-evidence.js" defer></script>
+<script src="./live-water-records.js" defer></script>
+<script src="./day-shadow-hall-journal.js" defer></script>
+<script src="./heat-rail-hall-records.js" defer></script>
+<link rel="stylesheet" href="./sound-hall-visit.css">
+<script src="../acoustics/sound-wave-core.js" defer></script>
+<script src="../acoustics/sound-wave-diagram.js" defer></script>
+<script src="../acoustics/sound-wave-instrument.js" defer></script>
+<script src="../acoustics/sound-wave-silent-apparatus.js" defer></script>
+<script src="./sound-hall-mount.js" defer></script>
+<script src="./sound-hall-visit.js" defer></script>
+<script src="./microscope-inspection.js" defer></script>
+<script src="./walk.js" defer></script>
+<link rel="stylesheet" href="./molecule-hall.css">
+</head>
+<body>
+<main aria-label="漫游科学广场">
+  <div id="viewport" tabindex="0" role="region" aria-label="三维广场，W、A、S、D 移动，方向键转向，E 进入近处学科馆"><canvas id="view" aria-hidden="true"></canvas></div>
+  <button id="circuit-inspection-entry" type="button" hidden>翻转查看</button>
+  <header class="topbar">
+    <a class="brand" href="/plaza/"><span class="brandMark" aria-hidden="true">✦</span><span>科学广场<small>地面漫游</small></span></a>
+    <div class="tools"><button id="reset" type="button" title="回到出发点">回广场入口</button><details id="destinations"><summary>去哪儿</summary><div id="destination-list"></div></details><button id="open-directory" type="button">快速找教具</button></div>
+  </header>
+  <div class="statusWidget"><span class="statusDot"></span><span id="place" role="status">科学广场 · 南入口</span></div>
+  <p id="no-webgl" hidden>此浏览器无法显示三维广场，仍可通过 <a href="/plaza/">原广场目录</a> 找到并打开教具。</p>
+  <div class="touch-controls" aria-label="漫游按钮">
+    <div class="movement">
+      <button type="button" data-move="w" aria-label="向前">↑</button><button type="button" data-move="a" aria-label="左移">←</button><button type="button" data-move="s" aria-label="后退">↓</button><button type="button" data-move="d" aria-label="右移">→</button>
+    </div>
+    <button id="stop-travel" type="button" hidden><span>停止前往</span><kbd>Esc</kbd></button>
+    <button id="enter-hall" type="button" hidden><span id="enter-text">进入学科馆</span><kbd>E</kbd></button>
+  </div>
+  <div id="live-bench-anchor"></div>
+  <div class="keys"><kbd>W A S D</kbd> 行走 <span>·</span> 点地面走 · 拖动转头 <span>·</span> <kbd>E</kbd> 进馆</div>
+</main>
+<dialog id="directory" aria-labelledby="hall-title">
+  <div class="directoryHead"><div><small>科学广场</small><h1 id="hall-title">学科教具</h1></div><button id="close-directory" type="button">回到广场</button></div>
+  <div class="filterRow"><label>学科<select id="subject"></select></label><label>年级<select id="grade"></select></label><div class="searchLabel"><label>搜教具<input id="query" type="search" placeholder="显微镜、三棱镜…" autocomplete="off"></label><button id="clear-query" type="button" hidden>清空搜索</button></div></div>
+  <p class="count" id="count" aria-live="polite"></p><div id="entries"></div>
+</dialog>
+<dialog id="lab" aria-labelledby="lab-title">
+  <header class="labHead"><button id="back-lab" type="button">返回选教具</button><h1 id="lab-title"></h1><a id="open-original" href="/plaza/" target="_blank" rel="noopener" title="新页面不继承当前未保存的操作">原页打开</a></header>
+  <div id="frame"></div>
+</dialog>
+</body></html>

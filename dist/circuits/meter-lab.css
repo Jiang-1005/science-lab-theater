@@ -1,0 +1,100 @@
+:root{color-scheme:light;--bg:#edf4f7;--card:#fcfefd;--ink:#214551;--muted:#476572;--rule:#c6dce2;--accent:#157260;font:16px/1.44 system-ui,-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;color:var(--ink);background:var(--bg)}
+*,*::before,*::after{box-sizing:border-box}body{margin:0}button,select{font:inherit}
+button,select{background:#fdffff;color:#244d58;border:1px solid #b3cbd1;border-radius:.43rem;min-height:38px;padding:.29rem .52rem;font-size:.86rem;font-weight:660;line-height:1.2}
+button{cursor:pointer}button:hover:not(:disabled){background:#edf9f5;border-color:#7aaca4}button:disabled{opacity:.53;cursor:default}button[aria-pressed=true]{background:#dff4ec;color:#105e51;border-color:#72af9e}
+a{color:#20665d;text-underline-offset:.18em}:focus-visible{outline:2px solid #208d79;outline-offset:2px}[hidden]{display:none!important}
+.skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.skip:focus{position:absolute;z-index:5;background:white;padding:.4rem}
+.mast,.shell{width:min(calc(100% - 50px),1490px);margin-inline:auto}.mast,.headline,.toolbar,.tools,.connector,.initial-test,.verify,.footer,.dial>div{display:flex;align-items:center;gap:.42rem}
+.mast,.headline,.connector,.verify,.footer,.dial>div{justify-content:space-between}.mast{min-height:46px;border-bottom:1px solid var(--rule);font-size:.89rem}.headline{margin:.65rem 0 .7rem}.headline h1{line-height:1.11;margin:0;font-size:clamp(1.58rem,2.9vw,2.4rem);letter-spacing:-.035em}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) minmax(242px,288px);gap:.65rem;align-items:stretch}.board,.console,.dial,.verify{min-width:0;background:var(--card);border:1px solid var(--rule);border-radius:.75rem;overflow:hidden;box-shadow:0 8px 28px #2251600b}.board{display:flex;flex-direction:column}.toolbar{padding:.44rem .55rem;flex-wrap:wrap;background:#f3f9fa;border-bottom:1px solid var(--rule)}.angle{margin-left:auto;font:.8rem ui-monospace,monospace;color:#456771}.tools{flex-wrap:wrap}
+.viewport{position:relative;flex:1;min-height:395px;aspect-ratio:1.88;background:#e8f2f6;touch-action:none;cursor:grab;overflow:hidden}.viewport.active{cursor:grabbing}.viewport canvas,.viewport svg{position:absolute;inset:0;width:100%;height:100%;display:block}.stage-note{position:absolute;right:8px;bottom:8px;color:#2f596a;background:#fdffffdf;border-radius:.32rem;padding:.22rem .39rem;font-size:.78rem;pointer-events:none}.connector{padding:.45rem .55rem;border-top:1px solid var(--rule);min-height:50px;flex-wrap:wrap;font-size:.86rem}.connector .tools{margin-left:auto}
+.console{padding:.65rem;display:flex;flex-direction:column;gap:.49rem}.initial-test{gap:.5rem}.initial-test label{font-size:.87rem;font-weight:710;display:flex;flex-direction:column;gap:.17rem;min-width:0;flex:1}.power{background:#146b5b;color:#fff;border-color:#146b5b;min-height:41px}.power:hover:not(:disabled){background:#0f5b50;color:#fff}.power[aria-pressed=true]{color:#104b44;background:#def0e8}.report{min-height:2.9em;font-size:.84rem;color:#355d6c;margin:0;line-height:1.36}.report[data-hazard=true]{color:#852d26;font-weight:700}fieldset{min-width:0;margin:0;padding:0;border:none}legend{font-size:.81rem;color:#456670;padding:.05rem 0 .22rem}
+.ports{display:grid;grid-template-columns:52px repeat(3,minmax(0,1fr));gap:.23rem;margin-bottom:.28rem;align-items:center}.ports b{font-size:.81rem}.ports button{font-size:.8rem;padding:.23rem .18rem;white-space:nowrap;color:#914a32;border-color:#d8b4a4;background:#fff9f2}.ports button.com,.ports button[data-port=RP],.ports button[data-port=RM]{color:#315367;border-color:#bad2d7;background:#f2f9fb}.ports button[aria-pressed=true]{background:#d7f1ec;border-color:#499b84;outline:1px solid #328777;color:#15594d}
+details summary{cursor:pointer}.console details{margin-top:.15rem;font-size:.83rem}.console ul{list-style:none;margin:0;padding:0}.console li{display:flex;justify-content:space-between;align-items:center;gap:.28rem;padding:.19rem .1rem;border-bottom:1px solid #e5eff1}.console li button{min-height:31px}
+.meters{display:grid;grid-template-columns:1fr 1fr;gap:.63rem;margin-top:.67rem}.dial{padding:.48rem .65rem}.dial h2{font-size:.98rem;margin:0}.dial h2 small{color:#4d7784;margin-left:.25rem}.dial span{font-size:.83rem;color:#375e69}.dial svg{width:100%;height:auto;display:block}.reference{border-top:1px solid #dcebed;padding:.28rem .1rem 0;margin:0;color:#176357;font-weight:720;font-variant-numeric:tabular-nums}.verify{padding:.46rem .59rem;margin-top:.65rem;font-size:.87rem;color:#3d6170}.footer{align-items:flex-start;flex-wrap:wrap;padding:.72rem 0 1.2rem;font-size:.86rem}.footer p{margin:.3rem 0;max-width:65ch}
+.exam:fullscreen{width:100%;height:100%;padding:min(1.2vw,18px);background:var(--bg);overflow:auto}.exam:fullscreen .viewport{aspect-ratio:auto;min-height:clamp(240px,52vh,630px)}
+@media(max-width:840px){.mast,.shell{width:calc(100% - 24px)}.bench{grid-template-columns:minmax(0,1fr) 225px;gap:.45rem}.viewport{min-height:315px}.console{padding:.52rem}}
+@media(max-width:630px){.mast,.shell{width:calc(100% - 18px)}.bench{grid-template-columns:minmax(0,1fr)}.viewport{height:clamp(235px,65vw,430px);aspect-ratio:auto;min-height:0;flex:none}.meters{gap:.4rem;grid-template-columns:minmax(0,1fr)}.dial{padding:.34rem .27rem}.dial h2{font-size:.87rem}.dial span{font-size:.72rem}.angle{font-size:.74rem}.exam:fullscreen .viewport{min-height:0;height:clamp(230px,53dvh,430px)}.stage-note{font-size:.72rem}.ports{grid-template-columns:65px repeat(3,minmax(0,1fr))}.ports b{font-size:.87rem}}
+
+.tips{color:#396473;margin:.2rem 0;line-height:1.4}
+.console ul{max-height:11rem;overflow:auto;overscroll-behavior:contain} .console li span{min-width:0;overflow-wrap:anywhere}
+
+/* Guided bench only: keep the switch and its two existing witnesses beside
+   the apparatus, ahead of optional button wiring and reference material. */
+.meter-guided .bench{
+  grid-template-areas:"board actions" "board result" "board setup" "wires setup" "dials dials";
+  grid-template-rows:max-content max-content minmax(0,1fr) max-content max-content;
+  align-items:start;
+}
+.meter-guided .bench>.board{grid-area:board;align-self:stretch}
+.meter-guided .meter-actions{grid-area:actions;display:flex;flex-wrap:wrap;gap:.4rem}
+.meter-guided .meter-actions button{min-height:44px;min-width:44px}
+.meter-guided .meter-actions .power{flex:1}
+.meter-guided .bench>.meters{grid-area:dials;margin:0}
+.meter-guided .bench>.report{grid-area:result;padding:.16rem .15rem;min-height:0}
+.meter-guided .bench>.connector{grid-area:wires;background:var(--card);border:1px solid var(--rule);border-radius:.75rem}
+.meter-guided .bench>.console{grid-area:setup}
+@media(max-width:630px){
+  .meter-guided .bench{
+    grid-template-areas:"board" "actions" "dials" "result" "wires" "setup";
+    grid-template-rows:none;gap:5px
+  }
+  .meter-guided .board .toolbar{padding:.17rem .38rem;gap:.3rem}
+  .meter-guided .board .toolbar button{min-width:44px;min-height:44px;padding-inline:.4rem}
+  .meter-guided .board :is(.stage-note,.angle){
+    position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+  .meter-guided .board .viewport,.meter-guided .exam:fullscreen .board .viewport{
+    height:clamp(190px,33svh,260px);min-height:0
+  }
+  .meter-guided .bench>.meters{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .meter-guided .dial{padding:.32rem .28rem}
+  .meter-guided .dial>div{flex-wrap:wrap;align-items:baseline;gap:.1rem .18rem}
+  .meter-guided .dial h2{font-size:.86rem;white-space:nowrap}
+  .meter-guided .dial span{font-size:.75rem;color:#294b55}
+  .meter-guided .dial [data-scale][data-selected=true]>g{font-size:24px}
+  .meter-guided .reference{font-size:.82rem;line-height:1.25;color:#14554b;overflow-wrap:anywhere}
+}
+
+/* Fit the same workbench and both instruments side by side on a short landscape screen. */
+@media(orientation:landscape) and (min-width:540px) and (max-height:430px){
+  .meter-guided .mast,.meter-guided .shell{width:calc(100% - 18px)}
+  .meter-guided .headline{margin-block:5px}
+  .meter-guided .headline h1{font-size:clamp(1.12rem,3.3vw,1.6rem)}
+  .meter-guided .bench{
+    grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);
+    grid-template-areas:"board actions" "board dials" "board result" "wires setup";
+    grid-template-rows:max-content max-content minmax(0,1fr) max-content;
+    gap:5px;
+  }
+  .meter-guided .board .toolbar{padding:.17rem .38rem;gap:.3rem}
+  .meter-guided .board .toolbar button{min-width:44px;min-height:44px;padding-inline:.4rem}
+  .meter-guided .board :is(.stage-note,.angle){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .meter-guided .board .viewport,.meter-guided .exam:fullscreen .board .viewport{
+    flex:none;height:clamp(126px,48svh,216px);aspect-ratio:auto;min-height:0
+  }
+  .meter-guided .bench>.meters{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .meter-guided .dial{padding:.3rem .24rem}
+  .meter-guided .dial>div{flex-wrap:wrap;align-items:baseline;gap:.12rem .22rem}
+  .meter-guided .dial h2{font-size:.85rem;white-space:nowrap}
+  .meter-guided .dial span{font-size:.75rem;color:#294b55}
+  .meter-guided .reference{font-size:.8rem;line-height:1.25;color:#14554b;overflow-wrap:anywhere}
+  .meter-guided .bench>.report{align-self:start}
+}
+
+/* Normal desktop: keep witnesses by the switch instead of below the entire wiring area. */
+@media(min-width:631px) and (min-height:431px){
+  .meter-guided .bench{
+    grid-template-columns:minmax(0,1fr) minmax(238px,min(29vw,355px));
+    grid-template-areas:"board actions" "board dials" "board result" "wires setup";
+    grid-template-rows:max-content max-content minmax(0,1fr) max-content;
+  }
+  .meter-guided .bench>.board{align-self:start}
+  .meter-guided .bench>.meters{grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
+  .meter-guided .dial{padding:.38rem .36rem}
+  .meter-guided .dial>div{flex-wrap:wrap;align-items:baseline;gap:.12rem .22rem}
+  .meter-guided .dial h2{font-size:.9rem;white-space:nowrap}
+  .meter-guided .dial span{font-size:.78rem;color:#294b55}
+  .meter-guided .reference{font-size:.82rem;line-height:1.25;color:#14554b;overflow-wrap:anywhere}
+  .meter-guided .bench>.report{align-self:start}
+}

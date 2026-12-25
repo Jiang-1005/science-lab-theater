@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>磁铁与线圈 · 科学实验剧场</title>
+<link rel="stylesheet" href="induction-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="induction-core.js"></script><script defer src="induction-stage.js"></script><script defer src="induction-evidence.js"></script><script defer src="induction-lab.js"></script>
+</head><body>
+<a class="skip" href="#ind-lab">跳到教具</a><main>
+<header class="headline"><a href="../learning/routes.html?route=electricity&amp;node=induction-direction#route-workbench" aria-label="返回知识与实验">‹ 实验</a><h1>磁铁与线圈</h1><button id="ind-fullscreen" type="button" aria-label="投屏全屏">全屏</button></header>
+<div id="ind-lab" class="lab" aria-label="磁铁和线圈的感应对照">
+<section class="theater" aria-label="运动磁铁、线圈及相对读数">
+<div class="toolbar"><div class="views" role="group" aria-label="观察视角">
+<button id="ind-orbit" type="button" aria-pressed="true">自由 3D</button><button id="ind-front" type="button" aria-pressed="false">轴距示意</button><button id="ind-coil-close" type="button" aria-pressed="false">线圈近看</button><button id="ind-ruler-close" type="button" aria-pressed="false">刻尺近看</button><button id="ind-view-reset" type="button">复位视角</button></div>
+<span id="ind-angle" class="sr-only" aria-label="视角读数"></span><a href="#ind-controls" class="jump" id="ind-jump">改参数</a><button id="ind-exit-full" type="button" hidden>退出全屏</button></div>
+<div class="viewport" id="ind-viewport" tabindex="0" aria-label="拖侧面握柄或磁铁沿轴移动，拖空处或用方向键转视角">
+<canvas id="ind-canvas" aria-hidden="true"></canvas>
+<div id="ind-flat" class="flat" hidden><svg id="ind-flat-svg" viewBox="0 0 700 258" role="img" aria-label="磁铁到线圈的轴距示意"></svg></div>
+</div>
+<div class="move-controls" role="group" aria-label="沿轴移动磁铁">
+<button id="ind-near" class="primary" type="button" aria-label="磁铁靠近线圈，速度负 5 厘米每秒">靠近<br><small>−5 cm/s</small></button><button id="ind-stop" type="button" disabled>停住</button><button id="ind-far" class="primary" type="button" aria-label="磁铁远离线圈，速度正 5 厘米每秒">远离<br><small>+5 cm/s</small></button>
+</div>
+<p id="ind-view-note" class="hint">拖动侧面的握柄或磁铁，拖空处转视角。</p>
+<div class="live" aria-label="即时模型读数">
+<div class="primary-reading"><span>相对感应</span><strong id="ind-reading" data-needle="zero">0</strong><span id="ind-direction">无偏转</span></div>
+<div class="primary-reading"><span>相对磁通链</span><strong id="ind-linked-flux">—</strong></div>
+<div><span>轴距</span><strong id="ind-actual-distance">—</strong></div>
+<div><span>轴向速度</span><strong id="ind-actual-speed">—</strong></div>
+</div>
+<p id="ind-status" class="hint sr-only" role="status"></p>
+</section>
+<aside class="console" id="ind-controls" aria-label="虚拟感应设置">
+<details class="advanced" id="ind-settings"><summary>参数与曲线</summary>
+<form id="ind-form" novalidate autocomplete="off">
+<div class="fields">
+<label>起始轴距 <small>cm</small><input id="ind-distance" type="number" inputmode="decimal" min="1" max="25" step="any" value="9"></label>
+<label>重跑速度 <small>cm/s</small><input id="ind-speed" type="number" inputmode="decimal" min="-20" max="20" step="any" value="0"></label>
+<label>线圈半径 <small>cm</small><input id="ind-radius" type="number" inputmode="decimal" min="1" max="6" step="any" value="3"></label>
+<label>线圈匝数 <small>匝</small><input id="ind-turns" type="number" inputmode="numeric" min="1" max="120" step="1" value="30"></label>
+<label>朝向线圈的磁极<select id="ind-polarity"><option value="1">N 极</option><option value="-1">S 极</option></select></label>
+</div>
+<p class="hint">快捷按钮从当前位置按标注速度移动；按设定速度重跑时，从起始轴距按这里的速度移动。轴距变小是靠近（速度为负）；变大是远离（为正）。</p>
+<div class="buttons"><button id="ind-apply" type="submit">应用参数</button><button id="ind-reset" type="button">恢复课堂设置</button></div>
+
+</form>
+<div class="run">
+<label title="穿过线圈孔的轴线显示局部磁场方向。沿轴看箭头，圆点朝向你，叉号背向你。"><input id="ind-field" type="checkbox"> 看磁场示意</label>
+<p class="hint">单匝相对磁通：<strong id="ind-per-flux">—</strong></p><div class="buttons"><button id="ind-start" type="button">按设定速度重跑</button></div>
+<div class="buttons"><button id="ind-save" type="button">记录这一刻</button><button id="ind-clear-history" type="button">清空曲线</button></div>
+<p id="ind-save-note" class="hint" role="status"></p>
+</div>
+</details>
+</aside>
+<details class="evidence" aria-label="相对磁通链与感应读数图">
+<summary>读图</summary><div class="toolbar"><label><input id="ind-theory" type="checkbox"> 对照计算</label></div>
+<svg id="ind-graph" role="img" aria-label="只画本次已运行的磁通链与感应读数" viewBox="0 0 820 450"></svg>
+</details>
+<details class="notebook" aria-label="观察记录"><summary>对照记录（最近10条）</summary>
+<div class="table-wrap" tabindex="0" aria-label="感应记录表"><table><thead><tr><th scope="col">磁极</th><th scope="col">轴距</th><th scope="col">实际速度</th><th scope="col">匝数</th><th scope="col">线圈半径</th><th scope="col">相对磁通链</th><th scope="col">相对感应读数</th></tr></thead><tbody id="ind-records"></tbody></table></div>
+</details>
+</div>
+<footer><details><summary>模型边界</summary><p>同轴磁铁与圆形线圈的归一化距离模型。位置按磁场示意参考点计，运动限在同一侧。手动拖拽按采样间的轴向位移和时间估算速度；停手归零。数值经过归一化，不是伏、安，两根引线示意闭合通路；红蓝仅用于区分引线，表针只显示相对方向；不校准真实检流计，也不代表磁场线的实际密度或真实接线步骤。线圈孔中的虚线是轴上磁场的一段，箭头只表示方向，不表示强弱、感应读数或磁力线的终点。</p></details><a href="../learning/routes.html?route=electricity&amp;node=induction-direction#route-workbench">返回知识路径</a></footer>
+</main></body></html>

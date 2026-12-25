@@ -1,0 +1,477 @@
+(() => {
+  'use strict';
+  const C = globalThis.BoilingWaterCore, Clock = globalThis.ReactionRateClock;
+  const Orbit = globalThis.ReactionRateOrbit;
+  const Stage = globalThis.BoilingWaterStage, E = globalThis.BoilingWaterEvidence;
+  const g = id => document.getElementById('bw-' + id);
+  const canvas = g('canvas'), viewport = g('viewport'), lab = g('lab'), fallback = g('fallback');
+  const fallbackMessage = g('fallback-message') || fallback;
+  const fieldNames = ['power','mass','temp','pressure'];
+  const keyOf = name => name === 'temp' ? 'initialTemperature' : name;
+  const fieldKey = name => name === 'initialTemperature' ? 'temp' : name;
+  const fields = ['a','b'].flatMap(group => fieldNames.map(field => g(group + '-' + field)));
+  const scenes = ['orbit','front','top','barometers'], turnButtons = ['yaw','pitch','view-reset'].map(g);
+  const homeCamera = Object.freeze({azimuth:352,elevation:20,zoom:1,allowCrop:false});
+  const statusText = {'unpowered':'没有输入热量',heating:'尚未到沸点','at-boil':'刚到沸点',boiling:'正在沸腾',dry:'无液水 · 停止加热'};
+  const fmt = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2,useGrouping:false});
+  const temperature = new Intl.NumberFormat('zh-CN',{minimumFractionDigits:1,maximumFractionDigits:2,useGrouping:false});
+  let q = C?.solve(), params = q && {a:q.paramsExact.a,b:q.paramsExact.b}, series = C?.series(params);
+  let view = 'orbit', stage = null, parkedStage = null, controls = null, camera = {...homeCamera}, frame = 0, fullFrom = null;
+  const dialOriginalLabel=canvas.getAttribute('aria-label');
+  let dialFocus='',dialPress=null,dialClockDraft=false,previousBenchView='orbit';
+  let contextEpoch = 0, aligningClock = false, sectionEvidence = null, pageAway = false;
+  let dirty = false, checked = false, running = false, prediction = {};
+  const journal = E?.create?.();
+
+  function sceneUI(message) {
+    const usable = Boolean(stage), focus = document.activeElement;
+    const sceneInputs = [...scenes.map(g),...turnButtons];
+    if (!usable && (focus === canvas || sceneInputs.includes(focus))) {
+      const next = ['time','run','time-exact','exit','full'].map(g).find(el =>
+        el && !el.disabled && !el.hidden && (!el.closest?.('details') || el.closest('details').open));
+      next?.focus?.({preventScroll:true});
+    }
+    canvas.hidden = !usable; fallback.hidden = usable;
+    viewport.dataset.renderMode = usable ? '3d' : '2d';
+    scenes.forEach(name => { const b = g(name); b.disabled = !usable; b.setAttribute('aria-pressed',String(view === name)); });
+    turnButtons.forEach(b => { b.disabled = !usable || view !== 'orbit'; });
+    // The same observation toggle controls bubbles in the real SVG fallback.
+    g('bubbles').disabled = false;
+    if (!usable) {
+      if (message) fallbackMessage.textContent = message;
+      g('angle').textContent = '';
+    }
+  }
+  function loseStage(message = '当前设备未能开启 3D。温度、液位、秒表和图表仍可使用。', recoverable = false) {
+    endDial(true);controls?.cancel?.();
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    const old = stage; stage = null;
+    if (recoverable) { if (old) parkedStage = old; }
+    else {
+      old?.destroy?.(); parkedStage?.destroy?.(); parkedStage = null;
+      controls?.destroy?.(); controls = null;
+    }
+    sceneUI(message);section();
+  }
+  if (!q?.ok||!Clock) {
+    loseStage('未能载入沸腾模型。请重新加载页面。');
+    for (const field of lab.querySelectorAll('input,button,select')) field.disabled = true;
+    return;
+  }
+  try { stage = Stage?.create?.(canvas) || null; } catch (err) { console.warn('Boiling-water stage initialization failed.', err); }
+  if (!stage) loseStage(); else sceneUI();
+
+  const cards = ['a','b'].map(k => {
+    const el = document.createElement('article'), heading = document.createElement('strong');
+    const value = document.createElement('span'), liquid = document.createElement('span');
+    const state = document.createElement('small'), heats = document.createElement('small'), flow = document.createElement('small');
+    const flowMain=document.createElement('span'), flowRate=document.createElement('span');
+    flowRate.className='heat-rate'; flow.append(flowMain,flowRate);
+    heading.textContent = k === 'a' ? '甲 A' : '乙 B'; heats.hidden = true;
+    value.className = 'local-time'; liquid.className = 'water-left'; heats.className = 'heats';
+    state.className = 'heat-state'; flow.className = 'heat-flow';
+    flow.title = '所选模拟时刻的净输入功率，不是累计热量；失水速率是汽化模型值。暂停时保留该时刻的读数。';
+    el.append(heading,value,liquid,state,flow,heats); g('readings').append(el);
+    return {el,value,liquid,state,heats,flow,flowMain,flowRate};
+  });
+
+  function ambientReading(id) {
+    const shown=String(Number(q.groups[id].pressure.toFixed(3)));
+    return (shown===q.paramsExact[id].pressure?'':'≈')+shown+' kPa';
+  }
+  function section() {
+    sectionEvidence=null;
+    if (fallback.hidden || !q?.ok) return;
+    const floor=126, fullGlyphDepth=9;
+    let complete=true;
+    for (const id of ['a','b']) {
+      const water=g('section-water-'+id), bubbles=g('section-bubbles-'+id), group=g('section-'+id);
+      if (!water || !bubbles || !group) { complete=false;continue; }
+      const data=q.groups[id], h=Math.max(0, Math.min(85, 85*data.remainingMass/250));
+      const air=g('section-air-'+id),label='环境 '+ambientReading(id);
+      if(air&&air.textContent!==label)air.textContent=label;
+      group.setAttribute('data-heating',String(data.heaterOn));
+      water.setAttribute('y',String(floor-h)); water.setAttribute('height',String(h));
+      const shows=data.phase==='boiling' && data.vaporMass>0 && data.vaporRate>0 && h>0 && g('bubbles').checked;
+      bubbles.setAttribute('visibility',shows?'visible':'hidden');
+      if(!shows) continue;
+      // Preserve the symbol and its stroke inside the current liquid.
+      // Scale about each bubble's horizontal center and the true cup floor.
+      // Thin water is not a phase boundary.
+      const s=Math.min(1,h/fullGlyphDepth);
+      for(const bubble of bubbles.querySelectorAll('circle')){
+        if(s===1){bubble.removeAttribute('transform');continue;}
+        const x=Number(bubble.getAttribute('cx'));
+        bubble.setAttribute('transform','translate('+(1-s)*x+' '+(1-s)*floor+') scale('+s+')');
+      }
+    }
+    if(complete)sectionEvidence=q;
+  }
+  function observationReady(){
+    if(document.hidden||pageAway)return false;
+    if(stage)return !canvas.hidden&&stage.observationReady?.(q)===true;
+    const r=fallback.getBoundingClientRect?.();
+    return canvas.hidden&&!fallback.hidden&&sectionEvidence===q&&!!r&&r.width>1&&r.height>1;
+  }
+  function drawScene() {
+    section();
+    if (!stage) return;
+    try {
+      if(dialFocus&&(running||dirty||q.paramsExact.t!=='0'))endDial(true);
+      if (stage.render({solution:q,camera,view,powerFocus:dialFocus,powerPreview:dialPress?.preview,showBubbles:g('bubbles').checked})===false) { loseStage(); return; }
+      g('view-reset').disabled=!dialFocus&&view!=='orbit';
+      canvas.setAttribute('aria-label',dialFocus?(dialFocus==='a'?'甲':'乙')+'加热台净功率旋盘，左右方向键调到相邻5瓦刻线，Esc返回。':view==='barometers'?'环境气压：甲 '+ambientReading('a')+'，乙 '+ambientReading('b')+'。按 Esc 返回原机位。':dialOriginalLabel);
+      const deg=n=>Math.round((n+360)%360)%360;
+      g('angle').textContent = dialFocus?(dialFocus==='a'?'甲':'乙')+((dialPress?.preview!=null)?'预调 '+dialPress.preview+' W · 松手设定':'净功率 · 点刻线或转动 · Esc / 复位返回'):view === 'orbit' ? '机位 · 横 ' + deg(camera.azimuth) + '° · 竖 ' + deg(camera.elevation) + '°' : '';
+    } catch (err) { console.warn('Boiling-water stage render failed.', err); loseStage(); }
+  }
+  function sceneSoon() {
+    if (!frame) frame=requestAnimationFrame(() => { frame=0; drawScene(); });
+  }
+  function evidence() {
+    E?.render?.(g('evidence'),{solution:q,series,mode:'both',prediction,checked,records:journal?.getRecords?.()||[],showMethod:false,showFull:checked});
+  }
+  // Only canonical, nonnegative core times and monotonic clock readings.
+  function ratio(text) {
+    const [x,den]=String(text).split('/');
+    if(den) return [BigInt(x),BigInt(den)];
+    const [digits,exponent=0]=x.split('e'),scale=(digits.split('.')[1]?.length||0)-Number(exponent);
+    const n=BigInt(digits.replace('.',''));
+    return scale<0 ? [n*10n**BigInt(-scale),1n] : [n,10n**BigInt(scale)];
+  }
+  function textTime() {
+    const [n,d]=ratio(q.paramsExact.t),ms=n*1000n/d;
+    if(!ms&&n) return '<0.001 s';
+    if(ms===1799999n&&n*1000n%d) return '略低于 1800 s';
+    // Match the plot's millisecond truncation; don't round wet into dry.
+    return (n*1000n%d?'≈':'')+String(Number(ms)/1000)+' s';
+  }
+  const energy = joules => joules > 0 && joules < 10 ? '<0.01' : fmt.format(joules/1000);
+  const vaporRateFormat=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,useGrouping:false});
+  function heatFlow(data) {
+    const watts=data.effectivePower;
+    const shown=watts>0&&watts<.01?'<0.01':fmt.format(watts);
+    // At the exact boiling transition there is no single two-sided energy split.
+    const use=data.phase==='heating'?' · 升温':data.phase==='boiling'?' · 汽化':'';
+    const rate=data.vaporRate;
+    const evaporation=data.phase==='boiling'&&rate>0
+      ? ' · 失水速率 '+(rate<.001?'<0.001':vaporRateFormat.format(rate))+' g/s' : '';
+    return {base:'净输入 '+shown+' W'+use,rate:evaporation};
+  }
+  function transportLabel() {
+    // Use the same actual heating signal as the apparatus, not the water phase.
+    // A cup set to zero power can still contain water when both heaters are off.
+    const heating = q.groups.a.heaterOn || q.groups.b.heaterOn;
+    const t = q.paramsExact.t;
+    // At the time window's exact endpoint the existing action always
+    // starts from zero, even if a cup still has water and was heating.
+    const label = t==='1800'?'从头播放':heating ? (running?'暂停加热':'开始加热')
+      : (running?'暂停计时':t==='0'?'开始计时':'继续计时');
+    const button = g('run');
+    if(button.textContent!==label) button.textContent=label;
+  }
+  function draw() {
+    const out=g('now'), slider=g('time'), label=textTime();
+    out.value=label;out.textContent=label;out.dataset.exactTime=q.paramsExact.t;
+    // The browser normalizes this range to whole seconds. Reserve its
+    // endpoints for actual endpoint observations, including exact fractions
+    // that happen to round to 1800 in binary64.
+    const at=q.paramsExact.t,thumb=at==='0'?0:at==='1800'?1800:Math.max(1,Math.min(1799,Math.round(q.t)));
+    slider.value=String(thumb);slider.setAttribute('aria-valuetext',label);
+    for (const [i,k] of ['a','b'].entries()) {
+      const data=q.groups[k], card=cards[i];
+      card.el.dataset.phase=data.phase;
+      const plateau=temperature.format(data.boilingPoint);
+      const temp=data.temperature===null?'':temperature.format(data.temperature);
+      card.value.textContent = data.temperature===null ? '无液水' :
+        data.phase==='heating'&&temp===plateau
+          ? (data.boilingPointExact==='100'?'略低于 '+plateau:'约 '+temp)+' °C' : temp+' °C';
+      card.liquid.textContent = '剩水 '+(data.remainingMass>0&&data.remainingMass<.01?'<0.01':fmt.format(data.remainingMass))+' g';
+      const stateText=statusText[data.phase]+(Stage?.probeExposed?.(data)?' · 探头露出':'');
+      if(card.state.textContent!==stateText)card.state.textContent=stateText;
+      card.heats.textContent='升温 '+energy(data.sensibleEnergy)+' kJ · 汽化 '+energy(data.latentEnergy)+' kJ';
+      const flowText=heatFlow(data);
+      if(card.flowMain.textContent!==flowText.base)card.flowMain.textContent=flowText.base;
+      if(card.flowRate.textContent!==flowText.rate)card.flowRate.textContent=flowText.rate;
+    }
+    transportLabel();evidence();
+    // Publish the chart, readings and cup geometry in the same painted frame.
+    // A second rAF would leave the previous liquid and bubbles on screen.
+    if (frame) { cancelAnimationFrame(frame); frame=0; }
+    drawScene();
+  }
+  // Keep the shared clock's frame, speed and suspension decisions. At each
+  // published frame convert its *same* wall sample once, without the binary
+  // seconds → 1/15 transport → seconds round-trip at an exact dry event.
+  let wall=0, anchor;
+  function readWall() {
+    const sample=globalThis.performance?.now?.()??Date.now();
+    if(Number.isFinite(sample)) wall=Math.max(wall,sample);
+    return wall;
+  }
+  function observedTime(t) {
+    if(t===120) return '1800';
+    const {time:[n,d],start:[a,b],rate}=anchor,[x,y]=ratio(wall);
+    const scale=1000n*b*y,elapsed=(x*b-a*y)*rate;
+    return String(n*scale+d*elapsed)+'/'+String(d*scale);
+  }
+  const transport=Clock.create({
+    now:readWall,
+    onTime(t) {
+      if (aligningClock) return;
+      let res=C.solve({...params,t:observedTime(t)});
+      // A maximal manual fraction can exceed the core's input digit budget
+      // after adding a wall interval. Retain the original transport fallback.
+      if(!res.ok) res=C.solve({...params,t:String(t*15)});
+      if(res.ok) { q=res; draw(); }
+    },
+    onStatus(st) {
+      running=st.running;
+      if(running) anchor={time:ratio(q.paramsExact.t),start:ratio(wall),rate:BigInt(st.speed*15)};
+      transportLabel();
+    }
+  });
+
+  // Freezing an observation holds the last presented simulation instant.
+  // Do not cross a phase boundary on an undisplayed wall-clock interval.
+  function holdObservation() { transport.suspend(); }
+
+  function clear(err, els=[]) {
+    err.textContent=''; err.hidden=true;
+    els.forEach(el=>el.removeAttribute('aria-invalid'));
+  }
+  function invalid(err,el,message) {
+    el?.setAttribute('aria-invalid','true');
+    err.textContent=message; err.hidden=false;
+  }
+  function alignClock(next) {
+    // The shared transport is [0,120] at 1/15 model-time scale. A valid
+    // decimal just below 1800 can round to its numerical endpoint; keep the
+    // transport startable without publishing a rounded substitute snapshot.
+    const clockTime=next.t/15, justBeforeEnd=120-2**-46;
+    aligningClock=true;
+    try { transport.seek(clockTime===120&&next.paramsExact.t!=='1800'?justBeforeEnd:clockTime); }
+    finally { aligningClock=false; }
+  }
+  function seek(raw) {
+    endDial(true);if (dirty) return false;
+    const next=C.solve({...params,t:raw});
+    if(!next.ok) { invalid(g('clock-error'),g('time-exact'),next.message);return false; }
+    dialClockDraft=false;clear(g('clock-error'),[g('time-exact')]); holdObservation(); alignClock(next);
+    q=next;draw();return true;
+  }
+  function locks() {
+    for(const k of ['run','step','reset-time','time','seek']) g(k).disabled=dirty;
+    g('store').disabled=dirty||!journal||!!dialPress;
+    g('check').disabled=dirty||!prediction.earlier||!prediction.hotter;
+    g('clear').disabled=!journal?.getRecords?.().length;
+  }
+  function readFields() {
+    return Object.fromEntries(['a','b'].map(k => [k,Object.fromEntries(fieldNames.map(field=>[keyOf(field),g(k+'-'+field).value]))]));
+  }
+  function setFields() {
+    for (const k of ['a','b']) for(const l of fieldNames) g(k+'-'+l).value=q.paramsExact[k][keyOf(l)];
+  }
+  function configure(nextFields) {
+    endDial(false);holdObservation();
+    const next=C.solve({...nextFields,t:'0'});
+    if(!next.ok) {
+      const [a,b]=String(next.field).split('.');
+      const el=b?g(a+'-'+fieldKey(b)):null;
+      invalid(g('error'),el,next.message);
+      const details=el?.closest?.('details');if(details&&!details.open)details.open=true;
+      el?.focus();return false;
+    }
+    dialClockDraft=false;params={a:next.paramsExact.a,b:next.paramsExact.b};series=C.series(params);
+    alignClock(next); q=next;dirty=false;checked=false;
+    clear(g('error'),fields);clear(g('clock-error'),[g('time-exact')]);
+    setFields();locks();draw();
+    g('evidence-status').textContent='';
+    g('param-status').textContent='已应用，从 0 秒开始。';
+    return true;
+  }
+  const def=C.defaults;
+  const defaults=()=>({a:{...def.a},b:{...def.b}});
+  fields.forEach(el=>el.addEventListener('input',()=>{
+    endDial(true);holdObservation();dirty=true;
+    clear(g('error'),fields);g('param-status').textContent='条件还没应用；显示上一轮。';locks();
+  }));
+  g('form').addEventListener('submit',e=>{e.preventDefault();configure(readFields());});
+  for (const id of ['preset','power','pressure','mass']) g(id).addEventListener('click',()=>{
+    const next=defaults();
+    if(id==='pressure'){next.b.power=next.a.power;next.b.pressure=70;}
+    if(id==='mass'){next.b.power=next.a.power;next.b.mass=175;}
+    configure(next);
+  });
+  g('time').addEventListener('input',e=>seek(e.target.value));
+  g('time').addEventListener('keydown',e=>{
+    if(dirty||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    const [n,d]=ratio(q.paramsExact.t),lower=n/d;
+    let target;
+    // Step around the exact presented sample, not the already rounded
+    // native thumb. A nearby transition or endpoint must not be skipped.
+    if(e.key==='Home')target=0n;
+    else if(e.key==='End')target=1800n;
+    else if(e.key==='ArrowRight'||e.key==='ArrowUp')target=lower+1n;
+    else if(e.key==='ArrowLeft'||e.key==='ArrowDown')target=lower-(n%d===0n?1n:0n);
+    else return;
+    target=target<0n?0n:target>1800n?1800n:target;
+    e.preventDefault();
+    if(n!==target*d)seek(String(target));
+  });
+  g('time-exact').addEventListener('input',()=>{endDial(true);dialClockDraft=!!g('time-exact').value.trim();sceneSoon();holdObservation();clear(g('clock-error'),[g('time-exact')]);});
+  g('clock-form').addEventListener('submit',e=>{e.preventDefault();if(!dirty)seek(g('time-exact').value);});
+  g('step').addEventListener('click',()=>{
+    const [num,den]=ratio(q.paramsExact.t);
+    const next=num+30n*den;
+    seek(next>=1800n*den?'1800':String(next)+'/'+String(den));
+  });
+  g('reset-time').addEventListener('click',()=>seek('0'));
+  g('speed').addEventListener('change',e=>transport.setSpeed(e.target.value));
+  g('run').addEventListener('click',()=>{
+    if(running) { holdObservation();return; }
+    if(dirty||document.hidden) return;
+    endDial(true);
+    if(q.paramsExact.t==='1800') seek('0');
+    transport.start();
+  });
+  function background() { endDial(true);controls?.cancel?.(); holdObservation(); }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){sectionEvidence=null;background();}else if(!pageAway)drawScene();});
+  window.addEventListener('pagehide',()=>{pageAway=true;sectionEvidence=null;background();});
+  window.addEventListener('pageshow',()=>{pageAway=false;if(!document.hidden)drawScene();});
+  window.addEventListener('blur',()=>{endDial(true);controls?.cancel?.();sceneSoon();});
+
+  function endDial(close=false){
+    const p=dialPress,was=dialFocus;dialPress=null;if(close)dialFocus='';if(close&&was)sceneSoon();
+    if(p)locks();if(p&&canvas.hasPointerCapture?.(p.key))try{canvas.releasePointerCapture(p.key);}catch(_){}
+  }
+  const pick=e=>view!=='barometers'&&!frame&&!dialClockDraft&&stage&&!running&&!dirty&&q.paramsExact.t==='0'&&!document.hidden&&!canvas.hidden?
+    stage.powerPick?.(e.clientX,e.clientY,q,dialFocus,e.pointerType==='touch'):null;
+  // An exposed heater rotor belongs to one actual presented camera and
+  // one captured pointer. Redrawing after a scroll cannot give an old
+  // gesture authority to set a different wattage in a new projection.
+  const dialBox=()=>{const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight];};
+  const oldDialEvent=(p,e)=>e.pointerType&&p.type!==e.pointerType||
+    Number.isFinite(p.stamp)&&Number.isFinite(e.timeStamp)&&e.timeStamp<p.stamp;
+  function validDial(p,e){
+    const b=dialBox();
+    return !document.hidden&&!canvas.hidden&&stage===p.stage&&view===p.view&&dialFocus===p.focus&&camera===p.camera&&q===p.q&&
+      stage?.powerGripReady?.(q,dialFocus)===true&&canvas.hasPointerCapture?.(p.key)&&e.isPrimary!==false&&b[2]>=32&&b[3]>=32&&
+      b.every((v,i)=>Math.abs(v-p.box[i])<=(i<4?.25:0));
+  }
+  function cancelDialPress(e){endDial(false);drawScene();e.preventDefault();}
+  canvas.addEventListener('pointerdown',e=>{
+    if(dialPress){if(e.pointerId!==dialPress.key){endDial(false);drawScene();}return;}
+    if(e.button!==0||e.isPrimary===false||Number.isFinite(e.buttons)&&e.buttons!==1||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    const hit=pick(e);if(!hit)return;
+    controls?.cancel?.();canvas.focus?.({preventScroll:true});
+    dialPress={key:e.pointerId,id:hit.id,prep:!dialFocus,start:[e.clientX,e.clientY],q,travel:0,preview:dialFocus?hit.w:null,
+      type:e.pointerType,stamp:e.timeStamp,stage,view,focus:dialFocus,camera,box:dialBox()};
+    locks();try{canvas.setPointerCapture?.(e.pointerId);}catch(_){}
+    if(!canvas.hasPointerCapture?.(e.pointerId)){cancelDialPress(e);return;}
+    e.preventDefault();if(dialFocus)drawScene();
+  });
+  canvas.addEventListener('pointermove',e=>{
+    const p=dialPress;if(!p||e.pointerId!==p.key||oldDialEvent(p,e))return;
+    if(!validDial(p,e)||Number.isFinite(e.buttons)&&e.buttons!==1){cancelDialPress(e);return;}
+    p.travel=Math.max(p.travel,Math.hypot(e.clientX-p.start[0],e.clientY-p.start[1]));const hit=pick(e);
+    if(!p.prep){p.preview=hit?.id===p.id?hit.w:null;drawScene();}e.preventDefault();
+  });
+  canvas.addEventListener('pointerup',e=>{
+    const p=dialPress;if(!p||e.pointerId!==p.key||oldDialEvent(p,e))return;
+    if(!validDial(p,e)||e.button!==0||Number.isFinite(e.buttons)&&e.buttons!==0){cancelDialPress(e);return;}
+    const hit=pick(e);
+    endDial(false);e.preventDefault();
+    if(p.q===q&&hit?.id===p.id){
+      if(p.prep){if(Math.max(p.travel,Math.hypot(e.clientX-p.start[0],e.clientY-p.start[1]))<=6)dialFocus=p.id;}
+      else if(hit.w!==null&&q.paramsExact[p.id].power!==String(hit.w))configure({...params,[p.id]:{...params[p.id],power:String(hit.w)}});
+    }drawScene();
+  });
+  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
+    const p=dialPress;
+    if(p?.key===e.pointerId&&!oldDialEvent(p,e)&&(name!=='lostpointercapture'||!canvas.hasPointerCapture?.(p.key))){endDial(false);drawScene();}
+  });
+  canvas.addEventListener('keydown',e=>{
+    if(view==='barometers'&&!dialFocus&&(e.key==='Escape'||e.key==='Home')){
+      view=previousBenchView;sceneUI();drawScene();g('barometers').focus?.({preventScroll:true});e.preventDefault();return;
+    }
+    if(!dialFocus&&!dialPress)return;
+    if(e.key==='Escape'||e.key==='Home'){endDial(true);drawScene();e.preventDefault();return;}
+    if(dialFocus&&!dialPress&&!running&&!dirty&&!dialClockDraft&&!document.hidden&&q.paramsExact.t==='0'&&['ArrowLeft','ArrowRight'].includes(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&stage?.powerGripReady?.(q,dialFocus)===true){
+      const id=dialFocus,[n,d]=ratio(q.paramsExact[id].power),unit=5n*d;
+      // Move to the strictly adjacent physical 5 W mark, even if the
+      // legal exact decimal projects onto a different Float64 tick.
+      let tick=n/unit+(e.key==='ArrowRight'?1n:n%unit===0n?-1n:0n);
+      tick=tick<0n?0n:tick>100n?100n:tick;
+      const value=String(tick*5n);
+      if(q.paramsExact[id].power!==value)configure({...params,[id]:{...params[id],power:value}});e.preventDefault();
+    }
+  });
+  canvas.addEventListener('blur',()=>{if(dialPress){endDial(false);drawScene();}});
+  controls=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,
+    onCamera(c){camera=c;sceneSoon();},enabled:()=>Boolean(stage)&&view==='orbit'&&!dialPress&&!dialFocus&&!document.hidden});
+  // Read the actually visible gauge through the same first-opaque hit test as
+  // the heater controls. A single drag must remain an ordinary orbit gesture.
+  canvas.addEventListener('dblclick',e=>{
+    if(e.button!==0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||frame||dialPress||dialFocus||
+        view==='barometers'||!stage?.airPick?.(e.clientX,e.clientY,q))return;
+    controls?.cancel();previousBenchView=view;view='barometers';sceneUI();drawScene();
+    canvas.focus?.({preventScroll:true});e.preventDefault();
+  });
+  for(const name of scenes) g(name).addEventListener('click',()=>{
+    if (!stage) return;
+    endDial(true);controls?.cancel();
+    if(name==='barometers'){
+      if(view==='barometers')view=previousBenchView;
+      else{previousBenchView=view;view='barometers';canvas.focus?.({preventScroll:true});}
+    }else view=name;
+    sceneUI();sceneSoon();
+  });
+  g('yaw').addEventListener('click',()=>{endDial(true);controls?.turn(30,0);});
+  g('pitch').addEventListener('click',()=>{endDial(true);controls?.turn(0,30);});
+  g('view-reset').addEventListener('click',()=>{endDial(true);controls?.cancel();camera={...homeCamera};sceneSoon();});
+  g('bubbles').addEventListener('change',sceneSoon);
+  canvas.addEventListener('webglcontextlost',e=>{
+    e.preventDefault(); contextEpoch++;
+    loseStage('3D 暂不可用。温度、液位、秒表和图表仍可使用。',true);
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{
+    const ticket=contextEpoch;
+    if (!parkedStage) return;
+    requestAnimationFrame(()=>{
+      if (ticket!==contextEpoch||!parkedStage) return;
+      // Three has handled the same native event. Reveal and paint the latest
+      // committed snapshot synchronously within this frame, not an old cup.
+      stage=parkedStage; parkedStage=null;
+      sceneUI(); drawScene();
+    });
+  });
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{endDial(false);sceneSoon();}).observe(viewport);
+  else window.addEventListener('resize',sceneSoon);
+
+  for(const name of ['earlier','hotter']) for(const el of document.querySelectorAll('[name=bw-'+name+']'))
+    el.addEventListener('change',()=>{prediction={...prediction,[name]:el.value};checked=false;locks();evidence();g('evidence-status').textContent='';});
+  g('check').addEventListener('click',()=>{checked=true;evidence();g('evidence-status').textContent='已核对。图表区同时显示模型全程。';});
+  g('store').addEventListener('click',()=>{
+    if(dirty||dialPress||!journal)return;
+    // A new parameter/clock snapshot alone cannot certify an unseen cup.
+    // The visible SVG remains a legitimate independent observation path.
+    if(!observationReady()){
+      g('evidence-status').textContent='实验画面尚未同步，待画面恢复或二维图显示后再记录。';
+      return;
+    }
+    const result=journal.record(q);
+    g('evidence-status').textContent=result?.ok?'已保存这两杯在同一时刻的读数。':'这次没有新增记录，可能已存过或已满。';
+    evidence();locks();
+  });
+  g('clear').addEventListener('click',()=>{journal?.clear?.();evidence();locks();g('evidence-status').textContent='已清空课堂记录。';});
+
+  g('full').addEventListener('click',async()=>{try{ fullFrom=g('full');await lab.requestFullscreen();}
+    catch(_){fullFrom=null;g('full-status').textContent='当前窗口未能全屏，仍可直接投屏使用。';}});
+  g('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});
+  document.addEventListener('fullscreenchange',()=>{
+    const active=document.fullscreenElement===lab;g('exit').hidden=!active;
+    if(active)(stage?canvas:g('exit')).focus();else{fullFrom?.focus();fullFrom=null;}sceneSoon();
+  });
+  draw();locks();
+})();

@@ -1,0 +1,795 @@
+/* Geometry and input view. All voltages and currents come from circuit.js. */
+((root)=>{
+  'use strict';
+  const cap=(x,a,b)=>Math.min(b,Math.max(a,x));
+  const COLORS={R:0x207b71,E:0xd74b36,S:0xb18429,W:0x37759f};
+  const height=.42,k=.02,TAP_SLOP=6;
+  const trayWidth=18.75,trayDepth=9.9;
+  const seatingBypasses=new WeakSet();
+  const homeAzimuth=338,homeBearing=homeAzimuth*Math.PI/180;
+  const benchFrontX=Math.sin(homeBearing),benchFrontZ=Math.cos(homeBearing);
+  const p3=(x,y,z)=>({x,y,z});
+  const point=n=>p3((n.x-460)*k,height,(n.y-240)*k);
+  const mix=(a,b,t)=>a+(b-a)*t;
+  const dist=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
+  function resistorNeighbors(parts,id){
+    return new Set(parts.filter(p=>p.t==='R'&&(p.a===id||p.b===id)).map(p=>p.a===id?p.b:p.a));
+  }
+  function bridgeMidpoints(parts,a,b){
+    const right=resistorNeighbors(parts,b);
+    return [...resistorNeighbors(parts,a)].filter(id=>id!==a&&id!==b&&right.has(id)).length>=2;
+  }
+  function clearBridgePost(pin,pins,branches,from) {
+    // At jack height the terminal collar reaches .175 from its axis.
+    // Bound the actual axial-resistor profile (including enamel and pins)
+    // by two capsules; .01 is an assembly margin, never a current rule.
+    const barriers=branches.filter(({part})=>part.t==='R'&&part.a!==pin.id&&part.b!==pin.id)
+      .flatMap(({mid,ux,uz,length})=>[
+        {mid,ux,uz,half:Math.min(length*.69,1.08)*.5,r:Math.min(.186,length*.166)*1.015+.175+.01},
+        {mid,ux,uz,half:length*.5,r:Math.min(.033,length*.166*.238)+.175+.01}
+      ]);
+    const segmentDistance=(x,z,ax,az,bx,bz)=>{
+      const dx=bx-ax,dz=bz-az, length=dx*dx+dz*dz;
+      const t=length>1e-12?cap(((x-ax)*dx+(z-az)*dz)/length,0,1):0;
+      return Math.hypot(x-ax-dx*t,z-az-dz*t);
+    };
+    function nearest({mid,ux,uz,half},x,z) {
+      const along=cap((x-mid.x)*ux+(z-mid.z)*uz,-half,half);
+      return [mid.x+ux*along,mid.z+uz*along];
+    }
+    const overlap=(b,x,z)=>{
+      const [a,c]=nearest(b,x,z);
+      return Math.hypot(x-a,z-c)+1e-7<b.r;
+    };
+    function crosses(b,x,z){
+      if(!from||overlap(b,from.x,from.z))return false;
+      const {mid,ux,uz,half,r}=b,
+        ax=mid.x-ux*half,az=mid.z-uz*half,bx=mid.x+ux*half,bz=mid.z+uz*half;
+      const dx=x-from.x,dz=z-from.z, ex=bx-ax,ez=bz-az, d=dx*ez-dz*ex;
+      if(Math.abs(d)>1e-12){
+        const qx=ax-from.x,qz=az-from.z,t=(qx*ez-qz*ex)/d,u=(qx*dz-qz*dx)/d;
+        if(t>=0&&t<=1&&u>=0&&u<=1)return true;
+      }
+      return Math.min(
+        segmentDistance(ax,az,from.x,from.z,x,z),
+        segmentDistance(bx,bz,from.x,from.z,x,z),
+        segmentDistance(x,z,ax,az,bx,bz),
+        segmentDistance(from.x,from.z,ax,az,bx,bz)
+      )+1e-7<r;
+    }
+    const occupying=barriers.filter(b=>overlap(b,pin.x,pin.z)||crosses(b,pin.x,pin.z));
+    if(!occupying.length)return false;
+    const otherPosts=[...pins.values()].filter(q=>q!==pin);
+    function open(x,z){
+      return x>=-9.02&&x<=9.02&&z>=-4.53&&z<=4.53&&
+        !barriers.some(b=>overlap(b,x,z)||crosses(b,x,z))&&
+        !otherPosts.some(q=>Math.hypot(x-q.x,z-q.z)<.42);
+    }
+    // An isolated obstacle has an exact closest perpendicular outlet. Near
+    // multiple solids, inspect the local neighborhood, not the whole bench.
+    let fit=null,best=.64;
+    function offer(x,z){
+      const d=Math.hypot(x-pin.x,z-pin.z);
+      if(d<best&&open(x,z)){best=d;fit=[x,z];}
+    }
+    for(const b of occupying){
+      const [x,z]=nearest(b,pin.x,pin.z);
+      const dx=pin.x-x,dz=pin.z-z,d=Math.hypot(dx,dz),r=b.r+.001;
+      if(d>1e-7)offer(x+dx*r/d,z+dz*r/d);
+      else for(const side of [-1,1])offer(x-b.uz*side*r,z+b.ux*side*r);
+    }
+    for(let r=.015;r<best;r+=.015)for(let i=0;i<48;i++){
+      const angle=i*(Math.PI/24);
+      offer(pin.x+r*Math.cos(angle),pin.z+r*Math.sin(angle));
+    }
+    // When a held post is dragged far through a solid, keep its last
+    // reachable side rather than teleport across or change the circuit.
+    if(!fit&&from&&open(from.x,from.z))fit=[from.x,from.z];
+    if(!fit)return false;
+    if(Math.hypot(fit[0]-pin.x,fit[1]-pin.z)<1e-9)return false;
+    [pin.x,pin.z]=fit;return true;
+  }
+  // Keep a parallel instrument bank on the work surface. Its shared jacks
+  // stay where the teacher placed them; flexible leads follow the cabinets.
+  function seatParallelBanks(branches,pins){
+    const banks=new Map(),solids=branches.filter(b=>b.part.t!=='W');
+    for(const b of branches){
+      const k=[b.a.id,b.b.id].sort().join('\0');
+      if(!banks.has(k))banks.set(k,[]);
+      banks.get(k).push(b);
+    }
+    // Existing housing half-widths; along the lead axis include both lugs.
+    const breadth=b=>b.part.t==='E'?.52*(.67+.60*Math.min(1,b.length/2.7))*Math.min(1,b.length/1.25):
+      b.part.t==='S'?.387*Math.min(1,b.length/2.25):1.015*Math.min(.186,b.length*.166);
+    const radius=(b,x,z)=>Math.abs(b.ux*x+b.uz*z)*b.length/2+Math.abs(b.ux*z-b.uz*x)*breadth(b);
+    for(const bank of banks.values()){
+      if(bank.length<2||!bank.some(b=>b.part.t==='E')||bank.some(b=>b.part.t==='W'))continue;
+      const v=bank[0],nx=-v.uz,nz=v.ux;
+      let lo=-Infinity,hi=Infinity;
+      function fit(pos,normal,extent,half){
+        const room=half-extent;
+        if(Math.abs(normal)<1e-9){if(Math.abs(pos)>room+1e-8)hi=-Infinity;return;}
+        const a=(-room-pos)/normal,b=(room-pos)/normal;
+        lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+      }
+      for(const b of bank){
+        fit(b.mid.x,nx,radius(b,1,0),trayWidth/2);
+        fit(b.mid.z,nz,radius(b,0,1),trayDepth/2);
+      }
+      if(lo>hi||(lo<=0&&hi>=0))continue;
+      let legal=[[lo,hi]];
+      // Exclude only the open interval where every projected axis overlaps.
+      // A different legal spacing can put the rack past an unused jack.
+      function avoid(axes,keepOld=false){
+        const allowance=keepOld?Math.min(0,Math.max(...axes.map(([d,,r])=>Math.abs(d)-r))):0;
+        let a=-Infinity,c=Infinity;
+        for(const [d,v,radius] of axes){
+          const r=radius+allowance;
+          if(r<=0)return;
+          if(Math.abs(v)<1e-9){if(Math.abs(d)>=r-1e-9)return;continue;}
+          const p=(-r-d)/v,q=(r-d)/v;a=Math.max(a,Math.min(p,q));c=Math.min(c,Math.max(p,q));
+        }
+        if(a>=c-1e-9)return;
+        legal=legal.flatMap(([l,h])=>c<=l||a>=h?[[l,h]]:[...(l<=a?[[l,a]]:[]),...(c<=h?[[c,h]]:[])]);
+      }
+      for(const b of bank){
+        const x=b.mid.x,z=b.mid.z,ax=[[b.ux,b.uz],[-b.uz,b.ux]];
+        avoid([[b.lateral,-b.uz*nx+b.ux*nz,Math.sqrt(Math.max(0,.42**2-((dist(b.a,b.b)-b.length)/2)**2))]]);
+        for(const p of pins.values())avoid(ax.map(([u,v])=>[
+          (x-p.x)*u+(z-p.z)*v,nx*u+nz*v,radius(b,u,v)+.175]),true);
+        for(const q of solids)if(!bank.includes(q))avoid([...ax,[q.ux,q.uz],[-q.uz,q.ux]].map(([u,v])=>[
+          (x-q.mid.x)*u+(z-q.mid.z)*v,nx*u+nz*v,radius(b,u,v)+radius(q,u,v)]),true);
+        if(!legal.length)break;
+      }
+      if(!legal.length)continue; // No room for this bank without a collision.
+      const t=legal.map(([l,h])=>cap(0,l,h)).reduce((a,b)=>Math.abs(a)<=Math.abs(b)?a:b);
+      const dx=nx*t,dz=nz*t,offset=b=>b.lateral-b.uz*dx+b.ux*dz;
+      for(const b of bank){
+        b.lateral=offset(b);
+        for(const p of [b.mid,b.left,b.right]){p.x+=dx;p.z+=dz;}
+      }
+    }
+  }
+  function arrangeBranches(model,pins){
+    const branches=[];
+    for(const [index,p] of model.parts.entries()){
+      const a=pins.get(p.a),b=pins.get(p.b);if(!a||!b)continue;
+      const length=dist(a,b),ux=length>1e-7?(b.x-a.x)/length:1,uz=length>1e-7?(b.z-a.z)/length:0;
+      const pair=model.parts.filter(q=>q.a===p.a&&q.b===p.b||q.a===p.b&&q.b===p.a);
+      const sign=p.a<=p.b?1:-1;
+      const d=(pair.indexOf(p)-(pair.length-1)/2)*sign;
+      let lateral=cap(d*1.28,-4.8,4.8)+(length<.6?(d<0?-1:1)*1.5:0);
+      const maxLen={E:3.35,S:2.3,R:2.05,W:2.2}[p.t]??2.05;
+      const minLen=p.t==='E'?1.5:1.15;
+      const body=cap(length*.48,minLen,maxLen);
+      // Almost inline, a compact appliance's solder lug can coincide with
+      // a banana socket's mouth. Give the seated plug and boot room to
+      // exist without moving either assigned node or changing the circuit.
+      // Preserve the existing side and let this offset fade out with space.
+      let seatingBypass=false;
+      if(p.t!=='W'){
+        const span=(length-body)/2,minimum=Math.sqrt(Math.max(0,.42**2-span**2));
+        if(minimum>Math.abs(lateral)){
+          lateral=(Math.sign(lateral)||sign)*minimum;
+          seatingBypass=true;
+        }
+      }
+      const mid=p3((a.x+b.x)/2-uz*lateral,height,(a.z+b.z)/2+ux*lateral);
+      const left=p3(mid.x-ux*body/2,height,mid.z-uz*body/2);
+      const right=p3(mid.x+ux*body/2,height,mid.z+uz*body/2);
+      const clearance=.1+index*.07;
+      const branch={part:p,a,b,mid,ux,uz,yaw:-Math.atan2(uz,ux),length:body,left,right,clearance,lateral};
+      if(seatingBypass)seatingBypasses.add(branch);
+      branches.push(branch);
+    }
+    seatParallelBanks(branches,pins);
+    return branches;
+  }
+  function plan(model,previous){
+    const pins=new Map();
+    // Two separate named terminals must remain separate even when the
+    // schematic author drags them to the same pixel. Geometry never merges nets.
+    for(const n of model.nodes){
+      const raw=point(n);
+      let px=raw.x,pz=raw.z;
+      for(let i=1;i<50&&[...pins.values()].some(a=>Math.hypot(px-a.x,pz-a.z)<.42);i++){
+        const radius=.45*Math.ceil(i/7), bearing=i*2.39996323;
+        px=cap(raw.x+radius*Math.cos(bearing),-9.02,9.02);pz=cap(raw.z+radius*Math.sin(bearing),-4.53,4.53);
+      }
+      pins.set(n.id,{x:px,y:raw.y,z:pz,id:n.id,name:n.name,reference:n.id===model.ground});
+    }
+    let branches=arrangeBranches(model,pins);
+    const bridgeEnds=new Set(model.parts.filter(p=>p.t==='S'&&bridgeMidpoints(model.parts,p.a,p.b)).flatMap(p=>[p.a,p.b]));
+    // The authored 2D node and network remain where the teacher placed
+    // them. Lay out its physical jack and all its attached plugs together.
+    // A small second pass rechecks the opposite mid-post after rerouting.
+    for(let pass=0;pass<2;pass++){
+      let changed=false;
+      for(const id of bridgeEnds){
+        const pin=pins.get(id);
+        if(pin&&clearBridgePost(pin,pins,branches,previous?.get(id))){branches=arrangeBranches(model,pins);changed=true;}
+      }
+      if(!changed)break;
+    }
+    return {pins,branches};
+  }
+  // For independent straight-plan jumpers, require a real vertical gap at
+  // their crossing. The authored index spacing alone is smaller than a
+  // pair of cable radii. Never move a socket or change solver connectivity.
+  function jumperRises(branches){
+    const jumpers=branches.filter(b=>b.part.t==='W'&&b.lateral===0);
+    const rises=new Map(), crossings=[];
+    const cross=(ax,az,bx,bz)=>ax*bz-az*bx;
+    // Cable's horizontal parameter is smoothstep(t), not linear in t.
+    const arch=u=>{const t=.5-Math.sin(Math.asin(1-2*u)/3);return 4*t*(1-t);};
+    for(const [i,b] of jumpers.entries()){
+      let rise=Math.min(1.42,.17+b.clearance);
+      const bx=b.b.x-b.a.x,bz=b.b.z-b.a.z;
+      for(let j=0;j<i;j++){
+        const a=jumpers[j];
+        if(a.a===b.a||a.a===b.b||a.b===b.a||a.b===b.b)continue;
+        const ax=a.b.x-a.a.x,az=a.b.z-a.a.z,d=cross(ax,az,bx,bz);
+        if(Math.abs(d)<1e-7)continue;
+        const x=b.a.x-a.a.x,z=b.a.z-a.a.z;
+        const u=cross(x,z,bx,bz)/d,v=cross(x,z,ax,az)/d;
+        // The socket/strain relief owns the ends; only route crossings
+        // out on the flexible spans, with room to preserve their seating.
+        if(u<=0||u>=1||v<=0||v>=1)continue;
+        const fromA=Math.min(u,1-u)*dist(a.a,a.b),fromB=Math.min(v,1-v)*dist(b.a,b.b);
+        const va=arch(u),vb=arch(v);
+        crossings.push({a,b,va,vb,fromA,fromB});
+        if(fromA<.38||fromB<.38)continue;
+        rise=Math.min(1.42,Math.max(rise,(rises.get(a)*va+.21)/vb));
+      }
+      rises.set(b,rise);
+    }
+    // Near a seated boot, leave that lead and its strain relief alone.
+    // A clear span may cross above it, but not at the expense of a different
+    // established separation or by raising either of the affected sockets.
+    for(const c of crossings){
+      if((c.fromA<.38)===(c.fromB<.38))continue;
+      const roomy=c.fromA<c.fromB?c.b:c.a,near=roomy===c.a?c.b:c.a;
+      const spanArch=roomy===c.a?c.va:c.vb,bootArch=near===c.a?c.va:c.vb;
+      if(Math.max(c.fromA,c.fromB)<.58)continue;
+      const old=rises.get(roomy),other=rises.get(near)*bootArch;
+      if(Math.abs(old*spanArch-other)>=.20)continue;
+      const high=(other+.21)/spanArch;
+      if(high>.84||high<=old)continue;
+      const worsens=crossings.some(q=>{
+        if(q===c||(q.a!==roomy&&q.b!==roomy))return false;
+        const va=rises.get(q.a)*q.va,vb=rises.get(q.b)*q.vb;
+        const after=q.a===roomy?high*q.va-vb:va-high*q.vb;
+        return Math.abs(after)+1e-7<Math.min(.20,Math.abs(va-vb));
+      });
+      if(!worsens)rises.set(roomy,high);
+    }
+    return rises;
+  }
+  const api={plan,create};
+  if(typeof module==='object'&&module.exports)module.exports=api;else root.CircuitPhysical=api;
+  function create(opts={}){
+    const {canvas,onTap,onMove,onDrag,orbit:O=root.BuoyancyOrbit,THREE:T=root.THREE}=opts;
+    if(!canvas||!O||!T||!root.CircuitModelPassives||!root.CircuitModelPower||!root.CircuitModelSwitch) return null;
+    let r;
+    try{r=new T.WebGLRenderer({canvas,alpha:false,antialias:true,powerPreference:'default'});}catch{return null;}
+    const scene=new T.Scene(), cam=new T.PerspectiveCamera(35,1,.08,160),staticScene=new T.Group(),things=new T.Group();
+    r.setPixelRatio(Math.min(1.65,root.devicePixelRatio||1));
+    r.outputColorSpace=T.SRGBColorSpace;
+    r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.13;
+    scene.background=new T.Color(0xe1eae8);
+    const ambient=new T.HemisphereLight(0xf8fdff,0x8d9c90,2.15);scene.add(ambient);
+    const key=new T.DirectionalLight(0xfff3de,2.3);key.position.set(-7,12,9);scene.add(key);
+    const fill=new T.DirectionalLight(0xe3f7ff,.85);fill.position.set(9,5,-8);scene.add(fill);
+    scene.add(staticScene,things);
+    const factoryOpts={document:canvas.ownerDocument};
+    const passive=root.CircuitModelPassives.create(T,factoryOpts);
+    const power=root.CircuitModelPower.create(T,factoryOpts);
+    const switches=root.CircuitModelSwitch.create(T,factoryOpts);
+    const owned=(g,m)=>{const x=new T.Mesh(g,m);x.userData.circuitOwned=true;return x;};
+    const ownMat=(color,props)=>new T.MeshStandardMaterial({color,roughness:.68,...props});
+    const box=(x,y,z,color)=>owned(new T.BoxGeometry(x,y,z),ownMat(color));
+    const board=box(trayWidth,.22,trayDepth,0xf1ebde);board.position.y=-.11;
+    board.material.transparent=true;board.material.opacity=.89;board.material.depthWrite=false;board.renderOrder=-1;staticScene.add(board);
+    for(const sx of [-1,1]){
+      for(const sz of [-1,1]){
+        const foot=owned(new T.CylinderGeometry(.31,.28,.29,30),ownMat(0x577773,{roughness:.42}));
+        foot.position.set(sx*8.85,-.30,sz*4.45);staticScene.add(foot);
+      }
+      const rear=box(18.88,.25,.14,0x7f9f9a);rear.position.set(0,-.122,sx*4.99);staticScene.add(rear);
+      const side=box(.14,.25,9.98,0x7f9f9a);side.position.set(sx*9.42,-.122,0);staticScene.add(side);
+    }
+    const grid=new T.GridHelper(20,40,0x9aaca3,0xc2cec5);grid.scale.z=.5;grid.position.y=.013;
+    grid.material.transparent=true;grid.material.opacity=.20;grid.material.depthWrite=false;grid.renderOrder=0;staticScene.add(grid);
+    let cameraState={azimuth:homeAzimuth,elevation:43,zoom:1}, raf=0, active=false, snapshot=null, pointers=new Map(),moving=null,disposed=false,targets=[],labelPlates=[],knifeSurfaces=[],bridgeGlyphs=[],size=[0,0],ownDrawList=[];
+    let plaqueFrame=null,pinchSeat=null;
+    const overview=new T.Vector3(0,.09,0),centre=overview.clone();
+    function queue(){if(active&&!raf)raf=requestAnimationFrame(draw);}
+    const stampCentre=new T.Vector3(),extreme=new T.Vector3(),eye=new T.Vector3(),faceEye=new T.Vector3();
+    const lcdByTag=new WeakMap();
+    function projectedBounds(mesh,{min,max}){
+      let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity,z0=Infinity;
+      for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+        extreme.set(x,y,z).applyMatrix4(mesh.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+        z0=Math.min(z0,extreme.z);
+        extreme.applyMatrix4(cam.projectionMatrix);
+        x0=Math.min(x0,extreme.x);x1=Math.max(x1,extreme.x);
+        y0=Math.min(y0,extreme.y);y1=Math.max(y1,extreme.y);
+      }
+      return {x0,y0,x1,y1,z0};
+    }
+    function projectPlateConflict(h){
+      // The switch is a physical control. A screen-facing information
+      // plaque may recede, but must not visually replace its moving surfaces.
+      const regions=knifeSurfaces.map(mesh=>{
+        if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
+        return projectedBounds(mesh,mesh.geometry.boundingBox);
+      });
+      for(const plate of labelPlates){
+        const {scale,position,userData}=plate;
+        stampCentre.copy(position).applyMatrix4(cam.matrixWorldInverse);
+        if(userData.referenceDatum){
+          // Only the chosen basis badge must stay immediately readable at
+          // handheld width. Keep ordinary node/part labels untouched.
+          const nominalHeight=.64*62/80*h*cam.projectionMatrix.elements[5]/(2*Math.max(.1,-stampCentre.z));
+          const multiplier=cap(19/nominalHeight,.65,2.85);
+          scale.set(2.03*multiplier,.64*multiplier,1);
+        }
+        const halfW=scale.x*userData.width/512,halfH=scale.y*31/80;
+        // Texture canvas y is top-down; its painted centre is pixel 41.
+        const y=stampCentre.y-scale.y/80;
+        const lower=extreme.set(stampCentre.x-halfW,y-halfH,stampCentre.z).applyMatrix4(cam.projectionMatrix);
+        const x0=lower.x,y0=lower.y;
+        const upper=eye.set(stampCentre.x+halfW,y+halfH,stampCentre.z).applyMatrix4(cam.projectionMatrix);
+        const overlaps=b=>stampCentre.z>b.z0&&upper.x>=b.x0&&x0<=b.x1&&upper.y>=b.y0&&y0<=b.y1;
+        plate.visible=!regions.some(overlaps);
+        // Read the actual instrument at steep viewing angles. Only its own
+        // duplicate caption yields, and only in front of its readable face.
+        const lcd=lcdByTag.get(plate);
+        if(plate.visible&&lcd&&lcd.worldToLocal(faceEye.copy(cam.position)).z>lcd.boundingBox.max.z)
+          plate.visible=!overlaps(projectedBounds(lcd,lcd.boundingBox));
+      }
+    }
+    function draw(){
+      const previous=plaqueFrame;
+      raf=0;plaqueFrame=null;if(!active||disposed)return;
+      const rect=canvas.getBoundingClientRect(),w=Math.round(rect.width),h=Math.round(rect.height);
+      if(w<2||h<2)return;
+      cam.aspect=w/h;
+      const tangent=Math.tan(cam.fov*Math.PI/360);
+      const framing=w<=480?1.13:1.075;
+      const radius=(Math.max(6.85,10.1/cam.aspect)+.7)/tangent/(cameraState.zoom*framing);
+      const pose=O.pose(cameraState,centre.toArray(),radius);
+      cam.position.fromArray(pose.position);cam.up.fromArray(pose.up);cam.lookAt(centre);
+      cam.updateProjectionMatrix();cam.updateMatrixWorld();
+      const angle=O.angles(cameraState);board.material.opacity=angle.elevation<0?.085:.89;grid.material.opacity=angle.elevation<0?.085:.20;
+      canvas.dataset.azimuth=String(Math.round(angle.azimuth));canvas.dataset.elevation=String(Math.round(angle.elevation));
+      canvas.dataset.zoom=cameraState.zoom.toFixed(2);if(w!==size[0]||h!==size[1]){r.setSize(w,h,false);size=[w,h];}
+      projectPlateConflict(h);
+      aimBridgeGlyphs(w,h);
+      r.render(scene,cam);
+      if(!r.getContext?.()?.isContextLost?.()){
+        const {width,height}=rect,{azimuth,elevation}=angle,{zoom}=cameraState;
+        // An identical repaint does not revoke an already-seated press.
+        plaqueFrame=previous&&previous.width===width&&previous.height===height&&
+          previous.azimuth===azimuth&&previous.elevation===elevation&&previous.zoom===zoom&&
+          previous.centre.equals(centre)?previous:{width,height,azimuth,elevation,zoom,centre:centre.clone()};
+      }
+    }
+    function tag(s,position,background='#fffdf6',fg='#24433f'){
+      const stamp=canvas.ownerDocument.createElement('canvas');stamp.width=256;stamp.height=80;
+      const c=stamp.getContext('2d');if(!c)return;
+      c.clearRect(0,0,256,80);c.font='700 32px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';
+      const measured=c.measureText(s).width,sw=cap(measured+45,65,254);
+      c.fillStyle=background;
+      if(c.roundRect){c.beginPath();c.roundRect((256-sw)/2,10,sw,62,14);c.fill();}
+      else c.fillRect((256-sw)/2,10,sw,62);
+      c.fillStyle=fg;c.fillText(s,128,41,sw-12);
+      const tx=new T.CanvasTexture(stamp);tx.colorSpace=T.SRGBColorSpace;
+      const spr=new T.Sprite(new T.SpriteMaterial({map:tx,transparent:true,depthWrite:false,toneMapped:false}));
+      spr.scale.set(2.03,.64,1);spr.position.set(position.x,position.y,position.z);
+      spr.userData.width=sw;spr.userData.text=s;spr.userData.corner=c.roundRect?14:0;
+      labelPlates.push(spr);
+      ownDrawList.push(spr.material,tx);things.add(spr);return spr;
+    }
+    const pad=canvas.ownerDocument.createElement('canvas');pad.width=64;pad.height=64;
+    const pen=pad.getContext('2d');let shadeTex=null;
+    if(pen){const fade=pen.createRadialGradient(32,32,4,32,32,32);fade.addColorStop(0,'#21463d66');fade.addColorStop(1,'#21463d00');pen.fillStyle=fade;pen.fillRect(0,0,64,64);shadeTex=new T.CanvasTexture(pad);}
+    function contactShadow(b,sz){
+      if(!shadeTex)return;
+      const m=new T.MeshBasicMaterial({map:shadeTex,transparent:true,opacity:.78,depthWrite:false,toneMapped:false,side:T.DoubleSide});
+      const x=new T.Mesh(new T.PlaneGeometry(sz[0],sz[1]),m);
+      x.rotation.set(-Math.PI/2,0,b.yaw);x.position.set(b.mid.x,.023,b.mid.z);x.renderOrder=1;extra(x);
+    }
+    function attach(group,name,hit,blocksPick=false){
+      if(!group)return;group.name=name;group.userData.circuitHit=hit;things.add(group);if(hit||blocksPick)targets.push(group);
+    }
+    function extra(mesh){things.add(mesh);ownDrawList.push(mesh.geometry,mesh.material);return mesh;}
+    function at(g,p){g.position.set(p.x,p.y,p.z);return g;}
+    function wire(a,b,c,lift=.24,plugs=false,bias=0){
+      if(dist(a,b)<.006&&Math.abs(b.y-a.y)<.012)return null;
+      return passive.lead(a,b,{color:c,rise:lift,lift,plugs,bias,radius:.055});
+    }
+    const glyphCentre=new T.Vector3(),glyphEnd=new T.Vector3(),normal=new T.Vector3(0,0,1),turn=new T.Quaternion();
+    function aimBridgeGlyphs(w,h){
+      for(const mark of bridgeGlyphs){
+        glyphCentre.copy(mark.position).applyMatrix4(cam.matrixWorldInverse);
+        const pixel=-2*glyphCentre.z*Math.tan(cam.fov*Math.PI/360)/h;
+        const end=glyphEnd.copy(mark.position).add(mark.userData.axis).project(cam);
+        const start=glyphCentre.applyMatrix4(cam.projectionMatrix);
+        const dx=(end.x-start.x)*w,dy=(end.y-start.y)*h;
+        // Do not invent an on-screen "left" or "right" exactly end-on.
+        mark.visible=pixel>0&&Math.hypot(dx,dy)>.28/pixel;
+        mark.quaternion.copy(cam.quaternion).multiply(turn.setFromAxisAngle(normal,Math.atan2(dy,dx)));
+        mark.scale.setScalar(pixel);
+      }
+    }
+    function bridgeGlyph(id,q,u){
+      // Flat, outlined chevron: a pure direction symbol, not another wire.
+      // Its anchor is exactly the old arrow centre; its dimensions are
+      // constant CSS pixels for both polarities and every current value.
+      const mark=new T.Group();
+      mark.name=id+'-bridge-direction';mark.position.copy(q);mark.userData.axis=u.clone();
+      const outline=[[-7.5,-6.2],[-2,-6.2],[7.5,0],[-2,6.2],[-7.5,6.2],[.15,0]];
+      const inset=[[-4.9,-4.7],[-2.15,-4.7],[5.4,0],[-2.15,4.7],[-4.9,4.7],[1.95,0]];
+      for(const [name,pts,color] of [['halo',outline,0xfffdf3],['chevron',inset,0x48216c]]){
+        const shape=new T.Shape(pts.map(([x,y])=>new T.Vector2(x,y)));
+        const g=new T.ShapeGeometry(shape),m=new T.MeshBasicMaterial({color,toneMapped:false,
+          polygonOffset:name==='chevron',polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+        const mesh=new T.Mesh(g,m);mesh.name=id+'-direction-'+name;mark.add(mesh);
+        ownDrawList.push(g,m);
+      }
+      things.add(mark);bridgeGlyphs.push(mark);
+    }
+    function indicator(b,col,direction,wires,body,parts,bridge){
+      const j=b.part.t==='W'?0:direction>0?1:0,lead=wires[j];
+      const from=b.part.t==='W'?b.a:j?b.right:b.a,to=b.part.t==='W'?b.b:j?b.b:b.left;
+      let arrow;
+      if(!lead||dist(from,to)<.66){
+        // A socket-driven bypass can turn both live lead spans away from
+        // the blade, with no room for the standard lead cue. Place the
+        // signed indicator beside the actual knife, as on a compact bridge.
+        // Ordinary short inline cables retain their existing clearance rule.
+        if(b.part.t!=='S'||!b.part.closed||!body)return;
+        const compactBridge=bridgeMidpoints(parts,b.part.a,b.part.b);
+        if(!compactBridge&&!seatingBypasses.has(b))return;
+        const blade=body.getObjectByName('knife-blade');
+        if(!blade)return;
+        const u=new T.Vector3(b.ux,0,b.uz).multiplyScalar(direction);
+        const q=blade.getWorldPosition(new T.Vector3()),length=compactBridge?cap(b.length*.37,.36,.56):.56,head=length*.40;
+        // Keep the established bridge placement. On a routed short pair,
+        // the opposite side from its sockets is the open one. The marker
+        // is fixed to the board and never follows the camera through a wire.
+        const facing=compactBridge?(b.ux*benchFrontZ-b.uz*benchFrontX>=0?.45:-.45):Math.sign(b.lateral)*.49;
+        q.x-=facing*b.uz;q.y=Math.max(compactBridge?.70:.82,q.y+.16);q.z+=facing*b.ux;
+        arrow=new T.ArrowHelper(u,q.addScaledVector(u,-length*.5),length,col,head,head);
+        arrow.name=b.part.id+'-compact-current';
+      }else{
+        const curve=lead.userData.curve??lead.getObjectByName('circuit-lead-insulation')?.geometry?.parameters?.path;
+        // Fit the entire arrow between contacts, centered at the flat
+        // crown on short leads. Longer spans ease off the midpoint so
+        // crossed jumpers do not put their arrows on top of the crossing.
+        const span=dist(from,to),length=Math.min(.56,span*.60);
+        const t=.5+direction*.11*cap((span-2)/2,0,1);
+        const q=curve?.getPoint?.(t)??new T.Vector3(mix(from.x,to.x,t),height+b.clearance,mix(from.z,to.z,t));
+        const u=(curve?.getTangent?.(t)??new T.Vector3(b.ux,0,b.uz)).multiplyScalar(direction);
+        // Clear the insulation plus the full cone radius, not just its axis.
+        q.y+=.18;
+        // A short or compact lead still uses its own collision-checked 3D arrow.
+        if(bridge&&span>2.1)return bridgeGlyph(b.part.id,q,u);
+        arrow=new T.ArrowHelper(u,q.addScaledVector(u,-length/2),length,col,Math.min(.24,length*.43),.17);
+      }
+      things.add(arrow);ownDrawList.push(arrow.line.material,arrow.cone.material); // Helper geometries are shared.
+    }
+    let authoredModel=null,lastPins=null,heldSeat=null;
+    function rebuild(s,solution,selection={}){
+      if(disposed)return;
+      plaqueFrame=null;snapshot={s,solution,selection};
+      for(const x of ownDrawList)x.dispose?.();ownDrawList=[];
+      // Model factories share palette resources. release() reclaims geometries owned by each detached instance.
+      for(const x of [...things.children]){
+        if(x.userData.factory==='passive')(passive.release??passive.dispose)?.(x);
+        else if(x.userData.factory==='power')power.release?.(x);
+        else if(x.userData.factory==='switch')switches.release?.(x);
+      }
+      things.clear();targets=[];labelPlates=[];knifeSurfaces=[];bridgeGlyphs=[];
+      // Retain the accepted real seat across a release or an inspector edit.
+      // An authored move in the SVG view is a fresh static layout instead.
+      if(authoredModel!==s){
+        // A close look belongs to this apparatus, not the next preset.
+        if(!centre.equals(overview)){centre.copy(overview);cameraState.zoom=1;}
+        pinchSeat=null;authoredModel=s;lastPins=null;heldSeat=null;
+      }
+      const held=selection.drag?.physical&&selection.drag.kind==='node'?selection.drag.id:null;
+      const marked=held??heldSeat?.id,entry=marked&&s.nodes.find(n=>n.id===marked);
+      const keep=entry&&!held&&heldSeat&&entry.x===heldSeat.x&&entry.y===heldSeat.y;
+      const fallback=entry&&!held&&keep?heldSeat.position:held&&lastPins?.get(held);
+      const q=plan(s,fallback?new Map([[marked,fallback]]):null),rises=jumperRises(q.branches),statuses=solution.ans;
+      lastPins=q.pins;
+      heldSeat=entry&&(held||keep)?{id:marked,x:entry.x,y:entry.y,position:q.pins.get(marked)}:null;
+      for(const b of q.branches){
+        const p=b.part,m=statuses[p.id],focus=selection.selected===p.id,hit={key:'part',id:p.id};
+        const c=COLORS[p.t],color=p.t==='S'&&!p.closed?0x55736e:c;
+        const wires=[];let body=null;
+        const lift=.17+b.clearance;
+        if(p.t==='W'){
+          // Each wire is one continuous sheath. Height separates crossings;
+          // only the model's terminal identities establish an electrical join.
+          const g=wire(b.a,b.b,focus?0xb06023:color,rises.get(b)??lift,true,cap(b.lateral*.44,-.55,.55));
+          if(g){g.userData.factory='passive';attach(g,p.id+'-lead',hit);}wires.push(g);
+        } else{
+          const partOpts={selected:focus,ohms:p.r,volts:p.v,closed:p.closed};
+          contactShadow(b,[b.length*.92,p.t==='E'?2.03:1.25]);
+          const g=p.t==='R'?passive.resistor(b.length,partOpts):p.t==='E'?power.source(b.length,partOpts):switches.switchPart(b.length,partOpts);
+          if(g){
+            body=g;g.position.set(b.mid.x,0,b.mid.z);g.rotation.y=b.yaw;
+            g.userData.factory=p.t==='R'?'passive':p.t==='E'?'power':'switch';
+            if(p.t==='S')g.traverse(x=>{if(x.userData.knifeActuator===true)knifeSurfaces.push(x);});
+            attach(g,p.id+'-body',hit);
+          }
+          for(const [code,x,y] of [['a',b.a,b.left],['b',b.right,b.b]]){
+            const g=wire(x,y,focus?0xb06023:color,lift,{[code]:true});
+            if(g){g.userData.factory='passive';attach(g,p.id+'-lead-'+code,null,true);}wires.push(g);
+          }
+          // Nameplates stay sparse; precise branch voltage/current is on the existing inspector.
+          const plate=tag(p.id+(p.t==='R'?' · '+p.r+' Ω':p.t==='E'?' · '+p.v+' V':''),p3(b.mid.x-.25*b.uz,p.t==='E'?1.94:1.30,b.mid.z+.25*b.ux),focus?'#ffe4ba':'#fffdf6');
+          const lcd=p.t==='E'&&body?.getObjectByName('source-voltage-digits');
+          if(plate&&lcd?.boundingBox)lcdByTag.set(plate,lcd);
+        }
+        const direction=m?.bridgeDirection??(Number.isFinite(m?.i)&&Math.abs(m.i)>1e-8?Math.sign(m.i):0);
+        if(direction)indicator(b,0x075c4d,direction,wires,body,s.parts,m?.bridgeDirection!==undefined);
+        if(focus){
+          const pair=p.t==='W'?[b.a,b.b]:[b.left,b.right];
+          pair.forEach((v,i)=>{
+            const ring=extra(owned(new T.TorusGeometry(.15,.044,12,32),ownMat(0xc46823,{emissive:0x5c2604,emissiveIntensity:.34})));
+            const hit={key:'port',id:p.id,at:i===0?'a':'b'};
+            at(ring,{...v,y:v.y+.20});ring.rotation.x=Math.PI/2;ring.userData.circuitHit=hit;targets.push(ring);
+            const plaque=tag(i===0?'A 端':'B 端',p3(v.x,v.y+.62,v.z),'#fdf0da','#684225');
+            if(plaque)plaque.userData.portOwner={hit,terminal:p[hit.at]};
+          });
+        }
+      }
+      for(const a of q.pins.values()){
+        const status=solution.sys[a.id],focus=selection.selected===a.id||selection.endpointA===a.id||selection.endpointB===a.id;
+        const obj=passive.terminal({selected:focus,color:status==='short'||status==='conflict'?0xb84538:focus?0xb4782c:0x217d6b});
+        if(obj){obj.userData.factory='passive';at(obj,p3(a.x,0,a.z));attach(obj,'node-'+a.id,{key:'node',id:a.id});}
+        const label=tag(a.name+(a.reference?' · 基准':''),p3(a.x,a.y+.47,a.z),focus?'#ffe4ba':'#f8fcf4');
+        if(label){label.name=(a.reference?'circuit-reference-label-':'circuit-node-label-')+a.id;label.userData.referenceDatum=a.reference;}
+      }
+      if(selection.drag?.kind==='port'){
+        const g=selection.drag,w=point(g),b=q.branches.find(x=>x.part.id===g.id);
+        // A direct wire has no device lugs. Preview the new route from
+        // the other, still-seated jack, as the schematic guide does.
+        const start=b&&(b.part.t==='W'?(g.port==='a'?b.b:b.a):(g.port==='a'?b.left:b.right));
+        const ghost=start&&wire(start,w,0xc46823,.16);
+        if(ghost){ghost.userData.factory='passive';attach(ghost,'moving-lead');}
+      }
+      // Rebuild replaces the pick meshes before the queued WebGL frame.
+      // A pointer can land in that interval; keep the new physical mesh
+      // transforms ready now, without advancing the camera or drawing.
+      things.updateMatrixWorld(true);
+      queue();
+    }
+    const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-height);
+    // The translucent bottom view is for inspection. The rigid tray and its
+    // frame still block physical operation even when drawn in cutaway style.
+    const knifeBarriers=staticScene.children.filter(o=>o.isMesh);
+    function rayFor(e){
+      const r=canvas.getBoundingClientRect();if(r.width<2||r.height<2)return false;
+      ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);return true;
+    }
+    function hiddenByTray(distance){
+      return ray.intersectObjects(knifeBarriers,false).some(blocker=>blocker.distance+1e-5<distance);
+    }
+    // A cutaway is inspectable, not a route through the mounting tray.
+    // Apply real depth to both ends of a wiring tap (press and release).
+    function hitOnRay(requireExposed=Boolean(snapshot?.selection.joining)){
+      for(const x of ray.intersectObjects(targets,true)){
+        let obj=x.object;
+        while(obj!==null&&obj.userData.circuitHit===undefined)obj=obj.parent;
+        // A visible attached lead can block whatever lies behind it.
+        if(!obj)continue;
+        if(requireExposed&&hiddenByTray(x.distance))return null;
+        const hit=obj.userData.circuitHit;
+        if(!hit||obj.userData.factory!=='switch')return hit;
+        // The fixed ceramic, binding posts and contact jaws remain selectable,
+        // but neither those parts nor empty touch padding operates the knife.
+        const blade=x.object.userData.knifeActuator===true;
+        const clear=blade&&!hiddenByTray(x.distance);
+        return {...hit,operateSwitch:clear};
+      }
+      return null;
+    }
+    function pressHit(e){return rayFor(e)?hitOnRay():null;}
+    function knifeSeat(hit){
+      if(hit?.operateSwitch!==true)return null;
+      const part=snapshot?.s.parts.find(p=>p.id===hit.id&&p.t==='S');
+      return part?{part,closed:part.closed,a:part.a,b:part.b}:null;
+    }
+    function sameKnifeSeat(a,b){
+      return !!(a&&b&&a.part===b.part&&a.closed===b.closed&&a.a===b.a&&a.b===b.b);
+    }
+    function plaqueIsCurrent(owner){
+      return owner?.terminal!=null&&snapshot?.selection.selected===owner.hit.id&&
+        snapshot.s.parts.some(p=>p.id===owner.hit.id&&p[owner.hit.at]===owner.terminal);
+    }
+    function paintedPlaqueHit({object,uv}){
+      if(!uv)return false;
+      // Crop the real painted rounded rectangle, not the transparent
+      // canvas/sprite padding or any radius around the 3D jack.
+      const {width,corner}=object.userData,x=Math.abs((uv.x-.5)*256),y=Math.abs((1-uv.y)*80-41);
+      if(!(x<=width/2&&y<=31))return false;
+      return Math.hypot(Math.max(0,x-width/2+corner),Math.max(0,y-31+corner))<=corner;
+    }
+    function pressPlaque(e,physicalHit){
+      const frame=plaqueFrame,rect=canvas.getBoundingClientRect();
+      if(!frame||physicalHit||frame.width!==rect.width||frame.height!==rect.height||snapshot?.selection.joining)return null;
+      if(e.clientX<rect.left||e.clientX>=rect.left+rect.width||e.clientY<rect.top||e.clientY>=rect.top+rect.height)return null;
+      const hits=ray.intersectObjects(labelPlates.filter(p=>p.visible&&p.material.visible!==false),false).filter(paintedPlaqueHit);
+      const front=hits[0],owner=front?.object.userData.portOwner;
+      if(!plaqueIsCurrent(owner)||hits.slice(1).some(h=>h.object.userData.portOwner||h.distance-front.distance<1e-5))return null;
+      // Press-only: original physical picks (including no-action cable
+      // blockers) still win; no badge can take a drop or operate a part.
+      if(ray.intersectObjects(targets,true).length||hiddenByTray(front.distance))return null;
+      const opaque=m=>m&&m.visible!==false&&!m.transparent&&m.depthWrite!==false, foreground=[];
+      things.traverseVisible(o=>{if(o.isMesh&&(Array.isArray(o.material)?o.material:[o.material]).some(opaque))foreground.push(o);});
+      if(ray.intersectObjects(foreground,false).some(h=>h.distance+1e-5<front.distance&&
+        opaque(Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex]:h.object.material)))return null;
+      return {frame,owner};
+    }
+    function toBoard(e,wireEnd=false){
+      if(!rayFor(e))return null;
+      // Horizontal hand movement near an edge-on view must not teleport any piece.
+      if(Math.abs(ray.ray.direction.y)<.11)return null;
+      const p=ray.ray.intersectPlane(ground,new T.Vector3());
+      if(!p)return null;
+      const point={x:cap(p.x/k+460,35,883),y:cap(p.z/k+240,50,417)};
+      if(wireEnd){
+        // Nearby schematic nodes can be separate real jacks. Wire release
+        // belongs only to the exposed jack actually under the pointer.
+        const h=hitOnRay(true);
+        point.target=h?.key==='node'?h.id:null;
+      }
+      return point;
+    }
+    function exposedZoomSeat(x,y){
+      const f=plaqueFrame,b=canvas.getBoundingClientRect();
+      if(!f||!Number.isFinite(x)||!Number.isFinite(y)||b.width!==f.width||b.height!==f.height||
+        x<b.left||x>=b.left+b.width||y<b.top||y>=b.top+b.height||!rayFor({clientX:x,clientY:y}))return null;
+      // Anchor to actual exposed apparatus, never an overlay, hidden plug,
+      // arbitrary worktop point or the inspection view through the tray.
+      const first=ray.intersectObjects(targets,true).find(h=>h.object.isMesh);
+      if(!first||hiddenByTray(first.distance))return null;
+      // Ignore just the painted area of any nearer nameplate, not its
+      // transparent sprite margin. The exposed wire beside it still works.
+      if(ray.intersectObjects(labelPlates.filter(p=>p.visible),false).some(h=>
+        h.distance+1e-5<first.distance&&paintedPlaqueHit(h)))return null;
+      return first.point;
+    }
+    function lens(next,seat){
+      const before=cameraState.zoom,after=cap(next,.64,2.5);
+      if(before===after)return;
+      if(after<=1)centre.copy(overview);
+      else if(after<before)centre.lerp(overview,(before/after-1)/(before-1));
+      else if(seat){
+        // Scale the eye and its orbit centre about the same 3D surface
+        // point. Perspective then leaves its screen coordinate unchanged.
+        centre.lerp(seat,1-Math.max(1,before)/after);
+      }
+      cameraState.zoom=after;
+    }
+    function spread(){const a=[...pointers.values()];return a.length===2?Math.hypot(a[0].lx-a[1].lx,a[0].ly-a[1].ly):0;}
+    const inputAvailable=()=>active&&!disposed&&opts.inputActive?.()!==false&&!canvas.ownerDocument?.hidden;
+    const ownedPointer=id=>inputAvailable()&&canvas.hasPointerCapture?.(id)!==false;
+    function flush(commit=false,e){
+      const ids=[...pointers.keys()];pointers.clear();pinchSeat=null;
+      if(moving){const held=moving;moving=null;onDrag?.(commit?'end':'cancel',held,commit&&e?toBoard(e,held.key==='port'):null);}
+      for(const id of ids)try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch{}
+    }
+    // Cancel only old port interactions, including a held ring or plaque
+    // that has not yet crossed the physical drag threshold.
+    function cancelPort(){
+      if(moving?.key==='port'||[...pointers.values()].some(p=>p.exposedDrag&&p.hit?.key==='port'||p.plaque?.owner?.hit?.key==='port'))flush();
+    }
+    canvas.addEventListener('pointerdown',e=>{
+      if(!inputAvailable()||e.button!==0||pointers.size===2)return;
+      const prepared=rayFor(e),hit=prepared?hitOnRay():null;
+      // Cutaway can show a jack from below, but the opaque physical tray
+      // still prevents grabbing it. Check the original press ray, not the
+      // moved ray; inspection taps and room to orbit remain available.
+      const exposedDrag=!!(hit&&['node','port'].includes(hit.key)&&hitOnRay(true));
+      const plaque=prepared&&!exposedDrag?pressPlaque(e,hit):null;
+      const join=snapshot?.selection.joining,first=join?snapshot.selection.endpointA:null;
+      const p={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,hit,exposedDrag,plaque,join,first,knifeSeat:knifeSeat(hit),moved:false,two:pointers.size>0};
+      pointers.set(e.pointerId,p);if(p.two){
+        if(moving){onDrag?.('cancel',moving,null);moving=null;}
+        const [a,b]=pointers.values();
+        pinchSeat=exposedZoomSeat((a.lx+b.lx)/2,(a.ly+b.ly)/2);
+        for(const q of pointers.values())q.two=true;
+      }
+      try{canvas.setPointerCapture(e.pointerId);}catch{}
+      if(!ownedPointer(e.pointerId)){flush();return;}
+      canvas.focus({preventScroll:true});e.preventDefault();
+    });
+    canvas.addEventListener('pointermove',e=>{
+      const p=pointers.get(e.pointerId);if(!p)return;
+      if(!ownedPointer(e.pointerId)){flush();return;}
+      const d=spread(),dx=e.clientX-p.lx,dy=e.clientY-p.ly;p.lx=e.clientX;p.ly=e.clientY;
+      if(pointers.size===2){const n=spread();if(d>5)lens(cameraState.zoom*n/d,pinchSeat);queue();return;}
+      if(!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<TAP_SLOP)return;
+      if(!p.moved&&!p.two&&!snapshot?.selection.joining){
+        const plaque=p.plaque;
+        const start=p.exposedDrag?p.hit:
+          plaque&&plaque.frame===plaqueFrame&&plaqueIsCurrent(plaque.owner)?plaque.owner.hit:null;
+        if(start){moving=start;onDrag?.('start',moving,toBoard(e,moving.key==='port'));}
+      }
+      p.moved=true;
+      if(moving){const x=toBoard(e,moving.key==='port');if(x)onDrag?.('move',moving,x);}
+      else {cameraState=O.turn(cameraState,-dx*.55,dy*.48);queue();}
+    });
+    canvas.addEventListener('pointerup',e=>{
+      const p=pointers.get(e.pointerId);if(!p)return;
+      if(!ownedPointer(e.pointerId)){flush();return;}
+      pointers.delete(e.pointerId);
+      if(p.two)pinchSeat=null;
+      if(moving){onDrag?.('end',moving,toBoard(e,moving.key==='port'));moving=null;}
+      else if(active&&!p.moved&&!p.two&&p.hit&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<TAP_SLOP){
+        // The final motion may arrive only with pointerup. Re-hit the
+        // current apparatus rather than activating the remembered object.
+        const end=pressHit(e);
+        const select=snapshot?.selection;
+        if(end&&end.key===p.hit.key&&end.id===p.hit.id&&end.at===p.hit.at&&
+          p.join===select?.joining&&(!p.join||p.first===select.endpointA)){
+          // A keyboard or inspector action can move the knife while held.
+          // The release may still hit real metal, but cannot undo that action.
+          const safe=end.operateSwitch&&!sameKnifeSeat(p.knifeSeat,knifeSeat(end))?{...end,operateSwitch:false}:end;
+          onTap?.(safe);
+        }
+      }
+    });
+    for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
+      // An old release may notify after this pointer has been acquired again.
+      if(name==='lostpointercapture'&&canvas.hasPointerCapture?.(e.pointerId))return;
+      if(pointers.has(e.pointerId))flush();
+    });
+    canvas.addEventListener('wheel',e=>{if(!active||e.ctrlKey||e.metaKey||canvas.ownerDocument.activeElement!==canvas)return;
+      e.preventDefault();
+      const seat=exposedZoomSeat(e.clientX,e.clientY);
+      // Magnifying under a held knife is not releasing the knife.
+      if(e.deltaY&&pointers.size)flush();
+      lens(cameraState.zoom*Math.exp(-cap(e.deltaY,-150,150)*.002),seat);queue();
+    },{passive:false});
+    canvas.addEventListener('keydown',e=>{
+      if(e.ctrlKey||e.metaKey||e.altKey)return;
+      if((e.key==='Enter'||e.key===' ')&&snapshot?.selection.selected){
+        const chosen=snapshot.s.parts.find(x=>x.id===snapshot.selection.selected);
+        if(chosen?.t==='S'){e.preventDefault();onTap?.({key:'part',id:chosen.id,operateSwitch:true});}return;
+      }
+      if(e.key==='Escape'){flush();onMove?.('cancel');return;}
+      const shift=e.shiftKey?30:15, step={ArrowLeft:[-shift,0],ArrowRight:[shift,0],ArrowUp:[0,shift],ArrowDown:[0,-shift]}[e.key];
+      if(step){
+        const next=O.turn(cameraState,...step);
+        if(pointers.size&&(next.azimuth!==cameraState.azimuth||next.elevation!==cameraState.elevation))flush();
+        cameraState=next;
+      }
+      else if(e.key==='Home'){if(pointers.size)flush();centre.copy(overview);cameraState={azimuth:homeAzimuth,elevation:43,zoom:1};}
+      else if(e.key==='+'||e.key==='='||e.key==='-'){
+        const next=cap(cameraState.zoom*(e.key==='-'?.87:1.15),.64,2.5);
+        if(pointers.size&&next!==cameraState.zoom)flush();
+        lens(next,null);
+      }
+      else return;
+      e.preventDefault();queue();
+    });
+    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();plaqueFrame=null;flush();active=false;opts.onLost?.();});
+    canvas.addEventListener('webglcontextrestored',()=>{if(!disposed)opts.onRestored?.();});
+    const observer=typeof ResizeObserver==='function'?new ResizeObserver(queue):null;observer?.observe(canvas);
+    // Preset changes are atomic with the inspector: consume a queued draw immediately.
+    function present(){if(!active||disposed)return; if(raf){cancelAnimationFrame(raf);raf=0;} draw();}
+    function setActive(value){if(!value){plaqueFrame=null;flush();}active=!!value;if(active)queue();}
+    function destroy(){if(disposed)return;active=false;flush();disposed=true;observer?.disconnect();if(raf)cancelAnimationFrame(raf);
+      passive.dispose?.();power.dispose?.();switches.dispose?.();for(const x of ownDrawList)x.dispose?.();
+      staticScene.traverse(x=>{x.geometry?.dispose?.();x.material?.dispose?.();});shadeTex?.dispose();r.dispose();
+    }
+    return {render:rebuild,present,setActive,cancel:flush,cancelPort,destroy};
+  }
+})(globalThis);

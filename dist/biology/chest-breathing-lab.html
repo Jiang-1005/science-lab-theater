@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>胸廓与呼吸 · 科学实验剧场</title><link rel="stylesheet" href="chest-breathing-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="chest-breathing-core.js"></script><script defer src="chest-breathing-stage.js"></script><script defer src="chest-breathing-evidence.js"></script><script defer src="chest-breathing-lab.js"></script>
+<script defer src="../learning/k12-bench-return.js"></script>
+</head><body><a class="skip" href="#cb-lab">跳到教具</a>
+<header class="mast"><a data-k12-return href="../learning/routes.html?route=middle-breathing&amp;node=chest-breathing#route-workbench">知识与实验</a><h1>胸廓与呼吸</h1><button id="cb-full" type="button">全屏</button></header>
+<main>
+<div class="lab" id="cb-lab">
+<section class="theater" aria-label="透明钟罩内的呼吸模型">
+<div class="tools"><div class="buttons" role="group" aria-label="观察机位">
+<button id="cb-orbit" type="button" aria-pressed="true">自由 3D</button><button id="cb-front" type="button" aria-pressed="false">正面</button><button id="cb-top" type="button" aria-pressed="false">俯视</button>
+</div><select id="cb-exterior" aria-label="显示哪一组；两组继续使用相同的胸廓动作"><option value="sealed">外腔密封</option><option value="open">外腔通气</option></select><button id="cb-exit" type="button" hidden>退出全屏</button></div>
+<div class="viewport" id="cb-viewport">
+  <canvas id="cb-canvas" tabindex="0" aria-describedby="cb-angle" aria-label="用方向键或拖动环视钟罩中的肺袋"></canvas>
+  <button id="cb-handle" class="grip" type="button" hidden aria-describedby="cb-shift-now" aria-label="膜拉柄，沿拉柄拖动，或用上下方向键" aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"></button>
+  <div id="cb-fallback" role="status" hidden></div>
+</div>
+<div class="timeline">
+  <div class="motion"><label for="cb-shift">胸廓 ΔV</label><input id="cb-shift" type="range" aria-describedby="cb-transport-note" min="-100" max="180" step="1" value="0"><output id="cb-shift-now" for="cb-shift">0 模型 mL</output></div>
+  <div class="buttons transport"><button id="cb-run" type="button" class="primary" aria-pressed="false" aria-describedby="cb-transport-note">连续推进</button><button id="cb-step" type="button" aria-describedby="cb-transport-note">推进 0.25 秒</button><button id="cb-settle" type="button">等到平衡</button></div>
+  <p id="cb-transport-note" class="hint" role="status"></p>
+</div>
+<span class="sr-only" id="cb-angle"></span>
+</section>
+<aside class="panel" aria-label="两组同动作的实时读数">
+<div id="cb-overview" class="readouts"></div>
+<div class="buttons controls"><button id="cb-expand" type="button">增大胸廓</button><button id="cb-contract" type="button">减小胸廓</button><button id="cb-reset" type="button">重开本轮</button></div>
+<details class="extras"><summary>条件与机位</summary>
+<form id="cb-form" autocomplete="off" novalidate>
+<div class="fields">
+<label for="cb-volume">外腔起始体积 <small>模型 mL</small></label><input id="cb-volume" type="text" inputmode="decimal" value="450">
+<label for="cb-compliance">肺袋软硬 <small>模型 mL/kPa</small></label><input id="cb-compliance" type="text" inputmode="decimal" value="5">
+<label for="cb-tau">时间常数 <small>模型秒</small></label><input id="cb-tau" type="text" inputmode="decimal" value="1">
+</div><div class="buttons"><button id="cb-apply" type="submit">应用条件，从头做</button><button id="cb-home" type="button">恢复示例</button></div>
+<p id="cb-param-status" class="hint" role="status"></p><p id="cb-error" class="error" role="alert" hidden></p>
+</form>
+<div class="buttons cameras"><button id="cb-yaw" type="button" aria-label="横转 30 度">横转 30°</button><button id="cb-pitch" type="button" aria-label="竖转 30 度">竖转 30°</button><button id="cb-view-reset" type="button">复位视角</button></div>
+<label class="flow"><input id="cb-flow" type="checkbox" checked>显示气流箭头</label>
+</details>
+</aside>
+<details class="evidence"><summary>记录与曲线</summary><section aria-label="体积和气流记录"><div class="tools"><h2>体积和气流</h2><div class="buttons"><button id="cb-store" type="button">存这一刻</button><button id="cb-clear" type="button" disabled>清空手记</button></div></div>
+<fieldset class="guess"><legend>胸廓拉大并等到平衡后，气体还会一直流入吗？</legend>
+<label><input type="radio" name="cb-prediction" value="yes">会</label><label><input type="radio" name="cb-prediction" value="no">不会</label></fieldset>
+<button id="cb-check" type="button" disabled>核对预测</button><p id="cb-evidence-status" class="hint" role="status"></p><div id="cb-evidence"></div>
+</section></details>
+</div><footer><details><summary>模型边界</summary><p>这是钟罩近似演示，不是人体呼吸参数。外腔通气不是堵住气道。表压都相对于环境；气道的流向只由气道压差判断。本段净量从本次胸廓变动开始计，直接跳到平衡不计。</p></details><a data-k12-return href="../learning/routes.html?route=middle-breathing&amp;node=chest-breathing#route-workbench">返回知识路径</a></footer>
+<p id="cb-full-status" role="status" class="hint"></p>
+</main></body></html>

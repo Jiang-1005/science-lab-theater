@@ -1,0 +1,65 @@
+/* A single local way in and a single way back. Leave the true model free. */
+#reliability-hall-entry,#reliability-hall-back{min-height:40px;padding:0 14px;border:1px solid #c8d6d2;border-radius:11px;background:#f9fbf4;color:#244b58;font-weight:700;box-shadow:0 3px 11px #19394022;white-space:nowrap}
+#reliability-hall-entry{position:absolute;right:22px;top:136px;z-index:3}
+#reliability-hall-entry:disabled,#reliability-hall-back:disabled{opacity:.5;cursor:default}
+#live-bench-anchor:has(>#reliability-hall-controls:not([hidden])){left:auto!important;right:22px;top:136px;bottom:auto!important;width:auto;transform:none}
+#reliability-hall-controls{pointer-events:auto}
+#reliability-hall-controls[hidden],#reliability-hall-entry[hidden]{display:none!important}
+@media(max-width:650px){#reliability-hall-entry{right:10px;top:106px;font-size:12px;min-height:36px}
+ #live-bench-anchor:has(>#reliability-hall-controls:not([hidden])){right:10px;top:106px;width:auto;left:auto!important;max-width:none}
+ #reliability-hall-back{min-height:36px;font-size:12px}}
+/* Original classroom data in a bounded, optional top dock; the actual lower
+   bench is not replaced by an illustration or obscured by a permanent table. */
+#live-bench-anchor:has(>#reliability-hall-controls:not([hidden])){top:94px;right:22px;width:min(680px,calc(100vw - 44px));max-width:none}
+#reliability-hall-controls{box-sizing:border-box;width:100%;max-height:126px;overflow:auto;overscroll-behavior:contain;background:#f9fbf4;border:1px solid #c8d6d2;border-radius:12px;box-shadow:0 5px 18px #19394022;padding:6px 8px;color:#244b58;font-size:12px;scrollbar-width:thin}
+#reliability-hall-controls:has(#reliability-hall-details[open]:not([hidden])){max-height:min(42vh,285px)}
+#reliability-hall-caption{display:block;font-size:11px;color:#506957;margin-bottom:3px}
+.reliability-hall-row,#reliability-hall-scores{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:3px 0}
+#reliability-hall-first{flex-wrap:nowrap}
+#reliability-hall-controls button,#reliability-hall-controls select{box-sizing:border-box;min-width:0;min-height:32px;padding:0 7px;border:1px solid #b9c9c1;border-radius:7px;background:#e9f1eb;color:#244b58;font:inherit;white-space:nowrap}
+#reliability-hall-controls button:disabled,#reliability-hall-controls select:disabled{opacity:.48}
+#reliability-hall-controls button[aria-pressed=true]{background:#cae0d5;border-color:#659381}
+#reliability-hall-dataset{flex:1;min-width:95px}#reliability-hall-case{flex:1.35;min-width:104px}
+#reliability-hall-before button{flex:1}
+#reliability-hall-scores{gap:5px;justify-content:space-between;font-variant-numeric:tabular-nums}
+#reliability-hall-scores output{font-weight:740;white-space:nowrap}
+#reliability-hall-winner{font-size:11px}
+#reliability-hall-details{margin-top:3px;border-top:1px solid #d4dfd5;padding-top:3px}
+#reliability-hall-details summary{cursor:pointer;font-weight:700;min-height:23px;line-height:23px}
+#reliability-hall-case-text{margin:3px 0;line-height:1.4;font-size:12px}
+#reliability-hall-ledger table{border-collapse:collapse;font-size:11px;white-space:nowrap}
+#reliability-hall-ledger th,#reliability-hall-ledger td{padding:4px;border-bottom:1px solid #c8d6d2;text-align:left}
+#reliability-hall-ledger tr[data-reliability-unscored=true]{background:#e6ebe5}
+#reliability-hall-status{display:block;color:#516b67;font-size:11px}
+#reliability-hall-controls [hidden]{display:none!important}
+@media(max-width:650px){
+ #live-bench-anchor:has(>#reliability-hall-controls:not([hidden])){left:10px!important;right:10px;top:96px;width:auto;max-width:none}
+ #reliability-hall-controls{max-height:183px;padding:6px;font-size:12px}
+ #reliability-hall-first{display:grid;grid-template-columns:1fr auto auto auto;gap:4px}
+ #reliability-hall-dataset{grid-column:1;min-width:0}#reliability-hall-case{grid-column:1/-1;grid-row:2;min-width:0}
+ #reliability-hall-front{grid-column:2;grid-row:1}#reliability-hall-reset{grid-column:3;grid-row:1}#reliability-hall-back{grid-column:4;grid-row:1}
+ #reliability-hall-scores{justify-content:flex-start;gap:3px 8px}
+ #reliability-hall-controls button,#reliability-hall-controls select{min-height:32px}
+}
+
+/* Close view uses the existing scene, not a new overlay image. */
+#reliability-hall-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#reliability-hall-head #reliability-hall-caption{margin:0}
+#reliability-hall-controls #reliability-hall-near{min-height:26px}
+#reliability-hall-nearbar{justify-content:flex-end}
+#reliability-hall-near-target{flex:1}
+#reliability-hall-nearbar button{min-width:33px}
+#reliability-hall-controls:has(#reliability-hall-nearbar:not([hidden])){max-height:min(168px,28vh)}
+@media(max-width:650px){#reliability-hall-controls:has(#reliability-hall-nearbar:not([hidden])){max-height:min(210px,35vh)}}
+
+/* Optional, bounded classroom model history, not an actual AI evaluation. */
+#reliability-hall-recordbar{flex-wrap:nowrap;justify-content:flex-start;align-items:center;gap:5px}
+#reliability-hall-controls #reliability-hall-recordbar button{min-height:26px}
+#reliability-hall-record-status{min-width:0;flex:1;color:#516b67;line-height:1.3}
+#reliability-hall-journal{font-size:11.5px;line-height:1.4;border-top:1px solid #c8d6d2;padding-top:5px}
+#reliability-hall-journal-head{display:flex;align-items:center;justify-content:space-between}
+#reliability-hall-journal-list{list-style:none;padding:0;margin:4px 0}
+#reliability-hall-journal-list li{padding:6px 0;border-top:1px solid #d5dfd5}
+#reliability-hall-journal-list strong,#reliability-hall-journal-list small{display:block}
+#reliability-hall-journal-list small{color:#536d62}
+#reliability-hall-controls:has(#reliability-hall-journal:not([hidden])){max-height:min(42vh,285px)}

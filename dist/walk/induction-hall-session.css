@@ -1,0 +1,18 @@
+#induction-hall-entry[hidden],#induction-hall-controls[hidden]{display:none!important}
+#induction-hall-entry{position:absolute;z-index:4;right:18px;top:180px;border:1px solid #9ab8ad;border-radius:8px;padding:10px 14px;background:#f3fbf8;color:#234b43;font:600 14px/1.3 system-ui}
+#induction-hall-controls{position:absolute;z-index:6;bottom:12px;left:50%;transform:translateX(-50%);width:min(620px,calc(100% - 16px));box-sizing:border-box;padding:8px 10px;background:#f9fcfa;border:1px solid #b9cbc2;border-radius:12px;color:#234b43;box-shadow:0 4px 18px #19352b20;font:14px/1.35 system-ui}
+#induction-hall-toolbar,#induction-hall-setting,#induction-hall-values{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;margin:0 0 5px}
+#induction-hall-controls button,#induction-hall-controls input{box-sizing:border-box;min-height:30px;border:1px solid #b1c6bd;border-radius:6px;padding:4px 7px;background:white;color:#234b43;font:inherit}
+#induction-hall-controls button[aria-pressed=true]{background:#e2f2eb;border-color:#578b79}
+#induction-hall-controls button:disabled,#induction-hall-controls input:disabled{opacity:.53}
+#induction-hall-controls input{width:56px;margin-left:4px}
+#induction-hall-values output{font-variant-numeric:tabular-nums;white-space:nowrap}
+#induction-hall-hint{display:block;font-size:12px;color:#3c6659}
+@media(max-width:650px){#induction-hall-entry{right:10px;top:146px;padding:6px 10px}#induction-hall-controls{bottom:8px;padding:6px 8px;font-size:12px}#induction-hall-controls button,#induction-hall-controls input{min-height:28px;padding:3px 6px}#induction-hall-toolbar,#induction-hall-setting,#induction-hall-values{gap:4px 5px}}
+#induction-hall-record-bar{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+#induction-hall-record-bar #induction-hall-hint{flex:1;min-width:110px}
+#induction-hall-history{position:absolute;bottom:calc(100% + 6px);left:0;width:100%;box-sizing:border-box;max-height:min(305px,42vh);overflow:auto;padding:8px;background:#f9fcfa;border:1px solid #b9cbc2;border-radius:10px;box-shadow:0 4px 15px #19352b20}
+#induction-hall-history[hidden]{display:none}
+#induction-hall-history>div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#induction-hall-record-list{margin:6px 0;padding-inline-start:24px}
+#induction-hall-record-list li{margin-block:5px;line-height:1.4}

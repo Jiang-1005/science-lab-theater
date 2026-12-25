@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光的全反射 · 科学实验剧场</title><link rel="stylesheet" href="total-reflection-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script><script defer src="total-reflection-core.js"></script>
+<script defer src="total-reflection-stage.js"></script><script defer src="total-reflection-evidence.js"></script><script defer src="total-reflection-lab.js"></script>
+</head><body><a class="skip" href="#ti-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=high-ray-optics&amp;node=total-reflection#route-workbench">知识与实验</a><div class="mast-actions"><a href="../index.html">科学实验剧场</a><button id="ti-full" type="button">投屏全屏</button></div></header>
+<main><div class="headline"><h1>改一点入射角，为什么光出不去了？</h1></div>
+<div class="lab" id="ti-lab">
+<section class="theater" aria-label="透明介质交界处的光路">
+<div class="tools first-tools"><div class="buttons" role="group" aria-label="观察机位">
+<button id="ti-orbit" type="button" aria-pressed="true">自由 3D</button><button id="ti-front" type="button" aria-pressed="false" title="拖动测角游标，观察临界前后">正看光路</button><button id="ti-scale" type="button" aria-pressed="false" title="近看实体指针，每小格 1°；拖游标微调">读量角盘</button><button id="ti-top" type="button" aria-pressed="false">俯视</button>
+</div><div class="buttons critical" role="group" aria-label="跨临界角比较"><button id="ti-below" type="button">临界前 1°</button><button id="ti-at" type="button">到临界</button><button id="ti-above" type="button">临界后 1°</button></div><div class="buttons screen-tools"><button id="ti-full-tools" type="button" aria-pressed="false" hidden>显示实验控件</button><button id="ti-exit" type="button" hidden>退出全屏</button></div></div>
+<div class="viewport" id="ti-viewport"><canvas id="ti-canvas" tabindex="0" aria-label="拖动空白或用方向键环视；在正看光路或读量角盘时拖测角游标；盘上一小格为一度"></canvas>
+<div id="ti-fallback" hidden><p>当前设备未能开启 3D，仍可在剖面上操作。</p><div id="ti-diagram"></div></div></div>
+</section>
+<div class="experiment-controls">
+<section id="ti-live" class="live" aria-label="入射角与即时读数">
+<div class="timeline"><div class="tools"><label for="ti-angle">从法线量入射角</label><output id="ti-now">35°</output></div>
+<input id="ti-angle" type="range" min="0" max="89.9" step="0.01" value="35">
+</div>
+<div id="ti-overview" class="readouts">
+<article><strong>临界角</strong><output id="ti-crit">—</output></article>
+<article><strong>折射角</strong><output id="ti-refracted">—</output></article>
+<article><strong>透过功率</strong><output id="ti-transmitted">—</output></article>
+</div><p id="ti-phase" class="hint"></p>
+</section>
+<aside class="panel" aria-label="光路参数">
+<details id="ti-parameters"><summary>介质与偏振</summary>
+<div class="tools"><button id="ti-home" type="button">恢复示例</button></div>
+<form id="ti-form" autocomplete="off" novalidate>
+<div class="fields"><label for="ti-n1">入射侧折射率 n₁</label><input type="text" id="ti-n1" inputmode="decimal" value="1.5">
+<label for="ti-n2">另一侧折射率 n₂</label><input type="text" id="ti-n2" inputmode="decimal" value="1">
+<label for="ti-exact-angle">入射角 <small>°</small></label><input type="text" id="ti-exact-angle" inputmode="decimal" value="35"></div>
+<div class="buttons"><button id="ti-apply" type="submit" class="primary">应用参数</button><button id="ti-swap" type="button">交换折射率</button></div></form>
+<div class="fields"><label for="ti-polarization">入射偏振</label><select id="ti-polarization" title="平行与垂直均以入射平面为准"><option value="mixed">非偏振</option><option value="s">s（垂直）</option><option value="p">p（平行）</option></select></div>
+<p id="ti-params-status" class="hint" role="status"></p><p id="ti-error" class="error" role="alert" hidden></p>
+</details>
+</aside>
+</div>
+<div class="tools camera secondary-camera"><div class="buttons">
+<button id="ti-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="ti-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="ti-view-reset" type="button">复位视角</button>
+</div><span id="ti-angle-read" class="hint"></span></div>
+<section class="evidence" aria-label="临界前、中、后的光路证据">
+<div class="tools"><h2>临界两侧有什么不同？</h2><div class="buttons"><button id="ti-store" type="button">存这组观察</button><button id="ti-clear" type="button" disabled>清空手记</button></div></div>
+<fieldset class="guess"><legend id="ti-prediction-heading">光从折射率较大的一侧射向较小的一侧。继续加大入射角，会怎样？</legend>
+<label><input type="radio" name="ti-prediction" value="transmit">总有光进入另一侧</label><label><input type="radio" name="ti-prediction" value="reflect">超过某个角度后只剩反射</label></fieldset>
+<button id="ti-check" type="button" disabled>核对预测</button><p id="ti-evidence-status" class="hint" role="status"></p><div id="ti-evidence"></div>
+</section>
+</div>
+<footer><details><summary>模型边界与出处</summary><p>单一平直界面，无吸收。在这里，光线强度是虚拟功率比例，不是拍摄亮度或真实测量。s / p 指电场垂直 / 平行于入射平面；改变偏振不改变几何光路。临界时的虚线沿界面，仅表示几何方向，不代表光穿进另一侧；不模拟近场、光纤弯曲或真实激光器。</p>
+<p><a href="https://openstax.org/books/university-physics-volume-3/pages/1-4-total-internal-reflection" rel="noreferrer">全反射与临界角</a></p></details>
+<a href="../learning/routes.html?route=high-ray-optics&amp;node=total-reflection#route-workbench">返回知识路径</a></footer><p id="ti-full-status" class="hint" role="status"></p>
+</main></body></html>

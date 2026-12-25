@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f0f6f7"><title>测滑动摩擦力 · 科学实验剧场</title>
+<link rel="stylesheet" href="friction.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="friction-core.js"></script><script defer src="friction-stage.js"></script><script defer src="friction-chart.js"></script><script defer src="friction-trials.js"></script><script defer src="friction.js"></script>
+</head>
+<body>
+<a class="skip" href="#friction-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=motion&amp;node=friction-measure#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main class="shell">
+<div class="title-row"><h1>测滑动摩擦力</h1><div class="actions"><a href="friction-free.html">自由实验 · 改参数</a><button type="button" id="friction-fullscreen">投屏全屏</button></div></div>
+<section class="experiment" id="friction-lab" aria-label="滑动摩擦实验">
+<div class="lab">
+  <section class="stage" aria-label="弹簧测力计实验台">
+    <div class="bar"><div class="actions" role="group" aria-label="视角"><button type="button" id="friction-orbit" aria-pressed="true">自由 3D</button><button type="button" id="friction-side" aria-pressed="false">正侧观察</button><button type="button" id="friction-view-reset">复位视角</button></div><span class="angle" id="friction-angle" aria-label="视角读数"></span><button type="button" id="friction-exit-fullscreen" hidden>退出全屏</button></div>
+    <div class="viewport" id="friction-viewport" tabindex="0" aria-label="可拖动的实验台。拖拉柄移动，拖空白转视角。">
+      <canvas id="friction-canvas" aria-hidden="true"></canvas><svg id="friction-schematic" viewBox="0 0 730 335" role="img" aria-label="侧视示意" hidden></svg>
+      <div class="scene-note" id="friction-scene-note">拖动拉柄 · 拖空白处转视角</div>
+    </div>
+    <dl class="readings" aria-label="实时实验读数">
+      <div><dt>弹簧测力计</dt><dd id="friction-pull">0.00 N</dd></div><div><dt>木块速度</dt><dd id="friction-speed">0.00 m/s</dd></div><div><dt>对台面的压力</dt><dd id="friction-normal">4.90 N</dd></div>
+    </dl>
+  </section>
+  <aside class="console" aria-label="调节与取样">
+    <div class="status-line"><span>当前状态</span><span id="friction-state" class="badge" data-kind="rest" role="status">静止</span></div>
+    <p id="friction-status" class="hint">先慢慢拉，观察测力计已经有读数时，木块是否移动。</p>
+    <fieldset><legend>台面</legend><div class="options"><button type="button" data-friction-surface="wood" aria-pressed="true">木板</button><button type="button" data-friction-surface="felt" aria-pressed="false">毛毡</button><button type="button" data-friction-surface="sand" aria-pressed="false">砂纸</button></div></fieldset>
+    <fieldset><legend>木块与砝码总质量</legend><div class="options"><button type="button" data-friction-mass=".25" aria-pressed="false">0.25 kg</button><button type="button" data-friction-mass=".5" aria-pressed="true">0.50 kg</button><button type="button" data-friction-mass=".75" aria-pressed="false">0.75 kg</button><button type="button" data-friction-mass="1" aria-pressed="false">1.00 kg</button></div></fieldset>
+    <div class="manual"><label for="friction-hand">移动拉柄</label><span id="friction-hand-value">0.60 m</span></div>
+    <input type="range" id="friction-hand" min=".6" max="3.20" step=".01" value=".6" aria-describedby="friction-hand-value">
+    <div class="options"><button type="button" id="friction-auto" aria-pressed="false">辅助匀速拉</button><button type="button" id="friction-reset">回起点</button></div>
+    <label class="vector"><input id="friction-vectors" type="checkbox">看受力</label>
+    <button type="button" class="capture" id="friction-record" disabled>记录这段匀速读数</button>
+    <p id="friction-live" class="sr-only" role="status"></p>
+  </aside>
+</div>
+<section class="trace" aria-labelledby="friction-trace-title">
+  <div class="trace-title"><h2 id="friction-trace-title">力和速度怎么变</h2><span id="friction-compare-legend">用读数找出滑动中速度近似不变的一段</span></div>
+  <svg id="friction-chart" role="img" aria-label="测力计与木块速度曲线"></svg>
+</section>
+<section class="trace" id="friction-journal" hidden aria-labelledby="friction-journal-title">
+  <div class="trace-title"><h2 id="friction-journal-title">匀速读数对照</h2><button type="button" id="friction-clear">清空</button></div>
+  <p class="comparison" id="friction-comparison"></p>
+  <div class="table-wrap"><table><thead><tr><th scope="col">台面</th><th scope="col">总质量</th><th scope="col">压力</th><th scope="col">测力计均值</th><th scope="col">速度均值</th><th scope="col">采样时间段</th></tr></thead><tbody id="friction-records"></tbody></table></div>
+</section>
+</section>
+<footer class="footer"><details><summary>模型边界</summary><p>拉力水平，台面水平。接触面的摩擦系数是为了体现规律设定的示意值，不是实际材料数据。受力与滑动由数值模型计算，辅助模式只调拉柄，不直接改木块速度。近似匀速须持续至少 0.55 秒，每趟仅记一次；教具不替代实际弹簧测力计调零和读数。</p></details><a href="../learning/routes.html?route=motion&amp;node=friction-measure#route-workbench">返回原知识点</a></footer>
+<noscript><p>开启 JavaScript 后可操作实验台。</p></noscript>
+</main></body></html>

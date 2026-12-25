@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>一次函数 · 科学实验剧场</title>
+<link rel="stylesheet" href="linear-function-lab.css"><script defer src="linear-function-core.js"></script><script defer src="linear-function-diagram.js"></script><script defer src="linear-function-evidence.js"></script><script defer src="linear-function-lab.js"></script></head>
+<body><a class="skip" href="#lf-lab">跳到教具</a><header class="mast"><a href="../learning/routes.html?route=middle-math&amp;node=linear-coefficients#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>调斜率和调截距有什么不同？</h1><button id="lf-full" type="button">投屏全屏</button></div><p id="lf-full-note" class="status" role="status"></p>
+<div class="lab" id="lf-lab">
+<section class="diagram" aria-labelledby="lf-graph-title">
+<div class="toolbar"><h2 id="lf-graph-title">同一张坐标纸</h2><div class="row" role="group" aria-label="选择活动"><button type="button" id="lf-coefficients" aria-pressed="true">调系数</button><button type="button" id="lf-points" aria-pressed="false">给两点</button><button type="button" id="lf-exit-full" hidden>退出全屏</button></div></div>
+<div id="lf-diagram"></div><p class="status graph-note" id="lf-graph-note">横、纵每一单位一样长。图窗外的数学结果不画到边缘。</p>
+</section>
+<aside aria-label="修改和比较" class="panel">
+<h2 id="lf-title">先固定一个量</h2>
+<form id="lf-form" novalidate>
+<div id="lf-coeff-fields" class="fields">
+<label>斜率 k<input id="lf-k" type="number" inputmode="decimal" min="-4" max="4" step="any" value="2"></label><label>截距 b<input id="lf-b" type="number" inputmode="decimal" min="-6" max="6" step="any" value="1"></label>
+</div>
+<div id="lf-points-fields" class="fields" hidden>
+<fieldset><legend>点 A</legend><label>x <input id="lf-x1" type="number" inputmode="decimal" min="-6" max="6" step="any" value="-2"></label><label>y <input id="lf-y1" type="number" inputmode="decimal" min="-6" max="6" step="any" value="5"></label></fieldset>
+<fieldset><legend>点 B</legend><label>x <input id="lf-x2" type="number" inputmode="decimal" min="-6" max="6" step="any" value="2"></label><label>y <input id="lf-y2" type="number" inputmode="decimal" min="-6" max="6" step="any" value="-3"></label></fieldset>
+</div>
+<div class="probe" id="lf-probe-field"><label>读数位置 x<input id="lf-x" type="number" inputmode="decimal" min="-6" max="6" step="any" value="2"></label></div>
+<div class="row"><button type="submit" id="lf-apply">应用</button><button type="button" id="lf-reset">恢复这组数据</button></div><p class="status" id="lf-input-note" role="status"></p>
+</form>
+<div id="lf-pin-actions" class="row"><button type="button" class="primary" id="lf-pin">留作参考线</button><button type="button" id="lf-unpin" disabled>移除参考线</button></div>
+<div id="lf-guess-area" hidden>
+<fieldset class="guess"><legend>两点决定哪一种线？</legend><div class="row">
+<label><input type="radio" name="lf-guess" value="increasing">递增</label><label><input type="radio" name="lf-guess" value="decreasing">递减</label><label><input type="radio" name="lf-guess" value="constant">水平</label><label><input type="radio" name="lf-guess" value="vertical">竖直</label><label><input type="radio" name="lf-guess" value="coincident">两点重合</label>
+</div></fieldset><button type="button" class="primary" id="lf-check" disabled>核对判断</button></div>
+<p class="status" id="lf-note" role="status">先留当前线，再只改 k 或只改 b。</p>
+</aside>
+<section class="evidence" aria-label="同轴比较证据"><div class="toolbar"><h2>证据</h2><label id="lf-method-toggle" hidden><input type="checkbox" id="lf-method">看拆解</label></div><div id="lf-evidence"></div></section>
+</div>
+<footer><details><summary>模型边界</summary><p>用同一平面直角坐标系，从图、式和两点互相检验。横线可作为常函数对照；竖直线不表示 y 关于 x 的函数；两点重合不能确定唯一一条直线。格窗外没有点，不代表数学没有值。</p></details><a href="../learning/routes.html?route=middle-math&amp;node=linear-coefficients#route-workbench">返回知识路径</a><a href="secant-tangent-lab.html">进阶：把割线往切线逼近</a></footer>
+</main></body></html>

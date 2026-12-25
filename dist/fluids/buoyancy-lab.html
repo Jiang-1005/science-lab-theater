@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#edf6f7"><title>用测力计探究浮力 · 科学实验剧场</title>
+<link rel="stylesheet" href="buoyancy-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script>
+<script defer src="buoyancy-orbit.js"></script><script defer src="buoyancy-core.js"></script><script defer src="buoyancy-evidence.js"></script><script defer src="buoyancy-stage.js"></script><script defer src="buoyancy-lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#buoy-experiment">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=motion&amp;node=buoyancy-measure#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main class="shell">
+  <div class="headline"><h1>用测力计探究浮力</h1><button type="button" id="buoy-full">投屏全屏</button></div>
+  <section class="experiment" id="buoy-experiment" aria-label="浮力与排液量实验">
+    <div class="bench">
+      <section class="station" aria-label="可操作玻璃水槽与测力计">
+        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="buoy-orbit" aria-pressed="true">自由 3D</button><button type="button" id="buoy-side" aria-pressed="false">正侧测量</button><button type="button" id="buoy-view-reset">复位视角</button></div><output id="buoy-angle" aria-label="视角读数"></output><button type="button" id="buoy-exit" hidden>退出全屏</button></div>
+        <div id="buoy-viewport" class="viewport" tabindex="0" aria-label="浮力实验台。拖拉柄升降物块；向四个方向拖动空白，或用键盘方向键环视，包括上方和下方。"><canvas id="buoy-canvas" aria-hidden="true"></canvas><svg id="buoy-side-diagram" role="img" aria-label="水槽正侧测量图" hidden></svg><span id="buoy-interaction" class="interaction">拖拉柄升降物块 · 拖空白转视角</span></div>
+        <dl class="readings"><div><dt>测力计静止读数</dt><dd id="buoy-tension">1.568 N</dd></div><div><dt>液面（距槽底）</dt><dd id="buoy-waterline">8.00 cm</dd></div><div><dt>排开液体的体积</dt><dd id="buoy-volume">0.00 cm³</dd></div></dl>
+      </section>
+      <aside class="console" aria-label="升降与实验条件">
+        <div class="lift-controls">
+        <div class="line"><label for="buoy-bottom">物块底面距槽底</label><output id="buoy-bottom-read">10.00 cm</output></div>
+        <input id="buoy-bottom" type="range" min="3" max="12" step="0.01" value="10">
+        <div class="choices" role="group" aria-label="对照浸没状态"><button id="buoy-air" type="button" aria-pressed="true">空气中</button><button id="buoy-half" type="button" aria-pressed="false">浸一半</button><button id="buoy-submerged" type="button" aria-pressed="false">完全浸没</button></div>
+        </div>
+        <div class="conditions" role="group" aria-label="实验条件">
+        <div class="line"><label for="buoy-mass">同体积物块的质量</label><select id="buoy-mass"><option value="160">160 g</option><option value="200">200 g</option><option value="240">240 g</option></select></div>
+        <div class="line"><label for="buoy-density">液体</label><select id="buoy-density"><option value="1000">水 · 1.00 g/cm³</option><option value="1120">较密液体 · 1.12 g/cm³</option></select></div>
+        </div>
+        <div class="summary"><b>浸没状态</b><span id="buoy-mode" data-kind="air">空气中</span></div>
+        <p id="buoy-note" class="note" role="status">先记下物块在空气中的测力计读数。</p>
+        <label class="vectors"><input type="checkbox" id="buoy-solutions">看受力与读数差</label>
+        <div class="balance" id="buoy-balance" hidden><p id="buoy-difference"></p><p id="buoy-displaced-weight"></p></div>
+        <button class="record" type="button" id="buoy-record">记下这组读数</button>
+      </aside>
+    </div>
+    <section class="journal" id="buoy-journal" hidden aria-labelledby="buoy-journal-title">
+      <div class="journal-head"><h2 id="buoy-journal-title">浸入对照（最近8组）</h2><button type="button" id="buoy-clear">清空</button></div>
+      <div class="table-wrap"><table><thead><tr><th scope="col">状态</th><th scope="col">物块质量</th><th scope="col">液体密度</th><th scope="col">排液体积</th><th scope="col" id="buoy-force-column">测力计读数</th><th scope="col">液面高度</th></tr></thead><tbody id="buoy-log"></tbody></table></div>
+    </section>
+  </section>
+  <footer class="footer"><details><summary>模型边界</summary><p>物块缓慢升降，始终悬挂且不触底。槽中液体没有溢出，液面变化来自物块排开液体。按理想静水模型计算，忽略滑轮摩擦、细线排液、液滴黏附和测力计误差；数值不是实物测量。</p></details><a href="buoyancy-free.html">自由实验 · 改参数</a><a href="../learning/routes.html?route=motion&amp;node=buoyancy-measure#route-workbench">返回原知识点</a></footer>
+</main>
+<noscript><p>开启 JavaScript 后可操作实验台。</p></noscript>
+</body>
+</html>

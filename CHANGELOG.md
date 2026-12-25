@@ -1,0 +1,21 @@
+# Changelog / 更新记录
+
+## Source snapshot 602 (2026-12)
+
+- Independent A/B pendulum release angle controls use the existing finite mathematical pendulum model, with original small-angle contract and simulation clock preserved.
+- Condensation cups add explicit A/B cup and real temperature-meter focus, touch and keyboard selection; actual display surface and visibility govern model-linked reading authority. The two original cups, four parameters, cross-section and stored comparisons remain.
+- Microscope gains real same-scene structural inspection, supported original 3D geometry, front/top/bottom observation and return control. Structural inspection is distinct from optical reading and ordinary experiment controls.
+- Preserve the existing public-source safety cleanup, offline runtime, local CommonJS portability and raster-preview exclusions. A directory item that resolves to its independent experiment is not proof of all native room operations.
+- Source/model tests, independent pages, and integrated campus callback/geometry tests are distinct; this snapshot still has no comprehensive real Chrome/GPU/mobile/classroom validation.
+
+## Initial public-source snapshot (2026-12)
+
+- Preserve the integrated science campus, local independent experiment pages, scientific computation and apparatus source, curriculum and subject-level directories, and teacher card.
+- Keep both acceleration lanes and their model-linked observations; maintain the existing experiment states, recorded comparisons and original controls.
+- Make catalog and pressure handoff navigation portable to the served local origin. The source no longer contains a former account-specific deployment address or internal audit metadata.
+- Retain the local Three.js and Rapier distributions and their license texts.
+- Replace image thumbnails lacking verified redistribution provenance with newly authored SVG teaching illustrations. Exclude historical logs, internal research drafts and optional unpublished avatar/voice production scripts.
+- Remove obsolete CommonJS checkout fallbacks, use the bundled sibling modules, and restore independent Node consumers/graph serialization. Browser model code is unchanged.
+- Provide repeatable static-link, JavaScript syntax, catalog-consistency and standalone model checks. This source snapshot does not establish comprehensive real-device, real-browser or classroom acceptance.
+
+Future entries should list concrete behavior changes, affected experiments, test scope and unresolved regressions rather than internal task identifiers or unverifiable coverage counts.

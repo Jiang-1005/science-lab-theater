@@ -1,0 +1,58 @@
+:root{font:16px/1.5 system-ui,"Noto Sans SC",sans-serif;color:#13303b;background:#eef6f7;--edge:#c5dae0;--ink:#13303b;--quiet:#46616a;--teal:#045a64}
+*{box-sizing:border-box}body{margin:0}main,.mast{width:min(1440px,100%);margin:auto;padding-inline:clamp(12px,2vw,31px)}.mast{display:flex;justify-content:space-between;padding-top:14px;font-size:.84rem}.mast a,footer a,.skip{color:#00535c;font-weight:650}a{text-underline-offset:.18em}.skip{position:absolute;top:-5rem;left:1rem;padding:.4rem;background:#fff;z-index:10}.skip:focus{top:1rem}
+.headline{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:9px 0 13px}h1{font-size:clamp(1.72rem,3.4vw,2.8rem);line-height:1.12;letter-spacing:-.04em;margin:6px 0}h2{font-size:1.05rem;margin:0 0 5px}.console h2:not(:first-child){margin-top:12px}
+.lab{display:grid;grid-template-columns:minmax(0,2.72fr) minmax(282px,1fr);gap:12px;align-items:start}.theater,.console,.notebook{min-width:0;overflow:hidden;border:1px solid var(--edge);background:#fff;border-radius:10px}.console,.notebook{padding:11px}.toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px;padding:7px 9px;border-bottom:1px solid var(--edge);background:#f4f8fa}.views,.buttons{display:flex;gap:7px;flex-wrap:wrap}.viewport{width:100%;height:clamp(345px,45vw,600px);background:#e7f1f3;overflow:hidden;touch-action:none;position:relative}.viewport svg,.viewport canvas{display:block;width:100%;height:100%}.viewport svg[hidden],.viewport canvas[hidden],button[hidden]{display:none!important}.viewport[data-view=data]{background:#f6fafa}#accel-angle{font-size:.8rem;color:var(--quiet);font-variant-numeric:tabular-nums}
+button{min-height:39px;padding:.34rem .63rem;border:1px solid #a4c3cb;border-radius:6px;color:var(--ink);background:white;font:650 .83rem/1.3 system-ui,sans-serif;cursor:pointer}button:hover:not(:disabled),button[aria-pressed=true]{background:#e2f1f2;color:#004d58;border-color:#76acb7}button.primary:not(:disabled){color:white;background:var(--teal);border-color:var(--teal)}button:disabled{cursor:default;background:#f1f4f4;color:#667981}:where(button,input,a,[tabindex],summary):focus-visible{outline:3px solid #1b8190;outline-offset:2px}.hint{font-size:.81rem;color:var(--quiet);margin:.4rem 0}.hint[data-error=true]{color:#963207}.theater>.hint{padding:0 10px}.readouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px 10px}.readout{display:grid;gap:.23rem;padding:8px 9px;border-radius:7px;font-size:.88rem;border:1px solid #c6dee6;background:#eaf5fc}.readout.a{background:#fff5e7;border-color:#efd4b2}.readout strong{display:block;font-size:clamp(1.36rem,3.15vw,2.56rem);line-height:1.13;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.readout strong[data-state=overrange],.readout strong[data-state=dry]{font-size:clamp(1.12rem,2.34vw,2.05rem)}.readout small{color:var(--quiet)}.model{padding:3px 10px 10px;font-size:.85rem}.model summary,footer summary{cursor:pointer}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:6px 0 9px}.fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}.fields label{display:flex;flex-direction:column;min-width:0;font-size:.8rem;font-weight:660}.fields small{font-size:.76rem;margin-bottom:3px;color:var(--quiet);font-weight:520}.fields input{width:100%;min-height:39px;margin-top:auto;padding:5px 6px;border:1px solid #aac4cb;border-radius:5px;text-align:right;color:var(--ink);background:#f9fbfc;font:inherit}.fields input[aria-invalid=true]{border-color:#ad421c;background:#fff0e5}.trial{border-top:1px solid var(--edge);margin-top:10px;padding-top:8px}.trial .buttons{margin-bottom:8px}.notebook{grid-column:1/-1}.table-wrap{overflow:auto}.table-wrap table{min-width:630px;width:100%;border-collapse:collapse;font-size:.86rem;font-variant-numeric:tabular-nums}.table-wrap th,.table-wrap td{padding:.42rem;text-align:right;border-bottom:1px solid var(--edge)}.table-wrap th:first-child,.table-wrap td:first-child{text-align:left}footer{display:flex;justify-content:space-between;gap:18px;margin:14px 0 28px;font-size:.84rem}footer details{max-width:80ch}.lab:fullscreen{background:#eef6f7;padding:10px;overflow:auto;align-content:start}.lab:fullscreen .viewport{min-height:48vh}
+@media(max-width:760px){.lab{grid-template-columns:minmax(0,1fr)}.viewport{height:clamp(295px,84vw,440px)}.viewport[data-view=data]{height:clamp(338px,111vw,445px)}}
+
+.model svg{width:100%;height:clamp(245px,42vw,385px);display:block}
+
+.live{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 10px;background:#f4f9fa;font-size:.85rem;color:var(--quiet)}.live strong{display:block;color:var(--ink);font-size:clamp(1.21rem,2.5vw,1.95rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.run{border-top:1px solid var(--edge);padding-top:8px;margin-top:8px}.run label,.toolbar label{font-size:.84rem}.run input[type=range]{width:100%;accent-color:var(--teal)}.evidence{grid-column:1/-1;background:white;border-radius:10px;border:1px solid var(--edge);min-width:0;overflow:hidden}.graph svg{display:block;width:100%;height:clamp(285px,36vw,430px)}.probes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 10px 12px}.probes label{min-width:0;font-size:.82rem}.probes input,.probes select{width:100%;font:inherit;color:var(--ink);margin-top:3px;padding:5px;border-radius:6px;border:1px solid var(--edge);min-height:39px}.jump{display:none}.pad{padding:0 10px}#accel-controls{scroll-margin-top:8px}
+@media(max-width:760px){.jump{display:inline-block;color:var(--teal);font-size:.83rem}.graph svg{height:clamp(320px,96vw,415px)}}
+
+.viewport[data-view=data]{touch-action:pan-y}
+
+@media(min-width:761px){.viewport{height:clamp(312px,35vw,484px)}}
+
+.bench-note{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px}
+.main-fields{margin-top:0}
+.fields small{display:inline;margin-left:2px}
+.state-buttons{display:grid;grid-template-columns:1.15fr .85fr 1.1fr .85fr;gap:5px}
+.state-buttons button{min-width:0;padding-inline:3px;white-space:nowrap}
+.precision{border-top:1px solid var(--edge);margin-top:7px}
+.precision summary{min-height:40px;display:list-item;align-content:center;font-size:.82rem;cursor:pointer}
+.run label+label{display:block;margin-top:7px}
+@media(max-width:760px){
+  .mast{padding-top:6px}
+  .headline{margin:3px 0 6px;gap:7px}
+  .headline h1{font-size:clamp(1.32rem,6.3vw,1.83rem);margin:3px 0}
+  .headline button{min-height:40px;flex:none}
+  .lab{gap:6px}
+  .theater .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;padding:4px 6px}
+  .theater .views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .theater .views button{min-width:0;min-height:44px;padding-inline:2px;white-space:nowrap;font-size:.75rem}
+  .theater #accel-angle{font-size:.69rem;white-space:nowrap}
+  .theater #accel-exit-full{grid-column:1/-1;justify-self:end}
+  .viewport,.viewport[data-view=data]{height:clamp(224px,68vw,358px)}
+  .live{padding:5px 8px;font-size:.78rem;gap:5px}
+  .live strong{font-size:clamp(1.09rem,4.8vw,1.4rem);line-height:1.14}
+  .bench-note{min-height:30px;padding-inline:8px}
+  .bench-note .hint{margin:2px 0;font-size:.76rem}
+  .bench-note .jump{display:inline-flex;align-items:center;min-height:30px;font-size:.76rem;white-space:nowrap}
+  .console{padding:7px}
+  .main-fields{margin-bottom:7px}
+  .main-fields input,.state-buttons button,.precision summary{min-height:44px}
+  #accel-status{margin:5px 0}
+}
+
+/* A genuinely wrapped narrow readout takes its own height instead of
+   shrinking the graph and its type to fit the ordinary card. */
+.graph svg[data-motion-wrapped="true"]{height:auto}
+
+/* Appears only for a cropped zoomed experiment; never shifts the viewport. */
+#accel-aim-cart{position:absolute;inset-block-end:10px;inset-inline-end:10px;min-block-size:44px;z-index:2;background:#fafffff2;border-color:#8daeb8;color:#164952;touch-action:manipulation}
+#accel-aim-cart[data-dock=left]{inset-inline-start:10px;inset-inline-end:auto}
+
+/* Preserve the accepted exact reference text inside the existing hint. */
+#accel-reference{overflow-wrap:anywhere}

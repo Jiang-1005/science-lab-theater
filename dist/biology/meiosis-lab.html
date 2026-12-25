@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>减数分裂 · 科学实验剧场</title><link rel="stylesheet" href="meiosis-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script><script defer src="meiosis-core.js"></script><script defer src="meiosis-stage.js"></script>
+<script defer src="meiosis-evidence.js"></script><script defer src="meiosis-lab.js"></script>
+</head><body>
+<a class="skip" href="#me-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=high-biology&amp;node=meiosis-model#route-workbench">知识与实验</a><h1>减数分裂</h1><button id="me-full" type="button">全屏</button></header>
+<main>
+<div class="lab" id="me-lab" aria-label="两轮分开染色体的课堂模型">
+<section class="theater" aria-label="细胞和染色体三维舞台">
+<div class="tools"><div class="buttons" role="group" aria-label="观察视图"><button id="me-orbit" type="button" aria-pressed="true">自由 3D</button><button id="me-front" type="button" aria-pressed="false">正视</button></div>
+<div class="buttons" role="group" aria-label="三维手势"><button id="me-mode-orbit" type="button" aria-pressed="true">环视</button><button id="me-mode-place" type="button" aria-pressed="false">摆放</button></div>
+<button id="me-exit" type="button" hidden>退出全屏</button></div>
+<div id="me-viewport" class="viewport"><canvas id="me-canvas" tabindex="0" aria-describedby="me-angle me-view-note" aria-label="三维细胞模型，可环视或摆放染色体"></canvas>
+<div id="me-fallback" role="status" hidden></div><div id="me-ghost" class="ghost" aria-hidden="true" hidden></div></div>
+<span id="me-angle" class="sr-only"></span><p id="me-view-note" class="sr-only"></p>
+</section>
+<aside class="panel" aria-label="分裂操作和稳定计数">
+<div class="tools phase"><h2 id="me-phase">复制前</h2>
+<div class="buttons"><label class="sr-only" for="me-n">同源对数 n</label><select id="me-n"><option value="2">2 对</option><option value="3">3 对</option></select><button type="button" id="me-reset">重开</button></div></div>
+<div id="me-readings" class="readings" role="group" tabindex="-1" aria-label="上一个稳定阶段的染色体和染色单体计数"></div>
+<div class="buttons phase-actions">
+<button id="me-copy" type="button" class="primary">复制一次</button><button id="me-commit" type="button" class="primary" hidden disabled>确认本轮</button><button id="me-next-round" type="button" class="primary" hidden>开始第二轮</button><button id="me-undo" type="button" disabled hidden>收回所选</button>
+</div>
+<p id="me-message" class="hint" role="status"></p>
+<div id="me-targets" class="target-list" role="group" aria-label="放入目标细胞"></div>
+<div id="me-units" class="pick-list" role="group" aria-label="选择当前可分配的染色体"></div>
+<p id="me-selection" class="hint" aria-live="polite"></p>
+<details class="camera-options"><summary>机位</summary><div class="buttons" role="group" aria-label="相机"><button id="me-yaw" type="button">横转 30°</button><button id="me-pitch" type="button">竖转 30°</button><button id="me-view-reset" type="button">复位视角</button></div></details>
+</aside>
+<details class="evidence"><summary>记录与核对</summary><section aria-label="每个细胞的计数和实验记录">
+<div class="tools"><div class="buttons"><button type="button" id="me-save">记录这一阶段</button><button type="button" id="me-save-rejection" hidden>记下这次反例</button><button type="button" id="me-clear" disabled>清空记录</button></div></div>
+<div id="me-evidence"></div>
+<fieldset class="guess"><legend>第一轮正常应分开什么？</legend><label><input type="radio" name="me-guess" value="homologs">同源染色体</label><label><input type="radio" name="me-guess" value="sisters">姐妹染色单体</label></fieldset>
+<button id="me-check" type="button" disabled>核对分开的对象</button><p id="me-evidence-status" class="hint" role="status"></p>
+</section></details></div>
+<footer><details><summary>模型边界</summary><p>只看抽象的稳定阶段。相连的姐妹染色单体组成一条已复制染色体；第二轮前不再复制。本页不做染色体交换，不替代观察装片，也不把四个模型终点都称为配子。</p></details><a href="../learning/routes.html?route=high-biology&amp;node=meiosis-model#route-workbench">返回知识路径</a></footer>
+<p id="me-full-status" class="hint" role="status"></p>
+</main></body></html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>同分，谁更可靠？｜科学实验剧场</title>
+  <link rel="stylesheet" href="ai-reliability-lab.css">
+</head>
+<body>
+<main>
+  <header class="mast">
+    <h1>同分，谁更可靠？</h1>
+    <a href="../learning/routes.html?route=method&amp;node=apply-evidence#route-workbench">学习路径</a>
+  </header>
+  <div class="bench">
+    <section class="stage" aria-label="虚构工具甲、乙的图签检验台">
+      <div id="reliability-viewport">
+        <canvas id="reliability-canvas" tabindex="0" aria-label="三维展馆检验台。方向键转向，Home回正面。"></canvas>
+        <svg id="reliability-diagram" viewBox="0 0 820 370" aria-label="二维展馆检验台" hidden></svg>
+      </div>
+      <div class="view" id="view-tools">
+        <button type="button" id="view-front" aria-pressed="true">正面</button>
+        <button type="button" id="view-top" aria-pressed="false">俯视</button>
+        <span id="reliability-orientation" data-azimuth="0" data-elevation="28">正面</span>
+      </div>
+      <p id="diagram-status" hidden>二维视图 · 核对结果相同</p>
+    </section>
+    <section class="panel" aria-label="图签核对">
+      <div class="toolbar">
+        <label for="case-set">图签</label>
+        <select id="case-set"><option value="set1">第一套</option><option value="set2">第二套</option></select>
+        <button type="button" id="reset-lab">重来</button>
+      </div>
+      <div class="verdict">
+        <div id="verdict-before">
+          <h2>开馆前，你先选哪台虚构工具？</h2>
+          <div class="predict">
+            <button type="button" id="pick-a" aria-pressed="false">甲</button>
+            <button type="button" id="pick-b" aria-pressed="false">乙</button>
+            <button type="button" class="accent" id="reveal-tool">核对结果</button>
+          </div>
+        </div>
+        <div id="result-bench" role="region" aria-label="两种工具的核对结果" hidden>
+          <div class="results">
+            <div id="tool-a"><div class="result-title"><b>甲</b><output id="score-a"></output></div>
+              <div class="fault">漏放 <output id="miss-a"></output> · 误拦 <output id="block-a"></output></div>
+              <p>损失 <output id="loss-a"></output></p>
+            </div>
+            <div id="tool-b"><div class="result-title"><b>乙</b><output id="score-b"></output></div>
+              <div class="fault">漏放 <output id="miss-b"></output> · 误拦 <output id="block-b"></output></div>
+              <p>损失 <output id="loss-b"></output></p>
+            </div>
+          </div>
+          <p id="who-wins"></p>
+          <details class="weights">
+            <summary>改一改错误代价</summary>
+            <label for="miss-cost">漏放一张 <output id="miss-weight">3</output> 点</label>
+            <input type="range" id="miss-cost" min="1" max="5" step="1" value="3">
+            <label for="block-cost">误拦一张 <output id="block-weight">1</output> 点</label>
+            <input type="range" id="block-cost" min="1" max="5" step="1" value="1">
+          </details>
+        </div>
+        <p id="guess-status" class="quiet" role="status" aria-live="polite"></p>
+      </div>
+      <div class="inspect">
+        <label for="case-select">查图签（图形仅索引，按记录核对）</label>
+        <select id="case-select"></select>
+        <p id="case-verdict"></p>
+      </div>
+      <details class="proof" id="verify-ledger" hidden>
+        <summary>看核对记录</summary>
+        <div id="verification-evidence"></div>
+      </details>
+    </section>
+  </div>
+  <footer><details>
+    <summary>教研资料</summary>
+    <p>两台是虚构工具。可核对的10张有基准；缺资料的那张不计正确率。代价用课堂点数，不代表真实损失。</p>
+    <a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=80">实验目录第十五章第9项：人工智能工具的可靠性验证</a>
+  </details></footer>
+  <noscript>开启 JavaScript 后可操作教具。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="ai-reliability-core.js"></script>
+<script src="ai-reliability-evidence.js"></script>
+<script src="ai-reliability-stage.js"></script>
+<script src="ai-reliability-lab.js"></script>
+</body>
+</html>

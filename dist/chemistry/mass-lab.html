@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>气体出了秤盘 · 科学实验剧场</title>
+<link rel="stylesheet" href="mass-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="mass-core.js"></script>
+<script defer src="mass-stage.js"></script>
+<script defer src="mass-evidence.js"></script>
+<script defer src="mass-atoms.js"></script>
+<script defer src="mass-lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#mass-experiment">跳到教具</a>
+<header class="mast">
+<a href="../learning/routes.html?route=solutions&amp;node=mass-conservation#route-workbench">‹ 教具</a>
+<h1>质量守恒</h1>
+<button class="quiet" id="mass-fullscreen" type="button">全屏</button>
+</header>
+<main>
+<div id="mass-experiment" class="lab" aria-label="质量守恒实验">
+<section class="theater" aria-label="双秤比较">
+<div class="toolbar">
+<div class="views" role="group" aria-label="视角"><button id="mass-orbit" aria-pressed="true" type="button">自由 3D</button><button id="mass-front" aria-pressed="false" type="button">正面数据</button><button id="mass-pair-mode" aria-pressed="false" aria-label="反应物配对尺" type="button">配对尺</button><button id="mass-view-reset" type="button">复位</button></div>
+<div class="toolbar-end">
+<span id="mass-angle" hidden aria-label="视角读数"></span>
+<button class="stage-play" id="mass-stage-play" type="button">演示</button>
+<button id="mass-cancel" type="button" disabled>取消</button>
+</div>
+<button id="mass-exit-full" hidden type="button">退出全屏</button>
+</div>
+<div id="mass-viewport" class="viewport" tabindex="0" aria-label="双秤台，拖动或方向键旋转，加减号缩放；1 看甲，2 看乙，Home 还原">
+<canvas id="mass-canvas" aria-hidden="true"></canvas>
+<div id="mass-fallback" class="fallback" hidden><svg id="mass-evidence" viewBox="0 0 640 320" role="img" aria-label="两台秤的质量证据"></svg><div id="mass-pair-diagram" class="mass-pair-diagram" hidden role="img" aria-label="两种反应物共用一把毫摩尔刻度尺">
+<strong>1:1 配对尺 <small>mmol</small></strong><div class="mp-labels"><span>0</span><span id="mass-pair-max">—</span></div>
+<div class="mp-item"><span>NaHCO<sub>3</sub></span><div class="mp-track"><i id="mass-pair-used-b"></i><b id="mass-pair-res-b"></b></div></div>
+<div class="mp-item"><span>CH<sub>3</sub>COOH</span><div class="mp-track"><i id="mass-pair-used-a"></i><b class="acid" id="mass-pair-res-a"></b></div></div></div></div>
+</div>
+<div id="mass-pair-ledger" class="mass-pair-ledger" hidden><span>各已反应 <strong id="mass-pair-extent">—</strong></span><span>余 NaHCO<sub>3</sub> <strong id="mass-pair-left-b">—</strong></span><span>余 CH<sub>3</sub>COOH <strong id="mass-pair-left-a">—</strong></span></div>
+<div class="reading-band">
+<div class="scales" id="mass-primary-ledger" role="group" aria-label="双秤读数、乙组逸出 CO₂ 与总计">
+<div class="scale retained"><span id="mass-abs-left">甲秤</span><strong id="mass-retained">—</strong></div>
+<div class="scale open"><span id="mass-abs-right">乙秤</span><strong id="mass-open">—</strong></div>
+<div class="scale outside"><span>秤外 CO₂</span><strong id="mass-escaped">—</strong></div>
+<div class="scale total"><span>乙组合计</span><strong id="mass-accounted">—</strong></div>
+</div>
+<div class="progress-control">
+<label for="mass-progress">演示进度 <output id="mass-pct" for="mass-progress">0%</output></label>
+<input id="mass-progress" type="range" min="0" max="100" step="1" value="0" aria-describedby="mass-progress-note">
+<p id="mass-progress-note" class="hint">不对应真实反应时间</p>
+</div>
+</div>
+<div id="mass-delta-ledger" class="mass-delta-ledger" hidden><span id="mass-delta-baseline"></span><span>甲变化 <strong id="mass-delta-retained"></strong></span><span>乙变化 <strong id="mass-delta-open"></strong></span></div>
+<details class="measure-details" id="mass-measure-details">
+<summary>质量明细</summary>
+<div class="ledger" aria-label="其他模型读数">
+<div><span>每组起始质量</span><strong id="mass-before">—</strong></div>
+<div><span>生成 CO₂</span><strong id="mass-gas">—</strong></div>
+<div><span>乙组称量范围内 CO₂</span><strong id="mass-open-gas-retained">—</strong></div>
+</div>
+<p class="hint" id="mass-equation">秤内外与起始质量对照。</p>
+<p id="mass-view-help" class="hint">拖动环视 · 滚轮或双指缩放 · 视角不改变读数</p>
+</details>
+<details class="atoms" id="mass-atom-details">
+<summary>按元素核对</summary>
+<div class="table-wrap" tabindex="0" aria-label="元素账本"><table>
+<thead><tr><th scope="col">原子（mmol）</th><th scope="col">初始</th><th scope="col">乙秤内</th><th scope="col">乙秤外</th><th scope="col">内外合计</th></tr></thead><tbody id="mass-atoms"></tbody></table></div>
+<p class="hint" id="mass-atoms-note">这里只数原子，不把装置基重当成反应物。</p>
+</details>
+</section>
+<aside class="console" aria-label="实验控制">
+<form id="mass-form" novalidate autocomplete="off">
+<h2>实验参数</h2>
+<div class="fields">
+<label>碳酸氢钠的物质的量 <small>mmol</small><input id="mass-bicarbonate" type="number" inputmode="decimal" min="0" max="150" step="any" value="50"></label>
+<label>乙酸的物质的量 <small>mmol</small><input id="mass-acid" type="number" inputmode="decimal" min="0" max="150" step="any" value="60"></label>
+<label>装置基重 <small>g</small><input id="mass-tare" type="number" inputmode="decimal" min="50" max="200" step="any" value="100"></label>
+<label>乙组气体逸出比例 <small>%</small><input id="mass-escape" type="number" inputmode="decimal" min="0" max="100" step="any" value="100"></label>
+</div>
+<button id="mass-apply" type="submit">应用参数</button>
+<p id="mass-config" class="hint" role="status"></p>
+</form>
+<div class="run">
+<div class="run-buttons">
+<button class="start" id="mass-start" hidden type="button">开始演示</button>
+<button id="mass-delta-set" type="button" aria-controls="mass-delta-ledger">双秤置零</button><button id="mass-delta-clear" type="button" aria-controls="mass-delta-ledger" hidden>恢复绝对秤读</button><button id="mass-reset" type="button">演示回到 0%</button>
+</div>
+<p id="mass-status" role="status">可先预测哪台秤会变轻。</p>
+<button id="mass-save" type="button" disabled>记录终态</button>
+</div>
+</aside>
+<section class="notebook" aria-label="实验记录">
+<h2>对照记录</h2>
+<div class="table-wrap" tabindex="0" aria-label="记录表，窄屏可左右滚动"><table>
+<thead><tr><th scope="col">投料（mmol）</th><th scope="col">基重</th><th scope="col">逸出比例</th><th scope="col">甲秤</th><th scope="col">乙秤</th><th scope="col">乙秤外</th><th scope="col">乙组总计</th></tr></thead><tbody id="mass-records"></tbody>
+</table></div>
+<p class="hint" id="mass-journal-hint">记录一次终态，再只改一个参数。</p>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>反应按一比一的化学计量关系建模。碳酸氢钠与乙酸生成乙酸钠、二氧化碳和水；不计空气浮力、蒸发、气体溶解、压强、温度或真实反应速率。秤外不等于消失，泡点数量不用于计量。固体团粒的总体积用于比较剩余固体量，不代表实际粒数或实测体积。这是纯虚拟的称量账，不是实物装置操作指南。</p></details><a href="../learning/routes.html?route=solutions&amp;node=mass-conservation#route-workbench">返回知识路径</a></footer>
+</main>
+</body>
+</html>

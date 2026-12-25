@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>冷锋与抬升 · 科学实验剧场</title>
+<link rel="stylesheet" href="cold-front-lab.css"><script defer src="cold-front-core.js"></script><script defer src="cold-front-diagram.js"></script><script defer src="cold-front-evidence.js"></script><script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="../exhibits/apparatus-viewport.js"></script><script defer src="cold-front-volume.js"></script><script defer src="cold-front-lab.js"></script><script defer src="../learning/k12-bench-return.js"></script></head>
+<body><a class="skip" href="#cf-lab">跳到教具</a><header class="mast"><a data-k12-return href="../learning/routes.html?route=high-geography&amp;node=cold-front-lift#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>冷锋与抬升</h1><button type="button" id="cf-full">投屏全屏</button></div><p id="cf-full-note" class="status" role="status"></p>
+<div class="lab" id="cf-lab">
+<section class="diagram" aria-label="冷锋的地面图和垂直剖面">
+<div class="toolbar"><h2>冷锋</h2><div id="cf-views" class="model-tabs row" role="group" aria-label="冷锋视图" hidden><button type="button" id="cf-solid" aria-pressed="false">气团</button><button type="button" id="cf-cutaway" aria-pressed="false">切面</button><button type="button" id="cf-flat" aria-pressed="true">剖面图</button></div><button id="cf-exit-full" type="button" hidden>退出全屏</button></div>
+<div class="model-tray" id="cf-model" hidden><canvas id="cf-canvas" tabindex="0" aria-label="冷锋三维气团和抬升路径。拖示踪点调两组的共同抬升，拖蓝色三角移锋线。拖空白或用方向键旋转。"></canvas><span class="model-science-note" id="cf-science-note">竖向放大 10 倍 · 拖示踪点调抬升，拖蓝色三角移锋线</span></div>
+<div id="cf-diagram"></div>
+<div class="front-control"><label for="cf-front">地面锋线 <output id="cf-front-read" for="cf-front">30 km</output></label><input id="cf-front" type="range" min="10" max="50" step="1" value="30" aria-label="地面锋线位置，千米"></div>
+<p class="status diagram-note" id="cf-diagram-note">地面三角表示锋线推进方向；剖面斜箭头跟着暖空气。两者表示不同对象。</p>
+</section>
+<aside class="panel" aria-labelledby="cf-settings-title"><h2 id="cf-settings-title">让两团暖空气作对照</h2>
+<form id="cf-form" novalidate>
+<div class="fields">
+<label>近地温度 <small>°C</small><input type="number" id="cf-temperature" min="16" max="34" step="any" inputmode="decimal" value="20"></label>
+<label>相同抬升 <small>m</small><input type="number" id="cf-lift" min="0" max="2000" step="any" inputmode="decimal" value="700"></label>
+<label>A 组露点 <small>°C</small><input type="number" id="cf-dewA" min="0" max="34" step="any" inputmode="decimal" value="16"></label>
+<label>B 组露点 <small>°C</small><input type="number" id="cf-dewB" min="0" max="34" step="any" inputmode="decimal" value="12"></label>
+</div>
+<p class="status">在同样温度下，露点越高，空气越湿。</p>
+<div class="row"><button type="submit" id="cf-apply">应用条件</button><button type="button" id="cf-reset">恢复默认</button></div><p class="status" id="cf-input-note" role="status"></p>
+</form>
+<fieldset class="guess"><legend>哪组达到近似饱和条件？</legend><div class="row">
+<label><input type="radio" name="cf-guess" value="a">仅 A</label><label><input type="radio" name="cf-guess" value="b">仅 B</label><label><input type="radio" name="cf-guess" value="both">两组都达到</label><label><input type="radio" name="cf-guess" value="none">两组都没达到</label>
+</div></fieldset><button type="button" class="primary" id="cf-check" aria-expanded="false" aria-controls="cf-evidence">看两组读数</button><p id="cf-note" class="status" role="status">可先判断再核对，也可直接看两组读数。</p>
+</aside>
+<section class="evidence" aria-label="两组抬升与凝结阈值的定量证据"><div class="toolbar"><h2>抬到多高，才够？</h2><label id="cf-method-toggle" hidden><input type="checkbox" id="cf-method">看估算方法</label></div><div id="cf-evidence"></div></section>
+</div>
+<footer><details><summary>哪里不是天气预报？</summary><p>这是理想气团的课堂估计，只比较是否到达近似凝结条件。它不表示一定成云、一定降雨，也不算降水量或预报位置。地形、稳定性、气团混合等实际条件未加入。</p>
+<ul><li><a href="https://journals.ametsoc.org/view/journals/atsc/74/12/jas-d-17-0102.1.xml">Romps（2017）引言式 (1)，凝结高度的经验估式</a></li><li><a href="https://www.weather.gov/spotterguide/ingredients">美国国家气象局，冷锋抬升与天气条件</a></li></ul></details><a data-k12-return href="../learning/routes.html?route=high-geography&amp;node=cold-front-lift#route-workbench">返回知识路径</a></footer>
+</main></body></html>

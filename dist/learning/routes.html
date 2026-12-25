@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f4f8fa">
+<title>知识与实验 · 科学实验剧场</title><link rel="stylesheet" href="../theater.css"><link rel="stylesheet" href="../daylight.css"><link rel="stylesheet" href="routes.css">
+<script defer src="routes-data.js"></script><script defer src="routes-facets.js"></script><script defer src="routes.js"></script></head>
+<body class="route-page">
+<a class="skip" href="#route-workbench">跳到当前教具与路径</a>
+<header class="top container"><a class="brand" href="../index.html"><span aria-hidden="true">◈</span> 科学实验剧场</a><nav aria-label="剧场导航"><a href="../lessons/index.html">课堂讲台</a><a href="index.html">实验清单</a><a href="practice.html">建模规范</a></nav></header>
+<main class="container">
+<header class="route-hero"><h1 id="route-title">知识与实验</h1></header>
+<section class="route-workbench" id="route-workbench" aria-label="当前教具与学习路径">
+ <details id="route-browser" class="route-browser" hidden>
+  <summary id="route-browser-label"><span>按学科和年级筛</span><small id="route-browser-total" aria-hidden="true"></small></summary>
+  <div class="route-browser-panel">
+   <form class="route-filter" id="route-filter" aria-label="按学段、学科和年级筛" hidden>
+    <label for="route-stage">学段<select id="route-stage" name="stage"></select></label>
+    <label for="route-subject">学科<select id="route-subject" name="subject"></select></label>
+    <label for="route-grade">年级<select id="route-grade" name="grade"></select></label>
+   </form>
+   <div class="route-result-head"><p id="route-result-count" role="status" aria-live="polite" aria-atomic="true"></p><button type="button" id="route-filter-clear" hidden>清除筛选</button></div>
+   <p id="route-filter-context" class="route-filter-context" hidden></p>
+   <nav id="route-tabs" class="route-tabs" aria-label="匹配的学习路径"></nav>
+  </div>
+ </details>
+ <div class="route-content">
+  <article id="route-detail" class="route-detail" aria-labelledby="node-title" hidden></article>
+  <details id="route-steps" class="route-steps" hidden>
+   <summary id="route-steps-label">路径步骤</summary>
+   <section class="route-track" id="route-track" aria-label="本主题知识节点"></section>
+  </details>
+ </div>
+ <noscript><p>如未开启 JavaScript，可直接使用<a href="../lessons/classroom.html?id=optics&amp;from=knowledge">凸透镜课堂</a>，或查看<a href="index.html">实验清单</a>。</p></noscript>
+</section>
+<details class="sources" id="sources"><summary>教材、课标与图谱来源</summary><div id="route-sources"></div></details>
+</main>
+<footer class="container route-footer"><span>站内读数是模型输出，不替代实物实验或教研签收。</span><a href="../index.html">返回实验剧场</a></footer>
+</body></html>

@@ -1,0 +1,61 @@
+:root{color-scheme:light;font:16px/1.45 "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#263c3f;background:#f7faf7;--line:#d7e2dd;--tone:#285d58}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{max-width:1450px;margin:auto;padding:clamp(12px,2.75vw,40px)}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 12px}
+h1{font-size:clamp(24px,3.2vw,45px);font-weight:730;line-height:1.03;letter-spacing:-.03em;margin:0}
+a{color:#285d58;text-decoration-thickness:1px;text-underline-offset:.22em}
+header>a{font-size:.87rem;white-space:nowrap}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) clamp(255px,25vw,320px);gap:clamp(12px,2vw,28px);align-items:start}
+.model,.controls{min-width:0}
+.model{position:relative}
+.viewport{position:relative;isolation:isolate;height:min(70vh,725px);height:min(70svh,725px);min-height:420px;overflow:hidden;border:1px solid #dbe5de;border-radius:20px;background:radial-gradient(ellipse at 46% 25%,#fafbf7 0%,#edf4ef 75%,#e5eae4 100%);}
+canvas,#pendulum-diagram{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas{touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#pendulum-diagram svg{width:100%;height:100%;display:block}
+.views{position:absolute;z-index:1;right:8px;bottom:8px;display:flex;gap:4px}
+button{font:inherit;min-height:42px;border:1px solid var(--line);border-radius:10px;background:#fcfef9;color:#295454;cursor:pointer;padding:6px 12px}
+button:hover{background:#e9f4ee}
+.views button{min-width:42px;font-size:.82rem;padding:3px 8px;background:#fffff7ed}
+.views button[aria-pressed=true],#speed[aria-pressed=true]{border-color:#618a84}
+:focus-visible{outline:2px solid #185d50;outline-offset:2px}
+canvas:focus-visible{outline-offset:-4px}
+.controls{padding-top:2px}
+.dials,details[open]#other-conditions{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:10px;align-items:center}
+.dials{margin:0 0 9px;font-weight:650;font-size:.87rem}
+.dials label,details label{display:flex;justify-content:space-between;column-gap:7px}
+.dials output,details output{font-weight:500;color:#435f59;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+input[type=range]{width:100%;height:40px;margin:0;accent-color:#347364}
+.meters{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 0 8px}
+.meter{position:relative;display:grid;grid-template-columns:24px 1fr min-content;align-items:center;gap:4px;font-size:.8rem;padding:7px 3px 0;border-top:1px solid var(--line)}
+.meter b{place-self:start;width:24px;height:24px;display:grid;place-items:center;border:1px solid #91aea5;border-radius:50%;font-size:.83rem}
+.meter output{font-size:1.15rem;font-weight:650;font-variant-numeric:tabular-nums;color:#264b48;white-space:nowrap}
+.meter .lap-row{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 6px}
+.meter output.lap{font-size:.75rem;font-weight:500;color:#4b6863}
+.meter output.period{font-size:.8rem;color:#285d58}
+.meter[data-done=true] b{background:#dceee4}
+#pendulum-note{margin:0 0 9px;min-height:1.45em;font-weight:640;font-size:.88rem}
+.actions{display:flex;gap:6px}
+#run{flex:1;background:var(--tone);border-color:var(--tone);color:white}
+#run:hover{background:#1f504a}
+#speed{min-width:47px;font-variant-numeric:tabular-nums}
+details{margin-top:10px;font-size:.82rem;color:#3d5d52}
+summary{cursor:pointer;width:max-content;max-width:100%;padding:7px 0}
+details#other-conditions>summary{grid-column:1/-1}
+footer p{margin:0 0 6px;max-width:62ch}
+@media(max-width:740px){
+main{padding:10px 11px 15px}
+header{margin-bottom:8px}
+.bench{display:block}
+.viewport{min-height:255px;height:48svh;max-height:450px;border-radius:14px}
+.model .views{position:static;justify-content:flex-end;padding-top:4px}
+.model .views button{min-height:44px}
+.controls{padding-top:6px}
+.dials{margin-bottom:3px}
+input[type=range]{height:34px}
+.meters{padding-bottom:5px}
+#pendulum-note{margin-bottom:6px}
+details{margin-top:5px}
+}

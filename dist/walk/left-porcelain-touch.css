@@ -1,0 +1,5 @@
+/* Native controls own their real touch/scroll interactions while an actual
+ * left slot is active. The actual 3D canvas still suppresses page gestures;
+ * generic walker input guards remain the sole route/camera pause. */
+#viewport[data-left-porcelain-slot]{touch-action:auto}
+#viewport[data-left-porcelain-slot] #view{touch-action:none}

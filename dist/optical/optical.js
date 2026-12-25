@@ -1,0 +1,2807 @@
+/* Renderer-independent native optical workbench model.
+ * Original geometry and beam construction moved here, not duplicated.
+ * A host supplies THREE, pure optics core, texture-canvas factory and a
+ * real parent. There is no renderer, camera, DOM control or animation loop.
+ */
+(function(root){
+'use strict';
+function create({T,E,sourceAssembly,observation,makeCanvas}={}){
+ if(!E?.bounds||typeof makeCanvas!=='function')throw new TypeError('Optical model needs the original core and a texture canvas factory.');
+ const B=E.bounds||{minX:-24,maxX:24,minY:-16,maxY:16},rad=Math.PI/180,deg=1/rad,
+   clamp=(v,l,h)=>Math.min(h,Math.max(l,v)),
+   rayY=1.32,tableDeck={thickness:.12,center:.015,overhang:.18,sheetY:.084};
+ let scene=E.normalize(E.presets.dispersion()),preset='dispersion',selected=null;
+ const opticsRef=()=>scene.objects.find(o=>o.id===selected),rigHeight=()=>preset==='focus'?4.4:1,beamHeight=()=>rayY*rigHeight();
+ let glScene=null,board,rayLayer,flareLayer,edgeSeatGroup,edgeSeatBox,edgeSeatAlloy,edgeSeatRib,stockSeatGroup,stockSeatKey='';
+ const shapes=new Map(),textures=[];
+ let parent=null,isDirect=false,anisotropy=1,visible=true,working=false,retired=false,revision=0;
+ const slabGauge=d=>preset==='slab'&&observation?.parallelGlass(d,opticsRef());
+function wcolor(nm){
+ if(typeof E.color==='function'){
+   const c=E.color(nm);
+   if(typeof c==='string'&&(c[0]==='#'||c.startsWith('rgb')||c.startsWith('hsl')))return c;
+   if(Number.isFinite(c))return '#'+(c&0xffffff).toString(16).padStart(6,'0');
+   if(Array.isArray(c))return 'rgb('+c.slice(0,3).map(v=>Math.round(Math.min(255,v>1?v:v*255))).join(',')+')';
+ }
+ const colors=[[400,'#9b7cff'],[440,'#7c8cff'],[480,'#53bef9'],[520,'#66ecbc'],[560,'#e3ed72'],[600,'#ffb16b'],[650,'#fa6e5f'],[700,'#ff5252']];
+ const n=clamp(+nm||550,400,700),i=colors.findIndex(c=>c[0]>=n);
+ if(i<=0)return colors[0][1];
+ const [l,a]=colors[i-1],[r,b]=colors[i],f=(n-l)/(r-l);
+ const c=s=>s.match(/[\da-f]{2}/gi).map(x=>parseInt(x,16));
+ return 'rgb('+c(a).map((v,i)=>Math.round(v+(c(b)[i]-v)*f)).join(',')+')';
+}
+function directions(o){
+ const a=(o.angle||0)*rad;
+ return {u:[Math.cos(a),Math.sin(a)],v:[-Math.sin(a),Math.cos(a)]};
+}
+function receiverPaintSamples(result){
+ const sources=new Map(scene.objects.filter(o=>o.type==='source'&&o.mode==='white').map(o=>[o.id,o])),
+   screens=new Map(scene.objects.filter(o=>o.type==='screen').map(o=>[o.id,directions(o).u])), groups=new Map();
+ for(const r of result.rays||[]){
+   const h=r.segments.at(-1);if(h?.event!=='screen')continue;
+   const u=screens.get(h.id);
+   if(!u)continue;
+   const approach=(h.a[0]-h.b[0])*u[0]+(h.a[1]-h.b[1])*u[1];
+   if(!approach)continue;
+   const facing=Math.sign(approach),
+     key=[h.id,r.source,h.b[0],h.b[1],facing].join(':'),
+     group=groups.get(key)??[];
+   group.push({r,h,facing});groups.set(key,group);
+ }
+ const painted=[...groups.values()].flatMap(group=>{
+   const source=sources.get(group[0].r.source);
+   if(!source||group.length<2)return group;
+   const full=E.sourceLaunches(source).map(v=>v.nm),waves=new Set(group.map(v=>v.r.nm));
+   return group.length===full.length&&waves.size===full.length&&full.every(w=>waves.has(w))
+     ?[{...group[0],white:true,waves:full}]:group;
+ });
+ // An exactly recombined white spectrum can differ by a few ulps after
+ // successive refracting faces (e.g. two opposed, identical plates). Keep
+ // the existing exact grouping/order and apply the same centimetre-scale
+ // roundoff criterion used by the separate multi-lamp swatches, only to
+ // a complete remaining spectrum on one physical incident screen face.
+ const tol=receiverCoincidenceTolerance,byFace=new Map(),replacement=new Map(),
+   order=new Map(painted.map((m,i)=>[m,i]));
+ for(const m of painted){
+   if(m.white||!sources.has(m.r.source))continue;
+   const k=[m.h.id,m.r.source,m.facing].join(':');
+   if(!byFace.has(k))byFace.set(k,[]);
+   byFace.get(k).push(m);
+ }
+ for(const group of byFace.values()){
+   group.sort((a,b)=>a.h.offset-b.h.offset||order.get(a)-order.get(b));
+   for(let i=0;i<group.length;){
+     let j=i+1;while(j<group.length&&group[j].h.offset-group[i].h.offset<=tol)j++;
+     const same=group.slice(i,j);i=j;
+     if(same.length<2)continue;
+     const full=E.sourceLaunches(sources.get(same[0].r.source)).map(v=>v.nm),
+       waves=new Set(same.map(v=>v.r.nm));
+     if(same.length!==full.length||waves.size!==full.length||!full.every(w=>waves.has(w)))continue;
+     // Retain the original solver sample and its physical mark anchor.
+     const first=same.reduce((a,b)=>order.get(a)<order.get(b)?a:b);
+     for(const m of same)replacement.set(m,null);
+     replacement.set(first,{...first,white:true,waves:full});
+   }
+ }
+ return painted.flatMap(m=>replacement.has(m)?replacement.get(m)||[]:[m]);
+}
+const receiverCoincidenceTolerance=32*Number.EPSILON*Math.max(1,...Object.values(B).map(Math.abs));
+const whiteSpot='#faf7e8',whiteEdge='#6e807d';
+// Keep the optical trace and each measured row. Combine only the *paint* when
+// different lamps actually hit the same physical face at the same coordinate.
+// The tolerance is floating-point roundoff on this centimetre-scale bench,
+// never a pixel, a beam footprint or a display-rounding threshold.
+function oneMarkForCoincidentFan(marks){
+ // The same lamp's five monochrome bundle samples are not five lamps.
+ // Coincident samples at a model focus retain their five measured rays
+ // and readings, but paint a single point/halo on their actual face.
+ // Never merge genuinely distinct nearby points by pixel or display size.
+ const fans=new Set(scene.objects.filter(o=>o.type==='source'&&o.mode==='fan').map(o=>o.id));
+ if(fans.size){
+  const groups=new Map(),order=new Map(marks.map((m,i)=>[m,i])),omit=new Set();
+  for(const m of marks){
+   if(m.white||m.mixed||!fans.has(m.r.source))continue;
+   const key=[m.h.id,m.r.source,m.r.nm,m.facing].join(':');
+   if(!groups.has(key))groups.set(key,[]);groups.get(key).push(m);
+  }
+  for(const group of groups.values()){
+   group.sort((a,b)=>a.h.offset-b.h.offset||order.get(a)-order.get(b));
+   for(let i=0;i<group.length;){
+    const first=group[i];let j=i+1;
+    while(j<group.length&&group[j].h.offset-first.h.offset<=receiverCoincidenceTolerance&&
+      Math.hypot(group[j].h.b[0]-first.h.b[0],group[j].h.b[1]-first.h.b[1])<=receiverCoincidenceTolerance)j++;
+    const same=group.slice(i,j),keep=same.reduce((a,b)=>order.get(a)<order.get(b)?a:b);
+    for(const m of same)if(m!==keep)omit.add(m);
+    i=j;
+   }
+  }
+  if(omit.size)marks=marks.filter(m=>!omit.has(m));
+ }
+ return marks;
+}
+function receiverSurfaceMarks(result){
+ const marks=receiverPaintSamples(result);
+ if(new Set(marks.map(m=>m.r.source)).size<2)return oneMarkForCoincidentFan(marks);
+ const tol=receiverCoincidenceTolerance,byFace=new Map(),replacement=new Map();
+ for(const m of marks){
+  const k=m.h.id+':'+m.facing;
+  if(!byFace.has(k))byFace.set(k,[]);byFace.get(k).push(m);
+ }
+ for(const face of byFace.values()){
+  face.sort((a,b)=>a.h.offset-b.h.offset||a.r.source-b.r.source||a.r.nm-b.r.nm);
+  for(let i=0;i<face.length;){
+   let j=i+1;while(j<face.length&&face[j].h.offset-face[i].h.offset<=tol)j++;
+   const group=face.slice(i,j);i=j;
+   const lamps=new Map();
+   for(const m of group){
+    const id=m.r.source,lamp=lamps.get(id)||{id,white:false,waves:new Set()};
+    lamp.white||=!!m.white;
+    for(const wave of m.waves||[m.r.nm])lamp.waves.add(wave);
+    lamps.set(id,lamp);
+   }
+   if(lamps.size<2)continue;
+   const sources=[...lamps.values()].map(lamp=>({...lamp,waves:[...lamp.waves].sort((a,b)=>a-b)})).sort((a,b)=>a.id-b.id);
+   // The solver models neither radiant flux nor a detector/observer response.
+   // A classroom swatch therefore weights distinct lamps equally in linear
+   // display RGB. Five sampled rays from one lamp are not five brighter lamps.
+   const linear=s=>s<=.04045?s/12.92:((s+.055)/1.055)**2.4,encoded=l=>l<=.0031308?12.92*l:1.055*l**(1/2.4)-.055;
+   const spectra=sources.map(lamp=>lamp.white?[whiteSpot]:lamp.waves.map(wcolor));
+   const swatch=onBench=>'#'+[1,3,5].map(k=>{
+    const under=linear(parseInt('#134f5d'.slice(k,k+2),16)/255);
+    const avg=spectra.map((colors,i)=>colors.reduce((total,col)=>{
+     const light=linear(parseInt(col.slice(k,k+2),16)/255);
+     return total+(onBench&&!sources[i].white?light*.63+under*.37:light);
+    },0)/colors.length).sort((a,b)=>a-b);
+    return Math.round(255*encoded(avg.reduce((total,x)=>total+x,0)/avg.length)).toString(16).padStart(2,'0');
+   }).join('');
+   // Bench ink already softens each single-wavelength ray into the same
+   // print colour. Two equal colours must not brighten by adding a second ID.
+   const m=group[0],mixed={color:swatch(false),stageColor:swatch(true),sources};
+   for(const item of group)replacement.set(item,null);
+   replacement.set(m,{...m,white:false,waves:undefined,mixed});
+  }
+ }
+ return oneMarkForCoincidentFan(marks.flatMap(m=>replacement.has(m)?replacement.get(m)||[]:[m]));
+}
+function gridTexture(){
+ const c=makeCanvas();c.width=1440;c.height=960;
+ const g=c.getContext('2d'),sx=c.width/(B.maxX-B.minX),sy=c.height/(B.maxY-B.minY);
+ const base=g.createLinearGradient(0,0,c.width,c.height);
+ base.addColorStop(0,'#d9e7ea');base.addColorStop(.48,'#c2dce0');base.addColorStop(1,'#b2cdd4');g.fillStyle=base;g.fillRect(0,0,c.width,c.height);
+ let z=137;
+ for(let i=0;i<15500;i++){
+  z=(z*16807)%2147483647;const x=z%1440;z=(z*16807)%2147483647;const y=z%960;
+  g.fillStyle=i%2?'#ffffff5b':'#2d657329';g.fillRect(x,y,1+(i%5)*.2,1);
+ }
+ g.font='500 11px monospace';g.textAlign='center';g.textBaseline='middle';
+ for(let x=B.minX;x<=B.maxX;x+=2){const X=(x-B.minX)*sx;
+  g.strokeStyle=x%4===0?'#3d7d865e':'#779da14c';g.beginPath();g.moveTo(X,0);g.lineTo(X,c.height);g.stroke();
+  if(x%4===0&&x>B.minX&&x<B.maxX){g.fillStyle='#335964db';g.fillText(x,X,c.height-12)}
+ }
+ for(let y=B.minY;y<=B.maxY;y+=2){const Y=(B.maxY-y)*sy;
+  g.strokeStyle=y%4===0?'#3d7d8669':'#7b9caa60';g.beginPath();g.moveTo(0,Y);g.lineTo(c.width,Y);g.stroke();
+  if(y%4===0&&y>B.minY&&y<B.maxY){g.fillStyle='#355f62dc';g.fillText(y,c.width-14,Y);}
+ }
+ for(let x=B.minX+1;x<B.maxX;x+=2)for(let y=B.minY+1;y<B.maxY;y+=2){
+  const xx=(x-B.minX)*sx,yy=(B.maxY-y)*sy;
+  g.beginPath();g.fillStyle='#d6e8eeaf';g.arc(xx,yy,2.0,0,Math.PI*2);g.fill();g.beginPath();g.fillStyle='#5b859ea0';g.arc(xx-.6,yy-.6,1.42,0,Math.PI*2);g.fill();
+ }
+ g.strokeStyle='#487584a0';g.lineWidth=1.8;g.strokeRect(6,6,c.width-12,c.height-12);
+ g.fillStyle='#315d62e5';g.textAlign='left';g.font='650 12px monospace';g.fillText('OPTICS GRID / cm',14,15);
+ return c;
+}
+function material(c,rough=.52,metal=.22){
+ return new T.MeshStandardMaterial({color:c,roughness:rough,metalness:metal});
+}
+function labelTexture(top,bottom){
+ const c=makeCanvas();c.width=476;c.height=50;const g=c.getContext('2d');
+ g.fillStyle='#34616e';g.fillRect(0,0,476,50);
+ g.strokeStyle='#d5c6a4';g.lineWidth=2;g.strokeRect(4,2,468,46);
+ g.fillStyle='#ffe5a5';g.font='600 21px monospace';g.fillText(top,15,31);
+ g.fillStyle='#d0eced';g.font='500 15px monospace';g.fillText(bottom,194,31);
+ const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;textures.push(tex);return tex;
+}
+function box(g,w,h,d,m,x=0,y=0,z=0,shadow=false){
+ const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);g.add(o);o.position.set(x,y,z);o.castShadow=shadow;o.receiveShadow=shadow;return o;
+}
+function cylinder(g,r1,r2,l,m,x=0,y=0,z=0,spin=0){
+ const o=new T.Mesh(new T.CylinderGeometry(r1,r2,l,22,1),m);g.add(o);o.position.set(x,y,z);o.rotation.z=spin;o.castShadow=true;return o;
+}
+function slab(g,xy,h,y,m,bevel=.09,bevelY=bevel){
+ const s=new T.Shape();s.moveTo(...xy[0]);for(const p of xy.slice(1))s.lineTo(...p);s.closePath();
+ const geom=new T.ExtrudeGeometry(s,{depth:h,bevelEnabled:bevel>0,bevelThickness:bevelY,bevelSize:bevel,bevelSegments:2,steps:1,curveSegments:9});
+ geom.rotateX(-Math.PI/2);
+ const o=new T.Mesh(geom,m);g.add(o);o.position.y=y;return o;
+}
+function tableFoot(g,pts,h,y,m,bevel){
+ // Preset magnification affects the instrument, not the metal tabletop.
+ // Seat the bevel in the actual deck while keeping the foot's upper joint
+ // and all beam-height parts at precisely their existing height.
+ const deckTop=tableDeck.center+tableDeck.thickness*.5;
+ const bottom=(deckTop-.001)/rigHeight(),start=bottom+bevel;
+ if(h+y>=start)return slab(g,pts,h+y-start,start,m,bevel);
+ // A shallow mounting foot has less height than two stock bevels. A
+ // negative extrusion folds its chamfer faces back across one another.
+ // Retain the actual deck contact, upper shoulder and plan outline;
+ // reduce only the vertical roundover to fit a positive solid web.
+ const top=h+y+bevel,vertical=Math.min(bevel,(top-bottom)*.30),
+   lower=bottom+vertical;
+ return slab(g,pts,top-vertical-lower,lower,m,bevel,vertical);
+}
+function capsule(g,w,d,h,y,m){
+ const r=Math.min(.48,w*.19,d*.19),x=w/2,z=d/2;
+ return tableFoot(g,[[-x+r,-z],[x-r,-z],[x,-z+r],[x,z-r],[x-r,z],[-x+r,z],[-x,z-r],[-x,-z+r]],h,y,m,.08);
+}
+function dispose(g){
+ const geoms=new Set(),mats=new Set(),ownedPrints=new Set();
+ g.traverse(n=>{if(n.geometry)geoms.add(n.geometry);if(n.material)(Array.isArray(n.material)?n.material:[n.material]).forEach(m=>mats.add(m));
+   if(n.receiverRulerTexture)ownedPrints.add(n.receiverRulerTexture);});
+ geoms.forEach(q=>q.dispose());mats.forEach(q=>q.dispose());ownedPrints.forEach(q=>q.dispose());
+}
+function clear(layer){
+ if(!layer)return; for(const c of [...layer.children]){layer.remove(c);dispose(c)}
+}
+function isGlass(o){return o.type==='prism'||o.type==='glass'}
+function localOutline(o){return E.outline({...o,x:0,y:0,angle:0})}
+function lensMesh(g,o){
+ const h=E.lensHousing(o),r=h.radius,zoomY=rigHeight(),visibleRadius=Math.max(.11,Math.min(r/zoomY,rayY-.28));
+ const flatten=visibleRadius/r,half=h.half,profile=[],radii=Array.from({length:21},(_,i)=>i/20);
+ // Retain the original ±6 cm specimens and their mechanically seated outer
+ // annulus. At fixed aperture and material, thin-lens power is proportional
+ // to vertex curvature: the two signs are normalized to their own reference
+ // surfaces, not presented as dimensional optical prescriptions.
+ const negative=o.f<0,sign=negative?-1:1,centre=negative?Math.min(.105,half*.62):half,
+   sag=negative?half-centre:.79*half,stock=t=>negative?centre+sag*t*t:half*(1-.79*t*t),
+   power=6/Math.abs(o.f);
+ let depth=stock;
+ if(power!==1){
+   // A monotone slope g(u)=p*u/(1+(p-1)*u) has g(0)=0, g'(0)=p
+   // and g(1)=1: the ground face is C1 with the untouched retaining land.
+   const k=power-1,integral=u=>{
+     const z=k*u;
+     if(Math.abs(z)<.01)return power*u*u*(.5-z*(1/3-z*(.25-z*(.2-z*(1/6-z/7)))));
+     return power*(z-Math.log1p(z))/(k*k);
+   };
+   const I=integral(1),land=Math.min(.95,Math.floor(20*((h.shoulder-h.wall)*Math.cos(Math.PI/h.aroundSegments)/r-.012))/20),
+     candidate=sag*land*land*(2*I-1),room=negative?.65*centre:Math.min(.55*sag,.22*r),
+     inner=land/Math.sqrt(1+Math.max(0,candidate)/room),edge=stock(inner);
+   depth=t=>t>=inner?stock(t):edge+sign*2*sag*inner*inner*(I-integral(t/inner));
+   // Sample the physical curvature at the optical axis as well as the join;
+   // the ordinary 0.05-r increments alone undersample the strongest lenses.
+   for(const u of [.003,.008,.018,.035,.065,.115,.175,.25,.36,.48,.67,.84,1]){
+     const t=inner*u;if(radii.every(p=>Math.abs(p-t)>1e-8))radii.push(t);
+   }
+   radii.sort((a,b)=>a-b);
+ }
+ for(const t of radii)profile.push(new T.Vector2(r*t,-depth(t)));
+ for(let j=radii.length-1;j>=0;j--){const t=radii[j];profile.push(new T.Vector2(r*t,depth(t)));}
+ const optic=new T.LatheGeometry(profile,72);optic.rotateZ(-Math.PI/2);
+ const mat=new T.MeshPhysicalMaterial({color:'#bdeee9',roughness:.12,metalness:0,transmission:.57,opacity:.91,transparent:true,ior:1.46,thickness:.53,envMapIntensity:1.75,clearcoat:.85,clearcoatRoughness:.13});
+ const body=new T.Mesh(optic,mat);
+ body.position.y=rayY;body.scale.y=flatten;body.renderOrder=2;g.add(body);
+ const caseMetal=material('#474d47',.40,.67), bezel=material('#9d8053',.40,.62), matte=material('#1e3035',.53,.34);
+ for(const dir of [-1,1]){
+   const geo=new T.TorusGeometry(h.shoulder,h.wall,h.tubeSegments,h.aroundSegments);geo.rotateY(Math.PI/2);
+   const rim=new T.Mesh(geo,dir===-1?bezel:caseMetal);
+   rim.position.set(dir*h.axial,rayY,0);rim.scale.y=flatten;rim.castShadow=true;g.add(rim);
+   const ring=new T.Mesh(new T.RingGeometry(h.inner,h.outer,h.aroundSegments),new T.MeshStandardMaterial({color:dir===-1?'#ad8e57':'#555c52',roughness:.48,metalness:.64,side:T.DoubleSide}));
+   ring.geometry.rotateY(Math.PI/2);ring.position.copy(rim.position);ring.scale.y=flatten;g.add(ring);
+ }
+ // Carry both rims, not the glass. The seat follows the real vertical
+ // rim ellipse, including the flattened focus-preset view at small diameters.
+ const seatTop=rayY-visibleRadius-.12*h.wall*flatten,seatDepth=.09,
+   footJoint=.15,postTop=seatTop-seatDepth+.025,lift=postTop-footJoint;
+ const foot=capsule(g,1.63,Math.min(3.9,1.45+r*.48),.08,.01,matte);foot.castShadow=true;
+ cylinder(g,.22,.34,lift,caseMetal,0,(footJoint+postTop)/2,0);
+ cylinder(g,.30,.28,Math.min(.09,lift),bezel,0,footJoint+lift*.42,0);
+ box(g,2*(h.axial+.46*h.wall),seatDepth,Math.min(1.18,.22+r*.21),caseMetal,
+   0,seatTop-seatDepth/2,0,true).name='optical-lens-lower-cradle';
+ return foot;
+}
+// Engraving on the receiving-panel stock itself. Local +z is the
+// negative of the physical tangent coordinate used by trace(). On opposing
+// faces the texture U runs in opposite directions, but the same signed
+// number always belongs to the same physical line through the screen.
+function receiverRuler(g,o,side,hi,screenHeight){
+ // The focus preset magnifies the entire device vertically. Keep physical
+ // glyph proportions independent of that illustrative device scale.
+ const size=o.size,width=size,height=1.040/rigHeight(),W=Math.max(128,Math.min(4096,Math.ceil(size*175))),H=188,
+   c=makeCanvas();c.width=W;c.height=H;
+ const ctx=c.getContext('2d');if(!ctx)return;
+ const px=W/size,centre=W/2,half=size/2,
+   pitch=size<=1?.25:size<=2?(side>0?.25:.5):size<=8?1:size<=14?2:5,
+   minor=pitch>=5?1:pitch>=1?.5:pitch/2,
+   ink=side<0?'#254d48':'#f2f0d6',zero=side<0?'#9f4526':'#ffd18d';
+ // The pre-existing frame occupies the last .225 cm on both ends.
+ // Rear ribs interrupt the print: omit ink exactly where existing metal
+ // covers the rear inset rather than inventing an unobstructed ruler.
+ const edge=Math.max(0,half-.230);
+ const safe=v=>{
+   let n=edge-Math.abs(v);
+   if(side>0)for(const sign of [-1,1])n=Math.min(n,Math.abs(v-sign*.28*size)-.060);
+   return n;
+ };
+ const xpos=v=>centre+side*v*px,ticks=[];
+ function drawBase(a,b){
+   if(b<=a)return;ctx.beginPath();ctx.moveTo(xpos(a),H-7);ctx.lineTo(xpos(b),H-7);ctx.stroke();
+ }
+ ctx.strokeStyle=ink;ctx.lineWidth=5.4;
+ if(side<0)drawBase(-edge,edge);
+ else{
+   let begin=-edge;
+   for(const k of [-.28*size,.28*size]){
+     drawBase(begin,Math.min(edge,Math.max(-edge,k-.060)));begin=Math.max(begin,k+.060);
+   }
+   drawBase(begin,edge);
+ }
+ const each=Math.floor((edge+1e-10)/minor);
+ for(let j=-each;j<=each;j++){
+   const v=Number((j*minor).toFixed(6)),major=Math.abs(v/pitch-Math.round(v/pitch))<1e-9,
+     clear=safe(v),x=xpos(v);
+   if(clear<=.001&&v!==0)continue;
+   if(clear<=0)continue;
+   const line=v===0?zero:ink;
+   ctx.strokeStyle=line;ctx.lineWidth=v===0?7.2:major?5:4.2;
+   ctx.beginPath();ctx.moveTo(x,H-7);ctx.lineTo(x,H-(major?55:32));ctx.stroke();
+   let label=null,fs=0;
+   if(major){
+     const magnitude=String(Math.abs(v)),shown=side>0&&size<=2?magnitude.replace(/^0\./,'.'):magnitude;
+     const number=v===0?'0 cm':(v>0?'+':'−')+shown;
+     const usable=Math.min(clear*2*px*.90,pitch*px*.84);
+     ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=line;
+     for(let chosen=85;chosen>=16;chosen-=2){
+       ctx.font='700 '+chosen+'px Arial,"Noto Sans CJK SC",sans-serif';
+       if(ctx.measureText(number).width<=usable){fs=chosen;label=number;break;}
+     }
+     // A near-zero-width screen still has a centred datum. The original
+     // signed numerical chart supplies any precision that cannot fit here.
+     if(v===0&&!label&&clear>.001){
+       for(let chosen=30;chosen>=8;chosen--){
+         ctx.font='700 '+chosen+'px Arial,sans-serif';
+         if(ctx.measureText('0').width<=usable){fs=chosen;label='0';break;}
+       }
+     }
+     if(label){ctx.fillText(label,x,62);if(v===0&&label==='0'){
+       const unitFont=Math.max(6,Math.round(fs*.67));ctx.font='700 '+unitFont+'px Arial,sans-serif';
+       if(ctx.measureText('cm').width<=usable)ctx.fillText('cm',x,99);
+     }}
+   }
+   ticks.push({offsetCm:v,pixelX:x,major,label,fontPixels:fs});
+ }
+ const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;
+ tex.anisotropy=anisotropy;
+ const mat=new T.MeshBasicMaterial({map:tex,transparent:true,alphaTest:.03,depthWrite:false,toneMapped:false,
+   polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+ const print=new T.Mesh(new T.PlaneGeometry(width,height),mat);
+ print.name=side<0?'optical-signed-ruler-front':'optical-signed-ruler-rear';
+ // The forward plane is printed on the white upper slab, the rear plane on
+ // the actual inset ABOVE its horizontal reinforcement. They are markings,
+ // not added opaque rulers; no new light stop, no new picking surface.
+ const y=side<0?hi+.012+height/2:screenHeight*.62+.046+height/2;
+ print.position.set(side<0?-.0665:.124,y,0);print.rotation.y=side*Math.PI/2;
+ print.raycast=()=>{};print.receiverRulerTexture=tex;print.userData={screen:o.id,side,unit:'cm',
+   majorStepCm:pitch,minorStepCm:minor,screenSizeCm:size,ticks};g.add(print);
+}
+function mount(o){
+ const g=new T.Group(), turnTargets=[], det=o.type==='screen', thick=Math.max(.5,Math.min(3.65,o.size*.28));
+ let slabMaterial=null,fitSlit=null,supportFoot=null;const slitGrips=new Map();
+ const dark=material('#1b3138',.51,.58),side=material('#687377',.30,.73),rimMat=material('#9d7f53',.40,.56);
+ if(isGlass(o)){
+   const pts=localOutline(o),rect=o.type==='glass',bevel=.075,origin=.36;
+   const metal=new T.MeshStandardMaterial({color:'#29383b',roughness:.32,metalness:.45});
+   if(rect){
+     // Support the actual bottom face, not the start of the extrusion.
+     // Keep the outer envelope of the old 0.14 cm corner posts.
+     const seat=origin-bevel,lip=.025,reach=.14-lip;
+     const plate=pts.map(([x,y])=>[x+Math.sign(x)*reach,y+Math.sign(y)*reach]);
+     const base=tableFoot(g,plate,seat-lip,0,metal,lip);
+     base.name='optical-glass-seat';base.castShadow=true;supportFoot=base;
+     // Four small L-shaped stops surround the block instead of cylindrical
+     // pins buried inside it. Leave 0.004 cm play after the rounded edges.
+     const brass=material('#aba181',.37,.48),r=.01,arm=Math.min(.52,.36*Math.min(o.size,o.thickness));
+     const shoe=[[-arm,.014],[-arm,.1],[.1,.1],[.1,-arm],[.014,-arm],[.014,.014]];
+     for(const [x,y] of pts){
+       const corner=shoe.map(([u,v])=>[x+Math.sign(x)*u,y+Math.sign(y)*v]);
+       const stop=slab(g,corner,.16-2*r,seat+r,brass,r);
+       stop.name='optical-glass-stop';stop.castShadow=true;
+     }
+   }else{
+     const seat=origin-bevel,lip=.07;
+     const base=tableFoot(g,pts,seat-lip,0,metal,lip);
+     base.name='optical-prism-seat';base.castShadow=true;supportFoot=base;
+     // The triangular prism sits on its actual beveled bottom, not inside
+     // the plate or the brass posts. Feet start on the real workbench even
+     // when the existing focus preset magnifies the instruments vertically.
+     const deck=(tableDeck.center+tableDeck.thickness*.5)/rigHeight(),
+       brass=material('#aba181',.37,.48);
+     for(const [x,y] of pts){
+       const stud=cylinder(g,.115,.14,seat-deck,brass,x,(seat+deck)*.5,-y);
+       stud.name='optical-prism-seat-stud';
+     }
+   }
+   // The parallel plate is a single uncoated dielectric. Three shades the
+   // room in RGB using n at the reference wavelength (589 nm); the separate
+   // classroom rays still use the solver's wavelength-specific Cauchy index.
+   const glassMat=new T.MeshPhysicalMaterial({color:o.type==='prism'?'#b2e7e5':'#88c9c9',roughness:.115,metalness:rect?0:.055,transmission:.72,transparent:true,opacity:.74,ior:rect?o.index:1.46,thickness:.75,envMapIntensity:2.15,clearcoat:rect?0:1,clearcoatRoughness:.1});
+   if(rect)slabMaterial=glassMat;
+   // ExtrudeGeometry expands the vertical wall as well as rounding its top.
+   // Inset both blanks so the beam-height faces match E.outline. Three
+   // limits the 60° miter to √2, so the prism face grows by bevel/√2.
+   const prismInset=1-bevel*Math.SQRT1_2/(o.size*Math.sqrt(3)/6),
+     blank=rect
+       ?pts.map(([x,y])=>[x-Math.sign(x)*bevel,y-Math.sign(y)*bevel])
+       :pts.map(([x,y])=>[x*prismInset,y*prismInset]);
+   const body=slab(g,blank,2.26,origin,glassMat,bevel);body.renderOrder=2;
+   if(rect)body.name='optical-parallel-glass-body';
+   const edge=new T.LineSegments(new T.EdgesGeometry(body.geometry,22),new T.LineBasicMaterial({color:'#d4fdf1',transparent:true,opacity:.56}));
+   // Keep the edge visible; only the solid glass picks. A line hit radius
+   // would steal clicks on the screen visible above this mount.
+   edge.raycast=()=>{};
+   edge.position.copy(body.position);edge.renderOrder=4;g.add(edge);
+ }else if(o.type==='source'){
+   sourceAssembly.build(T,g,o,{beamY:rayY,baseY:tableDeck.sheetY/rigHeight(),launches:E.sourceLaunches(o),color:wcolor});
+ }else{
+   const height=det?3.16:2.29,
+     platen=o.type==='lens'?null:capsule(g,thick+.46,o.size+.65,.20,.17,dark);
+   if(platen)platen.castShadow=true;
+   if(platen)supportFoot=platen;
+   const ends=[-o.size/2+.14,o.size/2-.14];
+   // The paired legs taper to at most .192 radius above the .45-high
+   // platen. A very narrow detector would visibly fuse the exposed pair.
+   // Seat one real column there, keeping the existing plate and scale.
+   const narrowScreen=det&&o.size-.28<.384;
+   // A narrow slit keeps two supports under its sides, not the
+   // screen's single column. Offset the pair inside the same platen.
+   const narrowSlit=o.type==='slit'&&o.size-.28<.384;
+   const supportEnds=narrowScreen?[0]:narrowSlit?[-.23,.23]:ends;
+   // Keep both clip centres, continuity at the real platen top, and
+   // the original exposed stock profile from 0.70 cm upward.
+   const postTop=.17,postBottom=.22,postHeight=.42,postY=.42,stockMirror=.70;
+   let mirrorFootScale=1,mirrorRootSide=Infinity;
+   if(o.type==='mirror'){
+    platen.geometry.computeBoundingBox();
+    const lap=(platen.position.y+platen.geometry.boundingBox.max.y-(postY-postHeight/2))/postHeight,
+      radius=postBottom+(postTop-postBottom)*Math.max(0,Math.min(1,lap)),apart=ends[1]-ends[0],
+      stockApart=stockMirror-.28,stockGap=stockApart-2*radius;
+    if(o.size<stockMirror)mirrorFootScale=Math.min(1,(apart-stockGap)/(2*radius));
+    mirrorRootSide=(apart-.006)/(2*mirrorFootScale);
+   }
+   if(o.type!=='lens')for (const z of supportEnds){
+    const post=cylinder(g,postTop,postBottom,postHeight,side,0,postY,z);
+    // Receiver-only saddle sits on the .63 head of the original column.
+    // The lower crossbar and screen stock seat above it rather than
+    // occupying the post and its .45-high platen.
+    const pad=box(g,.9,det ? .045 : .09,.30,rimMat,0,det ? .6525 : .35,z);
+    if(det)pad.name='optical-receiver-frame-saddle';
+    if(mirrorFootScale!==1){post.scale.z=mirrorFootScale;pad.scale.z=mirrorFootScale;}
+    if(mirrorRootSide<postBottom-1e-9){
+     // Machine just the inward face of the buried tenon. The middle
+     // ring is below the platen, so the visible stock contour and
+     // normal, both seats and every clip keep their original geometry.
+     const pocketed=new T.CylinderGeometry(postTop,postBottom,postHeight,22,2),
+       points=pocketed.attributes.position,sign=Math.sign(z);
+     for(let i=0;i<points.count;i++)if(points.getY(i)<0&&sign*points.getZ(i)<-mirrorRootSide)
+       points.setZ(i,-sign*mirrorRootSide);
+     post.geometry.dispose();post.geometry=pocketed;
+    }
+   }
+   if(o.type==='lens'){
+      supportFoot=lensMesh(g,o);
+   }else if(det){
+      const white=material('#f3eedb',.70,.035),rear=material('#3b5353',.66,.36);
+      // The ideal detector solves a finite plane at x=0 in this mount.
+      // A thick backing across the beam channel made a glancing ray hit
+      // the panel up to a centimetre away from its drawn spot and ruler.
+      // Seat a bilateral thin receiving film on that same plane, and keep
+      // the real display body and frame above and below the measuring band.
+      const band=.23,lo=rayY-band,hi=rayY+band,ceiling=height+.38,
+        seatBase=.675,lowerCrossbar=.09,lowerPanel=seatBase+lowerCrossbar;
+      function offBeam(depth,lower,upper,span,paint,x,z){
+        for(const [bottom,top] of [[lower,Math.min(lo,upper)],[Math.max(hi,lower),upper]])
+          if(top>bottom)box(g,depth,top-bottom,span,paint,x,(bottom+top)*.5,z,true);
+      }
+      offBeam(.13,lowerPanel,ceiling,o.size,white,0,0);
+      offBeam(.065,lowerPanel,ceiling-.10,Math.max(.04,o.size-.24),rear,.090,0);
+      const film=new T.PlaneGeometry(o.size,2*band);
+      for(const [dir,paint] of [[-1,white],[1,rear]]){
+        const face=new T.Mesh(film,paint);
+        face.name=dir<0?'optical-receiving-film-front':'optical-receiving-film-back';
+        face.position.y=rayY;face.rotation.y=dir*Math.PI/2;face.castShadow=true;g.add(face);
+      }
+      for(const z of [-o.size*.28,o.size*.28]){
+        offBeam(.25,lowerPanel,ceiling-.23,.11,side,.162,z);
+        for(const y of [.88,height+.10])cylinder(g,.057,.057,.035,rimMat,.30,y,z,Math.PI/2);
+      }
+      box(g,.19,.085,o.size-.5,side,.17,height*.62,0,true);
+      for(const z of ends)offBeam(.3,lowerPanel,ceiling+.095,.17,side,0,z);
+      box(g,.27,.09,o.size+.14,side,0,height+.40,0,true);
+      box(g,.25,lowerCrossbar,o.size+.14,side,0,seatBase+lowerCrossbar/2,0).name='optical-receiver-lower-crossbar';
+      const ruled=new T.MeshBasicMaterial({color:'#7e8c78',transparent:true,opacity:.58});
+      for(let i=Math.ceil(-o.size/2);i<=Math.floor(o.size/2);i++){
+        const h=i%2===0?.205:.12;
+        for(const face of [-.071,.071])box(g,.006,h,.025,ruled,face,lowerPanel+.015+h/2,i);
+      }
+      for(const face of [-.071,.071])box(g,.006,.015,o.size,ruled,face,rayY-.33,0);
+      for(const side of [-1,1])receiverRuler(g,o,side,hi,height);
+   }else if(o.type==='mirror'){
+      // Both polished faces share the exact finite optical plane.
+      const polish=new T.MeshPhysicalMaterial({color:'#b9d5dd',roughness:.11,metalness:.91,envMapIntensity:1.6,clearcoat:1,side:T.DoubleSide});
+      const face=new T.Mesh(new T.PlaneGeometry(o.size,height),polish);
+      face.name='ideal-mirror-surface';face.rotation.y=Math.PI/2;
+      face.position.y=height/2+.41;face.castShadow=true;g.add(face);
+      const top=height+.41;
+      const upper=new T.BufferGeometry().setFromPoints([-o.size/2,o.size/2].map(z=>new T.Vector3(0,top,z)));
+      const edge=new T.Line(upper,new T.LineBasicMaterial({color:'#687377',depthWrite:false}));
+      // This top-view trace has no solid body. Three's default line hit
+      // radius picked a full centimetre of air above it in side view.
+      edge.raycast=()=>{};
+      edge.name='mirror-upper-edge';g.add(edge);
+      for(const z of ends)box(g,.29,.55,.11,side,0,.675,z);
+      // Seat folded edge grips on the two clips. A full-width crown would
+      // hide glancing rays in plan view. Taper both jaws into the sheet but
+      // leave the optical section clear, including at grazing incidence.
+      for(const [dir,seat] of [[-1,.95],[1,top]]){
+        const shoulder=rayY+dir*.11,lip=rayY+dir*.012,bevel=seat-dir*.04;
+        const profile=new T.Shape([[-.08,seat],[.08,seat],[.12,bevel],[.12,shoulder],
+          [.02,lip],[-.02,lip],[-.12,shoulder],[-.12,bevel]].map(([x,y])=>new T.Vector2(x,y)));
+        const geo=new T.ExtrudeGeometry(profile,{depth:.10,bevelEnabled:false});
+        geo.translate(0,0,-.05);
+        for(const z of ends){
+          const jaw=new T.Mesh(geo,rimMat);jaw.name='mirror-edge-grip';
+          jaw.position.z=z;jaw.castShadow=jaw.receiveShadow=true;g.add(jaw);
+          if(dir===1&&z===ends[1])turnTargets.push(jaw);
+        }
+      }
+      // A knurled brass thimble is screwed to one real upper edge clip.
+      // Overhangs only above the sheet, nowhere near the beam-height section.
+      // Small mirrors retain a usable turning arm without merging the two clips.
+      const gripZ=Math.max(.99,ends[1]+.54),reach=gripZ-ends[1],shoulder=top+.045,
+        arm=box(g,.125,.105,reach+.12,rimMat,0,shoulder,(ends[1]+gripZ)/2,true);
+      arm.name='mirror-turn-arm';turnTargets.push(arm);
+      const seated=cylinder(g,.145,.15,.175,side,0,top+.145,gripZ);
+      seated.name='mirror-turn-spindle';turnTargets.push(seated);
+      // Real flutes, not a decal or a floating hit region. Offset the cap
+      // beyond the old clip so a hand can catch either the solid lip or top.
+      const radius=.48, steps=48, rib=new T.CylinderGeometry(radius,radius,.18,steps,1);
+      const pos=rib.attributes.position;
+      for(let i=0;i<pos.count;i++){
+        const x=pos.getX(i),z=pos.getZ(i),r=Math.hypot(x,z);
+        if(r<radius*.8)continue;
+        const stripe=Math.round((Math.atan2(x,z)+2*Math.PI)*steps/(2*Math.PI))%2,
+              factor=stripe?.90:1;
+        pos.setXYZ(i,x*factor,pos.getY(i),z*factor);
+      }
+      rib.computeVertexNormals();const grip=new T.Mesh(rib,material('#b98a49',.39,.64));
+      grip.name='mirror-turn-knurled-cap';grip.position.set(0,top+.312,gripZ);
+      grip.castShadow=grip.receiveShadow=true;g.add(grip);turnTargets.push(grip);
+      const head=cylinder(g,.26,.32,.055,material('#d1a865',.40,.56),0,top+.423,gripZ);
+      head.name='mirror-turn-thumb-face';turnTargets.push(head);
+   }else if(o.type==='slit'){
+      // Opposed sliding jaws, with two staggered thumb carriages guided below
+      // the working beam. The engine owns the exact brass and blade edges.
+      const guide=new T.Group(),slides=new Map(),panels=new Map(),steel=material('#4a6264',.36,.68),
+        copper=material('#bd8947',.37,.58),gripMetal=material('#97764b',.5,.64);
+      guide.name='aperture-guided-carriages';g.add(guide);
+      for(const sign of [-1,1]){
+        const gx=sign*.31,rail=box(guide,.11,.20,o.size+.32,steel,gx,.545,0,true);
+        rail.name='slit linear guide';
+        const car=new T.Group();car.name=sign>0?'aperture carriage positive':'aperture carriage negative';guide.add(car);
+        const plate=box(car,.29,.075,.30,side,gx,.680,0,true);plate.name='slit saddle shoe';
+        for(const k of [-1,1])box(car,.065,.104,.26,side,gx+k*.089,.622,0,true).name='slit guide skirt';
+        const link=box(car,.37,.062,.070,steel,sign*.159,.684,0,true);
+        link.name='slit low jaw link';
+        const arm=box(car,.43,.076,.16,copper,sign*.493,.715,0,true);
+        arm.name='slit thumb lever';
+        const cap=cylinder(car,.328,.35,.126,copper,sign*.68,.787,0);
+        cap.name='slit aperture thumb';slitGrips.set(cap,sign);slitGrips.set(arm,sign);
+        for(let k=-1;k<=1;k++){
+          const rib=box(car,.34-.037*Math.abs(k),.019,.021,gripMetal,sign*.68,.853,.072*k);
+          rib.name='slit thumb knurl';slitGrips.set(rib,sign);
+        }
+        slides.set(sign,{car,link});
+      }
+      let was=null;
+      fitSlit=current=>{
+        if(was===current.aperture)return;was=current.aperture;
+        const used=new Set(),clear=current.aperture*.5,stop=current.size*.5;
+        for(const part of E.slitPanels(current)){
+          const rim=part.kind==='rim',sign=-Math.sign((part.lo+part.hi)*.5),
+            key=part.kind+sign;let panel=panels.get(key);
+          if(!panel){
+            panel=box(g,1,1,1,rim?rimMat:dark,0,height/2+.40,0,true);
+            panel.name=rim?'slit-brass-jamb':'slit-baffle-wall';panels.set(key,panel);
+            if(rim)slitGrips.set(panel,sign);
+          }
+          panel.position.z=-(part.lo+part.hi)*.5;panel.scale.set(part.depth,height,part.hi-part.lo);used.add(key);
+        }
+        for(const [key,panel] of panels)if(!used.has(key)){
+          // A fully withdrawn blade is outside the working cross-section;
+          // do not leave a zero-width solid or stale pick target in the scene.
+          slitGrips.delete(panel);g.remove(panel);panel.geometry.dispose();panels.delete(key);
+        }
+        for(const [sign,{car,link}] of slides){
+          car.position.z=sign*clear;link.position.z=sign*Math.min(.035,(stop-clear)*.5);
+        }
+      };
+      fitSlit(o);
+   }
+ }
+ const circle=new T.Mesh(new T.RingGeometry(Math.min(2.4,Math.max(1.0,o.size*.22)),Math.min(2.4,Math.max(1.0,o.size*.22))+.061,62),new T.MeshBasicMaterial({color:'#ffcd70',side:T.DoubleSide,transparent:true,opacity:.96,depthWrite:false}));
+ circle.rotation.x=-Math.PI/2;circle.position.y=.107;g.add(circle);
+ return {g,ring:circle,slabMaterial,turnTargets,fitSlit,slitGrips,supportFoot};
+}
+function numerical(o){return [o.type,o.size,o.f,o.mode,o.nm,o.thickness,o.type==='slit'?'guided':o.aperture,o.spread].join(':')}
+// Both views use actual opaque lamp surfaces. Cache geometry, never a hit.
+const sourceModels=new Map();
+function opaqueSourceContact(){
+ const build=sourceAssembly?.build,
+   mounted=T&&build?scene.objects.filter(o=>o.type==='source'):[],
+   canReturn=o=>o.type==='mirror'||o.type==='lens'||isGlass(o),
+   sources=mounted.length>1||scene.objects.some(canReturn)?mounted:[],
+   ids=new Set(sources.map(o=>o.id));
+ for(const [id,m] of sourceModels)if(!ids.has(id)){dispose(m.g);sourceModels.delete(id);}
+ if(!sources.length)return undefined;
+ const cast=new T.Raycaster(),y=beamHeight();let blockers;
+ return (p,d,extent,skipId)=>{
+   if(sources.length===1&&sources[0].id===skipId)return undefined;
+   if(!blockers){
+     blockers=[];
+     for(const o of sources){
+       const sig=numerical(o)+':'+rigHeight();let m=sourceModels.get(o.id);
+       if(!m||m.sig!==sig){
+         if(m)dispose(m.g);
+         const g=new T.Group(),meshes=[];
+         build(T,g,o,{beamY:rayY,baseY:tableDeck.sheetY/rigHeight(),launches:E.sourceLaunches(o),color:wcolor});
+         g.traverse(n=>{if(n.isMesh&&!n.material.transparent)meshes.push(n);});
+         m={g,meshes,sig,box:new T.Box3()};sourceModels.set(o.id,m);
+       }
+       m.g.position.set(o.x,0,-o.y);m.g.rotation.y=o.angle*rad;m.g.scale.y=rigHeight();
+       m.g.updateMatrixWorld(true);m.box.setFromObject(m.g);blockers.push({id:o.id,...m});
+     }
+   }
+   cast.ray.origin.set(p[0],y,-p[1]);cast.ray.direction.set(d[0],0,-d[1]);cast.near=1e-7;cast.far=extent;
+   let nearest;
+   for(const {id,meshes,box} of blockers){
+     if(id===skipId)continue;
+     if(!cast.ray.intersectsBox(box))continue;
+     const hit=cast.intersectObjects(meshes,false)[0];
+     if(hit&&(!nearest||hit.distance<nearest.t)){nearest={id,t:hit.distance};cast.far=hit.distance;}
+   }
+   return nearest;
+ };
+}
+// A lamp's X/Y control names its emitting face, not its centre of mass.
+// At the perimeter its real rear feet can be completely outside the deck.
+// Fit flush pull-out seats only where the *actual* lamp soles overhang;
+// the marked measurement grid and every legal optical origin stay put.
+function seatOutboardLamps(roots){
+ if(!edgeSeatGroup)return;
+ const lip=tableDeck.overhang, x0=B.minX-lip,x1=B.maxX+lip,z0=-B.maxY-lip,z1=-B.minY+lip,
+   pad=.09,anchor=.24,eps=1e-8,height=tableDeck.sheetY,t=tableDeck.thickness,bands=[[],[],[],[]];
+ const p=new T.Vector3();
+ for(const g of roots){
+  const lamp=g.getObjectByName('optical-source-assembly');if(!lamp)continue;
+  g.updateWorldMatrix(true,true);
+  for(const foot of lamp.children){
+   if(foot.name!=='source-isolating-foot')continue;
+   const q=foot.geometry.parameters,points=[Infinity,-Infinity,Infinity,-Infinity];
+   for(const sx of [-1,1])for(const sz of [-1,1]){
+    p.set(sx*q.width*.5,0,sz*q.depth*.5).applyMatrix4(foot.matrixWorld);
+    points[0]=Math.min(points[0],p.x);points[1]=Math.max(points[1],p.x);
+    points[2]=Math.min(points[2],p.z);points[3]=Math.max(points[3],p.z);
+   }
+   const [a,b,c,d]=points;
+   // X leaves take the corner outside the X edge. Z leaves stop at that
+   // seam, so wide/rotated feet never require two superposed deck panels.
+   const side=[Math.min(c-pad,z1-anchor),Math.max(d+pad,z0+anchor)];
+   if(a<x0-eps)bands[0].push([side[0],side[1],x0-a+pad]);
+   if(b>x1+eps)bands[1].push([side[0],side[1],b-x1+pad]);
+   if(a<x1-eps&&b>x0+eps){
+    const lo=Math.max(x0,Math.min(a-pad,x1-anchor)),hi=Math.min(x1,Math.max(b+pad,x0+anchor));
+    if(c<z0-eps)bands[2].push([lo,hi,z0-c+pad]);
+    if(d>z1+eps)bands[3].push([lo,hi,d-z1+pad]);
+   }
+  }
+ }
+ let n=0;
+ const part=(name,mat,x,y,z,w,h,depth)=>{
+  let m=edgeSeatGroup.children[n++];
+  if(!m){m=new T.Mesh(edgeSeatBox,mat);m.castShadow=m.receiveShadow=true;edgeSeatGroup.add(m);}
+  m.name=name;m.material=mat;m.position.set(x,y,z);m.scale.set(w,h,depth);m.visible=true;
+ };
+ for(let i=0;i<4;i++){
+  const segments=bands[i].sort((a,b)=>a[0]-b[0]),merged=[];
+  for(const v of segments){
+   const last=merged.at(-1);
+   if(last&&v[0]<=last[1]+eps){last[1]=Math.max(last[1],v[1]);last[2]=Math.max(last[2],v[2]);}
+   else merged.push(v.slice());
+  }
+  for(const [a,b,depth] of merged){
+   const alongX=i>=2,positive=i%2===1,sign=positive?1:-1,
+     edge=alongX?(positive?z1:z0):(positive?x1:x0),
+     a0=alongX?x0:z0,a1=alongX?x1:z1,inside=Math.max(a,a0)+.015,outside=Math.min(b,a1)-.015;
+   const axis=(s,w,lo,hi,mat,name,y,h)=>{
+    const x=alongX?(lo+hi)*.5:s,z=alongX?s:(lo+hi)*.5;
+    part(name,mat,x,y,z,alongX?hi-lo:w,h,alongX?w:hi-lo);
+   };
+   axis(edge+sign*depth*.5,depth,a,b,edgeSeatAlloy,'optical-lamp-seated-leaf',height-t*.5,t);
+   // Real support bridges the underside of the shelf to the thicker fixed
+   // chassis, below the grid and away from the optical channel.
+   const outer=Math.min(depth,.59),inner=.31,ribH=.102;
+   axis(edge+sign*(outer-inner)*.5,outer+inner,inside,outside,edgeSeatRib,
+     'optical-lamp-leaf-underbrace',height-t-ribH*.5,ribH);
+  }
+ }
+ for(;n<edgeSeatGroup.children.length;n++)edgeSeatGroup.children[n].visible=false;
+}
+// Long non-lamp mounts also can leave the fixed grid even while their
+// optical reference position is legal. Support their actual flat soles,
+// not the larger axis-aligned bounding rectangles. Disjoint convex pieces
+// continue the existing table-leaf/underbrace visual language; neither
+// the old lamp shelves nor the model's optical origin gets moved.
+function seatOutboardStock(feet){
+ if(!stockSeatGroup)return;
+ const eps=1e-8,pad=.22,t=tableDeck.thickness,top=tableDeck.sheetY,lip=tableDeck.overhang,
+   x0=B.minX-lip,x1=B.maxX+lip,z0=-B.maxY-lip,z1=-B.minY+lip;
+ const area=p=>p.reduce((n,a,i)=>{const b=p[(i+1)%p.length];return n+a[0]*b[1]-a[1]*b[0];},0)*.5,
+   cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]),
+   same=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])<eps,
+   rect=(x0,x1,z0,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
+ function clean(p){
+  const out=[];
+  for(const x of p)if(!out.length||!same(x,out.at(-1)))out.push(x);
+  if(out.length>1&&same(out[0],out.at(-1)))out.pop();
+  if(out.length<3||Math.abs(area(out))<eps)return [];
+  return area(out)<0?out.reverse():out;
+ }
+ function hull(points){
+  const p=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),lower=[],upper=[];
+  for(const x of p){while(lower.length>1&&cross(lower.at(-2),lower.at(-1),x)<=eps)lower.pop();lower.push(x);}
+  for(let i=p.length-1;i>=0;i--){const x=p[i];while(upper.length>1&&cross(upper.at(-2),upper.at(-1),x)<=eps)upper.pop();upper.push(x);}
+  return clean(lower.slice(0,-1).concat(upper.slice(0,-1)));
+ }
+ function half(poly,a,b,inside){
+  const out=[],sgn=inside?1:-1;
+  for(let i=0;i<poly.length;i++){
+   const x=poly[i],y=poly[(i+1)%poly.length],
+     rx=cross(a,b,x)*sgn,ry=cross(a,b,y)*sgn,
+     dx=Math.abs(rx)<eps?0:rx,dy=Math.abs(ry)<eps?0:ry;
+   if(dx>=0)out.push(x);
+   if((dx<0)!==(dy<0)){
+    const f=dx/(dx-dy);out.push([x[0]+f*(y[0]-x[0]),x[1]+f*(y[1]-x[1])]);
+   }
+  }
+  return clean(out);
+ }
+ function overlap(poly,against){
+  let p=poly;
+  for(let i=0;i<against.length&&p.length;i++)p=half(p,against[i],against[(i+1)%against.length],true);
+  return p;
+ }
+ function minus(poly,against){
+  // Every returned convex part is outside a different first failing
+  // edge; parts therefore share seams but no positive plan area.
+  if(!overlap(poly,against).length)return [poly];
+  let p=poly,result=[];
+  for(let i=0;i<against.length&&p.length;i++){
+   const a=against[i],b=against[(i+1)%against.length],q=half(p,a,b,false);
+   if(q.length)result.push(q);
+   p=half(p,a,b,true);
+  }
+  return result;
+ }
+ const cut=(parts,against)=>against.reduce((p,a)=>p.flatMap(q=>minus(q,a)),parts),
+   fromBox=m=>rect(m.position.x-m.scale.x*.5,m.position.x+m.scale.x*.5,m.position.z-m.scale.z*.5,m.position.z+m.scale.z*.5),
+   lampLeaves=edgeSeatGroup.children.filter(m=>m.visible&&m.name==='optical-lamp-seated-leaf').map(fromBox),
+   lampRibs=edgeSeatGroup.children.filter(m=>m.visible&&m.name==='optical-lamp-leaf-underbrace').map(fromBox),
+   deck=rect(x0,x1,z0,z1),supports=[],v=new T.Vector3();
+ for(const foot of feet){
+  const g=foot.geometry;if(!g.boundingBox)g.computeBoundingBox();foot.updateWorldMatrix(true,false);
+  const p=g.getAttribute('position'),bottom=g.boundingBox.min.y,points=[];
+  for(let i=0;i<p.count;i++)if(Math.abs(p.getY(i)-bottom)<1e-7){
+   v.fromBufferAttribute(p,i).applyMatrix4(foot.matrixWorld);
+   points.push([v.x,v.z]);
+  }
+  if(!points.some(([x,z])=>x<x0-eps||x>x1+eps||z<z0-eps||z>z1+eps))continue;
+  const polygon=hull(points.flatMap(([x,z])=>[[-pad,-pad],[-pad,pad],[pad,-pad],[pad,pad]].map(([a,b])=>[x+a,z+b])));
+  if(polygon.length)supports.push(polygon);
+ }
+ const signature=supports.length?JSON.stringify([supports,lampLeaves,lampRibs]):'';
+ if(signature===stockSeatKey)return;stockSeatKey=signature;
+ for(const m of [...stockSeatGroup.children]){stockSeatGroup.remove(m);m.geometry.dispose();}
+ const leaves=[],ribs=[],bridgeWidth=.59,inner=.31,ribH=.102,
+   bridges=[rect(x0-bridgeWidth,x0+inner,z0,z1),rect(x1-inner,x1+bridgeWidth,z0,z1),
+            rect(x0,x1,z0-bridgeWidth,z0+inner),rect(x0,x1,z1-inner,z1+bridgeWidth)];
+ function plate(poly,mat,name,bottom,thickness){
+  const m=slab(stockSeatGroup,poly.map(([x,z])=>[x,-z]),thickness,bottom,mat,0);
+  m.name=name;m.castShadow=m.receiveShadow=true;
+ }
+ for(const p of supports){
+  const parts=cut([p],[deck,...lampLeaves,...leaves]);
+  for(const q of parts){leaves.push(q);plate(q,edgeSeatAlloy,'optical-stock-seated-leaf',top-t,t);}
+  for(const b of bridges){
+   const q=overlap(p,b);
+   // A bridge has to have genuine contact on both sides of a tabletop
+   // edge. Interior-only parts require no additional support.
+   if(!q.length||!overlap(q,deck).length||!minus(q,deck).length)continue;
+   for(const r of cut([q],[...lampRibs,...ribs])){
+    ribs.push(r);plate(r,edgeSeatRib,'optical-stock-leaf-underbrace',top-t-ribH,ribH);
+   }
+  }
+ }
+}
+function updateShapes(){
+ const ids=new Set(scene.objects.map(o=>o.id)),lamps=[],stockFeet=[];
+ for(const [id,m] of shapes){if(!ids.has(id)){glScene.remove(m.g);dispose(m.g);shapes.delete(id)}}
+ for(const o of scene.objects){
+   let n=shapes.get(o.id),sig=numerical(o)+':'+rigHeight();
+   if(!n||n.sig!==sig){
+     if(n){glScene.remove(n.g);dispose(n.g)}
+     n=mount(o);n.sig=sig;shapes.set(o.id,n);glScene.add(n.g);
+   }
+   n.g.position.set(o.x,0,-o.y);n.g.rotation.y=o.angle*rad;n.g.scale.y=rigHeight();n.ring.position.y=.107/rigHeight();n.ring.visible=o.id===selected;
+   // The index control moves no physical faces. Keep the existing mesh
+   // and update its shader uniform rather than rebuilding the mount.
+   if(n.slabMaterial)n.slabMaterial.ior=o.index;
+   if(n.fitSlit)n.fitSlit(o);
+   if(o.type==='source')lamps.push(n.g);
+   if(n.supportFoot)stockFeet.push(n.supportFoot);
+ }
+ seatOutboardLamps(lamps);seatOutboardStock(stockFeet);
+}
+const samePt=(a,b)=>a.map(x=>Math.round(x*100000)).join(',')+':'+b.map(x=>Math.round(x*100000)).join(',');
+function rayInk(nm,white=false){
+ const color=new T.Color(white?'#fff9d9':wcolor(nm));
+ return color.lerp(new T.Color(white?'#775a32':'#134f5d'),white ? .53 : .37);
+}
+const precisePath=ray=>ray.segments.some(s=>s.event==='slit-pass'||s.event==='slit-block'||s.event==='lens-rim-block'||
+  (s.event==='source-block'&&s.id!==ray.source));
+// Keep a detector mark on its finite sheet. The point and the ray still
+// meet the ideal optical plane; only the painted footprint is trimmed.
+function detectorMarkGeometry(radius,depth,lo,hi){
+ const count=20;
+ if(lo<=-radius&&hi>=radius)return new T.CircleGeometry(radius,count).translate(0,0,depth);
+ let ring=Array.from({length:count},(_,i)=>[
+   radius*Math.cos(i*2*Math.PI/count),radius*Math.sin(i*2*Math.PI/count)]);
+ for(const [edge,sign] of [[lo,1],[hi,-1]]){
+   const side=[];
+   for(let i=0;i<ring.length;i++){
+     const a=ring[i],b=ring[(i+1)%ring.length],aa=(a[0]-edge)*sign>=0,bb=(b[0]-edge)*sign>=0;
+     if(aa)side.push(a);
+     if(aa!==bb)side.push([edge,a[1]+(b[1]-a[1])*(edge-a[0])/(b[0]-a[0])]);
+   }
+   ring=side;
+ }
+ const p=[clamp(0,lo,hi),0,depth],tri=[];
+ ring.forEach(([x,y],i)=>{p.push(x,y,depth);tri.push(0,i+1,(i+1)%ring.length+1);});
+ return new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(p,3)).setIndex(tri);
+}
+// Cap the decorative bloom of an air path that misses this parallel
+// plate. The solved ray, its core and all actual interface events are unchanged.
+function clearHaloRadius(s,p,limit){
+ const local=([x,y])=>{x-=p.x;y-=p.y;return [x*p.u[0]+y*p.u[1],x*p.v[0]+y*p.v[1]];};
+ const a=local(s.a),b=local(s.b);
+ if(Math.min(a[0],b[0])>=p.hx+limit||Math.max(a[0],b[0])<=-p.hx-limit||
+    Math.min(a[1],b[1])>=p.hy+limit||Math.max(a[1],b[1])<=-p.hy-limit)return limit;
+ const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy;
+ if(l2<1e-12)return limit;
+ const axialReach=Math.abs(dx)*p.hx+Math.abs(dy)*p.hy;
+ const axisMid=(a[0]+b[0])*dx*.5+(a[1]+b[1])*dy*.5;
+ if(Math.abs(axisMid)>=axialReach+l2*.5)return limit; // neither tube cap can reach the glass
+ let lo=0,hi=1;
+ for(const [x,d,h] of [[a[0],dx,p.hx],[a[1],dy,p.hy]]){
+   if(Math.abs(d)<1e-12){if(Math.abs(x)>h){lo=1;hi=0;break;}continue;}
+   const x0=(-h-x)/d,x1=(h-x)/d;lo=Math.max(lo,Math.min(x0,x1));hi=Math.min(hi,Math.max(x0,x1));
+ }
+ if(lo<=hi)return limit; // a true crossing or tangent; do not alter its bloom
+ const dist=([x,y])=>Math.hypot(Math.max(0,Math.abs(x)-p.hx),Math.max(0,Math.abs(y)-p.hy));
+ let clearance=Math.min(limit,dist(a),dist(b));
+ for(const x of [-p.hx,p.hx])for(const y of [-p.hy,p.hy]){
+   const t=clamp(((x-a[0])*dx+(y-a[1])*dy)/l2,0,1);
+   clearance=Math.min(clearance,Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t));
+ }
+ return clearance>1e-6&&clearance<limit?clearance-1e-6:limit;
+}
+// A missed prism can still be close enough for the display cylinder to
+// overlap a whole face. Work in the finite segment's axial / lateral frame:
+// clip each edge to the two end caps, then find the nearest signed extent.
+// A true crossing, tangent or segment entirely in glass keeps its rendering.
+function prismAirRadius(s,outline,limit){
+ const [ax,ay]=s.a,dx=s.b[0]-ax,dy=s.b[1]-ay,L=Math.hypot(dx,dy);
+ if(L<1e-7)return limit;
+ const u=dx/L,v=dy/L;
+ let lo=Infinity,hi=-Infinity;
+ for(let i=0;i<outline.length;i++){
+   const a=outline[i],b=outline[(i+1)%outline.length],
+     x=(a[0]-ax)*u+(a[1]-ay)*v,y=(a[1]-ay)*u-(a[0]-ax)*v,
+     step=(b[0]-a[0])*u+(b[1]-a[1])*v,rise=(b[1]-a[1])*u-(b[0]-a[0])*v;
+   if(x>=0&&x<=L){lo=Math.min(lo,y);hi=Math.max(hi,y);}
+   if(Math.abs(step)>1e-12)for(const t of [-x/step,(L-x)/step]){
+     if(t>0&&t<1){const at=y+t*rise;lo=Math.min(lo,at);hi=Math.max(hi,at);}
+   }
+ }
+ const gap=Math.max(lo,-hi);
+ return gap>0&&gap<limit?Math.max(0,gap-1e-6):limit;
+}
+function tirPlateSeat(p,plate){
+ const x=p[0]-plate.x,y=p[1]-plate.y;
+ const s=x*plate.u[0]+y*plate.u[1],t=x*plate.v[0]+y*plate.v[1];
+ const du=Math.abs(Math.abs(s)-plate.hx),dv=Math.abs(Math.abs(t)-plate.hy);
+ if(Math.min(du,dv)>=1e-6)return null;
+ const xFace=du<dv,axis=xFace?plate.u:plate.v,edge=xFace?plate.v:plate.u,
+   sign=Math.sign(xFace?s:t),centre=edge[0]*plate.x+edge[1]*plate.y;
+ return {normal:[sign*axis[0],-sign*axis[1]],edge:[edge[0],-edge[1]],centre,span:xFace?plate.hy:plate.hx};
+}
+// Only a seated TIR ring that genuinely spills past a neighbouring edge
+// triggers a trim. Ordinary tubes, legal exits, and full clear rings keep
+// their existing triangles. Clip the actual finite mesh, not the ray.
+function tirCornerCuts(s,src,positions,base){
+ const cuts=[],start=base*3;
+ for(const [seat,first] of [[s.start,true],[s.end,false]]){
+  if(!seat)continue;
+  for(const sign of [-1,1]){
+   const x=seat.edge[0]*sign,z=seat.edge[1]*sign,d=seat.span+seat.centre*sign;
+   for(let i=0;i<src.count;i++){
+    const j=start+3*i;
+    if((src.getY(i)<0)===first&&positions[j]*x+positions[j+2]*z>d+1e-8){
+     if(!cuts.some(k=>k[0]===x&&k[1]===z&&k[2]===d))cuts.push([x,z,d]);
+     break;
+    }
+   }
+  }
+ }
+ return cuts;
+}
+function clipTirCorners(cuts,idx,base,positions,tint,clipped,ink){
+ const triangle=i=>{
+  const j=(base+idx.getX(i))*3;
+  return positions.slice(j,j+3);
+ };
+ for(let i=0;i<idx.count;i+=3){
+  let poly=[triangle(i),triangle(i+1),triangle(i+2)];
+  for(const [x,z,d] of cuts){
+   if(!poly.length)break;
+   const next=[],side=p=>p[0]*x+p[2]*z-d;
+   let a=poly.at(-1),da=side(a);
+   for(const b of poly){
+    const db=side(b);
+    if((da<0&&db>0)||(da>0&&db<0)){
+     const t=da/(da-db);
+     next.push(a.map((v,j)=>v+(b[j]-v)*t));
+    }
+    if(db<=0)next.push(b);
+    a=b;da=db;
+   }
+   poly=next;
+  }
+  for(let j=1;j+1<poly.length;j++){
+   clipped.push(...poly[0],...poly[j],...poly[j+1]);
+   for(let k=0;k<3;k++)ink.push(tint.r,tint.g,tint.b);
+  }
+ }
+}
+function seatTirTubes(segments,stock,mat,radius){
+ const src=stock.attributes.position,idx=stock.index,positions=[],colors=[],indices=[];
+ const Y=beamHeight(),up=new T.Vector3(0,1,0),a=new T.Vector3(),b=new T.Vector3(),
+   axis=new T.Vector3(),point=new T.Vector3(),orient=new T.Quaternion(),trimmed=[],trimmedInk=[];
+ let regularCount=0,trimmedCount=0;
+ const capacity=(n,k,l)=>n&&Math.abs(k)>1e-12?l*Math.sqrt(Math.max(0,1-k*k))/Math.abs(k):0;
+ for(const s of segments){
+  a.set(s.a[0],Y,-s.a[1]);b.set(s.b[0],Y,-s.b[1]);axis.subVectors(b,a);
+  const length=axis.length();axis.normalize();orient.setFromUnitVectors(up,axis);
+  const start=s.start?.normal,end=s.end?.normal,dot=n=>n?axis.x*n[0]+axis.z*n[1]:0,
+    A=dot(start),B=dot(end),glow=radius===.045?1:Math.min(1,s.halo/radius);
+  // An arbitrarily short near-corner return has no room for full-width,
+  // obliquely mated rings. Keep both centres and narrow only that tube.
+  const reach=capacity(s.start,A,radius*glow)+capacity(s.end,B,radius*glow),
+    radial=reach>0?glow*Math.min(1,length*.88/reach):glow;
+  const tint=radius===.045?rayInk(s.nm,s.white):new T.Color(s.white?'#fff8d0':wcolor(s.nm));
+  const base=positions.length/3;
+  for(let i=0;i<src.count;i++){
+   point.fromBufferAttribute(src,i);
+   const first=point.y<0,cap=first?start:end,nDot=first?A:B,origin=first?a:b;
+   point.set(point.x*radial,0,point.z*radial).applyQuaternion(orient);
+   // Shift only the ring's axial ordinate to the actual event face.
+   // Both ideal endpoint positions and the finite beam diameter are unchanged
+   // except the physical clearance cap for very short corner segments.
+   if(cap&&Math.abs(nDot)>1e-12)
+    point.addScaledVector(axis,-(point.x*cap[0]+point.z*cap[1])/nDot);
+   point.add(origin);positions.push(point.x,point.y,point.z);colors.push(tint.r,tint.g,tint.b);
+  }
+  const cuts=tirCornerCuts(s,src,positions,base);
+  if(cuts.length){
+   clipTirCorners(cuts,idx,base,positions,tint,trimmed,trimmedInk);
+   positions.length=colors.length=base*3;trimmedCount++;continue;
+  }
+  for(let i=0;i<idx.count;i++)indices.push(base+idx.getX(i));
+  regularCount++;
+ }
+ function add(name,pos,col,data,index){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(col,3));if(index)g.setIndex(index);
+  const m=mat.clone();m.vertexColors=true;
+  const mesh=new T.Mesh(g,m);mesh.renderOrder=radius===.045?5:4;mesh.name=name;
+  mesh.userData={radius,...data};rayLayer.add(mesh);
+ }
+ if(regularCount)add('tir-seated-beam',positions,colors,{segmentCount:regularCount,verticesPerSegment:src.count},indices);
+ if(trimmed.length)add('tir-corner-trimmed-beam',trimmed,trimmedInk,{segmentCount:trimmedCount});
+}
+// An absorbing finite screen must not display the terminal ray cylinder
+// on its far face. Mount the last ring on the optical plane, limiting its
+// footprint to the true panel. A short local shoulder contains any thinning.
+function screenEndTubes(segments,mat,radius){
+ const stock=new T.CylinderGeometry(radius,radius,1,7,2),
+   src=stock.attributes.position,idx=stock.index,positions=[],colors=[],indices=[];
+ const Y=beamHeight(),up=new T.Vector3(0,1,0);
+ const normalDot=(axis,normal)=>normal?axis.x*normal[0]+axis.z*normal[1]:0;
+ for(const s of segments){
+  const a=new T.Vector3(s.a[0],Y,-s.a[1]),b=new T.Vector3(s.b[0],Y,-s.b[1]),
+    axis=b.clone().sub(a),L=axis.length(),dir=axis.clone().normalize(),
+    swing=new T.Quaternion().setFromUnitVectors(up,dir),p=new T.Vector3();
+  const nd=normalDot(dir,s.receiver.normal),c=Math.abs(nd),sin=Math.sqrt(Math.max(0,1-c*c));
+  const start=s.start?.normal,near=Math.abs(normalDot(dir,start)),isMated=near>1e-12,
+    sinStart=Math.sqrt(Math.max(0,1-near*near));
+  // All rings, not just the face ring, must stay on the incident side.
+  // At near-grazing the local sleeve can be wider than its axial clearance.
+  const glow=radius===.045?1:Math.min(1,s.halo/radius),
+    fitSide=distance=>sin>1e-12?distance*c/(radius*sin):Infinity,
+    startFit=isMated&&sinStart>1e-12?.38*L*near/(radius*sinStart):Infinity,
+    startScale=Math.min(glow,startFit,fitSide((isMated?.61:.99)*L)),
+    endScale=Math.min(glow,s.receiver.edge*c/radius,fitSide(.38*L));
+  const reach=c>1e-12?radius*endScale*sin/c:0,
+    shoulder=Math.max(.44*L,L-Math.max(1.14*reach,2*radius)),
+    shoulderScale=Math.min(glow,fitSide(.99*(L-shoulder)));
+  const tint=radius===.045?rayInk(s.nm,s.white):new T.Color(s.white?'#fff8d0':wcolor(s.nm)),
+    base=positions.length/3;
+  for(let i=0;i<src.count;i++){
+   p.fromBufferAttribute(src,i);
+   const head=p.y>.25,tail=p.y<-.25,scale=head?endScale:tail?startScale:shoulderScale,
+     cut=head?s.receiver.normal:tail?start:null,k=normalDot(dir,cut);
+   p.set(p.x*scale,0,p.z*scale).applyQuaternion(swing);
+   const x=head?L:tail?0:shoulder;
+   p.addScaledVector(dir,x-(cut&&Math.abs(k)>1e-12?(p.x*cut[0]+p.z*cut[1])/k:0));
+   p.add(a);positions.push(p.x,p.y,p.z);colors.push(tint.r,tint.g,tint.b);
+  }
+  // The actual opaque film is the terminal face. Keep the sleeve/rim
+  // touching it, but do not draw a second coplanar disk over its unlit side.
+  for(const group of stock.groups)if(group.materialIndex!==1)
+   for(let i=group.start;i<group.start+group.count;i++)indices.push(base+idx.getX(i));
+ }
+ stock.dispose();
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);
+ const m=mat.clone();m.vertexColors=true;
+ const mesh=new T.Mesh(g,m);mesh.renderOrder=radius===.045?5:4;mesh.name='screen-seated-beam';
+ mesh.userData={radius,segmentCount:segments.length,verticesPerSegment:src.count};
+ rayLayer.add(mesh);
+}
+// Ordinary refractions across separated flat glass faces need real, oblique
+// mitres too. The optical centreline is still the solver's exact ray.
+// A cap cut may shorten its horizontal display cross-section near a corner
+// or grazing face; the vertical depth remains the original 3D stock.
+// The triangular block uses the very same beam-height outline as the
+// actual seated prism mesh and the existing solver. Orient all finite
+// side planes outward, and retain the real finite edge length.
+// Only drawing cross-sections are adjusted, never an optical direction.
+function prismInterface(o){
+ const outline=E.outline(o),points=outline.map(p=>[p[0],-p[1]]),faces=[];
+ for(let i=0;i<points.length;i++){
+  const a=points[i],b=points[(i+1)%points.length],dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);
+  const edgeDirection=[dx/L,dz/L],normal=[-edgeDirection[1],edgeDirection[0]],mid=[(a[0]+b[0])*.5,(a[1]+b[1])*.5];
+  if((o.x-mid[0])*normal[0]+(-o.y-mid[1])*normal[1]>0){normal[0]*=-1;normal[1]*=-1;}
+  faces.push({normal,edgeDirection,mid,centre:mid[0]*edgeDirection[0]+mid[1]*edgeDirection[1],span:L*.5});
+ }
+ return {id:o.id,outline,faces};
+}
+function prismFaceSeat(at,prism){
+ let face=null,min=Infinity;
+ for(const f of prism.faces){
+  const d=Math.abs((at[0]-f.mid[0])*f.normal[0]+(-at[1]-f.mid[1])*f.normal[1]);
+  if(d<min){min=d;face=f;}
+ }
+ return min<1e-6?{id:prism.id,normal:face.normal,edgeDirection:face.edgeDirection,centre:face.centre,span:face.span}:null;
+}
+// All three display strokes share the exact same real end planes, finite
+// horizontal clearances, and orthogonal vertical ordinate. Prepare those
+// invariant constraints once per actual submitted frame, never across edits.
+function prepareRefractionTubes(segments,media){
+ const Y=beamHeight(),up=new T.Vector3(0,1,0);
+ return segments.map(s=>{
+  const a=new T.Vector3(s.a[0],Y,-s.a[1]),b=new T.Vector3(s.b[0],Y,-s.b[1]),
+    axis=b.clone().sub(a),L=axis.length(),dir=axis.clone().normalize(),
+    lateral=new T.Vector3(-dir.z,0,dir.x),orient=new T.Quaternion().setFromUnitVectors(up,dir),
+    dot=(v,n)=>v.x*n[0]+v.z*n[1],constraints=[];
+  const cap=(centre,other,seat)=>{
+   if(!seat)return {centre,basis:lateral.clone(),limit:Infinity};
+   const n=seat.normal,c=dot(dir,n),q=dot(lateral,n),
+     basis=Math.abs(c)>1e-12?lateral.clone().addScaledVector(dir,-q/c):lateral.clone();
+   const toward=dot(other.clone().sub(centre),n);
+   constraints.push({centre,n,sign:Math.sign(toward)||1});
+   let limit=Math.abs(c)>1e-12?(Math.abs(q)>1e-12?.43*L*Math.abs(c/q):Infinity):0;
+   if(seat.edge!=null)limit=Math.min(limit,seat.edge*Math.abs(c));
+   else {
+    const room=seat.span-Math.abs(dot(centre,seat.edgeDirection)-seat.centre);
+    limit=Math.min(limit,Math.max(0,room)*Math.abs(c));
+   }
+   return {centre,basis,limit};
+  };
+  const headSeat=s.receiver?{normal:s.receiver.normal,edge:s.receiver.edge}:s.interfaceEnd;
+  const ends=[cap(a,b,s.interfaceStart),cap(b,a,headSeat)];
+  // Inside a rectangular element the real stock may be close to another
+  // edge, including a source launched inside the plate. Its convex section
+  // contains the whole sleeve if both end rims are contained.
+  const mid=a.clone().lerp(b,.5);
+  for(const p of media){
+   if(p.faces){
+    // Convex triangular section. Constrain the two actual rings against
+    // every side for a chord whose midpoint is inside the real prism.
+    if(p.faces.every(f=>(mid.x-f.mid[0])*f.normal[0]+(mid.z-f.mid[1])*f.normal[1]<-1e-8))
+     for(const f of p.faces)constraints.push({centre:new T.Vector3(f.mid[0],Y,f.mid[1]),n:f.normal,sign:-1});
+    continue;
+   }
+   const centre=new T.Vector3(p.x,Y,-p.y),rel=mid.clone().sub(centre),u=[p.u[0],-p.u[1]],v=[p.v[0],-p.v[1]];
+   if(Math.abs(dot(rel,u))<p.hx-1e-8&&Math.abs(dot(rel,v))<p.hy-1e-8)
+    for(const [n,h] of [[u,p.hx],[v,p.hy]])for(const k of [-1,1]){
+     const out=[n[0]*k,n[1]*k];
+     constraints.push({centre:centre.clone().add(new T.Vector3(out[0]*h,0,out[1]*h)),n:out,sign:-1});
+    }
+  }
+  for(const e of ends)for(const plane of constraints){
+   const span=Math.abs(dot(e.basis,plane.n));
+   if(span>1e-10)e.limit=Math.min(e.limit,Math.max(0,plane.sign*dot(e.centre.clone().sub(plane.centre),plane.n))/span);
+  }
+  return {s,lateral,orient,ends};
+ });
+}
+function seatRefractionTubes(prepared,stock,mat,radius,media){
+ const src=stock.attributes.position,idx=stock.index,total=prepared.length*src.count*3,
+  positions=new Float32Array(total),colors=new Float32Array(total),indices=[],point=new T.Vector3();
+ let cursor=0;
+ for(const {s,lateral,orient,ends} of prepared){
+  const glow=radius===.045?1:Math.min(1,s.halo/radius);
+  // This constraint remains radius-specific: an equal clearance is a
+  // non-penetrating exact contact, not an arbitrary extra thinning.
+  const missed=media.reduce((r,p)=>p.id===s.interfaceStart?.id||p.id===s.interfaceEnd?.id?r:prismAirRadius(s,p.outline??E.outline(p),r),radius*glow);
+  const widths=ends.map(e=>Math.min(radius*glow,e.limit,missed)),
+   tint=radius===.045?rayInk(s.nm,s.white):new T.Color(s.white?'#fff8d0':wcolor(s.nm)),base=cursor/3;
+  for(let i=0;i<src.count;i++){
+   point.fromBufferAttribute(src,i);const k=point.y<0?0:1,e=ends[k];
+   point.y=0;point.applyQuaternion(orient);
+   const across=point.dot(lateral)*(widths[k]/radius),vertical=point.y*glow;
+   point.copy(e.centre).addScaledVector(e.basis,across);point.y+=vertical;
+   positions[cursor]=point.x;colors[cursor++]=tint.r;
+   positions[cursor]=point.y;colors[cursor++]=tint.g;
+   positions[cursor]=point.z;colors[cursor++]=tint.b;
+  }
+  // An oblique receiving film is the final optical face, not a second paint
+  // disk floating on the unilluminated side. Preserve its absorbing cap.
+  for(const group of stock.groups)if(!s.receiver||group.materialIndex!==1)
+   for(let i=group.start;i<group.start+group.count;i++)indices.push(base+idx.getX(i));
+ }
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(positions,3));
+ g.setAttribute('color',new T.BufferAttribute(colors,3));g.setIndex(indices);
+ const m=mat.clone();m.vertexColors=true;
+ const mesh=new T.Mesh(g,m);mesh.name='optical-glass-interface-beam';mesh.renderOrder=radius===.045?5:4;
+ mesh.userData={radius,segmentCount:prepared.length,verticesPerSegment:src.count};rayLayer.add(mesh);
+}
+function drawBeams(d){
+ clear(rayLayer);clear(flareLayer);
+ const seen=new Map(),mirror=scene.objects.some(o=>o.type==='mirror'),lensStop=d.rays?.some(r=>r.status==='lens-rim-block'),
+  lampStop=d.rays?.some(r=>r.status==='source-block');
+ const plates=mirror?[]:scene.objects.filter(o=>o.type==='glass').map(o=>({...o,...directions(o),hx:o.thickness*.5,hy:o.size*.5,outline:E.outline(o)}));
+ const plateById=new Map(plates.map(o=>[o.id,o]));
+ const screens=new Map(scene.objects.filter(o=>o.type==='screen').map(o=>[o.id,{...o,...directions(o)}]));
+ const prisms=mirror?[]:scene.objects.filter(o=>o.type==='prism').map(prismInterface);
+ const prismById=new Map(prisms.map(p=>[p.id,p])),media=plates.concat(prisms);
+ for(const ray of d.rays||[]){
+  const precise=mirror||precisePath(ray);
+  const air=precise?[]:prisms.filter(o=>!ray.segments.some(s=>s.id===o.id));
+  const missed=precise?[]:plates.filter(o=>!ray.segments.some(s=>s.id===o.id));
+  let start=null,interfaceStart=null;
+  const ordinaryGlass=!ray.segments.some(s=>s.event==='tir');
+  for(const s of ray.segments){
+   const seg=samePt(s.a,s.b),def=seen.get(seg);
+   const clearance=air.reduce((r,p)=>prismAirRadius(s,p.outline,r),.20);
+   const halo=missed.reduce((r,p)=>clearHaloRadius(s,p,r),clearance);
+   // If even the opaque 0.045 cm core would cut into glass, draw only
+   // its exact centreline, as for the other close-clearance stops.
+   // A finite terminal cap may overshoot opaque source hardware from
+   // oblique incidence. Only that segment needs an exact centreline.
+   const screen=s.event==='screen'?screens.get(s.id):null;
+   let faceCos=1,edge=Infinity;
+   if(screen){
+    const dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1],length=Math.hypot(dx,dy);
+    if(length)faceCos=Math.abs((dx*screen.u[0]+dy*screen.u[1])/length);
+    edge=Math.max(0,screen.size*.5-Math.abs(s.offset));
+   }
+   const thin=precise||clearance<.045||s.event==='source-block'||(screen&&(faceCos<1e-12||edge<1e-7));
+   const receiver=screen&&(faceCos<1-1e-12||edge<.20)?{normal:[screen.u[0],-screen.u[1]],edge}:null,
+     plate=s.event==='tir'?plateById.get(s.id):null,end=plate?tirPlateSeat(s.b,plate):null;
+   const refPlate=ordinaryGlass&&s.event==='refraction'?plateById.get(s.id):null,
+     refSeat=refPlate?tirPlateSeat(s.b,refPlate):null,
+     refPrism=ordinaryGlass&&s.event==='refraction'?prismById.get(s.id):null,
+     interfaceEnd=refSeat?{id:refPlate.id,normal:refSeat.normal,edgeDirection:refSeat.edge,centre:refSeat.centre,span:refSeat.span}:refPrism?prismFaceSeat(s.b,refPrism):null;
+   if(def){
+    def.count++;if(def.nm!==ray.nm)def.white=true;def.precise||=thin;def.halo=Math.max(def.halo,halo);
+    def.start??=start;def.end??=end;def.receiver??=receiver;
+    def.interfaceStart??=interfaceStart;def.interfaceEnd??=interfaceEnd;
+   }
+   else seen.set(seg,{nm:ray.nm,a:s.a,b:s.b,count:1,precise:thin,halo,start,end,receiver,interfaceStart,interfaceEnd});
+   start=end;interfaceStart=interfaceEnd;
+  }
+ }
+ // A wide glow can paint through a real metal lip or a thin mirror.
+ // Use the solved centreline at actual stops; free bundles keep their tubes.
+ const list=[...seen.values()],fine=list.filter(p=>p.precise),tubes=list.filter(p=>!p.precise);
+ if(fine.length){
+  const positions=[],colors=[];
+  for(const s of fine){
+    positions.push(s.a[0],beamHeight(),-s.a[1],s.b[0],beamHeight(),-s.b[1]);
+    const c=rayInk(s.nm,s.white);colors.push(c.r,c.g,c.b,c.r,c.g,c.b);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  const lines=new T.LineSegments(geo,new T.LineBasicMaterial({vertexColors:true,toneMapped:false,depthWrite:false}));
+   lines.name=mirror?'mirror-ray-centrelines':lensStop?'lens-rim-ray-centrelines':lampStop?'lamp-ray-centrelines':scene.objects.some(o=>o.type==='slit')?'slit-ray-centrelines':'prism-air-centrelines';lines.renderOrder=5;rayLayer.add(lines);
+ }
+ if(tubes.length){
+  const isRefraction=p=>!p.start&&!p.end&&(p.interfaceStart||p.interfaceEnd),
+    refraction=tubes.filter(isRefraction),other=tubes.filter(p=>!isRefraction(p)),
+    terminal=other.filter(p=>p.receiver),seated=other.filter(p=>!p.receiver&&(p.start||p.end)),
+    ordinary=other.filter(p=>!p.receiver&&!p.start&&!p.end);
+  const coreMaterial=new T.MeshBasicMaterial({vertexColors:false,toneMapped:false});
+  const bloomMaterial=new T.MeshBasicMaterial({vertexColors:false,transparent:true,opacity:.075,depthWrite:false,toneMapped:false});
+  const fogMaterial=new T.MeshBasicMaterial({vertexColors:false,transparent:true,opacity:.025,depthWrite:false,toneMapped:false});
+  const jobs=[[.045,coreMaterial],[.095,bloomMaterial],[.20,fogMaterial]],prepared=refraction.length?prepareRefractionTubes(refraction,media):null;
+  for(const [radius,mat] of jobs){
+    const stock=new T.CylinderGeometry(radius,radius,1,7,1);
+    if(seated.length)seatTirTubes(seated,stock,mat,radius);
+    if(prepared)seatRefractionTubes(prepared,stock,mat,radius,media);
+    if(terminal.length)screenEndTubes(terminal,mat,radius);
+    if(!ordinary.length){stock.dispose();mat.dispose();continue;}
+    const mesh=new T.InstancedMesh(stock,mat,ordinary.length);
+    const yAxis=new T.Vector3(0,1,0), dummy=new T.Object3D();
+    ordinary.forEach((s,i)=>{
+     const a=new T.Vector3(s.a[0],beamHeight(),-s.a[1]),b=new T.Vector3(s.b[0],beamHeight(),-s.b[1]),diff=b.clone().sub(a);
+     const glow=radius===.045?1:Math.min(1,s.halo/radius);
+    dummy.position.copy(a).lerp(b,.5);dummy.scale.set(glow,diff.length(),glow);
+     dummy.quaternion.setFromUnitVectors(yAxis,diff.normalize());dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+     mesh.setColorAt(i,radius===.045?rayInk(s.nm,s.white):new T.Color(s.white?'#fff8d0':wcolor(s.nm)));
+    });
+    mesh.renderOrder=radius===.045?5:4;rayLayer.add(mesh);
+  }
+ }
+ // The engine records a thin screen. In 3D, attach the illustration
+ // to its real incident face instead of letting a glow sphere poke through
+ // the backing and show another source's colour on the unlit side.
+ const receivers=new Map(),faceRay=new T.Raycaster(),markNormal=new T.Vector3(0,0,1);
+ for(const {r,h,facing,white,waves,mixed} of receiverSurfaceMarks(d)){
+   if(!receivers.has(h.id)){
+     const screen=scene.objects.find(o=>o.id===h.id&&o.type==='screen'),mesh=shapes.get(h.id)?.g;
+     if(!screen||!mesh)continue;
+     mesh.updateWorldMatrix(true,true);
+     receivers.set(h.id,{screen,...directions(screen),solids:mesh.children.filter(o=>o.isMesh&&!o.material.transparent)});
+   }
+   const {screen,u,v,solids}=receivers.get(h.id);
+   const side=facing,face=new T.Vector3(u[0],0,-u[1]).multiplyScalar(side);
+   const anchor=new T.Vector3(h.b[0],beamHeight(),-h.b[1]),edge=screen.size/2-.00001,
+     offset=clamp(h.offset,-edge,edge);
+   const sample=new T.Vector3(screen.x+v[0]*offset,beamHeight(),-screen.y-v[1]*offset);
+   faceRay.set(sample.addScaledVector(face,.5),face.clone().negate());faceRay.far=.51;
+   const contact=faceRay.intersectObjects(solids,false)[0];
+   if(!contact)continue;
+   const depth=.5-contact.distance+.002,c=mixed?new T.Color(mixed.stageColor):white?new T.Color(whiteSpot):rayInk(r.nm),
+     origin=mixed?{screen:h.id,source:null,nm:null,mixed}:{screen:h.id,source:r.source,nm:white?null:r.nm,...(white?{wavelengths:waves}:{})};
+   const x=side*h.offset,lo=-screen.size/2-x,hi=screen.size/2-x;
+   const spot=(name,radius,order,material,bias=0)=>{
+     const disk=new T.Mesh(detectorMarkGeometry(radius,depth+bias,lo,hi),material);
+     disk.name=name;disk.userData=origin;disk.position.copy(anchor);disk.quaternion.setFromUnitVectors(markNormal,face);
+     disk.renderOrder=order;flareLayer.add(disk);
+   };
+   if(white)spot('optical-white-spot-rim',.117,4,new T.MeshBasicMaterial({color:whiteEdge,toneMapped:false}));
+   spot('optical-screen-spot',.092,5,new T.MeshBasicMaterial({color:c,toneMapped:false}),white ? .001 : 0);
+   spot('optical-screen-halo',.181,6,new T.MeshBasicMaterial({color:c,transparent:true,opacity:white ? .14 : .3,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}));
+ }
+ const reading=slabGauge(d);
+ if(reading?.shift>1e-12){
+   const at=p=>new T.Vector3(p[0],beamHeight(),-p[1]), ref=(name,points,ink,dashed)=>{
+     const material=dashed?new T.LineDashedMaterial({color:ink,dashSize:.32,gapSize:.20,depthWrite:false}):
+       new T.LineBasicMaterial({color:ink,depthWrite:false});
+     const line=new T.Line(new T.BufferGeometry().setFromPoints(points.map(at)),material);
+     if(dashed)line.computeLineDistances();
+     line.name=name;line.userData={isOpticalRay:false,modelCentimetres:reading.shift};
+     line.renderOrder=3;flareLayer.add(line);
+   };
+   ref('slab-no-glass-reference',[reading.entry,reading.referenceEnd],'#2c5368',true);
+   ref('slab-transverse-displacement',[reading.referenceEnd,reading.actualPoint],'#164e5d',false);
+ }
+ const o=opticsRef();
+ if(o&&o.type!=='source'&&!isGlass(o)){
+   const {u}=directions(o),l=3.1;
+   if(o.type==='mirror'){
+     // One normal at the actual displayed bounce nearest the selected mirror's centre.
+     let hit;
+     for(const ray of d.rays||[])for(const s of ray.segments){
+       if(s.id===o.id&&s.event==='reflection'&&(!hit||Math.abs(s.offset)<Math.abs(hit.offset)))hit=s;
+     }
+     if(!hit)return;
+     // Rounded amber dashes have real width from front and rear; WebGL line widths
+     // are otherwise one pixel. The band stays on the existing optical plane.
+     const dash=new T.CapsuleGeometry(.18,.28,3,14),v=dash.getAttribute('position'),ink=[];
+     const ochre=new T.Color('#995e0f'),edge=new T.Color('#674819'),mix=new T.Color();
+     for(let i=0;i<v.count;i++){
+       mix.copy(ochre).lerp(edge,clamp((Math.abs(v.getY(i))-.16)/.115,0,1));
+       ink.push(mix.r,mix.g,mix.b);
+     }
+     dash.setAttribute('color',new T.Float32BufferAttribute(ink,3));
+     const mat=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,depthWrite:false}),
+       guide=new T.InstancedMesh(dash,mat,5),step=new T.Matrix4();
+     for(let k=0;k<5;k++)guide.setMatrixAt(k,step.makeTranslation(0,(k-2)*1.38,0));
+     guide.name='mirror-impact-normal';guide.position.set(hit.b[0],beamHeight(),-hit.b[1]);
+     guide.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(u[0],0,-u[1]));
+     // The guide uses the ordinary depth test; solid hardware hides it.
+     // Render before the red centerline so an overlapping beam stays in front.
+     guide.renderOrder=3;flareLayer.add(guide);
+     return;
+   }
+   const g=new T.BufferGeometry().setFromPoints([
+     new T.Vector3(o.x-u[0]*l,.105,-o.y+u[1]*l),new T.Vector3(o.x+u[0]*l,.105,-o.y-u[1]*l)
+   ]);
+   const guide=new T.Line(g,new T.LineDashedMaterial({color:'#ffe5a3',dashSize:.24,gapSize:.18,transparent:true,opacity:.81}));
+   guide.computeLineDistances();flareLayer.add(guide);
+ }
+}
+function attach(host,{direct=false,maxAnisotropy=1,beforeLayers}={}){
+ if(retired||glScene||!T?.Group||!host?.isObject3D||!sourceAssembly?.build||(direct===true&&!host.isScene))throw new Error('A single native optical model mount is required.');
+ parent=host;isDirect=direct===true;anisotropy=Math.min(8,maxAnisotropy);
+ if(!Number.isFinite(anisotropy)||anisotropy<1)anisotropy=1;
+ glScene=isDirect?host:new T.Group();
+ if(!isDirect){glScene.name='Native optical workbench model';host.add(glScene);}
+ try{
+   board=new T.Group();glScene.add(board);
+   const dx=B.maxX-B.minX,dy=B.maxY-B.minY,cx=(B.maxX+B.minX)/2,cy=(B.maxY+B.minY)/2;
+   board.position.set(cx,0,-cy);
+   box(board,dx+1.25,1.12,dy+1.08,material('#50788d',.58,.41),0,-.59,0,true);
+   box(board,dx+.85,.28,dy+.77,material('#7094a1',.37,.41),0,-.13,0,true);
+   box(board,dx+2*tableDeck.overhang,tableDeck.thickness,dy+2*tableDeck.overhang,material('#93acaa',.39,.55),0,tableDeck.center,0);
+   edgeSeatGroup=new T.Group();edgeSeatGroup.name='optical-outboard-source-seats';glScene.add(edgeSeatGroup);
+   stockSeatGroup=new T.Group();stockSeatGroup.name='optical-outboard-stock-seats';glScene.add(stockSeatGroup);
+   edgeSeatBox=new T.BoxGeometry(1,1,1);edgeSeatAlloy=material('#93acaa',.39,.55);edgeSeatRib=material('#7094a1',.37,.41);
+   const gridmap=new T.CanvasTexture(gridTexture());gridmap.colorSpace=T.SRGBColorSpace;gridmap.anisotropy=anisotropy;textures.push(gridmap);
+   const gridTex=new T.Mesh(new T.PlaneGeometry(dx,dy),new T.MeshStandardMaterial({map:gridmap,roughness:.91,metalness:.10}));
+   gridTex.rotation.x=-Math.PI/2;gridTex.position.y=tableDeck.sheetY;gridTex.receiveShadow=true;board.add(gridTex);
+   const feet=material('#16242b',.62,.22),fast=material('#849595',.31,.72);
+   for(const xx of [-dx/2+.36,dx/2-.36])for(const zz of [-dy/2+.36,dy/2-.36]){
+      cylinder(board,.18,.12,.07,fast,xx,.13,zz);box(board,2.25,.35,1.7,feet,xx-.9*Math.sign(xx),-1.25,zz-.9*Math.sign(zz));
+   }
+   if(typeof beforeLayers==='function')beforeLayers();
+   const tag=labelTexture('OPTICS LAB','光学台   ·   cm');
+   const plaque=new T.Mesh(new T.PlaneGeometry(8,.64),new T.MeshBasicMaterial({map:tag,transparent:true}));
+   plaque.position.set(-dx/2+6.2,-.52,dy/2+.551);board.add(plaque);
+   rayLayer=new T.Group();flareLayer=new T.Group();glScene.add(rayLayer,flareLayer);
+
+  visible=true;revision++;
+  return board;
+ }catch(e){detach();throw e;}
+}
+function setInputs(next,key,id){
+ if(retired||!next||!Array.isArray(next.objects))throw new TypeError('Original optical scene required.');
+ scene=next;preset=key;selected=id;
+}
+function nativeFrame(run){
+ if(!glScene||working)throw Error('Optical geometry mount not ready.');
+ if(isDirect)return run();
+ // Existing source-space calculations use world matrices for its native
+ // bench plane. Temporarily evaluate the *owned local model root* at
+ // identity, then atomically put that very same root back on the host.
+ // The original independent scene is never reparented or drawn here.
+ const owner=glScene.parent,index=owner?.children.indexOf(glScene)??-1;
+ if(owner!==parent)throw Error('Optical mount owner changed.');
+ working=true;
+ try{
+  owner.remove(glScene);glScene.updateMatrixWorld(true);
+  return run();
+ }finally{
+  owner.add(glScene);
+  if(index>=0&&index<owner.children.length-1){
+   const j=owner.children.indexOf(glScene);owner.children.splice(j,1);owner.children.splice(index,0,glScene);
+  }
+  owner.updateWorldMatrix(true,true);working=false;
+ }
+}
+function renderGeometry(result,changed=true){
+ return nativeFrame(()=>{updateShapes();if(changed)drawBeams(result);revision++;return true;});
+}
+function apply(next,key,id){
+ setInputs(E.normalize(next),key,id);
+ const result=E.trace(scene,{sourceContact:opaqueSourceContact(),mountedLensRims:true});
+ renderGeometry(result,true);return result;
+}
+function setVisible(show){
+ visible=show===true;revision++;
+ if(!glScene)return false;
+ if(!isDirect)glScene.visible=visible;
+ else for(const n of ownedRoots())n.visible=visible;
+ return true;
+}
+function ownedRoots(){return [board,edgeSeatGroup,stockSeatGroup,rayLayer,flareLayer,...[...shapes.values()].map(m=>m.g)].filter(Boolean);}
+function detach(){
+ if(!glScene)return;
+ // Dispose each actually owned resource once, without touching any
+ // caller-owned room, worktop, adjacent experiment or renderer.
+ const geometrySet=new Set(),materialSet=new Set(),printSet=new Set(textures);
+ for(const n of ownedRoots())n.traverse(o=>{
+   if(o.geometry)geometrySet.add(o.geometry);
+   if(o.material)for(const m of (Array.isArray(o.material)?o.material:[o.material]))materialSet.add(m);
+   if(o.receiverRulerTexture)printSet.add(o.receiverRulerTexture);
+ });
+ if(edgeSeatBox)geometrySet.add(edgeSeatBox);
+ if(edgeSeatAlloy)materialSet.add(edgeSeatAlloy);
+ if(edgeSeatRib)materialSet.add(edgeSeatRib);
+ geometrySet.forEach(o=>o.dispose());materialSet.forEach(o=>o.dispose());printSet.forEach(o=>o.dispose());
+ for(const o of ownedRoots())o.removeFromParent();
+ if(!isDirect)glScene.removeFromParent();
+ shapes.clear();textures.length=0;
+ stockSeatKey='';glScene=parent=board=rayLayer=flareLayer=edgeSeatGroup=stockSeatGroup=edgeSeatBox=edgeSeatAlloy=edgeSeatRib=null;
+ visible=false;revision++;
+}
+function disposeModel(){
+ detach();retired=true;
+ for(const m of sourceModels.values())dispose(m.g);
+ sourceModels.clear();revision++;
+}
+function shown(o){for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;}
+function below(o,root){for(let n=o;n;n=n.parent)if(n===root)return true;return false;}
+function realMaterial(hit){
+ const o=hit.object,m=Array.isArray(o.material)?o.material[hit.face?.materialIndex??0]:o.material;
+ return m&&m.visible!==false&&m.colorWrite!==false&&m.opacity!==0;
+}
+function physicalSceneSolids(opaqueRoots){
+ const set=new Set();
+ for(const root of [glScene,...opaqueRoots]){
+  if(!root||!shown(root))continue;root.traverseVisible(o=>{
+   if(!o.isMesh||below(o,rayLayer)||below(o,flareLayer))return;
+   const ms=Array.isArray(o.material)?o.material:[o.material];
+   if(ms.some(m=>m&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false&&!m.transparent&&m.opacity!==0))set.add(o);
+  });
+ }
+ return [...set];
+}
+function pick(ray,{opaqueRoots=[]}={}){
+ if(!glScene||working||!visible||!shown(glScene)||!ray?.ray||!Array.isArray(opaqueRoots))return null;
+ const owners=new Map(),solids=new Set();
+ for(const [id,v] of shapes) v.g.traverseVisible(o=>{if(o.isMesh&&o!==v.ring){owners.set(o,id);solids.add(o);}});
+ for(const root of [board,edgeSeatGroup,stockSeatGroup,...opaqueRoots]){
+  if(!root)continue;root.traverseVisible(o=>{
+   if(!o.isMesh||owners.has(o)||below(o,rayLayer)||below(o,flareLayer))return;
+   const ms=Array.isArray(o.material)?o.material:[o.material];
+   if(ms.some(m=>m&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false&&!m.transparent))solids.add(o);
+  });
+ }
+ const hits=ray.intersectObjects([...solids].filter(shown),false);
+ const hit=hits.find(v=>v.object?.isMesh&&realMaterial(v));
+ const id=hit&&owners.get(hit.object);
+ return id===undefined?null:Object.freeze({id,object:hit.object,point:hit.point.clone(),distance:hit.distance,revision});
+}
+function currentPick(hit){return !!hit&&visible&&!working&&!!glScene&&hit.revision===revision&&shown(hit.object)&&shapes.has(hit.id)&&below(hit.object,shapes.get(hit.id).g);}
+function receiver(id){
+ if(!glScene||working||!visible)return null;
+ const g=shapes.get(id)?.g;if(!g||!shown(g))return null;
+ const faces=g.children.filter(o=>o.isMesh&&o.name.startsWith('optical-receiving-film-'));
+ if(!faces.length)return null;
+ const spots=flareLayer.children.filter(x=>x.name==='optical-screen-spot'&&x.userData.screen===id);
+ return {faces,spots};
+}
+// Evaluate physical receiving surfaces with candidate pose mathematics;
+// the returned pose can be applied to the host's existing perspective
+// camera. Never create a rendering surface, mutate the walker or submit
+// a frame on the caller's behalf.
+function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true}={}){
+ const view=receiver(id);
+ if(!view||!view.spots.length||!camera?.isPerspectiveCamera||!Number.isFinite(width)||!Number.isFinite(height)||width<320||height<300||!Array.isArray(opaqueRoots))return null;
+ glScene.updateWorldMatrix(true,true);
+ const solids=physicalSceneSolids(opaqueRoots).map(o=>{
+  const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();let parts=null;
+  // The campus renderer consolidates widely separated opaque original
+  // objects into one mesh. A single enclosing AABB is not a solid wall.
+  // Preserve the original per-object conservative clearance test, but
+  // raycast EVERY original merged triangle below, without filtering any
+  // real building, prop or opaque occluder from the rendered scene.
+  const m=o.userData.opticalOriginalParts;
+  if(o.name==='static courtyard material batch'&&m&&!o.isInstancedMesh&&g.index&&
+     m.vertices===g.attributes.position.count&&m.indices===g.index.count&&m.positionVersion===g.attributes.position.version&&m.indexVersion===g.index.version&&Array.isArray(m.parts)){
+   let v=0,f=0,valid=true;const boxes=[];
+   for(const p of m.parts){
+    if(p.begin!==v||p.firstFace!==f||!Number.isInteger(p.end)||p.end<=v||!Number.isInteger(p.lastFace)||p.lastFace<=f||!Array.isArray(p.lo)||!Array.isArray(p.hi)||p.lo.length!==3||p.hi.length!==3||![...p.lo,...p.hi].every(Number.isFinite)||p.lo.some((x,i)=>x>p.hi[i])){valid=false;break;}
+    boxes.push(new T.Box3(new T.Vector3(...p.lo),new T.Vector3(...p.hi)).applyMatrix4(o.matrixWorld).expandByScalar(.000002));v=p.end;f=p.lastFace;
+   }
+   if(valid&&v===m.vertices&&f*3===m.indices)parts=boxes;
+  }
+  return {o,box:g.boundingBox.clone().applyMatrix4(o.matrixWorld),parts};
+ });
+ const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),temp=camera.clone(),ray=new T.Raycaster(),aspect=width/height;
+ // Only immutable merged campus meshes with validated original source
+ // spans may skip a full mesh raycast. A real triangle hit between the
+ // raycaster's near/far planes must lie within its original source's
+ // expanded conservative AABB. Ordinary/dynamic meshes keep the old
+ // candidate rule; when any source may intersect, raycast the entire
+ // original mesh with the original Three.js intersection/material code.
+ const finiteRay=new T.Ray(),endTest=V();
+ function blockingMeshes(except){
+  const start=Math.max(0,ray.near),range=ray.far-start,
+    bounded=Number.isFinite(start)&&Number.isFinite(range)&&range>=0;
+  if(bounded){ray.ray.at(start,finiteRay.origin);finiteRay.direction.copy(ray.ray.direction);}
+  const limit=(range+.00001)**2;
+  const within=box=>box.containsPoint(finiteRay.origin)||
+    !!finiteRay.intersectBox(box,endTest)&&endTest.distanceToSquared(finiteRay.origin)<=limit;
+  return solids.filter(({o,box,parts})=>o!==except&&ray.ray.intersectsBox(box)&&
+    (!bounded||!parts||parts.some(within))).map(v=>v.o);
+ }
+ const worldCenter=o=>{o.geometry.computeBoundingBox();return o.localToWorld(o.geometry.boundingBox.getCenter(V()));};
+ const worldNormal=o=>V().fromBufferAttribute(o.geometry.attributes.normal,0).applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)).normalize();
+ // Try every original 55° physical view first. A portrait window
+ // narrower than the validated 345:430 view can otherwise place
+ // the eye inside the actual mirror just to fit its receiving scale.
+ // Retain the former horizontal field by expanding only the vertical
+ // framing, bounded at 72°. All original real occlusion, pixel and
+ // solid-clearance tests still gate every candidate.
+ const fovs=[55,...(aspect<345/430?[Math.min(72,2*Math.atan(Math.tan(55*Math.PI/360)*(345/430)/aspect)*180/Math.PI)]:[])];
+ for(const fov of fovs)for(const face of view.faces){
+  const normal=worldNormal(face),centre=worldCenter(face),p=face.geometry.attributes.position;
+  const points=[];for(let i=0;i<p.count;i++)points.push(face.localToWorld(V().fromBufferAttribute(p,i)));
+  const matching=view.spots.filter(mark=>worldNormal(mark).dot(normal)>.90&&worldCenter(mark).clone().sub(centre).dot(normal)>-1e-5);
+  if(!matching.length)continue;
+  const up=V(0,1,0).transformDirection(face.matrixWorld),across=normal.clone().cross(up).normalize();
+  const bounds=points.reduce((a,p)=>{const d=p.clone().sub(centre),x=d.dot(across),y=d.dot(up);return [Math.min(a[0],x),Math.max(a[1],x),Math.min(a[2],y),Math.max(a[3],y)];},[Infinity,-Infinity,Infinity,-Infinity]);
+  const spanX=bounds[1]-bounds[0],spanY=bounds[3]-bounds[2];
+  if(!(spanX>0&&spanY>0))continue;
+  const tan=Math.tan(fov*Math.PI/360),markPoints=matching.map(worldCenter);
+  // Include the ORIGINAL printed, signed measurement labels nearest the
+  // actual hits. Camera framing only on the optical film could leave a
+  // perfectly visible spot but cut off its value/units on a broad view.
+  const ruler=shapes.get(id).g.children.find(o=>o.receiverRulerTexture&&worldNormal(o).dot(normal)>.90);
+  const calibration=[];
+  if(ruler){
+   const image=ruler.receiverRulerTexture.image,ctx=image?.getContext('2d'),iw=image?.width,ih=image?.height;
+   const labels=ruler.userData.ticks.filter(t=>t.label),gw=ruler.geometry.parameters.width,gh=ruler.geometry.parameters.height;
+   if(ctx&&labels.length&&iw>0&&ih>0){
+    const pixels=ctx.getImageData(0,0,iw,ih).data;
+    const toWorld=(x,y)=>ruler.localToWorld(V((x/iw-.5)*gw,(.5-y/ih)*gh,0));
+    const needed=new Set(markPoints.map(p=>{
+      const x=(ruler.worldToLocal(p.clone()).x/gw+.5)*iw;
+      return labels.reduce((a,t)=>Math.abs(t.pixelX-x)<Math.abs(a.pixelX-x)?t:a,labels[0]);
+    }));
+    const half=.49*ruler.userData.majorStepCm/ruler.userData.screenSizeCm*iw;
+    for(const tick of needed){
+     // Read actual nontransparent native glyph extent; the top portion
+     // ends above the original tick marks. Include its signed tick too.
+     let l=iw,r=-1,t=ih,b=-1;
+     for(let x=Math.max(0,Math.floor(tick.pixelX-half));x<=Math.min(iw-1,Math.ceil(tick.pixelX+half));x++)for(let y=0;y<Math.floor(ih*.70);y++){
+      if(pixels[(y*iw+x)*4+3]<32)continue;l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+     }
+     if(r<l||b<t)continue;
+     const corners=[toWorld(l,t),toWorld(r+1,t),toWorld(l,b+1),toWorld(r+1,b+1)];
+     const stem=[toWorld(tick.pixelX,ih*(133/188)),toWorld(tick.pixelX,ih*(181/188))];
+     calibration.push({label:tick.label,offsetCm:tick.offsetCm,corners,stem});
+    }
+   }
+  }
+  // If no true printed major label exists on an exceptionally narrow
+  // screen do not invent one. Otherwise require its real glyph and tick.
+  if(ruler?.userData.ticks.some(t=>t.label)&&!calibration.length)continue;
+  const measurement=calibration.flatMap(c=>[...c.corners,...c.stem]);
+  const marksAlong=markPoints.map(p=>p.clone().sub(centre).dot(across)),padding=spanX*.12;
+  const local=[Math.max(bounds[0],Math.min(...marksAlong)-padding),Math.min(bounds[1],Math.max(...marksAlong)+padding),bounds[2],bounds[3]];
+  // A reflection mirror can physically block a distant full-screen view.
+  // Try the whole original measuring band first; only then choose a
+  // bounded close-up of the true visible receiving area around real hits.
+  // A host is told which framing was possible, never a fake clear screen.
+  for(const [framing,filmFit] of [['receiver',bounds],['landed-spot',local]]){
+   // Frustum contains both the real receiving film and the relevant ink;
+   // no model, print, optical data or blocker is moved or hidden.
+   const fit=measurement.reduce((a,p)=>{const d=p.clone().sub(centre),x=d.dot(across),y=d.dot(up);return [Math.min(a[0],x),Math.max(a[1],x),Math.min(a[2],y),Math.max(a[3],y)];},filmFit.slice());
+   const span=[fit[1]-fit[0],fit[3]-fit[2]];
+   if(!(span[0]>0&&span[1]>0))continue;
+   const target=centre.clone().addScaledVector(across,(fit[0]+fit[1])*.5).addScaledVector(up,(fit[2]+fit[3])*.5);
+   const base=Math.max(span[0]/(2*tan*aspect*.78),span[1]/(2*tan*.78),.065);
+   const inner=[];for(const x of [filmFit[0],filmFit[1]])for(const y of [filmFit[2],filmFit[3]])inner.push(centre.clone().addScaledVector(across,(x-(filmFit[0]+filmFit[1])*.5)*.88+(filmFit[0]+filmFit[1])*.5).addScaledVector(up,(y-(filmFit[2]+filmFit[3])*.5)*.88+(filmFit[2]+filmFit[3])*.5));
+   // A wide frame alone does not prove a physically possible closer
+   // viewpoint. Also try the exact distance that fits the smallest
+   // supported view: the narrow physical pose remains valid at wide
+   // aspect, without changing camera clipping to look through a solid.
+   const narrowFit=Math.max(span[0]/(2*tan*Math.min(aspect,345/430)*.78),span[1]/(2*tan*.78),.065);
+   const distances=[...new Set([base,narrowFit].flatMap(d=>[1,1.18,1.38].map(gain=>d*gain)))];
+   for(const distance of distances)for(const offset of [0,-.12,.12,-.32,.32]){
+   const eye=target.clone().addScaledVector(normal,distance).addScaledVector(across,distance*offset).addScaledVector(up,distance*.10);
+   if(!inside(eye)||solids.some(({box,parts})=>box.distanceToPoint(eye)<.006&&(!parts||parts.some(b=>b.distanceToPoint(eye)<.006))))continue;
+   temp.position.copy(eye);temp.up.copy(up);temp.fov=fov;temp.aspect=aspect;temp.near=.018;temp.far=Math.max(8,camera.far);temp.clearViewOffset();temp.lookAt(target);temp.updateMatrixWorld(true);temp.updateProjectionMatrix();
+   const forward=temp.getWorldDirection(V());
+   function sees(q,object){
+    const n=q.clone().project(temp);
+    if(Math.abs(n.x)>.9||Math.abs(n.y)>.9||Math.abs(n.z)>=1)return false;
+    ray.setFromCamera(new T.Vector2(n.x,n.y),temp);
+    const f=ray.ray.direction.dot(forward);
+    if(!(f>0))return false;
+    ray.near=temp.near/f;ray.far=temp.far/f;
+    const hit=ray.intersectObject(object,false)[0];if(!hit||hit.point.distanceTo(q)>1e-5)return false;
+    ray.far=hit.distance-1e-6;
+    return !ray.intersectObjects(blockingMeshes(object),false).some(realMaterial);
+   }
+   if(!inner.every(q=>sees(q,face))||!matching.every((o,i)=>sees(markPoints[i],o)))continue;
+   function seesInk(q){
+    const n=q.clone().project(temp);if(Math.abs(n.x)>.9||Math.abs(n.y)>.9||Math.abs(n.z)>=1)return false;
+    ray.setFromCamera(new T.Vector2(n.x,n.y),temp);const f=ray.ray.direction.dot(forward);if(!(f>0))return false;
+    ray.near=temp.near/f;ray.far=q.clone().sub(eye).dot(ray.ray.direction)-1e-6;
+    // The signed print is deliberately non-pickable. Check the actual
+    // native ink position against real opaque triangles instead.
+    return !ray.intersectObjects(blockingMeshes(),false).some(realMaterial);
+   }
+   if(!measurement.every(seesInk))continue;
+   const labelPixels=calibration.map(c=>{const a=c.corners.map(p=>p.clone().project(temp)),xs=a.map(v=>v.x),ys=a.map(v=>v.y);return {label:c.label,offsetCm:c.offsetCm,pixels:[(Math.max(...xs)-Math.min(...xs))*width*.5,(Math.max(...ys)-Math.min(...ys))*height*.5]};});
+   if(labelPixels.some(p=>p.pixels[0]<6||p.pixels[1]<6))continue;
+   const pixels=matching.map(o=>{
+    const pos=o.geometry.attributes.position,span=[Infinity,-Infinity,Infinity,-Infinity];
+    for(let i=0;i<pos.count;i++){const v=o.localToWorld(V().fromBufferAttribute(pos,i)).project(temp);span[0]=Math.min(span[0],v.x);span[1]=Math.max(span[1],v.x);span[2]=Math.min(span[2],v.y);span[3]=Math.max(span[3],v.y);}
+    return [(span[1]-span[0])*width*.5,(span[3]-span[2])*height*.5];
+   });
+   if(pixels.some(p=>p[0]<5||p[1]<5))continue;
+   return Object.freeze({id,framing,surfaceSpan:span,position:eye.toArray(),target:target.toArray(),up:up.toArray(),fov,near:temp.near,far:temp.far,spotPixels:pixels,labelPixels,revision});
+   }
+  }
+ }
+ return null;
+}
+return Object.freeze({attach,setInputs,renderGeometry,apply,setVisible,detach,dispose:disposeModel,pick,currentPick,receiver,nearReceiver,
+  opaqueSourceContact,receiverSurfaceMarks,slabGauge,wcolor,directions,isGlass,samePt,rayInk,precisePath,gridTexture,whiteSpot,whiteEdge,shapes,
+  root:()=>glScene,board:()=>board,beamHeight,revision:()=>revision});
+}
+const api=Object.freeze({create});
+if(typeof module==='object'&&module.exports)module.exports=api;
+if(root)root.OpticalWorkbenchStage=api;
+})(typeof globalThis==='object'?globalThis:this);
+
+(function(){
+'use strict';
+if(typeof window!=='object'||!window.document?.getElementById('optical-bench'))return;
+const $ = id => document.getElementById(id);
+const E = window.OpticalEngine;
+if (!E) {
+ if($('bench-inspector'))$('bench-inspector').hidden=false;
+ $('view-hint').textContent='光学求解文件未加载。请解压完整实验室目录。';
+ $('display-mode').textContent='无法求解';$('settings').textContent='未找到离线 engine.js。';
+ return;
+}
+const B=E.bounds||{minX:-24,maxX:24,minY:-16,maxY:16};
+const rad=Math.PI/180,deg=1/rad, clamp=(v,l,h)=>Math.min(h,Math.max(l,v)), snap=(v,m)=>Math.round(v/m)*m;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T=window.THREE, sgn=v=>v>1e-6?'+':'', fixed=(v,n=1)=>Number.isFinite(v)?(Math.abs(v)<(0.5*10**-n)?0:v).toFixed(n):'—';
+const rayY=1.32, tableDeck={thickness:.12,center:.015,overhang:.18,sheetY:.084}, Orbit=window.OpticalBenchOrbit, Guard=window.OpticalInteractionGuard;
+const query=new URLSearchParams(location.search), queryPreset=query.get('preset');
+const showcase=query.get('mode')==='showcase';
+document.body.classList.toggle('is-showcase',showcase);
+const buildToggle=$('toggle-build'),benchInspector=$('bench-inspector'),mirrorQuick=$('mirror-quick');
+if(buildToggle&&benchInspector)buildToggle.onclick=()=>{
+ endMirrorGrip();
+ const open=benchInspector.hidden;
+ benchInspector.hidden=!open;
+ document.body.classList.toggle('optics-editing',open);
+ buildToggle.setAttribute('aria-expanded',String(open));
+ if(!open&&editInOrbit){pointerEnd();editInOrbit=false;syncViewUI();queue(false);}
+};
+const initialPreset=Object.prototype.hasOwnProperty.call(E.presets,queryPreset)?queryPreset:'dispersion';
+const zoomStep=1.18;
+let orbitRig={...(Orbit?.DEFAULT||{azimuth:336,elevation:31,zoom:1})}, editInOrbit=false, cameraDrag=null;
+const cameraPointers=new Map();
+const rigHeight=()=>preset==='focus'?4.4:1;
+const beamHeight=()=>rayY*rigHeight();
+const CATALOG={
+ source:{name:'光源',suffix:'LIGHT',size:4,shape:'M2 11h11m-8-5h8v10H5zm9 5h9m-7-5 6-3m-6 13 6 3',paint:'#f1ac55'},
+ lens:{name:'透镜',suffix:'LENS',size:9,shape:'M13 1C7 7 7 16 13 21c6-5 6-14 0-20zM1 11h6m12 0h6',paint:'#b7efef'},
+ prism:{name:'棱镜',suffix:'PRISM',size:8,shape:'M2 19h22L13 2 2 19zm10-9 6 4',paint:'#b9dcd4'},
+ glass:{name:'玻璃',suffix:'GLASS',size:8,shape:'M4 20V3h16v17zm2-5 10-9m-7 12 9-8',paint:'#88cfce'},
+ mirror:{name:'平面镜',suffix:'MIRROR',size:10,shape:'M11 2v18m1-2 5-4m-5 0 5-4m-5 0 5-4m-5 0 5-4M2 5l8 6-8 6',paint:'#c1d9db'},
+ screen:{name:'光屏',suffix:'SCREEN',size:12,shape:'M3 3h20v14H3zm10 14v4m-5 0h10M7 7h1m3 3h1m3 3h1',paint:'#f4deb4'},
+ slit:{name:'狭缝',suffix:'SLIT',size:10,shape:'M10 2h6v7h-6zm0 12h6v7h-6zM1 11h21',paint:'#94a5ac'}
+};
+const MODE={white:'白光 · 多波长',red:'红光 · 700 nm',violet:'紫光 · 400 nm',fan:'单色光束'};
+const LESSON={
+ dispersion:{title:'白光落在一个点吗？',goal:'先在桌面上找棱镜和光屏。预测红、紫哪束离零点更远，再只转棱镜。',steps:['记下红光、紫光的落点和两者间距。','把棱镜从 0° 转到 −5°，光屏留在原位。','如果一色没打上屏，先看整段光路，再拉长光屏验证。'],answer:'这一预设中，同一屏上的红紫间距约从 2.08 缩到 1.39 cm。玻璃对不同波长的光有不同的折射率；落点也跟屏的位置和棱镜角度有关。'},
+ focus:{title:'把屏沿光轴扫一遍',goal:'先猜焦点离透镜多少，再找光斑最窄的位置。',steps:['保留平行光束和同一片透镜。','保持 y = 0，把光屏从 x = 7 移到 4 cm，比两组光斑宽度。','把焦距调长，预测最窄处往哪边移动。'],answer:'五条平行光的落点宽度由 2.50 cm 缩到理想模型里的 0。透镜在 x = −2 cm，光屏在 x = 4 cm，所以相距一个焦距 6 cm。真实焦点不会是零直径。'},
+ slab:{title:'出射光还是朝原方向吗？',goal:'保持同一入射角，只改玻璃厚度，比较出射方向与横向错开。',steps:['点俯视。实线是真实追踪光路，虚线是假设没有玻璃时的直行参照。','保持入射 30°，将玻璃厚度从 6 cm 改为 10 cm。比较两次横向错开。','回到厚度 6 cm，选光源，把朝向设为 0°。比较原来与正入射。'],answer:'光从空气进入玻璃时向法线偏折，出玻璃时再偏回。两面平行、外侧都是空气，因此出射与原入射方向平行；斜入射会发生横向位移，正入射没有位移。'},
+ reflection:{title:'转一下镜面',goal:'先在俯视图找法线方向，画出入射与反射两边的角。',steps:['光源不动，先记一次入射角和反射角。','捏住镜端铜柄从 45° 转到 40°，或输入角度；比较入射角和反射角。','台面金色虚线是镜面法线。别把光线和镜面本身的夹角当作入射角。'],answer:'入射角等于反射角，角度以法线为准。入射方向不变、镜面转 5°且光线仍照在镜上时，反射方向会转 10°。'},
+ tir:{title:'什么时候光出不来？',goal:'让光从高折射率玻璃射向空气。先猜，再缓慢转动玻璃里的光源。',steps:['找读数表里的「全反射」或「折射」。','固定玻璃与光屏，把内部光源朝向从 54° 改为 38°，比较它打到右侧面的第一条事件。','对照所用界面的入射角，不要把光源朝向直接当作临界角。'],answer:'从玻璃射向空气时，入射角大于临界角就发生全反射。临界角由两侧折射率决定，不是放之四海而皆准的一个度数。'}
+};
+const EVENT={
+ reflect:'反射','mirror':'反射','reflection':'反射','mirror-grazing':'沿镜面掠过','refract':'折射','refraction':'折射','bend':'折射',
+ transmit:'透射',transmission:'透射',pass:'通过',exit:'出界',boundary:'出界',end:'出界',
+ screen:'落屏',hit:'落屏','source-block':'被光源挡住',tir:'全反射','slit-pass':'通过狭缝','slit-block':'被光阑遮挡','lens-rim-block':'被镜框遮挡',coincident:'同时碰到元件',corner:'命中棱角','undefined-medium':'擦着介质边界','immersed-lens':'浸在介质的透镜','total-internal-reflection':'全反射',
+ lens:'透镜折转',slit:'通过狭缝',aperture:'通过狭缝',blocked:'遮挡',absorbed:'遮挡',absorb:'遮挡',escaped:'出界',limit:'追踪上限'
+};
+let history=[], viewMode='orbit', preset=initialPreset, activeScreen, screenPinned=false, drag=null, changing=null, lastResult, dirty=true, framePending=false;
+let notifyTimer=0, renderedW=0, renderedH=0, activeControls='', renderer=null, glScene, camera, board, roomFloor, map2D, viewBox;
+let renderedPose=null,renderedScene=null;
+let scene=E.normalize(E.presets[preset]());
+let selected=scene.objects.find(o=>o.type===({dispersion:'prism',focus:'screen',slab:'glass',reflection:'mirror',tir:'source'}[preset]))?.id??scene.objects[0]?.id??null;
+let textures=[];
+const model=window.OpticalWorkbenchStage.create({T,E,sourceAssembly:window.OpticalSourceAssembly,
+ observation:window.OpticalObservation,makeCanvas:()=>document.createElement('canvas')});
+const {shapes,wcolor,directions,isGlass,samePt,rayInk,precisePath,gridTexture,whiteSpot,whiteEdge}=model;
+const syncModel=()=>model.setInputs(scene,preset,selected);
+const receiverSurfaceMarks=d=>{syncModel();return model.receiverSurfaceMarks(d);};
+const opaqueSourceContact=()=>{syncModel();return model.opaqueSourceContact();};
+const opticsRef = ()=>scene.objects.find(o=>o.id===selected);
+function endpoints(o){
+ let p=E.outline(o);
+ if(!p||!Array.isArray(p)||p.length<2){
+   const {v}=directions(o), l=(o.size||4)/2;
+   p=[[o.x-l*v[0],o.y-l*v[1]],[o.x+l*v[0],o.y+l*v[1]]];
+ }
+ return p.map(q=>Array.isArray(q)?q:[q.x,q.y]);
+}
+const idName=o=>CATALOG[o.type]?.name||o.type;
+const partName=(o,all=scene.objects)=>{
+ const same=all.filter(q=>q.type===o.type);
+ return idName(o)+(same.length>1?' '+(same.findIndex(q=>q.id===o.id)+1):'');
+};
+function icon(type){return '<svg viewBox="0 0 26 22" aria-hidden="true"><path d="'+CATALOG[type].shape+'"/></svg>'}
+function toast(s){
+ const el=$('toast');el.textContent=s;el.hidden=false;clearTimeout(notifyTimer);notifyTimer=setTimeout(()=>{el.hidden=true},1800);
+}
+function snapshot(){
+ return {scene:JSON.parse(JSON.stringify(scene)),selected,preset,activeScreen,screenPinned};
+}
+function saveHistory(old){
+ if(!old||JSON.stringify(old.scene)===JSON.stringify(scene))return;
+ history.push(old);if(history.length>50)history.shift();
+ $('undo').disabled=false;
+}
+function restore(s){
+ scene=E.normalize(s.scene);selected=s.selected;activeScreen=s.activeScreen;screenPinned=s.screenPinned;preset=s.preset;
+ activeControls='';syncPanel();syncLesson();queue(true);
+}
+function undo(){
+ if(drag?.turn){pointerEnd();return;}
+ endMirrorGrip();
+ finish();const past=history.pop();if(!past)return;
+ restore(past);$('undo').disabled=history.length===0;toast('已撤销');
+}
+function start(key){
+ if(drag)pointerEnd();
+ if(changing?.key===key)return;
+ finish();changing={key,state:snapshot()};
+}
+function finish(){
+ if(!changing)return;
+ saveHistory(changing.state);changing=null;
+}
+function modify(id,key,value){
+ if(!editingAccess().canEditFields){refreshControls();return}
+ if(!Number.isFinite(value)&&typeof value!=='string')return;
+ const q=scene.objects.find(o=>o.id===id);if(!q)return;
+ if(inactiveBeamWidth(q,key)){refreshControls();return}
+ if(key==='f'&&Math.abs(value)<1)value=value<0?-1:1;
+ if(key==='angle')value=clamp(value,-180,180);
+ scene=E.normalize({version:1,objects:scene.objects.map(o=>o.id===id?{...o,[key]:value}:o)});
+ refreshControls();queue(true);
+}
+function select(id){
+ if(drag&&drag.id!==id)endMirrorGrip();
+ if(!editingAccess().canSelect)return;
+ const target=scene.objects.find(o=>o.id===id);
+ if(!target)return;
+ // An explicit click on the highlighted receiver still selects it for
+ // reading if the independent screen menu has been pinned somewhere else.
+ const follow=target.type==='screen'&&(activeScreen!==id||!screenPinned);
+ if(id===selected&&!follow)return;
+ finish();selected=id;
+ if(target.type==='screen'){activeScreen=id;screenPinned=true;}
+ syncPanel();queue(true);
+}
+function pickFree(){
+ const p=[[0,0],[.15,.12],[-.25,-.22],[.25,-.30],[-.39,.34],[.36,.38],[0,-.39],[-.35,0],[.35,0]];
+ const midx=(B.minX+B.maxX)/2,midy=(B.minY+B.maxY)/2;
+ for(const q of p){
+   const x=snap(midx+q[0]*(B.maxX-B.minX),.5),y=snap(midy+q[1]*(B.maxY-B.minY),.5);
+   if(scene.objects.every(o=>Math.hypot(o.x-x,o.y-y)>4.4))return [x,y];
+ }
+ return [midx,midy];
+}
+function add(type){
+ endMirrorGrip();
+ if(!editingAccess().canEditFields){toast('台底只观察 · 回到台上再摆放');return}
+ finish();if(scene.objects.length>=18){toast('最多摆 18 个元件，请先移除一个。');return}
+ const old=snapshot(), [x,y]=pickFree(), id=Math.max(0,...scene.objects.map(o=>o.id))+1;
+ const o={...(E.parts[type].defaults||{}),id,type,x,y};
+ scene=E.normalize({version:1,objects:[...scene.objects,o]});selected=id;
+ if(type==='screen'){activeScreen=id;screenPinned=true;}
+ saveHistory(old);syncPanel();queue(true);toast('已添加'+CATALOG[type].name+'，可拖到需要的位置');
+}
+function remove(){
+ endMirrorGrip();
+ if(!editingAccess().canEditFields){toast('台底只观察 · 回到台上再移除');return}
+ finish();const o=opticsRef();if(!o)return;
+ const old=snapshot();scene=E.normalize({version:1,objects:scene.objects.filter(v=>v.id!==o.id)});
+ selected=scene.objects[0]?.id??null;if(activeScreen===o.id){activeScreen=null;screenPinned=false;}saveHistory(old);
+ syncPanel();queue(true);toast('已移除'+idName(o)+' · 可以撤销');
+}
+function setPreset(id){
+ if(typeof E.presets[id]!=='function')return;
+ endMirrorGrip();
+ finish();const old=snapshot(), next=E.normalize(E.presets[id]());scene=next;preset=id;activeScreen=null;screenPinned=false;
+ const intended={dispersion:'prism',focus:'screen',slab:'glass',reflection:'mirror',tir:'source'}[id];
+ selected=(next.objects.find(o=>o.type===intended)||next.objects[0])?.id??null;
+ activeControls='';saveHistory(old);syncLesson();syncPanel();queue(true);
+}
+const CTRL={
+ angle:['朝向','°',-180,180,1,0],
+ x:['X','cm',B.minX,B.maxX,.1,1],
+ y:['Y','cm',B.minY,B.maxY,.1,1],
+ size:['尺寸','cm',.5,22,.1,1],
+ f:['焦距','cm',-24,24,1,0],
+ nm:['波长','nm',400,700,1,0],
+ spread:['光束张角','°',0,110,1,0],
+ index:['折射率 n₅₈₉','','1.01','2.15',.01,2],
+ dispersion:['色散系数 B','μm²',0,.025,.001,3],
+ thickness:['玻璃厚度','cm',.5,18,.1,1],
+ aperture:['缝宽','cm',0,22,.1,1]
+};
+function controlKeys(o){
+ if(!o)return [];
+ if(o.type==='source')return o.mode==='fan'?['mode','angle','nm','size','spread']:['mode','angle'];
+ if(o.type==='lens')return ['angle','size','f'];
+ if(o.type==='prism')return ['angle','size','index','dispersion'];
+ if(o.type==='glass')return ['angle','size','thickness','index','dispersion'];
+ if(o.type==='slit')return ['angle','size','aperture'];
+ return ['angle','size'];
+}
+function inactiveBeamWidth(o,key){
+ if(key!=='size'||o?.type!=='source'||o.mode!=='fan')return false;
+ // The engine models either a single diverging opening or several
+ // parallel openings. Do not edit a latent width for a one-port emitter.
+ const [first,...others]=E.sourceLaunches(o);
+ return !!first&&!others.some(v=>v.p[0]!==first.p[0]||v.p[1]!==first.p[1]);
+}
+const beamWidthOnly='张角为 0° 的平行束才可调宽度';
+function ctlLabel(o,key){
+ if(key==='size')return ({source:'平行束宽度',prism:'棱边长度',glass:'玻璃长度',screen:'光屏宽度',lens:'镜片直径',mirror:'镜面宽度',slit:'挡板宽度'})[o.type]||CTRL[key][0];
+ return CTRL[key][0];
+}
+function ctlValue(o,key){
+ if(Number.isFinite(o[key]))return o[key];
+ return ({size:CATALOG[o.type].size,f:8,index:1.52,thickness:3,aperture:2,nm:550,spread:0,angle:0,x:0,y:0})[key]||0;
+}
+const preciseSlabHeading=(o,k)=>preset==='slab'&&k==='angle'&&(o?.type==='source'||o?.type==='glass');
+const preciseWrappedHeading=(o,k)=>k==='angle'&&(o?.type==='prism'||o?.type==='slit'||
+ (o?.type==='glass'&&preciseSlabHeading(o,k)));
+const preciseOpticalAngle=(o,k)=>k==='angle'&&(o?.type==='mirror'||preciseWrappedHeading(o,k)||preciseSlabHeading(o,k)||
+ (preset==='reflection'&&(o?.type==='source'||o?.type==='screen'))||
+ (preset==='focus'&&o?.type==='screen'));
+const preciseMaterialParam=(o,k)=>(k==='index'||k==='dispersion')&&isGlass(o??{});
+const preciseSlitWidth=(o,k)=>o?.type==='slit'&&(k==='size'||k==='aperture');
+const preciseFocalLength=(o,k)=>o?.type==='lens'&&k==='f';
+const preciseSourceSpread=(o,k)=>o?.type==='source'&&o.mode==='fan'&&k==='spread';
+const preciseReceiverPosition=(o,k)=>o?.type==='screen'&&(k==='x'||k==='y');
+const preciseSlabThickness=(o,k)=>preset==='slab'&&o?.type==='glass'&&k==='thickness';
+const preserveTypedValue=(o,k)=>preciseMaterialParam(o,k)||preciseSlitWidth(o,k)||preciseFocalLength(o,k)||
+ preciseReceiverPosition(o,k)||preciseSlabThickness(o,k)||preciseSourceSpread(o,k);
+function compactWrappedHeading(v){
+ // The solver wraps prism, slit and plate headings and can store 1.6° as 1.6000000000000227.
+ // Show the shortest decimal that applies that exact same stored heading.
+ for(let digits=0;digits<=15;digits++){
+   const shown=Number(v.toFixed(digits));
+   if(((shown%360+540)%360)-180===v)return String(shown);
+ }
+ return String(v);
+}
+function ctlText(o,k){
+ const v=ctlValue(o,k), shown=fixed(v,CTRL[k][5]);
+ if(preciseWrappedHeading(o,k))return compactWrappedHeading(v);
+ // A snap is still one decimal even when tick * .1 stores the neighboring
+ // floating-point representation. Keep genuine off-grid receiver positions.
+ if(preciseReceiverPosition(o,k)&&v===Math.round(v*10)*.1)return shown;
+ // Keep the ordinary display where it describes the model. A typed
+ // focal length, material setting, plate thickness or slit aperture must also round trip.
+ return preciseOpticalAngle(o,k)||preserveTypedValue(o,k)&&Number(shown)!==v?String(v):shown;
+}
+function inputHTML(o,key,omitSlider=false,prefix='',quickLabel=''){
+ if(key==='mode'){
+  return '<div class="param"><div class="param-head"><label for="mode-input">光源类型</label><select id="mode-input" data-attr="mode">'+Object.entries(MODE).map(([v,n])=>'<option value="'+v+'"'+(o.mode===v?' selected':'')+'>'+n+'</option>').join('')+'</select></div></div>';
+ }
+ const [,unit,min,max,step]=CTRL[key], val=ctlValue(o,key), label=quickLabel||ctlLabel(o,key);
+ return '<div class="param"><div class="param-head"><label for="'+prefix+'p-'+key+'">'+label+'</label><div><input type="number" id="'+prefix+'p-'+key+'" data-kind="number" data-attr="'+key+'" aria-label="'+label+'数值" min="'+min+'" max="'+max+'" step="'+(preciseOpticalAngle(o,key)||preserveTypedValue(o,key)?'any':step)+'" value="'+ctlText(o,key)+'"><span class="unit">'+unit+'</span></div></div>'+
+ (omitSlider?'':'<input type="range" id="'+prefix+'r-'+key+'" data-kind="range" data-attr="'+key+'" aria-label="'+label+'滑块" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'">')+'</div>';
+}
+const useMirrorStrip=o=>!!mirrorQuick && preset==='reflection' && o?.type==='mirror' && !showcase && !document.documentElement.classList.contains('lesson-embedded');
+function syncPanel(){
+ const o=opticsRef(), keys=controlKeys(o), quick=useMirrorStrip(o), hold=drag?.holdQuick;
+ const stamp=o?o.id+'|'+o.type+'|'+keys.join(',')+'|'+(hold?'held':quick):'empty';
+ // The strip changes both the origin and the scale of the canvas. A grip
+ // must keep the same frame until release, including a tap with slight jitter.
+ if(mirrorQuick){
+   mirrorQuick.inert=!!hold;
+   if(!hold)mirrorQuick.hidden=!quick;
+ }
+ if(!hold)document.body.classList.toggle('has-mirror-quick',quick);
+ $('part-name').textContent=o?partName(o):'还没有元件';
+ $('part-indicator').textContent=o?CATALOG[o.type]?.suffix||'OPTIC':'OFF';
+ $('remove').disabled=!o;$('object-count').textContent=scene.objects.length+' 个元件';
+ $('objects').innerHTML=scene.objects.map(p=>'<button type="button" data-object="'+p.id+'" aria-pressed="'+(p.id===selected)+'">'+esc(partName(p))+'</button>').join('');
+ if(activeControls!==stamp){
+   if(mirrorQuick&&!hold)mirrorQuick.innerHTML=quick?inputHTML(o,'angle',true,'quick-','镜面朝向')+inputHTML(o,'y',true,'quick-','镜面 Y'):'';
+   $('settings').innerHTML=o
+    ?keys.map(k=>inputHTML(o,k)).join('')+'<div class="position">'+inputHTML(o,'x',true)+inputHTML(o,'y',true)+'</div><p class="hint">'+
+      (o.type==='lens'?'正焦距会聚，负焦距发散。数值以 cm 为单位。':o.type==='slit'?'拖铜钮调缝宽，两刃等距；俯视或在摆器材模式下拖底座移动。只演示几何遮挡，不模拟衍射。':isGlass(o)?'朝向从 +X 轴逆时针计。n₅₈₉ 对应 589 nm；B = 0 时本元件仍折射，但不分色。':o.type==='source'?'朝向从 +X 轴逆时针计。拖动位置不会改变朝向。':'朝向从 +X 轴逆时针计；平面件的朝向代表法线。')+'</p>'
+    :'<p>点下方的元件，开始搭一套光路。</p>';
+   activeControls=stamp;
+ }
+ refreshControls();
+ const vp=$('viewport'),slit=opticsRef()?.type==='slit';
+ if(renderer&&(slit||vp.dataset.slitGuide==='yes')){vp.dataset.slitGuide=slit?'yes':'no';syncViewUI();}
+}
+function refreshControls(){
+ const o=opticsRef();if(!o)return;
+ for(const e of [...$('settings').querySelectorAll('[data-attr]'),...(!drag?.holdQuick&&mirrorQuick?.querySelectorAll('[data-attr]')||[])]){
+  const k=e.dataset.attr;
+  if(k==='mode'){e.value=o.mode||'white';continue;}
+  const exactThickness=preciseSlabThickness(o,k);
+  if((preciseWrappedHeading(o,k)||preciseSlabHeading(o,k)||exactThickness)&&e.dataset.kind==='range'){
+   // The thumb keeps the existing quick-adjust grid. It must not announce
+   // that coarse position as the value used by the actual ray and glass.
+   const scale=exactThickness?10:1;
+   e.value=Math.round(ctlValue(o,k)*scale)/scale;
+   const applied=ctlText(o,k)+(exactThickness?' cm（当前玻璃厚度；滑杆每格 0.1 cm）':'°（当前朝向；滑杆每格 1°）');
+   e.setAttribute('aria-valuetext',applied);e.title=applied;
+   continue;
+  }
+  if(preciseSourceSpread(o,k)&&e.dataset.kind==='range'){
+   // A subdegree typed fan can already be divergent in the solver/physical
+   // emitter. The integer quick slider is not the applied angle.
+   const v=ctlValue(o,k),thumb=Math.round(v);
+   e.value=thumb;
+   if(thumb!==v){
+    const applied=ctlText(o,k)+'°（当前张角；滑杆每格 1°）';
+    e.setAttribute('aria-valuetext',applied);e.title=applied;
+   }else{e.removeAttribute('aria-valuetext');e.removeAttribute('title');}
+   continue;
+  }
+  if(preciseFocalLength(o,k)&&e.dataset.kind==='range'){
+   // The thumb is on the existing coarse 1 cm grid, not a new applied value.
+   e.value=Math.round(ctlValue(o,k));
+   const applied=ctlText(o,k)+' cm（当前焦距；滑杆每格 1 cm）';
+   e.setAttribute('aria-valuetext',applied);e.title=applied;
+   continue;
+  }
+  const inactive=inactiveBeamWidth(o,k);
+  if(o.type==='source'&&k==='size'){
+   const label=ctlLabel(o,k)+(e.dataset.kind==='number'?'数值':'滑块');
+   e.disabled=inactive;
+   e.setAttribute('aria-label',inactive?label+'，'+beamWidthOnly:label);
+   if(inactive)e.title=beamWidthOnly;else e.removeAttribute('title');
+  }
+  if(!inactive&&e.dataset.kind==='number'&&e===document.activeElement)continue;
+  e.value=e.dataset.kind==='number'?ctlText(o,k):ctlValue(o,k);
+ }
+}
+function syncLesson(){
+ const l=LESSON[preset]||LESSON.dispersion;
+ document.querySelectorAll('[data-preset]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.preset===preset));
+ $('challenge-title').textContent=l.title;$('challenge-goal').textContent=l.goal;
+ $('challenge-steps').innerHTML=l.steps.map(s=>'<li>'+esc(s)+'</li>').join('');
+ $('challenge-answer').textContent=l.answer;$('challenge-reveal').open=false;
+}
+function view(kind){
+ pointerEnd();cancelCamera();
+ viewMode=renderer&&Orbit?kind:'top';
+ if(viewMode!=='orbit')editInOrbit=false;
+ syncViewUI();queue(false);
+}
+function syncViewUI(){
+ const orbit=viewMode==='orbit'&&!!renderer, top=viewMode==='top';
+ const editing=top||editInOrbit;
+ const underside=orbit&&$('viewport').dataset.access==='underside';
+ for(const [id,on] of [['oblique',orbit],['top',top],['side',viewMode==='side'],['move-mode',editInOrbit]]){
+   $(id).setAttribute('aria-pressed',String(on));
+ }
+ $('move-mode').hidden=!orbit;
+ $('optic-zoom').hidden=!orbit;
+ $('viewport').dataset.gesture=orbit?(editing?'arrange':'orbit'):top?'arrange':'read';
+ $('viewport').setAttribute('aria-label',underside?'光具座。台底只观察，方向键可转回台上。':orbit&&!editing?'光具座。拖动或按方向键旋转；加减键缩放。':'光具座。选中元件后按方向键微调；俯视可拖动器材。');
+ $('view-hint').textContent=orbit?(editing?'拖动器材改变实验':showcase?'拖动转视角':'拖动旋转 · 双指或按钮缩放'):top?'俯视测量 · 拖动器材 · 方向键微调':'对着光轴教学 · 切俯视拖动器材';
+ if(renderer&&opticsRef()?.type==='slit'&&!underside&&viewMode!=='side'){
+  $('view-hint').textContent=(top||editing)?'拖铜钮调缝宽 · 拖底座移光阑':'拖铜钮调缝宽 · 拖空处转视角';
+  const vp=$('viewport');vp.setAttribute('aria-label',vp.getAttribute('aria-label')+' 拖任一铜钮或铜刃可对称调缝，也可用缝宽数值框。');
+ }else if(renderer&&preset==='reflection'&&!underside&&viewMode!=='side'){
+  $('view-hint').textContent=top?'拖铜柄转镜 · 拖底座平移':editing?'拖铜柄转镜 · 拖底座平移':'拖铜柄转镜 · 拖空处转视角';
+  const vp=$('viewport');vp.setAttribute('aria-label',vp.getAttribute('aria-label')+' 捏住镜端铜柄旋转；也可用角度输入框。');
+ }
+ syncOrbitStatus();
+}
+function syncOrbitStatus(){
+ const status=$('orbit-status');status.hidden=viewMode!=='orbit';
+ if(status.hidden)return;
+ const bearing=Orbit.angles(orbitRig);
+ status.textContent=Math.round(bearing.azimuth)%360+'°  ·  俯仰 '+Math.round(bearing.elevation)+'°';
+ $('zoom-out').disabled=orbitRig.zoom<=.720001;$('zoom-in').disabled=orbitRig.zoom>=3.19999;
+}
+function orbitBy(dx,dy){if(drag)pointerEnd();orbitRig=Orbit.turn(orbitRig,dx,dy);syncOrbitStatus();queue(false);}
+function zoomBy(factor){if(drag)pointerEnd();orbitRig=Orbit.magnify(orbitRig,factor);syncOrbitStatus();queue(false);}
+function resetOrbit(){
+ orbitRig={...Orbit.DEFAULT};editInOrbit=false;view('orbit');
+}
+const eventAngle=(e,key)=>e.event==='reflection'&&e[key]<90&&fixed(e[key])==='90.0'?'＜90':fixed(e[key]);
+const metric=(label,value,unit='')=>'<div class="metric"><small>'+esc(label)+'</small><strong>'+esc(value)+(unit?'<span>'+esc(unit)+'</span>':'')+'</strong></div>';
+// Every wavelength remains an original solver sample/readout. A physically
+// coincident *complete* set from one white source paints one neutral spot
+// on its incident face, not the last wavelength on top. Its optical history
+// may be straight, reflected, or refracted; the actual arriving set decides.
+const mixCaption=m=>'同点叠光 · '+m.sources.map(l=>{
+ const source=scene.objects.find(o=>o.id===l.id);
+ return partName(source)+(l.white?'：白光':'：'+l.waves.join(' / ')+' nm');
+}).join('；');
+const slabGauge=d=>{syncModel();return model.slabGauge(d);};
+function emptyScreenHint(d){
+ const first=d.rays?.[0]?.segments?.at(-1);
+ // Report a cause only when every sample really terminates on the same
+ // fully closed aperture. A zero-width aperture elsewhere does not block the bench.
+ const closed=first?.event==='slit-block'&&!d.issues?.length&&
+   d.scene?.objects?.some(o=>o.id===first.id&&o.type==='slit'&&o.aperture===0)&&
+   d.rays.every(r=>{
+     const stop=r.segments.at(-1);
+     return r.status==='slit-block'&&stop?.event==='slit-block'&&stop.id===first.id;
+   });
+ return closed?'没有光束落屏。光阑已闭合，这组取样光线全被挡住。':
+   '没有光束落屏。俯视检查光屏是否在光路上，再旋转或拉长光屏。';
+}
+function updateEvidence(d){
+ const screens=scene.objects.filter(x=>x.type==='screen');
+ if(!screens.some(o=>o.id===activeScreen)){activeScreen=screens[0]?.id??null;screenPinned=false;}
+ if(!screenPinned&&!(d.hits||[]).some(h=>h.id===activeScreen))activeScreen=(d.hits||[])[0]?.id??activeScreen;
+ const screen=screens.find(o=>o.id===activeScreen);
+ const observation=$('workbench-observation');
+ if(observation&&window.OpticalObservation?.render){
+   window.OpticalObservation.render(observation,{result:d,preset,screenId:activeScreen,selectedId:selected});
+   observation.hidden=false;
+   document.body.classList.add('has-compact-optics');
+ }
+ $('screen-select-wrap').hidden=screens.length<2;
+ const screenSig=screens.map(o=>o.id+':'+partName(o)).join('|');
+ if($('screen-select').dataset.sign!==screenSig){
+   $('screen-select').innerHTML=screens.map(o=>'<option value="'+o.id+'">'+esc(partName(o))+'</option>').join('');
+   $('screen-select').dataset.sign=screenSig;
+ }
+ $('screen-select').value=activeScreen??'';
+ const hits=(d.hits||[]).filter(h=>h.id===activeScreen&&Number.isFinite(h.offset));
+ const objEvents=(d.events||[]).filter(e=>e.id===selected||(opticsRef()?.type==='source'&&e.source===selected&&e.event!=='screen'));
+ const sorted=hits.slice().sort((a,b)=>a.offset-b.offset), spread=sorted.length<2?null:sorted.at(-1).offset-sorted[0].offset;
+ let mm=metric('落到当前光屏',hits.length,'束')+metric('最远两点间距',spread==null?'—':spread>0&&fixed(spread,2)==='0.00'?'＜0.01':fixed(spread,2),'cm');
+ const last=objEvents.find(e=>e.event==='tir')||objEvents.at(0);
+ const focusLens=preset==='focus'&&scene.objects.find(o=>o.type==='lens');
+ if(focusLens&&screen)mm+=metric('光心至屏中心',fixed(Math.hypot(screen.x-focusLens.x,screen.y-focusLens.y),2),'cm');
+ else if(last&&Number.isFinite(last.inc))mm+=metric(partName(scene.objects.find(o=>o.id===last.id)||opticsRef())+' · '+(EVENT[last.event]||last.event),eventAngle(last,'inc'),'° 入射');
+ else mm+=metric('级联光线',(d.rays||[]).length,'束');
+ $('hero-metrics').innerHTML=mm;
+ if(!screen){
+   $('screen-plot').innerHTML='<p>台面还没有光屏。取一块光屏，再把它放在光路上。</p>';
+ }else{
+   const half=Math.max(.25,screen.size/2),x=off=>clamp(50+(off/half)*44,6,94);
+   const axis=[-1,-.75,-.5,-.25,0,.25,.5,.75,1].map((n,i)=>{
+      const xx=x(n*half), big=i%2===0;
+      return '<line x1="'+xx+'%" x2="'+xx+'%" y1="27" y2="'+(big?37:32)+'" stroke="'+(i===4?'#dce8db':'#628286')+'"/>'+
+        (big?'<text x="'+xx+'%" y="53" fill="#42646b" text-anchor="middle" font-size="10">'+fixed(n*half,half>=6?1:2)+'</text>':'');
+   }).join('');
+   const painted=receiverSurfaceMarks(d).filter(({h})=>h.id===screen.id),
+     spots=painted
+    .sort((a,b)=>a.h.offset-b.h.offset).map(({r,h,white,waves,mixed},i)=>{
+     const ink=mixed?mixed.color:white?whiteEdge:wcolor(r.nm);
+     return '<line x1="'+x(h.offset)+'%" x2="'+x(h.offset)+'%" y1="12" y2="25" stroke="'+ink+'" stroke-opacity=".65" stroke-width="2"/><circle cx="'+x(h.offset)+'%" cy="12" r="'+(white?4:i%3+3)+'" fill="'+(white?whiteSpot:ink)+'" fill-opacity="'+(white?1:.78)+'"'+(mixed?' data-coincident-emitters="'+mixed.sources.length+'"':white?' stroke="'+whiteEdge+'" stroke-width="1.4" data-white-sample-count="'+waves.length+'"':'')+'><title>'+
+       (mixed?esc(mixCaption(mixed)):white?'白光同点 · '+waves.length+' 个波长采样':esc(r.nm)+' nm')+'，'+fixed(h.offset,2)+' cm</title></circle>';
+    }).join('');
+   // Only the printed grid is traced; the visible metal table has an apron.
+   // A finite receiving panel can straddle that boundary even with a legal centre.
+   const edgeOutside=E.outline(screen).some(([x,y])=>x<B.minX-1e-8||x>B.maxX+1e-8||y<B.minY-1e-8||y>B.maxY+1e-8);
+   $('screen-plot').innerHTML='<svg height="57" aria-label="沿光屏中心读位置，单位厘米" role="img"><rect x="6%" y="1" width="88%" height="26" rx="6" fill="#e6f1f2" stroke="#95b8be"/>'+axis+spots+'</svg>'+
+    (hits.length?'':'<p>'+emptyScreenHint(d)+'</p>')+
+    (painted.some(m=>m.mixed)?'<p>同一受光面、同一点的不同光源合为一个色标。按光源等权示意，不代表实测亮度或色度。</p>':'')+
+    (edgeOutside?'<p>超出网格的屏面不计入落点。</p>':'');
+ }
+ const dot=nm=>'<span class="dot" style="background:'+wcolor(nm)+'"></span>'+esc(nm)+' nm';
+ const row=(cells)=>'<tr>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+ let data='';
+ if(sorted.length){
+  data+='<table aria-label="光屏读数"><thead><tr><th scope="col">波长</th><th scope="col">落点 / cm</th><th scope="col">距屏中心 / cm</th></tr></thead><tbody>'+
+   sorted.map(h=>row([dot(h.nm),'('+fixed(h.x,2)+', '+fixed(h.y,2)+')',sgn(h.offset)+fixed(h.offset,2)])).join('')+'</tbody></table>';
+ }
+ if(objEvents.length){
+  // Ordinary white-light sets span more than 20 interface events. Keep
+  // the existing scroll box, bound dense scenes, and disclose an actual cut.
+  const limit=64, visibleEvents=objEvents.slice(0,limit);
+  const count=objEvents.length>limit?'<caption>显示前 '+visibleEvents.length+' 条，共 '+objEvents.length+' 条</caption>':'';
+  data+='<table aria-label="选中元件的事件">'+count+'<thead><tr><th scope="col">选中元件</th><th scope="col">波长</th><th scope="col">入射角</th><th scope="col">出射角</th></tr></thead><tbody>'+
+   visibleEvents.map(e=>row([esc(EVENT[e.event]||e.event),dot(e.nm),Number.isFinite(e.inc)?eventAngle(e,'inc')+'°':'—',Number.isFinite(e.out)?eventAngle(e,'out')+'°':'—'])).join('')+'</tbody></table>';
+ }
+ $('readout-table').innerHTML=data;
+}
+function makeThree(){
+ if(!T||!Orbit||!Guard||!window.OpticalSourceAssembly?.build||!E.sourceLaunches)return false;
+ try{
+   const candidate=new T.WebGLRenderer({canvas:$('world'),antialias:true,alpha:true,powerPreference:'high-performance'});
+   renderer=candidate;renderer.setClearColor(0xe8f0f3,0);renderer.outputColorSpace=T.SRGBColorSpace;
+   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+   glScene=new T.Scene();camera=new T.OrthographicCamera(-1,1,1,-1,.1,185);
+   const ambient=new T.HemisphereLight(0xf3fbff,0x889996,2.25);
+   const soft=new T.DirectionalLight(0xfff3de,2.55);soft.position.set(-16,37,20);soft.castShadow=true;
+   soft.shadow.mapSize.set(1024,1024);soft.shadow.camera.left=-37;soft.shadow.camera.right=37;
+   soft.shadow.camera.top=28;soft.shadow.camera.bottom=-28;soft.shadow.camera.near=.7;soft.shadow.camera.far=98;
+   soft.shadow.bias=-.00011;soft.shadow.normalBias=.035;soft.shadow.radius=3.3;
+   const rim=new T.DirectionalLight(0xcde7ff,1.15);rim.position.set(12,11,-26);
+   glScene.add(ambient,soft,rim);
+   const envcanvas=document.createElement('canvas');envcanvas.width=768;envcanvas.height=384;
+   const g=envcanvas.getContext('2d'),light=g.createLinearGradient(0,0,0,384);
+   light.addColorStop(0,'#8ca7b8');light.addColorStop(.40,'#c2dbe6');light.addColorStop(.55,'#809cad');light.addColorStop(1,'#687582');
+   g.fillStyle=light;g.fillRect(0,0,768,384);
+   [[45,34,130,33,'#fdefc0'],[410,48,105,242,'#d9f9fb'],[620,104,100,15,'#ffffff'],[670,68,50,197,'#82b0c6']].forEach(r=>{g.fillStyle=r[4];g.fillRect(...r.slice(0,4))});
+   const env=new T.CanvasTexture(envcanvas);env.colorSpace=T.SRGBColorSpace;env.mapping=T.EquirectangularReflectionMapping;
+   glScene.environment=env;textures.push(env);
+   board=model.attach(glScene,{direct:true,maxAnisotropy:renderer.capabilities.getMaxAnisotropy(),beforeLayers:()=>{
+   const plane=new T.Mesh(new T.PlaneGeometry(200,140),new T.MeshStandardMaterial({color:'#d7e4ee',roughness:.82,metalness:.14}));
+   plane.rotation.x=-Math.PI/2;plane.position.y=-1.46;plane.receiveShadow=true;roomFloor=plane;glScene.add(plane);
+   }});
+   $('world').addEventListener('webglcontextlost',ev=>{ev.preventDefault(); fallback();queue(true);},{once:true});
+   return true;
+ }catch(e){console.warn('Optics 3D mode unavailable',e);renderer=null;return false;}
+}
+function fallback(){
+ if(drag)pointerEnd();
+ if(renderer){try{renderer.dispose()}catch(_){}}
+ renderer=null;renderedPose=null;renderedScene=null;
+ model.detach();
+ $('viewport').dataset.access='plan';
+ $('world').hidden=true;$('fallback').hidden=false;
+ $('display-mode').textContent='2D 后备视图';
+ $('oblique').disabled=$('side').disabled=true;view('top');
+}
+function fitCamera(w,h){
+ const f=Orbit.fit(orbitRig,{view:viewMode,bounds:B,beamHeight:beamHeight(),width:w,height:h});
+ camera.position.set(...f.position);camera.up.set(...f.up);
+ camera.lookAt(...f.target);camera.updateMatrixWorld(true);
+ const access=Guard.access(T,camera,{mode:viewMode}), viewport=$('viewport');
+ if(viewport.dataset.access!==access.kind){
+   viewport.dataset.access=access.kind;
+   if(viewMode==='orbit')viewport.setAttribute('aria-label',access.kind==='underside'?
+     '光具座。台底只观察，方向键可转回台上。':
+     (editInOrbit?'光具座。选中元件后可拖动微调。':'光具座。拖动或按方向键旋转；加减键缩放。')+
+     (preset==='reflection'&&access.canDrag?' 镜端铜柄可拖转，也可用角度输入框。':''));
+ }
+ if(opticsRef()?.type==='slit'&&viewport.dataset.slitAccess!==access.kind){
+   viewport.dataset.slitAccess=access.kind;syncViewUI();
+ }
+ $('move-mode').disabled=!access.canDrag;
+ if(roomFloor)roomFloor.visible=f.showRoomFloor;
+ camera.left=f.left;camera.right=f.right;
+ camera.top=f.top;camera.bottom=f.bottom;camera.updateProjectionMatrix();
+}
+function pt3(x,y,height=beamHeight()){
+ const v=new T.Vector3(x,height,-y).project(camera);
+ return [(v.x+1)*renderedW/2,(-v.y+1)*renderedH/2];
+}
+function pt2(x,y){
+ return [(x-B.minX)*viewBox.s+viewBox.left,(B.maxY-y)*viewBox.s+viewBox.top];
+}
+function stagePt(x,y,height=beamHeight()){return renderer?pt3(x,y,height):pt2(x,y);}
+function paint2D(d,w,h){
+ const c=$('fallback'),ratio=Math.min(2,devicePixelRatio||1);
+ if(c.width!==Math.round(ratio*w)||c.height!==Math.round(ratio*h)){c.width=Math.round(ratio*w);c.height=Math.round(ratio*h);}
+ const g=c.getContext('2d');if(!g)return;
+ g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h);
+ const dx=B.maxX-B.minX,dy=B.maxY-B.minY,s=Math.min((w-22)/dx,(h-27)/dy);
+ viewBox={left:(w-dx*s)/2,top:(h-dy*s)/2,s};
+ if(!map2D)map2D=gridTexture();
+ const gradient=g.createLinearGradient(0,0,w,h);gradient.addColorStop(0,'#eef5f7');gradient.addColorStop(1,'#cfdfe7');g.fillStyle=gradient;g.fillRect(0,0,w,h);
+ g.strokeStyle='#60858c';g.lineWidth=2;g.strokeRect(viewBox.left-3,viewBox.top-3,dx*s+6,dy*s+6);g.drawImage(map2D,viewBox.left,viewBox.top,dx*s,dy*s);
+ for(const o of scene.objects){
+   const p=endpoints(o).map(q=>pt2(...q)),color=CATALOG[o.type].paint,xy=pt2(o.x,o.y),{u}=directions(o);
+   g.fillStyle=color+'49';g.strokeStyle=color;g.lineWidth=2;
+   g.beginPath();if(o.type==='source'){
+     const {v}=directions(o), sockets=new Map(), launches=E.sourceLaunches?.(o)??[];
+     for(const {nm,p:origin,d:direction} of launches){
+       const key=origin.join(','), socket=sockets.get(key)??{origin,waves:new Set(),heading:[0,0]};
+       socket.waves.add(nm);socket.heading[0]+=direction[0];socket.heading[1]+=direction[1];
+       sockets.set(key,socket);
+     }
+     const emitters=[...sockets.values()], planar=(a,b)=>pt2(o.x+a*u[0]+b*v[0],o.y+a*u[1]+b*v[1]);
+     const section=window.OpticalSourceAssembly, plan=section?.beamFootprint?section.describe(o,launches):null;
+     function traceBody(shape){
+       g.beginPath();
+       shape.forEach(([a,b],i)=>i?g.lineTo(...planar(a,b)):g.moveTo(...planar(a,b)));
+       g.closePath();
+     }
+     g.save();
+     for(const pod of plan?.clusters??[]){
+       const mid=-pod.mid,half=pod.width*.5;
+       const shell=g.createLinearGradient(...planar(-2.58,mid),...planar(0,mid));
+       shell.addColorStop(0,'#404e55');shell.addColorStop(.55,'#6e7f87');
+       shell.addColorStop(.92,'#a1adb0');shell.addColorStop(1,'#354752');
+       traceBody(section.beamFootprint(pod).map(([x,z])=>[x,-z]));
+       // The outlined shape is the body at light height, not the wider
+       // footprint of the low chassis. Keep the accent inside even at zoom.
+       g.fillStyle=shell;g.fill();g.save();g.clip();
+       g.strokeStyle='#203039';g.lineWidth=1;g.stroke();
+       for(let i=0;i<3;i++){
+         const at=-2.14+i*.28;
+         traceBody([[at,mid-half*.43],[at,mid+half*.43],[at+.10,mid+half*.43],[at+.10,mid-half*.43]]);
+         g.fillStyle='#2c3d45';g.fill();
+       }
+       g.restore();
+     }
+     for(const port of emitters){
+       const [px,py]=port.origin,[hx,hy]=port.heading,mag=Math.hypot(hx,hy)||1;
+       const spacing=Math.min(Infinity,...emitters.filter(q=>q!==port).map(q=>Math.hypot(q.origin[0]-px,q.origin[1]-py)));
+       const radius=Math.min(.22,spacing*.40);
+       // A small bezel behind the opening, then the optical center exactly at the core's origin.
+       g.beginPath();g.fillStyle='#19252a';g.arc(...pt2(px-hx/mag*radius*.46,py-hy/mag*radius*.46),radius*s,0,Math.PI*2);g.fill();
+       g.beginPath();g.fillStyle=port.waves.size>1?'#fff3d0':wcolor(port.waves.values().next().value);
+       g.arc(...pt2(px,py),radius*.62*s,0,Math.PI*2);g.fill();
+     }
+     g.restore();g.beginPath();
+   }else if(o.type==='lens'){
+     p.forEach((point,i)=>i?g.lineTo(...point):g.moveTo(...point));g.stroke();
+     const {v}=directions(o),planar=([a,b])=>pt2(o.x+a*u[0]+b*v[0],o.y+a*u[1]+b*v[1]);
+     for(const {side,points} of E.lensHousing(o).sections){
+       g.beginPath();points.forEach((point,i)=>i?g.lineTo(...planar(point)):g.moveTo(...planar(point)));
+       const metal=side===-1?'#9d8053':'#474d47';
+       if(points.length>2){g.closePath();g.fillStyle=metal;g.fill();}
+       else{g.strokeStyle=metal;g.lineWidth=1;g.stroke();}
+     }
+     g.beginPath();
+   }else if(o.type==='slit'){
+     const {v}=directions(o),planar=(a,b)=>pt2(o.x+a*u[0]+b*v[0],o.y+a*u[1]+b*v[1]);
+     for(const {kind,depth,lo,hi} of E.slitPanels(o)){
+       const a=depth*.5;
+       g.beginPath();g.moveTo(...planar(-a,lo));g.lineTo(...planar(a,lo));
+       g.lineTo(...planar(a,hi));g.lineTo(...planar(-a,hi));g.closePath();
+       g.fillStyle=kind==='rim'?'#9d7f53':'#40535b';g.fill();
+     }
+     g.beginPath();
+   }else{
+     p.forEach((v,i)=>i?g.lineTo(...v):g.moveTo(...v));if(p.length>2){g.closePath();g.fill()}
+     if(o.type==='screen')g.lineWidth=4;
+   }
+   g.stroke();
+   if(o.id===selected){g.beginPath();g.lineWidth=1;g.strokeStyle='#ffd084';g.arc(...xy,11,0,6.284);g.stroke()}
+ }
+ const compare=slabGauge(d);
+ if(compare?.shift>1e-12){
+   g.save();
+   g.strokeStyle='#2c5368';g.lineWidth=1.1;g.setLineDash([4,3]);g.beginPath();
+   g.moveTo(...pt2(...compare.entry));g.lineTo(...pt2(...compare.referenceEnd));g.stroke();
+   g.setLineDash([]);g.strokeStyle='#164e5d';g.lineWidth=1.4;g.beginPath();
+   g.moveTo(...pt2(...compare.referenceEnd));g.lineTo(...pt2(...compare.actualPoint));g.stroke();g.restore();
+ }
+ // Same existing mirror teaching guide as 3D: only the selected
+ // mirror's real reflection nearest its centre. Draw before the real rays.
+ const mirror=opticsRef();
+ if(mirror?.type==='mirror'){
+   let hit;
+   for(const ray of d.rays||[])for(const event of ray.segments){
+     if(event.id===mirror.id&&event.event==='reflection'&&(!hit||Math.abs(event.offset)<Math.abs(hit.offset)))hit=event;
+   }
+   if(hit){
+     const {u}=directions(mirror),[x,y]=hit.b,span=2*1.38+.14;
+     g.save();g.strokeStyle='#995e0f';g.lineWidth=Math.max(1.2,.36*s);
+     g.lineCap='round';g.setLineDash([.28*s,1.10*s]);g.beginPath();
+     g.moveTo(...pt2(x-u[0]*span,y-u[1]*span));
+     g.lineTo(...pt2(x+u[0]*span,y+u[1]*span));
+     g.stroke();g.restore();
+   }
+ }
+ const segs=new Map();
+ for(const ray of d.rays||[]){
+  const precise=precisePath(ray);
+  for(const s of ray.segments){
+   const k=samePt(s.a,s.b),d=segs.get(k), tight=precise||s.event==='source-block';
+   if(d){if(d.nm!==ray.nm)d.white=true;d.precise||=tight;}
+   else segs.set(k,{...s,nm:ray.nm,precise:tight});
+  }
+ }
+ for(const s of segs.values()){
+   g.lineCap=s.precise?'butt':'round';
+   g.strokeStyle=T?rayInk(s.nm,s.white).getStyle():s.white?'#7b6333':wcolor(s.nm);g.lineWidth=1.2;g.shadowBlur=s.precise?0:5;g.shadowColor=g.strokeStyle;g.beginPath();
+   g.moveTo(...pt2(...s.a));g.lineTo(...pt2(...s.b));g.stroke();
+ }
+ g.shadowBlur=0;
+ for(const {r,h,white,mixed} of receiverSurfaceMarks(d)){
+   g.beginPath();g.fillStyle=mixed?(T?mixed.stageColor:mixed.color):white?whiteSpot:T?rayInk(r.nm).getStyle():wcolor(r.nm);
+   g.arc(...pt2(...h.b),white?3.5:2.9,0,6.284);g.fill();
+   if(white){g.strokeStyle=whiteEdge;g.lineWidth=1.15;g.stroke();}
+ }
+}
+function paintLabels(w,h){
+ const reserved=[],small=w<550, active=scene.objects.find(o=>o.id===selected);
+ // A table-bottom observation must not turn the ordinary object labels into
+ // x-ray tags. Only inspect the existing opaque table faces in this view;
+ // the usual tabletop and plan label passes have no extra intersection work.
+ const underneath=renderer&&$('viewport').dataset.access==='underside';
+ const sight=underneath?new T.Raycaster():null,
+   opaque=underneath?board.children.filter(n=>n.isMesh&&n.visible&&!n.material.transparent):null;
+ const order=[...(active?[active]:[]),...scene.objects.filter(o=>o.id!==selected)];
+ let nodes=[];
+ for(const o of order){
+   const target=stagePt(o.x,o.y,renderer ? .46 : rayY);
+   let x=clamp(target[0],37,w-37),y=clamp(target[1]+(renderer?23:-18),18,h-29);
+   if(target[0]<4||target[0]>w-4||target[1]<4||target[1]>h-4)continue;
+   if(sight){
+     const anchor=new T.Vector3(o.x,.46,-o.y);
+     sight.setFromCamera(new T.Vector2(2*target[0]/w-1,1-2*target[1]/h),camera);
+     sight.far=Math.max(0,sight.ray.origin.distanceTo(anchor)-1e-5);
+     if(sight.intersectObjects(opaque,false).length)continue;
+   }
+   if(reserved.some(p=>Math.abs(p[0]-x)<62&&Math.abs(p[1]-y)<22)){
+     y-=24;if(reserved.some(p=>Math.abs(p[0]-x)<59&&Math.abs(p[1]-y)<20))continue;
+   }
+   if(small&&nodes.length>=4)break;
+   reserved.push([x,y]);nodes.push('<span class="object-label'+(o.id===selected?' sel':'')+'" style="left:'+Math.round(x)+'px;top:'+Math.round(y)+'px">'+esc(partName(o))+'</span>');
+ }
+ $('labels').innerHTML=nodes.join('');
+}
+function ordinaryGlassNote(d){
+ // The solver remains a numerical Cauchy extrapolation. Warn for the
+ // material and wavelength the ray actually meets, not an unused setting.
+ let most=null;
+ for(const event of d.events||[]){
+   const n=event.side==='入玻璃'?event.n2:event.side==='出玻璃'?event.n1:null;
+   if(!Number.isFinite(n)||n>=1-4*Number.EPSILON||!Number.isFinite(event.nm))continue;
+   const pane=scene.objects.find(o=>o.id===event.id);
+   if(pane&&isGlass(pane)&&(!most||n<most.n))most={pane,n,nm:event.nm};
+ }
+ return most?partName(most.pane)+' '+most.nm+' nm 的折射率低于模型空气，不作普通玻璃对照。':'';
+}
+function issueNotice(d){
+ const all=(d.issues||[]).map(e=>e.message).filter(Boolean),glass=ordinaryGlassNote(d);
+ if(glass)all.push(glass);
+ $('issues').textContent=[...new Set(all)].slice(0,2).join(' ');
+ $('issues').hidden=!all.length;
+}
+function queue(retrace=false){
+ dirty=dirty||retrace;if(framePending)return;
+ framePending=true;
+ requestAnimationFrame(()=>{
+  framePending=false;
+  const r=$('viewport').getBoundingClientRect(),w=Math.floor(r.width),h=Math.floor(r.height);
+  if(w<40||h<40)return;
+  let changed=dirty||!lastResult;
+  if(changed){
+    lastResult=E.trace(scene,{sourceContact:opaqueSourceContact(),mountedLensRims:true});dirty=false;updateEvidence(lastResult);issueNotice(lastResult);
+  }
+  if(renderer){
+   try{
+    if(renderedW!==w||renderedH!==h){
+      renderer.setPixelRatio(Math.min(w>650?1.45:1.7,devicePixelRatio||1));renderer.setSize(w,h,false);
+    }
+    fitCamera(w,h);syncModel();model.renderGeometry(lastResult,changed);
+    renderer.render(glScene,camera);
+    renderedPose={mode:viewMode,orbit:orbitRig,preset};
+   }catch(e){console.warn('Optics render restored as plan view',e);fallback();paint2D(lastResult,w,h);}
+  }else paint2D(lastResult,w,h);
+  renderedW=w;renderedH=h;renderedScene=scene;paintLabels(w,h);
+ });
+}
+function pixel(ev){const r=$('viewport').getBoundingClientRect();return [ev.clientX-r.left,ev.clientY-r.top]}
+const deniedTable=Object.freeze({kind:'pending',canSelect:false,canDrag:false,canEditFields:false});
+const planTable=Object.freeze({kind:'plan',canSelect:true,canDrag:true,canEditFields:true});
+function poseFresh(){
+ return renderedPose?.mode===viewMode&&renderedPose.preset===preset&&(viewMode!=='orbit'||renderedPose.orbit===orbitRig);
+}
+function editingAccess(){
+ if(!renderer)return planTable;
+ return poseFresh()?Guard.access(T,camera,{mode:viewMode}):deniedTable;
+}
+function inspection(p){
+ if(!renderer||!poseFresh())return null;
+ const rect=$('viewport').getBoundingClientRect();
+ if(Math.floor(rect.width)!==renderedW||Math.floor(rect.height)!==renderedH)return null;
+ return Guard.inspect(T,camera,p,{width:renderedW,height:renderedH,board,mode:viewMode});
+}
+function worldAt(p,ctx=inspection(p)){
+ if(renderer){
+   return Guard.worldAt(ctx,beamHeight());
+ }
+ if(!viewBox)return null;
+ return [B.minX+(p[0]-viewBox.left)/viewBox.s,B.maxY-(p[1]-viewBox.top)/viewBox.s];
+}
+function segDiff(p,a,b){
+ const dx=b[0]-a[0],dy=b[1]-a[1],r=dx*dx+dy*dy;
+ const k=r?clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/r,0,1):0;
+ return Math.hypot(p[0]-a[0]-k*dx,p[1]-a[1]-k*dy);
+}
+function pick(p){
+ const values=scene.objects.map(o=>{
+   let q=endpoints(o).map(a=>stagePt(...a));
+   if(o.type==='source'){
+    const {u}=directions(o);
+    q=[stagePt(o.x-u[0]*2.7,o.y-u[1]*2.7),stagePt(o.x,o.y)];
+   }
+   let dist=Math.min(...q.slice(1).map((b,i)=>segDiff(p,q[i],b)),Math.hypot(...stagePt(o.x,o.y).map((d,i)=>d-p[i])));
+   if(q.length>2)dist=Math.min(dist,segDiff(p,q.at(-1),q[0]));
+   if(o.id===selected)dist-=.75;
+   return {o,dist};
+ }).sort((a,b)=>a.dist-b.dist);
+ return values[0]?.dist<20?values[0].o:null;
+}
+function frontPart(p,ctx=inspection(p)){
+ if(!renderer)return viewBox?pick(p):null;
+ if(!ctx?.access.canSelect)return null;
+ const objects=new Map([...shapes].map(([id,v])=>[v.g,scene.objects.find(o=>o.id===id)]));
+ const resolve=hit=>{
+   let n=hit.object;while(n&&n.parent!==glScene)n=n.parent;
+   return objects.get(n)??null;
+ };
+ return Guard.frontPart(ctx,{parts:[...objects.keys()],resolve,fallback:()=>pick(p),beamY:beamHeight()});
+}
+function capture(p){
+ const el=$('viewport');el.focus({preventScroll:true});
+ try{el.setPointerCapture(p)}catch(_){}
+}
+function cancelCamera(){
+ cameraPointers.clear();cameraDrag=null;$('viewport').classList.remove('orbit-drag');
+}
+// The pointer must actually see and hit the copper grip. Neither a
+// screen-space halo, a hidden knob, nor the ordinary selection fallback
+// can take the camera. Use the plane of the touched surface, not beamY.
+function startSlitTravel(ev,p){
+ if(!renderer||cameraPointers.size)return false;
+ const ctx=inspection(p);if(!ctx?.access.canDrag||!ctx.raycaster)return false;
+ const targets=[],owner=new Map();
+ for(const [id,n] of shapes)if(n.fitSlit)for(const [grip,side] of n.slitGrips){targets.push(grip);owner.set(grip,{id,side});}
+ if(!targets.length||!ctx.raycaster.intersectObjects(targets,false).length)return false;
+ const bodies=[];for(const n of shapes.values())n.g.traverseVisible(m=>{if(m.isMesh)bodies.push(m);});
+ const hit=Guard.frontPart(ctx,{parts:bodies,resolve:h=>h.object.isMesh?h:null}),item=hit&&owner.get(hit.object);
+ if(!item)return false;
+ // A real aperture grip must not turn an unheld hand into a camera or
+ // object gesture. Its ownership is established only by actual capture.
+ if(document.hidden||$('world').hidden||ev.isPrimary===false||!Number.isFinite(ev.pointerId)||
+    (Number.isFinite(ev.buttons)&&!(ev.buttons&1))){ev.preventDefault();return true;}
+ const active=document.activeElement;if(active?.dataset?.kind==='number'&&active.blur)active.blur();
+ if(dirty){ev.preventDefault();return true;}
+ const o=scene.objects.find(x=>x.id===item.id);if(!o||o.type!=='slit')return false;
+ const rect=$('viewport').getBoundingClientRect(),holdQuick=useMirrorStrip(o)!==useMirrorStrip(opticsRef());
+ drag={turn:true,aperture:true,id:item.id,holdQuick,side:item.side,pointer:ev.pointerId,start:null,x0:p[0],y0:p[1],moved:false,
+       level:hit.point.y,origin:[hit.point.x,-hit.point.z],sine:Math.sin(o.angle*rad),cosine:Math.cos(o.angle*rad),
+       width:o.aperture,limit:o.size,frame:[rect.left,rect.top,rect.width,rect.height],camera:orbitRig,view:viewMode,
+       device:ev.pointerType,time:ev.timeStamp};
+ select(item.id);finish();drag.start=snapshot();
+ capture(ev.pointerId);if(!$('viewport').hasPointerCapture?.(ev.pointerId)){pointerEnd();ev.preventDefault();return true;}
+ $('viewport').classList.add('dragging');ev.preventDefault();return true;
+}
+function slitGripEvent(turn,ev,release=false){
+ if(!turn?.aperture||ev.pointerId!==turn.pointer)return false;
+ // Capture is authoritative. Genuine loss must roll back the trial,
+ // whereas notifications from an older or different hand are noise.
+ if(document.hidden||$('world').hidden||!sameMirrorFrame(turn)||!$('viewport').hasPointerCapture?.(turn.pointer))return false;
+ if(ev.isPrimary===false||ev.pointerType!==turn.device||
+    Number.isFinite(turn.time)&&Number.isFinite(ev.timeStamp)&&ev.timeStamp<turn.time)return null;
+ if(release&&ev.button!==0)return null;
+ return release?(!Number.isFinite(ev.buttons)||ev.buttons===0):
+   (!Number.isFinite(ev.buttons)||!!(ev.buttons&1));
+}
+function slideHeldSlit(ev,p){
+ if(!sameMirrorFrame(drag)){pointerEnd();return;}
+ if(!drag.moved&&Math.hypot(p[0]-drag.x0,p[1]-drag.y0)<1.35)return;
+ const q=Guard.worldAt(inspection(p),drag.level);if(!q)return;
+ // Measure travel along local +Z only; +Z maps to minus the table's
+ // second axis. Both opposed edges move, so the change in clear width is 2d.
+ const along=(q[0]-drag.origin[0])*drag.sine-(q[1]-drag.origin[1])*drag.cosine,
+       tenths=Math.round(20*along*drag.side),next=tenths===0?drag.width:clamp(Number((drag.width+tenths/10).toFixed(12)),0,drag.limit);
+ if(next===opticsRef()?.aperture)return;
+ drag.moved=true;const start=drag.start.scene;
+ scene=E.normalize(next===drag.width?start:{version:1,objects:start.objects.map(o=>o.id===drag.id?{...o,aperture:next}:o)});
+ refreshControls();queue(true);ev.preventDefault();
+}
+function startMirrorTurn(ev,p){
+ if(!renderer||cameraPointers.size)return false;
+ const ctx=inspection(p);if(!ctx?.access.canDrag||!ctx.raycaster)return false;
+ const grips=[],owner=new Map();
+ for(const [id,n] of shapes)for(const m of n.turnTargets){grips.push(m);owner.set(m,id);}
+ if(!grips.length)return false;
+ const hit=ctx.raycaster.intersectObjects(grips,false)[0];
+ if(!hit)return false;
+ const parts=[];
+ for(const n of shapes.values())n.g.traverseVisible(m=>{if(m.isMesh)parts.push(m);});
+ const first=Guard.frontPart(ctx,{parts,resolve:h=>h.object.isMesh?h:null});
+ if(!first||owner.get(first.object)!==owner.get(hit.object))return false;
+ const id=owner.get(first.object),o=scene.objects.find(q=>q.id===id);
+ if(!o||Math.hypot(first.point.x-o.x,-first.point.z-o.y)<.20)return false;
+ // Once the actual brass owns the hit, never reinterpret an invalid
+ // secondary/stale grip as a camera pan or ordinary equipment move.
+ if(document.hidden||ev.isPrimary===false||
+    (Number.isFinite(ev.buttons)&&!(ev.buttons&1))){ev.preventDefault();return true;}
+ const field=document.activeElement;
+ if(field?.dataset?.kind==='number'&&field?.blur)field.blur();
+ // An input commit (including that blur) can precede its first rendered
+ // frame. A hit on the outgoing visible clip is not a grip on the new one.
+ if(dirty){ev.preventDefault();return true;}
+ select(id);finish();const a=Math.atan2(-first.point.z-o.y,first.point.x-o.x),rect=$('viewport').getBoundingClientRect();
+ drag={turn:true,id,pointer:ev.pointerId,start:snapshot(),x0:p[0],y0:p[1],moved:false,
+       level:first.point.y,a,oldAngle:o.angle,x:o.x,y:o.y,
+       frame:[rect.left,rect.top,rect.width,rect.height],camera:orbitRig,view:viewMode,
+       device:ev.pointerType,time:ev.timeStamp};
+ capture(ev.pointerId);
+ if(!$('viewport').hasPointerCapture?.(ev.pointerId)){pointerEnd();ev.preventDefault();return true;}
+ $('viewport').classList.add('dragging');ev.preventDefault();return true;
+}
+function mirrorGripEvent(turn,ev,release=false){
+ if(!turn||turn.aperture||!turn.turn||ev.pointerId!==turn.pointer)return false;
+ // Older queued samples must not overwrite the last real angle, or end
+ // a newer grip. Equal timestamps remain valid at coarse event precision.
+ if(Number.isFinite(turn.time)&&Number.isFinite(ev.timeStamp)&&ev.timeStamp<turn.time)return null;
+ return !document.hidden&&sameMirrorFrame(turn)&&$('viewport').hasPointerCapture?.(turn.pointer)&&
+   ev.isPrimary!==false&&ev.pointerType===turn.device&&
+   (release ? ev.button===0&&(!Number.isFinite(ev.buttons)||ev.buttons===0)
+     : !Number.isFinite(ev.buttons)||!!(ev.buttons&1));
+}
+function sameMirrorFrame(turn){
+ const rect=$('viewport').getBoundingClientRect(),q=turn.frame;
+ return renderer&&turn.view===viewMode&&(viewMode!=='orbit'||turn.camera===orbitRig)&&
+   q[0]===rect.left&&q[1]===rect.top&&q[2]===rect.width&&q[3]===rect.height;
+}
+function rotateHeldMirror(ev,p){
+ if(!sameMirrorFrame(drag)){pointerEnd();return;}
+ if(!drag.moved&&Math.hypot(p[0]-drag.x0,p[1]-drag.y0)<1.35)return;
+ const q=Guard.worldAt(inspection(p),drag.level);
+ if(!q||Math.hypot(q[0]-drag.x,q[1]-drag.y)<.20)return;
+ const a=Math.atan2(q[1]-drag.y,q[0]-drag.x)-drag.a,
+   delta=Math.round(Math.atan2(Math.sin(a),Math.cos(a))*deg*2)/2;
+ let next=drag.oldAngle+delta;
+ if(next>=180)next-=360;else if(next< -180)next+=360;
+ if(next===opticsRef()?.angle)return;
+ drag.moved=true;const start=drag.start.scene;
+ scene=E.normalize(next===drag.oldAngle?start:{version:1,
+   objects:start.objects.map(o=>o.id===drag.id?{...o,angle:next}:o)});
+ refreshControls();queue(true);ev.preventDefault();
+}
+// Whole-equipment placement has a separate lease from turning the copper
+// mirror handle or slit adjuster. CSS scroll, resize or a new optical
+// setup must not turn old pointer coordinates into new model positions.
+function samePlacementFrame(d){
+ const r=$('viewport').getBoundingClientRect(),q=d.frame;
+ return !document.hidden&&d.renderer===renderer&&d.view===viewMode&&d.preset===preset&&
+   d.edit===editInOrbit&&(viewMode!=='orbit'||d.camera===orbitRig)&&d.dpr===(devicePixelRatio||1)&&
+   q[0]===r.left&&q[1]===r.top&&q[2]===r.width&&q[3]===r.height&&
+   r.width>0&&r.height>0&&Math.floor(r.width)===renderedW&&Math.floor(r.height)===renderedH&&
+   !(renderer?$('world'):$('fallback')).hidden;
+}
+function placementEvent(d,ev,release=false){
+ if(Number.isFinite(d.time)&&Number.isFinite(ev.timeStamp)&&ev.timeStamp<d.time)return null;
+ return samePlacementFrame(d)&&$('viewport').hasPointerCapture?.(d.pointer)&&
+   ev.isPrimary!==false&&ev.pointerType===d.device&&
+   (release?ev.button===0&&(!Number.isFinite(ev.buttons)||ev.buttons===0):
+     !Number.isFinite(ev.buttons)||!!(ev.buttons&1));
+}
+function pointerStart(ev){
+ if(ev.button!==0||drag)return;
+ const p=pixel(ev);
+ if(startSlitTravel(ev,p)||startMirrorTurn(ev,p))return;
+ if(viewMode==='orbit'&&!editInOrbit&&renderer&&!ev.shiftKey){
+  if(cameraPointers.size>=2)return;
+  cameraPointers.set(ev.pointerId,p);
+  if(cameraPointers.size===1)cameraDrag={start:p,moved:false};
+  else if(cameraDrag)cameraDrag.moved=true;
+  capture(ev.pointerId);$('viewport').classList.add('orbit-drag');ev.preventDefault();return;
+ }
+ if(cameraPointers.size)return;
+ const ctx=inspection(p),o=frontPart(p,ctx);
+ if(renderer&&!ctx?.access.canDrag){
+   if(!o)return;
+   // Side picks replace the editor before native focus transfer. Commit
+   // to its current owner first, without ever starting a side drag.
+   const field=document.activeElement;
+   if(viewMode==='side'&&o.id!==selected&&field?.dataset?.kind==='number'&&
+       (mirrorQuick?.contains(field)||$('settings').contains(field)))field.blur();
+   select(o.id);return;
+ }
+ const q=worldAt(p,ctx);
+ if(!o||!q)return;
+ const holdQuick=useMirrorStrip(o)!==useMirrorStrip(opticsRef()),field=document.activeElement;
+ // Commit a pending number before a visible body transfers its owner.
+ // If that edit changed the scene, the outgoing rendered object is not
+ // a valid contact with the newer setup.
+ if(field?.dataset?.kind==='number'&&field.blur)field.blur();
+ else if(holdQuick&&field?.closest?.('#mirror-quick'))field.blur();
+ const rect=$('viewport').getBoundingClientRect();
+ if(document.hidden||ev.isPrimary===false||(Number.isFinite(ev.buttons)&&!(ev.buttons&1))||
+    renderedScene!==scene||Math.floor(rect.width)!==renderedW||Math.floor(rect.height)!==renderedH){
+   ev.preventDefault();return;
+ }
+ drag={id:o.id,pointer:ev.pointerId,holdQuick,dx:o.x-q[0],dy:o.y-q[1],x0:p[0],y0:p[1],moved:false,
+   renderer,view:viewMode,preset,edit:editInOrbit,camera:orbitRig,dpr:devicePixelRatio||1,
+   frame:[rect.left,rect.top,rect.width,rect.height],device:ev.pointerType,time:ev.timeStamp};
+ select(o.id);finish();drag.start=snapshot();
+ capture(ev.pointerId);
+ if(!$('viewport').hasPointerCapture?.(ev.pointerId)){pointerEnd();ev.preventDefault();return;}
+ $('viewport').classList.add('dragging');ev.preventDefault();
+}
+function pointerMove(ev){
+ const p=pixel(ev), prev=cameraPointers.get(ev.pointerId);
+ if(prev&&cameraDrag){
+   const second=[...cameraPointers].find(([id])=>id!==ev.pointerId)?.[1];
+   if(second){
+    const length=q=>Math.hypot(q[0]-second[0],q[1]-second[1]);
+    if(length(prev)>1)zoomBy(length(p)/length(prev));
+   }else if(cameraDrag.moved||Math.hypot(p[0]-cameraDrag.start[0],p[1]-cameraDrag.start[1])>=2){
+    cameraDrag.moved=true;orbitBy((p[0]-prev[0])*.5,(prev[1]-p[1])*.4);
+   }
+   cameraPointers.set(ev.pointerId,p);ev.preventDefault();return;
+ }
+ if(drag?.pointer!==ev.pointerId)return;
+ if(drag.aperture){
+   const valid=slitGripEvent(drag,ev);
+   if(valid===null)return;
+   if(!valid){pointerEnd();return;}
+   if(!p.every(Number.isFinite))return;
+   if(Number.isFinite(ev.timeStamp))drag.time=ev.timeStamp;
+   slideHeldSlit(ev,p);return;
+ }
+ if(drag.turn){
+   const valid=mirrorGripEvent(drag,ev);
+   if(valid===null)return;
+   if(!valid){pointerEnd();return;}
+   if(Number.isFinite(ev.timeStamp))drag.time=ev.timeStamp;
+   rotateHeldMirror(ev,p);return;
+ }
+ const valid=placementEvent(drag,ev);
+ if(valid===null)return;
+ if(!valid){pointerEnd();return;}
+ if(Number.isFinite(ev.timeStamp))drag.time=ev.timeStamp;
+ translateHeldPart(ev,p);
+}
+function translateHeldPart(ev,p){
+ if(!drag.moved&&Math.hypot(p[0]-drag.x0,p[1]-drag.y0)<3)return;
+ const q=worldAt(p);if(!q)return;
+ drag.moved=true;
+ // A typed tenth and tick * .1 can differ in binary. Keep the entered
+ // coordinate at its own tick without rounding away a real move.
+ const start=drag.start.scene, origin=start.objects.find(o=>o.id===drag.id);
+ if(!origin)return;
+ const place=(v,from)=>{const tick=Math.round(v/.1);return tick/10===from?from:tick*.1;};
+ const x=place(q[0]+drag.dx,origin.x),y=place(q[1]+drag.dy,origin.y);
+ // An untouched preset has a title and description in its undo snapshot.
+ const base=x===origin.x&&y===origin.y?start:{version:1};
+ scene=E.normalize({...base,objects:scene.objects.map(o=>o.id===drag.id?{...o,x,y}:o)});
+ refreshControls();queue(true);ev.preventDefault();
+}
+function endMirrorGrip(){if(drag)pointerEnd();}
+function pointerEnd(ev){
+ if(ev&&cameraPointers.has(ev.pointerId)){
+   const p=cameraPointers.get(ev.pointerId), asClick=!cameraDrag?.moved&&ev.type==='pointerup';
+   cameraPointers.delete(ev.pointerId);
+   if(!cameraPointers.size){cancelCamera();if(asClick){const o=frontPart(p);if(o)select(o.id);}}
+   return;
+ }
+ if(!ev)cancelCamera();
+ if(!drag||(ev&&drag.pointer!==ev.pointerId))return;
+ if(drag.aperture&&ev&&ev.type!=='pointerup'){
+   if(ev.type==='lostpointercapture'){
+     if($('viewport').hasPointerCapture?.(drag.pointer))return;
+   }else if(slitGripEvent(drag,ev)===null)return;
+ }
+ if(!drag.turn&&ev){
+   const valid=placementEvent(drag,ev,ev.type==='pointerup');
+   if(valid===null)return;
+   // An actual pointerup may be the only delivered terminal sample. The
+   // final normal placement is valid only in the same visible frame.
+   // On a lost lease, keep the last legitimate translated position.
+   if(valid&&ev.type==='pointerup')translateHeldPart(ev,pixel(ev));
+ }
+ let slitRelease=true,mirrorRelease=true;
+ if(drag.turn&&!drag.aperture&&ev?.type==='pointerup'){
+   const valid=mirrorGripEvent(drag,ev,true);
+   if(valid===null)return;
+   const where=pixel(ev);
+   mirrorRelease=!!valid&&!!inspection(where)?.access.canDrag;
+   // Use the release sample, even if no move event arrived. Cancel if the
+   // actual viewport lease ended, just as with the adjacent slit grip.
+   if(mirrorRelease)rotateHeldMirror(ev,where);
+ }
+ if(drag.aperture&&ev?.type==='pointerup'){
+   // Some devices deliver the final position only on pointerup. Use that
+   // actual location in the same view; a release off the bench cancels.
+   const valid=slitGripEvent(drag,ev,true);
+   if(valid===null)return;
+   const where=pixel(ev);slitRelease=!!valid&&!!inspection(where)?.access.canDrag;
+   if(slitRelease)slideHeldSlit(ev,where);
+ }
+ const {start,holdQuick,turn,pointer}=drag,finalTurn=slitRelease&&mirrorRelease&&turn&&ev?.type==='pointerup'&&sameMirrorFrame(drag)&&
+  (!drag.aperture||(ev.button===0&&(!Number.isFinite(ev.buttons)||ev.buttons===0)));drag=null;const el=$('viewport');
+ if(turn&&!finalTurn){
+   scene=E.normalize(start.scene);refreshControls();queue(true);
+ }else saveHistory(start);
+ el.classList.remove('dragging');
+ if(el.hasPointerCapture?.(pointer)){try{el.releasePointerCapture(pointer)}catch(_){}}
+
+ if(holdQuick){syncPanel();queue(false);}
+}
+function stageKeys(e){
+ if(drag){pointerEnd();if(e.key==='Escape'){e.preventDefault();return;}}
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ const arrows={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,15],ArrowDown:[0,-15]};
+ if(viewMode==='orbit'&&!editInOrbit){
+   if(!e.shiftKey&&Object.hasOwn(arrows,e.key)){e.preventDefault();orbitBy(...arrows[e.key]);return;}
+   if(['+','=','-','_'].includes(e.key)){e.preventDefault();zoomBy((e.key==='+'||e.key==='=')?zoomStep:1/zoomStep);return;}
+   if(e.key==='Home'){e.preventDefault();resetOrbit();return;}
+ }
+ if(!editingAccess().canEditFields)return;
+ const o=opticsRef();if(!o)return;
+ if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();remove();return;}
+ if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','[',']'].includes(e.key))return;
+ e.preventDefault();const old=snapshot(),pad=e.shiftKey?1:.2;
+ if(e.key==='['||e.key===']')modify(o.id,'angle',clamp(o.angle+(e.key===']'?1:-1)*(e.shiftKey?5:1),-180,180));
+ else{
+  const [key,f]=({ArrowLeft:['x',-1],ArrowRight:['x',1],ArrowUp:['y',1],ArrowDown:['y',-1]})[e.key];
+  modify(o.id,key,snap(o[key]+f*pad,.1));
+ }
+ saveHistory(old);
+}
+function validNumber(e){
+ const n=e.valueAsNumber;
+ if(!Number.isFinite(n))return null;
+ return clamp(n,Number(e.min),Number(e.max));
+}
+$('parts').innerHTML=Object.keys(CATALOG).map(k=>'<button class="part" type="button" data-part="'+k+'" aria-label="添加'+CATALOG[k].name+'">'+icon(k)+'<span>'+CATALOG[k].name+'</span></button>').join('');
+$('parts').addEventListener('click',e=>{const b=e.target.closest('[data-part]');if(b)add(b.dataset.part)});
+$('objects').addEventListener('click',e=>{const b=e.target.closest('[data-object]');if(b)select(Number(b.dataset.object))});
+document.querySelector('.presets').addEventListener('click',e=>{const b=e.target.closest('[data-preset]');if(b)setPreset(b.dataset.preset)});
+for(const controls of [$('settings'),mirrorQuick].filter(Boolean)){
+controls.addEventListener('input',e=>{
+ const b=e.target,k=b.dataset.attr;if(b.disabled||b.dataset.kind!=='range'||!k||selected==null)return;
+ const n=validNumber(b);if(n===null)return;start(k);modify(selected,k,n)
+});
+controls.addEventListener('change',e=>{
+ if(controls===mirrorQuick&&drag?.holdQuick)return;
+ const b=e.target,k=b.dataset.attr;if(b.disabled||!k||selected==null)return;
+ if(b.dataset.kind==='range'){finish();return;}
+ const n=k==='mode'?b.value:validNumber(b);
+ if(n===null){b.value=ctlText(opticsRef(),k);return;}
+ start(k);modify(selected,k,n);finish();
+ if(k==='mode')syncPanel();
+ else b.value=ctlText(opticsRef(),k);
+});
+controls.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.kind==='number'){e.preventDefault();e.target.blur()}});
+}
+$('undo').addEventListener('click',undo);$('remove').addEventListener('click',remove);
+$('oblique').addEventListener('click',()=>{editInOrbit=false;view('orbit')});$('top').addEventListener('click',()=>view('top'));
+$('side').addEventListener('click',()=>view('side'));
+$('move-mode').addEventListener('click',()=>{if(!editingAccess().canDrag)return;pointerEnd();editInOrbit=!editInOrbit;syncViewUI()});
+$('zoom-in').addEventListener('click',()=>zoomBy(zoomStep));$('zoom-out').addEventListener('click',()=>zoomBy(1/zoomStep));$('camera-home').addEventListener('click',resetOrbit);
+$('viewport').addEventListener('wheel',ev=>{
+ if(viewMode!=='orbit'||editInOrbit||document.activeElement!==$('viewport')||ev.ctrlKey)return;
+ ev.preventDefault();zoomBy(Math.exp(-clamp(ev.deltaY,-220,220)*.002));
+},{passive:false});
+$('screen-select').addEventListener('change',e=>{activeScreen=Number(e.target.value);screenPinned=true;queue(true)});
+$('full').addEventListener('click',async()=>{
+ try {
+   if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.bench').requestFullscreen();
+ }catch(_){toast('浏览器未允许全屏，可用浏览器自身的全屏功能。')}
+});
+document.addEventListener('fullscreenchange',()=>queue(false));
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.shiftKey&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)){
+   e.preventDefault();undo();
+ }
+});
+$('viewport').addEventListener('pointerdown',pointerStart);
+$('viewport').addEventListener('pointermove',pointerMove);
+for(const kind of ['pointerup','pointercancel','lostpointercapture'])$('viewport').addEventListener(kind,pointerEnd);
+$('viewport').addEventListener('keydown',stageKeys);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&drag)pointerEnd();});
+window.addEventListener('scroll',()=>{if(drag&&(drag.turn?!sameMirrorFrame(drag):!samePlacementFrame(drag)))pointerEnd();},true);
+window.addEventListener('blur',()=>{pointerEnd();finish()});
+function resizeBench(){if(drag&&!drag.turn&&!samePlacementFrame(drag))pointerEnd();queue(false);}
+window.addEventListener('resize',resizeBench,{passive:true});
+new ResizeObserver(resizeBench).observe($('viewport'));
+syncPanel();syncLesson();if(!makeThree())fallback();else{$('display-mode').textContent='3D 实时';view('orbit');}
+queue(true);
+window.OpticalWorkbench=Object.freeze({scene:()=>JSON.parse(JSON.stringify(scene)),result:()=>JSON.parse(JSON.stringify(lastResult||null)),view:()=>viewMode,camera:()=>({view:viewMode,...orbitRig,position:camera?.position.toArray()??null}),render:()=>renderer?'three':'plan',selected:()=>selected});
+})();

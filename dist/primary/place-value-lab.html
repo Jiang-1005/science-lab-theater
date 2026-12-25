@@ -1,0 +1,43 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小棒位值 · 科学实验剧场</title><link rel="stylesheet" href="place-value-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script><script defer src="place-value-core.js"></script><script defer src="place-value-stage.js"></script>
+<script defer src="place-value-evidence.js"></script><script defer src="place-value-lab.js"></script>
+</head><body>
+<a class="skip" href="#pv-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=primary-math&amp;node=place-value#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>十根扎一捆，数变了吗？</h1><button id="pv-full" type="button">投屏全屏</button></div>
+<div class="lab" id="pv-lab" aria-label="小棒的成捆和拆捆">
+<section class="modeler" aria-label="三维小棒盘">
+<div class="tools">
+<div class="buttons" role="group" aria-label="观察方式"><button type="button" id="pv-orbit" aria-pressed="true">自由 3D</button><button type="button" id="pv-tips" aria-pressed="false">数捆的端面</button></div>
+<div class="buttons"><button type="button" id="pv-yaw" aria-label="水平转 30 度">横转 30°</button><button type="button" id="pv-pitch" aria-label="竖直转 30 度">竖转 30°</button><button type="button" id="pv-view-reset">复位视角</button><button type="button" id="pv-exit" hidden>退出全屏</button></div>
+</div>
+<div class="viewport" id="pv-viewport"><canvas id="pv-canvas" tabindex="0" aria-label="三维小棒，可环视。也可以逐根点选。"></canvas><div id="pv-fallback" hidden></div><div id="pv-ghost" class="ghost" hidden aria-hidden="true">小棒</div></div>
+<div class="tools"><div class="buttons" role="group" aria-label="拖动时做什么"><button type="button" id="pv-turn" aria-pressed="true">转视角</button><button type="button" id="pv-pick" aria-pressed="false">挑小棒</button></div><span id="pv-angle" class="hint"></span></div>
+<div class="drop" id="pv-drop-target" aria-label="选中区"><strong id="pv-selected-now">选中 0 根</strong><span>可点选，也可拖到这里。</span></div>
+<p class="hint" id="pv-view-note">转视角不会改变捆数或根数。</p>
+</section>
+<aside class="console">
+<div class="tools"><h2>拿在手上数</h2><button type="button" id="pv-reset">恢复示例</button></div>
+<div id="pv-live" class="live" aria-live="polite"></div>
+<div class="buttons"><button class="primary" type="button" id="pv-bundle">扎成一捆</button><button type="button" id="pv-unbundle">拆开这一捆</button></div>
+<div class="buttons support"><button type="button" id="pv-fill">选满十根</button><button type="button" id="pv-clear-pick">清掉选择</button></div>
+<p class="hint" id="pv-status" role="status"></p>
+<details class="settings"><summary>改一组数</summary>
+<form id="pv-form" novalidate autocomplete="off">
+<div class="fields"><label>几捆<input id="pv-input-bundles" type="text" inputmode="numeric" value="2"></label><label>几根散棒<input id="pv-input-loose" type="text" inputmode="numeric" value="13"></label></div>
+<p class="hint">最多 99 根，10 根能扎一捆。</p><button id="pv-apply" type="submit">摆出这一组</button>
+<p class="hint" id="pv-input-error" role="alert" hidden></p>
+</form></details>
+</aside>
+<section class="mat" aria-label="用手或键盘点选的两块小棒盘">
+<div class="tools"><h2>也可以在盘里点选</h2></div>
+<div id="pv-board" class="bins"></div>
+</section>
+<section class="evidence" aria-label="操作变化和手动记录"><div class="tools"><h2>前后有什么变了？</h2><div class="buttons"><button id="pv-save" type="button">记下这一组</button><button id="pv-clear-notes" type="button" disabled>清空记录</button></div></div><div id="pv-evidence"></div><p class="hint" id="pv-note-status" role="status"></p></section>
+</div>
+<footer><details><summary>模型边界</summary><p>用同样长的小棒建一个十和一个一。捆了十根等于十根，拆开仍是这十根。散棒超过九根时，先别把散棒数直接读成个位。</p></details><a href="../learning/routes.html?route=primary-math&amp;node=place-value#route-workbench">返回知识路径</a></footer>
+<p id="pv-full-status" class="hint" role="status"></p>
+</main></body></html>

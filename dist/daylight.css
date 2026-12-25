@@ -1,0 +1,144 @@
+/* Light exhibition surfaces: information recedes, the bench stays prominent. */
+html:has(.day-home,.optics-day,.route-page,.room[data-lesson="optics"]){color-scheme:light}
+.day-home,.route-page{
+ --bg:#f4f8fa;--panel:#fff;--line:#cbdce2;--mint:#1c766b;--white:#17343b;--soft:#45636b;
+ background:#f4f8fa;color:var(--white)
+}
+.day-home .top,.route-page .top{min-height:61px;border-bottom:1px solid #c6d8de}
+.day-home .top nav a:hover,.route-page .top nav a:hover{color:#17695d}
+.day-home a:focus-visible,.route-page a:focus-visible{outline-color:#217a70}
+.day-home .featured-lab{margin:1rem 0 1.65rem}
+.featured-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem 1rem;margin-bottom:.7rem}
+.featured-head h1{font-size:clamp(1.6rem,3vw,2.48rem);line-height:1.1;letter-spacing:-.04em}
+.day-home .primary,.route-page .primary,.route-page .node-action a{
+ background:#167365;color:#fff;border:1px solid #167365;border-radius:9px;min-height:42px;padding:.48rem .92rem
+}
+.day-home .primary:hover,.route-page .primary:hover,.route-page .node-action a:hover{background:#105c53;color:#fff}
+.featured-lab iframe{display:block;width:100%;height:clamp(380px,68vh,670px);border:1px solid #b4cbd3;border-radius:16px;background:#e1edf0;box-shadow:0 10px 34px #264a591c}
+.day-home .stage-gallery{grid-template-columns:repeat(3,minmax(0,1fr))}
+.day-home .stage-card,.day-home .exhibit{background:#fff;border-color:#c4d7dd}
+.day-home .stage-caption h3,.day-home .card-text h3{color:#213d44}
+.day-home .stage-caption{align-items:center}
+.day-home .stage-enter{background:#e4f2ed;color:#235d55;border-color:#bddad1}
+.day-home .section-title h2{font-size:clamp(1.32rem,2.6vw,1.95rem)}
+.day-home .explain-upgrade{background:#fff;color:#355b64;border-color:#c4d7dd}
+.day-home .explain-upgrade .actions{margin:0}
+.day-home .quiet{color:#1c6159;border-color:#adcbc3}
+.day-home .quiet:hover{background:#e0f2ec}
+@media(max-width:680px){
+ .featured-lab iframe{height:clamp(480px,76vh,640px)}
+ .day-home .stage-gallery{grid-template-columns:1fr}
+ .featured-head .primary{min-height:39px;font-size:.85rem}
+ .day-home .top nav{flex-wrap:wrap;justify-content:flex-end}
+}
+.route-page .route-hero{display:flex;flex-wrap:wrap;gap:.6rem 1.05rem;justify-content:space-between;padding:1.4rem 0 1rem}
+.route-page .route-hero h1{font-size:clamp(1.65rem,4.2vw,2.8rem);margin:.25rem 0}
+.route-page .route-hero a{margin:0;text-decoration:none}
+.route-page .route-workbench{border-color:#c6d8df;padding-top:1rem}
+.route-page .map-intro h2{font-size:1.24rem}
+.route-page .route-footer,.route-page .node-nav,.route-page .node-aside{border-color:#c9dce0}
+.route-page .node-list a,.route-page .route-tabs a,.route-page .node-chips a,.route-page .sources{
+ background:#fff;border-color:#c0d7dc;color:#1f4047
+}
+.route-page .node-list a[aria-current],.route-page .route-tabs a[aria-current],.route-page .node-list a:hover,.route-page .node-chips a:hover{
+ background:#e5f4ef;border-color:#69a99e;color:#173e3b;box-shadow:none
+}
+.route-page .node-list a small,.route-page .node-meta,.route-page .route-footer{color:#42666a}
+.route-page .node-main>p:not(.eyebrow),.route-page .node-aside p,.route-page .track-head p,.route-page .sources p{color:#3d5b63}
+.route-page .node-detail,.route-page .route-detail{background:#fff;border-color:#c0d7dc}
+.route-page .node-aside strong{color:#21574f}
+.route-page .node-action a[data-secondary]{background:#f0f7f4;border-color:#abd0c6;color:#21574f}
+.route-page .node-nav a,.route-page .sources a,.route-page .route-footer a{color:#166656}
+
+.optics-day{
+ --ink:#183b44;--strong:#143039;--muted:#4c6570;--soft:#44636e;--bg:#f3f7f9;
+ --surface:#fff;--deeper:#edf5f7;--edge:#c2d8dd;--gold:#166c60;--accent:#267e73;
+ margin:0;background:#f3f7f9;color:var(--ink)
+}
+.optics-day .mast{height:54px;background:#fff;border-color:#c8d9de}
+.optics-day .lab-path-link{justify-self:end;color:#205e5a;font-size:.85rem}
+.optics-day .studio{border:0}
+.optics-day .presets{padding:9px 0;gap:6px}
+.optics-day .presets button{font-size:.88rem;min-height:34px;padding:4px .8rem;background:#fff}
+.optics-day .presets button[aria-pressed=true]{background:#d9efe8;border-color:#74b0a4;color:#184c44}
+.optics-day .presets button:hover:not([aria-pressed="true"]){background:#edf7f4;color:#154c46}
+.optics-day .bench,.optics-day .inspector,.optics-day .screen-card,.optics-day .challenge-card{
+ border-color:#c0d8de;background:#fff
+}
+.optics-day .toolbar{min-height:49px;background:#fff;color:#1e424b;border-color:#d3e3e6;gap:.35rem}
+.optics-day .toolbar-start h1{margin:0;white-space:nowrap;font-size:1.04rem;line-height:1.18;letter-spacing:-.02em}
+.optics-day .toolbar .toolgroup{gap:5px}
+.optics-day .toolbar button{color:#2c5058}
+.optics-day .toolbar .segmented button[aria-pressed=true],.optics-day .toolbar .tool-text[aria-pressed=true]{
+ background:#d8efe8;border-color:#81b5aa;color:#174f47
+}
+.optics-day .stage-metrics{background:#f5faf9;border-color:#cadfe0;gap:.25rem;padding:.34rem .62rem}
+.optics-day .metric{background:#fff;border-color:#d4e4e7}
+.optics-day .stage-metrics small{font-size:11px}
+.optics-day .stage-metrics strong{color:#175f55}
+.optics-day #viewport{height:clamp(360px,54vh,640px);background:#e6edf2}
+.optics-day .object-label{color:#2b4b52;background:#fbfffff2;border-color:#abc5cb;box-shadow:0 3px 8px #123b451b}
+.optics-day .object-label.sel{border-color:#b98436;color:#62420d;background:#fff8eb}
+.optics-day .orbit-status,.optics-day .view-hint{color:#2b505b;background:#faffffe8;border:1px solid #abc8d1}
+.optics-day .shelf{background:#f5faf9;border-color:#d3e3e6;padding:.43rem .55rem}
+.optics-day .part{background:#fff;border-color:#cedee3;min-height:44px}
+.optics-day .part:hover:not(:disabled){background:#e5f4ef;border-color:#83b4aa;color:#174b43}
+.optics-day .object-nav{border-color:#cedfe2}
+.optics-day .object-nav button{background:#f5fafa;border-color:#c9dce1}
+.optics-day .object-nav button[aria-pressed=true]{background:#d8ede6;border-color:#92bfb3;color:#164940}
+.optics-day .param label{color:#345763}
+.optics-day .param input[type=number],.optics-day .param select,.optics-day .section-head select{background:#f6fafb;border-color:#b8d0d6;color:#123d45}
+.optics-day .inspector-end{border-color:#d4e3e6}
+.optics-day .delete{color:#9c4532}
+.optics-day .screen-plot p{background:#eff6f7}
+.optics-day .readout-table th,.optics-day .readout-table td{border-color:#d5e5e8}
+.optics-day .readout-table th{background:#f0f7f8;color:#3d606a}
+.optics-day .issues{background:#fff3dd;color:#6a460d;border-color:#e3c68e}
+.optics-day .toast{background:#dceee7;color:#183f35}
+.optics-day .bench:fullscreen #viewport{height:calc(100dvh - 120px)}
+@media(max-width:690px){.optics-day #viewport{height:clamp(315px,62vh,470px)}.optics-day .mast{height:48px}.optics-day .toolbar-start h1{font-size:.87rem}.optics-day .lab-path-link{font-size:.75rem}}
+.optics-day.is-showcase{height:100dvh;background:#e6edf2;overflow:hidden}
+.optics-day.is-showcase :is(.mast,.presets,.shelf,.inspector,.evidence,footer,#move-mode,#undo){display:none!important}
+.optics-day.is-showcase :is(main,.studio,.desk-grid,.bench){height:100%;padding:0;margin:0;min-height:0;max-width:none}
+.optics-day.is-showcase .desk-grid{display:block}
+.optics-day.is-showcase .bench{display:flex;flex-direction:column;border:0;border-radius:0}
+.optics-day.is-showcase :is(.toolbar,.stage-metrics,#issues){flex:0 0 auto}
+.optics-day.is-showcase #viewport{height:auto!important;min-height:0!important;flex:1 1 1px}
+.optics-day.is-showcase .scope{display:none}
+@media(max-width:480px){
+ .optics-day.is-showcase .toolbar-start h1,.optics-day.is-showcase #full{display:none}
+ .optics-day .toolbar-start h1{display:none}
+ .optics-day .toolbar .toolgroup{justify-content:flex-start}
+}
+.room[data-lesson=optics]{
+ --od-ink:#17343b;--od-line:#bbd2d9;background:#f3f7f9;color:var(--od-ink);color-scheme:light
+}
+.room[data-lesson=optics] :is(.room-bar,.beats,.teacherconsole,.labframe,.answers button,details,#evidence li){
+ background:#fff;border-color:var(--od-line);color:var(--od-ink)
+}
+.room[data-lesson=optics] .room-brand div,.room[data-lesson=optics] :is(.prompt-kicker,#evidence li strong,details summary){color:#196f60}
+.room[data-lesson=optics] :is(#micro,.prompt-view #predict-q,.prompt-view #hook,.prompt-view #debrief,details p,.notice,.after-buttons span,.action span){color:#325764}
+.room[data-lesson=optics] :is(.room-tools a,.room-tools button,.experiment-head button,.after-buttons>button:not(.main-action),.beats button,.action){
+ background:#edf6f6;border-color:#bed6d8;color:#244e54
+}
+.room[data-lesson=optics] :is(.beats button[aria-current=step],.answers button[aria-pressed=true],.answers button.correct){background:#deefe7;border-color:#74ab9d;color:#153e37}
+.room[data-lesson=optics] .answers button.incorrect{background:#fff3e3;border-color:#d1a879}
+.room[data-lesson=optics] :is(.answers b,.beats button span){background:#e1efe9;border-color:#94b9b3;color:#286458}
+.room[data-lesson=optics] .main-action{background:#176b5e;border-color:#176b5e;color:#fff!important}
+.room[data-lesson=optics] .prompt-kicker{display:none}
+.room[data-lesson=optics] .screen{padding-top:clamp(10px,2vw,22px)}
+.room[data-lesson=optics] .labframe{height:clamp(370px,calc(100dvh - 168px),710px);min-height:0}
+.room[data-lesson=optics] .experiment-head h2{font-size:clamp(1.15rem,2.4vw,1.75rem)}
+@media(max-width:950px){.room[data-lesson=optics] .labframe{grid-row:1}.room[data-lesson=optics] .teacherconsole{grid-row:2}}
+
+
+.optics-day.is-showcase .toolbar-start h1{display:none}
+
+.featured-links{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+.day-home .featured-links .quiet{min-height:42px;padding:.48rem .92rem;border-radius:9px}
+
+/* Keep discovery beside the live instrument, independent of the collapsing top nav. */
+.day-home .featured-heading{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .7rem;min-width:0;max-width:100%}
+.day-home .home-route-entry{display:inline-flex;align-items:center;min-height:44px;padding:.37rem .61rem;border:1px solid #a6c9c0;border-radius:8px;background:#eff7f3;color:#195d53;font-size:.89rem;font-weight:690;line-height:1.3;text-align:left}
+.day-home .home-route-entry:hover{border-color:#5a9b8c;background:#e3f1ea;color:#134f46}
+@media(max-width:420px){.day-home .featured-heading{gap:.25rem .52rem}.day-home .home-route-entry{padding-inline:.48rem;font-size:.83rem}}

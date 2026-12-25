@@ -1,0 +1,389 @@
+(() => {
+  'use strict';
+  const C=globalThis.FrictionCustom,O=globalThis.BuoyancyOrbit,Z=globalThis.OpticsOrbit,Plot=globalThis.FrictionCustomChart??globalThis.FrictionChart;
+  const el=id=>document.getElementById('friction-'+id);
+  const lab=el('lab'), viewport=el('viewport'), canvas=el('canvas'), diagram=el('schematic'), plot=el('chart');
+  const text=(k,v)=>{const n=el(k);if(n.textContent!==v)n.textContent=v;};
+  if(!C||!O||!Z||!Plot){text('status','教具未加载完整，请刷新这一页。');return;}
+  const START={...Z.DEFAULT,azimuth:331,elevation:32,zoom:1};
+  const fields=['mass','muS','muK','g','K','speed'], param=k=>el('param-'+k);
+  let settings={...C.defaults}, dirty=false;
+  const fmt=(value,digits=2)=>{const scale=10**digits;return (Math.round(Number(value)*scale+1e-9)/scale).toFixed(digits);};
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  let state=C.initial(settings), target=state.handCommand??state.hand, chartSamples=[state], rows=[], measurement=null,recordedWindow=null;
+  let nextSample=0,lastPlot=-1,frame=0,lastTs=null,sim=false,auto=false,vectors=false,drag=null,idleSince=null,lastPaint=-Infinity;
+  let camera={...START}, scene=null, parkedScene=null, contextEpoch=0, view='orbit', whole=false;const orbitPointers=new Map();
+  try{scene=globalThis.FrictionStage?.create(canvas)??null;}catch(_){}
+  if(!scene)view='side';
+  const fieldsName={mass:'质量',muS:'静摩擦系数',muK:'动摩擦系数',g:'重力加速度',K:'弹簧刚度',speed:'辅助目标拉速'};
+  const force=(v)=>v>0&&v<.01?'＜0.01 N':v>9.99&&v<10&&fmt(v)==='10.00'?'＜10 N':fmt(v)+' N';
+  const speedText=v=>v>0&&v<.01?'<0.01':fmt(v);
+  const bands={rest:'静止',sliding:'滑动',steady:'近似匀速',end:'已到台端'};
+  function syncAuto(){el('auto').setAttribute('aria-pressed',String(auto));text('auto',auto?'停止辅助拉动':'辅助拉动');}
+  function sync(){
+    const k=state.mode==='end'?'end':measurement?'steady':state.mode==='sliding'?'sliding':'rest';
+    const label=bands[k];text('state',dirty?'参数未应用':label);el('state').dataset.kind=dirty?'rest':k;
+    const status=dirty?'参数未应用，保留原读数。':k==='end'?'到达台端，不测摩擦。':state.staticBlocked&&k==='rest'?'在量程内不能启动。':state.mode==='sliding'&&state.pull<.005?'木块在动，但没有可测拉力，不记录。':'';
+    const horizontal=state.pull+state.friction;
+    const resultant=vectors&&!dirty&&k!=='end'?'水平合力：'+(horizontal===0?'0.00 N':(horizontal>0?'朝台端 ':'朝起点 ')+force(Math.abs(horizontal))):'';
+    text('status',[status,resultant].filter(Boolean).join(' '));
+    text('pull',force(state.pull));text('speed',speedText(state.v)+' m/s');text('normal',fmt(state.normal)+' N');
+    const contact=el('friction-force');
+    if(contact){
+      const isEnd=state.mode==='end';
+      text('kind',isEnd?'摩擦力':state.mode==='sliding'?'滑动摩擦':'静摩擦');
+      contact.dataset.signedN=isEnd?'':String(state.friction);
+      contact.dataset.contact=isEnd?'end':state.mode;
+      text('friction-force',isEnd?'—':force(Math.abs(state.friction)));
+    }
+    const committed=fmt(state.handCommand??state.hand), requested=fmt(target), physical=fmt(state.hand);
+    // A slack tension-only sleeve can move with the coasting workpiece
+    // beyond the commanded detent. Keep the original range a command;
+    // do not present that target as the real position of the drawn grip.
+    const separated=state.pull===0&&target<state.hand&&requested!==physical;
+    text('hand-value',separated?'目标 '+requested+' m · 拉柄 '+physical+' m':committed+' m');
+    el('hand').setAttribute('aria-valuetext',separated?'目标 '+requested+' 米，当前拉柄 '+physical+' 米':committed+' 米');
+    const range=manualGrid();el('hand').min=String(range.min);el('hand').max=String(range.max);el('hand').value=String(target);
+    el('hand').disabled=dirty||state.mode==='end';
+    el('record').disabled=dirty||!measurement||!!recordedWindow;
+    text('record',recordedWindow?(recordedWindow.cleared?'本趟记录已清除':'已记录'):'记录匀速读数');el('auto').disabled=dirty||state.mode==='end';
+    syncAuto();
+    const actualView=scene?view:'side', focus=document.activeElement;
+    if(!scene&&['orbit','fit','view-reset'].some(k=>el(k)===focus))el('side').focus?.({preventScroll:true});
+    for(const k of ['orbit','side'])el(k).setAttribute('aria-pressed',String(actualView===k));el('orbit').disabled=!scene;el('view-reset').disabled=!scene;
+    el('fit').disabled=!scene;el('fit').setAttribute('aria-pressed',String(whole));text('fit',whole?'近看表盘':'看全轨');
+    const actual=O.angles(camera);
+    text('angle',scene?(view==='orbit'?Math.round(actual.azimuth)%360+'° · 俯仰 '+Math.round(actual.elevation)+'°':'固定正侧'):'2D 正侧');
+    viewport.setAttribute('aria-label',scene?(view==='orbit'?'实验台，拖橙色拉柄或用下方滑尺。方向键环视。':'正侧实验台，拖橙色拉柄或用下方滑尺。'):'正侧示意，可拖拉柄或用下方滑尺。');
+    viewport.dataset.view=actualView;viewport.dataset.renderMode=scene?'3d':'2d';canvas.hidden=!scene;diagram.toggleAttribute('hidden',!!scene);
+  }
+  const xPx=x=>62+x*185;
+  function fallback(){
+    const x=xPx(state.x), end=xPx(state.hand), loop=x+23,start=end-27;
+    const ground=state.surface==='sand'?'#d9af87':state.surface==='felt'?'#8bbba2':'#e7c397';
+    const line='M'+Array.from({length:33},(_,i)=>[loop+i/32*(start-loop),i===0||i===32?170:170+(i%2===0?-6:6)].join(' ')).join('L');
+    const marks=Array.from({length:13},(_,i)=>{const at=xPx(i*.2);return '<path d="M'+at+' 235v9"/><text x="'+at+'" y="262" stroke="none">'+(i*.2).toFixed(1)+'</text>';}).join('');
+    const arrow=(from,y,amount,colour,marker)=>'<path d="M'+from+' '+y+'h'+(Math.sign(amount)*Math.min(118,6+14*Math.abs(amount)))+'" stroke="'+colour+'" stroke-width="5" marker-end="url(#'+marker+')"/>';
+    // The timber stops at the same measured index as the two offset
+    // 3D pads. In this side elevation their contact faces project as one.
+    const stopX=xPx(C.TRACK_END)+23,atStop=state.mode==='end',
+      bumper='<g data-track-stop="true"><rect x="'+(stopX+2)+'" y="181" width="10" height="13" rx="2" fill="#bd713a" stroke="#80543a"/>'+
+        '<rect data-stop-face="true" x="'+stopX+'" y="184" width="3" height="9" fill="#764f3b"/>'+
+        '<path d="M'+(stopX+4)+' 194h11" stroke="#62747c" stroke-width="2"/></g>';
+    function terminalArrow(kind,value,y,colour){
+      if(Math.abs(value)<=1e-6)return '';
+      // Exact shared N-to-SVG scale; the arrowhead shrinks with tiny forces.
+      const len=Math.abs(value)*11.8,sgn=Math.sign(value),tip=stopX+sgn*len,
+        head=Math.min(6,len*.45),tail=tip-sgn*head,half=Math.min(3,head*.56);
+      return '<g data-terminal-force="'+kind+'" data-signed-n="'+value+'" data-length="'+len+'">'+
+        '<path d="M'+stopX+' '+y+'H'+tail+'" stroke="'+colour+'" stroke-width="'+Math.min(2.7,len*.25)+'"/>'+
+        '<path d="M'+tip+' '+y+'L'+tail+' '+(y-half)+'V'+(y+half)+'Z" fill="'+colour+'"/></g>';
+    }
+    const terminal=atStop&&state.pull>1e-6,
+      textPx=Math.min((diagram.clientWidth||365)/730,(diagram.clientHeight||205)/335),
+      terminalFont=clamp(12/textPx,14,32).toFixed(1),
+      // The 46-unit block may carry a tall ballast; keep the readout
+      // entirely to the left of that real projected footprint.
+      reactionLabelX=stopX-46-8,
+      wave=!vectors?'':atStop?(terminal?
+        terminalArrow('pull-on-block',state.pull,91,'#ad481e')+
+        terminalArrow('stop-on-block',state.stopReaction,110,'#613981')+
+        '<text x="'+(stopX+6)+'" y="77" fill="#923e1e" font-size="'+terminalFont+'">拉力</text>'+
+        '<text data-stop-magnitude="true" x="'+reactionLabelX+'" y="132" fill="#593474" text-anchor="end" font-size="'+terminalFont+'">挡板对木块 '+
+          force(Math.abs(state.stopReaction))+'</text>':
+        '<text x="'+(stopX-15)+'" y="116" fill="#555d6f" text-anchor="end" font-size="'+terminalFont+'">台端挡住</text>'):
+        (state.pull>.001?arrow(x+14,90,state.pull,'#d85215','force-right'):'')+
+        (Math.abs(state.friction)>.001?arrow(x-14,105,state.friction,'#165bcc','force-left'):'');
+    const spoken=value=>force(value).slice(0,-2).replace(/^＜/,'小于 ')+' 牛',
+      dialForce=force(state.pull).slice(0,-2),
+      contact=atStop?(terminal&&vectors?'挡板对木块的力朝起点，'+spoken(Math.abs(state.stopReaction))+'。不测摩擦。':'木块在台端接触挡板，不测摩擦。'):'';
+    diagram.setAttribute('aria-label','实验台。测力计 '+spoken(state.pull)+'，木块速度 '+speedText(state.v)+' 米每秒。'+contact);
+    diagram.innerHTML='<defs><marker id="force-right" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#d85215"/></marker><marker id="force-left" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#165bcc"/></marker><pattern id="friction-grain" width="11" height="7" patternUnits="userSpaceOnUse"><path d="M1 1h3M6 5h2" stroke="#876b50" stroke-opacity=".22"/></pattern></defs><rect width="730" height="335" fill="#eaf4f6"/><rect x="44" y="194" width="654" height="39" rx="8" fill="'+ground+'"/><rect x="45" y="195" width="652" height="36" rx="7" fill="url(#friction-grain)"/><g fill="#446670" stroke="#507885" text-anchor="middle" font-size="11">'+marks+'</g><text x="524" y="262" font-size="11" fill="#446670">m</text>'+bumper+'<rect data-fallback-block="true" x="'+(x-23)+'" y="153" width="46" height="40" rx="5" fill="#be793e" stroke="#855733"/><rect x="'+(x-18)+'" y="'+(153-Math.min(30,state.mass*31))+'" width="36" height="'+Math.min(30,state.mass*31)+'" rx="4" fill="#5c8090"/><path d="'+line+'" fill="none" stroke="#2d7483" stroke-width="2.5"/><g data-grip="true" style="cursor:ew-resize"><rect x="'+(end-28)+'" y="150" width="28" height="40" rx="7" fill="#2d8586"/><rect x="'+(end-46)+'" y="120" width="49" height="18" rx="4" fill="#ebf9f5"/><text x="'+(end-22)+'" y="132" fill="#225c62" text-anchor="middle" font-size="11" font-weight="700">'+dialForce+'N</text><rect x="'+(end-6)+'" y="153" width="14" height="32" rx="6" fill="#ea992b"/></g>'+wave;
+  }
+  function drawPlot(){
+    if(!Plot)return;
+    if(lastPlot===state.t||(sim&&state.mode!=='end'&&lastPlot>=0&&state.t-lastPlot<.095))return;
+    lastPlot=state.t;Plot.render(plot,chartSamples,vectors,dirty?null:recordedWindow??measurement,{current:state,params:settings,staticLimit:state.staticLimit,kineticTarget:state.kineticTarget,hideReference:!vectors});
+  }
+  function render(){
+    if(!sim&&chartSamples.at(-1)!==state){
+      // A stopped clock cannot reach the next throttle interval. Pin its
+      // real, already integrated endpoint once; no synthetic line or sample.
+      chartSamples.push(state);
+      lastPlot=-1; // This real sample changes the plot even at the same simulation time.
+      while(chartSamples.length>240)chartSamples.shift();
+      nextSample=state.t+.045;
+      if(measurement&&!recordedWindow){
+        const m=C.measureWindow(chartSamples);
+        measurement=m?{...m,endTime:m.endTime??state.t}:null;
+      }
+    }
+    sync();
+    if(scene){
+      const current=scene;
+      try{current.render({state,camera:{...camera,fitTrack:whole},view,vectors});}
+      catch(_){
+        if(current===scene){pauseExperiment();try{current.destroy();}catch(__){}scene=null;}
+        sync();if(!scene)fallback();
+      }
+    }else fallback();
+    drawPlot();
+  }
+  function sample(){
+    const had=!!measurement;
+    if(state.t+1e-8>=nextSample||state.mode==='end'){
+      chartSamples.push(state);nextSample=state.t+.045;
+      while(chartSamples.length>240)chartSamples.shift();
+      const m=C.measureWindow(chartSamples);measurement=m?{...m,endTime:m.endTime??state.t}:null;
+    }
+    if(state.mode!=='sliding'||state.v<=.08||Math.abs(state.acceleration)>.03||state.pull<.005)measurement=null;
+    if(had!==!!measurement)lastPlot=-1;
+  }
+  function canPresent(){
+    const hasArea=node=>{
+      const r=node.getBoundingClientRect();
+      return !node.hidden&&!node.hasAttribute?.('hidden')&&r.width>1&&r.height>1;
+    };
+    return !document.hidden&&hasArea(viewport)&&hasArea(scene?canvas:diagram);
+  }
+  function tick(ts){
+    frame=0;
+    // The clock belongs to a visible observation bench. Stop on its last
+    // integrated sample before any numerical step while the active surface
+    // has no area; a reappearing bench never advances hidden elapsed time.
+    if(!canPresent()){
+      if(sim||auto||drag||orbitPointers.size)pauseExperiment(false);
+      return;
+    }
+    if(sim){
+      if(lastTs===null)lastTs=ts;
+      let remaining=clamp((ts-lastTs)/1000,0,.18),steps=0;lastTs=ts;
+      while(remaining>1e-6&&steps++<24){
+        const dt=Math.min(remaining,1/120);
+        if(auto)target=clamp(C.constantSpeedHand(state,settings.speed,dt),state.handMin,state.handMax);
+        state=C.step(state,{hand:target},dt);remaining-=dt;sample();
+        if(auto&&state.staticBlocked&&state.mode==='rest'&&state.pull>=9.999){auto=false;sim=false;measurement=null;break;}
+        if(state.mode==='end'){auto=false;sim=false;measurement=null;break;}
+      }
+      // The first frame after idle anchors the clock only. Reconcile the
+      // physical retraction limit after applying a real step, not before.
+      if(steps>0&&!auto&&state.mode==='rest'){
+        // A genuinely locked block cannot move past a full-scale pull.
+        // Clear the unattainable command only after the real solver step,
+        // like the lower retraction limit, so the slider can settle too.
+        if(target<state.hand||
+          (target>state.hand&&state.staticBlocked&&state.pull===C.MAX_PULL))target=state.hand;
+      }
+      if(!auto&&state.mode==='rest'&&Math.abs(state.hand-target)<1e-4){
+        if(idleSince===null)idleSince=state.t;
+        if(state.t-idleSince>.17)sim=false;
+      }else idleSince=null;
+    }
+    if(!sim||ts-lastPaint>=27){render();lastPaint=ts;}
+    if(sim)queue();else lastTs=null;
+  }
+  function queue(){if(!frame)frame=requestAnimationFrame(tick);}
+  function begin(){sim=true;idleSince=null;queue();}
+  function reinitialize(){
+    releaseGestures();
+    auto=false;sim=false;
+    lastTs=null;idleSince=null;nextSample=0;lastPlot=-1;
+    state=C.initial(settings);target=state.handCommand??state.hand;chartSamples=[state];measurement=null;recordedWindow=null;text('live','');lastPaint=-Infinity;queue();
+  }
+  function manualGrid(){
+    const min=state.handMin, limit=state.handMax, declared=el('hand').step;
+    const step=declared==='any'?0:Number(declared||1);
+    if(!Number.isFinite(step)||step<=0)return {min,max:limit,step:0,count:0};
+    // Binary64 can spell the valid 3.20-m endpoint as 3.1999999999999997.
+    // Snap the HTML max to the last *representable* menu stop, not below
+    // a stop lost only to roundoff or above the physical rail by a real step.
+    const count=Math.max(0,Math.floor((limit-min)/step+1e-9));
+    return {min,max:Number((min+count*step).toFixed(12)),step,count};
+  }
+  function manualGoal(n){
+    const {min,max,step,count}=manualGrid();
+    if(!step)return clamp(n,min,max);
+    const index=clamp(Math.round((n-min)/step+1e-9),0,count);
+    return Number((min+index*step).toFixed(12));
+  }
+  function manual(n){
+    if(dirty||document.hidden||!Number.isFinite(n)||state.mode==='end')return;
+    if(!canPresent()){sync();return;}
+    auto=false;syncAuto();measurement=null;el('record').disabled=true;target=manualGoal(n);begin();
+  }
+  function viewTo(v){beforeViewChange();if(scene||v==='side')view=v;queue();}
+  function point(e){return {x:e.clientX,y:e.clientY};}
+  function ownsPointer(id){
+    try{return viewport.hasPointerCapture?.(id)===true;}catch(_){return false;}
+  }
+  function pointerStart(e){
+    if(e.button!==0||!canPresent()||drag||orbitPointers.size>=2||!Number.isFinite(e.pointerId)||orbitPointers.has(e.pointerId)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+    const p=point(e), hit=scene?(!orbitPointers.size&&scene.pick?.(p.x,p.y)):e.target.closest?.('[data-grip]');
+    const pull=hit&&!dirty&&state.mode!=='end';
+    if(!pull&&(!scene||view!=='orbit'))return;
+    // Do not claim a physical or camera gesture before the UA grants capture.
+    // Failed capture must leave the current hand, assisted mode and orbit alone.
+    try{viewport.setPointerCapture(e.pointerId);}catch(_){return;}
+    if(!ownsPointer(e.pointerId))return;
+    try{viewport.focus({preventScroll:true});}catch(_){}
+    if(pull){
+      drag={id:e.pointerId,p,target:state.hand,moved:false};auto=false;syncAuto();scene?.beginDrag?.();
+    }else orbitPointers.set(e.pointerId,p);
+    viewport.classList.add('active');e.preventDefault();
+  }
+  function dragTo(p){
+    if(!drag||dirty||document.hidden)return;
+    const o=drag.p,denom=diagram.getScreenCTM?.()?.a;
+    const meters=scene?scene.railDelta?.(o.x,o.y,p.x,p.y):denom>0?(p.x-o.x)/(185*denom):null;
+    if(!Number.isFinite(meters)||(!drag.moved&&Math.abs(meters)<1e-10))return;
+    drag.moved=true;
+    const next=manualGoal(drag.target+meters);
+    if(Math.abs(next-target)>1e-10)manual(next);
+  }
+  function pointerMove(e){
+    const p=point(e);
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
+    if(drag?.id!==e.pointerId&&!orbitPointers.has(e.pointerId))return;
+    // A late move may arrive before lostpointercapture is dispatched.
+    // Freeze at the last integrated position, never consume it as a pull.
+    if(!ownsPointer(e.pointerId)){pauseExperiment();return;}
+    if(drag?.id===e.pointerId){dragTo(p);e.preventDefault();return;}
+    const prior=orbitPointers.get(e.pointerId), second=[...orbitPointers].find(([id])=>id!==e.pointerId)?.[1];
+    const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    if(second){if(!whole&&d(prior,second)>2)camera=Z.magnify(camera,d(p,second)/d(prior,second));}
+    else camera=O.turn(camera,(p.x-prior.x)*.5,(prior.y-p.y)*.36);
+    orbitPointers.set(e.pointerId,p);queue();e.preventDefault();
+  }
+  function releaseGestures(id){
+    const release=[];
+    if(drag&&(id===undefined||drag.id===id)){release.push(drag.id);drag=null;scene?.endDrag?.();}
+    for(const pid of orbitPointers.keys())if(id===undefined||id===pid){orbitPointers.delete(pid);release.push(pid);}
+    if(!drag&&!orbitPointers.size)viewport.classList.remove('active');
+    for(const pid of release)try{if(viewport.hasPointerCapture?.(pid))viewport.releasePointerCapture(pid);}catch(_){}
+  }
+  function pauseExperiment(paint=true){
+    releaseGestures();
+    // Park on the last integrated sample rather than following an unconsumed
+    // pointer target, a tab's elapsed wall time or the next assisted step.
+    auto=false;sim=false;lastTs=null;idleSince=null;
+    target=state.handCommand??state.hand;
+    syncAuto();if(paint)queue();
+  }
+  function beforeViewChange(){if(drag)pauseExperiment();else releaseGestures();}
+  function finishPointer(e){
+    const id=e.pointerId;
+    if(drag?.id!==id&&!orbitPointers.has(id))return;
+    if(e.type==='pointerup'&&ownsPointer(id)){
+      // Normal release matches a range input: accept its last physical
+      // coordinate and allow the ongoing solver to settle after release.
+      if(drag?.id===id){
+        const p=point(e);if(Number.isFinite(p.x)&&Number.isFinite(p.y))dragTo(p);
+      }
+      releaseGestures(id);queue();
+    }else pauseExperiment();
+  }
+  function showRows(){
+    const tbody=el('records');tbody.replaceChildren();
+    for(const row of rows){
+      const tr=document.createElement('tr');
+      const p=row.params??settings;
+      const values=[p.muS+'／'+p.muK,p.mass+' kg · '+p.g+' m/s²',p.K+' N/m · '+p.speed+' m/s',force(row.normal),force(row.meanPull),fmt(row.meanSpeed)+' m/s',fmt(row.startTime??(row.endTime-row.duration))+'–'+fmt(row.endTime)+' s'];
+      for(const cell of values){const td=document.createElement('td');td.textContent=cell;tr.append(td);}
+      tbody.append(tr);
+    }
+    el('journal').hidden=!rows.length;
+    let msg='下一次只换一个参数，看看哪部分读数变了。';
+    if(rows.length>1){
+      const [a,b]=rows.slice(-2),changed=fields.filter(k=>a.params[k]!==b.params[k]);
+      msg=changed.length===0?'相同条件再测。':changed.length===1?'只改'+fieldsName[changed[0]]+'。':'改了 '+changed.length+' 项，不能把差异归到一个参数。';
+      if(changed.length<=1)msg+='两次匀速读数：'+force(a.meanPull)+' → '+force(b.meanPull)+'。';
+    }
+    text('comparison',msg);
+  }
+  function record(){
+    if(dirty||!measurement||recordedWindow)return;
+    const wasRecording=document.activeElement===el('record');
+    recordedWindow={...measurement,params:{...settings},recorded:true};lastPlot=-1;pauseExperiment();
+    rows.push(recordedWindow);if(rows.length>8)rows.shift();showRows();text('live','已暂停并记录这段匀速读数。回起点可开始新测量。');sync();if(wasRecording)el('reset').focus({preventScroll:true});queue();
+  }
+  function formMessage(m,error=false){const e=el('param-message');e.hidden=!m;e.dataset.tone=error?'error':'ready';text('param-message',m);}
+  function apply(values,restore=false){
+    pauseExperiment();
+    const r=C.validate(values);
+    for(const k of fields)param(k).removeAttribute('aria-invalid');
+    if(!r.ok){
+      if(fields.includes(r.field)){
+        const field=param(r.field),details=field.closest?.('details');
+        field.setAttribute('aria-invalid','true');if(details&&!details.open)details.open=true;field.focus();
+      }
+      dirty=true;lastPlot=-1;formMessage((r.message??'检查实验参数。')+' 未应用，保留上次结果。',true);sync();queue();return;
+    }
+    settings=r.params;dirty=false;
+    if(restore)for(const k of fields)param(k).value=String(settings[k]);
+    formMessage(restore?'已恢复默认参数。':'参数已应用，从起点重新实验。');
+    reinitialize();
+  }
+  el('parameters').addEventListener('submit',e=>{e.preventDefault();apply(Object.fromEntries(fields.map(k=>[k,param(k).value.trim()])));});
+  el('defaults').addEventListener('click',()=>apply(C.defaults,true));
+  for(const k of fields)param(k).addEventListener('input',e=>{
+    e.target.removeAttribute('aria-invalid');dirty=true;lastPlot=-1;pauseExperiment();
+    formMessage('改动未应用。');sync();queue();
+  });
+  el('hand').addEventListener('input',e=>manual(e.target.valueAsNumber));
+  el('auto').addEventListener('click',()=>{if(dirty||!canPresent()||state.mode==='end')return;releaseGestures();auto=!auto;syncAuto();measurement=null;el('record').disabled=true;begin();});
+  el('reset').addEventListener('click',reinitialize);
+  el('vectors').addEventListener('change',e=>{vectors=e.target.checked;lastPlot=-1;queue();});
+  el('record').addEventListener('click',record);
+  el('clear').addEventListener('click',()=>{
+    rows=[];
+    // Keep the observed window and its one-record-per-run lock; the
+    // deleted comparison row must not still be described as stored.
+    if(recordedWindow)recordedWindow={...recordedWindow,recorded:false,cleared:true};
+    showRows();text('live',recordedWindow?'本趟记录已清除。回起点可开始新测量。':'已清空匀速读数对照。');
+    sync();lastPlot=-1;drawPlot();(el('auto').disabled?el('side'):el('auto')).focus();
+  });
+  el('side').addEventListener('click',()=>viewTo('side'));el('orbit').addEventListener('click',()=>viewTo('orbit'));
+  el('fit').addEventListener('click',()=>{beforeViewChange();whole=!whole;camera={...camera,zoom:1};sync();queue();});
+  el('view-reset').addEventListener('click',()=>{whole=false;camera={...START};viewTo('orbit');});
+  el('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){text('live','此浏览器不支持页面内全屏。');}});
+  el('exit-fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
+  document.addEventListener('fullscreenchange',()=>{el('exit-fullscreen').hidden=!document.fullscreenElement;queue();if(!document.fullscreenElement)el('fullscreen').focus({preventScroll:true});});
+  viewport.addEventListener('pointerdown',pointerStart);viewport.addEventListener('pointermove',pointerMove);
+  for(const k of ['pointerup','lostpointercapture','pointercancel'])viewport.addEventListener(k,finishPointer);
+  viewport.addEventListener('blur',()=>{if(drag||orbitPointers.size)pauseExperiment();});
+  window.addEventListener('blur',pauseExperiment);
+  window.addEventListener('pagehide',pauseExperiment);
+  window.addEventListener('pageshow',queue);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseExperiment();else queue();});
+  viewport.addEventListener('keydown',e=>{
+    if(!scene||view!=='orbit'||drag||e.metaKey||e.ctrlKey||e.altKey)return;
+    const d={ArrowRight:[15,0],ArrowLeft:[-15,0],ArrowUp:[0,9],ArrowDown:[0,-9]}[e.key];
+    if(!d)return;camera=O.turn(camera,...d);queue();e.preventDefault();
+  });
+  viewport.addEventListener('wheel',e=>{
+    if(view!=='orbit'||!scene||whole||drag||document.activeElement!==viewport||e.ctrlKey)return;
+    e.preventDefault();camera=Z.magnify(camera,Math.exp(-clamp(e.deltaY,-210,210)*.002));queue();
+  },{passive:false});
+  canvas.addEventListener('webglcontextlost',e=>{
+    e.preventDefault();contextEpoch++;pauseExperiment();
+    if(scene)parkedScene=scene;
+    scene=null;sync();queue();
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{
+    const ticket=contextEpoch;
+    if(!parkedScene)return;
+    requestAnimationFrame(()=>{
+      if(ticket!==contextEpoch||!parkedScene)return;
+      if(drag)pauseExperiment();else releaseGestures();
+      scene=parkedScene;parkedScene=null;
+      // Keep the same renderer and show the latest committed model, including
+      // any legitimate input during 2D. Never resume an interrupted pull.
+      render();
+    });
+  });
+  const observer=new ResizeObserver(()=>{lastPlot=-1;queue();});
+  // A child drawing surface can collapse or return without changing the
+  // outer viewport's own CSS box (e.g. in a projected split pane).
+  for(const node of [viewport,canvas,diagram])observer.observe(node);
+  sync();queue();
+})();

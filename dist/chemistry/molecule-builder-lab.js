@@ -1,0 +1,299 @@
+(() => {
+  'use strict';
+  const C=globalThis.MoleculeBuilderCore,S=globalThis.MoleculeBuilderStage,E=globalThis.MoleculeBuilderEvidence,O=globalThis.ReactionRateOrbit;
+  const I=id=>document.getElementById('mb-'+id),work=I('lab'),canvas=I('canvas'),viewport=I('viewport'),views=['orbit','front','top'],cameraButtons=['yaw','pitch','view-reset'];
+  const angles={azimuth:344,elevation:22,zoom:1,allowCrop:false},deg=x=>((Math.round(x)%360)+360)%360;
+  const elements={H:'氢',C:'碳',N:'氮',O:'氧'};
+  const orderNames=['','单键','双键','三键'],sub='₀₁₂₃₄₅₆₇₈₉';
+  const numberText=x=>String(x).replace(/[0-9]/g,s=>sub[Number(s)]);
+  let state=C?.initial?.(),answer=state&&C.analyze(state),stage=null,orb=null,camera={...angles},view='orbit',raf=0,focusBefore=null,renderedState=null;
+  let selected=[],records=[],guess=null,checked=false,domains=false,gesture=null,history=[],atomButtons=new Map();
+  let retainedStage=null,recoveryFrame=0,contextEpoch=0,returnFocus=null;
+  // Save the actual immutable builder state, not a new reference specimen.
+  const savedGraphs=new Map();
+  function canStore(){
+    if(document.hidden||answer.status!=='matched'||renderedState!==state)return false;
+    const visible=stage?canvas:I('fallback');
+    const box=visible.getBoundingClientRect();
+    return !visible.hidden&&box.width>0&&box.height>0;
+  }
+  function syncStore(){I('store').disabled=!canStore();}
+  const note=(id,text)=>{const el=I(id);if(el.textContent!==text)el.textContent=text;};
+  function viewControls(active){
+    for(const id of views){I(id).disabled=!active;I(id).setAttribute('aria-pressed',String(view===id));}
+    for(const id of cameraButtons)I(id).disabled=!active||view!=='orbit';
+  }
+  function fallback(recoverable=false){
+    const previous=stage,notice=I('fallback'),active=document.activeElement;
+    const relocate=previous&&(active===canvas||[...views,...cameraButtons].some(id=>I(id)===active));
+    contextEpoch++;
+    if(recoveryFrame){cancelAnimationFrame(recoveryFrame);recoveryFrame=0;}
+    // Pause DOM-to-3D projection without discarding the original Three
+    // context listeners and objects. A render/create error is not recoverable.
+    stage=null;renderedState=null;gesture=null;orb?.cancel?.();
+    if(recoverable){if(previous)retainedStage=previous;}
+    else{
+      (previous??retainedStage)?.destroy?.();retainedStage=null;returnFocus=null;
+    }
+    canvas.hidden=true;notice.hidden=false;I('empty').hidden=true;note('angle','');
+    viewControls(false);
+    if(raf){cancelAnimationFrame(raf);raf=0;}
+    paintFallback();currentReference();syncStore();
+    if(relocate){
+      if(recoverable)returnFocus=active;
+      notice.tabIndex=-1;notice.focus({preventScroll:true});
+    }
+  }
+  if(!answer?.ok){
+    I('empty').hidden=true;I('fallback').hidden=false;note('diagram','未能载入模型，重新打开此页后再试。');
+    for(const el of work.querySelectorAll('button,select,input'))el.disabled=true;
+    return;
+  }
+  try{stage=S?.create?.(canvas)||null;}catch(e){console.warn('Could not initialize the molecule stage.',e);}
+  if(stage&&O?.mount)orb=O.mount(canvas,{getCamera:()=>camera,onCamera(n){
+    camera=n;
+    // The shared camera may start a mouse orbit before the general tap slop.
+    // Its accepted motion must rule out picking, even on a final pointerup.
+    if(gesture)gesture.moved=true;
+    later();
+  },enabled:()=>!!stage&&view==='orbit'});
+  else fallback();
+
+  function paintFallback(){
+    if(!stage&&answer?.ok&&E?.renderDiagram){
+      renderedState=E.renderDiagram(I('diagram'),{solution:answer,graph:state,showDomains:domains,selected,referenceExternal:true})?state:null;
+    }
+  }
+  function currentReference(){E?.renderReference?.(I('model'),{solution:answer,shown:!stage||renderedState===state});}
+  function draw(){
+    raf=0;if(!stage||document.hidden)return;
+    try{
+      if(stage.render({graph:state,layout:answer.positions,result:answer,selected,camera,view,showLonePairs:domains})===false){fallback();return;}
+      renderedState=state;currentReference();syncStore();
+      note('angle',view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'');
+    }catch(e){console.warn('Could not draw the molecule stage.',e);fallback();}
+  }
+  function later(){if(stage&&!raf)raf=requestAnimationFrame(draw);}
+  function label(atom){return atom?atom.element+numberText(atom.id.replace(/^a/,'')):'?';}
+  function atom(id){return state.atoms.find(a=>a.id===id);}
+  function findBond(a,b){return state.bonds.find(x=>(x.a===a&&x.b===b)||(x.a===b&&x.b===a));}
+  function selectedBond(){return selected.length===2?findBond(...selected):null;}
+  function error(text=''){I('error').hidden=!text;note('error',text);}
+  function clearEvidenceFeedback(){checked=false;note('evidence-status','');}
+  function ev(){
+    E?.render?.(I('evidence'),{solution:answer,graph:state,records,prediction:guess,checked,showDomains:domains,selected,referenceExternal:true,recallRecords:true});
+    paintFallback();currentReference();
+  }
+  function selectAtom(id){
+    if(!atom(id))return;
+    // An explicit valid atom choice supersedes a pending older canvas tap.
+    // A completed canvas tap already clears its own gesture before here.
+    gesture=null;
+    error();
+    selected=selected.includes(id)?selected.filter(x=>x!==id):selected.length>=2?[id]:[...selected,id];
+    const b=selectedBond();
+    if(b)I('order').value=String(b.order);
+    else if(selected.length===2)I('order').value='1';
+    paintSelection();ev();later();
+  }
+  function paintAtoms(){
+    const active=document.activeElement;
+    const focusId=active?.dataset?.atomId;
+    const container=I('atoms');
+    for(const [id,b] of atomButtons)if(!state.atoms.some(x=>x.id===id)){b.remove();atomButtons.delete(id);}
+    const placeholder=container.querySelector('.hint');
+    if(state.atoms.length)placeholder?.remove();
+    else if(!placeholder){const span=document.createElement('span');span.className='hint';span.textContent='这里会列出已取的原子。';container.append(span);}
+    for(const a of state.atoms){
+      const retained=atomButtons.get(a.id);
+      if(retained){
+        if(retained.dataset.element!==a.element){
+          retained.dataset.element=a.element;retained.textContent=label(a);
+          retained.setAttribute('aria-label',elements[a.element]+' '+label(a));
+        }
+        continue;
+      }
+      const b=document.createElement('button');b.type='button';b.dataset.atomId=a.id;b.dataset.element=a.element;b.textContent=label(a);
+      b.setAttribute('aria-label',elements[a.element]+' '+label(a));b.setAttribute('aria-pressed','false');
+      b.addEventListener('click',()=>selectAtom(a.id));atomButtons.set(a.id,b);container.append(b);
+    }
+    if(focusId&&!atomButtons.has(focusId)){
+      (atomButtons.values().next().value||document.querySelector('[data-add=H]'))?.focus();
+    }
+    const list=I('bond-list'),entries=state.bonds.map(b=>{
+      const li=document.createElement('li');
+      li.textContent=label(atom(b.a))+' — '+label(atom(b.b))+' · '+orderNames[b.order];
+      return li;
+    });
+    list.replaceChildren(...entries);
+  }
+  function paintSelection(){
+    for(const [id,b] of atomButtons)b.setAttribute('aria-pressed',String(selected.includes(id)));
+    const b=selectedBond();
+    note('selection',selected.length?'已选 '+selected.map(x=>label(atom(x))).join('、'):'选两个原子可以连键。');
+    I('rem-atom').disabled=selected.length!==1;
+    I('rem-bond').disabled=!b;
+    I('bond').disabled=selected.length!==2;
+    note('bond',b?'更改键级':'连接所选');
+  }
+  function syncOrder(){I('order').value=String(selectedBond()?.order??1);}
+  function paint(){
+    const active=document.activeElement;
+    I('empty').hidden=state.atoms.length>0||!stage;
+    I('undo').disabled=!history.length;I('clear').disabled=!state.atoms.length;
+    document.querySelectorAll('[data-add]').forEach(b=>{b.disabled=state.atoms.length>=8;});
+    I('domains').disabled=!answer.model?.centers?.some?.(x=>x.lonePairs>0);
+    if(I('domains').disabled)domains=false;
+    I('domains').setAttribute('aria-pressed',String(domains));
+    syncStore();
+    I('erase').disabled=!records.length;I('check').disabled=!guess||!E?.canCheck;
+    paintAtoms();paintSelection();ev();syncStore();later();
+    if(active?.disabled&&work.contains(active)){
+      const near=atomButtons.get(selected[0])||atomButtons.values().next().value||document.querySelector('[data-add=H]');
+      near?.focus();
+    }
+  }
+  function accept(next,message,keepChecked=false){
+    if(!next?.ok){error(next?.message||'这次不能连接，原有结构未变。');return false;}
+    if(next.state===state){error();return true;}
+    history=[...history.slice(-95),state];
+    gesture=null;
+    state=next.state;answer=C.analyze(state);selected=selected.filter(x=>!!atom(x));syncOrder();error();if(!keepChecked)clearEvidenceFeedback();note('notice',message);paint();return true;
+  }
+  for(const b of document.querySelectorAll('[data-add]'))b.addEventListener('click',()=>{
+    const x=b.dataset.add,result=C.addAtom(state,x);
+    if(accept(result,'已添加'+elements[x]+'原子。')&&result.id){
+      selected=[result.id];paintSelection();ev();later();
+    }
+  });
+  I('rem-atom').addEventListener('click',()=>{if(selected.length===1)accept(C.removeAtom(state,selected[0]),'已删除原子及与它相连的键。');});
+  I('bond').addEventListener('click',()=>{
+    if(selected.length!==2)return;
+    const [a,b]=selected,k=Number(I('order').value),bond=selectedBond();
+    accept(bond?C.setBond(state,a,b,k):C.addBond(state,a,b,k),bond?'已更改键级。':'已连接'+orderNames[k]+'。');
+  });
+  I('rem-bond').addEventListener('click',()=>{if(selectedBond())accept(C.removeBond(state,...selected),'已断开这根键。');});
+  I('undo').addEventListener('click',()=>{
+    if(!history.length)return;
+    gesture=null;
+    const previous=state;
+    state=history.at(-1);history=history.slice(0,-1);answer=C.analyze(state);selected=selected.filter(x=>{const before=previous.atoms.find(a=>a.id===x);return !!before&&before===atom(x);});syncOrder();error();clearEvidenceFeedback();note('notice','已撤回一步。');paint();
+  });
+  I('clear').addEventListener('click',()=>{
+    selected=[];accept({ok:true,state:C.initial()},'搭建台已清空。手记仍保留，可撤回。');
+  });
+  I('domains').addEventListener('click',()=>{domains=!domains;I('domains').setAttribute('aria-pressed',String(domains));ev();later();});
+  I('store').addEventListener('click',()=>{
+    if(!canStore()){syncStore();return;}
+    if(records.some(x=>x.matched===answer.matched)){note('evidence-status','这种结构已经记录过。');return;}
+    savedGraphs.set(answer.matched,state);
+    records=[...records,answer];note('evidence-status','已存本次实际搭建的结构。');paint();
+  });
+  I('erase').addEventListener('click',()=>{records=[];savedGraphs.clear();checked=false;note('evidence-status','已清空手记。');paint();});
+  I('evidence').addEventListener('click',e=>{
+    const btn=e.target.closest?.('[data-molecule-recall]');
+    if(!btn||document.hidden||!I('evidence').contains(btn))return;
+    const id=btn.getAttribute('data-molecule-recall'),saved=savedGraphs.get(id);
+    if(!saved||!records.some(r=>r.matched===id))return;
+    // Old atom IDs may recur in another molecule. Never carry a selection
+    // across graphs; recall itself is one ordinary undoable edit.
+    if(saved===state){note('notice','当前就是这份手记。');return;}
+    selected=[];
+    accept({ok:true,state:saved},'已复看手记，可继续编辑或撤回。',checked&&!!E?.canCheck?.(C.analyze(saved),records));
+  });
+  for(const r of document.querySelectorAll('[name=mb-prediction]'))r.addEventListener('change',()=>{guess=r.value;clearEvidenceFeedback();paint();});
+  I('check').addEventListener('click',()=>{
+    if(!guess)return;
+    checked=!!E?.canCheck?.(answer,records);
+    note('evidence-status',checked?'已核对。用两组的中心角和键方向解释。':'请先从空白分别搭出水和二氧化碳，把两种结构存下来。');ev();
+  });
+
+  canvas.addEventListener('pointerdown',e=>{
+    // A second contact consumes the possible tap even if the first finger
+    // never moves or the pinch is already at the zoom limit.
+    if(gesture&&gesture.id!==e.pointerId){gesture=null;return;}
+    const buttonOnly=e.pointerType==='mouse'||e.pointerType==='pen';
+    if(e.isPrimary!==false&&e.button===0&&!e.ctrlKey&&(!buttonOnly||!Number.isInteger(e.buttons)||e.buttons===1)){
+      const fromState=renderedState===state?state:null;
+      const fromAtom=fromState?stage?.pick?.(e.clientX,e.clientY):null;
+      gesture={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,fromState,fromAtom,buttonOnly};
+    }
+  });
+  const chorded=p=>p.button>0||(Number.isInteger(p.buttons)&&p.buttons!==1);
+  canvas.addEventListener('pointermove',e=>{
+    if(gesture?.id!==e.pointerId)return;
+    // An auxiliary button can come and go in one coalesced pointermove.
+    // It ends atom-pick eligibility, even if the primary button ends last.
+    const samples=e.getCoalescedEvents?.()??[];
+    if(gesture.buttonOnly&&(chorded(e)||samples.some(chorded))){gesture=null;return;}
+    const outside=p=>Math.hypot(p.clientX-gesture.x,p.clientY-gesture.y)>5;
+    if(outside(e)||samples.some(outside))gesture.moved=true;
+  });
+  canvas.addEventListener('pointerup',e=>{
+    const a=gesture;
+    if(a?.id!==e.pointerId)return;
+    gesture=null;
+    if(a.buttonOnly&&(e.button!==0||(Number.isInteger(e.buttons)&&e.buttons!==0)))return;
+    if(a.moved||Math.hypot(e.clientX-a.x,e.clientY-a.y)>5)return;
+    // A short contact can straddle two real silhouettes. Do not retarget
+    // it to the neighbor, a rod or a repainted graph with a reused ID.
+    if(renderedState!==state||a.fromState!==state||typeof a.fromAtom!=='string')return;
+    const id=stage?.pick?.(e.clientX,e.clientY);
+    if(id===a.fromAtom)selectAtom(id);
+  });
+  const cancelPick=e=>{if(gesture?.id===e.pointerId)gesture=null;};
+  canvas.addEventListener('pointercancel',cancelPick);
+  canvas.addEventListener('lostpointercapture',cancelPick);
+  for(const id of views)I(id).addEventListener('click',()=>{
+    if(!stage)return;gesture=null;orb?.cancel?.();view=id;
+    viewControls(true);
+    later();
+  });
+  I('yaw').addEventListener('click',()=>orb?.turn(30,0));
+  I('pitch').addEventListener('click',()=>orb?.turn(0,30));
+  I('view-reset').addEventListener('click',()=>{gesture=null;orb?.cancel?.();camera={...angles};later();});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();fallback(true);});
+  canvas.addEventListener('webglcontextrestored',e=>{
+    if(e.isTrusted!==true||!retainedStage||recoveryFrame)return;
+    const ticket=contextEpoch;
+    // Three's listener was registered before ours. Prepare and draw the
+    // latest edited graph before a camera tap can select a visible sphere.
+    recoveryFrame=requestAnimationFrame(()=>{
+      recoveryFrame=0;
+      if(ticket!==contextEpoch||!retainedStage)return;
+      stage=retainedStage;retainedStage=null;
+      const notice=I('fallback'),target=returnFocus,restoreFocus=target&&document.activeElement===notice;
+      returnFocus=null;canvas.hidden=false;notice.hidden=true;viewControls(true);
+      I('empty').hidden=state.atoms.length>0;
+      draw();
+      if(stage&&restoreFocus&&!target.disabled)target.focus({preventScroll:true});
+    });
+  });
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){renderedState=null;syncStore();return;}
+    if(stage)later();else{paintFallback();currentReference();}
+    syncStore();
+  });
+  // A fallback can become visible again without a document visibility event.
+  // Revalidate the actual display area on the same resize notification.
+  function resizeDisplay(){if(stage)renderedState=null;syncStore();if(stage)later();}
+  if(typeof ResizeObserver==='function')new ResizeObserver(resizeDisplay).observe(viewport);else window.addEventListener('resize',resizeDisplay);
+  I('full').addEventListener('click',async()=>{try{focusBefore=I('full');await work.requestFullscreen();}
+    catch(_){focusBefore=null;note('full-status','当前窗口不能全屏，可直接投屏使用。');}});
+  function presentation(hide){
+    work.dataset.presentation=String(hide);
+    const toggle=I('full-tools');
+    toggle.setAttribute('aria-pressed',String(!hide));
+    note('full-tools',hide?'显示搭建控件':'隐藏搭建控件');
+    later();
+  }
+  I('full-tools').addEventListener('click',()=>presentation(work.dataset.presentation!=='true'));
+  I('exit').addEventListener('click',()=>{if(document.fullscreenElement===work)document.exitFullscreen?.().catch(()=>{});});
+  document.addEventListener('fullscreenchange',()=>{
+    const on=document.fullscreenElement===work;I('exit').hidden=!on;I('full-tools').hidden=!on;
+    presentation(on&&state.atoms.length>0);
+    if(on)(stage?canvas:I('exit')).focus();else{focusBefore?.focus();focusBefore=null;}
+    later();
+  });
+  paint();
+})();

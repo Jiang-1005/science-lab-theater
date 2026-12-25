@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f0f6f7"><title>酸碱滴定 · 科学实验剧场</title>
+<link rel="stylesheet" href="acid-base-titration-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-clock.js"></script><script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="titration-core.js"></script><script defer src="titration-stage.js"></script><script defer src="titration-evidence.js"></script><script defer src="acid-base-titration-lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#at-lab">跳到教具</a>
+<header class="mast">
+ <a href="../learning/routes.html?route=high-titration&amp;node=acid-base-titration#route-workbench">‹ 教具</a>
+ <h1>酸碱滴定</h1><button id="at-full" type="button">全屏</button>
+</header>
+<main>
+<div class="lab" id="at-lab">
+ <section class="theater" aria-label="三维虚拟滴定仪器">
+  <div class="views" role="group" aria-label="观察机位">
+   <button id="at-orbit" type="button" aria-pressed="true">自由 3D</button>
+   <button id="at-front" type="button" aria-pressed="false">正面</button>
+   <button id="at-meniscus" type="button" aria-pressed="false">平视刻度</button>
+   <button id="at-top" type="button" aria-pressed="false">俯视</button>
+   <button id="at-pair" type="button" aria-pressed="false" title="同一加量、同一 pH 的虚拟平行样">同量对照</button>
+   <button id="at-exit" type="button" hidden aria-label="退出全屏">退出</button>
+  </div>
+  <div id="at-pair-captions" class="pair-captions" hidden role="group" aria-label="同一模型读数的两种显色情形，不是两次测量"><span>不加指示剂</span><span>酚酞 · <b id="at-pair-color"></b></span></div>
+  <div class="viewport" id="at-viewport">
+   <canvas tabindex="0" id="at-canvas" aria-label="拖动或用方向键旋转全台。右侧为液面与瓶底同步放大图。"></canvas>
+   <div id="at-lenses" class="lenses" role="group" hidden aria-label="虚拟液位放大">
+    <span title="量程内可加入的余量，不含管尖存液">可加 <b id="at-remaining"></b></span>
+    <span><span id="at-receiver-title">液体剖面</span> <b id="at-total"></b></span>
+   </div>
+   <div id="at-fallback" role="group" aria-label="3D 不可用，已切到正面示意" tabindex="-1" hidden></div>
+  </div>
+ </section>
+ <aside class="panel" aria-label="碱液加入量与读数">
+  <div id="at-overview" class="readouts" aria-label="模型实时读数"></div>
+  <div class="timeline">
+   <div class="slider"><label for="at-volume">加碱</label>
+    <input id="at-volume" type="range" min="0" max="60" step="0.001" value="0">
+    <output for="at-volume" id="at-now">0.000 mL</output>
+   </div>
+   <div class="transport">
+    <button id="at-run" type="button" class="primary">开始加入</button>
+    <button id="at-zero" type="button" aria-label="回到 0 mL">归零</button>
+    <form id="at-seek-form" novalidate autocomplete="off">
+     <label class="target" for="at-volume-exact"><input id="at-volume-exact" aria-label="指定虚拟加入量，毫升" aria-describedby="at-seek-error" type="text" inputmode="decimal" placeholder="0–60"><span>mL</span></label>
+     <button id="at-seek" type="submit">跳转</button>
+    </form>
+   </div>
+   <label class="observation-speed" for="at-observation-speed">观察速度 <select id="at-observation-speed"><option value="4" selected>正常</option><option value="1">慢放</option></select></label>
+   <p id="at-seek-error" class="error" role="alert" hidden></p>
+   <div class="steps" role="group" aria-label="调整虚拟加入量（mL）">
+    <button id="at-step1" type="button" aria-label="增加 1 mL">＋1</button>
+    <button id="at-step01" type="button" aria-label="增加 0.1 mL">＋0.1</button>
+    <button id="at-step001" type="button" aria-label="增加 0.01 mL">＋0.01</button>
+    <button id="at-step-micro" type="button" aria-label="增加 0.001 mL">＋0.001</button>
+    <button id="at-back-micro" type="button" aria-label="回退 0.001 mL">−0.001</button>
+   </div>
+  </div>
+  <p id="at-param-status" class="hint" role="status"></p>
+  <details id="at-conditions">
+   <summary>溶液参数</summary>
+   <form id="at-form" autocomplete="off" novalidate>
+    <div class="fields">
+     <label for="at-acid-volume">初始酸液 <small>mL</small></label><input id="at-acid-volume" type="text" inputmode="decimal" value="20">
+     <label for="at-acid-conc">酸浓度 <small>mol/L</small></label><input id="at-acid-conc" type="text" inputmode="decimal" value="0.05">
+     <label for="at-base-conc">碱浓度 <small>mol/L</small></label><input id="at-base-conc" type="text" inputmode="decimal" value="0.05">
+     <label for="at-indicator">指示剂</label><select id="at-indicator"><option value="phenolphthalein">酚酞</option><option value="none">不加</option></select>
+    </div>
+    <p class="hint">初始酸液 5–50 mL，酸、碱浓度 0.005–0.100 mol/L。</p>
+    <div class="buttons"><button type="submit" id="at-apply" class="primary">应用并归零</button><button id="at-home" type="button">恢复示例</button></div>
+    <p id="at-error" class="error" role="alert" hidden></p>
+   </form>
+  </details>
+  <details id="at-camera"><summary>视角微调</summary>
+   <div class="buttons">
+    <button id="at-yaw" type="button" aria-label="水平转 30 度">横转 30°</button>
+    <button id="at-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button>
+    <button id="at-view-reset" type="button">复位视角</button>
+   </div>
+   <label><input id="at-drops" type="checkbox" checked>播放时显示示意滴</label><span id="at-angle" hidden></span>
+  </details>
+ </aside>
+ <details class="evidence" id="at-history">
+  <summary>pH 曲线与记录</summary>
+  <div class="tools">
+   <div class="buttons"><button id="at-store" type="button">存当前读数</button><button id="at-clear" type="button" disabled>清空手记</button></div>
+   <div class="buttons"><label><input id="at-theory" type="checkbox">显示模型全程</label><label><input id="at-zoom" type="checkbox">放大等当附近</label></div>
+  </div>
+  <div id="at-review-bracket" class="review-bracket" hidden role="group" aria-labelledby="at-review-label">
+   <strong id="at-review-label">复看手记：模型显色界限</strong>
+   <div class="buttons"><button id="at-review-clear" type="button" disabled>未显粉</button><button id="at-review-pink" type="button" disabled>已显粉</button></div>
+   <small>点选回到原读数。界限在两条记录之间；极淡时未必肉眼可见。</small>
+  </div>
+  <div id="at-balance" class="balance"></div>
+  <p class="hint" id="at-evidence-status" role="status"></p><div id="at-evidence"></div>
+  <details id="at-question"><summary>核对预测</summary>
+   <fieldset class="guess">
+    <legend>酚酞刚开始显粉与酸碱恰等量是同一点吗？</legend>
+    <label><input type="radio" name="at-prediction" value="same">是同一点</label>
+    <label><input type="radio" name="at-prediction" value="different">不是</label>
+    <button id="at-check" type="button" disabled>核对预测</button>
+   </fieldset>
+  </details>
+ </details>
+</div>
+<footer>
+ <details><summary>模型边界</summary><p>25 °C 的理想强一元酸和强一元碱，瞬时混匀，体积近似相加。管尖存液不计入可加的 60 mL。微调表示虚拟加液量，不是滴定管可估读的精度。酚酞颜色按 pH 8.2–10.0 示意，非定量色标。此页仅演示计算与读图，不是实物、试剂或设备操作说明。</p></details>
+ <a href="../learning/routes.html?route=high-titration&amp;node=acid-base-titration#route-workbench">返回知识路径</a>
+ <a href="../index.html">科学实验剧场</a>
+</footer>
+<p id="at-full-status" class="hint" role="status"></p>
+<noscript>启用 JavaScript 后可操作教具。</noscript>
+</main>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#edf4f6"><title>电表自由接线 · 科学实验剧场</title>
+<link rel="stylesheet" href="meter-lab.css"><link rel="stylesheet" href="meter-free.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="meter-core.js"></script><script defer src="meter-custom-stage.js"></script><script defer src="meter-custom-dial.js"></script><script defer src="meter-custom-evidence.js"></script><script defer src="meter-free.js"></script>
+</head>
+<body>
+<a class="skip" href="#meter-experiment">跳到教具</a>
+<main class="shell">
+  <div class="headline"><h1>电表自由接线</h1><div class="meter-links"><a href="../index.html#workshops">全部教具</a><button type="button" id="meter-fullscreen">全屏</button></div></div>
+  <section class="exam" id="meter-experiment" aria-label="电表接线实验">
+    <div class="bench">
+      <section class="board" aria-label="电路接线台">
+        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="meter-orbit" aria-pressed="true">自由 3D</button><button type="button" id="meter-top" aria-pressed="false">俯视接线</button><button type="button" id="meter-knob" aria-pressed="false" title="断开开关后，沿旋钮转动以改变电动势；顺时针增大">近看电源</button><button type="button" id="meter-view-reset">复位视角</button></div><span id="meter-angle" class="angle" aria-label="视角读数"></span><button type="button" id="meter-exit-full" hidden>退出全屏</button></div>
+        <div class="viewport" id="meter-viewport" tabindex="0" aria-label="接线台。点两个接线柱连线，拖空白转视角。断电时可以转动实体旋钮调电动势，或用精确参数输入。"><canvas id="meter-canvas" aria-hidden="true"></canvas><svg id="meter-topo" viewBox="0 0 830 430" role="img" aria-label="接线俯视板" hidden></svg><span id="meter-stage-note" class="meter-sr" aria-hidden="true"></span></div>
+      </section>
+      <div class="meter-operating">
+        <section class="meters" aria-label="指针读数">
+          <article class="dial"><div><h2>电流表 <small>A</small></h2><span id="meter-a-state">未接线</span></div><svg id="meter-a" role="img" aria-label="电流表表盘"></svg><p id="meter-a-value" class="reference" hidden></p></article>
+          <article class="dial"><div><h2>电压表 <small>V</small></h2><span id="meter-v-state">未接线</span></div><svg id="meter-v" role="img" aria-label="电压表表盘"></svg><p id="meter-v-value" class="reference" hidden></p></article>
+        </section>
+        <div class="meter-primary-tools">
+          <button class="power" type="button" id="meter-switch" aria-pressed="false">合上开关</button><button type="button" id="meter-undo" disabled>撤线</button>
+          <div class="verify"><button type="button" id="meter-reveal" aria-expanded="false" disabled>核对读数</button></div>
+        </div>
+        <p class="report" id="meter-report" role="status" aria-live="polite">开关断开。</p>
+      </div>
+    </div>
+    <div class="meter-wiring">
+      <div class="connector">
+        <div class="tools"><button type="button" id="meter-clear" disabled>拆线</button><button type="button" id="meter-unselect" disabled>取消选中</button><button id="meter-save" type="button" disabled>记录这一组</button></div>
+        <div id="meter-wiring-feedback" role="status">点两个端子接线。</div>
+      </div>
+      <details id="meter-port-controls" class="meter-port-controls"><summary>按钮接线</summary>
+        <fieldset><legend class="meter-sr">接线端子</legend>
+          <div class="ports" aria-label="电源端子"><b>电源</b><button type="button" data-port="BP">正极 +</button><button type="button" data-port="BM" class="com">负极 −</button></div>
+          <div class="ports" aria-label="电阻端子"><b>电阻</b><button type="button" data-port="RP">左端</button><button type="button" data-port="RM">右端</button></div>
+          <div class="ports" aria-label="电流表端子"><b>电流表</b><button type="button" data-port="AC" class="com">COM</button><button type="button" data-port="A06">0.6 A</button><button type="button" data-port="A3">3 A</button></div>
+          <div class="ports" aria-label="电压表端子"><b>电压表</b><button type="button" data-port="VC" class="com">COM</button><button type="button" data-port="V3">3 V</button><button type="button" data-port="V15">15 V</button></div>
+        </fieldset>
+      </details>
+    </div>
+    <section id="meter-extra" class="meter-extra" hidden aria-label="电源和电阻的实测模型读数"><dl><div><dt>电池电动势</dt><dd id="meter-e-read">—</dd></div><div><dt id="meter-u-label">实际端电压</dt><dd id="meter-u-read">—</dd></div><div><dt>电池内压降</dt><dd id="meter-drop-read">—</dd></div></dl><svg role="img" id="meter-evidence" aria-label="电表读数对照图"></svg></section>
+    <aside class="console meter-options" aria-label="电路参数和已接导线">
+        <details id="meter-parameters"><summary>精确参数</summary>
+        <form id="meter-custom-form" class="meter-custom-form" novalidate aria-label="断电后可调整电源和电阻">
+          <div class="meter-custom-title"><h2>电路参数</h2><button id="meter-custom-reset" type="button">恢复默认</button></div>
+          <label>电池电动势（V）<input id="meter-volts" type="number" min="1.5" max="6" step="any" inputmode="decimal" value="3"></label>
+          <label>负载电阻（Ω）<input id="meter-load" type="number" min="5" max="50" step="any" inputmode="decimal" value="10"></label>
+          <label>电池内阻（Ω）<input id="meter-internal" type="number" min=".05" max="2" step="any" inputmode="decimal" value=".2"></label>
+          <button id="meter-custom-apply" type="submit">应用参数</button><p id="meter-custom-feedback" role="status" hidden></p>
+        </form></details>
+        <details id="meter-wires-details"><summary>已接导线 <output id="meter-wire-count">0</output></summary><ul id="meter-wire-list"></ul></details>
+    </aside>
+    <details id="meter-journal" class="meter-journal" hidden><summary>实验记录</summary><div class="meter-custom-title"><button id="meter-reset-records" type="button">清空记录</button></div><div class="meter-table"><table><thead><tr><th scope="col">电动势</th><th scope="col">负载 · 内阻</th><th scope="col">电流表</th><th scope="col">电压表</th><th scope="col">端电压</th></tr></thead><tbody id="meter-records"></tbody></table></div></details>
+  </section>
+  <footer class="footer"><details><summary>模型边界</summary><p>虚拟干电池直流实验，保护机制阻止短接。仪表有有限内阻；端子量程、极性和读数会随接法改变。只用于在屏幕上练习接表，不用于现实电源操作。</p></details><a data-k12-meter-peer href="./meter-lab.html">课堂预设</a><a data-k12-return href="../learning/routes.html?route=electricity&amp;node=circuit-meter#route-workbench">返回原知识点</a></footer>
+</main><script src="../learning/k12-bench-return.js"></script>
+<noscript><p>开启 JavaScript 后可操作接线台。</p></noscript>
+</body>
+</html>

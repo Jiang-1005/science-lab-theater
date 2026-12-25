@@ -1,0 +1,74 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>过滤 · 科学实验剧场</title><link rel="stylesheet" href="filtration-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-clock.js"></script><script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="water-filtration-core.js"></script><script defer src="water-filtration-stage.js"></script><script defer src="water-filtration-evidence.js"></script><script defer src="filtration-lab.js"></script>
+</head><body><a class="skip" href="#wf-lab">跳到教具</a>
+<header class="mast"><a data-k12-return href="../learning/routes.html?route=solutions&amp;node=selective-filtration#route-workbench">‹ 教具</a><button id="wf-full" type="button">投屏全屏</button></header>
+<main><div class="headline"><h1>滤过的水清了，盐也没了吗？</h1></div>
+<div id="wf-lab" class="lab">
+<section class="theater" aria-label="三维过滤实验台">
+<button id="wf-exit" type="button" hidden>退出全屏</button>
+<div id="wf-viewport" class="viewport"><canvas id="wf-canvas" tabindex="0" aria-label="拖动或用方向键环视漏斗；轻点量规刻牌可近看并逐批试规，量规菜单可返回全台；暂停后可点接收杯底座把手，抽出或推回样杯"></canvas><div id="wf-fallback" hidden></div></div>
+<div class="bench-readings">
+<div id="wf-overview" class="readouts" role="group" aria-label="投料杯、滤纸和滤液质量"></div>
+<div class="timeline">
+<div class="progress-row"><label for="wf-progress">转移进度</label><output id="wf-now" for="wf-progress">0%</output><input id="wf-progress" type="range" min="0" max="100" step="1" value="0"></div>
+<div class="run-controls"><button class="primary" id="wf-run" type="button">开始过滤</button><button id="wf-step" type="button">＋10%</button><button id="wf-end" type="button">到 100%</button><button id="wf-back" type="button">回到 0%</button></div>
+</div>
+<div class="pore-compare" role="group" aria-labelledby="wf-pore-compare-label">
+<span class="pore-caption" id="wf-pore-compare-label">同进度换孔径</span>
+<button id="wf-pore-fine" type="button" aria-label="改用 0.02 毫米筛孔">0.02 mm</button><button id="wf-pore-wide" type="button" aria-label="改用 0.10 毫米筛孔">0.10 mm</button>
+<label class="pore-caption" for="wf-gauge-batch">矿粒试规</label>
+<select id="wf-gauge-batch" aria-controls="wf-canvas" style="grid-column:span 2" title="近看时三批使用同一倍率，换批不改配料、进度或记录">
+<option value="overview">全台 · 默认 A 批</option><option value="a">近看 A 批</option><option value="b">近看 B 批</option><option value="c">近看 C 批</option></select>
+</div>
+<div class="pore-status"><p class="hint" id="wf-param-status" role="status"></p><button id="wf-revert-draft" type="button" hidden>放弃草稿</button></div>
+<details id="wf-view-options" class="bench-details">
+<summary>视角设置</summary>
+<div class="buttons" role="group" aria-label="观察机位">
+<button id="wf-orbit" type="button" aria-pressed="true">自由 3D</button><button id="wf-front" type="button" aria-pressed="false">正面看去向</button><button id="wf-top" type="button" aria-pressed="false">俯视滤纸</button><button id="wf-receiver-slide" type="button" aria-controls="wf-canvas" aria-pressed="false" disabled>抽出接收杯</button>
+</div>
+<div class="tools camera"><div class="buttons">
+<button id="wf-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="wf-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="wf-view-reset" type="button">复位视角</button>
+</div><label><input id="wf-particles" type="checkbox" checked>显示矿物颗粒</label><span class="hint" id="wf-angle"></span></div>
+</details>
+</div></section>
+<aside class="panel" aria-label="精确实验条件">
+<details id="wf-parameters" class="bench-details">
+<summary>精确孔径、配料与跳转</summary>
+<div class="tools"><h2>实验条件</h2><button id="wf-preset" type="button">恢复示例</button></div>
+<form id="wf-form" novalidate autocomplete="off">
+<div class="fields">
+<label for="wf-water">水 <small>g</small></label><input id="wf-water" aria-label="水质量，克" type="text" inputmode="decimal" value="100">
+<label for="wf-salt">已溶盐 <small>g</small></label><input id="wf-salt" aria-label="已溶盐质量，克" type="text" inputmode="decimal" value="10">
+<label for="wf-mineral">不溶矿物 <small>g</small></label><input id="wf-mineral" aria-label="不溶矿物质量，克" type="text" inputmode="decimal" value="9">
+</div>
+<details class="advanced"><summary>调三批粒径</summary><p class="hint">三批矿物等质量。模型规定：直径小于孔径才通过。</p>
+<div class="fields">
+<label for="wf-d1">第一批 <small>mm</small></label><input id="wf-d1" aria-label="第一批粒径，毫米" type="text" inputmode="decimal" value="0.05">
+<label for="wf-d2">第二批 <small>mm</small></label><input id="wf-d2" aria-label="第二批粒径，毫米" type="text" inputmode="decimal" value="0.2">
+<label for="wf-d3">第三批 <small>mm</small></label><input id="wf-d3" aria-label="第三批粒径，毫米" type="text" inputmode="decimal" value="0.6">
+</div></details>
+<div class="fields">
+<label for="wf-pore">自定孔径 <small>mm</small></label><input id="wf-pore" aria-label="自定理想孔径，毫米" aria-describedby="wf-apply wf-error" type="text" inputmode="decimal" value="0.1">
+</div>
+<div class="buttons"><button id="wf-apply" type="submit">应用精确条件，从 0% 开始</button></div>
+<p id="wf-error" class="error" role="alert" hidden></p>
+</form>
+<form id="wf-seek-form" novalidate autocomplete="off"><div class="time-in">
+<label for="wf-progress-exact">跳到进度</label><input type="text" id="wf-progress-exact" aria-describedby="wf-seek-error" inputmode="decimal" placeholder="0–100 %"><button id="wf-seek" type="submit">跳转</button>
+</div><p class="error" id="wf-seek-error" role="alert" hidden></p></form>
+</details>
+</aside>
+<section class="evidence" aria-label="过滤质量账与取证"><div class="tools"><h2>物料去哪了？</h2><div class="buttons">
+<button id="wf-store" type="button">存这一刻</button><button id="wf-clear" type="button" disabled>清空记录</button>
+</div></div>
+<fieldset class="guess"><legend>已有滤液、且最初加了盐时，滤液里还有溶解的盐吗？</legend>
+<label><input type="radio" name="wf-prediction" value="remains">还有</label>
+<label><input type="radio" name="wf-prediction" value="gone">没有了</label>
+</fieldset><button id="wf-check" type="button" disabled>核对这杯</button><p class="hint" id="wf-evidence-status" role="status"></p>
+<div id="wf-evidence"></div></section>
+</div><footer><details><summary>模型边界</summary><p>这是理想筛，不等同于真实滤纸。暂不计算堵塞、滴速、吸附和杯壁损失；只演示已溶盐和不溶矿物的转移，不做蒸发回收。不能根据颜色或透明度判断水是否能饮用。</p></details><nav class="footer-links" aria-label="离开实验"><a data-k12-return href="../learning/routes.html?route=solutions&amp;node=selective-filtration#route-workbench">返回知识路径</a><a href="../index.html">科学实验剧场</a></nav></footer>
+<p id="wf-full-status" class="hint" role="status"></p>
+</main><script src="../learning/k12-bench-return.js"></script></body></html>

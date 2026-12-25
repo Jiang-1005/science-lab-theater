@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>液体压强 · 科学实验剧场</title>
+<link rel="stylesheet" href="pressure-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="pressure-core.js"></script><script defer src="pressure-stage.js"></script><script defer src="pressure-evidence.js"></script><script defer src="pressure-trend.js"></script><script defer src="pressure-lab.js"></script>
+</head>
+<body><a class="skip" href="#pressure-experiment">跳到教具</a>
+<main>
+<div class="headline"><h1>液体压强</h1><div class="page-actions"><a href="../index.html#workshops">全部教具</a><button id="pressure-fullscreen" class="quiet" type="button">全屏</button></div></div>
+<div class="lab" id="pressure-experiment" aria-label="液体压强双探头">
+<section class="theater" aria-label="双探头和水槽">
+<div class="toolbar"><div class="views" role="group" aria-label="视角">
+<button id="pressure-orbit" type="button" aria-pressed="true">自由 3D</button><button id="pressure-front" type="button" aria-pressed="false">剖面数据</button><button id="pressure-sight" type="button" aria-keyshortcuts="R" title="正对实体刻度，消除斜看视差">平视读尺</button><button id="pressure-view-reset" type="button">复位视角</button></div>
+<span id="pressure-angle" aria-label="视角读数"></span><button id="pressure-exit-full" type="button" hidden>退出全屏</button></div>
+<div class="viewport" id="pressure-viewport" tabindex="0" title="拖握柄升降、拖探头转向、拖深度尺零标调液面，点刻度平视；对准仪表滚轮或双指放大" aria-label="拖握柄升降，按住探头或方向箭头朝目标方向拖动，拖深度尺零标调液面，点实体刻度或按 R 平视读尺；拖空白处环视，对准仪表滚轮或双指放大，放大后可用 WASD 平移。也可输入精确高度和角度。"><canvas id="pressure-canvas" aria-hidden="true"></canvas><svg id="pressure-evidence" viewBox="0 0 660 410" role="img" aria-label="水面、探头与共用刻度" hidden></svg></div>
+<p class="hint sr-only" id="pressure-view-help" aria-hidden="true"></p>
+<div class="readouts" aria-label="两只表的示数">
+<div class="readout a"><span>甲 · 圆标</span><strong id="pressure-aRead">—</strong><small id="pressure-aDepth">距液面 —</small></div>
+<div class="readout b"><span>乙 · 菱标</span><strong id="pressure-bRead">—</strong><small id="pressure-bDepth">距液面 —</small></div>
+</div>
+<div class="hands">
+ <div class="liquid-controls">
+  <div class="water-control"><label for="pressure-live-level">液面 <output id="pressure-live-level-value" for="pressure-live-level">12 cm</output></label><input id="pressure-live-level" type="range" min="3" max="18" step="any" value="12" aria-label="液面距槽底"></div>
+  <div class="water-control"><label for="pressure-live-rho">密度 <output id="pressure-live-rho-value" for="pressure-live-rho">1000 kg/m³</output></label><input id="pressure-live-rho" type="range" min="600" max="1500" step="any" value="1000" aria-label="液体密度，单位千克每立方米"></div>
+ </div>
+ <div class="buttons"><button id="pressure-save" type="button">记录当前读数</button><button id="pressure-equal" type="button">乙移到甲高度</button><button id="pressure-default" type="button">复位实验</button></div>
+ <p id="pressure-status" class="hint" role="status" hidden></p>
+ <p id="pressure-log-note" class="hint" role="status" aria-atomic="true"></p>
+</div>
+
+</section>
+<aside class="console" aria-label="实验参数">
+<details class="precision" id="pressure-precision"><summary>精确参数</summary>
+<form id="pressure-form" aria-label="输入后应用，单位见各字段" autocomplete="off" novalidate>
+<h2>液体</h2>
+<div class="fields three">
+<label>液面距槽底 <small>cm</small><input id="pressure-level" type="number" min="3" max="18" step="any" value="12" inputmode="decimal"></label>
+<label>密度 <small>kg/m³</small><input id="pressure-rho" type="number" min="600" max="1500" step="any" value="1000" inputmode="decimal"></label>
+<label>重力加速度 <small>m/s²</small><input id="pressure-g" type="number" min="1" max="15" step="any" value="9.8" inputmode="decimal"></label>
+</div>
+<h2>探头</h2>
+<div class="fields">
+<label>甲：距槽底 <small>cm</small><input id="pressure-aHeight" type="number" min=".5" max="17.5" step="any" value="10" inputmode="decimal"></label>
+<label>甲：朝向 <small>°</small><input id="pressure-aAngle" type="number" min="0" max="360" step="any" value="0" inputmode="decimal"></label>
+<label>乙：距槽底 <small>cm</small><input id="pressure-bHeight" type="number" min=".5" max="17.5" step="any" value="8" inputmode="decimal"></label>
+<label>乙：朝向 <small>°</small><input id="pressure-bAngle" type="number" min="0" max="360" step="any" value="90" inputmode="decimal"></label>
+</div>
+<div class="buttons"><button id="pressure-apply" class="primary" type="submit">应用参数</button><button id="pressure-revert" type="button">还原未应用参数</button></div>
+
+</form>
+</details>
+</aside>
+<details id="pressure-model" class="model"><summary>查看理论值与计算</summary><p id="pressure-theory"></p><svg id="pressure-trend" viewBox="0 0 640 285" role="img" aria-label="压强随液下深度的理论曲线"></svg></details>
+<details class="notebook" aria-label="实验记录，最多保留最近12组"><summary>对照记录 · 最近12组</summary>
+<div class="table-wrap" tabindex="0" aria-label="对照记录表"><table><thead><tr><th scope="col">液面／密度／g</th><th scope="col">甲：底高／方向</th><th scope="col">甲深度／表压</th><th scope="col">乙：底高／方向</th><th scope="col">乙深度／表压</th></tr></thead><tbody id="pressure-records"></tbody></table></div>
+</details>
+</div>
+<footer><details><summary>模型边界</summary><p>静止、均匀的开口液体，读数为相对液面的表压；量程 0–3000 Pa。</p></details><a data-k12-return href="../learning/routes.html?route=motion&amp;node=liquid-pressure#route-workbench">返回知识路径</a></footer>
+</main><script src="../learning/k12-bench-return.js"></script>
+</body></html>

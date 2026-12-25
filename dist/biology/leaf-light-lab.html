@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>叶片遮光对照｜科学实验剧场</title>
+<link rel="stylesheet" href="leaf-light-lab.css">
+</head>
+<body>
+<main>
+<header><h1>叶片遮光对照</h1><a href="../learning/routes.html?route=middle-leaf&amp;node=leaf-section#route-workbench">学习路径</a></header>
+<div class="bench">
+<section class="model" aria-label="叶片与遮片">
+  <div class="viewport" id="leaf-viewport" data-render-mode="2d">
+    <canvas id="leaf-canvas" tabindex="-1" hidden aria-label="三维叶片，可拖动旋转；方向键旋转，加减键缩放，Home 回正。"></canvas>
+    <div id="leaf-diagram" aria-label="二维叶片"></div>
+    <div id="view-tools" class="views" hidden>
+      <button id="view-front" type="button" aria-pressed="true">回正</button>
+      <button id="view-top" type="button" title="可直接拖动叶片上的遮片，调整遮光位置" aria-pressed="false">俯视</button>
+      <button id="zoom-out" type="button" aria-label="缩小模型">−</button>
+      <button id="zoom-in" type="button" aria-label="放大模型">＋</button>
+    </div>
+  </div>
+</section>
+<section class="controls" aria-label="调节遮片与观察证据">
+  <div class="dials">
+    <label for="shade-offset" title="遮片中心的模型坐标，0 为居中，正负方向随角度转动">遮片位置 <span id="offset-value" aria-hidden="true">—</span></label>
+    <input type="range" id="shade-offset" aria-description="遮片中心的模型坐标，0 为居中，正负方向随角度转动。" min="-.69" max=".69" step=".01" value="-.46">
+    <label for="shade-angle">遮片角度 <output id="angle-value">0°</output></label>
+    <input type="range" id="shade-angle" min="-180" max="180" step="1" value="0" list="angle-stops">
+    <datalist id="angle-stops"><option value="-180"></option><option value="-90"></option><option value="0"></option><option value="90"></option><option value="180"></option></datalist>
+  </div>
+  <div class="samples" aria-label="A、B 两个点的证据">
+    <div><b>A</b><output id="readout-a">遮光</output></div>
+    <div><b>B</b><output id="readout-b">受光</output></div>
+  </div>
+  <p id="leaf-verdict" role="status" aria-live="polite">同叶，起始均未检出。猜哪处能检出淀粉？</p>
+  <div class="actions">
+    <button type="button" id="reveal-evidence">看证据</button>
+    <button type="button" id="inspect-assay" aria-pressed="false" title="查看上一次光照留下的取样结果，不重新照光。蓝黑示意检出，黄褐示意未检出。" hidden>取下遮片</button>
+    <button type="button" id="reset-leaf">重来</button>
+  </div>
+  <details id="controls-more"><summary>对照条件</summary>
+    <label>取样叶片<select id="source-mode"><option value="same">同一片叶</option><option value="different">不同叶片</option></select></label>
+    <label>起始淀粉<select id="start-condition"><option value="matched">两点均未检出</option><option value="unknown">未确认</option></select></label>
+  </details>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>这是光照条件的模拟对照。遮片位置是模型刻度，不是实测长度；0 为居中，正负方向随角度转动。其他条件视为相同；未检出不等于没有。演示不测光合作用速率，也不替代实物实验。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=45">初中生物实验目录第 24 项</a></details></footer>
+<noscript>启用 JavaScript 后可操作。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="leaf-light-core.js"></script>
+<script src="leaf-light-evidence.js"></script>
+<script src="leaf-light-stage.js"></script>
+<script src="leaf-light-lab.js"></script>
+</body>
+</html>

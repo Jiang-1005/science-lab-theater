@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>车轮滚一圈，走多远？｜科学实验剧场</title>
+<link rel="stylesheet" href="circle-roll-lab.css">
+</head>
+<body><main>
+<header><h1>车轮滚一圈，走多远？</h1><a id="graph-return" href="../learning/routes.html?route=method&amp;node=same-scale#route-workbench">学习路径</a></header>
+<div class="bench">
+<section class="model" aria-label="车轮和厘米尺">
+  <div class="viewport" id="wheel-viewport" data-render-mode="2d">
+    <canvas id="wheel-canvas" hidden tabindex="-1" aria-label="三维车轮与尺。拖动或用方向键换视角，加减键缩放，Home 回正。"></canvas>
+    <div id="wheel-diagram" aria-label="二维正投影与全程尺"></div>
+  </div>
+  <div class="views" id="view-tools" hidden>
+    <button id="view-front" type="button" aria-pressed="true">回正</button>
+    <button id="view-top" type="button" aria-pressed="false">俯视</button>
+    <button id="view-read-scale" type="button" aria-pressed="false" hidden>近看刻度</button>
+    <button id="zoom-out" type="button" aria-label="缩小模型">−</button>
+    <button id="zoom-in" type="button" aria-label="放大模型">＋</button>
+  </div>
+</section>
+<section class="controls" aria-label="调整车轮与读数">
+  <div class="inputs">
+    <label for="diameter">直径 <output id="diameter-value">10 cm</output></label><input id="diameter" type="range" min="6" max="18" step="1" value="10">
+    <label for="angle">转角 <output id="angle-value">0°</output></label><input id="angle" type="range" min="0" max="720" step="1" value="0" list="full-turns">
+    <datalist id="full-turns"><option value="0"></option><option value="180"></option><option value="360"></option><option value="540"></option><option value="720"></option></datalist>
+    <label for="mode">方式</label><select id="mode"><option value="roll">滚动</option><option value="spin">原地转</option></select>
+  </div>
+  <dl class="meters">
+    <div><dt>距起点</dt><dd><output id="travel" aria-live="off">0.00</output><span>cm</span></dd></div>
+    <div><dt>一圈周长</dt><dd><output id="report" aria-live="off">—</output><span>cm</span></dd></div>
+    <div class="quotient"><dt>周长 ÷ 直径</dt><dd><output id="ratio" aria-live="off">—</output></dd></div>
+  </dl>
+  <p id="wheel-note" role="status" aria-live="polite">沿尺滚满一圈，再读周长。</p>
+  <div class="actions">
+    <button id="run" type="button">转一圈</button>
+    <button id="reset" type="button">从零开始</button>
+    <button id="wheel-keep" type="button" disabled>保留一圈</button>
+  </div>
+  <p id="wheel-reference" hidden aria-live="polite"></p>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>滚动模型不打滑。数值是理想几何，不是实测数据；原地转不能用前进路程量周长。本页只演示圆的周长，不测面积。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=6">小学数学实验目录第 32 项</a></details></footer>
+<noscript>启用 JavaScript 后可操作。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="circle-roll-core.js"></script>
+<script src="circle-roll-evidence.js"></script>
+<script src="circle-roll-stage.js"></script>
+<script src="circle-roll-lab.js"></script>
+<script src="../learning/map-return.js"></script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+.live-titration{width:min(312px,calc(100vw - 20px));background:#f7f8f2;color:#193542;border:1px solid #90aaa7;border-radius:12px;padding:.4rem .55rem;box-shadow:0 3px 16px #153c4633}
+.live-titration label{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;gap:.35rem;font-size:.82rem;font-weight:760}
+.live-titration input{width:110px;height:44px;font-size:1rem;background:#fff;color:#193542;border:1px solid #8fa9aa;border-radius:7px;padding:0 .3rem}
+.live-titration output,.live-titration small{display:block;margin-top:.2rem;line-height:1.28}
+.live-titration output{font-size:.79rem;font-weight:720}
+.live-titration small{font-size:.7rem;color:#385458}
+
+/* Keep the cumulative-dose dock off the working axis on short screens,
+   including landscape tablets where the default centered dock covers it. */
+@media (min-width:320px) and (max-width:650px) and (min-height:320px) and (max-height:550px),
+       (min-width:651px) and (min-height:320px) and (max-height:440px){
+ #live-bench-anchor:has(> .live-titration:not([hidden])){left:auto;right:10px;bottom:108px;width:112px;transform:none}
+ .live-titration{width:100%;padding:.35rem .4rem;overflow-wrap:anywhere}
+ .live-titration label{display:grid;justify-content:stretch;gap:.2rem;line-height:1.1}
+ .live-titration input{width:100%;min-width:0}
+}
+
+/* A wide short view keeps the original navigation button below the dock:
+   78px footer + 46px action + a 12px visible gap. In a shorter view, keep
+   the whole panel away from the header; the original input stays scrollable. */
+@media (min-width:651px) and (min-height:320px) and (max-height:440px){
+ #live-bench-anchor:has(> .live-titration:not([hidden])){bottom:136px}
+ #live-bench-anchor > .live-titration:not([hidden]){
+  max-height:calc(100dvh - 226px);overflow-y:auto;overscroll-behavior-y:contain;pointer-events:auto
+ }
+}
+
+/* Short views can put the flask under the side rail during ordinary walking.
+   Keep the compact dock for the near-square part of that same rail's range. */
+@media (min-width:320px) and (min-height:380px) and (height < 440px) and (max-aspect-ratio:6/5),
+       (max-width:460px) and (min-height:380px) and (height < 440px) and (aspect-ratio > 6/5),
+       (min-width:430px) and (max-width:650px) and (min-height:440px) and (max-height:550px) and (min-aspect-ratio:5/6) and (max-aspect-ratio:6/5){
+ #live-bench-anchor:has(> .live-titration:not([hidden])){left:10px;right:10px;bottom:62px;width:auto}
+ #live-bench-anchor > .live-titration:not([hidden]){
+  display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:.35rem;
+  align-items:start;padding-block:.15rem;max-height:84px;overflow-y:auto;overscroll-behavior-y:contain;pointer-events:auto
+ }
+ .live-titration label{grid-row:span 2}
+ .live-titration output,.live-titration small{margin-top:0}
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .statusWidget{top:66px;bottom:auto;max-width:150px}
+ /* At this larger near-square width, keep the original location badge
+    between movement and navigation; the upper left is an optical sightline. */
+ @media (min-height:440px), (aspect-ratio > 6/5){
+  main:has(> #live-bench-anchor > .live-titration:not([hidden])) .statusWidget{
+   left:204px;right:max(84px,calc(4.2rem + 17px));top:auto;bottom:6px;
+   max-width:none;padding:5px;gap:4px;line-height:1.2
+  }
+ }
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .touch-controls{bottom:6px}
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .movement{grid-template-columns:repeat(4,44px);grid-template-rows:44px;padding:3px}
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .movement button{grid-area:auto}
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .touch-controls :is(#enter-hall,#stop-travel){padding-inline:.5rem;font-size:.8rem}
+}
+
+/* On this sliver of short landscape, the upper tube crosses the top tools
+   before the live reading reaches the flask. Share the existing lower
+   control strip instead of moving the camera or obscuring another level. */
+@media (min-width:28.5em) and (max-width:460px) and (min-height:380px) and (height < 440px) and (aspect-ratio > 6/5){
+ /* Media em uses the UA's initial font, not a fixed viewport's document
+    text enlargement. Keep the original dock unless the inherited text
+    fits the same working width, even after computed font-size changes. */
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])){container:titration-dock / inline-size}
+ @container titration-dock (inline-size >= 28.5em){
+  #live-bench-anchor:has(> .live-titration:not([hidden])){right:207px}
+  #live-bench-anchor > .live-titration:not([hidden]){
+   grid-template-columns:minmax(44px,6rem) minmax(0,1fr);
+   /* The original minimum: input + label line/gap + padding and borders.
+      Longer feedback scrolls inside this strip instead of covering the flask. */
+   max-height:calc(46px + 1.402rem)
+  }
+  #live-bench-anchor > .live-titration:not([hidden]) > label{position:sticky;top:0}
+  main:has(> #live-bench-anchor > .live-titration:not([hidden])) > .topbar > .brand{min-height:52px}
+  main:has(> #live-bench-anchor > .live-titration:not([hidden])) > .topbar > .tools{
+   position:fixed;right:10px;bottom:62px;width:190px;justify-content:space-between
+  }
+  main:has(> #live-bench-anchor > .live-titration:not([hidden])) > .topbar :is(.tools > button,.tools > details > summary){min-inline-size:44px}
+  main:has(> #live-bench-anchor > .live-titration:not([hidden])) #destination-list{
+   top:auto;bottom:calc(100% + 7px);max-height:min(70dvh,calc(100dvh - 130px))
+  }
+ }
+}
+
+
+/* One actual optical view within the same native bench; reserve the
+   slot when the physical meniscus is absent or the sight line won't fit. */
+.live-titration .titration-meniscus-view{min-height:44px;padding:2px 7px;pointer-events:auto;
+ border:1px solid #a8bcb4;border-radius:7px;background:#edf6f2;color:inherit;font:inherit;font-size:.8rem}
+.live-titration .titration-meniscus-view[aria-pressed=true]{border-color:#397d72;background:#dceee6}
+.live-titration .titration-meniscus-view[hidden]{display:block!important;visibility:hidden;pointer-events:none}
+.live-titration .titration-meniscus-view:focus-visible{outline:2px solid #176d64;outline-offset:2px}
+
+/* Both physical close looks share the original 44px tool row. In the
+   microscope-like valve view, do not stack another panel over the key. */
+.live-titration .titration-physical-tools{display:flex;align-items:stretch;gap:3px;min-width:0}
+.live-titration .titration-physical-tools>button{box-sizing:border-box;flex:1 1 0;min-width:0;min-height:44px;margin:0;pointer-events:auto;line-height:1.12}
+.live-titration .titration-valve-view{border:1px solid #a8bcb4;border-radius:7px;background:#edf6f2;color:inherit;font:inherit;font-size:.8rem;padding:2px 4px}
+.live-titration .titration-valve-view[aria-pressed=true]{border-color:#397d72;background:#dceee6}
+.live-titration .titration-valve-view:focus-visible{outline:2px solid #176d64;outline-offset:2px}
+.live-titration .titration-valve-view[hidden],.live-titration .titration-physical-tools.operating .titration-meniscus-view[hidden]{display:none!important}
+/* At >550px the ordinary phone dock returns to the middle of the
+   flask. Reserve a bottom control row instead; the same live specimen
+   can stay in the ordinary camera while its color and dose change. */
+@media (min-width:320px) and (max-width:650px) and (height > 550px){
+ #live-bench-anchor:has(> .live-titration:not([hidden])){bottom:max(62px,calc(1.85rem + 17px))}
+ #live-bench-anchor > .live-titration:not([hidden]){
+  max-height:min(156px,26dvh);overflow-y:auto;overscroll-behavior-y:contain;pointer-events:auto
+ }
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .statusWidget{top:66px;bottom:auto;max-width:150px}
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .touch-controls{bottom:6px}
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .movement{
+  grid-template-columns:repeat(4,44px);grid-template-rows:44px;padding:3px
+ }
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .movement button{grid-area:auto}
+ main:has(> #live-bench-anchor > .live-titration:not([hidden])) .touch-controls :is(#enter-hall,#stop-travel){
+  min-width:44px;max-width:calc(100% - 197px);padding-inline:min(.5rem,8px);font-size:.8rem;line-height:1.1
+ }
+}

@@ -1,0 +1,454 @@
+/* Actual third station of the existing biology conservatory. The exact
+ * independent LeafLightStage apparatus and Core are mounted into the shared
+ * hall; no new renderer, new light-treatment model or second experiment.
+ * There is no experimental clock in the original qualitative Core. */
+(function(g,make){'use strict';const api=make();if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceLeafLightHall=api;})(globalThis,function(){
+'use strict';
+const F=Object.freeze,finite=(...x)=>x.every(Number.isFinite),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),equal=(a,b)=>a?.length===b?.length&&a.every((x,i)=>x===b[i]),
+ shown=o=>{for(let p=o;p;p=p.parent)if(p.visible===false)return false;return true;},
+ wrap=a=>((a+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI,
+ nearKeys=new Set(['w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown','home',' ']);
+function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,canvas,controlsHost,motion,radius,bounds,scope,requestRoute,returnFocus}={}){
+ if(!T?.OrthographicCamera||!scene?.isScene||!hall?.isGroup||!micro?.anchor||!flower?.anchor||flower.stationId!=='biology-brassica'||micro.otherStation!==flower||flower.otherStation!==micro||
+    micro.door!==flower.door||!Array.isArray(micro.door?.rects)||!core?.evaluateLeaf||!evidence?.leafReadout||!donor?.buildApparatus||typeof motion?.step!=='function'||typeof scope!=='function'||typeof requestRoute!=='function'||typeof returnFocus!=='function')return null;
+ const old=micro.door,V=(...a)=>new T.Vector3(...a),d=controlsHost?.ownerDocument,main=root?.parentElement;
+ if(!d||!main||!controlsHost||renderer?.domElement!==canvas)return null;
+ const X=-.98,Z=-.02,TOP=.84,SCALE=.075,sole=-.12250000184774398;
+ const a=old.toWorld(X-.5,Z-.42),b=old.toWorld(X+.5,Z+.42),footprint=F({minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)});
+ const view=F(old.toWorld(.08,-.02)),via=F(old.toWorld(.02,.36)),peers=[micro,flower];
+ if(old.classify(view)!=='inside'||old.rects.some(r=>footprint.minX<r.maxX&&footprint.maxX>r.minX&&footprint.minZ<r.maxZ&&footprint.maxZ>r.minZ))return null;
+ let door=F({...old,rects:F([...old.rects,footprint])}),extension=null;
+ const mount=new T.Group();mount.name='leaf-light | open school observation workbench';mount.position.set(X,0,Z);hall.add(mount);
+ const resources=new Set(),mat=(color,roughness,metalness=0)=>{const m=new T.MeshStandardMaterial({color,roughness,metalness});resources.add(m);return m;};
+ const oak=mat(0xb89470,.72),edge=mat(0xd4b58f,.61),steel=mat(0x38554e,.56,.18),rubber=mat(0x55635a,.97),metal=mat(0xc2bfac,.46,.42);
+ function box(name,p,x,y,z,w,h,l,m){
+  const g=new T.BoxGeometry(w,h,l);resources.add(g);const o=new T.Mesh(g,m);o.name=name;o.position.set(x,y,z);p.add(o);o.castShadow=false;o.receiveShadow=true;return o;
+ }
+ // Bearing surfaces on BOTH outer edges carry all four exact narrow/wide
+ // donor feet. The central bay stays physically open for lower leaf view.
+ const rails=[];
+ for(const x of [-.445,.445]){
+  rails.push(box('leaf-light | solid laminated side bearing',mount,x,TOP-.025,0,.08,.05,.8,oak));
+  box('leaf-light | shallow timber edge',mount,x,TOP-.0505,0,.073,.001,.788,edge);
+  box('leaf-light | steel side apron',mount,x,TOP-.084,0,.052,.064,.77,steel);
+  for(const z of [-.35,.35]){
+   box('leaf-light | steel upright',mount,x,.402,z,.044,.732,.044,steel);
+   box('leaf-light | floor bearing pad',mount,x,.018,z,.078,.036,.078,rubber);
+   box('leaf-light | upper upright socket',mount,x,.782,z,.058,.043,.058,metal);
+  }
+ }
+ for(const z of [-.386,.386])box('leaf-light | end-only cross rail',mount,0,TOP-.09,z,.81,.04,.035,steel);
+ const carrier=new T.Group();carrier.name='leaf-light | original specimen datum';carrier.position.set(0,TOP-sole*SCALE,0);carrier.scale.setScalar(SCALE);mount.add(carrier);
+ let model,panel,entry;const reject=()=>{for(const p of peers)p.door=old;entry?.remove();panel?.remove();model?.dispose();mount.removeFromParent();for(const x of resources)x.dispose?.();return null;};
+ try{
+ model=donor.buildApparatus(T,{parent:carrier,document:d});
+ if(!model)return reject();
+ let q=core.evaluateLeaf(core.DEFAULT_LIGHT),inspection=false,active=false,parked=false,near=false,nearImage=false,receipt=null,pending=null,held=null,editLease=null,afterRelease=null,disposed=false;
+ let angle={yaw:-.26,pitch:.72},viewName='front',zoom=1,notice='';
+ if(!q?.ok||!model.applySolution(q,false))return reject();
+ const anchor=new T.Object3D();anchor.name='leaf-light | original lesson observation anchor';anchor.position.set(0,.92,0);carrier.add(anchor);
+ const aim=()=>anchor.getWorldPosition(V()),eye=new T.OrthographicCamera(-1,1,1,-1,.005,8);
+ // Bind evidence to actual object submission within the one shared scene.
+ // A world frame counter alone cannot certify that a specific leaf label
+ // was submitted. No new geometry or renderer is introduced here.
+ const proofMeshes=[];
+ model.root.traverse(o=>{
+  if(!o.isMesh||!/^light-(?:leaf-(?:upper|lower)(?:-second)?|marker-(?:underside-)?ink-[AB])$/.test(o.name))return;
+  const previous=o.onAfterRender;proofMeshes.push([o,previous]);
+  o.onAfterRender=function(display,world,cam,...args){
+   previous?.call(this,display,world,cam,...args);
+   if(pending&&display===renderer&&world===scene&&cam===pending.cam&&pending.q===q&&pending.inspection===inspection)
+    pending.submitted.add(o);
+  };
+ });
+ const stationary=()=>F({solution:q,inspection,running:false});
+ let sessionState=stationary();
+ const node=(tag,id,txt)=>{const x=d.createElement(tag);if(id)x.id=id;if(txt!=null)x.textContent=txt;return x;};
+ const button=(id,txt,fn)=>{const b=node('button',id,txt);b.setAttribute('type','button');b.addEventListener('click',fn);return b;};
+ panel=node('section','leaf-hall-controls');panel.setAttribute('aria-label','叶片光照对照实验台');panel.hidden=true;
+ const head=node('div');head.className='leaf-hall-head';
+ const title=node('strong',null,'叶片光照对照'),nearButton=button('leaf-hall-near','近看',()=>setNear(!near));nearButton.setAttribute('aria-pressed','false');head.append(title,nearButton);
+ const results=node('div');results.className='leaf-hall-results';
+ const output={};for(const id of ['A','B']){const n=node('div'),lab=node('span',null,id),v=node('output','leaf-hall-read-'+id.toLowerCase(),'—');v.setAttribute('data-leaf-station',id);n.append(lab,v);results.append(n);output[id]=v;}
+ const verdict=node('output','leaf-hall-verdict','等待画面');verdict.setAttribute('role','status');
+ const actions=node('div');actions.className='leaf-hall-actions';
+ const reveal=button('leaf-hall-reveal','看证据',()=>command('reveal')),lift=button('leaf-hall-lift','取下遮片',()=>command('lift')),reset=button('leaf-hall-reset','复原',()=>command('reset'));
+ reveal.setAttribute('aria-pressed','false');lift.setAttribute('aria-pressed','false');lift.hidden=true;actions.append(reveal,lift,reset);
+ const params=node('details','leaf-hall-params');params.append(node('summary',null,'调整条件'));
+ const fields={},values={};
+ function select(key,label,rows){const l=node('label',null,label),s=node('select','leaf-hall-'+key);for(const [v,text] of rows){const o=node('option',null,text);o.value=v;s.append(o);}l.append(s);params.append(l);fields[key]=s;s.addEventListener('change',()=>{if(!change(key,s.value))syncInputs();});}
+ function range(key,label,min,max,step){const l=node('label',null,label),i=node('input','leaf-hall-'+key),o=node('output','leaf-hall-'+key+'-value','—');i.type='range';i.min=String(min);i.max=String(max);i.step=String(step);l.append(i,o);params.append(l);fields[key]=i;values[key]=o;i.addEventListener('input',()=>{if(!change(key,Number(i.value)))syncInputs();});}
+ select('mode','样本',[['same','同一片叶'],['different','不同叶片']]);select('start','起始信号',[['matched','均未检出'],['unknown','未确认']]);
+ range('angle','遮光条方向',-180,180,1);range('offset','遮光条位置',-.69,.69,.01);
+ const modes=node('div');modes.className='leaf-hall-views';modes.hidden=true;
+ const fixedButtons=[['front','正视'],['top','俯看'],['bottom','叶背']].map(([v,label])=>button('leaf-hall-'+v,label,()=>fixedView(v)));
+ const zoomOut=button('leaf-hall-zoom-out','−',()=>zoomBy(-.12)),zoomIn=button('leaf-hall-zoom-in','+',()=>zoomBy(.12));zoomOut.setAttribute('aria-label','缩小观察');zoomIn.setAttribute('aria-label','放大观察');modes.append(...fixedButtons,zoomOut,zoomIn);
+ const nav=node('div');nav.className='leaf-hall-neighbors';
+ const goMicro=button('leaf-hall-microscope','显微镜',()=>go(micro)),goFlower=button('leaf-hall-flower','十字花',()=>go(flower));nav.append(goMicro,goFlower);
+ panel.append(head,results,verdict,actions,params,modes,nav);controlsHost.append(panel);
+ // This explicit entry belongs only to the existing two biology benches.
+ // The hall-wide finder retains its original independent lesson links.
+ entry=button('biology-leaf-entry','前往叶光台',()=>go(station));entry.hidden=true;main.append(entry);
+ function syncInputs(){
+  for(const k of Object.keys(fields)){const v=String(q.state[k]);if(fields[k].value!==v)fields[k].value=v;}
+  text(values.angle,q.state.angle+'°');text(values.offset,(q.state.offset>0?'+':'')+q.state.offset.toFixed(2));
+  attr(fields.angle,'aria-valuetext',q.state.angle+'度');attr(fields.offset,'aria-valuetext',q.state.offset.toFixed(2));
+  text(reveal,q.state.revealed?'收起证据':'看证据');attr(reveal,'aria-pressed',q.state.revealed);
+  lift.hidden=!q.state.revealed;text(lift,inspection?'放回遮片':'取下遮片');attr(lift,'aria-pressed',inspection&&q.state.revealed);
+ }
+ const allCommands=[...Object.values(fields),reveal,lift,reset];
+ const text=(n,v)=>{if(n.textContent!==v)n.textContent=v;},attr=(n,k,v)=>{v=String(v);if(n.getAttribute(k)!==v)n.setAttribute(k,v);},remove=(n,k)=>{if(n.hasAttribute(k))n.removeAttribute(k);};
+ const statusFor=s=>s.covered===null?'遮片边缘':s.covered?'遮光':'受光';
+ function data(received,editable=false){
+  syncInputs();
+  for(const e of allCommands)e.disabled=!received&&!editable;
+  reset.disabled=!received&&!editable;
+  for(const e of fixedButtons)e.disabled=!near;zoomIn.disabled=zoom>=1.6;zoomOut.disabled=zoom<=.75;
+  nearButton.disabled=!near&&!valid(false);
+  text(nearButton,near?'返回漫游':'近看');attr(nearButton,'aria-pressed',near);
+  modes.hidden=!near;
+  if(!received){
+   for(const v of Object.values(output)){text(v,'—');remove(v,'data-signal');remove(v,'data-covered');}
+   text(verdict,notice||'等待同一画面');remove(verdict,'data-conclusion');remove(verdict,'data-reason');
+   attr(panel,'data-leaf-ready','false');return;
+  }
+  const read=evidence.leafReadout(q);
+  for(const [i,s] of q.samples.entries()){
+   const v=output[s.id],light=(inspection?'原':'')+statusFor(s),text=i?read.b:read.a;
+   const message=q.state.revealed&&s.signal!=='unknown'?light+' · '+text:q.state.revealed?text:light;
+   if(v.textContent!==message)v.textContent=message;attr(v,'data-signal',s.signal);attr(v,'data-covered',s.covered);
+  }
+  text(verdict,q.state.revealed?read.headline:(q.state.mode==='same'?'同叶':'异叶')+' · '+(q.state.start==='matched'?'起始均未检出':'起始未确认'));
+  attr(verdict,'data-conclusion',q.conclusion);attr(verdict,'data-reason',q.reason??'');
+  attr(panel,'data-leaf-ready','true');
+ }
+ function resetReceipt(){receipt=pending=null;}
+ function mounted(r){
+  if(disposed||!r||r.door!==door)return false;
+  const actual=o=>!!o&&scene.getObjectById(o.id)===o&&shown(o);
+  if(r===station)return mount.parent===hall&&carrier.parent===mount&&model.root.parent===carrier&&anchor.parent===carrier&&actual(mount)&&actual(anchor)&&actual(model.root);
+  if(!peers.includes(r)||!actual(r.anchor)||!actual(r.stationObject??r.anchor))return false;
+  const stage=r.stage?.root;
+  // The microscope intentionally hides its existing apparatus on a complete
+  // exit; an attached hidden microscope is still a valid future destination.
+  return !stage||(scene.getObjectById(stage.id)===stage&&(stage.visible!==false||r.hideStageOnExit===true));
+ }
+ const connected=(x,y)=>!!x&&!!y&&((x===station&&[...peers,station].includes(y))||(y===station&&peers.includes(x)));
+ const tripOwns=(x,y)=>connected(x,y)||(peers.includes(x)&&peers.includes(y)&&x!==y);
+ function healthy(x,y){return tripOwns(x,y)&&mounted(x)&&mounted(y)&&x.door===door&&y.door===door&&door.rects.includes(footprint);}
+ // Install one independent fourth bench hull without rewriting the original
+ // pair, via or leaf owner. All three existing peers share the same new
+ // immutable collider reference, and a failed later installation reverses it.
+ function extendHull(rect,extra){
+  if(disposed||extension||!extra?.anchor||extra.door!==door||scene.getObjectById(extra.anchor.id)!==extra.anchor||
+     ![...peers,station].every(r=>mounted(r))||!finite(rect?.minX,rect?.maxX,rect?.minZ,rect?.maxZ)||rect.minX>=rect.maxX||rect.minZ>=rect.maxZ||
+     door.rects.some(r=>rect.minX<r.maxX&&rect.maxX>r.minX&&rect.minZ<r.maxZ&&rect.maxZ>r.minZ))return null;
+  const prior=door,installed=F({...prior,rects:F([...prior.rects,F(rect)])});
+  door=installed;for(const r of [...peers,station,extra])r.door=installed;
+  extension={installed,prior,extra};
+  return F({door:installed,release(){
+   if(extension?.installed!==installed)return false;
+   for(const r of [...peers,station,extra])if(r.door===installed)r.door=prior;
+   door=prior;extension=null;return true;
+  }});
+ }
+ function free(p,extra=radius+.012){return finite(p?.x,p?.z)&&door.classify(p)==='inside'&&!door.rects.some(r=>p.x>r.minX-extra+1e-9&&p.x<r.maxX+extra-1e-9&&p.z>r.minZ-extra+1e-9&&p.z<r.maxZ+extra-1e-9);}
+ function line(a,b){
+  if(!free(a)||!free(b))return false;
+  const n=Math.max(1,Math.ceil(dist(a,b)/.05));let p=a;
+  for(let i=1;i<=n;i++){const q={x:a.x+(b.x-a.x)*i/n,z:a.z+(b.z-a.z)*i/n};p=motion.step(p,{dx:q.x-p.x,dz:q.z-p.z},door.rects,bounds,radius+.012);if(dist(p,q)>2e-6||!free(p))return false;}
+  return true;
+ }
+ function plan(a,b,at){if(!connected(a,b)||!healthy(a,b)||!free(at))return null;const target=b.view;if(line(at,target))return[ target ];if(line(at,via)&&line(via,target))return[via,target];return null;}
+ function nearPeer(from,p){
+  if(!free(p,radius)||!([station,...peers].includes(from)))return null;
+  // Preserve original two-seat E priority; new targets need their actual
+  // narrow working seat and a visitor no longer at the departure seat.
+  if(from!==station&&!from.benchReach&&dist(p,from.view)<.5)return null;
+  if(from===station&&dist(p,view)<.40)return null;
+  return [station,...peers].filter(x=>connected(from,x)&&x!==from&&healthy(from,x)&&dist(p,x.view)<.38).sort((a,b)=>dist(p,a.view)-dist(p,b.view))[0]??null;
+ }
+ function go(target){
+  const s=scope();if(!s.inRoom||s.busy||s.hidden||s.traveling||held||s.inspection||!healthy(s.room,target)||!plan(s.room,target,s.position))return false;
+  suspend();returnFocus();return requestRoute(target)===true;
+ }
+ function updateNav(){
+  const s=scope(),same=s.room===station,ok=!s.busy&&!s.hidden&&!s.traveling&&s.inRoom&&!s.inspection&&!s.drag&&!s.screenDrag;
+  const expose=ok&&(peers.includes(s.room)||same&&!s.atBench)&&healthy(s.room,station);
+  if(!expose&&d.activeElement===entry)returnFocus();
+  entry.hidden=!expose;entry.disabled=!expose;entry.textContent=same?'回到叶光台':'前往叶光台';
+  goMicro.disabled=!ok||!same||!healthy(station,micro);goFlower.disabled=!ok||!same||!healthy(station,flower);
+ }
+ const panelApi={element:panel,setVisible(v){
+   active=v===true;panel.hidden=!active;
+   if(!active){suspend();params.open=false;}
+   else data(false);
+ },update:()=>{}};
+ const stage={root:model.root,getWorldAnchor:aim,update:()=>true};
+ const session={getState:()=>sessionState};
+ const station={stationId:'biology-leaf-light',name:'生物馆',labName:'叶片光照对照',door,view,anchor,stage,stationObject:mount,session,controls:panelApi,
+  transactionalTransfer:true,otherStation:micro,transfer:via,approach:[],benchReach:p=>dist(p,view)<.40,returnAimOnEarlyAbort:true,
+  get pitch(){const a=aim();return Math.atan2(a.y-1.65,dist(view,a));},
+  cancelBenchAction:()=>suspend(),resumeMountedControls:true};
+ for(const p of peers)p.door=door;
+ if(!actualAnchorPreflight())return reject();
+ function actualAnchorPreflight(){return scene.getObjectById(micro.anchor.id)===micro.anchor&&scene.getObjectById(flower.anchor.id)===flower.anchor&&scene.getObjectById(anchor.id)===anchor;}
+ function base(){
+  const s=scope();return !disposed&&!parked&&active&&!panel.hidden&&mounted(station)&&s.room===station&&s.atBench&&s.inRoom&&!s.busy&&!s.hidden&&!s.traveling&&!s.inspection&&!s.drag&&!s.screenDrag&&s.renderer===renderer&&s.scene===scene&&s.focused!==false&&free(s.position,radius);
+ }
+ const rect=o=>{const r=o?.getBoundingClientRect?.();return r&&finite(r.left,r.top,r.width,r.height)&&r.width>0&&r.height>0?{left:r.left,top:r.top,width:r.width,height:r.height,right:r.left+r.width,bottom:r.top+r.height}:null;};
+ const rectKey=r=>[r.left,r.top,r.width,r.height].join('|');
+ function surface(){
+  if(!base()||root.hidden||canvas.hidden||root.isConnected===false||canvas.isConnected===false||renderer.domElement!==canvas||renderer.getRenderTarget?.()!=null||renderer.getScissorTest?.()===true)return null;
+  const r=rect(root),c=rect(canvas),gl=renderer.getContext?.(),frame=renderer.info?.render?.frame,w=gl?.drawingBufferWidth,h=gl?.drawingBufferHeight,v=d.defaultView?.visualViewport;
+  if(!r||!c||rectKey(r)!==rectKey(c)||r.width<30||r.height<30||!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||
+     !Number.isSafeInteger(frame)||!finite(w,h)||w<=0||h<=0||v&&(v.scale!==1||v.offsetLeft||v.offsetTop))return null;
+  const p=rect(panel);if(!p)return null;
+  return {gl,frame,r,w,h,p,key:[rectKey(r),rectKey(p),w,h].join('|')};
+ }
+ const pose=cam=>[...cam.matrixWorld.elements,...cam.projectionMatrix.elements];
+ function safeRegion(s){
+  const r=s.r,p=s.p,bar=rect(main.querySelector('.topbar'));let left=9,right=r.width-9,top=9,bottom=r.height-9;
+  if(bar&&bar.bottom>r.top)top=Math.max(top,Math.ceil(bar.bottom-r.top+6));
+  const pl=p.left-r.left,pt=p.top-r.top;
+  if(r.width>650&&pl>r.width*.45)right=Math.min(right,Math.floor(pl-7));
+  else bottom=Math.min(bottom,Math.floor(pt-7));
+  return right-left>=90&&bottom-top>=84?{left,right,top,bottom}:null;
+ }
+ function eyeFor(s){
+  const area=safeRegion(s);if(!area)return null;
+  const q0=angle,dir=V(Math.sin(q0.yaw)*Math.cos(q0.pitch),Math.sin(q0.pitch),Math.cos(q0.yaw)*Math.cos(q0.pitch)).transformDirection(model.root.matrixWorld);
+  const up=V(-Math.sin(q0.yaw)*Math.sin(q0.pitch),Math.cos(q0.pitch),-Math.cos(q0.yaw)*Math.sin(q0.pitch)).transformDirection(model.root.matrixWorld);
+  const target=aim(),points=[];let depth=0;
+  for(const x of [-6.3,6.3])for(const y of [-.13,2])for(const z of (q.state.mode==='same'?[-2.55,2.55]:[-5.2,5.2])){
+   const p=model.root.localToWorld(V(x,y,z));points.push(p);depth=Math.max(depth,Math.abs(p.clone().sub(target).dot(dir)));
+  }
+  // Orthographic optics can approach the underside through the real open
+  // central bay instead of placing an observation camera below the floor.
+  eye.position.copy(target).addScaledVector(dir,Math.max(.38,depth+.065));eye.up.copy(up);eye.lookAt(target);eye.updateMatrixWorld(true);
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(const p of points){const c=p.clone().applyMatrix4(eye.matrixWorldInverse);x0=Math.min(x0,c.x);x1=Math.max(x1,c.x);y0=Math.min(y0,c.y);y1=Math.max(y1,c.y);}
+  const whole=Math.min((area.right-area.left-6)/(x1-x0),(area.bottom-area.top-6)/(y1-y0))*.97;
+  let px=whole*zoom,mx=(x0+x1)/2,my=(y0+y1)/2;
+  // On a small screen, the existing + control should enlarge the specimen
+  // evidence rather than the unused outer frame. Keep the real camera pose,
+  // model, both tags and both stained surfaces; interpolate the projection
+  // from the whole bench, so every intermediate zoom has the same identity.
+  // Unknown/hidden signals and uninspected or wide views keep the old fit.
+  if(inspection&&s.r.width<=650&&zoom>1&&q.samples.every(v=>v.signal==='detected'||v.signal==='not-detected')){
+   let lx=Infinity,hx=-Infinity,ly=Infinity,hy=-Infinity,n=0;
+   for(const key of ['A','B'])for(const part of ['light-marker-ink-','light-marker-underside-ink-','light-specimen-dye-upper-','light-specimen-dye-lower-']){
+    const o=model.root.getObjectByName(part+key);if(!o?.isMesh||!shown(o))continue;
+    const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const box=g.boundingBox;if(!box||box.isEmpty())continue;
+    for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+     const p=o.localToWorld(V(x,y,z)).applyMatrix4(eye.matrixWorldInverse);
+     lx=Math.min(lx,p.x);hx=Math.max(hx,p.x);ly=Math.min(ly,p.y);hy=Math.max(hy,p.y);
+    }
+    n++;
+   }
+   if(n===8&&hx>lx&&hy>ly){
+    const fitted=Math.min((area.right-area.left-18)/(hx-lx),(area.bottom-area.top-18)/(hy-ly),whole*3.2);
+    if(Number.isFinite(fitted)&&fitted>whole*1.6){
+     // Blend away smoothly whenever an orbit angle makes the evidence span
+     // too broad; this also avoids a camera-centre jump at the fit boundary.
+     const t=(zoom-1)/.6,mix=Math.min(1,(fitted/whole-1.6)/.5),
+       first=px*(1-mix)+whole*(1-t)*mix,last=fitted*t*mix;
+     px=first+last;mx=(mx*first+(lx+hx)*.5*last)/px;my=(my*first+(ly+hy)*.5*last)/px;
+    }
+   }
+  }
+  if(!(px>0&&Number.isFinite(px)))return null;
+  const cx=mx+(s.r.width/2-(area.left+area.right)/2)/px,cy=my+((area.top+area.bottom)/2-s.r.height/2)/px;
+  eye.left=cx-s.r.width/(2*px);eye.right=cx+s.r.width/(2*px);eye.top=cy+s.r.height/(2*px);eye.bottom=cy-s.r.height/(2*px);eye.updateProjectionMatrix();return eye;
+ }
+ function worldProject(point,cam,s){const p=point.clone().project(cam);return {x:s.r.left+(p.x+1)*s.r.width/2,y:s.r.top+(1-p.y)*s.r.height/2,z:p.z};}
+ function onCanvas(x,y){
+  if(!finite(x,y))return false;
+  const s=surface();if(!s||x<s.r.left||x>=s.r.right||y<s.r.top||y>=s.r.bottom)return false;
+  const top=d.elementFromPoint?.(x,y);return top===canvas||top===root;
+ }
+ function ray(x,y,cam,s){const cast=new T.Raycaster();cast.setFromCamera({x:(x-s.r.left)*2/s.r.width-1,y:1-(y-s.r.top)*2/s.r.height},cam);
+  const forward=cam.getWorldDirection(V()),cos=cast.ray.direction.dot(forward);
+  if(!(cos>0))return null;cast.near=Math.max(0,cam.near/cos);cast.far=cam.far/cos;return cast;
+ }
+ const hitMat=h=>Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex??0]:h.object.material,
+  opaque=h=>{const m=hitMat(h);return h.object.isMesh&&shown(h.object)&&m?.visible!==false&&m?.colorWrite!==false&&m?.depthTest!==false&&m?.depthWrite!==false&&!m?.transparent&&m?.opacity>=.999;};
+ // All physical world solids can occlude. Exclude only non-physical
+ // transparent layers, not whole neighboring stations or the supporting beams.
+ function blocked(cast,hit){const far=cast.far;try{cast.far=Math.min(far,hit.distance-1e-6);if(cast.far<=cast.near)return false;return cast.intersectObject(scene,true).some(opaque);}finally{cast.far=far;}}
+ function labelSeen(eye,s,id,submitted){
+  for(const part of ['light-marker-ink-','light-marker-underside-ink-']){
+   const o=model.root.getObjectByName(part+id);if(!o?.isMesh||!shown(o)||!submitted.has(o))continue;
+   const p=worldProject(o.getWorldPosition(V()),eye,s);
+   if(Math.abs(p.z)>=1||p.x<s.r.left+2||p.x>s.r.right-2||p.y<s.r.top+2||p.y>s.r.bottom-2||!onCanvas(p.x,p.y))continue;
+   const cast=ray(p.x,p.y,eye,s),hit=cast?.intersectObject(o,false)[0];
+   if(hit&&!blocked(cast,hit))return true;
+  }
+  return false;
+ }
+ function valid(requireObserved=true){
+  const s=surface(),r=receipt;return !!(s&&r&&r.q===q&&r.inspection===inspection&&r.near===near&&r.surface.gl===s.gl&&r.surface.key===s.key&&r.surface.frame===s.frame&&equal(r.pose,pose(r.cam))&&equal(r.model,model.root.matrixWorld.elements)&&(!requireObserved||r.observed));
+ }
+ function editAllowed(key){const s=surface(),e=editLease;return !!(s&&e&&e.key===key&&e.receipt.surface.gl===s.gl&&e.receipt.surface.frame===s.frame&&e.receipt.surface.key===s.key&&e.receipt.near===near&&equal(e.receipt.pose,pose(e.receipt.cam)));}
+ function syncModel(next,show){
+  if(!next?.ok||!model.applySolution(next,show))return false;
+  q=next;inspection=show===true&&q.state.revealed;sessionState=stationary();resetReceipt();return true;
+ }
+ function sameState(a,b){return ['mode','start','angle','offset','revealed'].every(k=>a.stateExact[k]===b.stateExact[k]);}
+ function restore(s){if(s&&(!sameState(s.q,q)||s.inspection!==inspection))syncModel(s.q,s.inspection);}
+ function endInput(cancel=true){
+  const p=held;held=null;
+  if(p){
+   if(cancel&&p.shown)restore(p.shown);
+   try{if(root.hasPointerCapture?.(p.id))root.releasePointerCapture(p.id);}catch(_){}
+  }
+  if(cancel&&afterRelease){restore(afterRelease);afterRelease=null;}
+  editLease=null;
+ }
+ function change(k,value){
+  if(!(valid()||editAllowed(k))||!Object.hasOwn(fields,k))return false;
+  const prior=valid()?receipt:editLease.receipt;endInput(true);
+  const n=core.evaluateLeaf({...q.state,[k]:value,revealed:false});if(!n.ok)return false;
+  if(sameState(q,n)){syncInputs();return true;}
+  if(!syncModel(n,false))return false;editLease={key:k,receipt:prior};notice='';data(false,true);return true;
+ }
+ function command(k){
+  if(!valid())return false;
+  endInput(true);let n=q,show=inspection;
+  if(k==='reveal'){n=core.evaluateLeaf({...q.state,revealed:!q.state.revealed});show=false;}
+  else if(k==='lift'){if(!q.state.revealed)return false;show=!inspection;}
+  else if(k==='reset'){n=core.evaluateLeaf(core.DEFAULT_LIGHT);show=false;angle={yaw:-.26,pitch:.72};viewName='front';zoom=1;}
+  else return false;
+  if(!syncModel(n,show))return false;notice='';data(false);return true;
+ }
+ function setNear(next){
+  if(next&&!valid(false)||!next&&!near)return false;
+  endInput(true);resetReceipt();near=next===true;root.classList.toggle('leaf-hall-near',near);
+  if(near){angle={yaw:-.26,pitch:.72};viewName='front';zoom=1;}
+  data(false);returnFocus();return true;
+ }
+ function fixedView(name,resetZoom=false){
+  if(!near||!['front','top','bottom'].includes(name))return false;
+  endInput(true);resetReceipt();if(resetZoom)zoom=1;viewName=name;angle={yaw:-.26,pitch:name==='front'?.72:name==='top'?Math.PI/2:-Math.PI/2};data(false);returnFocus();return true;
+ }
+ function zoomBy(v){if(!near)return false;endInput(true);resetReceipt();zoom=Math.max(.75,Math.min(1.6,Math.round((zoom+v)*100)/100));data(false);return true;}
+ function retire(){endInput(true);resetReceipt();notice='';}
+ function suspend(){retire();near=false;root.classList.remove('leaf-hall-near');data(false);}
+ function activate(){if(!mounted(station))return false;parked=false;panelApi.setVisible(true);return true;}
+ function prepare(walker){
+  const s=surface();if(!s){if(held||afterRelease)retire();else resetReceipt();data(false);return null;}
+  const c=near?eyeFor(s):walker;if(!c){retire();data(false);return null;}
+  const p=pose(c);
+  if(held&&(held.surface!==s.key||held.gl!==s.gl||(held.kind!=='turn'&&!equal(held.pose,p)))){retire();data(false);return null;}
+  const t={q,inspection,near,cam:c,surface:s,pose:p,model:model.root.matrixWorld.elements.slice(),submitted:new Set()};pending=t;
+  if(near)nearImage=true;return t;
+ }
+ function present(t){
+  const s=surface();
+  if(!s||pending!==t||t.q!==q||t.inspection!==inspection||t.near!==near||s.gl!==t.surface.gl||s.key!==t.surface.key||s.frame<=t.surface.frame||!(renderer.info?.render?.triangles>0)||!t.submitted.size||!equal(t.pose,pose(t.cam))||!equal(t.model,model.root.matrixWorld.elements)){
+   if(held||afterRelease)retire();else resetReceipt();data(false);return false;
+  }
+  const observed=labelSeen(t.cam,s,'A',t.submitted)&&labelSeen(t.cam,s,'B',t.submitted);
+  receipt={...t,surface:s,observed};pending=null;editLease=null;
+  if(held)held.shown={q,inspection};
+  if(afterRelease)afterRelease=null;
+  notice=observed?'':'换视角看清 A、B';
+  data(observed);
+  if(!near)nearImage=false;
+  return true;
+ }
+ function ordinaryDraw(){nearImage=false;}
+ function pickShade(x,y,requireTop,p){
+  const s=surface();if(!s||!onCanvas(x,y))return null;
+  const cast=ray(x,y,p.cam,s),hit=cast&&model.pickShadeRay(cast,{topOnly:requireTop});
+  if(!hit)return null;
+  const same=cast.intersectObject(hit.cover,false)[0];
+  return same&&!blocked(cast,same)?hit:null;
+ }
+ const kindOk=k=>['mouse','pen','touch'].includes(k);
+ function capture(e){try{root.focus({preventScroll:true});root.setPointerCapture(e.pointerId);return root.hasPointerCapture(e.pointerId);}catch(_){return false;}}
+ function pointerDown(e){
+  if(!near)return nearImage;
+  if(held)return true;
+  if(!valid(false)||!onCanvas(e.clientX,e.clientY)||e.isPrimary!==true||!kindOk(e.pointerType)||e.button!==0||e.buttons!==1||!finite(e.timeStamp,e.pointerId))return true;
+  const t=receipt,s=t.surface,cast=ray(e.clientX,e.clientY,t.cam,s);
+  const hit=pickShade(e.clientX,e.clientY,false,t),top=hit&&pickShade(e.clientX,e.clientY,true,t);
+  if(!capture(e))return true;
+  const m=model.root.matrixWorld.clone(),inverse=m.clone().invert(),
+    initial=hit?hit.point.clone().applyMatrix4(inverse):null;
+  held={id:e.pointerId,type:e.pointerType,time:e.timeStamp,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,
+    kind:top?'mask':hit&&q.state.revealed&&!inspection?'tap':'turn',hit:hit?.cover??null,specimen:hit?.specimenId,canLift:!!hit&&q.state.revealed&&!inspection,
+    initial,inverse,matrix:m,plane:initial?new T.Plane(V(0,1,0),-initial.y):null,offset:q.state.offset,normal:q.mask.normal,
+    surface:s.key,gl:s.gl,cam:t.cam,pose:t.pose,shown:{q,inspection},moved:false};
+  return true;
+ }
+ function owns(e,p,up=false){
+  const s=surface();let captured=false;try{captured=root.hasPointerCapture(p.id);}catch(_){}
+  return !!(captured&&held===p&&s&&s.key===p.surface&&s.gl===p.gl&&p.matrix.equals(model.root.matrixWorld)&&
+   e.pointerId===p.id&&e.pointerType===p.type&&e.isPrimary===true&&finite(e.timeStamp,e.clientX,e.clientY)&&e.timeStamp>=p.time&&e.buttons===(up?0:1)&&
+   (p.kind==='turn'||equal(p.pose,pose(p.cam)))&&onCanvas(e.clientX,e.clientY));
+ }
+ function sample(e,p,up=false){
+  if(!owns(e,p,up))return false;p.time=e.timeStamp;
+  const dx=e.clientX-p.x,dy=e.clientY-p.y;
+  if(!p.moved&&Math.hypot(dx,dy)<4)return true;p.moved=true;
+  if(p.kind==='tap')p.kind='turn';
+  if(p.kind==='turn'){
+   const dx0=e.clientX-p.lastX,dy0=e.clientY-p.lastY;p.lastX=e.clientX;p.lastY=e.clientY;
+   if(!dx0&&!dy0)return true;angle={yaw:wrap(angle.yaw-dx0*Math.PI/300),pitch:wrap(angle.pitch+dy0*Math.PI/300)};viewName='orbit';resetReceipt();data(false);return true;
+  }
+  const r=surface(),cast=ray(e.clientX,e.clientY,p.cam,r);if(!cast)return false;
+  const local=cast.ray.clone().applyMatrix4(p.inverse);if(local.direction.y>-.98)return false;
+  const contact=local.intersectPlane(p.plane,V());if(!contact)return false;
+  const shift=((contact.x-p.initial.x)*p.normal.x-(contact.z-p.initial.z)*p.normal.y)/donor.SCALE;
+  const [lo,hi]=core.LIMITS.offset,next=Math.max(lo,Math.min(hi,Math.round((p.offset+shift)*100)/100));
+  if(next!==q.state.offset){const n=core.evaluateLeaf({...q.state,offset:next,revealed:false});if(!syncModel(n,false))return false;data(false);}
+  return true;
+ }
+ function pointerMove(e){
+  const p=held;if(!p)return near||nearImage;if(e.pointerId!==p.id)return near;
+  if(e.pointerType!==p.type||e.timeStamp<p.time)return true;
+  if(!sample(e,p))retire();return true;
+ }
+ function pointerEnd(e,type){
+  const p=held;if(!p)return near||nearImage;if(e.pointerId!==p.id)return near;
+  if(type==='lostpointercapture'){let present=false;try{present=root.hasPointerCapture?.(p.id)===true;}catch(_){}if(!present)retire();return true;}
+  if(e.pointerType!==p.type||e.timeStamp<p.time)return true;
+  if(type!=='pointerup'||e.button!==0||!sample(e,p,true)){retire();data(false);return true;}
+  const t=p.canLift&&!p.moved&&valid()&&pickShade(e.clientX,e.clientY,false,receipt)?.cover===p.hit;
+  held=null;try{if(root.hasPointerCapture?.(p.id))root.releasePointerCapture(p.id);}catch(_){}
+  if(t){if(syncModel(q,true)){afterRelease=p.shown;data(false);}}
+  else if(p.shown&&(p.shown.q!==q||p.shown.inspection!==inspection))afterRelease=p.shown;
+  return true;
+ }
+ function secondContact(e){if(held&&e.pointerId!==held.id){retire();data(false);return true;}return false;}
+ function key(e){
+  if(!near&&!nearImage)return false;
+  const k=String(e.key||'').toLowerCase(),zoomKey=['+','=','-'].includes(k);
+  // A real plus key may require Shift. Other modified keys keep their prior owner.
+  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey&&k!=='+')return false;
+  if(k==='escape'){
+   if(held){retire();data(false);}else if(near)setNear(false);
+   e.preventDefault();return true;
+  }
+  if(e.target?.matches?.('input,select,textarea,button,[contenteditable]'))return false;
+  // The standalone view uses +/-0.15 keyboard zoom. Keep the separate
+  // native button step and the shared viewport/focus/capture ownership.
+  if(zoomKey){if(e.target!==root||e.keyCode===229)return false;e.preventDefault();if(near)zoomBy(k==='-'?-.15:.15);return true;}
+  if(!nearKeys.has(k))return false;e.preventDefault();
+  if(!near)return true;
+  if(k==='home'){fixedView('front',true);return true;}
+  const a={arrowleft:[-.20,0],arrowright:[.20,0],arrowup:[0,.20],arrowdown:[0,-.20]}[k];
+  if(a&&!held){resetReceipt();angle={yaw:wrap(angle.yaw+a[0]),pitch:wrap(angle.pitch+a[1])};viewName='orbit';data(false);}return true;
+ }
+ function adjustLayout(){retire();data(false);}
+ function park(){parked=true;suspend();}
+ function resume(){parked=false;resetReceipt();data(false);}
+ function dispose(){if(disposed)return;if(extension){const {installed,prior,extra}=extension;for(const r of [...peers,station,extra])if(r.door===installed)r.door=prior;door=prior;extension=null;}disposed=true;suspend();entry.remove();panel.remove();for(const [o,before] of proofMeshes)o.onAfterRender=before;model.dispose();mount.removeFromParent();for(const x of resources)x.dispose?.();if(micro.door===door)micro.door=old;if(flower.door===door)flower.door=old;}
+ syncInputs();data(false);
+ return F({station,connected,tripOwns,healthy,mounted,nearPeer,plan,extendHull,activate,prepare,present,ordinaryDraw,updateNav,adjustLayout,suspend,park,resume,dispose,key,pointerDown,pointerMove,pointerEnd,secondContact,root:mount,model,
+  get near(){return near;},get image(){return nearImage;},get holding(){return !!held;},get state(){return sessionState;}});
+ }catch(error){reject();throw error;}
+}
+return F({install});
+});

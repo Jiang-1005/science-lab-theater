@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>自由实验场 · 三维力学与对照测量</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="mast"><div class="branding"><div class="brand-mark" aria-hidden="true">◈</div><div><h1>自由实验场</h1></div></div><div class="mast-right"><span class="status" id="status">载入力学引擎</span><a href="../index.html">实验剧场</a><a href="../public-guide.html#sandbox">模型与使用边界</a></div></header>
+<main class="shell">
+<section class="toolbar" aria-label="实验操作"><div class="tools"><button id="bounce" class="feature" type="button">回弹对照</button><button id="example" type="button">斜坡撞骨牌</button><button id="pendulum" type="button">绳摆</button><button id="spring" type="button">弹簧</button><button id="collision" type="button">三球碰撞</button><button id="clear" type="button" class="quiet">＋ 空场</button></div><div class="tools right"><button id="run" type="button" class="primary">运行</button><button id="step" type="button">单步</button><button id="undo" type="button" disabled>撤销编辑</button><button id="reset" type="button">返回初始布局</button></div></section>
+<section id="bouncePanel" class="protocol" aria-label="回弹对照实验" hidden>
+<div class="protocol-main"><h2>小球第一次回弹，能越过 2.30 m 吗？</h2><p>固定释放高度和平台；只改小球的恢复系数 e。先运行低回弹，保存为 A，再切到高回弹，运行并保存 B。</p></div>
+<div class="protocol-choices"><div class="tools"><button id="soft" type="button" aria-pressed="true">低回弹 · e = 0.05</button><button id="bouncy" type="button" aria-pressed="false">高回弹 · e = 0.85</button></div><p id="bounceLive" class="lesson-state" role="status"></p></div>
+</section>
+<div class="work">
+<aside class="rack"><h2>器材架</h2><p class="support">点器材，再点击场地放置。不需要按题目规定搭。</p><div id="parts" class="parts"></div><div class="subpanel"><div class="over">SCENE FILES</div><div class="tools"><button id="save" type="button">导出场景</button><button id="load" type="button">导入</button><input id="file" type="file" accept=".json,application/json" hidden></div></div></aside>
+<div class="middle">
+<section class="viewport" aria-label="可搭建的三维实验场">
+<canvas id="stage" tabindex="0" aria-label="点击空场放器材，拖动器材移动，拖背景旋转，滚轮缩放"></canvas>
+<div class="spatial"><span class="green-dot"></span> <span id="modeText">编辑状态</span><span class="divider">/</span><span id="time">0.00 s</span></div>
+<div class="camera-tools"><button id="overview" type="button">等轴</button><button id="top" type="button">俯视</button><button id="bottom" type="button">仰视</button><button id="turn-yaw" type="button" aria-label="水平旋转十五度">横转</button><button id="turn-pitch" type="button" aria-label="竖直旋转十五度">竖转</button><button id="zoomIn" aria-label="放大" type="button">＋</button><button id="zoomOut" aria-label="缩小" type="button">－</button></div>
+<p id="camera-status" aria-live="off">拖动背景旋转，右键拖动平移。</p><div id="empty" hidden><span>一块空场</span><b>搭点什么，再让它动起来。</b></div>
+<div class="gate-mark" id="gateMark" hidden>标线 2.30 m · 不参与碰撞</div><div class="viewport-footer"><div id="feedback" aria-live="polite">点选器材查看读数。</div><span>底板 44 × 44 m <i>·</i> 网格间隔 1 m</span></div>
+</section>
+<section class="meter" aria-label="对照测量工作台">
+<div class="meter-head"><div><h2 id="measurement">速度曲线</h2></div><div class="meter-actions"><button id="freeze" type="button" disabled>保存为 A 组</button><button id="freeze-b" type="button" disabled>保存为 B 组</button><button id="csv" type="button" disabled>导出 CSV</button></div></div>
+<div class="metrics"><div><label>速度大小 · 引擎值</label><div id="mv">—</div></div><div><label>质心高度 · 引擎值</label><div id="my">—</div></div><div><label>平动动能 · 推算值</label><div id="me">—</div></div></div>
+<p class="measure-note" id="velocity-components" hidden></p>
+<div class="toolbar-chart"><div class="metrics-switch" role="group" aria-label="绘制物理量"><button type="button" data-metric="v" aria-pressed="true">速度</button><button type="button" data-metric="y" aria-pressed="false">质心高度</button><button type="button" data-metric="e" aria-pressed="false">平动动能</button></div><button id="erase" type="button" disabled>清除 A / B</button></div>
+<div class="compare-info"><p><i class="baseline-line"></i><strong>A 组</strong> <span id="baselineStatus">未保存</span></p><p><i class="trial-line"></i><strong>当前组</strong> <span id="trialStatus">未运行</span></p><output id="compare-state"></output></div>
+<svg id="plot" role="img" aria-label="选中器材的速度随模拟时间变化"></svg>
+<p class="measure-note">曲线用同一坐标轴。常规求解步长 1/120 s，常规曲线采样约 30 Hz；平动动能按 ½mv² 推算，不含转动动能。重新运行不覆盖已保存的 A / B；当前曲线不是已保存 B。</p>
+</section>
+</div>
+<aside class="inspector"><h2>参数与连接</h2>
+<label class="wide-label">全场重力 <input id="gravity" type="number" value="9.81" min="0" max="24" step="0.01"><span>m/s²</span></label>
+<div class="subpanel"><label class="stack-label">选中器材<select id="objects" aria-label="选中器材"></select></label><div id="fields" class="fields"></div>
+<div class="tools mini"><button id="dup" type="button" disabled>复制</button><button id="del" type="button" disabled>移除</button></div></div>
+<div class="subpanel connections"><div class="over">CONNECT / 部件约束</div><label class="stack-label">另一端<select id="target" aria-label="选择连接的另一端"></select></label>
+<div class="fields link-fields"><label>绳长或弹簧原长 / m<input id="length" type="number" min=".08" max="25" step=".05" placeholder="当前距离"></label><label>弹簧 k / N·m⁻¹<input id="stiffness" type="number" min="1" max="240" step="1" value="37"></label></div>
+<div class="tools mini"><button data-link="hinge" type="button">Z轴铰链</button><button data-link="rope" type="button">限长绳</button><button data-link="spring" type="button">弹簧</button></div>
+<div id="joint-list" aria-label="已有连接"></div></div></aside>
+</div>
+<footer><span>运行中不改初始条件。返回初始布局后再编辑。右键拖拽平移视角。</span><span>Rapier 0.19.3 · 单一库仑摩擦系数 · 仅模拟刚体力学</span></footer>
+</main>
+<script>var exports={};</script><script src="vendor/rapier.js"></script><script>window.BenchRapier=exports;delete window.exports;</script><script src="../exhibits/vendor/three.min.js"></script><script src="../fluids/buoyancy-orbit.js"></script><script src="sandbox-orbit.js"></script><script src="physics.js"></script><script src="measurements.js"></script><script src="sandbox-observations.js"></script><script src="lab.js"></script>
+</body></html>

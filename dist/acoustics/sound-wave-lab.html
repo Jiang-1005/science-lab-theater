@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>音调和振幅 · 科学实验剧场</title>
+<link rel="stylesheet" href="sound-wave-lab.css"><script defer src="sound-wave-core.js"></script><script defer src="sound-wave-diagram.js"></script><script defer src="sound-wave-audio.js"></script><script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="../exhibits/apparatus-viewport.js"></script><script defer src="sound-wave-instrument.js"></script><script defer src="sound-wave-lab.js"></script></head>
+<body><a class="skip" href="#sw-lab">跳到教具</a><header class="mast"><h1>音调和振幅</h1><div class="mast-actions"><a href="../learning/routes.html?route=optics&amp;node=sound-pitch-amplitude#route-workbench">知识路径</a><a href="../index.html" aria-label="返回科学实验剧场首页">首页</a><button id="sw-full" type="button" aria-label="投屏全屏">投屏</button></div></header>
+<main><p id="sw-full-note" class="status" role="status"></p>
+<div class="lab" id="sw-lab">
+<section class="stage" aria-label="两轨共享刻度的波形">
+<div class="toolbar stage-tools"><h2>音调和振幅</h2><div id="sw-view-tools" class="row model-tabs" role="group" aria-label="展示" hidden><button type="button" id="sw-physical" aria-pressed="false">器材</button><button type="button" id="sw-coil" aria-pressed="false" title="放大原音圈、引线与磁极；可转动，也可拖动相位观察">音圈特写</button><button type="button" id="sw-wave" aria-pressed="true">波形</button></div><div class="row presets"><button type="button" id="sw-frequency-case">只改频率</button><button type="button" id="sw-amplitude-case">只改振幅</button><button type="button" id="sw-timbre-case" aria-pressed="false">比音色</button></div><div class="row observation"><label for="sw-windowMs">观察窗</label><select id="sw-windowMs"><option value="5">5 ms</option><option value="10" selected>10 ms</option><option value="20">20 ms</option></select><button id="sw-exit-full" type="button" hidden>退出全屏</button></div></div>
+<div id="sw-model" class="model-tray" hidden><canvas id="sw-canvas" tabindex="0" aria-label="扬声器和模型麦克风。可拖动环视，或用方向键旋转。"></canvas><span id="sw-visual-note" class="model-science-note">膜片慢动作示意 · 未录音</span></div>
+<div id="sw-phase-tools" class="phase-tools" hidden>
+  <select id="sw-phase-track" aria-label="手动看膜片的轨道"><option value="a" selected>A 轨</option><option value="b">B 轨</option></select>
+  <input id="sw-phase" type="range" min="0" max="360" step="1" value="0" aria-label="膜片相位，无声手动观察" aria-valuetext="0 度，平衡位">
+  <output id="sw-phase-read" for="sw-phase sw-phase-track" aria-live="off" title="无声观察；数值是相对位移，不是毫米"><span id="sw-phase-angle">相位 0°</span><span id="sw-phase-offset">平衡位</span></output>
+  <div class="scope-tools"><button id="sw-scope-run" type="button" title="用原膜片无声慢放当前观察窗；暂停后可切换 A、B 对照同一时刻">慢放此窗</button><output id="sw-scope-read" aria-live="off"></output></div>
+</div>
+<div id="sw-diagram"></div></section>
+<aside class="panel" aria-label="对照参数">
+<h2>只改一个量</h2>
+<form id="sw-form" novalidate>
+<div class="tracks" id="sw-pure-fields"><fieldset><legend>A 轨</legend><div class="track-fields"><label>频率 <small>Hz</small><input id="sw-a-frequency" type="number" min="120" max="880" step="any" inputmode="decimal" value="220"></label><label><span class="relative-label">相对</span>振幅 <small>0–1</small><input id="sw-a-amplitude" type="number" min="0" max="1" step="any" inputmode="decimal" value="0.35"></label></div></fieldset>
+<fieldset><legend>B 轨</legend><div class="track-fields"><label>频率 <small>Hz</small><input id="sw-b-frequency" type="number" min="120" max="880" step="any" inputmode="decimal" value="440"></label><label><span class="relative-label">相对</span>振幅 <small>0–1</small><input id="sw-b-amplitude" type="number" min="0" max="1" step="any" inputmode="decimal" value="0.35"></label></div></fieldset></div>
+<div class="row timbre-tools" id="sw-timbre-tools" hidden><label for="sw-timbre-b">B 轨：三次谐波与基频的振幅比</label><select id="sw-timbre-b"><option value="sine">0%（纯音）</option><option value="harmonic25">25%</option><option value="third" selected>50%</option><option value="harmonic75">75%</option><option value="harmonic100">100%</option></select><label for="sw-timbre-phase">B 轨：三次谐波初相</label><select id="sw-timbre-phase" aria-label="B 轨三次谐波初相"><option value="0" selected>0°</option><option value="180">180°（反相）</option></select></div>
+<div class="row desk-actions"><button id="sw-apply" type="submit" class="primary">应用参数</button><button type="button" id="sw-play-a">播放 A</button><button type="button" id="sw-play-b">播放 B</button><button type="button" id="sw-stop" disabled>停止播放</button></div>
+</form>
+<section class="evidence" aria-label="频率和振幅的定量对照"><div class="toolbar"><h2>对照读数</h2></div>
+<table><thead><tr><th scope="col">轨</th><th scope="col" id="sw-f-label">频率</th><th scope="col" id="sw-a-label">相对振幅</th><th scope="col" aria-label="按设置计算的周期">周期</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td id="sw-a-fread">—</td><td id="sw-a-aread">—</td><td><span id="sw-a-period">—</span><small class="window-cycle-count" id="sw-a-window-cycles" title="从观察窗起点数到基波同一相位，只计完整周期。按设定频率换算，不从采样估频。">—</small></td></tr><tr><th scope="row">B</th><td id="sw-b-fread">—</td><td id="sw-b-aread">—</td><td><span id="sw-b-period">—</span><small class="window-cycle-count" id="sw-b-window-cycles" title="从观察窗起点数到基波同一相位，只计完整周期。按设定频率换算，不从采样估频。">—</small></td></tr>
+</tbody></table><p id="sw-input-note" class="status" role="status"></p><p id="sw-audio-note" class="status" role="status">默认安静。先调低设备音量，点按只播一小段。</p><details class="comparison-notes"><summary>读数说明</summary><p id="sw-reading" class="status"></p><p class="status stage-note">上下波形共用时间和相对振幅刻度。图是计算出的合成波形，不是麦克风录音。</p></details></section>
+</aside>
+</div>
+<footer><details><summary>模型边界</summary><p>纯音对照使用固定初相；音色对照可反转 B 轨的三次谐波初相。相对振幅只说明数字波形幅度，不是分贝或实际耳边响度。零幅没有可观察的周期。这里不录音、不考察传播，也不替代实物振动实验。</p><p><a href="https://www.w3.org/TR/webaudio-1.0/">W3C Web Audio 规范</a></p></details><a href="../learning/routes.html?route=optics&amp;node=sound-pitch-amplitude#route-workbench">返回知识路径</a></footer></main></body></html>

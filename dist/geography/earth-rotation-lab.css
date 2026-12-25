@@ -1,0 +1,37 @@
+:root{color-scheme:light;--ink:#182e43;--soft:#435f79;--line:#d0dfeb;--bg:#eef5fa;--blue:#205e97;--a:#9b4906;--b:#5b42a0;--pad:clamp(11px,1.5vw,20px);font:16px/1.45 system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}[hidden]{display:none!important}body,h1,h2,p{margin:0}a{color:var(--blue)}h1{font-size:clamp(1.6rem,3.65vw,2.9rem);letter-spacing:-.038em;line-height:1.12}h2{font-size:1.08rem}
+button,input,select{font:inherit;color:inherit;min-width:0}button,input[type=text],select{min-height:44px;padding:.38rem .62rem;border:1px solid #aebfce;border-radius:.62rem;background:#fff}button{cursor:pointer}button:disabled{opacity:.53;cursor:default}[aria-pressed=true]{border-color:#91b8dc;background:#e6f1ff;font-weight:720}.primary{background:var(--blue);border-color:var(--blue);color:white}
+:where(a,input,button,select,summary,canvas):focus-visible{outline:3px solid #226bad;outline-offset:3px}input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--blue);margin:0;vertical-align:middle}input[type=range]{height:44px;width:100%;margin:0;accent-color:var(--blue)}input[aria-invalid=true]{border-color:#9e3322}.error{color:#932c1c;font-size:.86rem;overflow-wrap:anywhere;margin-top:.38rem}
+main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}.skip{position:absolute;left:.55rem;top:-20rem;padding:.7rem;background:white;z-index:5}.skip:focus{top:.5rem}.mast,.tools,.buttons,footer{display:flex;flex-wrap:wrap;gap:.48rem;align-items:center}.mast,.tools,footer{justify-content:space-between}.mast{min-height:48px}.hint{font-size:.85rem;color:var(--soft)}.hint:empty{display:none}
+.lab{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(302px,.78fr);gap:12px;align-items:start}.lab:fullscreen{padding:12px;background:var(--bg);overflow:auto}.theater,.panel,.evidence{border:1px solid var(--line);border-radius:.96rem;background:#fff;min-width:0}.theater{overflow:hidden}.theater>.tools,.timeline,.panel,.evidence{padding:var(--pad)}.theater>.tools{padding-bottom:.46rem}.theater>.tools.camera{padding-top:.25rem;padding-bottom:.25rem}
+.viewport{position:relative;overflow:hidden;margin:0 .54rem;background:#eff7fc;border-radius:.78rem}.viewport canvas{display:block;width:100%;height:clamp(335px,43vw,521px);touch-action:none;cursor:grab}.viewport canvas:active{cursor:grabbing}.viewport:has(canvas[hidden]){min-height:124px}.viewport #er-fallback{padding:1rem}
+.camera label,.timeline label,.guess label{display:inline-flex;gap:.33rem;align-items:center;min-height:44px;font-size:.89rem}#er-stage-note{padding:0 var(--pad) .38rem}.timeline{padding-top:.21rem}.timeline output{font-weight:700;font-size:1.07rem;font-variant-numeric:tabular-nums}.timeline>.tools label{font-weight:630}
+.fields{display:grid;grid-template-columns:max-content repeat(2,minmax(0,1fr));gap:.45rem;align-items:center;margin:.57rem 0 .42rem}.fields #er-a-lon,.fields #er-a-lat{border-color:#daa975}.fields #er-b-lon,.fields #er-b-lat{border-color:#b9a6de}.fields strong:nth-child(2){color:var(--a)}.fields strong:nth-child(3){color:var(--b)}.panel form>.buttons{margin-top:.53rem}.panel form{margin-bottom:.57rem}.time-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,100px) max-content;gap:.4rem;align-items:center;border-top:1px solid var(--line);padding-top:.68rem;font-size:.88rem}.time-in input,.fields input{width:100%;font-variant-numeric:tabular-nums}
+.readouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;margin-top:.42rem}.readouts article{min-width:0;padding:.59rem .62rem;background:#f4f9fc;border:1px solid var(--line);border-radius:.64rem;overflow-wrap:anywhere}.readouts article:first-child{border-top:3px solid #cc772f}.readouts article:last-child{border-top:3px solid #8464ce}.readouts strong{font-size:.88rem}.readouts .local-time{display:block;font-size:1.39rem;line-height:1.2;font-weight:750;font-variant-numeric:tabular-nums}.readouts small{font-size:.79rem;color:var(--soft)}
+.evidence{grid-column:1/-1}#er-evidence{margin:.6rem 0;min-width:0;overflow-wrap:anywhere}.guess{min-width:0;display:flex;flex-wrap:wrap;gap:.46rem .84rem;border:1px solid var(--line);border-radius:.67rem;margin:.6rem 0;padding:.18rem .65rem}.guess legend{font-size:.91rem}.evidence>p{margin-top:.33rem}footer{align-items:flex-start;padding:.8rem 0;color:var(--soft);font-size:.88rem}footer summary{min-height:44px;align-content:center;cursor:pointer}footer p{max-width:68ch}
+@media(max-width:825px){main,.mast{width:calc(100% - 20px)}.mast{min-height:44px}.lab{grid-template-columns:minmax(0,1fr);gap:9px}.viewport canvas{height:clamp(276px,75vw,414px)}.theater>.tools button{font-size:.84rem;padding:.36rem .46rem}}
+
+
+/* The physical globe stays large; its reference clock and both places share one operating panel. */
+.mast{gap:.36rem;font-size:.86rem}.mast nav{display:flex;align-items:center;gap:.76rem}.mast a{display:flex;align-items:center;min-height:44px}
+.theater > .orbit-rail{padding:.35rem .5rem;gap:.21rem .35rem}.orbit-rail .buttons{gap:.3rem}.orbit-rail button{min-height:44px}
+.lab:fullscreen #er-full{display:none}
+.viewport{margin:0 .35rem .35rem}
+.panel{padding:.53rem .6rem .58rem}.panel .timeline{padding:0}.timeline .tools{gap:.2rem}.timeline > .tools label{min-height:0}
+.timeline input[type=range]{display:block}.timeline-actions{display:grid;grid-template-columns:minmax(0,1.15fr) repeat(2,minmax(0,1fr));gap:.32rem;margin-top:.16rem}
+.timeline-actions button{min-height:44px;padding:.24rem .35rem;white-space:nowrap;font-size:.9rem}
+.readouts{margin-top:.42rem;gap:.36rem}.readouts article{padding:.4rem .46rem}
+.readouts strong{display:block;font-size:.88rem;line-height:1.24}.readouts .local-time{line-height:1.16}
+.readouts small{display:block;font-size:.82rem;line-height:1.25}
+.secondary-options{display:flex;flex-wrap:wrap;gap:.32rem;margin-top:.48rem}
+.secondary-options details{flex:1 1 8rem;border:1px solid var(--line);border-radius:.55rem;background:#fff;min-width:0}
+.secondary-options details[open]{flex-basis:100%}
+.secondary-options summary,.evidence > summary{align-content:center;min-height:44px;padding:0 .47rem;cursor:pointer;color:var(--blue);font-size:.87rem;font-weight:690}
+.options-body{padding:.3rem .44rem .5rem}
+.options-body .speed-setting{display:flex;gap:.42rem;align-items:center;font-size:.89rem}
+.options-body .camera-switches{gap:.7rem;margin-top:.16rem}.options-body #er-stage-note{padding:0;margin-top:.24rem}
+.evidence{padding:.43rem .62rem .53rem}.evidence > summary{padding:0}
+@media(max-width:825px){.lab{gap:6px}.theater > .orbit-rail button{padding:.23rem .44rem;font-size:.85rem}}
+@media(max-width:390px){.mast h1{font-size:1.63rem}.mast nav{gap:.57rem}.panel{padding:.4rem .48rem .46rem}.readouts article{padding:.35rem .42rem}}
+/* Closed secondary drawers must not retain focusable, laid-out controls. */
+:is(#er-settings,#er-camera-tools,#er-observation):not([open]) > :not(summary){display:none}

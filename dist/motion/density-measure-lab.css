@@ -1,0 +1,78 @@
+:root{color-scheme:light;--ink:#182e43;--soft:#435f79;--line:#d0dfeb;--bg:#eef5f7;--blue:#216384;--pad:clamp(11px,1.5vw,20px);font:16px/1.45 system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}[hidden]{display:none!important}body,h1,p{margin:0}a{color:var(--blue)}
+h1{font-size:clamp(1.55rem,3vw,2.5rem);letter-spacing:-.035em;line-height:1.12}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,input[type=text],select{min-height:44px;padding:.36rem .56rem;border:1px solid #aebfce;border-radius:.56rem;background:#fff}
+button{cursor:pointer}button:disabled{opacity:.53;cursor:default}[aria-pressed=true]{border-color:#91b8dc;background:#e1f1f4;font-weight:720}.primary{background:var(--blue);border-color:var(--blue);color:white}
+:where(a,input,button,select,summary,canvas):focus-visible{outline:3px solid #226bad;outline-offset:3px}canvas:focus-visible{outline-offset:-4px}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--blue);margin:0;vertical-align:middle}
+input[type=range]{display:block;height:44px;width:100%;margin:0;accent-color:var(--blue)}
+input[aria-invalid=true]{border-color:#9e3322}.error{color:#932c1c;font-size:.82rem;overflow-wrap:anywhere;margin-top:.22rem}
+main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}.skip{position:absolute;left:.55rem;top:-20rem;padding:.7rem;background:white;z-index:5}.skip:focus{top:.5rem}
+.mast,.headline,.tools,.buttons,footer{display:flex;flex-wrap:wrap;gap:.48rem;align-items:center}.mast,.headline,.tools,footer{justify-content:space-between}
+.mast{min-height:46px}.headline{padding:0 0 .6rem}.hint{font-size:.82rem;color:var(--soft)}.hint:empty{display:none}
+.lab{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,.88fr);gap:12px;align-items:start}
+.projection-exit-rail{display:none}.lab-content{display:contents}
+/* Reserve the original exit outside the scrolling content, not over it. The
+   inner grid's rows must accommodate the apparatus before placing the notes. */
+.lab:fullscreen{padding:12px;background:var(--bg);overflow:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:max-content minmax(0,1fr);gap:8px;align-items:stretch}
+.lab:fullscreen>.projection-exit-rail{display:flex;justify-content:flex-end;min-inline-size:0}
+.projection-exit-rail>button{min-inline-size:44px;max-inline-size:100%;overflow-wrap:anywhere}
+.lab:fullscreen>.lab-content{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,.88fr);grid-auto-rows:max-content;gap:12px;align-content:start;align-items:start;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;scroll-padding:5px}
+.theater,.panel,.evidence{border:1px solid var(--line);border-radius:.88rem;background:#fff;min-width:0}
+.theater{padding:7px;overflow:hidden}.panel{padding:var(--pad)}
+.viewport{position:relative;overflow:hidden;background:#eff7fc;border-radius:.66rem}
+.viewport canvas{display:block;width:100%;height:clamp(360px,43vw,550px);touch-action:none;cursor:grab}.viewport canvas:active{cursor:grabbing}
+.lab:fullscreen .viewport canvas{max-block-size:max(160px,calc(100svh - 144px))}
+.viewport:has(canvas[hidden]){min-height:124px}.viewport #dm-fallback{padding:1rem}
+#dm-fallback svg{display:block;width:100%;max-width:580px;height:auto;margin-top:.35rem}
+.lab:has(#dm-fallback:not([hidden])) #dm-evidence [data-density-measure-scale]{display:none}
+.view-tools{padding:6px 3px 0;gap:5px}.view-tools>.buttons{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.view-tools button,.record-actions button,.immersion-actions button{white-space:nowrap}
+.view-tools button{font-size:.85rem;padding-inline:4px}
+.readouts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.readouts article{min-width:0;padding:.38rem .32rem;background:#f4f9fc;border:1px solid var(--line);border-radius:.51rem;overflow-wrap:anywhere}
+.readouts article:nth-child(2){background:#eaf5f9;border-color:#c6dfed}
+.readouts strong{display:block;font-size:.72rem;line-height:1.18;font-weight:650}
+.readouts .local-time{display:block;font-size:1.01rem;line-height:1.2;font-weight:750;font-variant-numeric:tabular-nums;margin-top:.19rem}
+.steps{margin-top:7px}.record-actions,.immersion-actions{display:grid;gap:4px}.record-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+.record-actions button,.immersion-actions button{font-size:.84rem;padding-inline:3px}#dm-reset{border-color:var(--line);color:var(--soft)}
+.immersion-controls{display:grid;grid-template-columns:minmax(108px,1fr) auto;align-items:end;gap:9px;margin-top:5px}
+.immersion-actions{grid-template-columns:repeat(3,minmax(44px,auto));align-items:center}
+.immersion-label{display:flex;align-items:center;justify-content:space-between;gap:4px;color:var(--soft);font-size:.81rem}
+.immersion-label output{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.steps>.hint{margin-top:.25rem}.steps:has(>#dm-action-error:not([hidden]))>#dm-progress-note{display:none}.fields{display:grid;grid-template-columns:minmax(100px,.77fr) minmax(80px,1.23fr);gap:.45rem;align-items:center;margin:.57rem 0 .42rem}
+.fields input,.fields select,.time-in input{width:100%;font-variant-numeric:tabular-nums}.panel form>.buttons{margin-top:.48rem}.panel form{margin-bottom:.45rem}
+.time-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,100px) max-content;gap:.4rem;align-items:center;border-top:1px solid var(--line);padding-top:.55rem;font-size:.86rem}
+.advanced,.camera{border-top:1px solid var(--line);margin-top:.52rem}.advanced form{margin:.16rem 0 .4rem}
+summary{min-height:44px;align-content:center;cursor:pointer}.advanced summary,.camera summary,.evidence summary{font-weight:650;color:var(--blue)}
+.camera>.tools{padding-bottom:.3rem}.theory,.guess label{display:inline-flex;gap:.33rem;align-items:center;min-height:44px;font-size:.89rem}
+.evidence{grid-column:1/-1;padding:0 var(--pad)}.evidence[open]{padding-bottom:var(--pad)}#dm-evidence{margin:.57rem 0;min-width:0;overflow-wrap:anywhere}
+.guess{min-width:0;display:flex;flex-wrap:wrap;gap:.46rem .84rem;border:1px solid var(--line);border-radius:.67rem;margin:.6rem 0;padding:.18rem .65rem}.guess legend{font-size:.91rem}
+footer{align-items:flex-start;padding:.7rem 0;color:var(--soft);font-size:.86rem}footer p{max-width:68ch}
+@media(max-width:825px){
+  main,.mast{width:calc(100% - 20px)}.mast{min-height:34px;font-size:.83rem}.headline{padding:0 0 5px}
+  .lab{grid-template-columns:minmax(0,1fr);gap:7px}
+  .lab:fullscreen>.lab-content{grid-template-columns:minmax(0,1fr);gap:7px}
+  .theater{padding:4px}.panel{padding:6px}
+  .viewport canvas{height:clamp(240px,41.25svh,370px)}
+  .view-tools{padding:3px 1px 0}.view-tools button{font-size:.76rem}
+  .readouts strong{font-size:.66rem}.readouts .local-time{font-size:.95rem}.readouts article{padding:.31rem .25rem}
+  /* Once the last measurement is saved, the now-inoperable immersion slot
+     becomes the answer area. No absolute/overlapping answer controls. */
+  .panel:not(:has(#dm-overview>[data-current-phase=measured]))>#dm-volume-form,
+  .panel:has(#dm-overview>[data-current-phase=measured]) .immersion-controls{display:none}
+  .panel:has(#dm-overview>[data-current-phase=measured]) #dm-progress-note{
+    position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+  #dm-volume-guess{font-size:1rem}
+  #dm-volume-status:not(:empty){margin-top:.17rem;font-weight:650}
+}
+@media(max-width:360px){
+  .record-actions button,.immersion-actions button{font-size:.8rem}
+  .readouts{grid-template-columns:minmax(0,.95fr) minmax(0,1.16fr) repeat(2,minmax(0,1fr))}
+}
+@media(max-width:319px){
+  .readouts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .immersion-controls{gap:5px}.view-tools button{white-space:normal}
+}

@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一半有多长 · 科学实验剧场</title>
+<link rel="stylesheet" href="fraction-lab.css">
+<script defer src="fraction-core.js"></script><script defer src="fraction-board.js"></script><script defer src="fraction-evidence.js"></script><script defer src="fraction-lab.js"></script></head>
+<body>
+<a class="skip" href="#fraction-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=primary-measurement&amp;node=fraction-whole#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>一半有多长？</h1><button id="fraction-fullscreen" type="button">投屏全屏</button></div>
+<div id="fraction-lab" class="lab">
+<section class="board" aria-label="同一把尺上的两条轨">
+<div class="board-bar"><p>一格一样长，两个整体可以不一样长。</p><button id="fraction-exit-full" hidden type="button">退出全屏</button></div>
+<div class="board-area"><svg id="fraction-board" viewBox="0 0 760 420" role="group" aria-label="两条同尺度轨道与分数条材料盒。拖动一块，或使用下方按钮。"></svg></div>
+<div class="board-footer"><p id="fraction-board-status" role="status">从材料盒拿一块，放到甲或乙的轨道。</p><div class="buttons"><button id="fraction-check" type="button" class="primary">检查甲</button><button id="fraction-check-b" type="button" class="primary">检查乙</button></div></div>
+<div id="fraction-evidence" class="evidence" aria-live="polite"></div>
+</section>
+<aside class="settings" aria-label="分数条控制">
+<form id="fraction-form" autocomplete="off" novalidate>
+<h2>整条有几格？</h2>
+<div class="lengths">
+<label>甲的整条<input id="fraction-a" type="number" min="2" max="16" step="1" inputmode="numeric" value="8"></label>
+<label>乙的整条<input id="fraction-b" type="number" min="2" max="16" step="1" inputmode="numeric" value="12"></label>
+</div>
+<div class="buttons"><button id="fraction-apply" type="submit">应用整条长度</button><button id="fraction-revert" type="button" disabled>还原</button></div>
+<p id="fraction-form-status" role="status" class="hint"></p>
+</form>
+<div class="piece-tools">
+<h2>移动选中的条</h2>
+<label for="fraction-piece-select" class="sr">选择一块色条</label><select id="fraction-piece-select"></select>
+<div class="buttons"><button id="fraction-to-a" type="button">放甲左端</button><button id="fraction-to-b" type="button">放乙左端</button><button id="fraction-to-bank" type="button">收回</button></div>
+<div class="buttons"><button id="fraction-left" type="button">左移一格</button><button id="fraction-right" type="button">右移一格</button></div>
+<p class="hint">也可用方向键试摆，回车放下，Esc 取消。</p>
+</div>
+<form id="fraction-add-form" class="add-tools" autocomplete="off" novalidate>
+<label for="fraction-size">加一块 <small>长度 1–16 格</small></label>
+<div class="add-line"><input type="number" id="fraction-size" min="1" max="16" step="1" value="3" inputmode="numeric"><button id="fraction-add" type="submit">放进材料盒</button></div>
+</form>
+<div class="buttons clean"><button id="fraction-remove" type="button">移除选中条</button><button id="fraction-reset" type="button">重摆课堂默认</button></div>
+</aside>
+</div>
+<footer>
+<details><summary>课上怎么用</summary><p>两块刚好铺完整条，还必须一样长，才是把整体二等分。请先让学生指出哪个是「一个整体」。再用纸条换一组长度，让学生不看答案也能解释。</p></details>
+<a href="../learning/routes.html?route=primary-measurement&amp;node=fraction-whole#route-workbench">返回知识路径</a>
+</footer>
+</main>
+</body></html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f2f7f3">
+<title>动植物细胞模型 · 科学实验剧场</title>
+<link rel="stylesheet" href="cell-model.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="cell-core.js"></script>
+<script defer src="cell-stage.js"></script>
+<script defer src="cell-evidence.js"></script>
+<script defer src="cell-model.js"></script>
+</head>
+<body>
+<a class="skip" href="#cell-lab">跳到教具</a>
+<header class="mast">
+  <a href="../learning/routes.html?route=biology&amp;node=plant-cell-model#route-workbench">知识与实验</a>
+  <h1>动植物细胞</h1>
+  <button id="cell-fullscreen" type="button">全屏</button>
+</header>
+<main>
+<div id="cell-lab" class="lab" aria-label="动植物细胞构建工作台" data-view="orbit">
+  <section class="board" aria-label="细胞立体模型与观察图示">
+    <div class="toolbar">
+      <div class="views" role="group" aria-label="画面">
+        <button id="cell-orbit" type="button" aria-pressed="true">自由 3D</button>
+        <button id="cell-evidence-view" type="button" aria-pressed="false">样本图示</button>
+        <button id="cell-section-view" type="button" aria-pressed="false" aria-controls="cell-viewport" hidden>正看剖面</button>
+        <button id="cell-reset-view" type="button">复位视角</button>
+      </div>
+      <span id="cell-angle" class="sr-only" aria-label="视角读数"></span>
+      <a class="jump-parts" href="#cell-console">去拼装</a>
+      <button id="cell-exit-full" hidden type="button">退出全屏</button>
+    </div>
+    <div class="viewport" id="cell-viewport" tabindex="0" aria-label="模型可以拖动环视或用方向键旋转" aria-describedby="cell-view-note cell-angle">
+      <canvas id="cell-canvas" aria-hidden="true"></canvas>
+      <div id="cell-diagram" class="diagram" hidden>
+        <svg id="cell-evidence" viewBox="0 0 640 380" role="img" aria-label="样本的原创观察示意，并非显微照片"></svg>
+      </div>
+    </div>
+    <p class="view-note" id="cell-view-note" role="status"></p>
+  </section>
+  <aside id="cell-console" class="console" tabindex="-1" aria-label="样本与部件控制">
+    <div class="specimens" role="group" aria-label="选择模型样本">
+      <button id="cell-onion" type="button" aria-pressed="true">洋葱内表皮</button>
+      <button id="cell-leaf" type="button" aria-pressed="false">绿色叶肉</button>
+      <button id="cell-cheek" type="button" aria-pressed="false">口腔上皮</button>
+      <button id="cell-example" type="button" aria-label="装入示例（仅限当前空模型）">装入示例</button>
+    </div>
+    <div class="toolbox" role="group" aria-label="可放入或取出的细胞部件">
+      <button type="button" data-part="wall" aria-pressed="false">细胞壁</button>
+      <button type="button" data-part="membrane" aria-pressed="false">细胞膜</button>
+      <button type="button" data-part="cytoplasm" aria-pressed="false">细胞质</button>
+      <button type="button" data-part="nucleus" aria-pressed="false">细胞核</button>
+      <button type="button" data-part="vacuole" aria-pressed="false">液泡</button>
+      <button type="button" data-part="chloroplast" aria-pressed="false">叶绿体</button>
+    </div>
+    <div class="toolbar-options">
+      <div class="cut-controls">
+        <label for="cell-slice">剖深</label>
+        <input id="cell-slice" type="range" min="0" max="100" step="1" value="0">
+        <output id="cell-slice-value" for="cell-slice" title="占模型外轮廓参考厚度的比例，不是体积">—</output>
+        <label class="switch"><input id="cell-labels" type="checkbox">标注</label>
+      </div>
+      <label class="switch notes"><input id="cell-notes" type="checkbox">显示观察提示</label>
+    </div>
+    <div class="buttons">
+      <button id="cell-check" class="primary" type="button">检查模型</button>
+      <button id="cell-clear" type="button">清空本份</button>
+    </div>
+    <p class="notice" role="status" id="cell-section-status"></p>
+    <p class="notice" role="status" id="cell-placement-status"></p>
+    <div id="cell-result" class="result" role="status" aria-live="polite" hidden>
+      <h2 id="cell-result-title"></h2>
+      <p id="cell-result-text"></p>
+    </div>
+  </aside>
+</div>
+<footer>
+  <details>
+    <summary>模型边界</summary>
+    <p>三种组织的示意，不是显微照片，也不代表真实尺寸。模型上能标出的结构，不等于光学观察就能分辨。剖深按模型外轮廓的前后厚度计，不是体积。剖开不改变已装部件。</p>
+  </details>
+  <a href="../learning/routes.html?route=biology&amp;node=plant-cell-model#route-workbench">返回知识路径</a>
+</footer>
+<noscript>开启 JavaScript 后可操作实验台。</noscript>
+</main>
+</body>
+</html>

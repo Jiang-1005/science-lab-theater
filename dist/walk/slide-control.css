@@ -1,0 +1,10 @@
+.micro-slide-control{
+ min-inline-size:44px;min-block-size:44px;touch-action:none;user-select:none;
+ padding:0 .25rem;border:1px solid #adc1b7;border-radius:.4rem;color:#194c40;
+ background:#fff;font:inherit;cursor:move
+}
+.micro-slide-control:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+
+.micro-bench-lower{grid-column:1/-1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:.22rem}
+.micro-bench-lower .micro-bench-focus{grid-column:1;min-width:0}
+.micro-bench-lower .micro-slide-control{grid-column:2;font-weight:750;background:#e4efea}

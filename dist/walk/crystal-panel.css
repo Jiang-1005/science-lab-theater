@@ -1,0 +1,30 @@
+/* Only the current in-canvas crystal model owns this small work strip. */
+main[data-crystal-view] .statusWidget,main[data-crystal-view] .keys,main[data-crystal-view] .movement{visibility:hidden;pointer-events:none}
+main[data-crystal-view] .movement{display:none}
+main[data-crystal-view] #enter-hall{visibility:hidden;pointer-events:none}
+main[data-crystal-view] .touch-controls{inset-inline:7px;bottom:6px;justify-content:flex-end}
+main[data-crystal-view] #stop-travel{width:102px;min-width:0;min-height:44px;padding:0 5px;white-space:nowrap;font-size:12px}
+main[data-crystal-view] #stop-travel kbd{display:none}
+main[data-crystal-view] #live-bench-anchor:has(>.crystal-teacher:not([hidden])){bottom:6px;left:7px;transform:none;width:min(470px,calc(100% - 120px))}
+main[data-crystal-view] #live-bench-anchor:has(>.crystal-teacher[data-expanded="true"]:not([hidden])){bottom:58px;width:min(470px,calc(100% - 14px))}
+.crystal-teacher,.crystal-teacher *{box-sizing:border-box}
+.crystal-teacher{pointer-events:auto;color:#263f40;background:#f8faeff7;border:1px solid #c8d2c4;border-radius:11px;padding:3px;box-shadow:0 3px 15px #172b2a20;font-size:12px;line-height:1.45;font-family:inherit}
+.crystal-teacher [hidden],.crystal-teacher[hidden]{display:none!important}
+.crystal-teacher-bar{display:grid;grid-template-columns:1.15fr .8fr 1fr;gap:3px;align-items:center}
+.crystal-teacher button,.crystal-teacher input,.crystal-teacher select{font:inherit;color:inherit;border:1px solid #b9c8bd;border-radius:6px;background:#fffdf2;min-width:0}
+.crystal-teacher button{min-height:42px;padding:1px 3px;white-space:nowrap;font-weight:700;cursor:pointer}
+.crystal-teacher button:disabled{opacity:.45;cursor:default}
+.crystal-teacher button:focus-visible,.crystal-teacher input:focus-visible,.crystal-teacher select:focus-visible{outline:2px solid #477761;outline-offset:1px}
+.crystal-teacher-details{padding:6px 4px;max-height:min(360px,54vh);overflow:auto;overscroll-behavior:contain}
+.crystal-teacher-fields{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.crystal-teacher-fields label{display:flex;flex-direction:column;min-width:0}
+.crystal-teacher-fields :is(input,select){padding:2px 3px;min-height:36px;width:100%}
+.crystal-teacher-actions{display:flex;gap:5px;justify-content:end;margin-top:5px}
+.crystal-teacher-actions button{min-width:52px}
+.crystal-teacher-reading{padding:7px 2px 2px;border-top:1px solid #ccd9cc;margin-top:7px;overflow-wrap:anywhere}
+.crystal-teacher-reading p,.crystal-teacher-reading small{margin:3px 0;display:block}
+.crystal-teacher table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
+.crystal-teacher :is(th,td){padding:3px 2px;border-bottom:1px solid #dbe3d8;text-align:center;overflow-wrap:anywhere}
+.crystal-teacher td small{display:block;font-size:10px}
+#crystal-hall-message{display:block;color:#8b5133;min-height:1em}
+@media(max-width:650px),(pointer:coarse){.crystal-teacher{font-size:11px}.crystal-teacher button{font-size:11px}.crystal-teacher-fields :is(input,select){min-height:40px}}

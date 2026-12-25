@@ -1,0 +1,438 @@
+(() => {
+  'use strict';
+  const C=globalThis.DensityMeasureCore, S=globalThis.DensityMeasureStage, E=globalThis.DensityMeasureEvidence, Orbit=globalThis.ReactionRateOrbit;
+  const get=id=>document.getElementById('dm-'+id);
+  const lab=get('lab'),canvas=get('canvas'),viewport=get('viewport'),theater=get('theater'),display2D=get('display-2d');
+  const fields=['mass','volume','water','capacity'],views=['orbit','front','meniscus','top'];
+  const angles=['yaw','pitch','view-reset'].map(get);
+  const starter=Object.freeze({azimuth:342,elevation:21,zoom:1,allowCrop:false});
+  const phaseText={
+    'awaiting-mass':'先称干样质量。',
+    'awaiting-baseline':'样品没进水时，平视凹液面最低处，再存初读。',
+    'ready-to-immerse':'已存初读。切到正面，可拖样品升降；上下键细调。',
+    immersing:'所排体积只是浸入部分；还不能拿来算整块样品密度。',
+    'ready-final':'样品已完全浸没，平视凹液面最低处，再存末读。',
+    measured:'三次读数已齐。用末读减初读，再算密度。'
+  };
+  const nfmt=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,useGrouping:false}), fmt=x=>x>0&&x<.001?'<0.001':nfmt.format(x);
+  let state=C?.initial(),q=state?C.model(state):null;
+  let dirty=false, volumeVerified=false, rejection=null, answer=null, transferChecked=false;
+  let stage=null,camera={...starter},view='orbit',pending=0,fullFrom=null,lastFallback=null;
+  let hold=null,restAir=null;
+  let lastDrawn3D=null,lastDrawnSurface=null,finalRetryFor=null,earlyRetry=null,orbit=null,manualScale=false;
+  const notebook=E?.create?.();
+
+  const earlySteps=[
+    {id:'weigh',allowed:()=>q.canWeigh,subject:'干样画面',action:'称干样'},
+    {id:'baseline',allowed:()=>q.canRecordInitial,subject:'初始液面',action:'存初读'}
+  ];
+  function earlyWaiting(step){
+    if(!showingStage()||!step.allowed())return false;
+    const shown=lastDrawn3D;
+    if(!shown||!currentVisibleDraw()||shown.trial!==q.trial)return true;
+    if(step.id==='weigh')return shown.phase!=='awaiting-mass'||shown.paramsExact.mass!==q.paramsExact.mass;
+    // After weighing, the dry sample is moved from the pan to the empty
+    // air above the rim. Either displayed pose has the same observed zero-
+    // immersion liquid level, so don't add a synthetic delay to that reading.
+    return shown.immersionExact!=='0'||shown.cylinderReadingExact!==q.cylinderReadingExact;
+  }
+  const showingStage=()=>Boolean(stage)&&!manualScale;
+  // A renderer may use a parent's dimensions even when the real canvas
+  // has no readable surface. Treat a measurement as shown only on a
+  // visible canvas of the same physical CSS size as the delivered frame.
+  function visibleDrawSurface(){
+    if(document.hidden||canvas.hidden)return null;
+    const r=canvas.getBoundingClientRect?.(),size=[r?.width,r?.height,canvas.clientWidth,canvas.clientHeight];
+    return size.every(n=>Number.isFinite(n)&&n>=30)?size:null;
+  }
+  function sameDrawSurface(a,b){return !!a&&!!b&&a.every((n,i)=>n===b[i]);}
+  function forgetVisibleDraw(){lastDrawn3D=null;lastDrawnSurface=null;}
+  function currentVisibleDraw(){return sameDrawSurface(lastDrawnSurface,visibleDrawSurface());}
+  function syncCameraControls(){
+    const active=showingStage();
+    for(const name of views)get(name).disabled=!active;
+    for(const angle of angles)angle.disabled=!active||view!=='orbit';
+    if(display2D){
+      display2D.disabled=!stage;
+      display2D.setAttribute('aria-pressed',String(!active));
+    }
+  }
+  function drawFallback(){
+    if(lastFallback===q)return;
+    const chart=get('fallback-scale');
+    if(!chart)return;
+    chart.innerHTML=E?.liveScale?.(q)??'';
+    lastFallback=q;
+  }
+  function showScale(reason='当前显示二维刻度。'){
+    const banner=get('fallback'),note=get('fallback-note')??banner;
+    canvas.hidden=true;banner.hidden=false;note.textContent=reason;
+    theater?.setAttribute('aria-label','二维固体密度实验台');
+    get('angle').textContent='';
+    forgetVisibleDraw();drawFallback();if(q?.ok)syncFinalGate();
+    return note;
+  }
+  function fallback(reason){
+    releaseSample(false);
+    const from=document.activeElement;
+    // A renderer failure is permanent for this visit, unlike a teacher's view choice.
+    orbit?.destroy();orbit=null;
+    stage?.destroy?.();stage=null;
+    const note=showScale(reason);syncCameraControls();
+    // If restoring 3D actually fails, do not leave the user on the disabled new mode button.
+    if(display2D&&from===display2D&&!document.hidden&&
+      (document.activeElement===from||document.activeElement===document.body)){
+      note.setAttribute('tabindex','-1');note.focus();
+    }
+  }
+  if(!q?.ok){
+    fallback('未能载入密度模型，请重新加载页面。');
+    for(const el of lab.querySelectorAll('input,button,select'))el.disabled=true;
+    return;
+  }
+  try{stage=S?.create?.(canvas)||null;}catch(err){console.warn('Density measure stage initialization failed.',err);}
+  if(!stage)fallback();else syncCameraControls();
+  const cards=['本轮干样','量筒当前读数','存下的初读','存下的末读'].map(title=>{
+    const card=document.createElement('article'),heading=document.createElement('strong'),value=document.createElement('span');
+    heading.textContent=title;value.className='local-time';card.append(heading,value);get('overview').append(card);
+    return {card,value};
+  });
+  const precision=document.createElement('details'),summary=document.createElement('summary');
+  precision.id='dm-exact-readings';precision.hidden=true;precision.className='hint';
+  precision.style.overflowWrap='anywhere';summary.textContent='精确读数';
+  const exactPair=Array.from({length:3},()=>document.createElement('p'));
+  precision.append(summary,...exactPair);get('volume-form').append(precision);
+  const report=(out,text)=>{out.hidden=!text;out.textContent=text||'';};
+  // In this exercise a final measurement is an observation, not a
+  // prediction from a newer solver state. The SVG path draws synchronously.
+  function waitingForFinalView(){return showingStage()&&q.canRecordFinal&&(lastDrawn3D!==q||!currentVisibleDraw());}
+  // A new trial can change both the LCD mass and the water level before
+  // the next 3D frame. Its first two readings must be observations as well.
+  function observeEarly(step,measure){
+    if(earlyWaiting(step)){earlyRetry={model:q,step};syncFinalGate();return;}
+    act(measure(state));
+  }
+  function syncFinalGate(){
+    const waiting=waitingForFinalView(),button=get('final'),note=get('progress-note');
+    for(const step of earlySteps){
+      const el=get(step.id);
+      if(earlyWaiting(step)){if(el.getAttribute('aria-disabled')!=='true')el.setAttribute('aria-disabled','true');}
+      else el.removeAttribute('aria-disabled');
+    }
+    // Keep focus and give the same live status to keyboard users. This
+    // attribute is paired with a guard on the existing activation handler.
+    if(waiting){if(button.getAttribute('aria-disabled')!=='true')button.setAttribute('aria-disabled','true');}
+    else button.removeAttribute('aria-disabled');
+    const retry=finalRetryFor===q;
+    const currentEarly=earlySteps.find(step=>step.allowed());
+    const earlyWait=currentEarly&&earlyWaiting(currentEarly),earlyRetried=currentEarly&&earlyRetry?.model===q&&earlyRetry.step===currentEarly;
+    const earlyMessage=earlyWait?(earlyRetried?'这次没存。'+currentEarly.subject+'出现后，请再按一次「'+currentEarly.action+'」。':
+      '等'+currentEarly.subject+'出现后，再按「'+currentEarly.action+'」。'):
+      earlyRetried?'已显示'+currentEarly.subject+'。请再按一次「'+currentEarly.action+'」。':null;
+    const message=earlyMessage??(waiting?(retry?'这次没存。全浸画面出现后，请再按一次「存末读」。':'等全浸画面出现后，再存末读。'):
+      retry&&q.canRecordFinal?'已显示全浸。请再按一次「存末读」。':phaseText[q.phase]||'');
+    if(note.textContent!==message)note.textContent=message;
+  }
+  function paint(){
+    if(!showingStage())return;
+    const surface=visibleDrawSurface();
+    if(!surface){releaseSample(false);forgetVisibleDraw();syncFinalGate();return;}
+    try{
+      if(hold&&!validHold(hold))releaseSample(false);
+      if(hold&&!stage.frontShown?.(q)){releaseSample(false);forgetVisibleDraw();repaint();return;}
+      const h=hold;
+      const op=hold?.next;let rendered=q,result=null;const owner=q;
+      if(op&&String(op.percent)!==q.immersionExact){
+        result=C.setImmersion(state,op.percent);
+        if(!result.ok){releaseSample(false);act(result);result=null;}else rendered=C.model(result.state);
+      }
+      if(hold)hold.next=null;
+      if(stage.render({model:rendered,camera,view,airBottom:hold?hold.air:(restAir?.owner===q?restAir.y:null)})===false){fallback();return;}
+      const delivered=visibleDrawSurface();
+      if(!sameDrawSurface(surface,delivered)){releaseSample(false);forgetVisibleDraw();syncFinalGate();return;}
+      if(h&&(hold!==h||!validHold(h)||!stage.frontShown?.(rendered)||q!==owner)){
+        releaseSample(false);forgetVisibleDraw();repaint();return;
+      }
+      if(result&&h&&hold===h){act(result,false,true,rendered);h.owner=q;}
+      if(h&&hold===h)restAir=q.immersion===0&&h.air!==null?{owner:q,y:h.air}:null;
+      lastDrawn3D=q;lastDrawnSurface=delivered;syncFinalGate();
+      const deg=n=>Math.round((n+360)%360)%360;get('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
+    }catch(err){console.warn('Density measure stage render failed.',err);fallback();}
+  }
+  function repaint(){if(showingStage()&&!pending)pending=requestAnimationFrame(()=>{pending=0;paint();});}
+  function evidence(){
+    E?.render?.(get('evidence'),{solution:q,rejection,records:notebook?.getRecords?.()||[],showResult:volumeVerified,
+      showTransfer:get('transfer').checked,transferPrediction:answer,transferChecked});
+  }
+  const liquidReading=(num,exact)=>E?.volumeReading?.(num,exact,q.params.capacity)??{text:exact+' mL',detail:''};
+  const volumeValue=(num,exact)=>E?.measuredVolumeReading?.(num,exact)??{text:exact+' cm³',detail:''};
+  function precisionReadings(initial,final){
+    const needed=!!(final&&(initial?.detail||final.detail));
+    precision.hidden=!needed;
+    if(!needed){precision.open=false;exactPair.forEach(p=>{p.textContent='';});return;}
+    exactPair[0].textContent='初读：'+(initial.detail||initial.text);
+    exactPair[1].textContent='末读：'+(final.detail||final.text);
+    const m=volumeVerified?q.measurement:null;
+    exactPair[2].textContent=m?'体积：'+m.volumeExact+' cm³':'';
+  }
+  function draw(){
+    const r=q.records,initial=r.initial?liquidReading(r.initial.value,r.initial.exact):null,final=r.final?liquidReading(r.final.value,r.final.exact):null;
+    const live=q.cylinderReading===0?'无水位':liquidReading(q.cylinderReading,q.cylinderReadingExact).text;
+    const dryMass=r.mass?(E?.massReading?.(r.mass.value,r.mass.exact)??fmt(r.mass.value)+' g'):'未称量';
+    const vals=[dryMass,live,initial?.text??'未记录',final?.text??'未记录'];
+    cards.forEach((c,i)=>{c.value.textContent=vals[i];c.card.dataset.currentPhase=q.phase;});
+    precisionReadings(initial,final);
+    syncFinalGate();
+    const n=get('immersion-now'),p=get('immersion'),shown=fmt(q.immersion);
+    const display=shown==='100'&&q.immersionExact!=='100'?'接近 100%':shown+'%';
+    n.value=display;n.textContent=display;n.dataset.exactImmersion=q.immersionExact;
+    p.value=String(q.immersion);p.setAttribute('aria-valuetext',display);
+    evidence();if(showingStage())repaint();else drawFallback();
+  }
+  function locks(){
+    get('weigh').disabled=d0(!q.canWeigh);
+    get('baseline').disabled=d0(!q.canRecordInitial);
+    get('final').disabled=d0(!q.canImmerse);
+    for(const id of ['immersion','out','half','submerge'])get(id).disabled=d0(!q.canImmerse);
+    for(const id of ['volume-check','volume-estimate','volume-guess'])get(id).disabled=d0(!q.measurement);
+    get('volume-estimate').hidden=!q.measurement;
+    get('store').disabled=dirty||!notebook||!q.measurement||!volumeVerified;
+    get('clear').disabled=!notebook?.getRecords?.().length;
+    get('transfer-check').disabled=!answer;
+    function d0(v){return dirty||v;}
+  }
+  function act(result,isConfig=false,owned=false,presented=null){
+    if(!owned){releaseSample();if(result.ok&&restAir){restAir=null;repaint();}}
+    if(!result.ok){
+      if(isConfig){
+        const el=fields.includes(result.field)?get(result.field):null;
+        el?.setAttribute('aria-invalid','true');el?.focus();
+        report(get('config-error'),result.message);
+      }else{rejection=result;report(get('action-error'),result.message);draw();}
+      return false;
+    }
+    const prev=q.trial;
+    state=result.state;q=presented??C.model(state);
+    if(finalRetryFor!==q)finalRetryFor=null;
+    if(earlyRetry?.model!==q)earlyRetry=null;
+    const newTrial=prev!==q.trial;
+    if(newTrial){
+      volumeVerified=false;get('volume-guess').value='';get('volume-status').textContent='';
+      get('evidence-status').textContent='';
+    }
+    if(isConfig){
+      dirty=false;setConfig();
+      get('config-status').textContent='开始第 '+q.trial+' 轮，之前的读数不会带进来。';
+    }
+    rejection=null;report(get('action-error'),'');report(get('config-error'),'');
+    locks();draw();return true;
+  }
+  function setConfig(){
+    for(const key of fields){get(key).value=q.paramsExact[key];get(key).removeAttribute('aria-invalid');}
+  }
+  for(const key of fields){
+    get(key).addEventListener(key==='capacity'?'change':'input',()=>{
+      releaseSample();dirty=true;fields.forEach(k=>get(k).removeAttribute('aria-invalid'));report(get('config-error'),'');
+      get('config-status').textContent='设置还没应用，仍保留上一轮的读数。';locks();
+    });
+  }
+  get('form').addEventListener('submit',e=>{
+    e.preventDefault();
+    const result=C.configure(state,Object.fromEntries(fields.map(k=>[k,get(k).value])));
+    if(result.ok&&result.state===state)act(C.reset(state),true);
+    else act(result,true);
+  });
+  get('reset').addEventListener('click',()=>act(C.reset(state),true));
+  get('weigh').addEventListener('click',()=>observeEarly(earlySteps[0],C.weighDry));
+  get('baseline').addEventListener('click',()=>observeEarly(earlySteps[1],C.recordBaseline));
+  const finalButton=get('final'),volumeForm=get('volume-form'),volumeAnswer=get('volume-guess');
+  let finalKey=null;
+  const clearFinalKey=()=>{finalKey=null;};
+  const plainFinalKey=e=>e.isTrusted&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&
+    !e.metaKey&&!e.shiftKey&&(e.key==='Enter'||e.key===' ');
+  const narrowWindowedScale=()=>!showingStage()&&!document.hidden&&document.hasFocus()&&!document.fullscreenElement&&
+    window.matchMedia('(max-width: 825px)').matches&&canvas.hidden&&!get('fallback').hidden;
+  finalButton.addEventListener('keydown',e=>{
+    if(!plainFinalKey(e)||e.target!==finalButton||document.activeElement!==finalButton||
+      !q.canRecordFinal||!narrowWindowedScale()){clearFinalKey();return;}
+    if(!e.repeat)finalKey={down:e,up:null,model:q};
+  });
+  finalButton.addEventListener('keyup',e=>{
+    if(plainFinalKey(e)&&e.key===' '&&finalKey?.down.key===' '&&e.target===finalButton)finalKey.up=e;
+    else clearFinalKey();
+  });
+  finalButton.addEventListener('blur',clearFinalKey);
+  document.addEventListener('pointerdown',clearFinalKey,true);
+  window.addEventListener('blur',clearFinalKey);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearFinalKey();});
+  finalButton.addEventListener('click',e=>{
+    const ticket=finalKey;clearFinalKey();
+    if(waitingForFinalView()){finalRetryFor=q;syncFinalGate();return;}
+    // Pair the browser's keyboard-generated click, not a touch, pointer, virtual
+    // click without a key, or a script dispatch. The model and authoring control
+    // must still be the same ones that owned the original key.
+    const key=ticket?.down.key===' '?ticket.up:ticket?.down;
+    const elapsed=e.timeStamp-(key?.timeStamp??NaN),origin=q;
+    const follow=e.isTrusted&&!e.defaultPrevented&&e.detail===0&&e.button===0&&!e.pointerType&&
+      !e.sourceCapabilities?.firesTouchEvents&&e.target===finalButton&&get('final')===finalButton&&
+      document.activeElement===finalButton&&!finalButton.disabled&&
+      ticket?.model===origin&&plainFinalKey(ticket.down)&&key&&plainFinalKey(key)&&elapsed>=0&&elapsed<=1000&&
+      narrowWindowedScale();
+    let differentFocus=false;
+    const intervened=ev=>{if(ev.target!==finalButton&&ev.target!==document.body)differentFocus=true;};
+    if(follow)document.addEventListener('focusin',intervened,true);
+    try{
+      if(!act(C.recordFinal(state))||!follow||differentFocus||q.phase!=='measured'||q.trial!==origin.trial||
+        lastFallback!==q||!finalButton.disabled||!narrowWindowedScale()||get('volume-guess')!==volumeAnswer||
+        get('volume-form')!==volumeForm||volumeAnswer.form!==volumeForm||!volumeAnswer.isConnected||
+        volumeAnswer.disabled||volumeAnswer.closest('[hidden],[inert]'))return;
+      // The form stayed display:none on narrow screens until draw() committed
+      // both the measured phase and the final marker. Save is now retired.
+      const scale=get('fallback-scale').querySelector('svg');
+      const mark=scale?.querySelector('[data-density-measure-axis-mark="final"]');
+      if(!mark||mark.getAttribute('data-value')!==q.records.final.exact)return;
+      const box=volumeAnswer.getBoundingClientRect(),style=window.getComputedStyle(volumeAnswer);
+      if(!(box.width>0&&box.height>0&&style.visibility==='visible')||differentFocus||
+        document.activeElement!==finalButton&&document.activeElement!==document.body||!document.hasFocus())return;
+      const visual=window.visualViewport,left=visual?.offsetLeft??0,top=visual?.offsetTop??0;
+      const fits=box.left>=left+3&&box.top>=top+3&&
+        box.right<=(visual?left+visual.width:document.documentElement.clientWidth)-3&&
+        box.bottom<=(visual?top+visual.height:document.documentElement.clientHeight)-3;
+      volumeAnswer.focus({preventScroll:fits});
+    }finally{if(follow)document.removeEventListener('focusin',intervened,true);}
+  });
+  get('immersion').addEventListener('input',e=>act(C.setImmersion(state,e.target.value)));
+  for(const [id,val] of [['out','0'],['half','50'],['submerge','100']])get(id).addEventListener('click',()=>act(C.setImmersion(state,val)));
+
+  function setVolumeVerified(next){
+    if(volumeVerified===next)return;
+    volumeVerified=next;locks();draw();
+  }
+  get('volume-guess').addEventListener('input',()=>{
+    get('volume-status').textContent='';
+    setVolumeVerified(false);
+  });
+  get('volume-form').addEventListener('submit',e=>{
+    e.preventDefault();
+    if(dirty)return;
+    const guess=get('volume-guess').value,byMarks=e.submitter===get('volume-estimate');
+    const r=byMarks?C.checkEstimatedVolume(state,guess):C.checkVolume(state,guess);
+    const estimate=r.estimate;
+    const delta=r.estimateDelta;
+    const comparison=!delta?'':delta.sign===0?'与本轮模型读数一致。':
+      '比本轮模型读数'+(delta.sign>0?'高 ':'低 ')+delta.magnitudeExact+' cm³。';
+    get('volume-status').textContent=!r.ok?r.message:estimate?
+      '估读正确：约 '+estimate.volume+' cm³（'+estimate.final+' mL − '+estimate.initial+' mL）。'+comparison+'手记保留原读数。':
+      '对，体积 '+volumeValue(r.volume,r.volumeExact).text+'；密度 '+
+        (E?.densityReading?.(q.measurement.density,q.measurement.densityExact)??fmt(q.measurement.density)+' g/cm³')+'。';
+    setVolumeVerified(r.ok);
+  });
+  get('store').addEventListener('click',()=>{
+    if(!volumeVerified||!q.measurement||dirty||!notebook)return;
+    const r=notebook.record(q);
+    get('evidence-status').textContent=r?.ok?'已把三条读数和所得密度存为同一轮。':
+      r?.code==='duplicate'?'没有新增记录，本轮已保存。':
+      r?.code==='full'?'没有新增记录，手记已满（'+E.MAX_RECORDS+' 条），原记录保留。':'没有新增记录，这轮证据未能保存。';
+    locks();evidence();
+  });
+  get('clear').addEventListener('click',()=>{notebook?.clear?.();get('evidence-status').textContent='已清空手记。';locks();evidence();});
+  for(const el of document.querySelectorAll('[name=dm-transfer-prediction]'))el.addEventListener('change',()=>{
+    answer=el.value;transferChecked=false;locks();evidence();
+  });
+  get('transfer-check').addEventListener('click',()=>{transferChecked=true;evidence();});
+  get('transfer').addEventListener('change',()=>{
+    get('question').hidden=!get('transfer').checked;
+    if(get('transfer').checked)get('transfer-prediction')?.focus();
+    evidence();
+  });
+
+  function releaseSample(redraw=true){
+    const h=hold;if(!h)return;hold=null;
+    if(canvas.hasPointerCapture?.(h.id))try{canvas.releasePointerCapture(h.id);}catch(_){}
+    if(redraw&&h.air!==null)repaint();
+  }
+  function usableSample(){
+    return view==='front'&&showingStage()&&!canvas.hidden&&!document.hidden&&!dirty&&q.canImmerse;
+  }
+  function validHold(h){
+    if(!usableSample()||h.owner!==q||!canvas.hasPointerCapture?.(h.id))return false;
+    const a=h.cal.rect,b=canvas.getBoundingClientRect();
+    return b.width>0&&b.height>0&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
+  }
+  canvas.addEventListener('pointerdown',e=>{
+    if(hold){if(e.pointerId!==hold.id)releaseSample();return;}
+    if(!usableSample()||lastDrawn3D!==q||e.isPrimary!==true||e.button!==0||e.buttons!==1||
+       !Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(!stage.frontShown?.(q)){repaint();return;}
+    const cal=stage.grabSample?.(q,e.clientX,e.clientY);if(!cal)return;
+    try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId))return;}catch(_){return;}
+    hold={id:e.pointerId,type:e.pointerType,t:e.timeStamp,y:e.clientY,owner:q,cal,moved:false,air:restAir?.owner===q?restAir.y:null,next:null};
+    canvas.focus({preventScroll:true});e.preventDefault();
+  });
+  function moveSample(e,end=false){
+    const h=hold;if(!h||e.pointerId!==h.id)return;
+    if(!Number.isFinite(e.timeStamp)||e.timeStamp<h.t)return;
+    if(!validHold(h)||e.pointerType!==h.type||e.isPrimary!==true||e.buttons!==(end?0:1)||
+      e.ctrlKey||e.metaKey||e.altKey||(end?e.button!==0:e.button>0)||
+      !Number.isFinite(e.clientY)){releaseSample();return;}
+    h.t=e.timeStamp;
+    if(!h.moved&&Math.abs(e.clientY-h.y)<1){if(end)releaseSample(false);return;}
+    h.moved=true;
+    const a=h.cal,y=Math.max(a.water-a.travel,Math.min(a.park,a.bottom-(e.clientY-h.y)*a.dy)),
+      percent=y>=a.water?0:Math.min(100,Math.max(1,Math.round(100*(a.water-y)/a.travel)));
+    h.air=percent===0?y:null;h.next={percent};e.preventDefault();
+    if(end){paint();releaseSample();}else repaint();
+  }
+  canvas.addEventListener('pointermove',e=>moveSample(e));
+  canvas.addEventListener('pointerup',e=>moveSample(e,true));
+  for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{
+    if(hold?.id===e.pointerId&&Number.isFinite(e.timeStamp)&&e.timeStamp>=hold.t&&
+       (type!=='lostpointercapture'||!canvas.hasPointerCapture?.(e.pointerId)))releaseSample();
+  });
+  canvas.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){releaseSample();return;}
+    if(!usableSample()||document.activeElement!==canvas||!stage.frontShown?.(q)||
+       e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!['ArrowUp','ArrowDown'].includes(e.key))return;
+    releaseSample();e.preventDefault();
+    act(C.setImmersion(state,Math.max(0,Math.min(100,Math.round(q.immersion)+(e.key==='ArrowDown'?1:-1)))));
+  });
+  for(const ev of ['blur','pagehide'])window.addEventListener(ev,()=>releaseSample());
+  canvas.addEventListener('blur',()=>releaseSample());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseSample();});
+  display2D?.addEventListener('click',()=>{
+    releaseSample();
+    if(!stage||document.hidden)return;
+    clearFinalKey();orbit?.cancel();manualScale=!manualScale;
+    if(manualScale){showScale();syncCameraControls();return;}
+    canvas.hidden=false;get('fallback').hidden=true;
+    theater?.setAttribute('aria-label','三维固体密度实验台');
+    syncCameraControls();syncFinalGate();
+    // Draw the current trial synchronously before the browser can show the old canvas.
+    paint();
+  });
+  orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,onCamera(n){camera=n;repaint();},enabled:()=>showingStage()&&view==='orbit'});
+  for(const name of views)get(name).addEventListener('click',()=>{
+    if(!showingStage())return;
+    releaseSample();orbit?.cancel();view=name;for(const next of views)get(next).setAttribute('aria-pressed',String(next===view));
+    syncCameraControls();repaint();
+  });
+  get('pitch').addEventListener('click',()=>orbit?.turn(0,30));
+  get('yaw').addEventListener('click',()=>orbit?.turn(30,0));
+  get('view-reset').addEventListener('click',()=>{if(!showingStage())return;orbit?.cancel();camera={...starter};repaint();});
+  canvas.addEventListener('webglcontextlost',()=>fallback(),{once:true});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){forgetVisibleDraw();syncFinalGate();}
+    else repaint();
+  });
+  if(typeof ResizeObserver==='function')new ResizeObserver(repaint).observe(viewport);
+  else window.addEventListener('resize',repaint);
+
+  get('full').addEventListener('click',async()=>{try{fullFrom=get('full');await lab.requestFullscreen();}
+    catch(_){get('full-status').textContent='当前窗口未能全屏，仍可直接投屏使用。';}});
+  get('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});
+  document.addEventListener('fullscreenchange',()=>{
+    const active=document.fullscreenElement===lab;get('exit').hidden=!active;
+    if(active)(showingStage()?canvas:get('exit')).focus();else{fullFrom?.focus();fullFrom=null;}repaint();
+  });
+  setConfig();locks();draw();
+})();

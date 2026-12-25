@@ -1,0 +1,89 @@
+:root{color-scheme:light;--ink:#19383f;--muted:#45636a;--paper:#f2f8f8;--line:#c6dcdd;--cl:#269b88;--na:#c67636;--teal:#22675a;background:var(--paper);color:var(--ink);font:16px/1.52 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}body>header,main,.lab-nav{width:min(100% - 24px,1470px);margin:0 auto}h1,h2,p{margin:0}h1{font-size:clamp(1.65rem,3.3vw,2.7rem);line-height:1.2}h2{font-size:clamp(1.07rem,2vw,1.64rem);line-height:1.34}
+button,input,select{font:inherit;color:inherit}button{min-height:44px;padding:6px 9px;border:1px solid #a4c5c3;border-radius:8px;background:#fbfdfd;color:#235057;cursor:pointer;font-size:.86rem;font-weight:700}
+button:not(:disabled):hover{background:#eaf6f4;border-color:#74a5a1}button[aria-pressed=true],button[aria-current=step],button.primary{background:#ddefe7;border-color:#79ada0;color:#154b3f}button:disabled{opacity:.47;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,#viewport:focus-visible{outline:3px solid #186f5d;outline-offset:3px}[hidden]{display:none!important}
+a{color:#195e66;text-underline-offset:.18em}body>header,.actions,#toprow,.switch,#legend,.crystal-camera,.bottom,#shareStrip,.lab-nav{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+body>header{padding-block:11px;justify-content:space-between}.mark{display:none}.actions{gap:5px}main{display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,35%);gap:10px;align-items:start}
+#stage,#explain{min-width:0;border:1px solid var(--line);border-radius:15px;background:#fff}#stage{overflow:hidden}
+#toprow,#legend,.crystal-camera,#shareStrip{padding:7px 11px}#toprow,#shareStrip,.bottom{justify-content:space-between}
+#viewport{position:relative;height:clamp(430px,60vh,650px);background:radial-gradient(ellipse at 45% 43%,#faffff,#e9f4f3 80%);overflow:hidden;outline-offset:-4px}
+#viewport[data-free=true]{touch-action:none;cursor:grab}#viewport.dragging{cursor:grabbing}
+#viewport[data-free=false][data-slice-axis=x]{touch-action:pan-y pinch-zoom}#viewport[data-free=false][data-slice-axis=y]{touch-action:pan-x pinch-zoom}
+#crystal-canvas,#crystal-plan{position:absolute;inset:0;width:100%;height:100%;display:block}
+#vp-label,#error{position:absolute;z-index:2;left:7px;top:8px;max-width:calc(100% - 14px);padding:4px 7px;color:#234c56;background:#f7fbf9e9;border:1px solid #b0cac6;border-radius:6px;font-size:.83rem;pointer-events:none}
+.crystal-camera output,#legend,.muted,#footnote{color:var(--muted);font-size:.83rem}
+#legend span i{display:inline-block;width:.7em;height:.7em;background:var(--cl);border-radius:50%;margin-right:.3em}#legend span i.na{background:var(--na);border-radius:0;transform:rotate(45deg)}
+#explain{padding:12px;display:flex;flex-direction:column;gap:9px}details summary{min-height:44px;align-content:center;color:#235a58;font-weight:720;cursor:pointer}details[open]{border-bottom:1px solid #d9e8e6;padding-bottom:7px}
+.crystal-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:5px 0;align-items:end}.crystal-fields label{font-size:.85rem;font-weight:650}
+.crystal-fields input,.crystal-fields select{display:block;min-height:44px;background:#f9fcfc;border:1px solid #aacac6;border-radius:6px;width:100%;min-width:0;padding:3px 5px}.crystal-fields input[aria-invalid=true]{color:#902c2c;border-color:#9d3d3d}
+#crystal-error{font-size:.84rem;color:#922e2e}#crystal-dimension{font-size:.89rem;color:#315a5d}#steps,#options,#transferOptions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#body{display:grid;gap:6px}#kicker{color:#225b57;font-size:.86rem;font-weight:650}#description{color:#365862;font-size:.91rem}
+.calc{background:#eef7f4;border:1px solid #c9e0d9;border-radius:8px;padding:7px;display:grid;gap:2px}.calc small{color:#3c6567}.calc b,.total b{font-variant-numeric:tabular-nums;color:#245c55}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.79rem}th,td{border-bottom:1px solid #dbe8e7;padding:4px;overflow-wrap:anywhere}th:not(:first-child),td:not(:first-child){text-align:right}tr.is-current{background:#e8f6ee}.total{padding-top:3px;font-size:.87rem}
+#exercise{padding:6px 7px;border:1px solid #d3e3e1;border-radius:8px;font-size:.88rem}.lab-nav{padding-block:10px;font-size:.88rem}
+dialog{color:var(--ink);border:1px solid #b3ceca;border-radius:12px;background:#f8fcfb;max-width:calc(100% - 20px)}dialog input:not([type=color]),dialog select{display:block;min-height:44px;max-width:100%}dialog label{display:block;margin:7px 0}dialog .row{display:flex;gap:5px 12px;flex-wrap:wrap}
+.stage-rail button{min-height:44px!important}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}#viewport{height:clamp(345px,62vw,550px)}}
+@media(max-width:550px){body>header,main,.lab-nav{width:calc(100% - 16px)}#viewport{height:clamp(305px,90vw,380px)}#explain{padding:9px}.crystal-camera,.switch,#toprow{gap:5px}#legend small{display:none}}
+
+#legend span i.x{background:#779dcc;border-radius:0;transform:rotate(45deg)}footer{width:min(100% - 24px,1470px);margin:8px auto;color:var(--muted);font-size:.82rem;display:flex;gap:6px 15px;flex-wrap:wrap}
+
+/* The workshop opens on the instrument, not on the lesson script. */
+html.lesson-embedded [data-crystal-explore]{display:none!important}
+html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"] .stage-rail{display:none}
+html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"] :is(body>header,body>footer,.lab-nav,#explain,#toprow,#legend,.crystal-camera,#vp-label){display:none}
+html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"] main{
+  display:block;width:min(100% - 36px,1240px);padding-top:0!important;margin:18px auto 16px
+}
+html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"] #viewport{
+  height:clamp(380px,calc(100svh - 217px),820px)
+}
+#crystal-studio{background:#faffff;border-bottom:1px solid #cbdcdb;padding:12px clamp(10px,2.1vw,27px)}
+.studio-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.studio-head>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px 13px}.studio-head h2{font-size:clamp(1.33rem,3vw,1.88rem)}
+.studio-back{min-height:44px;display:inline-flex;align-items:center;font-size:.88rem;font-weight:650;color:#537278;text-decoration:none}
+.studio-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:7px}
+.studio-tools button{min-width:48px;font-size:.92rem}
+.studio-tools [aria-pressed=true]{background:#dcefe9;border-color:#699f93;color:#124d41}
+#studio-home{margin-left:auto}
+.studio-adjust{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;color:#305762;font-size:.92rem}
+.studio-adjust label{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.studio-adjust select,.studio-adjust input[type="number"]{height:44px;border:1px solid #aacac6;border-radius:7px;color:#184b50;background:#fff;padding:3px 6px}
+.studio-adjust input[type="number"]{width:5rem;font-variant-numeric:tabular-nums}
+.studio-range{flex:1 1 128px}.studio-range input{width:100%;min-height:44px;accent-color:#564085}
+.studio-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(min-width:1000px){
+ /* Keep desktop section controls beside the existing tools, not below
+    the instrument. The original viewport height is independent of both. */
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"][data-crystal-inspection="slice"] #crystal-studio{
+  display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:12px;align-items:start
+ }
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"][data-crystal-inspection="slice"] .studio-head{grid-column:1/-1}
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"][data-crystal-inspection="slice"] #studio-slice-controls{margin-top:7px}
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"][data-crystal-inspection="slice"] #slice-depth{margin:0}
+}
+#studio-ribbon{background:#faffff;border-top:1px solid #cbdcdb;padding:12px clamp(10px,2.1vw,27px);font-variant-numeric:tabular-nums}
+#studio-reading{font-size:clamp(1.02rem,2.2vw,1.31rem);font-weight:755;color:#184940}
+#studio-supplement{font-size:.88rem;color:#446671;margin-top:1px}#studio-supplement:empty{display:none}
+#studio-plan{position:absolute;inset:0;width:100%;height:100%;display:block}
+body[data-crystal-studio="ready"] #error{z-index:1}
+@media(max-width:650px){
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"] main{width:calc(100% - 14px);margin:7px auto}
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"] #viewport{height:clamp(295px,calc(83vw + 8vh),590px)}
+ .studio-tools{gap:5px}.studio-tools button{min-width:44px;padding-inline:7px}
+ .studio-axis{flex:1 1 102px}.studio-range{flex-basis:100%;order:4}
+}
+@media(min-width:1000px){
+ /* The desktop coordination selector uses the existing tool row.
+    The model and its viewport keep their original dimensions. */
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"][data-crystal-inspection="coord"] #crystal-studio{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:12px;align-items:start
+ }
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"][data-crystal-inspection="coord"] .studio-head{grid-column:1/-1}
+ html:not(.lesson-embedded) body[data-crystal-studio="ready"][data-crystal-readings="closed"][data-crystal-inspection="coord"] #studio-coord-controls{margin-top:7px}
+}
+#studio-pair-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:.4rem;max-width:34rem}
+#studio-pair-controls[hidden]{display:none}#studio-pair-controls label{display:grid;gap:.16rem;font-size:.8rem;color:#335e57;min-width:0}
+#studio-pair-controls select{width:100%;min-width:0;font-variant-numeric:tabular-nums}#pair-clear{white-space:nowrap}
+@media print{#crystal-studio,.studio-adjust{display:none!important}}

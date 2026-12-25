@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>斜面实验室｜力学临界点</title>
+<style>
+:root{color-scheme:light;--ink:#152629;--paper:#efede7;--card:#fffdfa;--rule:#d3d4cb;--sub:#4a5d5c;--blue:#296ab6;--teal:#13705d;--red:#ae3d16;--lime:#e1ff80;--dark:#142427;--darker:#0b191b;--slide:#bc481c;--rest:#166651}
+*{box-sizing:border-box}html{min-width:0;scrollbar-color:#929e92 var(--paper)}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.48 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1600px,100%);margin:auto;padding:clamp(12px,2.05vw,36px)}
+button,input{font:inherit;font-weight:650}
+button{min-height:40px;background:#fffefa;border:1px solid #c4cfc7;padding:9px 12px;border-radius:9px;color:inherit;cursor:pointer;touch-action:manipulation;transition:background-color .16s}
+button:hover{background:#e9efdf}button[aria-pressed=true]{background:#e2efc7;border-color:#718e50}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #bc6c1f;outline-offset:3px}
+.head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:1px 0 17px;flex-wrap:wrap}
+.eyebrow{font-weight:780;letter-spacing:.18em;font-size:13px;text-transform:uppercase;color:#3d5753;display:flex;align-items:center;gap:8px}
+.eyebrow:before{content:'';width:10px;height:10px;background:#587851;border-radius:50%}
+h1{font-size:clamp(27px,4.5vw,57px);font-weight:820;line-height:1.13;letter-spacing:-.047em;margin:8px 0 0}
+.head p{margin:0;color:var(--sub);font-weight:650;font-size:14px}
+.layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(325px,1fr);gap:14px}
+.left,.panel,.instrument{border:1px solid var(--rule);border-radius:19px;overflow:hidden;background:var(--card);min-width:0}
+.left{display:flex;flex-direction:column}
+#scene{flex:1;position:relative;isolation:isolate;min-height:445px;overflow:hidden;color:#f8f9eb;background:radial-gradient(ellipse at 63% 45%,#314748 0%,#16282b 53%,#0c1a1d 100%)}
+#scene:before,#scene:after{content:'';position:absolute;inset:0;pointer-events:none}
+#scene:before{z-index:-1;opacity:.24;background-image:linear-gradient(#95b3a31c 1px,transparent 1px),linear-gradient(90deg,#95b3a31c 1px,transparent 1px);background-size:34px 34px}
+#scene:after{z-index:-1;opacity:.7;background:radial-gradient(ellipse at 40% 36%,transparent 43%,#0e1b23 112%)}
+#scene canvas,#lines{position:absolute;inset:0;width:100%;height:100%}#scene canvas{cursor:grab;touch-action:none}#scene canvas:active{cursor:grabbing}#lines{pointer-events:none;overflow:hidden}
+.row,.bar,.tags,.actions,.choices{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bar,.tags{position:absolute;left:14px;right:14px;z-index:2}
+.bar{top:12px;gap:6px}.tags{bottom:9px;pointer-events:none;color:#d0ded7;font-size:12px;align-items:end;gap:9px;font-weight:570}
+.state{display:inline-flex;align-items:center;gap:8px;color:#edf0d5;font-weight:790;font-size:17px;border-radius:20px;background:#071316bc;max-width:100%;padding:7px 11px;line-height:1.2;white-space:nowrap;border:1px solid #ffffff27}
+.state:before{content:'';width:9px;height:9px;border-radius:50%;background:#a0b8b4}
+.state[data-stage=run]:before,.state[data-stage=end]:before{background:#f29757}
+.state[data-stage=rest]:before{background:var(--lime)}
+.ghost{display:flex;gap:4px}.ghost button{background:#192b2ddd;color:#f6f6e9;border-color:#8eaaa67a;padding:5px 9px;min-height:34px;font-size:13px;white-space:nowrap}.ghost button:hover,.ghost button[aria-pressed=true]{background:#e2f1bd;color:#19341d;border-color:#acbf80}
+#run{color:#112016;background:var(--lime);border-color:#709348;font-size:17px;font-weight:820;min-width:100px}#run:hover{background:#d6f77a}
+#answer{padding:12px 15px 14px;border-top:1px solid #2a4646}
+#answer .row{flex-wrap:wrap}.choices,.actions{justify-content:flex-start}
+.choices b{font-size:14px;color:var(--sub)}.choices button{font-size:14px}
+.actions button:not(#run){font-size:14px}
+#reason{margin-top:9px;color:#29443c;background:#edf1e6;border-left:3px solid #7e975e;border-radius:4px 9px 9px 4px;min-height:46px;padding:8px 11px;font-size:16px;font-weight:590}
+#reason[data-will=slide]{border-color:#d37846;background:#f7eade;color:#733518}
+#panel{padding:13px 15px;display:flex;flex-direction:column;gap:9px}.heading{font-size:17px;font-weight:780}
+.preset{display:flex;gap:6px}.preset button{min-height:33px;padding:4px 12px;font-size:15px}
+.parameters{display:grid;grid-template-columns:1fr 1fr;gap:8px 13px}
+.param label{font-size:14px;font-weight:670;white-space:nowrap}output{font-weight:810;color:#245a47;font-size:19px;white-space:nowrap}
+input[type=range]{display:block;width:100%;margin:0;height:22px;cursor:pointer;accent-color:#2f6c54}
+#parameter-entry{margin:0;padding:8px 10px}
+.exact-parameters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px;margin-top:9px}
+.exact-parameters label{display:grid;gap:3px;color:var(--ink);font-size:13px}
+.exact-parameters input{min-width:0;width:100%;min-height:38px;padding:4px 7px;border:1px solid #98aba3;border-radius:6px;color:var(--ink);background:#fffefa}
+.exact-parameters input[aria-invalid=true]{border-color:var(--red)}
+#apply-parameters{margin-top:8px}
+#parameter-feedback{margin:0;color:#2b5044;font-size:13px;overflow-wrap:anywhere}
+#parameter-feedback:empty{display:none}
+#parameter-feedback[data-status=rejected]{color:#833a21}
+.hint{color:var(--sub);font-size:12px;margin:0;line-height:1.4}
+.block{padding-top:9px;border-top:1px solid var(--rule)}
+#diagnostic{background:#edf2e5;border-color:#c6d1be;border-radius:12px;margin:0;padding:9px 10px;color:#24483d}
+#diagnostic[data-will=slide]{color:#6d341a;background:#f9eddf;border-color:#e7c5a8}
+.dcomp{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;gap:6px}.dcomp small{font-size:12px;font-weight:650;color:var(--sub);display:block}
+.dcomp b{font-size:clamp(24px,2.6vw,38px);letter-spacing:-.035em;font-weight:840;line-height:1.17;color:var(--ink)}
+.dcomp em{font:700 27px/1 system-ui}.dcomp sub{position:static;vertical-align:baseline;font-size:13px;padding-left:2px;color:var(--sub)}
+#dresult{display:block;text-align:center;font-weight:740;font-size:13px;margin:4px 0 0}
+.vectors{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.vector{display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 3px;line-height:1.15;border-color:#d3d9cf;font-size:13px;color:var(--v);font-weight:730;text-align:center}
+.vector[aria-pressed=true]{border-color:color-mix(in srgb,var(--v),white 59%);background:color-mix(in srgb,var(--v),white 93%)}
+.vector strong{font-size:16px}.vector em{font-style:normal}
+.telemetry{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.telemetry>div{text-align:center;background:#f1f0e9;border-radius:7px;padding:4px 2px}
+.telemetry small{color:var(--sub);font-size:11px;display:block;font-weight:680}.telemetry strong{font-size:17px;white-space:nowrap}.telemetry strong span{font-size:11px}
+.motiontools label{font-size:12px;white-space:nowrap;color:var(--sub);font-weight:670}.motiontools{gap:7px;margin-top:1px}.motiontools button{min-height:29px;min-width:68px;padding:3px 7px;font-size:12px;white-space:nowrap}.motiontools input:disabled{opacity:.65;cursor:not-allowed}
+.lower{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px}
+.instrument{padding:clamp(12px,1.65vw,24px)}
+.number{font-size:12px;font-weight:790;letter-spacing:.14em;color:#45715d;text-transform:uppercase}
+h2{margin:3px 0 7px;font-size:clamp(20px,2vw,31px);letter-spacing:-.035em;line-height:1.2}
+.instrument>p{margin:3px 0 8px;color:var(--sub);font-size:14px}
+.chartkey{display:flex;gap:5px 15px;flex-wrap:wrap;font-size:13px;font-weight:730}
+.chartkey span:before{content:'';display:inline-block;width:16px;margin-right:6px;border-bottom:3px solid var(--k);vertical-align:middle}
+.chartkey span:nth-child(2):before{border-bottom-style:dashed}
+#curve{width:100%;height:235px;display:block;overflow:visible}
+.comparisons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.compare{display:flex;min-height:76px;flex-direction:column;align-items:start;justify-content:space-between;gap:4px;text-align:left;background:#f1f4e8;border-color:#cad6b7;color:#24463a}
+.compare[data-slide=true]{background:#f8ece1;border-color:#e7c1a4;color:#7a390f}
+.compare b{font-weight:820;font-size:18px}.compare small{line-height:1.4;font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}caption{text-align:left;color:var(--sub);font-size:13px;margin:5px 0}thead{color:var(--sub)}th{text-align:left;font-weight:620}td{text-align:right;font-weight:770;white-space:nowrap}th,td{padding:4px 2px;border-bottom:1px solid #e3e5db}th:nth-child(2),td:nth-child(2){text-align:center;font-weight:570;color:var(--sub)}
+details{margin:12px 0 0;padding:11px 13px;background:#ebece3;border:1px solid #d0d4c9;border-radius:10px;color:#263f3b}
+summary{cursor:pointer;font-weight:740}ol{padding-left:1.4em;margin:7px 0}li{margin:6px 0;font-size:14px}details p{font-size:13px;margin:7px 0}
+.mono{font:750 16px/1 ui-monospace,monospace}
+@media(max-width:920px){.layout{grid-template-columns:minmax(0,1fr) 310px;gap:10px}.lower{gap:10px}#scene{min-height:396px}#panel{padding:10px}.parameters{column-gap:8px}.choices b{display:none}#answer{padding:9px}#answer .row,.actions,.choices{gap:4px}.actions button,.choices button{padding:8px}#run{min-width:74px}}
+@media(max-width:730px){.layout,.lower{grid-template-columns:1fr}.head{gap:4px}.head p{font-size:12px}#scene{min-height:clamp(301px,80vw,486px)}.bar,.tags{left:9px;right:9px}.bar{top:8px}.tags{bottom:8px}.state{font-size:14px;padding:6px 8px}.ghost button{padding:4px 6px}.lower{margin-top:10px}#panel{padding:12px}#curve{height:225px}.parameters .param label{font-size:13px}.vectors{gap:6px}.dcomp b{font-size:32px}}
+@media(max-width:390px){.tags{font-size:10px}.ghost button{font-size:12px}.state{font-size:13px}.actions button,.choices button{font-size:13px}.dcomp b{font-size:29px}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+/* Warm exhibition lighting and a camera dock outside the physical viewport. */
+#scene{color:#25463c;background:radial-gradient(ellipse at 46% 33%,#fffaf0 0%,#f2f1e1 58%,#dce9e1 100%)}
+#scene:before{opacity:.48;background-image:linear-gradient(#809b8b17 1px,transparent 1px),linear-gradient(90deg,#809b8b17 1px,transparent 1px)}
+#scene:after{opacity:.30;background:radial-gradient(ellipse at 47% 37%,transparent 50%,#94b8ad80 117%)}
+#scene canvas:focus-visible{outline:3px solid #a2612a;outline-offset:-4px}
+#scene[data-view=front] canvas{cursor:default;touch-action:pan-y!important}
+#scene .state{color:#2d5144;border-color:#95b5a8;background:#fffdf2e8}
+#scene .state:before{background:#77a391}
+#scene .state[data-stage=run]:before,#scene .state[data-stage=end]:before{background:#c57646}
+#scene .state[data-stage=rest]:before{background:#799f65}
+#scene .ghost button{color:#305449;background:#fcfaf0e8;border-color:#a6baaa}
+#scene .ghost button[aria-pressed=true],#scene .ghost button:hover{background:#e2eee0;border-color:#80a384;color:#254b3d}
+#scene .tags{color:#385d51}
+.in-camera-dock{border-top:1px solid #c9d8ca;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 12px;background:#f4f7ed}
+.in-camera-dock[hidden]{display:none}
+.in-camera-dock button{min-height:35px;min-width:58px;padding:5px 8px;font-size:12px;font-weight:730;white-space:nowrap;color:#2e5445;background:#fffdf1}
+.in-camera-dock button:hover{background:#e8efe0}
+.in-camera-dock output{margin-left:auto;text-align:right;font:680 .78rem/1.2 ui-monospace,monospace;color:#45695b;white-space:nowrap}
+#answer{border-top-color:#cbd4c7}
+@media(max-width:430px){
+ .in-camera-dock{padding:5px 7px;gap:4px}
+ .in-camera-dock button{min-height:44px;min-width:53px;padding:3px 5px;font-size:12px}
+ .in-camera-dock output{font-size:10px;letter-spacing:-.03em}
+}
+@media(max-width:600px){
+.ghost button,.preset button,#run,#apply-parameters,.stage-quick button,.stage-mode button{min-height:44px}
+input[type=range],.exact-parameters input{min-height:44px}
+}
+#scene canvas[hidden]{display:none}
+@media(max-width:480px){
+ body.stage-compact[data-experiment="incline"] .stage-rail .stage-live,
+ body.stage-compact[data-experiment="incline"] .head .eyebrow,
+ body.stage-compact[data-experiment="incline"] .head>p{display:none}
+ body.stage-compact[data-experiment="incline"] .head{margin-bottom:10px}
+}
+/* Do not resize the apparatus when a validation message wraps in the adjacent panel. */
+@media(min-width:731px){
+ body[data-experiment="incline"] .layout{align-items:start}
+ body[data-experiment="incline"] #scene{flex:none;min-height:clamp(445px,calc(100svh - 4rem),780px)}
+}
+@media(min-width:731px) and (max-height:850px){
+ body.stage-compact[data-experiment="incline"] .layout{align-items:start}
+ body.stage-compact[data-experiment="incline"] #scene{min-height:clamp(320px,calc(100svh - 335px),410px)}
+}
+</style><link rel="stylesheet" href="lab-navigation.css">
+<link rel="stylesheet" href="../projection.css"></head>
+<body data-experiment="incline"><main>
+<header class="head"><div><div class="eyebrow">力学实验室 / 01</div><h1>斜面抬多高，木箱才会滑？</h1></div><p>高中物理 · 先猜，松手，再解释</p></header>
+<div class="layout">
+<section class="left" aria-label="斜面实验">
+<div id="scene">
+<div class="bar"><span class="state" id="state">准备松手</span><div class="ghost"><button id="vectors" aria-pressed="true">受力箭头</button><button id="front" title="松手前可抓抬木板高端；难对准时点此正看" aria-pressed="false">正看受力</button></div></div>
+<svg id="lines" viewBox="0 0 600 430" aria-hidden="true"></svg>
+<div class="tags"><span id="display">拖动旋转 · 力从质心画出</span><span id="hint"></span></div>
+</div>
+<div id="in-camera-dock" class="in-camera-dock" aria-label="只调整视角" hidden>
+<button id="in-yaw" type="button" aria-label="水平转动十五度">横转</button>
+<button id="in-pitch" type="button" aria-label="竖直转动十五度">竖转</button>
+<button id="in-reset-camera" type="button">复位视角</button>
+<output id="in-angle-output" aria-label="相机横周与竖周相位"></output>
+</div>
+<div id="answer">
+<div class="row"><div class="choices"><b>先猜</b><button id="yes" aria-pressed="false">会滑</button><button id="no" aria-pressed="false">不滑</button></div><div class="actions"><button id="reset">复位</button><button id="run">松手</button></div></div>
+<div id="reason" role="status" aria-live="polite"></div>
+</div>
+</section>
+<aside class="panel" id="panel" aria-label="实验控制与即时数据">
+<div class="row"><strong class="heading">改变斜面</strong><div class="preset"><button id="low">20°</button><button id="high">35°</button></div></div>
+<div class="parameters">
+<div class="param"><div class="row"><label for="angle">倾角 θ</label><output for="angle" id="oa"></output></div><input id="angle" type="range" min="0" max="50" step="1"></div>
+<div class="param"><div class="row"><label for="mass">质量 m</label><output for="mass" id="om"></output></div><input id="mass" type="range" min=".5" max="5" step=".1"></div>
+<div class="param"><div class="row"><label for="ms">静摩擦 μₛ</label><output for="ms" id="os"></output></div><input id="ms" type="range" min="0" max=".9" step=".01"></div>
+<div class="param"><div class="row"><label for="mk">动摩擦 μₖ</label><output for="mk" id="ok"></output></div><input id="mk" type="range" min="0" max=".9" step=".01"></div>
+</div>
+<p class="hint">滑杆用于快调 · 有效改动回到起点 · μₖ ≤ μₛ · 这组 g = <b id="applied-g">9.8</b> m/s²</p>
+<details id="parameter-entry">
+<summary>输入精确参数</summary>
+<form id="exact-parameters">
+<div class="exact-parameters">
+<label for="exact-angle">倾角 θ (°)<input id="exact-angle" inputmode="decimal" maxlength="96" autocomplete="off" aria-describedby="parameter-feedback"></label>
+<label for="exact-mass">质量 m (kg)<input id="exact-mass" inputmode="decimal" maxlength="96" autocomplete="off" aria-describedby="parameter-feedback"></label>
+<label for="exact-ms">静摩擦系数 μₛ<input id="exact-ms" inputmode="decimal" maxlength="96" autocomplete="off" aria-describedby="parameter-feedback"></label>
+<label for="exact-mk">动摩擦系数 μₖ<input id="exact-mk" inputmode="decimal" maxlength="96" autocomplete="off" aria-describedby="parameter-feedback"></label>
+<label for="exact-g">重力加速度 g (m/s²)<input id="exact-g" inputmode="decimal" maxlength="96" autocomplete="off" aria-describedby="parameter-feedback"></label>
+</div>
+<button id="apply-parameters" type="submit">应用这一组</button>
+</form>
+<p class="hint">θ：0–50°；m：0.5–5 kg；0 ≤ μₖ ≤ μₛ ≤ 0.9；g：1–20 m/s²。滑杆只粗略定位，不改精确输入。</p>
+</details>
+<p id="parameter-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+<div id="diagnostic"><div class="dcomp"><div><small>下滑驱动力 G∥</small><b id="diagPar">3.35</b><sub>N</sub></div><em id="diagSymbol">&lt;</em><div><small>静摩擦上限 μₛN</small><b id="diagMax">4.14</b><sub>N</sub></div></div><small id="dresult"></small></div>
+<div class="row block"><strong class="heading">木箱受力</strong><span class="hint">点击单项显隐</span></div>
+<div class="vectors">
+<button class="vector" data-key="G" aria-pressed="true" style="--v:#a43516">重力 G<strong id="liveG">0 N</strong></button>
+<button class="vector" data-key="N" aria-pressed="true" style="--v:#2458a9">支持力 N<strong id="liveN">0 N</strong></button>
+<button class="vector" data-key="F" aria-pressed="true" style="--v:#166653"><span id="liveFLabel">摩擦力 f</span><strong id="liveF">0 N</strong></button>
+</div>
+<div class="row block"><strong class="heading">运动仪表</strong><span id="timeNote" class="hint">以松手为零时刻</span></div>
+<div class="telemetry"><div><small>时间 t</small><strong id="liveT">0.00 <span>s</span></strong></div><div><small>速度 v</small><strong id="liveV">0.00 <span>m/s</span></strong></div><div><small>位移 x</small><strong id="liveX">0.00 <span>m</span></strong></div></div>
+<div class="row motiontools"><label for="scrub">回放</label><input id="scrub" type="range" min="0" max="1000" value="0" step="1" disabled><button id="speed" aria-pressed="true">½ 倍速</button></div>
+</aside>
+</div>
+<div class="lower">
+<section class="instrument" aria-label="角度和力的曲线">
+<div class="number">02 / 找到分界</div><h2>两条线交叉，才是临界角</h2>
+<p>当前质量与摩擦系数不变，使斜角连续变化。</p>
+<div class="chartkey"><span style="--k:#ae3d16">下滑驱动力 G∥</span><span style="--k:#19806b">最大静摩擦 μₛN</span></div>
+<svg id="curve" role="img" aria-label="随倾角变化的下滑驱动力和最大静摩擦力"></svg>
+<div id="curveNote" class="hint"></div>
+</section>
+<section class="instrument" aria-label="结果对比和读数">
+<div class="number">03 / 用数据判题</div><h2>同一个木箱，两次松手</h2>
+<div class="comparisons"><button class="compare" id="compareLow"></button><button class="compare" id="compareHigh"></button></div>
+<table><caption id="tableTitle">从静止释放的计算值</caption><thead><tr><th scope="col">物理量</th><th scope="col">单位</th><th scope="col" style="text-align:right">数值</th></tr></thead><tbody>
+<tr><th scope="row">重力 G</th><td>N</td><td id="G"></td></tr>
+<tr><th scope="row">支持力 N</th><td>N</td><td id="N"></td></tr>
+<tr><th scope="row">重力沿斜面分量 G∥</th><td>N</td><td id="par"></td></tr>
+<tr><th scope="row">最大静摩擦 μₛN</th><td>N</td><td id="fmax"></td></tr>
+<tr><th scope="row" id="frName">实际摩擦力 f</th><td>N</td><td id="F"></td></tr>
+<tr><th scope="row">沿斜面合力</th><td>N</td><td id="net"></td></tr>
+<tr><th scope="row">下滑加速度 a</th><td>m/s²</td><td id="acc"></td></tr>
+</tbody></table>
+<details><summary>试卷怎么写？三步板书</summary><ol id="boardSteps"></ol>
+<p>假设木箱不翻倒，g 取本组已应用值（课堂默认 9.8 m/s²），沿斜面向下为正，不计空气阻力。演示轨道到 2 m 结束，末帧速度是离开这段前的速度，不模拟碰撞。复位恢复源码设定；改页面滑杆不会保存默认值。</p></details>
+</section>
+</div>
+</main>
+<script src="./vendor/three.min.js"></script>
+<script src="./incline-parameters.js"></script>
+<script src="./incline-stage.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="../chemistry/reaction-rate-orbit.js"></script>
+<script>
+'use strict';
+// 老师最常改这里：angle 是初始倾角（°），mass 是质量（kg），ms/mk 是静/动摩擦系数。
+const P=window.InclineParameters, solve=P.solve;
+const DEFAULTS=Object.freeze({...P.defaults,angle:20});
+const $ = id => document.getElementById(id), DEG=Math.PI/180, distance=2;
+const sliders=['angle','mass','ms','mk'], paramKeys=[...sliders,'g'];
+const startup=solve(DEFAULTS);
+let data=startup.ok?startup:solve(P.defaults),conf=data.params,stage='ready',prediction=null,sec=0,travel=0,prior=null,raf=0,pageAway=false,retryFrameAt=0,pendingRestore=null;
+const exactDrafts=new Set();
+const orbit=window.BuoyancyOrbit,orbitControl=window.ReactionRateOrbit;
+const homeCamera=Object.freeze({...orbitControl?.defaults??{azimuth:344,elevation:23,zoom:1,allowCrop:false}});
+let camera={...homeCamera},frontView=false,orbiter=null,vectorOn=true,chosen={G:true,N:true,F:true},three=null,parkedThree=null,rate=.5,cancelDeckInput=()=>{},invalidateDeckFrame=()=>{};
+const f=x=>x>0&&x<0.005?'＜0.01':x.toFixed(2), clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const duration=()=>data.a>0?Math.sqrt(2*distance/data.a):0;
+const text=(id,value)=>$(id).textContent=value;
+function parameterStatus(message,status,field){
+  $('parameter-feedback').dataset.status=status;
+  text('parameter-feedback',message);
+  for(const k of paramKeys){
+    const input=$('exact-'+k);
+    if(k===field) input.setAttribute('aria-invalid','true');
+    else input.removeAttribute('aria-invalid');
+  }
+}
+function syncSliders(){
+  for(const k of sliders) $(k).value=data.paramsExact[k]; // thumb only; never round the model back from a slider
+}
+function syncExactForm(clear=false){
+  if(clear)exactDrafts.clear();
+  for(const k of paramKeys){
+    const input=$('exact-'+k);
+    // Own typed fields until Apply or Reset, even if a slider matches them.
+    if(!exactDrafts.has(k)) input.value=data.paramsExact[k];
+  }
+}
+function setParams(next,source='api'){
+  if(source!=='deck')cancelDeckInput();
+  const outcome=P.commit(data,next);
+  if(!outcome.ok){
+    syncSliders();
+    parameterStatus(outcome.message+' 本次未应用，舞台和仪表仍是上次有效参数。','rejected',source==='exact'?outcome.field:null);
+    if(source==='exact'&&paramKeys.includes(outcome.field)) $('exact-'+outcome.field).focus();
+    return outcome;
+  }
+  const previous=data.paramsExact;
+  const changed=paramKeys.some(k=>previous[k]!==outcome.solution.paramsExact[k]);
+  data=outcome.solution;conf=data.params;
+  syncSliders();
+  syncExactForm(source==='exact'||source==='reset');
+  const note=exactDrafts.size?'已更新有效参数；手输草稿仍未应用。':source==='exact'?(changed?'已应用这组精确参数。':'参数未变，保留这次的进度。'):'';
+  parameterStatus(note,'applied');
+  text('oa',conf.angle+'°');text('om',conf.mass.toFixed(2)+' kg');text('os',f(conf.ms));text('ok',f(conf.mk));
+  text('applied-g',f(conf.g));
+  for(const [id,k] of [['oa','angle'],['om','mass'],['os','ms'],['ok','mk'],['applied-g','g']]) $(id).setAttribute('title','已应用精确值 '+data.paramsExact[k]);
+  for(const [k,v] of [['low',20],['high',35],['compareLow',20],['compareHigh',35]])$(k).setAttribute('aria-pressed',data.paramsExact.angle===String(v));
+  for(const v of ['G','N','par','fmax','net']) text(v,f(data[v]));
+  text('acc',f(data.a));
+  updateInstruments();
+  if(changed||source==='reset')reset(source==='deck');else{ui();draw();}
+  return outcome;
+}
+function compare(z){return z.comparison}
+function sameRoundedForces(z){return f(z.par)===f(z.fmax)&&compare(z)!=='='}
+function forceRelation(z){return 'G∥ '+compare(z)+' μₛN'}
+function currentAngleLabel(z){
+  const exact=z.paramsExact.angle;
+  return (exact.length<=14?exact:'≈'+z.params.angle)+'°';
+}
+// Compact stage/chart badges must not spill a long exact decimal beyond
+// their measured background, or show a rounded boundary as exact. The
+// original committed value and the full diagnostic remain unchanged.
+function compactAngleLabel(z){
+  const exact=z.paramsExact.angle;
+  if(/^\d+(?:\.\d{1,2})?$/.test(exact))return exact+'°';
+  if(z.params.angle<.01)return '＜0.01°';
+  return '≈'+String(Number(z.params.angle.toFixed(2)))+'°';
+}
+function angleBadgeWidth(value,size,minimum){
+  const em=Array.from(value).reduce((sum,ch)=>sum+(/[\u4e00-\u9fff＜]/.test(ch)?1.05:ch==='°'?.50:ch==='≈'?.90:ch===' '?.34:ch==='.'?.35:.70),.75);
+  return Math.max(minimum,Math.ceil(em*size));
+}
+function criticalAngleLabel(z,spoken=false){
+  if(z.paramsExact.ms==='0')return spoken?'0 度':'0°';
+  if(z.critical<.005)return spoken?'低于 0.01 度':'＜0.01°';
+  return (spoken?'约 ':'≈')+z.critical.toFixed(2)+(spoken?' 度':'°');
+}
+function readable(z){
+  if(sameRoundedForces(z))return '两力显示接近；未舍入：'+forceRelation(z);
+  return f(z.par)+' N '+compare(z)+' '+f(z.fmax)+' N';
+}
+function updateInstruments(){
+  const roundedForces=sameRoundedForces(data);
+  text('diagPar',f(data.par));text('diagMax',f(data.fmax));text('diagSymbol',roundedForces?'≈':compare(data));
+  $('diagSymbol').setAttribute('aria-label',roundedForces?'显示值接近；未舍入：'+forceRelation(data):forceRelation(data));
+  text('dresult','当前 '+currentAngleLabel(data)+' · 临界角 '+criticalAngleLabel(data)+(roundedForces?' · 未舍入：'+forceRelation(data):''));
+  $('diagnostic').dataset.will=data.slides?'slide':'rest';
+  for(const id of ['G','N']) text('live'+id,f(data[id])+' N');
+  for(const [id,angle] of [['compareLow',20],['compareHigh',35]]){
+    const z=solve({...data.paramsExact,angle});
+    if(!z.ok){$(id).dataset.slide='unknown';$(id).textContent=angle+'° · 暂不可判定';continue}
+    $(id).dataset.slide=z.slides;
+    $(id).innerHTML='<b>'+angle+'° · '+(z.slides?'下滑':'静止')+'</b><small>'+readable(z)+'<br>a = '+f(z.a)+' m/s²</small>';
+  }
+  $('boardSteps').innerHTML='<li><b>分解重力：</b>G∥ = mg sin θ = '+f(data.par)+' N，N = mg cos θ = '+f(data.N)+' N。G∥ 不是另一个力。</li><li><b>判断会不会滑：</b>最大静摩擦 μₛN = '+f(data.fmax)+' N，'+readable(data)+'，所以'+(data.slides?'松手后木箱会下滑。':'松手后木箱会静止。')+'</li><li><b>求实际摩擦与加速度：</b>'+(data.slides?'松手后滑动，f = μₖN = '+f(data.F)+' N，F合 = G∥ − f = '+f(data.net)+' N，a = F合 / m = '+f(data.a)+' m/s²。':'松手后不滑，f = G∥ = '+f(data.F)+' N（不一定等于上限），沿斜面合力为 0，a = 0。')+'</li>';
+  drawCurve();
+}
+function drawCurve(){
+  const svg=$('curve'),W=svg.clientWidth,H=svg.clientHeight||235;if(!W)return;
+  const t=23,b=H-51,red='#ae3d16',green='#19725d';
+  const rough=Math.max(data.G*Math.sin(50*DEG),conf.ms*data.G)/4,step=(rough>6?10:rough>3?5:rough>1.5?2:rough>.8?1:.5);
+  const ymax=Math.ceil(rough*4/step)*step;
+  // The scale maximum is an integer multiple of 0.5 N. Its quarters
+  // therefore have at most three exact decimals (e.g. 0.125 N).
+  // These are grid coordinates, not rounded measurement readouts.
+  const ticks=Array.from({length:5},(_,i)=>i*ymax/4);
+  const l=Math.max(36,11+7*Math.max(...ticks.map(v=>String(v).length))),r=W-13;
+  const X=angle=>l+(r-l)*angle/50,Y=val=>b-(b-t)*val/ymax,k=X(data.critical),now=X(conf.angle);
+  const kf=data.G*Math.sin(data.critical*DEG);
+  function path(fn){const a=[];for(let n=0;n<=50;n++)a.push((n===0?'M':'L')+X(n).toFixed(1)+' '+Y(fn(n*DEG)).toFixed(1));return a.join(' ')}
+  let body='<rect x="'+l+'" y="'+t+'" width="'+(k-l)+'" height="'+(b-t)+'" fill="#e9f0e3"/><rect x="'+k+'" y="'+t+'" width="'+(r-k)+'" height="'+(b-t)+'" fill="#f6e9de"/>';
+  for(const v of ticks){const y=Y(v);body+='<path d="M'+l+' '+y+'H'+r+'" stroke="#d1d6cb"/><text x="'+(l-6)+'" y="'+(y+4)+'" text-anchor="end" fill="#455b57">'+v+'</text>'}
+  for(let i=0;i<=50;i+=10){const x=X(i);body+='<path d="M'+x+' '+t+'V'+b+'" stroke="#c2cbc2" stroke-opacity=".45"/><text x="'+x+'" y="'+(b+18)+'" text-anchor="middle" fill="#455b57">'+i+'°</text>'}
+  body+='<path d="M'+l+' '+t+'V'+b+'H'+r+'" fill="none" stroke="#546965" stroke-width="1.35"/><text x="2" y="15" fill="#455b57">力 / N</text>';
+  if(W>280){
+    if(k-l>64)body+='<text x="'+(l+9)+'" y="'+(t+16)+'" fill="#3d6650">静止区</text>';
+    if(r-k>60)body+='<text x="'+(r-9)+'" y="'+(b-10)+'" text-anchor="end" fill="#925032">下滑区</text>';
+  }
+  body+='<path d="M'+k+' '+t+'V'+b+'" stroke="#5d5438" stroke-width="1.6" stroke-dasharray="2 5"/>';
+  body+='<path d="'+path(a=>data.G*Math.sin(a))+'" stroke="'+red+'" fill="none" stroke-width="3"/><path d="'+path(a=>conf.ms*data.G*Math.cos(a))+'" stroke="'+green+'" fill="none" stroke-width="3" stroke-dasharray="7 4"/>';
+  body+='<path d="M'+now+' '+t+'V'+b+'" stroke="#142f33" stroke-width="1.4" stroke-opacity=".65"/>';
+  for(const [color,v] of [[red,data.par],[green,data.fmax]])body+='<circle cx="'+now+'" cy="'+Y(v)+'" r="5" fill="'+color+'" stroke="#fff" stroke-width="1.7"/>';
+  body+='<circle cx="'+k+'" cy="'+Y(kf)+'" r="4.2" fill="#fff" stroke="#2e3b36" stroke-width="1.9"/>';
+  const badge=(cx,cy,content,bg,fg)=>{
+    const width=angleBadgeWidth(content,12,60),half=width/2;
+    cx=clamp(cx,half+2,W-half-2);
+    return '<g transform="translate('+cx+' '+cy+')"><rect x="'+(-half)+'" y="-10" width="'+width+'" height="20" rx="5" fill="'+bg+'"/><text x="0" y="4" text-anchor="middle" fill="'+fg+'" font-weight="740">'+content+'</text></g>';
+  };
+  body+=badge(clamp(k,l+18,r-19),11,criticalAngleLabel(data),'#e5dec7','#3f3725');
+  body+=badge(clamp(now,l+18,r-19),b+37,compactAngleLabel(data)+' 当前','#1b3336','#f2f5ec');
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  svg.setAttribute('aria-label','下滑驱动力和最大静摩擦力曲线。临界角 '+criticalAngleLabel(data,true)+'；当前倾角 '+currentAngleLabel(data)+'，驱动力 '+f(data.par)+' 牛，最大静摩擦力 '+f(data.fmax)+' 牛。未舍入：'+forceRelation(data)+'。');
+  svg.innerHTML='<g font-family="system-ui,sans-serif" font-size="12">'+body+'</g>';
+  text('curveNote','空心点是临界位置（两力相等、仍可静止）。带 ≈ 的角度是近似值；实心点是当前 '+currentAngleLabel(data)+'。');
+}
+function drawable(){
+  const n=$('scene'),w=n.clientWidth,h=n.clientHeight;
+  // The same measured surface owns both renderers. In the side drawing
+  // its minimum positive scale requires w>28 and h>67.
+  return !pageAway&&!document.hidden&&Number.isFinite(w)&&Number.isFinite(h)&&w>=30&&h>=68;
+}
+function stopClock(){
+  if(raf)cancelAnimationFrame(raf);
+  raf=0;prior=null;retryFrameAt=0;
+}
+function scheduleClock(){
+  if(stage==='run'&&!raf&&drawable())raf=requestAnimationFrame(tick);
+}
+function restoreObservation(){
+  if(!drawable()){stopClock();invalidateDeckFrame();return;}
+  if(!pendingRestore?.())draw();scheduleClock();
+}
+function reset(keepDeck=false){
+  if(!keepDeck)cancelDeckInput();
+  stopClock();sec=travel=0;prediction=null;stage='ready';ui();draw();
+}
+function ui(){
+  const ready=stage==='ready',running=stage==='run';
+  $('yes').setAttribute('aria-pressed',prediction===true);$('no').setAttribute('aria-pressed',prediction===false);
+  $('state').dataset.stage=stage;
+  text('state',({ready:'等待松手',run:'正在下滑',paused:'下滑暂停',rest:'木箱静止',end:'2 m · 末帧'})[stage]);
+  text('run',({ready:'松手',run:'暂停',paused:'继续',rest:'再试',end:'重播'})[stage]);
+  text('tableTitle',ready?'当前条件 · 松手后的预测计算值':'当前这次松手的物理量');
+  text('frName',ready?'摩擦力 f':data.slides?'滑动摩擦力 f':'静摩擦力 f');
+  // Before release the latch is closed and v=a=0. The total tangential
+  // contact reaction is known. On a rough face its two contributors are
+  // not separately determined by the Coulomb limit. This is not Fk.
+  const smooth=data.paramsExact.ms==='0';
+  text('liveFLabel',ready?(smooth?'挡杆推力 R':'沿面约束合力'):data.slides?'滑动摩擦 f':'静摩擦 f');
+  $('liveFLabel').closest?.('button')?.style?.setProperty?.('--v',ready?'#a25824':'#166653');
+  text('liveF',f(ready?data.par:data.F)+' N');
+  text('F',ready?'—':f(data.F));
+  const result=prediction===null?'':(prediction===data.slides?'猜对了。':'对照一下：');
+  $('reason').dataset.will=ready?'ready':data.slides?'slide':'rest';
+  text('reason',ready?((prediction===null?'先猜，再松手。':'你选了「'+(prediction?'会滑':'不滑')+'」。')+(data.paramsExact.angle==='0'?'斜面水平，沿面约束合力为零。':smooth?'光滑面上摩擦为零，沿面由挡杆平衡。':'沿面约束是挡杆推力与静摩擦的合力，不能单独读出两者。')):
+   result+(data.slides?'木箱下滑：':'木箱没动：')+readable(data)+'。'+(data.slides?'滑动摩擦力 '+f(data.F)+' N；a = '+f(data.a)+' m/s²。':'静摩擦只需 '+f(data.F)+' N 就足以平衡。'));
+  $('scrub').disabled=ready||!data.slides;
+  text('timeNote',stage==='end'?'末帧为到达 2 m 前':'以松手为零时刻');
+  telemetry();
+}
+function telemetry(){
+  const quantities=[['liveT',sec,'s'],['liveV',sec*data.a,'m/s'],['liveX',travel,'m']];
+  for(const [id,value,unit] of quantities)$(id).innerHTML=f(value)+' <span>'+unit+'</span>';
+  $('scrub').value=duration()?Math.round(sec/duration()*1000):0;
+  $('scrub').setAttribute('aria-valuetext',f(sec)+' 秒 / '+f(duration())+' 秒');
+}
+function predict(b){cancelDeckInput();if(stage!=='ready')reset();prediction=b;ui()}
+function toggle(){
+  cancelDeckInput();
+  if(stage==='run'){stopClock();stage='paused';ui();draw();return}
+  if(stage==='rest'){reset();return}
+  if(stage==='end'){sec=travel=0}
+  stage=data.slides?'run':'rest';ui();
+  const shown=draw();if(stage==='run'){prior=shown?performance.now():null;scheduleClock();}
+}
+function updateTravel(){travel=Math.min(distance,.5*data.a*sec*sec)}
+function tick(now){
+  raf=0;if(stage!=='run')return;
+  // A hidden or collapsed drawing cannot supply an observed motion frame.
+  // Park time at the last measured box pose; resume from a fresh clock.
+  if(!drawable()){prior=null;invalidateDeckFrame();return;}
+  if(prior===null){
+    if(now>=retryFrameAt){if(draw()){prior=now;retryFrameAt=0;}else retryFrameAt=now+180;}
+    scheduleClock();return;
+  }
+  const shownTime=sec,shownTravel=travel;
+  sec=Math.min(duration(),sec+Math.max(0,Math.min(.1,(now-prior)/1000))*rate);prior=now;
+  updateTravel();
+  if(!draw()){sec=shownTime;travel=shownTravel;prior=null;retryFrameAt=now+180;scheduleClock();return;}
+  if(travel>distance-1e-9){stage='end';prior=null;ui()}else scheduleClock();
+}
+for(const key of sliders){
+  const input=$(key);
+  input.oninput=()=>setParams({[key]:input.value},'slider');
+  input.addEventListener('keydown',event=>{
+    if(document.activeElement!==input||document.hidden||pageAway||input.disabled||event.defaultPrevented||
+      event.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+    const target=event.key==='Home'?String(P.limits[key][0]):event.key==='End'?String(P.limits[key][1]):null;
+    // The native thumb can already be at this endpoint after a precise
+    // off-detent edit. Then Home/End produces no input event, even though
+    // the teacher is explicitly choosing the true model endpoint.
+    // Leave all other keys, pointer actions and the original thumb alone.
+    if(target!==null&&data.paramsExact[key]!==target&&input.value!==data.paramsExact[key]&&
+      Number(input.value)===Number(target)){
+      event.preventDefault();
+      setParams({[key]:target},'slider');
+    }
+  });
+}
+for(const key of paramKeys)$('exact-'+key).oninput=()=>{
+  exactDrafts.add(key);
+  parameterStatus('手输草稿未应用。舞台和仪表仍是已应用参数。','draft');
+};
+$('exact-parameters').onsubmit=event=>{
+  event.preventDefault();
+  setParams(Object.fromEntries(paramKeys.map(key=>[key,$('exact-'+key).value])),'exact');
+};
+$('run').onclick=toggle;$('reset').onclick=()=>setParams({...DEFAULTS},'reset');
+$('low').onclick=$('compareLow').onclick=()=>setParams({angle:20});
+$('high').onclick=$('compareHigh').onclick=()=>setParams({angle:35});
+$('yes').onclick=()=>predict(true);$('no').onclick=()=>predict(false);
+$('speed').onclick=()=>{rate=rate===.5?1:.5;text('speed',rate===.5?'½ 倍速':'1 倍速');$('speed').setAttribute('aria-pressed',rate===.5)};
+$('scrub').oninput=()=>{
+  cancelDeckInput();if($('scrub').disabled)return;stopClock();
+  const shownTime=sec,shownTravel=travel,shownStage=stage;
+  sec=duration()*Number($('scrub').value)/1000;updateTravel();stage=travel>=distance-1e-9?'end':'paused';
+  if(draw()){ui();return;}
+  sec=shownTime;travel=shownTravel;stage=shownStage==='run'?'paused':shownStage;ui();
+  text('hint','画面尚未更新 · 恢复后重试进度');
+};
+$('vectors').onclick=()=>{if(!Object.values(chosen).some(Boolean)){chosen={G:true,N:true,F:true};vectorOn=true}else vectorOn=!vectorOn;reflectVectors();draw()};
+for(const btn of document.querySelectorAll('.vector')) btn.onclick=()=>{const key=btn.dataset.key;if(!vectorOn){chosen={G:false,N:false,F:false};chosen[key]=true;vectorOn=true}else chosen[key]=!chosen[key];reflectVectors();draw()};
+function reflectVectors(){
+  $('vectors').setAttribute('aria-pressed',vectorOn&&Object.values(chosen).some(Boolean));
+  for(const btn of document.querySelectorAll('.vector'))btn.setAttribute('aria-pressed',vectorOn&&chosen[btn.dataset.key]);
+}
+function cameraControls(){
+ const can=!!three;
+ $('in-camera-dock').hidden=!can;$('front').hidden=!can;
+ $('scene').dataset.view=!can?'side':frontView?'front':'orbit';
+ $('front').setAttribute('aria-pressed',frontView&&can);
+ text('front',frontView?'返回环视':'正看受力');
+ const phase=n=>((Math.round(n)%360)+360)%360;
+ const readout=$('in-angle-output');
+ text('in-angle-output',frontView?'固定正看':'横 '+phase(camera.azimuth)+'° · 竖 '+phase(camera.elevation)+'°');
+ readout.dataset.yaw=String(camera.azimuth);readout.dataset.pitch=String(camera.elevation);
+}
+function resetCamera(){
+ if(!three)return false;
+ cancelDeckInput();orbiter?.cancel();frontView=false;camera={...homeCamera};cameraControls();draw();
+ $('scene').querySelector('canvas')?.focus?.({preventScroll:true});return true;
+}
+function turnCamera(horizontal,vertical){
+ if(!three)return false;
+ cancelDeckInput();if(frontView){frontView=false;cameraControls();}
+ return !!orbiter?.turn(horizontal,vertical);
+}
+$('front').onclick=()=>{
+ if(!three)return;
+ cancelDeckInput();orbiter?.cancel();frontView=!frontView;cameraControls();draw();
+ $('scene').querySelector('canvas')?.focus?.({preventScroll:true});
+};
+$('in-yaw').onclick=()=>turnCamera(15,0);
+$('in-pitch').onclick=()=>turnCamera(0,15);
+$('in-reset-camera').onclick=resetCamera;
+// One ruler for all three forces. Use mg, not the friction result, so
+// a different coefficient on the same setup never resizes the ruler.
+function inclineForceScale(weight){
+ return [.5,1,2.5,5].find(limit=>weight<=limit)??Math.ceil(weight/10)*10;
+}
+function setup3D(){
+ const T=window.THREE;
+ if(!T||!orbit?.pose||!orbitControl?.mount)return null;
+ const scene=new T.Scene(),cam=new T.OrthographicCamera(-4,4,3,-3,.05,90);
+ const render=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
+ render.outputColorSpace=T.SRGBColorSpace;render.setClearColor(0xf1f3e8,0);
+ render.setPixelRatio(Math.min(1.55,window.devicePixelRatio||1));
+ const canvas=render.domElement;canvas.id='incline-three-canvas';canvas.tabIndex=0;
+ canvas.setAttribute('aria-label','斜面与木箱。拖动画面或按方向键可环视，Home 恢复机位。松手前或木箱静止后可直接拖木板高端调整下一次倾角，点橙色挡杆松手；侧面难操作时切到正看。在正看中，上下键调角，Shift 微调。');
+ $('scene').prepend(canvas);
+ const model=window.InclineStage?.createApparatus({THREE:T,mount:scene,makeCanvas:name=>document.createElement(name),addStandaloneLights:scene=>{
+ scene.add(new T.HemisphereLight(0xfff6de,0xa3c5e3,1.47));
+ const light=new T.DirectionalLight(0xffebcb,2.12);light.position.set(-4,9,6);
+ scene.add(light);
+ const rim=new T.DirectionalLight(0x9bd5d7,1.54);rim.position.set(5,6,-5);scene.add(rim);
+ }});
+ if(!model){canvas.remove?.();render.dispose?.();return null;}
+ const {board,crate,arm,releasePick,finishTicks,reach,dTravel,groundShadow,boxShadow}=model;
+ // Mount the orbit after the solid-grip listeners, so a true board catch has one owner.
+ let lossEpoch=0;
+ canvas.addEventListener('webglcontextlost',e=>{
+   e.preventDefault();lossEpoch++;pendingRestore=null;
+   if(three)parkedThree=three;
+   three=null;cancelDeckInput();orbiter?.cancel();
+   const active=document.activeElement;
+   const focused=active===canvas||active===$('front')||$('in-camera-dock').contains?.(active);
+   canvas.hidden=true;canvas.tabIndex=-1;
+   cameraControls();draw();
+   if(focused)$('run').focus?.({preventScroll:true});
+ });
+ canvas.addEventListener('webglcontextrestored',()=>{
+   const epoch=lossEpoch;
+   let retries=2;
+   const restore=()=>{
+     if(pendingRestore!==restore||!parkedThree||epoch!==lossEpoch||!drawable())return false;
+     three=parkedThree;canvas.hidden=false;canvas.tabIndex=0;
+     if(draw()){parkedThree=null;pendingRestore=null;cameraControls();return true;}
+     // Keep the actually drawn side elevation until a full 3D frame exists.
+     three=null;canvas.hidden=true;canvas.tabIndex=-1;cameraControls();draw();
+     if(retries-->0)requestAnimationFrame(restore);else pendingRestore=null;
+     return true;
+   };
+   pendingRestore=restore;requestAnimationFrame(restore);
+ });
+
+ const R=18,screenPoint=new T.Vector3(),trackPoint=new T.Vector3(),
+       fitPoint=new T.Vector3(),rampVector=new T.Vector3(),clip=new T.Vector3(),worldShift=new T.Vector3();
+ const centreSight=new T.Raycaster(),sightUv=new T.Vector2(),sightPoint=new T.Vector3(),solidParts=[];
+ scene.traverse(o=>{if(o.isMesh&&!o.userData.decoration)solidParts.push(o);});
+ let width=0,height=0,fitKey='',scl=1,visibleKey='',centreVisible=true;
+ // The high end of the original load-bearing board is a physical classroom input.
+ // A picked surface point travels on the real board's hinge circle. The ray is
+ // intersected with its actual z-plane, also from behind or an oblique view.
+ let grip=null,releasePress=null,painted=null;const orbitIDs=new Set(),contested=new Set();
+ const gripRay=new T.Raycaster(),gripUV=new T.Vector2(),gripLocal=new T.Vector3(),
+   tipEnvelope=new T.Box3(new T.Vector3(5.90,-.29,-.82),new T.Vector3(6.70,.026,.82)),tipBounds=new T.Box3(),liftPlane=new T.Plane(new T.Vector3(0,0,1),0),dir=new T.Vector3();
+ const mousePrimaryGone=e=>e.pointerType==='mouse'&&Number.isInteger(e.buttons)&&!(e.buttons&1);
+ const badMouseRelease=e=>e.pointerType==='mouse'&&((Number.isInteger(e.button)&&e.button!==0)||(Number.isInteger(e.buttons)&&e.buttons!==0));
+ const sameRect=(a,b)=>!!a&&!!b&&['left','top','width','height'].every(k=>Number.isFinite(a[k])&&Math.abs(a[k]-b[k])<.6);
+ function hasVisibleGL(){
+   const gl=render.getContext?.();
+   return !!gl&&!gl.isContextLost?.()&&!render.getRenderTarget?.()&&!render.getScissorTest?.()&&!document.hidden&&
+     (gl.drawingBufferWidth===undefined||gl.drawingBufferWidth>0)&&(gl.drawingBufferHeight===undefined||gl.drawingBufferHeight>0);
+ }
+ function inputRect(forTap=false){
+   // A resting result is still a stationary physical apparatus. Its real
+   // deck may be raised for the next trial; running, paused and end states
+   // keep the existing motion lease. The first changed angle uses setParams
+   // to reset to ready, not to fabricate another observed release.
+   if(!three||!['ready','rest'].includes(stage)||!painted||!hasVisibleGL()||canvas.hidden||(!forTap&&Math.abs(cam.getWorldDirection(dir).z)<.30))return null;
+   const rect=canvas.getBoundingClientRect?.(),host=$('scene');
+   return rect&&rect.width>0&&rect.height>0&&Math.abs(rect.width-painted.w)<.6&&Math.abs(rect.height-painted.h)<.6&&
+     host.clientWidth===painted.w&&host.clientHeight===painted.h&&painted.angle===data.paramsExact.angle?rect:null;
+ }
+ const releaseEnvelope=new T.Box3(new T.Vector3(-.17,.18,-1.50),new T.Vector3(.17,.37,.17)),releaseBounds=new T.Box3();
+ function firstSolid(e,rect,envelope,world,bounds){
+   const x=e.clientX-rect.left,y=e.clientY-rect.top;
+   if(!(x>=0&&x<=rect.width&&y>=0&&y<=rect.height))return false;
+   gripRay.setFromCamera(gripUV.set(2*x/rect.width-1,1-2*y/rect.height),cam);
+   if(!gripRay.ray.intersectsBox(bounds.copy(envelope).applyMatrix4(world)))return false;
+   // Use the first actually visible solid, never an invisible screen handle.
+   return gripRay.intersectObjects(solidParts.filter(isVisible),false).find(i=>{
+     const mat=Array.isArray(i.object.material)?i.object.material[i.face?.materialIndex]:i.object.material;
+     return mat&&mat.visible!==false&&!mat.transparent&&mat.depthWrite!==false;
+   });
+ }
+ function hitRelease(e,r){return stage==='ready'&&!!r&&releasePick.has(firstSolid(e,r,releaseEnvelope,arm.matrixWorld,releaseBounds)?.object);}
+ function pickTip(e,rect){
+   const hit=firstSolid(e,rect,tipEnvelope,board.matrixWorld,tipBounds);
+   if(!hit||hit.object.parent!==board)return false;
+   return board.worldToLocal(gripLocal.copy(hit.point)).x>=5.90?hit:null;
+ }
+ function stopDeck(){
+   const old=grip||releasePress;grip=null;releasePress=null;
+   if(old)try{if(canvas.hasPointerCapture?.(old.id))canvas.releasePointerCapture(old.id);}catch(_){}
+   canvas.style.cursor='';
+ }
+ cancelDeckInput=stopDeck;invalidateDeckFrame=()=>{painted=null;stopDeck();};
+ const hingeAngle=(p,d)=>Math.atan2(p.y-d.hy,p.x-d.hx)/DEG;
+ canvas.addEventListener('pointerdown',e=>{
+   const old=grip||releasePress;if(old){if(old.id!==e.pointerId){contested.add(old.id);contested.add(e.pointerId);stopDeck();}return;}
+   if(orbitIDs.size||contested.size)return;
+   const r=inputRect(true);if(!r||!Number.isFinite(e.pointerId)||e.isPrimary===false||e.button!==0||mousePrimaryGone(e)||e.ctrlKey||e.metaKey||e.altKey)return;
+   const latch=hitRelease(e,r),hit=!latch&&Math.abs(cam.getWorldDirection(dir).z)>=.30&&pickTip(e,r);if(!latch&&!hit)return;
+   try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture(e.pointerId))return;}catch(_){return;}
+   if(latch){releasePress={id:e.pointerId,x:e.clientX,y:e.clientY,r:{left:r.left,top:r.top,width:r.width,height:r.height}};
+     canvas.style.cursor='pointer';canvas.focus?.({preventScroll:true});e.preventDefault();return;}
+   const pivot=board.getWorldPosition(gripLocal);
+   grip={id:e.pointerId,r:{left:r.left,top:r.top,width:r.width,height:r.height},
+     mode:frontView,hx:pivot.x,hy:pivot.y,start:conf.angle,exact:data.paramsExact.angle,x:e.clientX,y:e.clientY,moved:false};
+   grip.at=hingeAngle(hit.point,grip);liftPlane.constant=-hit.point.z;
+   canvas.style.cursor='grabbing';canvas.focus?.({preventScroll:true});e.preventDefault();
+ });
+ function moveDeck(e){
+   const d=grip;if(!d||e.pointerId!==d.id)return;
+   const r=inputRect();if(!sameRect(d.r,r)||!canvas.hasPointerCapture?.(d.id)){stopDeck();return;}
+   if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+   if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<1.4)return;
+   gripRay.setFromCamera(gripUV.set(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height),cam);
+   const p=gripRay.ray.intersectPlane(liftPlane,gripLocal);
+   if(!p||Math.hypot(p.x-d.hx,p.y-d.hy)<.2)return;
+   d.moved=true;
+   const raw=d.start+hingeAngle(p,d)-d.at;
+   const ang=Math.abs(raw-d.start)<1e-6?d.exact:String(Math.round(10*clamp(raw,0,50))/10);
+   if(data.paramsExact.angle!==ang)setParams({angle:ang},'deck');
+   e.preventDefault();
+ }
+ canvas.addEventListener('pointermove',e=>{
+   if((grip||releasePress)?.id===e.pointerId&&mousePrimaryGone(e)){stopDeck();draw();return;}
+   if(releasePress){
+     if(e.pointerId===releasePress.id&&(!sameRect(releasePress.r,inputRect(true))||
+       !canvas.hasPointerCapture?.(e.pointerId)||Math.hypot(e.clientX-releasePress.x,e.clientY-releasePress.y)>6))stopDeck();
+     return;
+   }
+   if(grip){moveDeck(e);return;}
+   const r=inputRect(true);if(r&&e.pointerType!=='touch'&&!e.buttons)canvas.style.cursor=hitRelease(e,r)?'pointer':Math.abs(cam.getWorldDirection(dir).z)>=.30&&pickTip(e,r)?'ns-resize':'';
+ });
+ canvas.addEventListener('pointerleave',()=>{if(!grip&&!releasePress)canvas.style.cursor='';});
+ canvas.addEventListener('pointerup',e=>{
+   if((grip||releasePress)?.id===e.pointerId&&badMouseRelease(e)){stopDeck();draw();return;}
+   if(releasePress&&e.pointerId===releasePress.id){const p=releasePress,r=inputRect(true),fire=canvas.hasPointerCapture?.(p.id)&&
+       sameRect(p.r,r)&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=6&&hitRelease(e,r);
+     stopDeck();if(fire){e.preventDefault();toggle();}return;}
+   if(e.pointerId!==grip?.id)return;moveDeck(e);stopDeck();draw();
+ });
+ for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(e.pointerId===grip?.id||e.pointerId===releasePress?.id){stopDeck();draw();}});
+ document.addEventListener?.('visibilitychange',()=>{if(document.hidden){painted=null;stopDeck();}else if(three)draw();});
+ window.addEventListener?.('pagehide',()=>{painted=null;stopDeck();});
+ window.addEventListener?.('pageshow',()=>{if(three)draw();});
+ canvas.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&(grip||releasePress)){stopDeck();draw();e.preventDefault();return;}
+   if(!inputRect()||e.altKey||e.ctrlKey||e.metaKey)return;
+   if(!frontView)return;
+   if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;
+   stopDeck();const delta=(e.key==='ArrowUp'?1:-1)*(e.shiftKey ? .1 : 1);
+   setParams({angle:String(Math.round(10*clamp(conf.angle+delta,0,50))/10)},'deck');e.preventDefault();
+ });
+ orbiter=orbitControl.mount(canvas,{
+   getCamera:()=>camera,
+   onCamera:next=>{camera={...next};cameraControls();draw();},
+   enabled:()=>!!three&&!frontView&&!grip&&!releasePress&&!contested.size
+ });
+ if(!orbiter){canvas.remove?.();render.dispose?.();return null;}
+ canvas.addEventListener('pointerdown',e=>{if(!grip&&!releasePress&&!contested.size&&canvas.hasPointerCapture?.(e.pointerId))orbitIDs.add(e.pointerId);});
+ const forget=e=>{orbitIDs.delete(e.pointerId);contested.delete(e.pointerId);};
+ for(const type of ['pointerup','pointercancel','lostpointercapture']){
+   canvas.addEventListener(type,forget);
+   window.addEventListener?.(type,forget);
+ }
+ const clearIDs=()=>{orbitIDs.clear();contested.clear();};
+ window.addEventListener?.('blur',clearIDs);window.addEventListener?.('pagehide',clearIDs);
+ canvas.addEventListener('webglcontextlost',clearIDs);document.addEventListener?.('visibilitychange',()=>{if(document.hidden)clearIDs();});
+ function isCratePart(o){
+   for(let n=o;n;n=n.parent)if(n===crate)return true;
+   return false;
+ }
+ function isVisible(o){
+   for(let n=o;n;n=n.parent)if(!n.visible)return false;
+   return true;
+ }
+ function canSeeCrateCentre(centre){
+   // In a literal underside view the force's mathematical projected origin can
+   // lie on an intervening ramp triangle. Avoid drawing the SVG as an X-ray.
+   if(frontView||!vectorOn)return true;
+   const key=fitKey+':'+crate.position.x;
+   if(key===visibleKey)return centreVisible;
+   visibleKey=key;
+   sightPoint.copy(centre).project(cam);
+   if(Math.abs(sightPoint.x)>1||Math.abs(sightPoint.y)>1){centreVisible=false;return false;}
+   centreSight.setFromCamera(sightUv.set(sightPoint.x,sightPoint.y),cam);
+   centreVisible=isCratePart(centreSight.intersectObjects(solidParts.filter(isVisible),false)[0]?.object);
+   return centreVisible;
+ }
+ // The displacement guide is attached to the near rail; it is not an X-ray.
+ // Clip its existing screen-space ink with the real nearer solid surfaces.
+ // The orthographic rail has affine depth along its projected length. The
+ // rigid box moves ALONG this rail, so its stencil and blocked intervals
+ // translate exactly in the image; never rebuild triangles on a clock tick.
+ const gaugeMatrix=new T.Matrix4(),gr0=new T.Vector3(),gr1=new T.Vector3(),hullGeometry=new WeakMap();
+ const fixedGauge=solidParts.filter(o=>!isCratePart(o)),movingGauge=solidParts.filter(isCratePart);
+ let lastStencil=null;
+ function gaugeStencil(tick){
+   const sign=Math.sign(tick.position.z),key=fitKey+'|'+board.rotation.z+'|'+sign+'|'+(stage==='ready');
+   function current(z){
+     if(z.edge)return {edge:true,mask:'',start:false,current:false,end:false};
+     const fraction=(travel-z.q)/distance,ds=z.span*fraction,
+       visible=q=>{const along=q/distance*z.span;return !z.fix.ranges.some(e=>along>=e[0]&&along<=e[1])&&
+                      !z.move.ranges.some(e=>along-ds>=e[0]&&along-ds<=e[1]);};
+     // A moving silhouette has the identical scale/pitch/depth as at the
+     // reference frame. Only this SVG translation changes during playback.
+     const translate='translate('+(z.dx*fraction).toFixed(2)+' '+(z.dy*fraction).toFixed(2)+')';
+     const mask=(z.fix.ink||z.move.ink)?'<mask id="incline-real-ruler-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="'+width+'" height="'+height+'"><rect width="'+width+'" height="'+height+'" fill="white"/><g fill="black" stroke="black" stroke-width=".85" stroke-linejoin="round">'+(z.fix.ink?'<path d="'+z.fix.ink+'"/>':'')+(z.move.ink?'<path transform="'+translate+'" d="'+z.move.ink+'"/>':'')+'</g></mask>':'';
+     return {mask,start:visible(0),current:visible(travel),end:visible(distance)};
+   }
+   if(lastStencil?.key===key)return current(lastStencil);
+   const cameraPoint=(p,q)=>p.set(reach-dTravel*q,tick.position.y,tick.position.z).applyMatrix4(board.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+   cameraPoint(gr0,0);cameraPoint(gr1,distance);
+   const XS=width/(cam.right-cam.left),YS=-height/(cam.top-cam.bottom),sx=(gr0.x-cam.left)*XS,sy=(gr0.y-cam.top)*YS,
+     dx=(gr1.x-gr0.x)*XS,dy=(gr1.y-gr0.y)*YS,span=Math.hypot(dx,dy);
+   if(span<2){lastStencil={key,edge:true};return current(lastStencil);}
+   const tx=dx/span,ty=dy/span,grad=(gr1.z-gr0.z)/span,pad=15,eps=.00045;
+   function clip(P,axis,dir,k){
+     if(!P.length||P.every(a=>dir*(a[axis]-k)>=0))return P;
+     const out=[];let a=P[P.length-1],v=dir*(a[axis]-k);
+     for(const b of P){const h=dir*(b[axis]-k);if((v>=0)!==(h>=0)){
+       const f=v/(v-h);out.push([a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]),a[2]+f*(b[2]-a[2])]);}
+       if(h>=0)out.push(b);a=b;v=h;}return out;
+   }
+   const hull=P=>{
+     if(P.length<3)return [];
+     P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const lo=[],hi=[];
+     const add=(h,p)=>{while(h.length>=2){const a=h[h.length-2],b=h[h.length-1];
+       if((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])>1e-7)break;h.pop();}h.push(p);};
+     for(const p of P)add(lo,p);for(let i=P.length-1;i>=0;i--)add(hi,P[i]);lo.pop();hi.pop();return lo.concat(hi);
+   };
+   function elements(g){
+     const a=g.attributes.position,idx=g.index,stamp=a.version;let found=hullGeometry.get(g);
+     if(found&&found.stamp===stamp)return found;
+     const pts=[],id=new Map(),tri=[],edge=[],edges=new Set(),index=[];
+     for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i),k=x.toFixed(7)+','+y.toFixed(7)+','+z.toFixed(7);
+       let t=id.get(k);if(t===undefined){t=pts.length;id.set(k,t);pts.push([x,y,z]);}index.push(t);}
+     for(let i=0;i<(idx?idx.count:a.count);i+=3){const q=[0,1,2].map(j=>index[idx?idx.getX(i+j):i+j]);tri.push(q);
+       for(let j=0;j<3;j++){const x=q[j],y=q[(j+1)%3],k=Math.min(x,y)*pts.length+Math.max(x,y);if(!edges.has(k)){edges.add(k);edge.push([x,y]);}}}
+     found={stamp,pts,tri,edge};hullGeometry.set(g,found);return found;
+   }
+   function masks(objects,movable){
+     let ink='';const blocked=[],lo=movable?-span-pad:-pad,hi=movable?span*2+pad:span+pad;
+     const crop=P=>clip(clip(clip(clip(P,1,1,-pad),1,-1,pad),0,1,lo),0,-1,hi);
+     function add(P,edge){
+       if(P.length<3)return;let ar=0;for(let i=0,j=P.length-1;i<P.length;j=i++)ar+=P[j][0]*P[i][1]-P[i][0]*P[j][1];
+       if(Math.abs(ar)<.0001)return;
+       if(ar<0)P.reverse();let low=Infinity,high=-Infinity;const corners=[];
+       for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[j],b=P[i];
+         if((a[1]<=0&&b[1]>=0)||(a[1]>=0&&b[1]<=0)){
+           if(a[1]===b[1]){low=Math.min(low,a[0],b[0]);high=Math.max(high,a[0],b[0]);}
+           else {const v=a[0]+a[1]/(a[1]-b[1])*(b[0]-a[0]);low=Math.min(low,v);high=Math.max(high,v);}}
+         // Quantisation is below one tenth of a CSS pixel, not a physics tolerance.
+         corners.push((Math.round((sx+b[0]*tx-b[1]*ty)*20)/20)+' '+(Math.round((sy+b[0]*ty+b[1]*tx)*20)/20));
+       }
+       if(high>low)blocked.push([low,high]);
+       if(!edge){ink+='M'+corners.join('L')+'Z';return;}
+       // Cancel oppositely wound shared edges of clipped front triangles;
+       // don't fill the rubber counterbore or the open telescopic sleeves.
+       for(let i=0,j=corners.length-1;i<corners.length;j=i++){const a=corners[j],b=corners[i];if(a===b)continue;
+         const reverse=edge.get(b);if(reverse?.has(a)){reverse.set(a,reverse.get(a)-1);if(!reverse.get(a))reverse.delete(a);if(!reverse.size)edge.delete(b);}
+         else{if(!edge.has(a))edge.set(a,new Map());const ends=edge.get(a);ends.set(b,(ends.get(b)||0)+1);}}
+     }
+     for(const o of objects){
+       if(!isVisible(o)||(o.userData.rulerMark&&Math.sign(o.position.z)===sign)||o.material?.visible===false||
+          (o.material?.transparent&&o.material.opacity<.95))continue;
+       const g=o.geometry;if(!g?.attributes?.position)continue;if(!g.boundingBox)g.computeBoundingBox();
+       const b=g.boundingBox,m=gaugeMatrix.multiplyMatrices(cam.matrixWorldInverse,o.matrixWorld).elements,
+         X0=(m[12]-gr0.x)*XS,Y0=(m[13]-gr0.y)*YS,ss=[0,0,0,tx*X0+ty*Y0],nn=[0,0,0,-ty*X0+tx*Y0],zz=[0,0,0,m[14]-gr0.z-grad*ss[3]];
+       for(let i=0;i<3;i++){const x=m[4*i]*XS,y=m[4*i+1]*YS;ss[i]=tx*x+ty*y;nn[i]=-ty*x+tx*y;zz[i]=m[4*i+2]-grad*ss[i];}
+       const cx=(b.max.x+b.min.x)*.5,cy=(b.max.y+b.min.y)*.5,cz=(b.max.z+b.min.z)*.5,
+         rx=(b.max.x-b.min.x)*.5,ry=(b.max.y-b.min.y)*.5,rz=(b.max.z-b.min.z)*.5,
+         evalAt=(u,x,y,z)=>u[0]*x+u[1]*y+u[2]*z+u[3],
+         outside=(u,l,h)=>{const c=evalAt(u,cx,cy,cz),r=Math.abs(u[0])*rx+Math.abs(u[1])*ry+Math.abs(u[2])*rz;return c+r<l||c-r>h;};
+       if(outside(zz,eps,Infinity)||outside(ss,lo,hi)||outside(nn,-pad,pad))continue;
+       const e=elements(g),arr=e.pts.map(([x,y,z])=>[evalAt(ss,x,y,z),evalAt(nn,x,y,z),evalAt(zz,x,y,z)]),
+         convex=g.type==='BoxGeometry'||g.type==='CylinderGeometry'||g.type==='PlaneGeometry';
+       if(convex){const cloud=arr.filter(z=>z[2]>=eps);
+         if(cloud.length!==arr.length)for(const [i,j]of e.edge){const a=arr[i],b=arr[j],v=a[2]-eps,h=b[2]-eps;if((v>=0)===(h>=0))continue;
+           const t=v/(v-h);cloud.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),eps]);}
+         add(crop(hull(cloud)),null);
+       }else{const edge=new Map();
+         for(const q of e.tri){const a=arr[q[0]],b=arr[q[1]],c=arr[q[2]],
+           wind=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);if(wind>=0&&o.material.side===T.FrontSide)continue;
+           add(crop(clip([a,b,c],2,1,eps)),edge);}
+         while(edge.size){const first=edge.keys().next().value;let from=first;const ring=[from];do{
+           const ends=edge.get(from);if(!ends?.size)break;const to=ends.keys().next().value,n=ends.get(to);
+           if(n===1)ends.delete(to);else ends.set(to,n-1);if(!ends.size)edge.delete(from);from=to;if(from!==first)ring.push(from);
+         }while(from!==first);if(ring.length>=3)ink+='M'+ring.join('L')+'Z';}
+       }
+     }
+     const ranges=[];for(const e of blocked.sort((a,b)=>a[0]-b[0])){const p=ranges[ranges.length-1];
+       if(p&&e[0]<=p[1]+.002)p[1]=Math.max(p[1],e[1]);else ranges.push(e);}
+     return {ink,ranges};
+   }
+   lastStencil={key,dx,dy,span,q:travel,fix:masks(fixedGauge,false),move:masks(movingGauge,true)};
+   return current(lastStencil);
+ }
+
+ function fit(w,h,r,s,c){
+   const rig=frontView?{azimuth:0,elevation:0,zoom:1,allowCrop:false}:camera,
+     p=orbit.pose(rig,[0,1.15+1.85*s,0],R),aspect=w/h;
+   cam.position.fromArray(p.position);cam.up.fromArray(p.up);
+   cam.lookAt(0,1.15+1.85*s,0);cam.updateMatrixWorld(true);
+   const visibleFromAbove=cam.getWorldDirection(clip).y< -1e-7;
+   groundShadow.visible=boxShadow.visible=visibleFromAbove;
+   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+   const expand=vector=>{
+     fitPoint.copy(vector).applyMatrix4(cam.matrixWorldInverse);
+     minX=Math.min(minX,fitPoint.x);maxX=Math.max(maxX,fitPoint.x);
+     minY=Math.min(minY,fitPoint.y);maxY=Math.max(maxY,fitPoint.y);
+   };
+   function bodyExtent(n){
+     if(!n.isMesh||n.userData.decoration)return;
+     const q=n.geometry;
+     if(!q.boundingBox)q.computeBoundingBox();
+     const b=q.boundingBox,box=isCratePart(n);
+     for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+       clip.set(x,y,z).applyMatrix4(n.matrixWorld);
+       if(!box)expand(clip);
+       else for(const u of [reach,reach-dTravel*distance]){
+         const d=u-crate.position.x;
+         worldShift.copy(clip).addScaledVector(rampVector,d);expand(worldShift);
+       }
+     }
+   }
+   rampVector.set(c,s,0);
+   scene.traverseVisible(bodyExtent);
+   // Reserve the force vectors and their true origin for both ends of the
+   // 2m interval; the camera never follows the box as a side effect of time.
+   const forceScale=inclineForceScale(data.G);
+   for(const u of [reach,reach-dTravel*distance]){
+     const ox=-3.25+u*c-.53*s,oy=.58+u*s+.53*c;
+     expand(clip.set(ox,oy,0));
+     for(const [x,y,val] of [[0,-1,data.G],[-s,c,data.N],[c,s,forceScale<=5?data.G:Math.max(data.par,data.F)]]){
+       const L=2.07*val/forceScale;
+       expand(clip.set(ox+x*L,oy+y*L,0));
+     }
+   }
+   const mobile=w<440, top=mobile?53:62,bottom=mobile?32:39,
+     usableW=Math.max(w*.85,w-(mobile?27:72)),usableH=Math.max(h*.58,h-top-bottom),
+     z=clamp(Number(rig.zoom)||1,.71,2.55),mx=(minX+maxX)*.5,my=(minY+maxY)*.5,
+     wanted=Math.max((maxX-minX+.34)*h/(2*usableW),(maxY-minY+.30)*h/(2*usableH)),
+     safe=Math.max((maxX-minX+.18)*h/(2*Math.max(w*.94,w-12)),(maxY-minY+.18)*h/(2*Math.max(h*.70,h-top-bottom+10))),
+     F=rig.allowCrop?wanted/z:Math.max(safe,wanted/z),
+     offset=(top-bottom)*F/h;
+   cam.left=mx-F*aspect;cam.right=mx+F*aspect;cam.bottom=my+offset-F;cam.top=my+offset+F;
+   cam.updateProjectionMatrix();scl=h/(2*F);
+ }
+ function project(x,y,z=0){
+   const v=screenPoint.set(x,y,z).project(cam);
+   return [(1+v.x)*width*.5,(1-v.y)*height*.5];
+ }
+ return function update(w,h){
+   if(width!==w||height!==h){width=w;height=h;render.setSize(w,h,false);}
+   const r=data.rad,s=Math.sin(r),c=Math.cos(r),loaded=stage==='ready';
+   if(!model.sync(data,travel,stage))return null;
+   const key=[w,h,r,data.G,data.N,data.F,frontView,camera.azimuth,camera.elevation,camera.zoom,camera.allowCrop].join(':');
+   if(releasePress&&(releasePress.r.width!==w||releasePress.r.height!==h||!loaded))stopDeck();
+   if(grip&&(grip.r.width!==w||grip.r.height!==h||grip.mode!==frontView||!['ready','rest'].includes(stage)))stopDeck();
+   if(!grip&&fitKey!==key){fitKey=key;fit(w,h,r,s,c);}
+   const before=render.info?.render?.frame??-1;painted=null;
+   render.render(scene,cam);
+   if(hasVisibleGL()&&render.info?.render?.frame>before&&render.info.render.triangles>0)
+     painted={w,h,angle:data.paramsExact.angle};
+   else if(grip||releasePress)stopDeck();
+   if(!painted)return null;
+   const center=crate.localToWorld(new T.Vector3(0,.53,0)),radius=.83;
+   const nearTick=finishTicks[cam.position.z<0?0:1],endPoint=nearTick.getWorldPosition(clip);
+   // The travel cursor follows the same physical ruler as its end index.
+   // Move along the deck's local course, on the ruler facing the observer.
+   const track=q=>{
+     trackPoint.set(reach-dTravel*q,nearTick.position.y,nearTick.position.z).applyMatrix4(board.matrixWorld);
+     return project(trackPoint.x,trackPoint.y,trackPoint.z);
+   };
+   const finalTick=project(endPoint.x,endPoint.y,endPoint.z);
+   const anglePoint=(t,d=radius)=>project(-3.25+d*Math.cos(t),.58+d*Math.sin(t),1.04);
+   return {point:(x,y)=>project(center.x+x,center.y+y,center.z),pivot:anglePoint(0,0),along:anglePoint(r,1),base:anglePoint(0,1),
+     anglePoint,angleWorld:r,track,finalTick,ruler:gaugeStencil(nearTick),scale:scl,forceVisible:canSeeCrateCentre(center)};
+ }
+}
+function draw(){
+ if(!drawable()){invalidateDeckFrame();return false;}
+ const w=$('scene').clientWidth,h=$('scene').clientHeight;
+ const svg=$('lines'),s=Math.sin(data.rad),c=Math.cos(data.rad);let shapes='';
+ let view;
+ if(three){view=three(w,h);if(!view){text('hint','画面尚未更新 · 恢复后继续');return false;}}else{
+   const scale=Math.min((w-28)/7.7,(h-67)/(3.4+4.8*s)),x0=w*.5-3.12*scale,y0=h*.5+(1+2.63*s)*scale;
+   const d=5.12-travel*2.03,cx=x0+(c*d-.53*s)*scale,cy=y0-(s*d+.53*c)*scale;
+   // The side drawing must also support the real underside. The position
+   // and folded/extended transition follow the original 3D lift pin.
+   const liftX=6.13*c+.25*s,raised=.58+6.13*s-.25*c>=.57,baseSeat=.23;
+   const underside=x=>(.20-x*s)/c; // inverse of the actual rotated deck in this drawing
+   function seat(half,bottom,fill){
+     const l=liftX-half,r=liftX+half;
+     return '<path data-incline-deck-seat="true" d="M'+l+' '+underside(l)+' L'+r+' '+underside(r)
+       +' V'+bottom+' H'+l+'Z" fill="'+fill+'"/>';
+   }
+   let support=seat(.224,baseSeat+.012,'#778a84');
+   if(raised){
+     const capBottom=underside(liftX-.168)+.098,upper=capBottom-.021;
+     const sleeveTop=upper+(baseSeat-upper)*.53;
+     support='<rect x="'+(liftX-.054)+'" y="'+upper+'" width=".108" height="'+(baseSeat+.012-upper)+'" fill="#9facaa"/>'
+       +'<rect x="'+(liftX-.091)+'" y="'+sleeveTop+'" width=".182" height="'+(baseSeat+.012-sleeveTop)+'" rx=".029" fill="#758986"/>'
+       +seat(.168,capBottom,'#b6a079');
+   }
+   // Side elevation of the existing release gate. The orange arm pivots
+   // outboard by 90° when freed. Its two contact pads coincide in this
+   // projection when loaded; they separate onscreen when the arm swings.
+   const held=stage==='ready',hinge=5.12-.675;
+   const part=(piece,x,y,breadth,height,fill)=>'<rect data-latch-part="'+piece+'" x="'+(hinge+x-breadth/2)+'" y="'+(-y-height/2)+'" width="'+breadth+'" height="'+height+'" fill="'+fill+'"/>';
+   const releaseDrawing='<g data-release-side="'+(held?'held':'parked')+'">'+
+     part('saddle',0,.012,.46,.032,'#34515b')+part('pivot',0,.13,.12,.22,'#827055')+
+     part('arm',held?0:-.73,.26,held?.082:1.52,.092,'#d9722e')+
+     (held?part('pad',.034,.26,.052,.15,'#4c5150'):
+       [-.44,.44].map(z=>part('pad',z-.98,.26,.126,.15,'#4c5150')).join(''))+
+     part('button',0,.329-(held?0:.019),.328,.063,'#dc8439')+'</g>';
+   shapes='<g transform="translate('+x0+' '+y0+') scale('+scale+')"><rect x="-.35" y=".23" width="7.15" height=".18" rx=".035" fill="#9ba9aa"/><g data-incline-support="'+(raised?'raised':'folded')+'">'+support+'</g><g transform="rotate(-'+conf.angle+')"><rect x="0" y="0" width="6.72" height=".20" fill="#bc8c63"/><rect x="'+(d-.58)+'" y="-1.06" width="1.16" height="1.05" fill="#ebba70" stroke="#9f683d" stroke-width=".065"/></g></g>';
+   shapes+='<g transform="translate('+x0+' '+y0+') scale('+scale+') rotate('+(-conf.angle)+')">'+releaseDrawing+'</g>';
+   view={point:(x,y)=>[cx+x*scale,cy-y*scale],pivot:[x0,y0],along:[x0+c*scale,y0-s*scale],base:[x0+scale,y0],track:q=>[x0+(5.12-2.03*q)*c*scale,y0+(0.31-(5.12-2.03*q)*s)*scale],scale};
+ }
+ svg.setAttribute('viewBox','0 0 '+w+' '+h);
+ const {point,pivot,scale,track}=view,origin=point(0,0);
+ const size=clamp(w/43,12,19),compact=w<430;
+ const forceScale=inclineForceScale(data.G);
+ function label(x,y,str,color,boxW,kind='normal'){
+   x=clamp(x,boxW/2+4,w-boxW/2-4);y=clamp(y,compact?52:60,h-34);
+   return '<g transform="translate('+x+' '+y+')"><rect x="'+(-boxW/2)+'" y="'+(-size*.87)+'" width="'+boxW+'" height="'+(size*1.74)+'" rx="'+(kind==='normal'?6:4)+'" fill="'+(kind==='motion'?'#fff0dd':'#fff9ec')+'" fill-opacity=".93" stroke="'+color+'" stroke-opacity=".64"/><text fill="'+color+'" text-anchor="middle" y="'+(size*.35)+'" font-size="'+size+'" font-weight="720">'+str+'</text></g>';
+ }
+ const trail0=track(0),trailEnd=track(distance),trail=track(travel);
+ // The flat fallback is a diagram; it has no opaque apparatus in front of it.
+ const rr=view.ruler??{current:true,start:true,end:true,mask:''},courseGroup=rr.mask?'<g mask="url(#incline-real-ruler-mask)">':'<g>';
+ if(rr.mask)shapes+='<defs>'+rr.mask+'</defs>';
+ let motionDot='',motionBadge=null;
+ if(!rr.edge){shapes+=courseGroup;
+ const trailLen=Math.hypot(trailEnd[0]-trail0[0],trailEnd[1]-trail0[1]),trajAngle=Math.atan2(trailEnd[1]-trail0[1],trailEnd[0]-trail0[0]);
+ shapes+='<path d="M'+trail0.join(' ')+'L'+trailEnd.join(' ')+'" stroke="#cbdbcc" stroke-width="1.6" stroke-dasharray="3 5" opacity=".56"/>';
+ for(const [index,[x,y]] of [trail0,trailEnd].entries())if(index===0?rr.start:rr.end)shapes+='<circle cx="'+x+'" cy="'+y+'" r="3.4" fill="#547b6b" stroke="#fcfbec" stroke-width="1.3"/>';
+ if(stage!=='ready'){
+   if(travel>.001)shapes+='<path d="M'+trail0.join(' ')+'L'+trail.join(' ')+'" stroke="#bb6a35" stroke-width="'+(compact?3.4:5)+'" stroke-linecap="round"/>';
+   if(data.slides){
+     const d=clamp(13+Math.sqrt(sec*data.a)*4,13,24);
+     for(let i=0;i<3;i++){
+       const q=Math.min(Math.max(0,travel-.16)+.10*i,distance);
+       const p=track(q);
+       if(q>0&&q<distance)shapes+='<path transform="translate('+p.join(' ')+') rotate('+(trajAngle/DEG)+')" d="M-'+d*.31+' -'+d*.34+' L'+d*.20+' 0 L-'+d*.31+' '+d*.34+'" fill="none" stroke="#b58050" stroke-width="'+(compact?1.6:2.1)+'" opacity="'+(.38+.18*i)+'"/>';
+     }
+   }
+   if(rr.current)motionDot=courseGroup+'<circle cx="'+trail[0]+'" cy="'+trail[1]+'" r="'+(data.slides?5.3:7.4)+'" fill="'+(data.slides?'#ffb575':'#ddf793')+'" stroke="#192d2e" stroke-width="2"/></g>';
+   if(w>600&&trailLen>110){
+     motionBadge={px:w-size*4.3-15,py:h-size*3.36,tag:data.slides?'已下滑 '+f(travel)+' m':'位移 0.00 m',color:data.slides?'#7c4828':'#42654e',width:size*7.8,kind:'motion'};
+   }
+ }
+ shapes+='</g>';}
+ const drawnLabels=[],proposed=[],labelInk=[],leaders=[],leaderSlot=shapes.length;
+ // An annotation must leave the original force strokes, common origin and
+ // rail graduations readable, including after orbiting through a pole.
+ // No arrows, ruler geometry, force scale or solver values are modified.
+ const points=[];
+ // Preserve the original angle badge's unconditional clearance at the
+ // actual 2 m end graduation, even when the projected gauge is edge-on.
+ if(view.finalTick?.every(Number.isFinite))points.push({at:view.finalTick,r:8});
+ else if(trailEnd?.every(Number.isFinite))points.push({at:trailEnd,r:8});
+ if(!three&&trail?.every(Number.isFinite))points.push({at:trail,r:8});
+ if(!rr.edge){
+   if(rr.start)points.push({at:trail0,r:6});
+   if(rr.end)points.push({at:trailEnd,r:6});
+   if(rr.current&&stage!=='ready')points.push({at:trail,r:motionDot?10:6});
+ }
+ const segments=[];
+ function lineMeetsBox(a,b,l,r,t,d){
+   let low=0,high=1;
+   for(const [p,v,min,max] of [[a[0],b[0]-a[0],l,r],[a[1],b[1]-a[1],t,d]]){
+     if(Math.abs(v)<1e-9){if(p<min||p>max)return false;continue;}
+     const i=(min-p)/v,j=(max-p)/v;
+     low=Math.max(low,Math.min(i,j));high=Math.min(high,Math.max(i,j));if(low>high)return false;
+   }
+   return true;
+ }
+ function clearBadge(x,y,bw){
+   const hh=size*.87,half=bw/2;
+   if(drawnLabels.some(o=>Math.abs(x-o.x)<(bw+o.w)/2+4&&Math.abs(y-o.y)<hh+o.h+4))return false;
+   if(points.some(p=>Math.abs(x-p.at[0])<=half+p.r&&Math.abs(y-p.at[1])<=hh+p.r))return false;
+   if(segments.some(q=>lineMeetsBox(q.a,q.b,x-half-q.pad,x+half+q.pad,y-hh-q.pad,y+hh+q.pad)))return false;
+   return true;
+ }
+ function badgeSlot(item){
+   const bw=item.width,minX=bw/2+4,maxX=w-bw/2-4,
+     // Keep the whole badge (not just its centre) clear of the original
+     // upper control strip and lower caption/ruler strip.
+     minY=(compact?52:60)+size*.87+2,maxY=h-34-size*.87-2;
+   if(minX>maxX||minY>maxY)return null;
+   const px=clamp(item.px,minX,maxX),py=clamp(item.py,minY,maxY);
+   if(clearBadge(px,py,bw))return [px,py];
+   const X=new Set([px,minX,maxX,(minX+maxX)/2]),Y=new Set([py,minY,maxY,(minY+maxY)/2]);
+   const offer=(p,padX,padY)=>{for(const x of [p[0]-padX,p[0]+padX])X.add(clamp(x,minX,maxX));
+     for(const y of [p[1]-padY,p[1]+padY])Y.add(clamp(y,minY,maxY));};
+   const hGap=size*.87+5,wGap=bw/2+5;
+   if(item.end)offer(item.end,wGap+6,hGap+6);
+   for(const p of points)offer(p.at,wGap+p.r,hGap+p.r);
+   for(const q of segments)for(const p of [q.a,q.b])offer(p,wGap+q.pad,hGap+q.pad);
+   for(const o of drawnLabels)offer([o.x,o.y],bw/2+o.w/2+5,size*.87+o.h+5);
+   let best=null,score=Infinity;
+   function consider(x,y){
+     if(!clearBadge(x,y,bw))return;
+     const cost=Math.hypot(x-px,y-py)+(item.end ? .12*Math.hypot(x-item.end[0],y-item.end[1]):0);
+     if(cost<score){best=[x,y];score=cost;}
+   }
+   for(const x of X)for(const y of Y)consider(x,y);
+   // Pathological narrow crop: deterministic, bounded last-chance grid.
+   // If even that is full, keep the precise adjacent instrument readout
+   // instead of painting an ambiguous label over the physical arrow.
+   if(!best)for(let y=minY;y<=maxY+.001;y+=Math.max(5,size*.72))
+     for(let x=minX;x<=maxX+.001;x+=Math.max(5,bw*.20))consider(x,y);
+   return best;
+ }
+ function placeBadge(item,leaderKind='force'){
+   const slot=badgeSlot(item);if(!slot)return false;
+   const [x,y]=slot,{width:bw,tag,color,end,kind}=item;
+   if(end&&Math.hypot(end[0]-x,end[1]-y)>size*(leaderKind==='angle'?1.35:2.25)){
+     // Connect the physical endpoint to the badge edge, rather than
+     // running a late leader across another already painted plaque.
+     const dx=end[0]-x,dy=end[1]-y,cut=Math.min(1,(bw/2)/Math.max(Math.abs(dx),1e-9),(size*.87)/Math.max(Math.abs(dy),1e-9));
+     const q=[x+dx*cut,y+dy*cut];
+     leaders.push('<path d="M'+end.join(' ')+'L'+q.join(' ')+'" stroke="'+color+'" stroke-opacity=".56" stroke-width="'+(leaderKind==='angle'?1:1.2)+'" stroke-dasharray="'+(leaderKind==='angle'?'2 3':'3 3')+'"/>');
+   }
+   drawnLabels.push({x,y,w:bw,h:size*.87});
+   labelInk.push(label(x,y,tag,color,bw,kind));return true;
+ }
+ function arrow(x,y,str,value,color,key){
+   if(value<1e-7||!chosen[key==='H'?'F':key])return;
+   const normalized=2.07*value/forceScale;
+   const end=point(x*normalized,y*normalized),L=Math.hypot(end[0]-origin[0],end[1]-origin[1]);
+   // A nonzero force looking down its own axis can project to a point.
+   // Do not invent an arrow length or alter the exact instrument reading.
+   if(three&&!frontView&&L<1.35)return;
+   const ang=Math.atan2(end[1]-origin[1],end[0]-origin[0]),head=Math.min(L*.57,size*.92);
+   const wid=clamp(L/7,2.0,7),b=wid/2,hh=head*.60;
+   const halo=clamp(L*.58,1,3.4); // Do not erase a neighboring short vector.
+   shapes+='<path data-force="'+key+'" transform="translate('+origin.join(' ')+') rotate('+(ang/DEG)+')" d="M0 '+(-b)+' H'+(L-head)+' V'+(-hh)+' L'+L+' 0 '+(L-head)+' '+hh+' V'+b+' H0Z" stroke="#fffaf0" stroke-width="'+halo+'" stroke-linejoin="round" paint-order="stroke" fill="'+color+'"/>';
+   const tag=str+' '+f(value)+' N',width=angleBadgeWidth(tag,size,tag.length*size*.54+(compact?13:17));
+   let px=end[0],py=end[1];
+   if(key==='G'){px+=size*2.5;py+=size*.9}
+   if(key==='N'){px-=py-size*1.3<(compact?52:60)?size*3.07:size*.14;py-=size*1.3}
+   if(key==='F'||key==='H'){px+=width*.52+4;py-=size*.23}
+   proposed.push({px,py,width,tag,color,end});
+   segments.push({a:origin,b:end,pad:Math.max(b,hh)+halo*.5+2.2});
+ }
+ if(vectorOn&&view.forceVisible!==false){
+   const beforeVectors=shapes.length;
+   arrow(0,-1,compact?'G':'重力',data.G,'#994a35','G');
+   arrow(-s,c,compact?'N':'支持',data.N,'#27558b','N');
+   if(stage==='ready'){
+     // Same crate centre, direction, scale and occlusion rules as the other
+     // arrows. H denotes the *known total*, never an extra friction force.
+     const solo=data.paramsExact.ms==='0';
+     arrow(c,s,solo?'挡杆':(compact?'约束':'沿面约束'),data.par,'#a25824','H');
+   }else arrow(c,s,compact?'f':'摩擦',data.F,'#26765f','F');
+   if(proposed.length)points.push({at:origin,r:6});
+   for(const item of proposed)placeBadge(item);
+   // Behind the vectors, not on top: at small legal loads the old opaque
+   // centre dot covered the entire correctly scaled force-arrow tip.
+   if(proposed.length)shapes=shapes.slice(0,beforeVectors)+
+     '<circle cx="'+origin[0]+'" cy="'+origin[1]+'" r="4.6" fill="#f0f5ef" stroke="#172727" stroke-width="2.1"/>'+shapes.slice(beforeVectors);
+ }
+ if(view.anglePoint){
+   const phi=view.angleWorld,before=view.anglePoint(0,1.10),after=view.anglePoint(phi,1.10);
+   const samples=Array.from({length:23},(_,i)=>view.anglePoint(phi*i/22));
+   const d=samples.map((a,i)=>(i?'L':'M')+a.join(' ')).join('');
+   shapes+='<path data-physical-angle="true" d="M'+after.join(' ')+' L'+pivot.join(' ')+' L'+before.join(' ')+'" fill="none" stroke="#6f8050" stroke-width="1.5" stroke-dasharray="4 3"/>';
+   shapes+='<path d="'+d+'" stroke="#627245" stroke-width="2.1" fill="none"/>';
+   const lp=view.anglePoint(phi*.50,1.26),badgeText=compactAngleLabel(data),width=angleBadgeWidth(badgeText,size,size*2.75);
+   placeBadge({px:lp[0]+4,py:lp[1]-4,width,tag:badgeText,color:'#536746',end:samples[11]},'angle');
+ }else{
+   // Keep the existing exact two-dimensional projection and sweep.
+   const direction=p=>Math.atan2(p[1]-pivot[1],p[0]-pivot[0]),a=direction(view.along),b=direction(view.base),rad=scale*.92;
+   const pos=(t,l)=>[pivot[0]+Math.cos(t)*l,pivot[1]+Math.sin(t)*l];
+   shapes+='<path d="M'+pos(a,rad*1.24).join(' ')+' L'+pivot.join(' ')+' L'+pos(b,rad*1.35).join(' ')+'" fill="none" stroke="#6f8050" stroke-width="1.6" stroke-dasharray="4 3"/><path d="M'+pos(a,rad).join(' ')+' A'+rad+' '+rad+' 0 0 1 '+pos(b,rad).join(' ')+'" stroke="#627245" stroke-width="2.2" fill="none"/>';
+   const mid=(a+b)*.50,lp=pos(mid,rad*1.5),badgeText=compactAngleLabel(data),width=angleBadgeWidth(badgeText,size,size*2.75);
+   placeBadge({px:lp[0]+4,py:lp[1]-4,width,tag:badgeText,color:'#536746',end:pos(mid,rad)},'angle');
+ }
+ if(vectorOn&&proposed.length&&(!three||frontView)){
+   const forceBar=2.07*scale/5;
+   shapes+='<path d="M'+(w-16-forceBar)+' '+(h-29)+'h'+forceBar+'" stroke="#6e8578" stroke-width="2.4"/>';
+ }
+ // Leaders sit behind the actual arrows and angle arc, and before all
+ // badges; no late leader can draw across an arrow tip or label.
+ if(motionBadge)placeBadge(motionBadge);
+ shapes=shapes.slice(0,leaderSlot)+leaders.join('')+shapes.slice(leaderSlot)+labelInk.join('');
+ // Paint the anchored position sample above strokes/callout leaders.
+ // It never changes the numeric displacement or the 3D measurement surface.
+ svg.innerHTML=shapes+motionDot;
+ text('display',!three?'二维备用图 · 2 m 测段':stage==='ready'?'抬木板 · 点橙色挡杆松手':stage==='rest'?'抬木板 · 重设下一次':frontView?'正看受力 · 2 m 测段':'横竖整圈 · 2 m 测段');
+ text('hint',vectorOn&&view.forceVisible===false?'箱体被挡 · 正看受力':three&&stage!=='ready'&&!rr.current?'尺位被挡或重合 · 正看受力可读尺':
+   vectorOn&&proposed.length?(!three||frontView?'力标尺 '+(forceScale/5)+' N':'箭是投影 · 正看比较'):'');
+ telemetry();return true;
+}
+try{three=setup3D();}catch(error){console.warn('使用二维备用图：',error.message);}
+cameraControls();
+setParams(data.paramsExact);
+if(!startup.ok) parameterStatus('源码默认值未应用：'+startup.message+' 当前展示课堂默认。','rejected');
+if(typeof window.addEventListener==='function')window.addEventListener('blur',()=>{cancelDeckInput();orbiter?.cancel();});
+document.addEventListener?.('visibilitychange',()=>{
+  if(document.hidden){stopClock();orbiter?.cancel();}else restoreObservation();
+});
+// The existing deck grip ends on pagehide even before a visibility event.
+// The observation clock must honor that same lost surface.
+window.addEventListener?.('pagehide',()=>{pageAway=true;stopClock();invalidateDeckFrame();});
+window.addEventListener?.('pageshow',()=>{if(pageAway){pageAway=false;restoreObservation();}});
+const resize=new ResizeObserver(entries=>{for(const entry of entries){if(entry.target.id==='curve')drawCurve();else restoreObservation()}});
+resize.observe($('scene'));resize.observe($('curve'));
+window.InclineLab={DEFAULTS,solve,setParams,reset,resetCamera,
+ getCamera:()=>({...camera,view:!three?'side':frontView?'front':'orbit'}),
+ getState:()=>({conf:{...conf},...data,stage,sec,travel,rate,webgl:!!three})};
+</script><nav class="lab-nav" aria-label="工作坊导航"><a href="../index.html">返回实验剧场</a><a href="../learning/routes.html?route=motion&amp;node=friction-observe#route-workbench">返回原知识点</a><a href="teacher-cards.html#incline-card">查看教师跟做卡</a></nav>
+<script src="../projection.js"></script>
+</body></html>

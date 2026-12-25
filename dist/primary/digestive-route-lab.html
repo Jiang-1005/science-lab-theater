@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>食物到哪里去了？｜科学实验剧场</title>
+<link rel="stylesheet" href="digestive-route-lab.css">
+</head>
+<body><main>
+<header><h1>食物到哪里去了？</h1><a id="graph-return" href="../learning/index.html#map-grid">返回教具</a></header>
+<div class="bench">
+  <section aria-label="人体消化器官模型">
+    <div class="viewport" id="digestive-viewport" data-render-mode="2d">
+      <canvas id="digestive-canvas" hidden tabindex="-1" aria-label="三维消化器官模型：拖动或方向键转动，Home 回正，点器官猜下一站。"></canvas>
+      <div id="digestive-diagram" aria-label="消化器官正面示意"></div>
+    </div>
+    <div class="views" id="view-tools" hidden>
+      <button id="view-front" type="button" aria-pressed="true">回正</button>
+      <button id="view-top" type="button" aria-pressed="false">俯看</button>
+      <button id="view-bottom" type="button" aria-pressed="false">仰看</button>
+    </div>
+  </section>
+  <section class="sequence" aria-label="追踪食物">
+    <div class="current"><span>食团在</span><output id="current-organ">口腔</output></div>
+    <div class="scrub"><label for="route-progress">移动食团</label><input type="range" id="route-progress" min="0" max="10000" step="1" value="0"></div>
+    <div class="actions"><button id="route-prev" type="button">上一步</button><button id="route-next" type="button">往下走</button></div>
+    <p id="route-message" role="status" aria-live="polite">点一个器官，猜食物下一站。</p>
+    <ol id="route-stop-list" aria-label="已经走过的器官"></ol>
+    <details id="accessible-choice">
+      <summary>用列表选器官</summary>
+      <div id="organ-choices" class="choices" aria-label="猜下一站"></div>
+    </details>
+    <button id="restart" class="quiet" type="button">从头走</button>
+  </section>
+</div>
+<footer><details><summary>关于模型</summary><p>这是简化的教学模型，不按人体比例或真实时间演示。只追踪食物经过的通道，不展示化学消化和营养吸收。肝和胰会把消化液送到小肠，食物团不进入肝和胰。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=16">观察人体消化器官模型（小学科学第 74 项）</a></details></footer>
+<noscript>启用 JavaScript 后可操作。</noscript></main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="digestive-route-core.js"></script>
+<script src="digestive-route-proof.js"></script>
+<script src="digestive-route-stage.js"></script>
+<script src="digestive-route-lab.js"></script>
+</body></html>

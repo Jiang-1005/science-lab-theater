@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>热沿着材料传过去｜科学实验剧场</title>
+<link rel="stylesheet" href="heat-rail-lab.css">
+</head>
+<body><main>
+<header><h1>热沿着材料传过去</h1><a id="graph-return" href="../learning/routes.html?route=method&amp;node=compare-one#route-workbench">学习路径</a></header>
+<div class="bench">
+<section class="model" aria-label="双轨热传导装置">
+  <div class="viewport" id="heat-viewport" data-render-mode="2d">
+    <canvas id="heat-canvas" tabindex="-1" hidden aria-label="三维双轨，沿轨拖动夹头调测温距离，点温度表背面转动单个表头。暂停后点轨道右端材料牌换材，从初温重来。点秒表 M 键留住双轨读数；重来或换材料后再点 M，复测到同一时刻。方向键或拖空白处旋转，R 将两表转向观察侧，加减键缩放，Home 回正。"></canvas>
+    <div id="heat-diagram" aria-label="二维热传导双轨"></div>
+    <div id="view-tools" class="views" hidden>
+      <button id="view-front" type="button" aria-pressed="true">回正</button>
+      <button id="view-top" type="button" aria-pressed="false">俯视</button>
+      <button id="view-meters" type="button" title="将两个温度表转向观察侧（R）；点表背只转一只" aria-label="将两个温度表转向观察侧">转表头</button>
+      <button id="zoom-out" type="button" aria-label="缩小模型">−</button>
+      <button id="zoom-in" type="button" aria-label="放大模型">＋</button>
+    </div>
+  </div>
+  <div id="heat-scale" class="scale" aria-label="统一温标，20 到 80 摄氏度"><span>20°C</span><i aria-hidden="true"></i><span>80°C</span></div>
+</section>
+<section class="controls" aria-label="材料、取样距离和温度">
+  <div class="rails">
+    <section class="rail" id="rail-a" aria-label="A 轨">
+      <div class="read"><b>A</b><select id="material-a" aria-label="A 轨材料"><option value="copper">铜</option><option value="aluminum">铝</option><option value="steel">不锈钢</option></select><output id="temp-a" aria-live="off">20.0</output><span>°C</span></div>
+      <div class="probe"><label for="dist-a">离热端 <output id="dist-a-value">6 cm</output></label><input type="range" id="dist-a" min=".02" max=".18" step=".005" value=".06"></div>
+      <output class="cross" id="crossing-a" aria-live="off">未到 35°C</output>
+    </section>
+    <section class="rail" id="rail-b" aria-label="B 轨">
+      <div class="read"><b>B</b><select id="material-b" aria-label="B 轨材料"><option value="copper">铜</option><option value="aluminum">铝</option><option value="steel" selected>不锈钢</option></select><output id="temp-b" aria-live="off">20.0</output><span>°C</span></div>
+      <div class="probe"><label for="dist-b">离热端 <output id="dist-b-value">6 cm</output></label><input type="range" id="dist-b" min=".02" max=".18" step=".005" value=".06"></div>
+      <output class="cross" id="crossing-b" aria-live="off">未到 35°C</output>
+    </section>
+  </div>
+  <p id="heat-note" role="status" aria-live="polite">两点同距 6 cm，谁先到 35°C？</p>
+  <div class="actions">
+    <button id="run" type="button">开始</button>
+    <button id="reset" type="button">重来</button>
+    <button id="speed" type="button" aria-label="播放速度：10 倍" aria-pressed="true">10×</button>
+  </div>
+  <div class="reference">
+    <button id="heat-memory-action" type="button" disabled>记作参照</button>
+    <button id="heat-memory-clear" type="button" hidden>清除参照</button>
+    <output id="heat-reference" hidden></output>
+    <span id="heat-reference-status" role="status"></span>
+  </div>
+  <div class="extra">
+    <output id="heat-time" aria-live="off">模拟 0.0 / 120 秒</output>
+    <output id="heat-delta" aria-live="off">同距温差 A−B：0.0°C</output>
+    <details id="bath-settings"><summary id="bath-summary">热端 65°C · 起始 20°C</summary><div class="probe"><label for="bath">共同热端 <output id="bath-value">65°C</output></label><input type="range" id="bath" min="40" max="80" step="1" value="65"></div><div class="probe"><label for="start-temp">两轨初温 <output id="start-temp-value">20°C</output></label><input type="range" id="start-temp" min="20" max="30" step="1" value="20"></div><div class="probe"><label for="arrival-target">两轨到温目标</label><select id="arrival-target"><option value="35" selected>35°C</option><option value="40">40°C</option><option value="45">45°C</option></select></div></details>
+  </div>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>两轨等形，同温起步。颜色映射的是温度，不是热量；相同显示值可能只是四舍五入。页面用代表性热扩散率做模拟，只展示 0 至 22 厘米范围，不模拟轨端反射、接触热阻或周围散热，也不测真实材料的导热系数。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=15">小学科学实验目录第 62 项</a></details></footer>
+<noscript>启用 JavaScript 后可操作。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="heat-rail-core.js"></script>
+<script src="heat-rail-evidence.js"></script>
+<script src="heat-rail-standalone-stage.js"></script>
+<script src="heat-rail-lab.js"></script>
+<script src="../learning/map-return.js"></script>
+</body>
+</html>

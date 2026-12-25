@@ -1,0 +1,525 @@
+/* Inverted-cylinder classroom model, not a physical build or use guide.
+ * One scene shows an independently calculated treatment at a time. */
+((root,factory)=>{
+  const api=factory(root);
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  else root.TrappedAirStage=api;
+})(globalThis,(root)=>{
+  'use strict';
+  const PI=Math.PI,TAU=2*PI,HALF=PI/2,N=120,TX=10.4,TZ=8.64,FLOOR=-48.5,TOP=2.10,
+    OUTER_LEVEL=0,GLASS_T=.215,CUP_T=.135,VENT_R=.126,VENT_SEGMENTS=64,VENT_TOP_OFFSET=1.73,HUD_WIDTH=235;
+  // The vent bore, outer tube and receiving seat are three distinct radii.
+  const VENT_BODY=VENT_R+.069,VENT_SEAT=VENT_BODY+.0008;
+  const defaults=Object.freeze({azimuth:344,elevation:11,zoom:1});
+  const finite=(x,d)=>Number.isFinite(x)?x:d,clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+  function create(canvas){
+    const T=root.THREE,O=root.BuoyancyOrbit;
+    if(!T||!O||!canvas||!root.document?.createElement)return null;
+    let renderer;
+    try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
+    renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xecf5ef,0);
+    if(renderer.shadowMap)renderer.shadowMap.enabled=false;
+    const former=canvas.style?.background;
+    if(canvas.style)canvas.style.background='radial-gradient(ellipse at 48% 24%,#fffcef 0%,#edf7ee 63%,#e5f2eb 100%)';
+    const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.075,310),assets=new Set();
+    const keep=x=>{assets.add(x);return x;};
+    const put=(p,n,x=0,y=0,z=0)=>{p.add(n);n.position.set(x,y,z);return n;};
+    const group=(p,id,x=0,y=0,z=0)=>{const n=put(p,new T.Group(),x,y,z);n.name=id;return n;};
+    const mesh=(p,g,m,id,x=0,y=0,z=0)=>{const n=put(p,new T.Mesh(g,m),x,y,z);n.name=id;return n;};
+    const simple=(c,o={})=>keep(new T.MeshBasicMaterial({color:c,...o}));
+    const shaded=(c,o={})=>keep(new T.MeshPhongMaterial({color:c,shininess:31,specular:'#bdd4cb',...o}));
+    const cn='Arial, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+    function art(w,h,draw){
+      const p=root.document.createElement('canvas');p.width=w;p.height=h;
+      if(draw)draw(p.getContext('2d'),w,h);return p;
+    }
+    function tex(w,h,draw){
+      const t=keep(new T.CanvasTexture(art(w,h,draw)));t.colorSpace=T.SRGBColorSpace;
+      t.minFilter=T.LinearFilter;t.generateMipmaps=false;t.anisotropy=Math.min(8,renderer.capabilities?.getMaxAnisotropy?.()||1);
+      return t;
+    }
+    function text(c,s,x,y,size,color,w,f=cn){
+      c.fillStyle=color;c.font='700 '+size+'px '+f;c.textBaseline='middle';c.textAlign='center';c.fillText(s,x,y,w);
+    }
+    const env=keep(new T.CubeTexture(Array.from({length:6},(_,i)=>art(96,96,(c,w,h)=>{
+      const g=c.createLinearGradient(3,5,w,h);g.addColorStop(0,'#fffced');g.addColorStop(.39,'#dceee4');
+      g.addColorStop(.73,'#94aea7');g.addColorStop(1,'#bacdc5');
+      c.fillStyle=g;c.fillRect(0,0,w,h);c.fillStyle='#fffefa';
+      if(i===2)c.fillRect(0,0,w,h);else{c.fillRect(6+i*4,4,17,80);c.fillRect(71,9,8,60);}
+    }))));
+    env.colorSpace=T.SRGBColorSpace;env.needsUpdate=true;
+    const alloy=(c,r=.20,o={})=>shaded(c,{envMap:env,combine:T.MixOperation,reflectivity:r,...o});
+    scene.add(new T.HemisphereLight(0xfffff5,0xc7ddd2,1.46));
+    put(scene,new T.DirectionalLight(0xffedd1,1.65),-30,37,33);
+    put(scene,new T.DirectionalLight(0xcaf5fc,.83),20,19,-27);
+    const transparent={transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true};
+    const glass=alloy('#c4e4dd',.31,{...transparent,opacity:.106,shininess:95}),
+      cusp=alloy('#9dcac0',.34,{...transparent,opacity:.58,shininess:112}),
+      glassFloor=alloy('#a6cfc4',.27,{...transparent,opacity:.146,shininess:91}),
+      cupGlass=alloy('#b8e3dc',.33,{...transparent,opacity:.194,shininess:107}),
+      cupRim=alloy('#8fc6bc',.39,{...transparent,opacity:.70,shininess:114}),
+      pipeInk=alloy('#94cfca',.30,{...transparent,opacity:.67,shininess:97}),
+      outerTint=alloy('#98d0cd',.14,{...transparent,opacity:.18,shininess:66}),
+      outerCap=alloy('#b3e1da',.17,{...transparent,opacity:.37,shininess:94}),
+      innerSide=alloy('#79c1ca',.27,{...transparent,opacity:.333,shininess:96}),
+      innerCap=alloy('#8ed1d6',.20,{...transparent,opacity:.58,shininess:112}),
+      airTint=alloy('#f2edcb',.08,{...transparent,opacity:.08,shininess:32}),
+      outerDatum=simple('#4a999b',{...transparent,opacity:.73}),
+      innerDatum=simple('#397f90',{...transparent,opacity:.90}),
+      barPaint=alloy('#76a29a',.29),softWhite=alloy('#e7eee2',.22),metal=alloy('#a6c5bb',.42),
+      brown=alloy('#b58258',.26),softTan=alloy('#f1e8cf',.16),dark=alloy('#4c6f65',.18);
+    const box=keep(new T.BoxGeometry()),plane=keep(new T.PlaneGeometry()),
+      side=keep(new T.CylinderGeometry(1,1,1,N,1,true)),solid=keep(new T.CylinderGeometry(1,1,1,48)),
+      globe=keep(new T.SphereGeometry(1,25,18)),disc=keep(new T.CircleGeometry(1,N)),
+      torus=keep(new T.TorusGeometry(1,.0095,10,N));
+    function block(p,id,w,h,d,m,x,y,z=0){const n=mesh(p,box,m,id,x,y,z);n.scale.set(w,h,d);return n;}
+    function plate(p,id,w,h,m,x,y,z=0){const n=mesh(p,plane,m,id,x,y,z);n.scale.set(w,h,1);return n;}
+    function cylinder(p,id,r,h,m,x,y,z=0){const n=mesh(p,solid,m,id,x,y,z);n.scale.set(r,h,r);return n;}
+    function ring(p,id,r,m,x,y,z=0){const n=mesh(p,torus,m,id,x,y,z);n.scale.set(r,r,1);n.rotation.x=-HALF;return n;}
+    function along(p,id,r,m,from,to){
+      const a=new T.Vector3(...from),b=new T.Vector3(...to),d=b.clone().sub(a),
+        n=cylinder(p,id,r,d.length(),m,0,0,0);
+      n.position.copy(a).addScaledVector(d,.5);n.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());return n;
+    }
+    const rig=group(scene,'trapped-air-rig'),tank=group(rig,'tank-glass-shell'),
+      feet=group(rig,'open-tank-perimeter-support'),bath=group(rig,'bath-liquid'),
+      cup=group(rig,'inverted-cup'),inside=group(cup,'cup-inner-liquid'),air=group(cup,'cup-air'),vent=group(cup,'open-cup-vent-tube');
+    const floor=block(tank,'tank-clear-bottom',2*TX+.23,.37,2*TZ+.21,glassFloor,0,FLOOR-.169,0);
+    floor.renderOrder=5;
+    const sy=(FLOOR+TOP)*.5,sh=TOP-FLOOR;
+    for(const u of [-1,1]){
+      const wallX=block(tank,'tank-side-glass-x',GLASS_T,sh,2*TZ+.28,glass,u*(TX+GLASS_T*.5),sy,0),
+        wallZ=block(tank,'tank-side-glass-z',2*TX,sh,GLASS_T,glass,0,sy,u*(TZ+GLASS_T*.5));
+      wallX.renderOrder=14;wallZ.renderOrder=14;
+      for(const y of [FLOOR,TOP]){
+        along(tank,'tank-edge-cap',.12,cusp,[u*(TX+.109),y,-TZ-.10],[u*(TX+.109),y,TZ+.10]).renderOrder=15;
+        along(tank,'tank-edge-cap',.12,cusp,[-TX-.107,y,u*(TZ+.112)],[TX+.108,y,u*(TZ+.112)]).renderOrder=15;
+      }
+      for(const s of [-1,1]){
+        along(tank,'tank-edge-patina',.078,cusp,[u*(TX+.114),FLOOR,s*(TZ+.117)],[u*(TX+.114),TOP,s*(TZ+.117)]).renderOrder=15;
+        const slab=group(feet,'corner-bolster',u*(TX-.31),FLOOR-.30,s*(TZ-.26));
+        // Seat the clear floor on a machined corner shoe. Previously the
+        // white foot and most of its metal saddle occupied the .37 cm
+        // glass itself. Preserve the outsole datum; move only their upper
+        // mating planes onto the actual underside of the unchanged floor.
+        const floorUnderside=-.169-.37*.5,shoeThickness=.120,
+          shoeTop=floorUnderside+.30,shoeBottom=shoeTop-shoeThickness,
+          bodyBottom=-.58,bodyHeight=shoeBottom-bodyBottom;
+        block(slab,'exterior-foot',2.07,bodyHeight,1.30,softWhite,0,(shoeBottom+bodyBottom)*.5,0);
+        block(slab,'rubber-foot',1.92,.252,1.16,dark,0,-.68,0);
+        block(slab,'foot-saddle',1.15,shoeThickness,.96,metal,0,(shoeTop+shoeBottom)*.5,0);
+        // Two slim exterior lips retain the bottom plate, with a real
+        // .006 cm clearance to its clear face and no intrusion through the
+        // side glass or the water volume. Each bears on the shoe below.
+        const lip=.10,clearance=.006,lipLow=shoeTop-.006,lipHigh=.267,
+          lipY=(lipHigh+lipLow)*.5,lipH=lipHigh-lipLow;
+        block(slab,'foot-side-retaining-lip',lip,lipH,.62,metal,
+          u*(.31+.23*.5+clearance+lip*.5),lipY,0);
+        block(slab,'foot-end-retaining-lip',.72,lipH,lip,metal,
+          0,lipY,s*(.26+.21*.5+clearance+lip*.5));
+      }
+    }
+    // Lit tank sides are separate from the real water-air surface and never
+    // mean that the trapped internal air has been replaced by a painted slab.
+    for(const s of [-1,1]){
+      const wallX=plate(bath,'outside-water-side-x',2*TZ,-FLOOR,outerTint,s*TX,FLOOR*.5,0);wallX.rotation.y=s*HALF;wallX.renderOrder=2;
+      const wallZ=plate(bath,'outside-water-side-z',2*TX,-FLOOR,outerTint,0,FLOOR*.5,s*TZ);if(s<0)wallZ.rotation.y=PI;wallZ.renderOrder=2;
+    }
+    for(const s of [-1,1]){
+      along(bath,'outer-water-line',.035,outerDatum,[s*TX,0,-TZ],[s*TX,0,TZ]).renderOrder=8;
+      along(bath,'outer-water-line',.035,outerDatum,[-TX,0,s*TZ],[TX,0,s*TZ]).renderOrder=8;
+    }
+    function surfaceLoop(path,r,facets){
+      path.moveTo(0,-r);
+      // Match the physical lathe cross section at the bath plane.
+      for(let i=1;i<facets;i++){const a=TAU*i/facets;path.lineTo(r*Math.sin(a),-r*Math.cos(a));}
+      path.closePath();return path;
+    }
+    function surfaceGeometry(r,facets=N,aperture=0){
+      const g=new T.Shape();g.moveTo(-TX,-TZ);g.lineTo(TX,-TZ);g.lineTo(TX,TZ);g.lineTo(-TX,TZ);g.closePath();
+      if(r>0)g.holes.push(surfaceLoop(new T.Path(),r,facets));
+      // At exact mouth contact the same bath face spans the open middle
+      // but leaves the real glass annulus unpainted. No overlapping mesh
+      // or positive depth of liquid has entered the cup.
+      return keep(new T.ShapeGeometry(aperture>0?[g,surfaceLoop(new T.Shape(),aperture,facets)]:g));
+    }
+    const outerSheet=mesh(bath,surfaceGeometry(0),outerCap,'outer-liquid-surface');outerSheet.rotation.x=-HALF;outerSheet.renderOrder=7;
+    const baseline=group(rig,'outer-surface-reference',TX-2.62,0,0);
+    // The waterline witness is an exterior, two-sided pointer, not ink
+    // suspended inside the glass. Its tip is exactly at the bath datum.
+    // Seat each pad on the outside pane and put the index outside the pad,
+    // inboard of the separate depth scale so the ruler cannot hide it.
+    const surfaceIndex=new T.Shape();
+    surfaceIndex.moveTo(-.90,0);surfaceIndex.lineTo(.060,-.185);
+    surfaceIndex.lineTo(.060,.185);surfaceIndex.closePath();
+    const surfaceIndexGeom=keep(new T.ExtrudeGeometry(surfaceIndex,{depth:.080,bevelEnabled:false}));
+    surfaceIndexGeom.translate(0,0,-.040);
+    const surfaceIndexInk=simple('#397f90'),paneOut=TZ+GLASS_T;
+    for(const sign of [-1,1]){
+      block(baseline,'reference-index-side',.113,.365,.100,metal,0,0,sign*(paneOut+.050));
+      mesh(baseline,surfaceIndexGeom,surfaceIndexInk,'surface-index-flag',0,0,sign*(paneOut+.139));
+    }
+    // The moving witness is an exterior clamp, clear of the glass.
+    // Keep the complete 0–45 cm ink inside the real scale on both sides.
+    const gauge=group(rig,'vertical-depth-scale',TX+.36,0,TZ+.475);
+    // Widen the engraved number band outboard, not the original
+    // witness slot. The metre scale itself remains 1 World Unit/cm.
+    const gH=49.8,gY=-22.15,gW=7.00,gX=(gW-1.410)*.5;
+    block(gauge,'independent-enamel-ruler',gW,gH,.104,softTan,gX,gY,0);
+    for(const y of [1.70,-45.48]){
+      // The elastomer pad abuts the front pane, and the spacer seats on it.
+      block(tank,'ruler-pane-pad',.22,.46,.046,dark,TX-.203,y,TZ+.238);
+      block(gauge,'ruler-standoff',.246,.39,.168,metal,-.563,y,-.134);
+    }
+    // Ruler lettering uses a fixed-width engraved stroke in model centimetres.
+    // The same dies print each face upright; only the tick edge is reversed.
+    function die(c,d,x,y){
+      c.save();c.translate(x,y);c.beginPath();
+      c.lineWidth=.45;c.lineJoin='round';c.lineCap='round';c.strokeStyle='#264e4a';
+      if(d==='0'){
+        c.moveTo(0,-1.58);c.bezierCurveTo(-1.17,-1.58,-1.17,1.58,0,1.58);
+        c.bezierCurveTo(1.17,1.58,1.17,-1.58,0,-1.58);
+      }else if(d==='1'){
+        c.moveTo(-.72,-.96);c.lineTo(.06,-1.58);c.lineTo(.06,1.58);
+        c.moveTo(-.82,1.58);c.lineTo(.82,1.58);
+      }else if(d==='2'){
+        c.moveTo(-.84,-.89);c.bezierCurveTo(-.59,-2.02,.87,-1.67,.87,-.78);
+        c.bezierCurveTo(.87,-.02,-.43,.58,-.86,1.58);c.lineTo(.88,1.58);
+      }else if(d==='3'){
+        c.moveTo(-.84,-1.58);c.lineTo(.77,-1.58);c.lineTo(-.25,-.17);
+        c.bezierCurveTo(1.61,-.34,.9,2.53,-.88,1.28);
+      }else if(d==='4'){
+        c.moveTo(.47,1.58);c.lineTo(.47,-1.58);c.lineTo(-.92,.54);c.lineTo(.92,.54);
+      }else if(d==='5'){
+        c.moveTo(.8,-1.58);c.lineTo(-.72,-1.58);c.lineTo(-.82,-.14);
+        c.bezierCurveTo(1.29,-1.12,1.42,2.63,-.84,1.31);
+      }
+      c.stroke();c.restore();
+    }
+    for(const side of [1,-1]){
+      const ticks=tex(384,2000,(c,w,h)=>{
+        const width=gW-.046,X=x=>side===1?x:width-x,center=X(4.14);
+        c.fillStyle='#f5f2da';c.fillRect(0,0,w,h);c.fillStyle='#e8f0e4';c.fillRect(8,5,w-16,h-10);
+        c.save();c.scale(w/width,h/gH);c.fillStyle='#94b9a9';c.fillRect(X(.23)-.061,0,.122,gH);
+        for(let z=0;z<=45;z++){
+          const major=z%5===0,k=gH*.5+gY+z;
+          c.strokeStyle=major?'#3b6661':'#72948a';c.lineWidth=major?.44:.31;
+          c.beginPath();c.moveTo(X(.54),k);c.lineTo(X(major?1.42:1.01),k);c.stroke();
+          if(!major)continue;
+          const s=String(z);
+          for(let i=0;i<s.length;i++)die(c,s[i],center+(s.length===1&&z!==0?0:(i-.5)*2.72),k);
+          if(z===0){
+            c.save();c.translate(center+1.29,k+.55);c.scale(width/w,gH/h);
+            text(c,'cm',0,0,110,'#3f685f',2.59*w/width);c.restore();
+          }
+        }
+        c.restore();
+      });
+      const calibrate=plate(gauge,side===1?'visible-depth-ruler':'visible-depth-ruler-reverse',
+        gW-.046,gH,simple('#fff',{map:ticks}),gX,gY,.054*side);
+      if(side<0)calibrate.rotation.y=PI;
+      calibrate.renderOrder=5;
+    }
+    for(const n of [0,5,10,15,20,25,30,35,40,45]){
+      group(gauge,'depth-witness-'+n+'cm',-.57,-n,.055).userData={depthCm:n};
+    }
+    const leg=group(rig,'vertical-position-indicator');
+    // The solid copper cheeks taper into a fine, tick-aligned index. Their
+    // shoulders stop outside the ruler and clear both standoffs at full travel.
+    const guideMaterial=simple('#a44325'),cheek=new T.Shape();
+    cheek.moveTo(-2.52,-.86);cheek.lineTo(-2.20,-.86);cheek.lineTo(-.735,-.15);
+    cheek.lineTo(-.735,.15);cheek.lineTo(-2.20,.86);cheek.lineTo(-2.52,.86);cheek.closePath();
+    const flag=keep(new T.ExtrudeGeometry(cheek,{depth:.08,bevelEnabled:false}));
+    flag.translate(0,0,-.04);
+    for(const side of [1,-1]){
+      const suffix=side===1?'':'-reverse';
+      block(leg,'mouth-depth-index'+suffix,.52,.30,.08,guideMaterial,-.475,0,.096*side).renderOrder=9;
+      mesh(leg,flag,guideMaterial,'mouth-depth-tag'+suffix,0,0,.096*side);
+    }
+    // Join the two sides just beyond the ruler edge without filling its slot.
+    block(leg,'mouth-depth-index-bridge',.245,1.62,.113,brown,-2.36,0,0);
+    leg.position.set(gauge.position.x,0,gauge.position.z);
+
+    // This open-ended virtual cylinder is always vertical. Its walls and roof
+    // have actual thickness; the removable visual treatment does not conserve
+    // history because the two cases are independently modelled specimens.
+    const CupGeometry=()=>{
+      const g=keep(new T.BufferGeometry());return g;
+    };
+    const cupWall=mesh(cup,CupGeometry(),cupGlass,'inverted-cup-wall');cupWall.renderOrder=13;cupWall.frustumCulled=false;
+    const roofRim=ring(cup,'cup-top-polished-rim',1,cupRim,0,0);roofRim.renderOrder=16;
+    const mouthRim=ring(cup,'open-cup-bottom-rim',1,cupRim,0,0);mouthRim.renderOrder=16;
+    const innerWall=mesh(inside,side,innerSide,'cup-contained-liquid-column');innerWall.renderOrder=4;
+    const innerSheet=mesh(inside,disc,innerCap,'inner-liquid-surface');innerSheet.rotation.x=-HALF;innerSheet.renderOrder=9;
+    const innerLine=ring(inside,'inner-water-line',1,innerDatum,0,0);innerLine.renderOrder=10;
+    const airWall=mesh(air,side,airTint,'transparent-air-space-wall');airWall.renderOrder=5;
+    const ventTube=mesh(vent,CupGeometry(),pipeInk,'vent-through-roof');ventTube.renderOrder=17;ventTube.frustumCulled=false;
+    const outletRim=ring(vent,'vent-open-end-glint',.168,cupRim,0,0);outletRim.renderOrder=18;
+    // An exterior collar spans the real cap-to-tube junction, not the bore.
+    // The same revolved section also trims the bath when its surface crosses the collar.
+    const collarProfile=[[VENT_BODY-.001,-.002],[VENT_BODY+.040,-.002],[VENT_BODY+.062,.004],
+      [VENT_BODY+.063,.014],[VENT_BODY+.051,.031],[VENT_BODY+.023,.043],[VENT_BODY-.001,.043],[VENT_BODY-.001,-.002]];
+    const ventGasket=mesh(vent,keep(new T.LatheGeometry(collarProfile.map(([r,y])=>new T.Vector2(r,y)),VENT_SEGMENTS)),
+      barPaint,'vent-roof-gasket');ventGasket.renderOrder=17;
+    // When the open cup is full, the flooded bore shares the bath's level.
+    // This is geometry only: its contents are not another cup reading.
+    const boreRadius=VENT_R*Math.cos(PI/VENT_SEGMENTS),bore=group(vent,'wet-vent-bore'),
+      ventWater=mesh(bore,side,innerSide,'vent-liquid-column'),
+      ventLevel=mesh(bore,disc,innerCap,'vent-liquid-surface');
+    bore.visible=false;ventWater.renderOrder=11;ventLevel.renderOrder=12;
+    ventLevel.rotation.x=-HALF;ventLevel.scale.set(boreRadius,boreRadius,1);
+    // Color and text mark current water contact, not the paper's moisture history.
+    function printPaper(wet){
+      return tex(267,139,(c,w,h)=>{
+        const grad=c.createLinearGradient(0,0,w,h);
+        grad.addColorStop(0,wet?'#8bc5c9':'#faf2d9');grad.addColorStop(.52,wet?'#70b2b9':'#f6edcf');
+        grad.addColorStop(1,wet?'#a0ced0':'#ded3ac');c.fillStyle=grad;c.fillRect(0,0,w,h);
+        for(let i=0;i<440;i++){
+          c.fillStyle=i%2?'rgba(88,107,70,.10)':'rgba(255,255,226,.14)';c.fillRect((i*351.337)%w,(i*631.24)%h,2+i%5,1);
+        }
+        c.strokeStyle=wet?'#457e8a':'#b3a577';c.lineWidth=5;c.strokeRect(3,3,w-6,h-6);
+        text(c,wet?'正触水':'未触水',w*.50,h*.52,61,wet?'#2d6b76':'#6c6c49',w*.80);
+      });
+    }
+    // Use opposing printed faces on the exact contact plane. Back-face
+    // rendering one copy of the ink mirrors the words from the cup mouth.
+    // No paper thickness or second contact threshold belongs in this model.
+    const paperFaces=keep(new T.BufferGeometry()), pp=plane.attributes.position, pu=plane.attributes.uv,
+      front=plane.index.array, back=[];
+    for(let i=0;i<front.length;i+=3)back.push(pp.count+front[i],pp.count+front[i+2],pp.count+front[i+1]);
+    paperFaces.setAttribute('position',new T.Float32BufferAttribute([...pp.array,...pp.array],3));
+    paperFaces.setAttribute('uv',new T.Float32BufferAttribute([...pu.array,...pu.array.map((v,i)=>i%2?1-v:v)],2));
+    paperFaces.setIndex([...front,...back]);paperFaces.computeVertexNormals();
+    const paperSurface={side:T.FrontSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1};
+    const paperDry=simple('#fff',{map:printPaper(false),...paperSurface}),
+      paperWet=simple('#fff',{map:printPaper(true),...paperSurface}),
+      paper=mesh(cup,paperFaces,paperDry,'paper-at-cup-roof');
+    paper.scale.set(1,.66,1);
+    paper.rotation.x=-HALF;paper.renderOrder=11;
+    const ledge=group(rig,'instrument-hanger'),guideX=-8.53,guideZ=-7.02,guideBase=.18,guideR=.147;
+    along(ledge,'rail-and-calibrator-column',guideR,metal,[guideX,FLOOR+guideBase,guideZ],[guideX,TOP+19.8,guideZ]);
+    // Fixed guide bears on the existing glass floor. The elastomer pad
+    // meets that floor; a machined blind socket seats the original rod
+    // without occupying the bore above its lower end or the moving collar.
+    const footing=group(ledge,'calibrator-floor-footing',guideX,FLOOR,guideZ);
+    cylinder(footing,'calibrator-suction-pad',.46,.070,dark,0,.041,0);
+    const socket=[[0,.052],[.356,.052],[.386,.077],[.386,.109],[.332,.145],
+      [.246,.181],[.237,.295],[.218,.330],[.163,.330],[.153,.315],
+      [.153,guideBase+.002],[0,guideBase+.002]];
+    mesh(footing,new T.LatheGeometry(socket.map(([r,y])=>new T.Vector2(r,y)),48),metal,'calibrator-blind-seat');
+    const carriage=group(ledge,'carrier-calibration-head');
+    const spanning1=along(carriage,'rear-adjustment-arm',.107,barPaint,[-8.27,0,-7.02],[-3.4,0,-7.02]);
+    const spanning2=along(carriage,'brushed-right-angle-support',.083,metal,[-3.4,0,-7.02],[0,0,-6.83]);
+    block(carriage,'lower-visor-lock',.61,.535,.431,softTan,-3.44,0,-7.05);
+    const stabilizer=along(carriage,'fine-lift-arm',.075,metal,[0,0,-6.83],[0,0,-1]),
+      holdEnd=cylinder(carriage,'nonsealing-cup-holder',.21,.092,barPaint,0,-.022,-1);
+    // Only the padded holder seats on the roof. The slim lift arm clears
+    // the glass along its entire adjustable span, while both metal joints
+    // retain their engagement with the original carriage and holder.
+    stabilizer.position.y=.055;
+    // The carriage and lock ring slide around the fixed .147-radius rod.
+    // Revolve closed wall sections instead of drawing solid heads through it.
+    function guideCollar(id,r,h,m,y){
+      const bore=.158,half=h*.5;
+      const profile=[[r,-half],[r,half],[bore,half],[bore,-half],[r,-half]];
+      const geometry=keep(new T.LatheGeometry(profile.map(([radius,level])=>new T.Vector2(radius,level)),48));
+      return mesh(carriage,geometry,m,id,-8.53,y,-7.02);
+    }
+    guideCollar('carrier-sliding-seat',.328,.765,barPaint,0);
+    guideCollar('carrier-setton',.192,.129,brown,.427);
+    const signalBubble=mesh(vent,globe,simple('#f8fff6',{...transparent,opacity:.68}),'explicit-release-visual-symbol');
+    signalBubble.scale.set(.073,.114,.073);signalBubble.renderOrder=20;signalBubble.visible=false;
+
+    let cupKey='',tubeKey='',intersection=-1,intersectionFacets=0,intersectionAperture=0,world=null,last=null,cupProfile=[],tubeProfile=[];
+    const diff=n=>{assets.delete(n.geometry);n.geometry.dispose();};
+    function surfaceRadius(profile,y){
+      let r=0;
+      for(let i=1;i<profile.length;i++){
+        const [r0,authored0]=profile[i-1],[r1,authored1]=profile[i];
+        // LatheGeometry stores its actual vertical vertices in Float32.
+        // Slice those real mesh elevations, including the ring end face:
+        // decimal condition arithmetic can otherwise put a nominally
+        // coincident water plane outside the authored double endpoint.
+        const y0=Math.fround(authored0),y1=Math.fround(authored1);
+        if(y<Math.min(y0,y1)||y>Math.max(y0,y1))continue;
+        r=Math.max(r,y0===y1?Math.max(r0,r1):r0+(r1-r0)*(y-y0)/(y1-y0));
+      }
+      return r;
+    }
+    function updateCup(H0,r,isOpen,roofY){
+      const mk=[H0,r,isOpen].join('|');
+      if(cupKey!==mk){
+        cupKey=mk;diff(cupWall);
+        const V=isOpen?VENT_SEAT:0,t=CUP_T;
+        cupProfile=[[r,0],[r,.082],[r,H0],[V,H0],[V,H0+t],
+          [r+.061,H0+t],[r+t,H0+t-.041],[r+t,.083],[r+t-.033,.021],[r+.047,-.041],[r,0]];
+        cupWall.geometry=keep(new T.LatheGeometry(cupProfile.map(([r,y])=>new T.Vector2(r,y)),N));
+        roofRim.scale.set(r+t-.029,r+t-.029,1);
+        mouthRim.scale.set(r+.061,r+.061,1);
+        paper.position.x=-r*.19;paper.position.z=-r*.47;
+        paper.scale.set(Math.max(.45,r*.91),Math.max(.27,r*.40),1);
+        paper.position.y=H0;
+        roofRim.position.y=H0+t-.041;
+        innerSheet.scale.set(r,r,1);innerLine.scale.set(r*.993,r*.993,1);
+        ventGasket.position.y=H0+CUP_T;
+      }
+      const pipeHeight=Math.max(roofY+.6,OUTER_LEVEL+VENT_TOP_OFFSET)-roofY,
+        tKey=String(pipeHeight)+'|'+H0;
+      if(tubeKey!==tKey){
+        tubeKey=tKey;diff(ventTube);
+        tubeProfile=[[VENT_R,H0],[VENT_R,H0+pipeHeight-.06],
+          [VENT_R+.022,H0+pipeHeight],[VENT_R+.065,H0+pipeHeight-.023],
+          [VENT_BODY,H0+CUP_T+.060],[VENT_BODY,H0],[VENT_R,H0]];
+        ventTube.geometry=keep(new T.LatheGeometry(tubeProfile.map(([r,y])=>new T.Vector2(r,y)),VENT_SEGMENTS));
+        outletRim.position.y=H0+pipeHeight-.033;
+      }
+      vent.visible=isOpen;
+      cup.userData={trueInteriorHeightCm:H0,trueInnerRadiusCm:r,insideRoofY:roofY,
+        actualClosedRoof:!isOpen,bottomOpen:true,independentTreatment:true};
+      return pipeHeight;
+    }
+    function update(q,mode,g){
+      const p=q.params,h=p.height,r=p.diameter*.5,y=-p.depth,top=y+h,L=g.waterHeight,open=mode==='open',
+        wet=g.topContact===true,pH=updateCup(h,r,open,top),
+        airH=g.airHeight,slice=OUTER_LEVEL-y,cupCut=surfaceRadius(cupProfile,slice),
+        tubeCut=open?Math.max(surfaceRadius(tubeProfile,slice),surfaceRadius(collarProfile,OUTER_LEVEL-(y+ventGasket.position.y))):0,intersect=Math.max(cupCut,tubeCut),
+        facets=tubeCut>cupCut?VENT_SEGMENTS:N,aperture=p.depth===0?r:0;
+      cup.position.y=y;leg.position.y=y;
+      if(intersect!==intersection||facets!==intersectionFacets||aperture!==intersectionAperture){
+        intersection=intersect;intersectionFacets=facets;intersectionAperture=aperture;
+        diff(outerSheet);outerSheet.geometry=surfaceGeometry(intersect,facets,aperture);
+      }
+      outerSheet.userData={surfaceY:OUTER_LEVEL,cutOutRadius:intersect,
+        fullTankSurface:intersect===0,onlyTubePiercesPlane:tubeCut>0&&cupCut===0,cupNeverGetsPaintedThroughAtOuterLine:true};
+      inside.visible=L>0;
+      innerWall.position.y=L*.5;innerWall.scale.set(r,L,r);
+      innerSheet.position.y=innerLine.position.y=L;
+      innerSheet.visible=innerLine.visible=L>0&&!wet;
+      innerSheet.userData={absoluteY:y+L,localHeightCm:L,realAirLiquidBoundary:L>0&&!wet,
+        depthCm:g.interfaceDepth,fullHasNoInternalAirWaterInterface:wet};
+      inside.userData={heightCm:L,volumeMl:g.waterVolume,waterBoundaryY:y+L,endingAtRoof:wet};
+      bore.visible=open&&wet;
+      if(bore.visible){
+        const boreHeight=Math.max(0,OUTER_LEVEL-top);
+        ventWater.visible=boreHeight>0;
+        ventWater.position.y=h+boreHeight*.5;ventWater.scale.set(boreRadius,boreHeight,boreRadius);
+        ventLevel.position.y=OUTER_LEVEL-y;
+      }
+      air.visible=airH>0&&!wet;
+      airWall.position.y=(L+h)*.5;airWall.scale.set(r,airH,r);
+      air.userData={heightCm:airH,volumeMl:g.airVolume,notAColorMeasurement:true,containsAir:air.visible};
+      paper.material=wet?paperWet:paperDry;
+      paper.userData={actuallyContacted:wet,notBasedOnAColorGuess:true,physicalPlaneY:top};
+      carriage.position.y=top+.187;
+      stabilizer.scale.y=Math.max(6.83-r*.89,.15);
+      stabilizer.position.z=(-6.83-r*.89)*.5;
+      holdEnd.position.z=-r*.89;holdEnd.position.y=-.036;
+      world={q,mode,g,y,top,r,h,L,pipeHeight:pH};
+    }
+    const field=group(scene,'stage-readout-overlay'),
+      txt=tex(575,180),badge=put(field,new T.Sprite(keep(new T.SpriteMaterial({map:txt,transparent:true,depthWrite:false,depthTest:false}))));
+    badge.name='trapped-air-treatment-card';badge.renderOrder=110;
+    let lastTag=null;
+    function paint(){
+      const {mode,g}=world,tiny=!g.topContact&&g.airHeight>0&&g.airHeight<.025,k=[mode,g.topContact,tiny].join('|');
+      if(k!==lastTag){
+        lastTag=k;const im=txt.image,c=im.getContext('2d'),w=im.width,h=im.height,
+          s=mode==='sealed'?'甲 · 困住空气':'乙 · 顶部通气',
+          sub=g.topContact?'纸片正触水':tiny?'未触水 · 间隙太小':'纸片未触水',
+          shade=mode==='open'?'#d9eee6':'#e9e5d1';
+        c.fillStyle='#f9f8ed';c.fillRect(0,0,w,h);c.strokeStyle='#a1b7ac';c.lineWidth=4;c.strokeRect(2,2,w-4,h-4);
+        c.fillStyle=shade;c.fillRect(10,10,128,h-20);
+        c.strokeStyle=mode==='open'?'#51897d':'#a88355';c.lineWidth=8;
+        c.beginPath();if(mode==='open'){c.arc(74,91,27,-.19*PI,1.55*PI);}else c.rect(50,67,49,49);c.stroke();
+        text(c,s,354,64,55,'#365c55',400);text(c,sub,355,133,41,'#536d65',408);
+        txt.needsUpdate=true;
+      }
+      badge.userData={mode:world.mode,topContact:world.g.topContact,
+        comparisonIsIndependent:true,numericGasVolume:world.g.airVolume,tinyGapNotVisuallyResolvable:tiny};
+    }
+    let w=1,h=1,dpr=0,dead=false,modeCache=null;
+    const p3=new T.Vector3(),shift=new T.Vector3(),direction=new T.Vector3();
+    function frame(o){
+      const c=o.camera??{},view=o.view??'orbit',complete=c.fitTank===true||view==='overview',
+        viewTop=view==='top',front=view==='front'||view==='read'||view==='side',
+        lookDepth=complete?FLOOR*.45:(Math.min(world.y,0)+Math.max(world.top,0))*.5,
+        target=[.36,lookDepth,0],aspect=w/h;
+      if(viewTop){cam.position.set(target[0],target[1]+111,0);cam.up.set(0,0,-1);}
+      else if(front){
+        let y=view==='read'?(world.g.topContact?world.top:world.y+world.L):target[1],a=view==='side'?PI*.5:0;
+        cam.position.set(target[0]+111*Math.sin(a),y,111*Math.cos(a));target[1]=y;cam.up.set(0,1,0);
+      }else{
+        const p=O.pose({azimuth:finite(c.azimuth,defaults.azimuth),elevation:finite(c.elevation,defaults.elevation)},target,111);
+        cam.position.set(...p.position);cam.up.set(...p.up);
+      }
+      cam.lookAt(...target);cam.updateMatrixWorld(true);
+      const m=cam.matrixWorldInverse.elements,ly=complete?FLOOR-1.15:Math.min(world.y-2.38,-5.3),
+        hy=complete?Math.max(TOP+.39,world.top+world.pipeHeight+.37):Math.max(2.4,world.top+world.pipeHeight+.49);
+      // The large tank is a fixed instrument. Near-view framing is naturally
+      // allowed to cut its redundant deep base, never the active specimen.
+      const boxes=[[-TX-.31,TX+1.14,complete?ly:Math.max(ly,-3),complete?TOP+.39:TOP+.3,-TZ-.43,TZ+.41],
+        [-world.r-.38,world.r+.38,world.y-.45,hy,-world.r-.43,world.r+.43],
+        [-8.96,TX+.36+gX+gW*.5+.09,complete?ly:Math.max(ly,world.y-1.9),hy,-7.43,TZ+.67]];
+      if(complete){
+        boxes.push([-TX-1.18,TX+.92,FLOOR-1.16,TOP+.34,-TZ-.91,TZ+1.0]);
+        boxes.push([-8.81,-8.25,FLOOR+.17,TOP+19.82,-7.34,-6.71]);
+      }
+      let L=Infinity,R=-Infinity,B=Infinity,U=-Infinity;
+      for(const [a,b,y0,y1,z0,z1] of boxes)for(const x of [a,b])for(const y of [y0,y1])for(const z of [z0,z1]){
+        const s=m[0]*x+m[4]*y+m[8]*z+m[12],t=m[1]*x+m[5]*y+m[9]*z+m[13];
+        L=Math.min(L,s);R=Math.max(R,s);B=Math.min(B,t);U=Math.max(U,t);
+      }
+      const cardW=Math.min(w*.63,HUD_WIDTH),cardH=cardW*.31,cardRest=cardH+17,
+        // Keep the zero and the 45 cm end inside the field above the existing card.
+        useH=Math.min(Math.max(h*.72,h-cardRest-13),Math.max(h*.53,h-cardRest-6)),useW=w*.914,
+        W=(R-L)*h/(2*useW),H=(U-B)*h/(2*useH),
+        zoom=clamp(finite(c.zoom,1),.63,2.58),adapt=Math.max(W,H),
+        // Fixed teaching views frame their complete witness independently.
+        // A free close-up must not crop the named waterline/scale in Front.
+        // Leave the saved free-orbit zoom intact for returning to the cup.
+        f=viewTop||view==='front'?adapt:c.allowCrop?adapt/zoom:Math.max(adapt*.967,adapt/zoom),
+        fitX=(L+R)*.5,fitY=(B+U)*.5-cardRest*f/h,
+        Y=view==='read'?0:fitY,shiftFrustum=fitY-Y;
+      shift.set(m[0]*fitX+m[1]*Y,m[4]*fitX+m[5]*Y,m[8]*fitX+m[9]*Y);
+      cam.position.add(shift);cam.updateMatrixWorld(true);cam.left=-f*aspect;cam.right=f*aspect;cam.top=f+shiftFrustum;cam.bottom=-f+shiftFrustum;
+      cam.updateProjectionMatrix();cam.getWorldDirection(direction);
+      const pix=2*f/h;
+      p3.set(0,cam.bottom+(cardH*.5+8)*pix,-9).applyMatrix4(cam.matrixWorld);badge.position.copy(p3);
+      badge.scale.set(cardW*pix,cardH*pix,1);
+      scene.userData.wholeTankFraming=complete;scene.userData.eyeLevelRead=view==='read';
+    }
+    function render(o={}){
+      const q=o.solution??o.snapshot??o.model,
+        mode=(o.mode??o.condition)==='open'||(o.mode??o.condition)==='vented'?'open':'sealed',g=q?.[mode];
+      if(dead||q?.ok!==true||!g||!Number.isFinite(q.params?.depth))return false;
+      const nw=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,nh=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
+        nd=Math.min(root.devicePixelRatio||1,nw>=840?1.45:1.65);
+      if(nw!==w||nh!==h||nd!==dpr){w=nw;h=nh;dpr=nd;renderer.setPixelRatio(nd);renderer.setSize(w,h,false);}
+      if(q!==last||mode!==modeCache){last=q;modeCache=mode;update(q,mode,g);}
+      const tr=o.releaseProgress,display=o.showRelease===true&&mode==='open'&&q.params.depth>0&&Number.isFinite(tr)&&tr>0&&tr<1;
+      signalBubble.visible=display;
+      if(display)signalBubble.position.y=world.h+tr*world.pipeHeight;
+      signalBubble.userData={explicitPlayback:display,notARateOrBubbleCount:true,onlyInVentedBore:true};
+      paint();
+      scene.userData={virtualOnly:true,waterlineY:0,conditionsIndependent:true,treatment:mode,
+        oneCentimeterPerWorldUnit:true,notActualProcedure:true,neverBubbleInSteadyModel:!display};
+      frame(o);renderer.render(scene,cam);return true;
+    }
+    function project(id){
+      if(dead||!world)return null;
+      if(id==='outer')p3.set(world.r+1.17,0,0);
+      else if(id==='inner')p3.set(0,world.y+world.L,0);
+      else if(id==='paper')p3.set(paper.position.x,world.top,paper.position.z);
+      else if(id==='mouth')p3.set(0,world.y,0);
+      else if(id==='vent')p3.set(0,world.top+world.pipeHeight,0);
+      else return null;
+      p3.project(cam);const rect=canvas.getBoundingClientRect?.()??{left:0,top:0,width:w,height:h};
+      return {x:rect.left+(p3.x+1)*rect.width*.5,y:rect.top+(1-p3.y)*rect.height*.5,
+        visible:Math.abs(p3.x)<=1&&Math.abs(p3.y)<=1&&Math.abs(p3.z)<=1};
+    }
+    function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer.dispose();
+      if(canvas.style)canvas.style.background=former??'';}
+    return Object.freeze({render,project,destroy});
+  }
+  return Object.freeze({create,defaults,outerLevel:OUTER_LEVEL,tankFloor:FLOOR,cupWallThickness:CUP_T});
+});

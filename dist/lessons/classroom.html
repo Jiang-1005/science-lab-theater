@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1922"><title>讲台 · 科学实验剧场</title><link rel="stylesheet" href="lesson.css"><link rel="stylesheet" href="../daylight.css"></head>
+<body class="room tool-only">
+<a class="skiproom" href="#screen">跳到教具</a>
+<header class="room-bar"><a href="index.html" id="room-brand" class="room-brand"><span>返回教具列表</span></a><span id="micro">科学教具</span><div class="room-tools"><a id="knowledge-path" href="../learning/routes.html" hidden>返回知识路径</a><button id="full" type="button" hidden>全屏</button><a id="openlab" target="_blank" rel="noopener" hidden>完整实验</a></div></header>
+<nav id="beats" class="beats" aria-label="课堂阶段" hidden>
+ <button type="button" data-beat="0"><span>1</span>先猜</button><button type="button" data-beat="1"><span>2</span>做对照</button><button type="button" data-beat="2"><span>3</span>用读数解释</button><button type="button" data-beat="3"><span>4</span>换一道题</button>
+</nav>
+<main id="screen" class="screen" tabindex="-1">
+<p id="lab-loading" role="status">正在打开教具…</p>
+<section class="prompt-view" id="lesson-error" aria-labelledby="lesson-error-title" hidden>
+ <h1 id="lesson-error-title">教具未能加载</h1>
+ <div class="after-buttons"><a class="main-action" href="index.html">返回教具列表</a></div>
+</section>
+<section class="prompt-view" id="predict" aria-labelledby="lesson-title" hidden>
+ <div class="prompt-kicker" id="intro-kicker"></div>
+ <h1 id="lesson-title">正在打开教具…</h1>
+ <p id="hook"></p>
+ <h2 id="predict-q"></h2><div class="answers" id="predict-options" aria-label="预测选项"></div>
+ <p id="vote-status" class="notice" aria-live="polite"></p>
+ <div class="after-buttons"><button class="main-action" id="start" type="button" disabled>开始做对照</button><span>选项在本页暂存，不作统计、不上传。</span></div>
+</section>
+<section id="experiment" class="experiment" aria-labelledby="experiment-title" hidden>
+ <div class="experiment-head"><div><div class="prompt-kicker" id="exp-tag">只改一个条件</div><h2 id="experiment-title"></h2></div><button id="reload-lab" type="button">复位实验</button></div>
+ <div class="labgrid"><div class="labframe"><iframe id="lab" title="可操作实验画面" allowfullscreen></iframe></div>
+ <aside class="teacherconsole"><div class="prompt-kicker">讲台控制</div><div id="action-list"></div><p id="exp-status" class="notice" aria-live="polite"></p><button class="main-action" id="report" type="button">用读数解释</button></aside></div>
+</section>
+<section class="prompt-view" id="receipt" aria-labelledby="debrief-title" hidden>
+ <div class="prompt-kicker">刚才的结果，不是背出的答案</div>
+ <h2 class="big-question" id="debrief-title">哪条读数支持你的判断？</h2><p id="debrief"></p>
+ <ul id="evidence" aria-label="本次实验记录"></ul><details id="answer-key"><summary>现在揭开预测答案</summary><p id="predict-answer"></p></details>
+ <div class="after-buttons"><button class="main-action" type="button" id="transfer-go">换一道题</button><button type="button" id="back-exp">回到实验</button></div>
+</section>
+<section class="prompt-view" id="transfer" aria-labelledby="transfer-q" hidden>
+ <div class="prompt-kicker">换了条件，还能解释吗？</div>
+ <h2 class="big-question" id="transfer-q"></h2><div class="answers" id="transfer-options" aria-label="迁移题选项"></div>
+ <p class="notice" id="transfer-state" aria-live="polite"></p><details id="transfer-key"><summary>揭晓迁移题</summary><p id="transfer-answer"></p></details>
+ <details id="boundary"><summary>模型边界</summary><p id="boundary-text"></p></details><div class="after-buttons"><a class="main-action" href="index.html">回到小课总览</a><button id="again" type="button">从第一次预测重讲</button></div>
+</section>
+</main><noscript><a href="index.html">需要启用 JavaScript。返回教具列表。</a></noscript><script src="lesson.js"></script>
+</body></html>

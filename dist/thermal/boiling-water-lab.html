@@ -1,0 +1,79 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水沸腾 · 科学实验剧场</title><link rel="stylesheet" href="boiling-water-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-clock.js"></script><script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="boiling-water-core.js"></script><script defer src="boiling-water-stage.js"></script><script defer src="boiling-water-evidence.js"></script><script defer src="boiling-water-lab.js"></script>
+<script defer src="../learning/k12-bench-return.js"></script>
+</head><body><a class="skip" href="#bw-lab">跳到教具</a>
+<header class="mast"><a href="../learning/index.html#map-grid">全部教具</a></header>
+<main>
+<div class="headline"><h1>双杯沸腾</h1><button id="bw-full" type="button">全屏</button></div>
+<div id="bw-lab" class="lab" aria-label="两杯水沸腾对照">
+<section class="theater" aria-label="三维双杯实验台">
+<div class="viewport" id="bw-viewport"><canvas id="bw-canvas" tabindex="0" aria-label="拖动或用方向键环视两杯水；双击气压表可读数"></canvas><div id="bw-fallback" hidden>
+<svg class="cup-section" viewBox="0 0 380 172" aria-hidden="true">
+<g id="bw-section-a" stroke-linejoin="round">
+<rect x="48" y="136" width="100" height="12" rx="4" class="section-heater"/>
+<path d="M53 34v90q0 6 8 6h74q8 0 8-6V34" class="section-vessel"/>
+<rect id="bw-section-water-a" x="56" y="126" width="84" height="0" rx="2" class="section-water"/>
+<path d="M56 50h12m-12 17h7m-7 17h12m-12 17h7m-7 17h12" class="section-marks"/>
+<g id="bw-section-bubbles-a" class="section-bubbles" visibility="hidden"><circle cx="74" cy="123.4" r="2"/><circle cx="87" cy="121" r="2.8"/><circle cx="98" cy="123.2" r="1.7"/><circle cx="111" cy="123" r="2.3"/><circle cx="126" cy="123.4" r="1.8"/></g>
+<text x="98" y="22" text-anchor="middle">甲 A</text><text id="bw-section-air-a" x="98" y="165" text-anchor="middle"></text>
+</g>
+<g id="bw-section-b" transform="translate(184 0)" stroke-linejoin="round">
+<rect x="48" y="136" width="100" height="12" rx="4" class="section-heater"/>
+<path d="M53 34v90q0 6 8 6h74q8 0 8-6V34" class="section-vessel"/>
+<rect id="bw-section-water-b" x="56" y="126" width="84" height="0" rx="2" class="section-water"/>
+<path d="M56 50h12m-12 17h7m-7 17h12m-12 17h7m-7 17h12" class="section-marks"/>
+<g id="bw-section-bubbles-b" class="section-bubbles" visibility="hidden"><circle cx="74" cy="123.4" r="2"/><circle cx="87" cy="121" r="2.8"/><circle cx="98" cy="123.2" r="1.7"/><circle cx="111" cy="123" r="2.3"/><circle cx="126" cy="123.4" r="1.8"/></g>
+<text x="98" y="22" text-anchor="middle">乙 B</text><text id="bw-section-air-b" x="98" y="165" text-anchor="middle"></text>
+</g></svg>
+<p id="bw-fallback-message"></p></div></div>
+<div class="tools view-tools"><div class="buttons" role="group" aria-label="观察机位">
+<button type="button" id="bw-orbit" aria-pressed="true">自由 3D</button><button type="button" id="bw-front" aria-pressed="false">正面</button><button type="button" id="bw-top" aria-pressed="false">俯视</button>
+</div><button id="bw-exit" type="button" hidden>退出全屏</button>
+<details class="camera"><summary>视角微调</summary>
+<div class="tools"><div class="buttons"><button type="button" id="bw-yaw" aria-label="水平转 30 度">横转 30°</button><button type="button" id="bw-pitch" aria-label="竖直转 30 度">竖转 30°</button><button id="bw-view-reset" type="button">复位视角</button><button id="bw-barometers" type="button" aria-pressed="false">读气压表</button></div>
+<label><input id="bw-bubbles" type="checkbox" checked>气泡示意</label><span id="bw-angle" hidden></span></div>
+</details>
+</div>
+</section>
+<section class="panel" aria-label="加热控制与水温">
+<div class="readouts" id="bw-readings"></div>
+<form id="bw-form" class="heat-controls" novalidate autocomplete="off">
+<div class="power-strip">
+<label class="power-input"><span>甲 <small>W</small></span><input id="bw-a-power" type="text" inputmode="decimal" aria-label="甲净功率，瓦" value="80"></label>
+<label class="power-input"><span>乙 <small>W</small></span><input id="bw-b-power" type="text" inputmode="decimal" aria-label="乙净功率，瓦" value="160"></label>
+<button type="submit" id="bw-apply" aria-label="应用条件">应用</button><button id="bw-run" type="button" class="primary">开始加热</button>
+</div>
+</form>
+<div class="timeline">
+<div class="clock-label"><label for="bw-time">时间</label><output id="bw-now">0 s</output></div>
+<input id="bw-time" type="range" min="0" max="1800" step="1" value="0">
+</div>
+<p id="bw-param-status" class="hint" role="status"></p><p id="bw-error" class="error" role="alert" hidden></p>
+<details class="condition-fields" id="bw-extra"><summary>设置与精确时间</summary>
+<div class="buttons clock-options"><button type="button" id="bw-step">＋30 秒</button><button type="button" id="bw-reset-time">回到 0 秒</button>
+<label>倍速 <select id="bw-speed"><option value="1">15×</option><option value="4" selected>60×</option><option value="10">150×</option></select></label></div>
+<form id="bw-clock-form" novalidate autocomplete="off"><div class="time-in"><label for="bw-time-exact">跳转（秒）</label><input id="bw-time-exact" aria-describedby="bw-clock-error" type="text" inputmode="decimal" placeholder="0–1800"><button id="bw-seek" type="submit">跳转</button></div><p id="bw-clock-error" class="error" role="alert" hidden></p></form>
+<div class="buttons presets" role="group" aria-label="对照条件"><button type="button" id="bw-power">只改功率</button><button type="button" id="bw-pressure">只改气压</button><button type="button" id="bw-mass">只改水量</button></div>
+<div class="fields">
+<span></span><strong>甲 A</strong><strong>乙 B</strong>
+<span>初始水量 <small>g</small></span><input form="bw-form" id="bw-a-mass" type="text" inputmode="decimal" aria-label="甲初始水量，克" value="100"><input form="bw-form" id="bw-b-mass" type="text" inputmode="decimal" aria-label="乙初始水量，克" value="100">
+<span>起始水温 <small>°C</small></span><input form="bw-form" id="bw-a-temp" type="text" inputmode="decimal" aria-label="甲起始水温，摄氏度" value="20"><input form="bw-form" id="bw-b-temp" type="text" inputmode="decimal" aria-label="乙起始水温，摄氏度" value="20">
+<span>环境气压 <small>kPa</small></span><input form="bw-form" id="bw-a-pressure" type="text" inputmode="decimal" aria-label="甲环境气压，千帕" value="101.325"><input form="bw-form" id="bw-b-pressure" type="text" inputmode="decimal" aria-label="乙环境气压，千帕" value="101.325">
+</div>
+<div class="buttons"><button type="submit" form="bw-form">应用条件</button><button type="button" id="bw-preset">恢复示例</button></div>
+</details>
+</section>
+<details class="evidence" aria-label="图表与记录"><summary>图表与记录</summary>
+<div class="tools"><div class="buttons"><button id="bw-store" type="button">存这一刻</button><button id="bw-clear" type="button" disabled>清空记录</button></div></div>
+<div class="tests"><fieldset class="guess"><legend>30 分钟内，哪杯先到沸点？</legend><label><input type="radio" name="bw-earlier" value="a">甲</label><label><input type="radio" name="bw-earlier" value="b">乙</label><label><input type="radio" name="bw-earlier" value="same">同时</label><label><input type="radio" name="bw-earlier" value="neither">都没到</label></fieldset>
+<fieldset class="guess"><legend>两杯的沸点谁更高？</legend><label><input type="radio" name="bw-hotter" value="a">甲</label><label><input type="radio" name="bw-hotter" value="b">乙</label><label><input type="radio" name="bw-hotter" value="same">一样</label></fieldset></div>
+<button type="button" id="bw-check" disabled>核对预测</button><p id="bw-evidence-status" class="hint" role="status"></p>
+<div id="bw-evidence"></div>
+</details>
+</div>
+<footer><details><summary>模型边界</summary><p>两杯均为敞口纯水；甲乙代表各自的实验环境，气压表测外界空气，不是杯内水压。模型忽略散热、杯体吸热、沸腾前的蒸发与温度计滞后。达到沸点继续吸热时，液态水减少、温度不再上升；没有液水后，不再显示水温。三维杯内的双色金属短端是示意探头，不碰杯底。温度读数始终来自均匀水温模型；水面降到探头顶部以下时会提示探头露出。不是实物操作指引或现场沸点预报。</p></details><a data-k12-return href="../learning/routes.html?route=middle-thermal&amp;node=boiling-water#route-workbench">返回知识路径</a></footer>
+<p id="bw-full-status" class="hint" role="status"></p>
+</main></body></html>

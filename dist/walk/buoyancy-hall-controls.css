@@ -1,0 +1,57 @@
+/* Only the actual new Physics workbench, never an old lab's dock. */
+#physics-buoyancy-entry{position:absolute;right:22px;top:86px;z-index:3;padding:0 14px;min-height:42px;border:1px solid #d0dbd8;border-radius:12px;background:#f9fbf4;color:#244b58;font-weight:700;box-shadow:0 3px 10px #19394025}
+#live-bench-anchor:has(>#buoy-hall-controls:not([hidden])){left:auto!important;right:18px;bottom:142px;width:286px;transform:none}
+#buoy-hall-controls{pointer-events:auto;color:#1c3e49;background:#f9fbf6;border:1px solid #cddbd7;border-radius:13px;box-shadow:0 6px 24px #193b4b35;padding:8px;font-size:12px;max-height:57vh;overflow:auto}
+.buoy-hall-head,.buoy-hall-actions,.buoy-hall-buttons,.buoy-hall-neighbors{display:flex;gap:5px;align-items:center;justify-content:space-between}
+.buoy-hall-head strong{font-size:14px}
+#buoy-hall-controls button{min-height:34px;border:1px solid #bed0c7;background:#e9f1eb;color:#234852;border-radius:7px;padding:0 8px;font-size:12px;font-weight:700;white-space:nowrap}
+#buoy-hall-controls button:disabled{opacity:.52;cursor:default}
+#buoy-hall-controls button[aria-pressed=true]{background:#d7e8e2;border-color:#6e9b94}
+#buoy-hall-controls #buoy-hall-record{background:#285e60;color:white}
+.buoy-hall-readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:5px 0}
+.buoy-hall-readings>div{background:#eef3ef;padding:4px;border-radius:6px;display:grid;gap:2px;min-width:0}
+.buoy-hall-readings>div:has(>#buoy-hall-force){grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+.buoy-hall-readings output{font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+#buoy-hall-controls details{margin-top:4px;border-top:1px solid #dce5dd}
+#buoy-hall-controls summary{min-height:25px;padding:4px 0;cursor:pointer;font-weight:700}
+#buoy-hall-params label{display:flex;align-items:center;gap:6px;justify-content:space-between;min-height:30px}
+#buoy-hall-params input,#buoy-hall-params select{min-width:0;max-width:58%;accent-color:#347c76}
+#buoy-hall-bottom-read{display:block;text-align:right;font-variant-numeric:tabular-nums}
+#buoy-hall-status{font-size:11px;text-align:right;color:#385f63}
+.buoy-hall-neighbors{padding-top:5px;border-top:1px solid #dce5dd}
+.buoy-hall-neighbors button{flex:1}
+#buoy-hall-rows{margin:4px 0;padding-left:20px;max-height:112px;overflow:auto;font-variant-numeric:tabular-nums}
+#viewport.buoy-hall-near~.touch-controls,#viewport.buoy-hall-near~.keys{display:none!important}
+#viewport.buoy-hall-near~#live-bench-anchor{bottom:18px}
+@media(max-width:650px){
+ #physics-buoyancy-entry{right:10px;top:64px;min-height:36px;font-size:12px}
+ #live-bench-anchor:has(>#buoy-hall-controls:not([hidden])){bottom:112px;left:8px!important;right:8px;width:auto;max-width:none}
+ #viewport.buoy-hall-near~#live-bench-anchor{bottom:8px}
+ #buoy-hall-controls{max-height:41vh;padding:6px}
+ .buoy-hall-readings>div:has(>#buoy-hall-force){grid-column:auto;display:grid}
+ .buoy-hall-readings:has(>div:last-child:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr))}
+ #buoy-hall-controls button{min-height:30px}
+}
+
+/* A compact local switch on the same physical table, not a new hall entry. */
+#buoy-hall-controls>[hidden],#buoy-hall-controls .buoy-hall-head>[hidden]{display:none!important}
+#buoy-hall-controls #buoy-hall-exchange{margin-left:auto}
+#buoy-hall-pressure-status{font-size:11px;padding:4px 0;color:#385f63;min-height:16px}
+
+#buoy-hall-controls #buoy-hall-pressure-tools{display:flex;gap:5px;align-items:center;justify-content:space-between;min-height:24px}
+#buoy-hall-pressure-tools>[hidden]{display:none!important}
+#buoy-hall-pressure-tools #buoy-hall-pressure-status{flex:1;min-width:0}
+#buoy-hall-controls #buoy-hall-pressure-focus{flex-shrink:0}
+
+#buoy-hall-pressure-values{display:grid;grid-template-columns:1fr 1fr;gap:4px;font-variant-numeric:tabular-nums}
+#buoy-hall-pressure-values>div{background:#eef3ef;border-radius:6px;padding:4px;min-width:0;display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+#buoy-hall-pressure-values>div>span{font-weight:800}
+#buoy-hall-pressure-values output{font-weight:700;white-space:normal;overflow-wrap:anywhere}
+#buoy-hall-pressure-params label{display:flex;justify-content:space-between;gap:6px;align-items:center;min-height:30px}
+#buoy-hall-pressure-params input{width:6.8em;max-width:46%;min-height:28px;border:1px solid #bed0c7;background:#fff;color:#234852;border-radius:6px;padding:3px 5px;font-variant-numeric:tabular-nums}
+
+#buoy-hall-controls #buoy-hall-pressure-record{flex-shrink:0;background:#285e60;color:#fff}
+#buoy-hall-pressure-save-note{font-size:11px;color:#385f63;font-weight:400}
+#buoy-hall-pressure-rows{margin:4px 0;padding-left:19px;max-height:140px;overflow:auto;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#buoy-hall-pressure-rows>li{margin:4px 0;padding:5px 0;border-top:1px solid #dae5dd;line-height:1.45}
+#buoy-hall-pressure-rows>li>div:first-child{font-weight:700;color:#244b58}

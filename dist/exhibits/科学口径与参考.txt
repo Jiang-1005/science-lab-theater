@@ -1,0 +1,27 @@
+科学口径｜课前核对
+
+01 斜面受力
+OpenStax Physics, Inclined Planes:
+https://openstax.org/books/physics/pages/5-4-inclined-planes
+从静止释放。重力沿坡分量不超过最大静摩擦时，静摩擦与它平衡，
+而非一直等于 μₛN。角度大到静摩擦无法平衡，才用动摩擦模型。
+这里忽略木箱翻转、形变及空气阻力；材料不是经过实测而标定的。
+
+02 棱镜色散
+OpenStax College Physics for AP Courses 2e, Dispersion:
+https://openstax.org/books/college-physics-ap-courses-2e/pages/25-5-dispersion-the-rainbow-and-prisms
+同一透明介质在正常色散条件下，对短波长的折射率高于长波长。
+演示挑选若干代表性波长，不表示白光只由几条离散谱线组成。
+
+03 分子结构
+OpenStax Chemistry 2e, Molecular Structure and Polarity:
+https://openstax.org/books/chemistry-2e/pages/7-6-molecular-structure-and-polarity
+H₂O 约 104.5°，CO₂ 线形 180°。孤电子对、颜色、球棍半径都是模型表达，
+不是瞬时电子位置或按比例拍摄的照片。
+
+04 NaCl 晶胞
+OpenStax Chemistry 2e, Lattice Structures in Crystalline Solids:
+https://openstax.org/books/chemistry-2e/pages/10-6-lattice-structures-in-crystalline-solids
+一套常用晶胞画法：氯离子位于角与面心，钠离子位于棱心与体心；
+把被邻接晶胞共享的部分合计，各为 4 个。这里算的是 4 个 NaCl 化学式单位，
+不是 4 个独立 NaCl 分子。

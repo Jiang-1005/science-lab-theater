@@ -1,0 +1,39 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>从压强到浮力 · 科学实验剧场</title>
+<link rel="stylesheet" href="pressure-to-buoyancy.css">
+<script defer src="pressure-bridge-core.js"></script><script defer src="pressure-bridge-diagram.js"></script><script defer src="pressure-bridge-handoff.js"></script><script defer src="pressure-to-buoyancy.js"></script></head>
+<body><a class="skip" href="#hydro">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=motion&amp;node=pressure-to-buoyancy#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main id="hydro">
+<h1>物块再放深一点，浮力会变吗？</h1>
+<div class="lab">
+<section class="diagram" aria-labelledby="hydro-diagram-title"><h2 id="hydro-diagram-title">下移前后</h2><div id="hydro-diagram"></div><p id="hydro-model-note">两边的物块都完全浸没，不接触槽底。</p></section>
+<section class="setup" aria-labelledby="hydro-settings-title"><h2 id="hydro-settings-title">自己设条件</h2>
+<form id="hydro-form" novalidate>
+<div class="quick">
+<label>下移距离 <small>cm</small><input id="hydro-lowering" type="number" min="0" max="4" step="any" inputmode="decimal" value="2"></label>
+<button id="hydro-apply" type="submit">应用条件</button><button id="hydro-reset" type="button">恢复默认</button>
+</div><p id="hydro-issue" class="status" role="status"></p>
+</form>
+<fieldset class="guess"><legend>猜一猜：下移后浮力会怎样？</legend><div class="row"><label><input type="radio" name="hydro-guess" value="up">变大</label><label><input type="radio" name="hydro-guess" value="same">不变</label><label><input type="radio" name="hydro-guess" value="down">变小</label></div></fieldset>
+<div class="confirm"><button class="primary" id="hydro-reveal" type="button" disabled>核对预测</button>
+<p id="hydro-notice" class="status" role="status">选一个预测，再检查上下两个面。</p></div>
+<details id="hydro-advanced">
+<summary>其他实验条件</summary>
+<div class="fields">
+<label>液体密度 <small>kg/m³</small><input id="hydro-rho" form="hydro-form" type="number" min="600" max="1500" step="any" inputmode="decimal" value="1000"></label>
+<label>重力加速度 <small>m/s²</small><input id="hydro-g" form="hydro-form" type="number" min="1" max="15" step="any" inputmode="decimal" value="9.8"></label>
+<label>水平面面积 <small>cm²</small><input id="hydro-area" form="hydro-form" type="number" min="4" max="196" step="any" inputmode="decimal" value="100"></label>
+<label>物块厚度 <small>cm</small><input id="hydro-thickness" form="hydro-form" type="number" min=".5" max="8" step="any" inputmode="decimal" value="4"></label>
+<label>起始顶面深度 <small>cm</small><input id="hydro-topDepth" form="hydro-form" type="number" min=".5" max="10" step="any" inputmode="decimal" value="2"></label>
+</div></details>
+</section>
+<section class="result" id="hydro-result" hidden aria-label="两次读数">
+<h2>比较证据</h2><p id="hydro-result-line"></p>
+<div class="table-wrap"><table><thead><tr><th scope="col">时刻</th><th scope="col">顶面表压</th><th scope="col">底面表压</th><th scope="col">表压差</th><th scope="col">净向上力</th></tr></thead>
+<tbody id="hydro-table"></tbody></table></div><p class="status">压强用 Pa，压力和浮力用 N。两面压力要分别乘同一个面积，再相减。</p>
+</section>
+<section class="handoff"><h2>用默认算例去液槽核对</h2><div id="hydro-handoff"></div></section>
+</div>
+<footer><details><summary>模型边界</summary><p>静止均匀液体。物块平顶平底、两面等面积、侧面竖直。上下表面共同的大气压在求差时抵消。只比较全浸没且不碰壁、不触底的情况；图上数值不是实物测量。</p></details><a href="../learning/routes.html?route=motion&amp;node=pressure-to-buoyancy#route-workbench">返回知识路径</a></footer>
+</main></body></html>

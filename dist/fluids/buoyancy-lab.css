@@ -1,0 +1,56 @@
+:root{color-scheme:light;--bg:#edf5f7;--paper:#fcfffd;--ink:#224750;--sub:#466571;--line:#c8dce1;--teal:#166b5c;font:16px/1.4 system-ui,-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;color:var(--ink);background:var(--bg)}
+*,*::before,*::after{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button,select{min-height:37px;background:#fdffff;color:#244d59;border:1px solid #b6cbd1;border-radius:.44rem;padding:.31rem .56rem;font-size:.85rem;font-weight:670;line-height:1.2}button{cursor:pointer}button:hover:not(:disabled){background:#edf8f5;border-color:#7aaea1}button[aria-pressed=true]{background:#ddf2e7;color:#16584f;border-color:#7ab6a6}button:disabled{opacity:.5;cursor:default}
+a{color:#216a61;text-underline-offset:.18em}[hidden]{display:none!important}:focus-visible{outline:2px solid #238a76;outline-offset:2px}.skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.skip:focus{position:absolute;z-index:5;background:white;padding:.4rem}
+.mast,.shell{width:min(calc(100% - 50px),1520px);margin-inline:auto}.mast,.headline,.toolbar,.tools,.summary,.line,.choices,.journal-head,.footer{display:flex;align-items:center;gap:.42rem}.mast,.headline,.summary,.line,.journal-head,.footer{justify-content:space-between}.mast{min-height:46px;border-bottom:1px solid var(--line);font-size:.89rem}.headline{margin:.62rem 0 .7rem}.headline h1{margin:0;font-size:clamp(1.6rem,2.9vw,2.36rem);letter-spacing:-.035em;line-height:1.1}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) minmax(248px,298px);gap:.65rem}.station,.console,.journal{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:.75rem;overflow:hidden;box-shadow:0 9px 29px #2c62700d}.station{display:flex;flex-direction:column}.toolbar{padding:.4rem .53rem;background:#f4faf9;border-bottom:1px solid var(--line);flex-wrap:wrap}.toolbar button{min-height:34px}.tools,.choices{flex-wrap:wrap;gap:.27rem}.toolbar output{margin-left:auto;color:#4a6872;font:.81rem ui-monospace,monospace}
+.viewport{position:relative;flex:1;min-height:418px;aspect-ratio:1.62;background:#e9f4f7;overflow:hidden;touch-action:none;cursor:grab}.viewport.active{cursor:grabbing}.viewport canvas,.viewport svg{position:absolute;inset:0;width:100%;height:100%;display:block}.interaction{position:absolute;bottom:8px;right:8px;background:#fcffffed;border-radius:.31rem;padding:.24rem .41rem;color:#3c6472;font-size:.79rem;pointer-events:none}.readings{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#f1faf7;border-top:1px solid var(--line)}.readings div{padding:.43rem .6rem;border-right:1px solid #dceae7}.readings div:last-child{border-right:0}.readings dt{font-size:.79rem;color:#4a6872}.readings dd{font-size:1.06rem;color:#186356;font-weight:740;margin:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.console{display:flex;flex-direction:column;gap:.55rem;padding:.68rem}.summary span{font-size:.86rem;font-weight:720;color:#1b6052;background:#dcefe8;border-radius:50px;padding:.21rem .54rem}.summary span[data-kind=air]{color:#456579;background:#e8f0f3}.note{font-size:.87rem;color:#3a6070;margin:.1rem 0;min-height:2.5em}.line{font-size:.87rem;font-weight:690}.line output{color:#176a5b;font-variant-numeric:tabular-nums}.line select{max-width:55%;padding-inline:.24rem;font-size:.81rem}.console input[type=range]{display:block;width:100%;min-height:28px;margin:-.28rem 0 0;accent-color:#23806c}.choices button{font-size:.81rem;min-height:34px}.vectors{display:flex;align-items:center;gap:.34rem;min-height:31px;font-size:.87rem}.vectors input{width:1rem;height:1rem;accent-color:var(--teal)}.balance{padding:.4rem .47rem;background:#eef8f3;color:#215e55;border-radius:.4rem;font-size:.85rem}.balance p{margin:.16rem 0}.record{margin-top:auto;min-height:42px;background:#156b5e;color:#fff;border-color:#156b5e}.record:hover:not(:disabled){background:#13594f;color:white}
+.journal{margin-top:.66rem;padding:.55rem .65rem}.journal h2{font-size:1rem;margin:0}.table-wrap{overflow:auto}.journal table{width:100%;min-width:475px;border-collapse:collapse;margin-top:.3rem}.journal td,.journal th{text-align:left;font-size:.86rem;padding:.33rem .38rem;border-bottom:1px solid #dfecee;white-space:nowrap;font-variant-numeric:tabular-nums}.journal th{background:#eef8f4}
+.footer{align-items:flex-start;flex-wrap:wrap;padding:.76rem 0 1.13rem;font-size:.86rem}.footer summary{cursor:pointer}.footer p{margin:.31rem 0;max-width:66ch}
+.experiment:fullscreen{width:100%;height:100%;overflow:auto;padding:min(1.2vw,18px);background:var(--bg)}.experiment:fullscreen .viewport{aspect-ratio:auto;min-height:clamp(250px,52vh,650px)}
+@media(max-width:830px){.mast,.shell{width:calc(100% - 24px)}.bench{grid-template-columns:minmax(0,1fr) 223px;gap:.49rem}.viewport{min-height:345px}.console{padding:.56rem}}
+@media(max-width:630px){.mast,.shell{width:calc(100% - 18px)}.bench{grid-template-columns:minmax(0,1fr)}.viewport{height:clamp(235px,68vw,410px);min-height:0;flex:none;aspect-ratio:auto}.toolbar button{padding-inline:.37rem}.toolbar output{font-size:.74rem}.readings div{padding:.36rem .4rem}.readings dt{font-size:.72rem}.readings dd{font-size:.91rem}.interaction{font-size:.72rem}.experiment:fullscreen .viewport{min-height:0;height:clamp(225px,53dvh,410px)}}
+
+/* Keep the whole working instrument and its ordinary controls in one view.
+   The physics and canvas framing are unchanged. */
+button,select,.toolbar button,.choices button,.record{min-height:44px}
+button,select{min-width:44px}
+.lift-controls,.conditions{display:contents}
+.console input[type=range],.vectors{min-height:44px}
+@media(max-width:630px){
+  .mast{min-height:44px}.mast a{display:inline-flex;align-items:center;min-height:44px;font-size:.82rem}
+  .headline{gap:.32rem;margin:.1rem 0 .2rem}
+  .headline h1{font-size:clamp(1.32rem,5.4vw,1.6rem);letter-spacing:-.025em}
+  #buoy-full{flex:none}
+  .toolbar{padding:.16rem .46rem}
+  .readings div{padding-block:.29rem}
+  .console{padding:.48rem .56rem;gap:.31rem}
+  .lift-controls{display:grid;gap:.19rem}
+  .lift-controls .line{min-height:1.2rem}
+  .console input[type=range]{margin:0}
+  .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem}
+  .choices button{padding:.34rem .15rem}
+  .conditions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.42rem}
+  .conditions .line{display:grid;grid-template-columns:minmax(0,1fr);gap:.18rem;align-content:end;line-height:1.2}
+  .conditions .line select{width:100%;max-width:none}
+}
+@media(max-width:430px){
+  .toolbar output,.interaction{position:absolute;width:1px;height:1px;padding:0;margin:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+}
+
+/* A wide window can still be short. Reserve room for the real scale readings
+   after framing the whole rig; a longer right column must not grow the stage. */
+@media(min-width:831px){
+  .experiment:not(:fullscreen) .station{
+    align-self:start;
+    --desktop-stage-room:max(280px,calc(100vh - 248px));
+  }
+  .experiment:not(:fullscreen) .viewport{
+    flex:none;
+    width:100%;
+    min-height:min(418px,var(--desktop-stage-room));
+    max-height:var(--desktop-stage-room);
+  }
+}
+
+.journal-buoyancy{display:block;color:#4a6872;font-size:.79rem}

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>三棱镜色散 · 科学实验剧场</title>
+<link rel="stylesheet" href="../projection.css">
+<link rel="stylesheet" href="dispersion.css">
+</head>
+<body data-experiment="optics">
+<a class="skip" href="#stage">跳到实验台</a>
+<nav aria-label="实验导航"><a href="../index.html">科学实验剧场</a><a href="../learning/routes.html?route=optics&amp;node=dispersion#route-workbench">原知识点</a></nav>
+<main>
+<header><h1>三棱镜色散</h1><div class="buttons"><button id="reset" type="button">恢复课堂起点</button><button id="full" type="button">投屏全屏</button></div></header>
+<div id="lab">
+<div class="lab-grid">
+<section class="model" aria-labelledby="model-title">
+<div class="model-bar"><h2 id="model-title" class="sr-only">可操作三棱镜</h2><div class="buttons"><button id="orbit" type="button" aria-pressed="true">自由 3D</button><button id="front" type="button" aria-pressed="false">正视</button><button id="normals" type="button" aria-pressed="false">法线</button><button id="exit-full" type="button" hidden>退出全屏</button></div><span id="grip-hint" aria-hidden="true">拖屏移位</span></div>
+<div id="stage" tabindex="0" aria-label="三棱镜实验台。拖动空白处，或按方向键以改变视角。" aria-describedby="gesture">
+<canvas id="world" aria-hidden="true" aria-label="三棱镜实物模拟及光线"></canvas>
+<svg id="plan" role="img" aria-label="三棱镜二维光路" hidden></svg>
+</div>
+<details class="view-tools"><summary>视角微调</summary><div class="model-footer"><div class="buttons"><button id="yaw" type="button" aria-label="水平转动十五度">横转 15°</button><button id="pitch" type="button" aria-label="竖直转动十五度">竖转 15°</button><button id="reset-view" type="button">视角复位</button></div><span id="camera-angle"></span></div></details>
+<p id="gesture" class="sr-only">拖观测屏沿导轨移动，空白处拖动转视角；也可用下方移屏滑杆。</p>
+<p id="webgl-fallback" class="muted" hidden>当前设备使用二维光路；参数和读数不变。</p>
+</section>
+<section class="instrument" aria-labelledby="measure-title">
+<h2 id="measure-title" class="sr-only">观测屏与参数</h2>
+<div class="metrics"><div><span>屏上红紫间距</span><output id="gapmm">—</output></div><div><span>红紫偏向角之差</span><output id="gapdeg">—</output></div></div>
+<div class="direct-controls">
+<div><label class="slider-label" for="angle">入射角 <output id="angleval" for="angle">57°</output></label>
+<input id="angle" type="range" min="56" max="72" step="1" value="57" aria-describedby="angle-note"></div>
+<div><label class="slider-label" for="screen-shift">移屏 <output id="shiftval" for="screen-shift">0 mm</output></label>
+<input id="screen-shift" type="range" min="-30" max="90" step="1" value="0" aria-label="沿导轨移屏，单位毫米" aria-describedby="screen-shift-compare"></div>
+</div>
+<svg id="screen-plot" role="img" aria-label="观测屏上的固定毫米刻度"></svg>
+<p id="screen-shift-compare" class="screen-shift-compare" hidden></p>
+<p id="screen-state" class="screen-state" aria-hidden="true" hidden></p>
+<div id="optical-evidence" class="sr-only" aria-live="polite"></div>
+<p id="angle-note" class="sr-only">课堂滑杆 56–72°，以第一面法线为准。</p>
+<div class="buttons"><button id="baseline" type="button">设为 57°</button><button id="changed" type="button">设为 65°</button><button id="compare" type="button" aria-pressed="false">叠加同条件 57°</button></div>
+<div class="buttons"><button id="white" type="button" aria-pressed="true">白光</button><button id="pair" type="button" aria-pressed="false">只看红光和紫光</button></div>
+<details class="parameters"><summary>自由参数</summary><form id="custom">
+<div class="form-grid">
+<label>入射角（°）<input id="param-i" type="text" inputmode="decimal" value="57" maxlength="96"><small>30–78</small></label>
+<label>材料 A（无量纲）<input id="param-a" type="text" inputmode="decimal" value="1.75" maxlength="96"><small>1.35–1.82</small></label>
+<label>色散 B（μm²）<input id="param-b" type="text" inputmode="decimal" value="0.012" maxlength="96"><small>0–0.025</small></label>
+<label>屏面位移（mm）<input id="param-d" type="text" inputmode="decimal" value="0" maxlength="96"><small>−30–90，正值远离棱镜</small></label>
+</div>
+<div class="buttons"><button id="apply" type="submit">应用参数</button><button id="zero-dispersion" type="button">只将 B 设为 0</button></div>
+<p id="form-status" aria-live="polite"></p></form></details>
+</section>
+</div>
+<div class="notes-grid">
+<details id="theory-panel"><summary>逐面读数</summary><div class="table-wrapper"><table><thead><tr><th scope="col">读数</th><th scope="col">红 · 700 nm</th><th scope="col">紫 · 400 nm</th></tr></thead><tbody id="ray-table"></tbody></table></div></details>
+<details><summary>课堂预测</summary>
+<p>用原材料和固定屏，哪束光偏离原入射方向更多？</p><div class="buttons"><button id="red" type="button">红光</button><button id="violet" type="button">紫光</button></div><p id="feedback" role="status"></p>
+<p>用原材料和原屏，57° → 65°，屏上的两色间距更宽还是更窄？</p><div class="buttons"><button id="spread-wider" type="button">更宽</button><button id="spread-narrower" type="button">更窄</button></div><p id="worked" role="status"></p>
+</details>
+<details><summary>慢放光路</summary><div class="buttons"><button id="pulse-play" type="button" aria-pressed="false">开始慢放</button><button id="pulse-stop" type="button">关闭标记</button></div><label for="pulse-scrub">光程路标<input id="pulse-scrub" type="range" min="0" max="1000" value="0"></label><dl class="pulse-readout"><div><dt>当前</dt><dd id="pulse-now">0 ps</dd></div><div><dt>红到屏</dt><dd id="pulse-red">—</dd></div><div><dt>紫到屏</dt><dd id="pulse-violet">—</dd></div></dl><p class="muted">按相折射率换算的等效光程；不是脉冲群时延或光子实拍。</p></details>
+<details><summary>模型与来源</summary>
+<p>理想的等边 60° 棱镜。两次折射都在同一个光学平面；三维视角不改变光路。空气取 n=1，模型材料用 n=A+B/λ²（λ 以 μm 输入）计算。A、B 不代表真实玻璃牌号。光束颜色和宽度只用于识别，不代表能量、实际色彩或强度。</p><p>全反射只标到下一界面，不把反射方向算成从第二面射出。出射但落在屏外时，不计入屏上间距。偏向角仍可计量。</p>
+<a href="https://openstax.org/books/college-physics/pages/25-5-dispersion-the-rainbow-and-prisms" rel="noopener noreferrer">OpenStax · 光的色散</a></details>
+</div>
+</div>
+<footer><a href="../learning/routes.html?route=optics&amp;node=dispersion#route-workbench">返回原知识点</a><a href="teacher-cards.html">查看教师跟做卡</a><a href="../index.html">返回实验剧场</a></footer>
+</main>
+<script src="./vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="dispersion-core.js"></script>
+<script src="dispersion-evidence.js"></script>
+<script src="dispersion-stage.js"></script>
+<script src="dispersion.js"></script>
+<script src="../projection.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+.workshops{scroll-margin-top:16px;border-top:1px solid var(--line);padding:25px 0 29px}
+.stage-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.stage-card{display:flex;flex-direction:column;border:1px solid #385565;border-radius:11px;overflow:hidden;background:#10222b;transition:border-color .18s,box-shadow .18s;min-width:0}
+.stage-card:hover{border-color:#88d3c0;box-shadow:0 8px 28px #0004}
+.stage-card figure{position:relative;isolation:isolate;background:#152c38;overflow:hidden;aspect-ratio:1.82;border-bottom:1px solid #3b5260}
+.stage-card figure img{width:100%;height:100%;object-fit:cover;object-position:50% 52%;display:block;transition:transform .28s ease-out}
+.stage-card figure:after{position:absolute;inset:0;content:"";pointer-events:none;background:linear-gradient(180deg,transparent 74%,#09171c72 100%)}
+.stage-card figcaption{position:absolute;z-index:1;bottom:9px;left:10px;background:#0a1c25de;color:#d5e9e6;font-size:.78rem;font-weight:620;letter-spacing:.05em;padding:3px 7px;border-radius:4px;border:1px solid #51717d}
+.stage-card:hover figure img{transform:scale(1.025)}
+.stage-motion figure img{object-position:center 46%}
+.stage-solution figure img{object-position:50% 44%}
+.stage-caption{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;padding:13px 15px 15px;flex:1}
+.stage-caption h3{font-size:clamp(1.18rem,2.46vw,1.82rem);line-height:1.24;letter-spacing:-.026em;margin:4px 0 6px}
+.stage-caption p:not(.eyebrow){font-size:.94rem;color:var(--soft);line-height:1.46}
+.stage-enter{flex:0 0 auto;font-size:.85rem;font-weight:730;color:#c1f8e9;padding:5px 8px;background:#1e4449;border:1px solid #496e71;border-radius:5px;white-space:nowrap}
+.stage-card:hover .stage-enter{background:#a3efda;color:#143232;border-color:#a3efda}
+.explain-upgrade{border-top:1px solid var(--line);padding:18px 0 24px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;color:var(--soft);font-size:.91rem}
+.explain-upgrade strong{display:block;color:var(--white);font-size:1.14rem}.explain-upgrade .actions{margin-top:0}
+@media(max-width:700px){.stage-caption{padding:11px;align-items:flex-start;flex-direction:column;gap:7px}.stage-gallery{gap:9px}.explain-upgrade{grid-template-columns:1fr}}
+@media(max-width:580px){.top nav{gap:8px}.top nav a:nth-child(2),.top nav a:nth-child(4){display:none}.stage-gallery{grid-template-columns:1fr}.stage-card figure{aspect-ratio:1.76}.stage-caption{padding:12px 14px}}
+@media(prefers-reduced-motion:reduce){.stage-card figure img{transition:none}}

@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>净力、质量与加速度 · 科学实验剧场</title>
+<link rel="stylesheet" href="acceleration-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="acceleration-core.js"></script><script defer src="acceleration-stage.js"></script><script defer src="acceleration-evidence.js"></script><script defer src="acceleration-lab.js"></script>
+</head><body>
+<a class="skip" href="#accel-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=motion&amp;node=newton-acceleration#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>净力、质量与加速度</h1><button id="accel-fullscreen" type="button">投屏全屏</button></div>
+<div class="lab" id="accel-lab" aria-label="理想小车轨道实验">
+<section class="theater" aria-label="实况与轨道">
+<div class="toolbar"><div class="views" role="group" aria-label="观察视角">
+<button id="accel-orbit" type="button" aria-pressed="true">自由 3D</button><button id="accel-side" type="button" aria-pressed="false">正侧读尺</button><button id="accel-view-reset" type="button">复位视角</button></div>
+<span id="accel-angle" aria-label="视角读数"></span><button id="accel-exit-full" type="button" hidden>退出全屏</button></div>
+<div class="viewport" id="accel-viewport" tabindex="0" aria-label="理想轨道：沿轨推小车摆起点，拖空白或用方向键环视"><canvas id="accel-canvas" aria-hidden="true"></canvas><svg id="accel-flat" role="img" aria-label="4 米轨道位置示意" viewBox="0 0 720 260" hidden></svg><button id="accel-aim-cart" type="button" aria-label="对准小车，保持当前视角和缩放" hidden>对准小车</button></div>
+<div class="live" aria-label="当前模型读数">
+<div>时间 <strong id="accel-live-time">0 s</strong></div><div>位置 <strong id="accel-live-x">1 m</strong></div><div>速度 <strong id="accel-live-v">0 m/s</strong></div>
+</div>
+<div class="bench-note"><p class="hint" id="accel-view-note">沿刻度 0 → 4 m 为正。</p><a href="#accel-controls" class="jump">去改参数</a></div>
+</section>
+<aside class="console" id="accel-controls" aria-label="小车实验控制">
+<form id="accel-form" novalidate autocomplete="off" aria-label="实验参数">
+<div class="fields main-fields">
+<label><span>质量 <small>kg</small></span><input id="accel-mass" type="number" inputmode="decimal" min=".2" max="3" step="any" value="1"></label>
+<label><span>水平净力 <small>N</small></span><input id="accel-force" type="number" inputmode="decimal" min="-8" max="8" step="any" value="2"></label>
+</div>
+<div class="buttons state-buttons">
+<button id="accel-run" class="primary" type="button">开始一趟</button><button id="accel-cancel" type="button" disabled>取消</button>
+<button id="accel-apply" type="submit">应用参数</button><button id="accel-restore" type="button" aria-label="还原未应用参数">还原</button>
+</div>
+<p class="hint" id="accel-status" role="status">沿轨推小车可摆起点。只把质量加倍会怎样？</p>
+<details class="precision" id="accel-precision"><summary>起点、初速度与时长</summary>
+<div class="fields">
+<label><span>起始位置 <small>m</small></span><input id="accel-x0" type="number" inputmode="decimal" min=".25" max="3.75" step="any" value="1"></label>
+<label><span>起始速度 <small>m/s</small></span><input id="accel-v0" type="number" inputmode="decimal" min="-2" max="2" step="any" value="0"></label>
+<label><span>计划观察时长 <small>s</small></span><input id="accel-duration" type="number" inputmode="decimal" min=".5" max="5" step="any" value="2"></label>
+</div>
+</details>
+</form>
+<div class="run">
+<label><input id="accel-vectors" type="checkbox" checked> 显示净力和速度箭头</label>
+<label for="accel-time">回看已记录时刻</label><input id="accel-time" type="range" min="0" max="0" step="any" value="0" disabled>
+<div class="buttons"><button id="accel-pin" type="button" disabled>存为对照组</button><button id="accel-clear-ref" type="button" disabled>清除对照</button></div>
+<p class="hint" id="accel-reference">还没有保存对照组。</p>
+</div>
+</aside>
+<section class="evidence" aria-label="小车的两种曲线证据">
+<div class="toolbar"><div class="views" role="group" aria-label="曲线">
+<button id="accel-mode-v" type="button" aria-pressed="true">速度 – 时间</button><button id="accel-mode-x" type="button" aria-pressed="false">位置 – 时间</button></div><label><input id="accel-theory" type="checkbox"> 对照理论</label></div>
+<div class="graph"><svg id="accel-graph" viewBox="0 0 860 350" role="img" aria-label="只显示已观察的模型记录"></svg></div>
+<div class="probes" aria-label="在已观察曲线上取两点">
+<label>第一时刻（s，位置尺 ●）<input id="accel-t1" type="number" inputmode="decimal" min="0" step="any" value="0"></label>
+<label>第二时刻（s，位置尺 ◆）<input id="accel-t2" type="number" inputmode="decimal" min="0" step="any" value="1"></label>
+<label>读点的记录<select id="accel-probe-record"><option value="current">本组</option><option value="reference">对照组</option></select></label>
+</div>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>理想水平轨道；用小车上的同一个参考点定位。只要这个参考点首次碰到 0 或 4 m，记录就结束，保留入端速度。不模拟碰撞后运动、传感器误差或真实阻力。用同样的方程生成数据，只能检验模型内部一致，不能当做独立实验证明。</p></details><a href="../learning/routes.html?route=motion&amp;node=newton-acceleration#route-workbench">返回知识路径</a></footer>
+</main></body></html>

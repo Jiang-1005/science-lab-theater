@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>锌铜双液原电池 · 科学实验剧场</title><link rel="stylesheet" href="galvanic-cell-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="reaction-rate-orbit.js"></script><script defer src="galvanic-cell-core.js"></script>
+<script defer src="galvanic-cell-stage.js"></script><script defer src="galvanic-cell-evidence.js"></script><script defer src="galvanic-cell-lab.js"></script>
+</head><body>
+<a class="skip" href="#gc-lab">跳到教具</a>
+<main>
+<header class="mast">
+  <a href="../learning/routes.html?route=high-electrochemistry&amp;node=galvanic-cell#route-workbench" aria-label="返回知识与实验">‹ 实验</a>
+  <h1>锌铜原电池</h1><button id="gc-full" type="button" aria-label="投屏全屏">全屏</button>
+</header><p id="gc-full-status" class="hint" role="status"></p>
+<div class="lab" id="gc-lab">
+<section class="theater" aria-label="锌铜原电池 3D 实验">
+<div class="views" role="group" aria-label="观察机位">
+  <button id="gc-orbit" type="button" aria-pressed="true">自由 3D</button>
+  <button id="gc-front" type="button" aria-pressed="false">正面</button>
+  <button id="gc-top" type="button" aria-pressed="false">俯视</button>
+  <button id="gc-meter" type="button" aria-controls="gc-meter-tools" aria-pressed="false">测负载</button>
+  <button id="gc-view-reset" type="button" aria-label="复位视角">复位</button>
+  <button id="gc-exit" type="button" hidden>退出全屏</button>
+</div>
+<div class="viewport" id="gc-viewport"><canvas id="gc-canvas" tabindex="0" aria-label="点开关或盐桥切换通路，点负载键加减 1 Ω；拖动或用方向键转动。亦可用通路按钮及浓度与电阻表单。"></canvas>
+<div id="gc-diagram" hidden></div><p id="gc-fallback" role="status" hidden></p>
+</div>
+<div id="gc-meter-tools" class="probe-tools" hidden><button id="gc-reverse" type="button">对调表笔</button><output id="gc-meter-reading" aria-live="polite"></output></div>
+</section>
+<aside class="panel" aria-label="实验参数">
+<div class="switches">
+<button type="button" id="gc-wire" aria-pressed="false"><svg class="switch-icon" viewBox="0 0 32 24" aria-hidden="true"><path d="M1 16h6m18 0h6"/><circle cx="8" cy="16" r="2"/><circle cx="24" cy="16" r="2"/><path class="blade" d="M8 16H24"/></svg><span>外导线</span><strong>已断开</strong></button>
+<button type="button" id="gc-bridge" aria-pressed="true"><svg class="switch-icon" viewBox="0 0 32 24" aria-hidden="true"><path d="M2 12v9h11v-9m6 0v9h11v-9"/><path class="u-tube" d="M8 17V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v8"/></svg><span>盐桥</span><strong>已接上</strong></button>
+</div>
+<div class="readouts" id="gc-overview" aria-live="polite">
+<article><strong>理论电动势</strong><output id="gc-emf">—</output></article>
+<article><strong>稳态电流</strong><output id="gc-current">—</output></article>
+<article><strong>负载电压</strong><output id="gc-voltage">—</output><small id="gc-load-power" hidden></small></article>
+<div class="flow" id="gc-flow" aria-label="稳态方向" hidden>
+  <span>电子 <b id="gc-electrons"></b></span><span>约定电流 <b id="gc-conventional"></b></span>
+  <span>盐桥阴离子 <b id="gc-anions"></b></span><span>盐桥阳离子 <b id="gc-cations"></b></span>
+</div>
+<p class="gap" id="gc-gap"></p>
+</div>
+<details class="advanced" id="gc-settings"><summary>浓度与电阻</summary>
+<form id="gc-form" autocomplete="off" novalidate>
+<div class="fields">
+<label for="gc-zinc">Zn²⁺ 浓度 <small>0.01–1 mol/L</small></label><input id="gc-zinc" type="text" inputmode="decimal" value="0.1">
+<label for="gc-copper">Cu²⁺ 浓度 <small>0.01–1 mol/L</small></label><input id="gc-copper" type="text" inputmode="decimal" value="0.1">
+<label for="gc-load">外接负载 <small>1–30 Ω</small></label><input id="gc-load" type="text" inputmode="decimal" value="10">
+<label for="gc-internal">模型内阻 <small>0.1–10 Ω</small></label><input id="gc-internal" type="text" inputmode="decimal" value="1">
+</div><div class="buttons"><button class="primary" type="submit" id="gc-apply">应用参数</button></div>
+</form>
+</details>
+<div class="shortcut">
+<button type="button" id="gc-motion" aria-pressed="true" aria-describedby="gc-motion-info">方向动效</button>
+<button type="button" id="gc-home">恢复示例</button>
+</div>
+<p id="gc-params-status" class="hint" role="status"></p><p id="gc-error" class="error" role="alert" hidden></p>
+<details class="advanced"><summary>视角微调</summary>
+<div class="buttons camera">
+  <button id="gc-yaw" type="button" aria-label="水平转 30 度">横转 30°</button>
+  <button id="gc-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button>
+</div></details>
+</aside>
+<details class="evidence" aria-label="双通路证据"><summary>接线图与记录</summary>
+<div class="tools"><div class="buttons"><button id="gc-store" type="button">存本次接法</button><button id="gc-clear" type="button" disabled>清空手记</button></div></div>
+<fieldset class="guess"><legend>只接外导线、不接盐桥，能保持电流吗？</legend>
+<label><input type="radio" name="gc-prediction" value="yes">能持续</label>
+<label><input type="radio" name="gc-prediction" value="no">不能持续</label></fieldset>
+<button id="gc-check" type="button" disabled>核对预测</button><p id="gc-evidence-status" class="hint" role="status"></p><div id="gc-evidence"></div>
+</details>
+</div>
+<footer><details><summary>模型边界与出处</summary><p id="gc-motion-info">符号只示方向，数量和速度不代表实际通量。</p><p>25 °C，用浓度近似活度。理论电动势不是断路时的实测电压。等效电阻只用于稳态模型；不模拟断开瞬间、极化、离子浓度随时间变化或实际电极寿命。外载测压只读稳态负载两端（示意表显示到 0.001 V），读数取红表笔电势减黑表笔电势；只换表笔不改电流。断路时此模型不提供负载读数。该教具为虚拟演示。</p><p><a href="https://openstax.org/books/chemistry-2e/pages/17-2-galvanic-cells" rel="noreferrer">双液电池的两条通路</a> · <a href="https://openstax.org/books/chemistry-2e/pages/17-4-potential-free-energy-and-equilibrium" rel="noreferrer">浓度与理论电动势</a></p></details>
+<a href="../index.html">科学实验剧场</a><a href="../learning/routes.html?route=high-electrochemistry&amp;node=galvanic-cell#route-workbench">返回知识路径</a></footer>
+</main></body></html>

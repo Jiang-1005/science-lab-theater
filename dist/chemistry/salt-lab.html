@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#edf6f7"><title>配制并稀释盐水 · 科学实验剧场</title>
+<link rel="stylesheet" href="salt-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="salt-core.js"></script><script defer src="salt-fx.js"></script><script defer src="salt-stage.js"></script><script defer src="salt-lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#salt-experiment">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=solutions&amp;node=solution-prepare#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main class="shell">
+  <div class="title"><h1>配制并稀释盐水</h1><div class="tools"><a href="salt-free.html">自由实验 · 分杯互倒</a><button type="button" id="salt-full">投屏全屏</button></div></div>
+  <section class="experiment" id="salt-experiment" aria-label="盐水配制与稀释实验">
+    <div class="workbench">
+      <section class="board" aria-label="虚拟称量与配制台">
+        <div class="bar"><div class="tools" role="group" aria-label="视角"><button type="button" id="salt-orbit" aria-pressed="true">自由 3D</button><button type="button" id="salt-side" aria-pressed="false">正侧观察</button><button type="button" id="salt-view-reset">复位视角</button></div><span id="salt-angle" aria-label="视角读数"></span><button type="button" id="salt-exit-full" hidden>退出全屏</button></div>
+        <div class="viewport" id="salt-viewport" tabindex="0" aria-label="盐水实验台。拖动或按方向键转动视角。"><canvas id="salt-canvas" aria-hidden="true"></canvas><svg id="salt-fallback" viewBox="0 0 760 440" role="img" aria-label="称量与烧杯示意" hidden></svg><span id="salt-stage-hint" class="stage-hint">拖动空白处转视角</span></div>
+      </section>
+      <aside class="console" aria-label="称量与操作">
+        <div class="state"><b id="salt-phase">称量</b><button type="button" id="salt-reset">从头做</button></div>
+        <div id="salt-weigh">
+          <div class="target">目标：配制 <b>100 g、10%</b> 的盐水</div>
+          <div class="range"><label for="salt-draft-salt">食盐质量</label><output id="salt-draft-salt-label" for="salt-draft-salt">10.0 g</output></div>
+          <input id="salt-draft-salt" type="range" min="0" max="20" step="0.5" value="10">
+          <div class="range"><label for="salt-draft-water">水的质量</label><output id="salt-draft-water-label" for="salt-draft-water">90.0 g</output></div>
+          <input id="salt-draft-water" type="range" min="0" max="180" step="1" value="90">
+          <button type="button" class="primary" id="salt-mix">混合搅匀</button>
+        </div>
+        <div id="salt-prepared" hidden><p class="brief" id="salt-prepared-note"></p><button type="button" class="primary" id="salt-split">把盐水等质量分成两杯</button></div>
+        <div id="salt-controls-ab" hidden>
+          <p class="brief">先猜：哪一杯的质量分数会变？</p>
+          <div class="range"><label for="salt-amount-a">A 杯加水</label><output id="salt-amount-a-label">25.0 g</output></div>
+          <input id="salt-amount-a" type="range" min="1" max="90" step="0.5" value="25">
+          <button id="salt-add" type="button" class="op">加入水</button>
+          <div class="range"><label for="salt-amount-b">B 杯倒掉</label><output id="salt-amount-b-label">25.0 g</output></div>
+          <input id="salt-amount-b" type="range" min="0.25" max="50" step="0.25" value="25">
+          <button id="salt-decant" type="button" class="op">倒出盐水</button>
+          <button id="salt-compare-reset" class="compare-reset" type="button">恢复等分时的两杯</button>
+        </div>
+        <p class="status" id="salt-status" role="status" aria-live="polite">先称盐和水，想一想混合后的总质量。</p>
+      </aside>
+    </div>
+    <section class="readouts" aria-label="质量和质量分数">
+      <article class="result" id="salt-stock-card" hidden><div class="result-title"><h2 id="salt-stock-title">混合后的盐水</h2><span id="salt-stock-fraction"></span></div><dl><div><dt>盐</dt><dd id="salt-stock-salt">—</dd></div><div><dt>水</dt><dd id="salt-stock-water">—</dd></div><div><dt>总质量</dt><dd id="salt-stock-mass">—</dd></div></dl></article>
+      <article class="result a" id="salt-a-card" hidden><div class="result-title"><h2>A 杯 · 加水</h2><span id="salt-a-fraction"></span></div><dl><div><dt>盐</dt><dd id="salt-a-salt">—</dd></div><div><dt>水</dt><dd id="salt-a-water">—</dd></div><div><dt>总质量</dt><dd id="salt-a-mass">—</dd></div></dl></article>
+      <article class="result b" id="salt-b-card" hidden><div class="result-title"><h2 id="salt-b-card-title">B 杯 · 倒出盐水</h2><span id="salt-b-fraction"></span></div><dl><div><dt>盐</dt><dd id="salt-b-salt">—</dd></div><div><dt>水</dt><dd id="salt-b-water">—</dd></div><div><dt>总质量</dt><dd id="salt-b-mass">—</dd></div></dl></article>
+    </section>
+    <details class="balance" id="salt-balance" hidden><summary>核对质量去向</summary><dl><div><dt>总质量</dt><dd id="salt-balance-mass"></dd></div><div><dt>盐</dt><dd id="salt-balance-salt"></dd></div><div><dt>水</dt><dd id="salt-balance-water"></dd></div></dl><p>按未舍入的质量核算；显示值相加可能差 0.01 g。</p></details>
+  </section>
+  <footer class="footer"><details><summary>模型边界</summary><p>盐的质量分数＝盐的质量 ÷ 盐水总质量。倒掉的是已经搅匀的盐水，不是只倒掉水。容器高低只示意液量，不可当量筒读毫升；动画不表示真实溶解速度。称量和定量转移仍须在实物实验中练习。</p></details><a href="../learning/routes.html?route=solutions&amp;node=solution-prepare#route-workbench">返回原知识点</a></footer>
+</main>
+<noscript><p>开启 JavaScript 后可操作实验台。</p></noscript>
+</body>
+</html>

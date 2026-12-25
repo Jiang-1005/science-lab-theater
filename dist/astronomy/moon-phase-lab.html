@@ -1,0 +1,46 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>月相 · 科学实验剧场</title>
+<link rel="stylesheet" href="moon-phase-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-clock.js"></script><script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="moon-phase-core.js"></script><script defer src="moon-phase-stage.js"></script>
+<script defer src="moon-phase-evidence.js"></script><script defer src="moon-phase-lab.js"></script>
+</head><body>
+<a class="skip" href="#mp-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=primary-astronomy&amp;node=moon-phase#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>月亮为什么有时圆、有时弯？</h1><button type="button" id="mp-full">投屏全屏</button></div>
+<div class="lab" id="mp-lab" aria-label="同一个月球，两种看法">
+<section class="theater" aria-label="地球、月球和太阳的三维关系">
+<div class="tools"><div class="buttons" role="group" aria-label="全景相机"><button type="button" id="mp-orbit" aria-pressed="true">自由 3D</button><button type="button" id="mp-front" aria-pressed="false" title="可直接拖动月球">轨道俯视</button><button type="button" id="mp-yaw" aria-label="水平转 30 度">横转 30°</button><button type="button" id="mp-pitch" aria-label="竖直转 30 度">竖转 30°</button><button type="button" id="mp-view-reset">复位视角</button></div><button type="button" id="mp-exit" hidden>退出全屏</button></div>
+<div class="viewport" id="mp-viewport"><canvas id="mp-canvas" tabindex="0" aria-label="抓住月球沿轨道拖动；拖空白或用方向键环视，加减键缩放"></canvas><div id="mp-fallback" hidden></div></div>
+<div class="tools extra">
+<div class="buttons"><label><input id="mp-earth" type="checkbox" checked> 显地球</label><label><input id="mp-rays" type="checkbox" checked> 阳光方向</label><label><input id="mp-track" type="checkbox" checked> 显轨道</label></div><span id="mp-angle-camera" class="hint"></span>
+</div><p id="mp-stage-note" class="hint">示意尺寸与距离不按实际比例。走动全景相机，不会改变地球上看见的月相。</p>
+</section>
+<div class="side">
+<aside class="panel">
+<div class="tools"><h2>动一动月球</h2><output id="mp-now">90°</output></div>
+<form id="mp-form" autocomplete="off" novalidate>
+<div class="enter"><label for="mp-number">月球绕行角度</label><input id="mp-number" type="text" inputmode="decimal" value="90"><button type="submit" id="mp-apply">应用</button></div>
+<input id="mp-range" type="range" min="0" max="360" step="1" value="90" aria-label="月球绕行角度，0 至 360 度">
+<p class="hint" id="mp-input-note" role="status">从地球指向太阳的方向算起，0° 到 360° 是一圈。</p>
+</form>
+<div class="buttons">
+<button id="mp-play" type="button" class="primary">播放绕行</button><button id="mp-step" type="button">＋15°</button><button id="mp-reset" type="button">回到示例</button>
+</div>
+<label class="mirror"><input type="checkbox" id="mp-mirror"> 翻转地球观察图</label>
+<p class="hint">翻转只改图的朝向，不改亮面大小。</p>
+</aside>
+<section class="evidence" aria-label="地球观察窗与亲手记录">
+<div class="tools"><h2>从地球看月球</h2><button type="button" id="mp-store">记下这个月相</button><button type="button" id="mp-clear" disabled>清空记录</button><label id="mp-replace-label" hidden>替换 <select id="mp-replace"><option value="">不替换</option><option value="1">记录 1</option><option value="2">记录 2</option></select></label></div>
+<div id="mp-evidence"></div>
+<fieldset class="guess"><legend>普通月相是因为地球挡住阳光吗？</legend>
+<label><input type="radio" name="mp-guess" value="shadow">是</label><label><input type="radio" name="mp-guess" value="view">不是</label></fieldset>
+<div class="buttons"><button type="button" id="mp-check" disabled>核对解释</button></div>
+<p id="mp-evidence-status" class="hint" role="status"></p>
+</section>
+</div></div>
+<footer><details><summary>模型边界</summary><p>照亮月球的是太阳。我们随月球位置变化看见不同份额的受光面。此页不模拟日食或月食，不预测日期；连续观察要另做真实记录。</p></details><a href="../learning/routes.html?route=primary-astronomy&amp;node=moon-phase#route-workbench">返回知识路径</a></footer>
+<p id="mp-full-status" class="hint" role="status"></p>
+</main></body></html>

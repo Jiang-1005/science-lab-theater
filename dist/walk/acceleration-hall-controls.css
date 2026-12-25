@@ -1,0 +1,88 @@
+/* Local physics entry only. Keep the real model and original rulers unobscured. */
+#physics-acceleration-entry{position:absolute;right:22px;top:136px;z-index:3;padding:0 14px;min-height:42px;border:1px solid #c8d6d2;border-radius:12px;background:#f9fbf4;color:#244b58;font-weight:700;box-shadow:0 3px 10px #19394025}
+#live-bench-anchor:has(>#acceleration-hall-controls:not([hidden])){left:auto!important;right:18px;bottom:142px;width:286px;transform:none}
+#acceleration-hall-controls{pointer-events:auto;color:#1c3e49;background:#f9fbf6;border:1px solid #cddbd7;border-radius:13px;box-shadow:0 6px 24px #193b4b35;padding:8px;font-size:12px}
+.acceleration-hall-head,.acceleration-hall-foot{display:flex;gap:6px;align-items:center;justify-content:space-between}
+.acceleration-hall-head strong{font-size:14px}
+#acceleration-hall-controls button{min-height:34px;border:1px solid #bed0c7;background:#e9f1eb;color:#234852;border-radius:7px;padding:0 8px;font-size:12px;font-weight:700;white-space:nowrap}
+#acceleration-hall-controls button:disabled{opacity:.50;cursor:default}
+#acceleration-hall-controls button[aria-pressed=true]{background:#d7e8e2;border-color:#6e9b94}
+.acceleration-hall-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:5px 0}
+.acceleration-hall-values>div{background:#eef3ef;padding:4px;border-radius:6px;display:grid;gap:2px;min-width:0}
+.acceleration-hall-values output{font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+#acceleration-hall-status{font-size:11px;color:#385f63}
+#viewport.acceleration-hall-near~.touch-controls,#viewport.acceleration-hall-near~.keys,#viewport.acceleration-hall-near~.statusWidget{display:none!important}
+#viewport.acceleration-hall-near~#live-bench-anchor{bottom:18px}
+@media(max-width:650px){
+ #physics-acceleration-entry{right:10px;top:106px;min-height:36px;font-size:12px}
+ #live-bench-anchor:has(>#acceleration-hall-controls:not([hidden])){top:64px;bottom:auto!important;left:8px!important;right:8px;width:auto;max-width:none}
+ #viewport.acceleration-hall-near~#live-bench-anchor{top:64px;bottom:auto!important}
+ #acceleration-hall-controls{padding:6px}
+ #acceleration-hall-controls button{min-height:28px;font-size:11px}
+}
+
+/* All controls stay attached to the one original hall view. No nested view,
+   custom graph or additional duplicated instrument. */
+.acceleration-hall-actions,.acceleration-hall-settings{display:flex;align-items:center;gap:4px;margin:4px 0}
+.acceleration-hall-actions button{flex:1;min-width:0}
+.acceleration-hall-settings select,.acceleration-hall-settings input{box-sizing:border-box;min-width:0;max-width:100%;min-height:32px;border:1px solid #bed0c7;border-radius:7px;background:#fff;color:#234852;padding:3px 5px;font:inherit}
+.acceleration-hall-settings select{flex:1.25}
+.acceleration-hall-settings input{flex:.8;width:60px;font-variant-numeric:tabular-nums;text-align:right}
+.acceleration-hall-settings input[aria-invalid=true]{border-color:#ab4632}
+.acceleration-hall-settings button{flex:none}
+@media(max-width:650px){
+ #viewport.acceleration-hall-near~#live-bench-anchor #acceleration-hall-controls button,
+ .acceleration-hall-settings select,.acceleration-hall-settings input{min-height:34px;font-size:12px}
+ .acceleration-hall-settings select{flex:1.4}
+}
+
+.acceleration-hall-actions[hidden],.acceleration-hall-settings[hidden]{display:none!important}
+
+/* One narrow data drawer, not another view/route. Its open state suspends
+   observation authority until a fresh actual scene submission. */
+#acceleration-hall-controls button[hidden]{display:none!important}
+#viewport.acceleration-cart-held{cursor:grabbing;touch-action:none}
+#acceleration-hall-journal{position:absolute;right:0;bottom:0;top:auto;width:min(390px,calc(100vw - 20px));max-height:min(68dvh,470px);overflow:auto;z-index:5;padding:11px;border-radius:12px;border:1px solid #becfc6;background:#f8fbf5;box-shadow:0 8px 28px #18394340;color:#244852}
+.acceleration-hall-journal-head{position:sticky;top:0;z-index:1;background:#f8fbf5;display:flex;justify-content:space-between;gap:6px;align-items:center;padding-bottom:5px}
+#acceleration-hall-journal small{display:block;line-height:1.45;color:#52686a}
+#acceleration-hall-journal-list{padding:0;margin:7px 0 0;list-style:none;display:grid;gap:6px}
+#acceleration-hall-journal-list li{background:#edf2ee;border-radius:6px;padding:7px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#acceleration-hall-journal-list li div{font-weight:750;font-size:12px;line-height:1.4}
+@media(max-width:650px){
+ #acceleration-hall-journal{right:0;left:0;top:0;bottom:auto;width:100%;max-height:65dvh}
+ .acceleration-hall-actions button{padding-inline:3px}
+}
+
+/* A/B lives in a closed-by-default comparison drawer. One compact entry
+   beside the existing near-view control; no additional HUD over the rail. */
+.acceleration-hall-head-actions{display:flex;align-items:center;gap:4px;flex:none}
+#acceleration-hall-ab{box-sizing:border-box;position:absolute;right:0;bottom:0;width:min(650px,calc(100vw - 20px));max-height:min(84dvh,650px);overflow:auto;overscroll-behavior:contain;z-index:6;padding:12px;border:1px solid #bccfc8;border-radius:13px;background:#f9fcf7;box-shadow:0 10px 36px #18394345;color:#244852}
+#acceleration-hall-ab[hidden]{display:none!important}
+.acceleration-ab-head{position:sticky;top:-12px;background:#f9fcf7;display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:1;padding:7px 0}
+.acceleration-ab-head strong{font-size:16px}
+.acceleration-ab-info{font-size:12px;line-height:1.45;margin:3px 0 8px;color:#416968}
+.acceleration-ab-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.acceleration-ab-group{display:grid;gap:4px;padding:7px;background:#edf3ed;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.acceleration-ab-group:first-child strong{color:#954614}
+.acceleration-ab-group:nth-child(2) strong{color:#185e83}
+.acceleration-ab-group small{font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums;color:#34585b}
+.acceleration-ab-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:7px 0}
+.acceleration-ab-actions button{flex:0 1 auto}
+.acceleration-ab-actions select{font:inherit;min-height:34px;border:1px solid #bed0c7;background:white;color:#234852;border-radius:7px;max-width:100%;padding:3px 6px}
+#acceleration-ab-frame{flex:1 1 86px;min-width:60px;accent-color:#387e81}
+#acceleration-ab-plot{display:block;width:100%;height:auto;aspect-ratio:338/341}
+#acceleration-ab-picked{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-size:12px;margin:4px 0}
+@media(min-width:651px){#acceleration-ab-plot{aspect-ratio:1.9}}
+@media(max-width:650px){
+ #acceleration-hall-ab{right:0;left:0;top:0;bottom:auto;width:100%;max-height:calc(100dvh - 80px);padding:8px}
+ .acceleration-ab-head{top:-8px}
+ #acceleration-hall-controls .acceleration-hall-head-actions button{padding-inline:5px}
+ .acceleration-hall-head strong{min-width:0;font-size:13px}
+}
+
+/* Actual prior source-frame times, not a free interpolated-frame slider. */
+.acceleration-ab-probes{display:grid;grid-template-columns:minmax(0,.9fr) repeat(2,minmax(0,1fr));gap:5px;margin:6px 0 5px}
+.acceleration-ab-probes label{display:grid;gap:3px;font-size:11px;min-width:0;color:#34595c}
+.acceleration-ab-probes select{box-sizing:border-box;min-width:0;width:100%;min-height:36px;font:inherit;font-size:12px;color:#234852;background:white;border:1px solid #bed0c7;border-radius:6px;padding:4px;text-overflow:ellipsis}
+.acceleration-ab-differences{display:grid;gap:3px;margin:4px 0 8px;padding:6px 8px;background:#edf3ee;border-radius:7px;font-size:12px;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:650px){.acceleration-ab-probes{grid-template-columns:minmax(0,.9fr) repeat(2,minmax(0,1fr))}.acceleration-ab-probes select{padding-inline:2px;font-size:11px}}

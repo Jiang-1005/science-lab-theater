@@ -1,0 +1,44 @@
+:root{color-scheme:light;--ink:#172c3b;--muted:#496275;--edge:#cbdde6;--blue:#15577a;--bright:#e6f4f8;--surface:#f2f9fa;--pad:clamp(11px,1.55vw,21px);font:16px/1.45 system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:var(--ink);background:var(--surface)}
+*{box-sizing:border-box}[hidden]{display:none!important}body,h1,h2,p{margin:0}a{color:var(--blue)}h1{font-size:clamp(1.56rem,3.35vw,2.9rem);line-height:1.13;letter-spacing:-.035em}h2{font-size:1.12rem;font-weight:720}button,input{font:inherit;color:inherit;min-width:0}button,input[type=text]{border:1px solid #a3bbcb;border-radius:.64rem;min-height:44px;background:#fff;padding:.42rem .68rem}button{cursor:pointer}button:disabled{opacity:.55;cursor:default}[aria-pressed=true]{border-color:#498395;background:var(--bright);font-weight:690}.primary{background:var(--blue);border-color:var(--blue);color:white}:where(a,button,input,select,summary,canvas):focus-visible{outline:3px solid #1c66b0;outline-offset:3px}
+main,.mast{width:min(1420px,calc(100% - 42px));margin:auto}.skip{position:absolute;left:.6rem;top:-20rem;background:white;padding:.66rem;z-index:10}.skip:focus{top:.5rem}.mast,.headline,.tools,.buttons,.motion,footer{display:flex;flex-wrap:wrap;gap:.48rem;align-items:center}.mast,.headline,.tools,footer{justify-content:space-between}.mast{min-height:50px}.headline{padding:.3rem 0 .95rem}.hint{font-size:.86rem;color:var(--muted)}.hint:empty{display:none}
+.lab{display:grid;grid-template-columns:minmax(0,1.54fr) minmax(320px,.8fr);gap:12px;align-items:start}.lab:fullscreen{overflow:auto;background:var(--surface);padding:12px}.theater,.panel,.evidence{min-width:0;background:white;border:1px solid var(--edge);border-radius:1rem}.theater{overflow:hidden}.theater>.tools,.motion,.panel,.evidence{padding:var(--pad)}.theater>.tools{padding-bottom:.49rem}.screen-tools:not(:has(button:not([hidden]))){display:none}.theater>.camera,.motion{padding-block:.28rem .42rem}.viewport{position:relative;overflow:hidden;margin:0 .55rem;background:#f4fafc;border-radius:.78rem}.viewport canvas{display:block;width:100%;height:clamp(338px,42vw,540px);touch-action:none;cursor:grab}.viewport canvas:active{cursor:grabbing}.viewport:has(canvas[hidden]){min-height:125px}.viewport p{padding:1rem}
+.switches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.68rem 0}.switches button{text-align:left;min-height:56px;display:flex;gap:.35rem;justify-content:space-between;align-items:center;flex-wrap:wrap}.switches button span{font-size:.87rem}.switches button strong{font-size:.97rem}.switches button[aria-pressed=false] strong{color:#78441b}
+.readouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.readouts article{min-width:0;min-height:68px;padding:.52rem .6rem;border:1px solid var(--edge);border-radius:.64rem;background:#f5fafc}.readouts article:first-child{grid-column:1/-1;background:#eaf6f6;border-left:4px solid #3b8c98}.readouts strong{display:block;font-size:.82rem}.readouts output{font-size:1.28rem;font-weight:730;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.readouts output[data-missing=true]{font-size:1.01rem}
+.advanced{border-block:1px solid var(--edge);margin-top:.75rem}.advanced summary,footer summary{min-height:44px;align-content:center;cursor:pointer;color:var(--blue)}.fields{display:grid;grid-template-columns:minmax(min-content,1fr) minmax(0,.65fr);gap:.37rem .52rem;align-items:center;margin:.02rem 0 .52rem}.fields input{width:100%;font-variant-numeric:tabular-nums}.fields [aria-invalid=true]{border-color:#a42b24}.fields small{font-size:.77rem;color:var(--muted)}form{margin-bottom:.54rem}.error{color:#932c1c;font-size:.86rem;overflow-wrap:anywhere}.advanced p:not(:empty){padding-bottom:.55rem}
+.evidence{grid-column:1/-1}.guess{min-width:0;display:flex;flex-wrap:wrap;gap:0 .8rem;border:1px solid var(--edge);border-radius:.65rem;margin:.6rem 0;padding:.05rem .65rem}.guess legend{font-size:.91rem}.guess label{display:inline-flex;align-items:center;min-height:44px;gap:.37rem}.guess input{accent-color:var(--blue);width:18px;height:18px;margin:0}#ti-evidence{margin:.65rem 0 0;min-width:0;overflow-wrap:anywhere}#ti-evidence-status:not(:empty){margin-top:.34rem}footer{align-items:flex-start;padding:.75rem 0;gap:.6rem;color:var(--muted);font-size:.88rem}footer p{max-width:68ch}footer p+p{margin-top:.3rem}
+@media(max-width:860px){main,.mast{width:calc(100% - 20px)}.mast{min-height:44px}.headline{padding:.25rem 0 .72rem}.lab{grid-template-columns:minmax(0,1fr);gap:9px}.viewport canvas{height:clamp(270px,75vw,420px)}.theater button{font-size:.86rem;padding-inline:.45rem}}
+
+.timeline{padding:.42rem var(--pad) .7rem}.timeline input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--blue)}.timeline label{font-weight:680}.timeline output{font-size:1.18rem;font-weight:740;font-variant-numeric:tabular-nums}.critical button{font-size:.87rem}.readouts output{line-height:1.4}.readouts+.hint{margin-top:.4rem}#ti-fallback{min-height:180px}#ti-fallback svg{display:block;width:100%;margin:auto}.lab:fullscreen[data-presentation=true]{display:block}.lab:fullscreen[data-presentation=true] .panel,.lab:fullscreen[data-presentation=true]>.evidence{display:none}.lab:fullscreen .viewport canvas{height:clamp(265px,69vh,710px)}
+
+/* Keep the existing three shots beside the actual bench, not below the angle rail. */
+@media(max-width:600px){.first-tools>.critical{flex-basis:100%}}
+@media(min-width:861px){.lab:not(:fullscreen) .viewport canvas{height:clamp(338px,min(42vw,calc(100svh - 214px)),540px)}}
+
+/* Use the same model on the left and its own readings on the right; stack the
+   main controls before secondary orbit/tuning on compact screens. */
+.mast-actions{display:flex;align-items:center;gap:.48rem;flex-wrap:wrap}
+.lab{grid-template-areas:"theater controls" "camera controls" "evidence evidence"}
+.theater{grid-area:theater}
+.evidence{grid-area:evidence}
+.secondary-camera{grid-area:camera;padding:.28rem var(--pad) .42rem}
+.experiment-controls{grid-area:controls;display:grid;min-width:0;gap:12px}
+.live{background:white;border:1px solid var(--edge);border-radius:1rem;min-width:0;padding-bottom:.26rem}
+.live .timeline input[type=range]{display:block}
+.live .readouts{grid-template-columns:minmax(0,.89fr) minmax(0,1.43fr) minmax(0,.96fr);gap:.34rem;margin-inline:var(--pad)}
+.live .readouts article{min-height:0;padding:.30rem .31rem}
+.live .readouts article:first-child{grid-column:auto;border-left-width:3px}
+.live .readouts output{display:block;font-size:clamp(1rem,1.68vw,1.22rem);line-height:1.2}
+.live>p:not(:empty){margin:.2rem var(--pad) 0}
+.panel summary{min-height:44px;align-content:center;color:var(--blue);cursor:pointer;font-weight:690}
+.panel details>.tools{margin:.24rem 0}
+@media(max-width:860px){
+  .lab{grid-template-areas:"theater" "live" "parameters" "camera" "evidence"}
+  .experiment-controls{display:contents}
+  .live{grid-area:live}
+  .panel{grid-area:parameters}
+  .live .timeline{padding:.15rem var(--pad) .16rem}
+  .live .timeline label{font-size:.89rem;line-height:1.2}
+  .live .timeline output{font-size:1rem;line-height:1.2}
+}
+
+#ti-polarization{width:100%;min-width:0;min-height:44px;padding:.22rem .38rem;color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:.46rem;background:#f5fafc}

@@ -1,0 +1,137 @@
+/* Loaded after style.css. A single fixed work area serves the apparatus and the diagram. */
+#stage:has(#circuit-physical-canvas) {
+  --circuit-workbench-height: clamp(19.5rem, 53vh, 35rem);
+  --circuit-workbench-height: clamp(19.5rem, 53dvh, 35rem);
+}
+
+#stage:has(#circuit-physical-canvas) .canvas {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: stretch;
+  position: relative;
+  flex: 0 0 auto;
+  height: var(--circuit-workbench-height);
+  min-height: 0;
+}
+
+#stage .canvas:has(#circuit-physical-canvas) > :is(#board, #circuit-3d, #circuit-physical-canvas),
+#stage #circuit-3d #circuit-physical-canvas {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+}
+
+#stage :is(#circuit-3d, .canvas > #circuit-physical-canvas) {
+  background: radial-gradient(ellipse at 48% 34%, #fffef7 0%, #f0f0e8 67%, #e5e9e4 100%);
+}
+
+#stage #circuit-3d { position: relative; overflow: hidden; }
+#stage #circuit-physical-canvas { touch-action: none; }
+#stage :is(#circuit-physical-canvas, #circuit-3d):focus-visible {
+  outline: 3px solid #086475;
+  outline-offset: -4px;
+}
+
+/* Only the live apparatus gets the daylight palette. Diagram mode retains the
+   existing board/SVG styling; spaces and controls never have to get out of its way. */
+#stage:has(#circuit-3d:not([hidden]) #circuit-physical-canvas:not([hidden]), .canvas > #circuit-physical-canvas:not([hidden])) {
+  background: #edf0eb;
+  border-bottom-color: #cbd6ce;
+  color: #264342;
+  color-scheme: light;
+}
+#stage:has(#circuit-3d:not([hidden]) #circuit-physical-canvas:not([hidden]), .canvas > #circuit-physical-canvas:not([hidden]))::before {
+  content: none;
+}
+#stage:has(#circuit-3d:not([hidden]) #circuit-physical-canvas:not([hidden]), .canvas > #circuit-physical-canvas:not([hidden])) :is(.board-top h2, .board-foot output) {
+  color: #1d3838;
+}
+#stage:has(#circuit-3d:not([hidden]) #circuit-physical-canvas:not([hidden]), .canvas > #circuit-physical-canvas:not([hidden])) :is(.badge, .board-foot, .tile span) {
+  color: #425f5c;
+}
+#stage:has(#circuit-3d:not([hidden]) #circuit-physical-canvas:not([hidden]), .canvas > #circuit-physical-canvas:not([hidden])) .badge i {
+  background: #247864;
+  box-shadow: none;
+}
+#stage:has(#circuit-3d:not([hidden]) #circuit-physical-canvas:not([hidden]), .canvas > #circuit-physical-canvas:not([hidden])) .tile {
+  background: #f7f8f3;
+  border-color: #c6d1c9;
+}
+#stage:has(#circuit-3d:not([hidden]) #circuit-physical-canvas:not([hidden]), .canvas > #circuit-physical-canvas:not([hidden])) .tile strong {
+  color: #173e37;
+}
+
+#stage:has(#circuit-physical-canvas) .board-top {
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding-bottom: 5px;
+}
+#stage:has(#circuit-physical-canvas) .board-top > * { min-width: 0; }
+#stage:has(#circuit-physical-canvas) .board-foot {
+  min-height: 2.6rem;
+  padding-top: 5px;
+  overflow-wrap: anywhere;
+}
+
+.sheet :is(#circuit-view-switch, .circuit-view-switch, [data-circuit-view-switch], [role="group"]:has(> [data-circuit-view])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sheet button[data-circuit-view] {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 9px;
+  font-size: .81rem;
+  line-height: 1.15;
+  color: #27464c;
+  border-color: #c2d1cb;
+  border-radius: 7px;
+  background: #f6f8f4;
+  white-space: nowrap;
+}
+.sheet button[data-circuit-view]:not(:disabled):hover {
+  color: #143d38;
+  background: #ecf3ee;
+}
+.sheet button[data-circuit-view][aria-pressed="true"] {
+  border-color: #779b8d;
+  background: #dcece2;
+  color: #163d32;
+}
+.sheet button[data-circuit-view]:focus-visible {
+  outline: 3px solid #087080;
+  outline-offset: -3px;
+}
+
+@media (max-width: 735px) {
+  #stage:has(#circuit-physical-canvas) {
+    --circuit-workbench-height: clamp(17rem, 47vh, 24rem);
+    --circuit-workbench-height: clamp(17rem, 47dvh, 24rem);
+  }
+  #stage:has(#circuit-physical-canvas) .board-top { gap: 4px 8px; padding-bottom: 3px; }
+}
+@media (max-width: 360px) {
+  #stage:has(#circuit-physical-canvas) {
+    --circuit-workbench-height: clamp(15.5rem, 46vh, 21rem);
+    --circuit-workbench-height: clamp(15.5rem, 46dvh, 21rem);
+  }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  #stage:has(#circuit-physical-canvas) {
+    --circuit-workbench-height: clamp(13rem, 53vh, 22rem);
+    --circuit-workbench-height: clamp(13rem, 53dvh, 22rem);
+  }
+}
+@media (forced-colors: active) {
+  .sheet button[data-circuit-view][aria-pressed="true"] { border-color: Highlight; }
+  .sheet button[data-circuit-view]:focus-visible,
+  #stage :is(#circuit-physical-canvas, #circuit-3d):focus-visible { outline-color: Highlight; }
+}

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="改变虚拟乙酸、乙酸钠和水用量，实时观察 pH、物种比及电荷平衡。">
+<title>稀释以后，谁的 pH 动得更大？ · 酸碱平衡台</title>
+<link rel="stylesheet" href="./view.css">
+</head>
+<body>
+<a class="skip" href="#bench-id">跳到实验台</a>
+<main>
+<header class="site-top"><a href="../index.html" class="back">返回科学实验剧场</a><a href="../learning/routes.html?route=solutions&amp;node=solution-buffer#route-workbench">原知识点</a><button id="reset" type="button">恢复课堂起点</button></header>
+<section class="hero"><div><h1>酸碱平衡台</h1><p class="intro">同样加水，弱酸和缓冲液的 pH 谁变化得更多？</p></div><span class="model-temp">25 °C · 理想稀溶液</span></section>
+
+<div class="presets" id="presets" aria-label="对照场景">
+ <span>选择场景</span>
+ <button type="button" data-preset="buffer">等量缓冲液</button>
+ <button type="button" data-preset="weak">仅乙酸</button>
+ <button type="button" data-preset="salt">仅乙酸钠</button>
+ <button type="button" data-preset="water">纯水</button>
+ <button type="button" data-preset="empty">空杯</button>
+</div>
+
+<section class="bench" id="bench-id" aria-label="虚拟实验台">
+ <div class="apparatus">
+  <div class="stage-head"><h2>虚拟烧杯</h2><div class="tool-row"><button id="ph-free-view" type="button" aria-pressed="true">自由 3D</button><button id="ph-side-view" type="button" aria-pressed="false">正视刻度</button><button id="ph-probe-park" type="button" aria-pressed="false" aria-label="探头停靠在杯外">停靠探头</button><button id="ph-full" type="button">投屏全屏</button><button id="ph-exit" type="button" hidden>退出全屏</button></div></div>
+  <div class="stage">
+   <div class="readout">
+    <div class="instrument"><small>pH <span>模型计算</span></small><output id="ph">—</output><div class="state-dot"><i></i><span id="indicator">准备计算</span></div></div>
+    <div class="read-detail"><b id="volume">—</b><span>杯中液体总体积</span></div>
+    <div class="read-detail"><b id="concentration">—</b><span>乙酸系总浓度</span></div>
+   </div>
+   <div id="ph-viewport" tabindex="0" aria-label="虚拟烧杯，可拖动或用方向键转动。"><canvas id="ph-world" aria-hidden="true" hidden></canvas>
+   <svg id="beaker" class="beaker" viewBox="0 0 410 350" role="img" aria-label="虚拟烧杯，液位和组分随设置变化">
+   <defs>
+    <linearGradient id="glass-wall" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop stop-color="#99def8" stop-opacity=".16"/><stop offset=".13" stop-color="#99def8" stop-opacity=".055"/><stop offset=".51" stop-color="#bceafa" stop-opacity=".018"/><stop offset=".9" stop-color="#99def8" stop-opacity=".125"/><stop offset="1" stop-color="#72bff0" stop-opacity=".23"/></linearGradient>
+    <linearGradient id="fluid-body" x1="0%" x2="0%" y1="0%" y2="100%"><stop stop-color="#10678a" stop-opacity=".71"/><stop offset="1" stop-color="#0a3b5d" stop-opacity=".97"/></linearGradient>
+    <linearGradient id="fluid-top"><stop stop-color="#27c5b9"/><stop offset=".53" stop-color="#55e8d4"/><stop offset="1" stop-color="#168fb3"/></linearGradient>
+    <linearGradient id="probe-wall"><stop stop-color="#527e9c"/><stop offset=".3" stop-color="#e4f5fe"/><stop offset=".6" stop-color="#8bb5d1"/><stop offset="1" stop-color="#264c75"/></linearGradient>
+    <radialGradient id="shadow"><stop stop-color="#020814" stop-opacity=".85"/><stop offset="1" stop-color="#020814" stop-opacity="0"/></radialGradient>
+    <pattern id="svg-grid" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M15 0H0v15" fill="none" stroke="#599cbe" opacity=".22" stroke-width=".7"/></pattern>
+    <clipPath id="glass-clip"><path d="M79 82Q211 111 324 82v202c0 15-53 26-123 26S79 299 79 284Z"/></clipPath>
+    <clipPath id="ph-wet-clip"><path id="ph-wet-outline" d=""/></clipPath>
+   </defs>
+   <path d="M23 92v214h347V92" fill="url(#svg-grid)" opacity=".56"/><ellipse cx="197" cy="318" rx="163" ry="28" fill="url(#shadow)"/>
+   <g fill="none"><path d="M37 324h344M70 324l21-16m269 16-31-16" stroke="#658bad" opacity=".27"/><path d="M26 95v-12h12m331 0h12v12" stroke="#81a8c6" opacity=".5" stroke-width="1.3"/></g>
+   <ellipse cx="201.5" cy="82" rx="122.5" ry="22" fill="#9bc2c5" fill-opacity=".42" stroke="#578d97" stroke-opacity=".83" stroke-width="2"/>
+   <path d="M79 82c0 12 54 22 123 22s122-10 122-22" fill="none" stroke="#97cbe6" stroke-opacity=".41" stroke-width="1"/>
+   <g clip-path="url(#glass-clip)" id="liquids" aria-hidden="true">
+    <path id="fluid" d="" fill="url(#fluid-body)"/>
+    <path id="surface" d="" fill="url(#fluid-top)" fill-opacity=".66"/>
+    <g clip-path="url(#ph-wet-clip)">
+     <g id="particles"></g><rect id="fluid-glint" x="96" y="0" width="8" height="0" rx="4" fill="#83deef" opacity=".16"/>
+    </g>
+   </g>
+   <path d="M79 82Q76 84 79 95v189c0 15 53 26 122 26s123-11 123-26V82" fill="url(#glass-wall)" stroke="#65969d" stroke-width="1.65"/>
+   <path d="M91 102v174c0 8 10 14 28 18M309 106v168c0 7-4 10-14 14" fill="none" stroke="#c4eaff" opacity=".45" stroke-width="2.6" stroke-linecap="round"/>
+   <path d="M79 81Q76 72 65 72h-7l20 28m246-18c0 12-54 22-122 22S79 94 79 82" fill="none" stroke="#497f89" stroke-width="1.5"/>
+   <path id="ph-floor-edge" d="M93 284C97 294 144 301 201 301C258 301 305 294 310 284" fill="none" stroke="#679b9b" opacity=".47" stroke-width="1.4"/>
+   <g id="graduation" transform="translate(310 284)" font-family="system-ui,sans-serif" font-size="10" font-weight="700" fill="#265c68" stroke="#265c68" stroke-opacity=".65"><path d="M-24 -160h24m-17 16h17m-24 16h24m-17 16h17m-24 16h24m-17 16h17m-24 16h24m-17 16h17m-24 16h24m-17 16h17m-24 16h24" fill="none"/><g stroke="none"><text x="-54" y="-156">500</text><text x="-54" y="-124">400</text><text x="-54" y="-92">300</text><text x="-54" y="-60">200</text><text x="-54" y="-28">100</text><text x="-48" y="0">mL</text></g></g>
+   <path d="M344 96v211m-4-3h12m-12-205h12" stroke="#8aa9c3" stroke-opacity=".48" fill="none"/>
+   <path id="leader" d="M326 227h34l17-24" fill="none" stroke="#1c725f" stroke-width="1.5" stroke-dasharray="4 3"/>
+   <g id="ph-dock-front" style="display:none" aria-hidden="true" fill="none"><path d="M33 11h30m-24-13v7q10 7 20 0v-7" stroke="#547a76" stroke-width="3" stroke-linecap="round"/></g>
+   <g id="probe"><path id="ph-lead-outline" d="M204 30c0-16 57-25 116-13" fill="none" stroke="#304d6a" stroke-width="6" stroke-linecap="round"/><path id="ph-lead-core" d="M204 30c0-16 57-25 116-13" fill="none" stroke="#658ba8" stroke-width="2" stroke-linecap="round"/><g id="probeStem"><rect x="193" y="28" width="22" height="33" rx="5" fill="#2c4966" stroke="#86b8d5" stroke-width="1.5"/><path id="probestreak" d="M198 61h12v172l-2 6h-8l-2-6z" fill="url(#probe-wall)" stroke="#a3d5ec" stroke-width="1.15"/><circle id="probeTip" cx="204" cy="239" r="3.7" fill="#9effde"/></g></g>
+   <path id="physicalDrop" d="M106 64c6 8 12 16 12 21a12 12 0 1 1-24 0c0-5 6-13 12-21z" fill="#90fff2" opacity="0"/>
+   </svg></div>
+  </div>
+  <div class="orientation"><div class="tool-row"><button id="ph-yaw" type="button" aria-label="水平旋转十五度">横转 15°</button><button id="ph-pitch" type="button" aria-label="竖直旋转十五度">竖转 15°</button><button id="ph-view-reset" type="button">视角复位</button></div><output id="ph-turn"></output></div>
+  <p class="muted model-note" id="ph-render-note">转动烧杯不会改变任何实验条件。</p>
+  <p class="muted model-note" id="ph-probe-note" role="status" hidden>液面太浅，示意探头未入液。pH 是方程算出的模拟值。</p>
+  <div class="ph-track"><div class="scale" aria-hidden="true"><span id="ph-marker"></span></div><div class="scale-label"><span>0　酸性</span><span>7　中性</span><span>14　碱性</span></div></div>
+
+ </div>
+ <div class="controls">
+  <div class="block-head"><h2>调整配方</h2><span>数值仅用于模拟</span></div>
+  <form id="ph-parameters">
+  <div class="fields" id="fields"></div>
+  <div class="tool-row"><button id="ph-apply" class="emph" type="submit">应用参数</button><button id="ph-discard" type="button">撤销未应用改动</button></div>
+  <p role="status" id="notice"></p>
+  </form>
+  <div class="actions">
+   <button id="add-water" class="emph" type="button">＋20 mL 水</button>
+   <button id="save-snap" type="button">锁定起点</button>
+   <button id="restore-snap" type="button" disabled>回到起点</button>
+   <button id="dl-pair" type="button" hidden disabled title="按锁定起点与当前分成两行，分别保留当时示意探头的位置">导出这组对照</button>
+  </div>
+  <div class="snap" id="snap" aria-live="polite"><span>先锁定起点，再加水，看右边的差值。</span></div>
+  <div id="ph-evidence"></div>
+
+ </div>
+</section>
+
+<div class="evidence" aria-label="平衡实验数据">
+ <section class="e-panel species">
+  <div class="block-head"><h2>乙酸与乙酸根</h2></div>
+  <p class="blurb">色块以乙酸与乙酸根的<strong>平衡总量</strong>为分母，不包括水和钠离子。</p>
+  <div class="composition"><span id="acid-band"></span><span id="salt-band"></span></div>
+  <div class="species-legend">
+   <div><span><i></i> CH₃COOH（乙酸）</span><b id="acid-frac">—</b></div>
+   <div><span><i></i> CH₃COO⁻（乙酸根）</span><b id="salt-frac">—</b></div>
+  </div>
+  <div class="stat-grid" id="stats">
+   <div><span>乙酸</span><output id="ha-val">—</output></div><div><span>乙酸根</span><output id="a-val">—</output></div><div><span>Na⁺</span><output id="na-val">—</output></div><div><span>H₃O⁺</span><output id="h-val">—</output></div><div><span>OH⁻</span><output id="oh-val">—</output></div><div><span>电荷残差 |Δ|</span><output id="res-val">—</output></div>
+  </div>
+  <small>上表单位统一为 mol/L · 残差仅用于检查数值解</small>
+ </section>
+
+ <section class="e-panel dil">
+  <div class="block-head"><h2>只加水，pH 怎么走？</h2></div>
+  <p class="blurb">固定当前乙酸和乙酸钠的输入，只改变加水量。点曲线图就能调整杯中水量。</p>
+  <svg id="plot" viewBox="0 0 520 211" role="img" aria-label="加水量与 pH 的模型曲线"></svg>
+  <div id="slope"><span>液体减少或增加，都由同一套平衡方程重新求解。</span></div>
+  <small>纵轴随数据缩放，读斜率先看刻度；键盘可用上方水量滑块。</small>
+ </section>
+</div>
+
+<div class="teach">
+ <section class="e-panel">
+ <div class="block-head"><h2>同加 80 mL 水，猜谁更稳</h2><button type="button" id="show-example">揭晓同条件对照</button></div>
+ <p class="blurb">固定两杯初始体积与乙酸系总浓度。一杯只含乙酸，另一杯含等量乙酸和乙酸钠。请先猜两杯的 ΔpH 哪个大，再验证。</p>
+ <div id="example" hidden></div>
+ </section>
+ <section class="e-panel math">
+  <div class="block-head"><h2>模型与适用边界</h2><button type="button" id="dl" title="含示意探头位置、酸碱方向与模型分辨率；不含电极实测值">导出模型 CSV</button></div>
+  <details><summary>展开方程和适用边界</summary>
+   <p>HAc ⇌ H⁺ + Ac⁻，取 pKₐ=4.76、K<sub>w</sub>=1.00×10⁻¹⁴；水合质子写作 H₃O⁺，方程以 H⁺ 简写。</p>
+   <ul><li>物料守恒：[HAc]+[Ac⁻]=C<sub>T</sub>；[Na⁺] 由乙酸钠投料与总体积给出。</li><li>电荷守恒：[H⁺]+[Na⁺]=[Ac⁻]+[OH⁻]。</li><li>平衡：Kₐ=[H⁺][Ac⁻]/[HAc]，K<sub>w</sub>=[H⁺][OH⁻]；在 pH 0–14 二分找电荷残差为零的解。</li></ul>
+   <p>假定 25 °C、溶液理想稀薄、体积可加，乙酸钠完全解离；不计离子活动度、外部 CO₂、温度漂移和达平衡的速度。配色与粒子数是示意，不是指示剂显色或实际分子数，不作为配液操作说明。</p>
+   <p><a href="https://openstax.org/books/organic-chemistry/pages/20-2-structure-and-properties-of-carboxylic-acids" target="_blank" rel="noreferrer">pKₐ 参数 · OpenStax</a> <span>·</span> <a href="https://openstax.org/books/chemistry-2e/pages/14-6-buffers" target="_blank" rel="noreferrer">缓冲体系 · OpenStax</a></p>
+  </details>
+  <p class="blurb">这些数值来自方程求解，不是实测，也不代表极端稀释或高浓度溶液中的真实 pH。</p>
+ </section>
+</div>
+<noscript>本教具需要开启 JavaScript，运行时不联网。</noscript>
+<footer>虚拟教学示意 · 不替代实验指导。<a href="../learning/routes.html?route=solutions&amp;node=solution-buffer#route-workbench">返回原知识点</a></footer>
+</main>
+<script src="./engine.js"></script>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="./acetate-free-core.js"></script>
+<script src="./acetate-material.svg.js"></script>
+<script src="./acetate-free-evidence.js"></script>
+<script src="./acetate-free-stage.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

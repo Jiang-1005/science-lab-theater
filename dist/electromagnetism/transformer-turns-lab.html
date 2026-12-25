@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>绕几匝，差几伏？｜科学实验剧场</title>
+  <link rel="stylesheet" href="transformer-turns-lab.css">
+</head>
+<body>
+<main>
+  <header class="mast">
+    <h1>绕几匝，差几伏？</h1>
+    <a href="../learning/routes.html?route=electricity&amp;node=induction-direction#route-workbench">学习路径</a>
+  </header>
+  <div class="lab-grid">
+    <section class="rig" aria-label="变压器、绕组和电压表">
+      <div id="turns-viewport">
+        <canvas id="turns-canvas" tabindex="0" aria-label="三维变压器。可转动三档电压旋钮；断电时上下拨动绕组的绝缘拨片，每档改变50匝。方向键旋转，正负号缩放，Home 回正面。"></canvas>
+        <svg id="turns-diagram" viewBox="0 0 820 370" aria-label="二维变压器" hidden></svg>
+      </div>
+      <div class="view" id="turns-view">
+        <button type="button" id="view-front" aria-pressed="false">正面</button>
+        <button type="button" id="view-top" aria-pressed="false">俯视</button>
+        <button type="button" id="view-connect" aria-pressed="true">接线</button>
+        <select id="coil-close" aria-label="近看绕组"><option value="">近看绕组</option><option value="primary">近看原线圈</option><option value="secondary">近看副线圈</option></select>
+        <button type="button" id="zoom-out" aria-label="缩小模型">−</button>
+        <button type="button" id="zoom-in" aria-label="放大模型">＋</button>
+        <span id="turns-orientation" data-azimuth="0" data-elevation="69" data-zoom="1">接线视角</span>
+      </div>
+      <p id="diagram-mode" hidden>二维视图 · 实验读数不变</p>
+    </section>
+    <section class="panel" aria-label="空载交流有效值与匝数">
+      <div class="meters">
+        <div><label for="primary-rms">原线圈</label><p><output id="primary-rms">6.00</output><small>V</small></p></div>
+        <div><label for="secondary-rms">副线圈</label><p><output id="secondary-rms">3.00</output><small>V</small></p></div>
+      </div>
+      <div class="ratio-row"><span>有效值</span><span>副匝 ÷ 原匝 <output id="turns-ratio">1/2</output></span></div>
+      <div class="pair">
+        <label>原线圈 <output id="primary-turns-value">200</output> 匝<input id="primary-turns" type="range" min="100" max="400" step="50" value="200" aria-label="原线圈匝数"></label>
+        <label>副线圈 <output id="secondary-turns-value">100</output> 匝<input id="secondary-turns" type="range" min="100" max="400" step="50" value="100" aria-label="副线圈匝数"></label>
+      </div>
+      <div class="supply">
+        <label for="input-rms">输入</label>
+        <select id="input-rms"><option value="2">2 V</option><option value="4">4 V</option><option value="6" selected>6 V</option></select>
+        <button type="button" id="power-toggle" role="switch" aria-label="虚拟交流供电" aria-checked="true">已供电</button>
+      </div>
+      <div class="records-head">
+        <button type="button" class="accent" id="record-reading">记录读数</button>
+        <button type="button" id="reset-turns">重来并清空记录</button>
+        <span>已记 <output id="record-count">0</output> 次</span>
+      </div>
+      <p id="record-status" role="status" aria-live="polite">先记一次，再只改副线圈匝数。</p>
+      <details id="record-log">
+        <summary>对照记录</summary>
+        <div id="turns-evidence"></div>
+      </details>
+    </section>
+  </div>
+  <footer><details>
+    <summary>模型与教研资料</summary>
+    <p>低压、理想交流空载模型。绕组每组代表25匝；断电后可拨动绝缘拨片，每档50匝。不模拟真实接线、负载、铁损或直流。</p>
+    <a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=66">实验目录第65项：探究变压器原、副线圈电压与匝数的关系</a>
+  </details></footer>
+  <noscript>启用 JavaScript 后可操作教具。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="transformer-turns-core.js"></script>
+<script src="transformer-turns-evidence.js"></script>
+<script src="transformer-turns-stage.js"></script>
+<script src="transformer-turns-lab.js"></script>
+</body>
+</html>

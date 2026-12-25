@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f0f6f7"><title>滑动摩擦自由实验 · 科学实验剧场</title>
+<link rel="stylesheet" href="friction.css"><link rel="stylesheet" href="friction-free.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="friction-core.js"></script><script defer src="friction-custom-stage.js"></script><script defer src="friction-custom-chart.js"></script><script defer src="friction-trials.js"></script><script defer src="friction-free.js"></script>
+</head>
+<body>
+<a class="skip" href="#friction-lab">跳到教具</a>
+<header class="mast"><a href="../learning/index.html#map-grid">全部教具</a></header>
+<main class="shell">
+<div class="title-row"><h1>滑动摩擦</h1><button type="button" id="friction-fullscreen">全屏</button></div>
+<section class="experiment" id="friction-lab" aria-label="滑动摩擦实验">
+<div class="lab">
+  <section class="stage" aria-label="弹簧测力计实验台">
+    <div class="bar fr-viewbar">
+      <div class="actions" role="group" aria-label="视角"><button type="button" id="friction-orbit" aria-pressed="true">自由 3D</button><button type="button" id="friction-side" aria-pressed="false">正侧</button></div>
+      <button type="button" id="friction-exit-fullscreen" hidden>退出全屏</button>
+      <details class="fr-viewmore"><summary>视角微调</summary><div class="actions"><button type="button" id="friction-fit" aria-pressed="false">看全轨</button><button type="button" id="friction-view-reset">复位视角</button></div></details><span class="angle" id="friction-angle" hidden></span>
+    </div>
+    <div class="viewport" id="friction-viewport" tabindex="0" aria-label="可拖动的实验台。拖拉柄移动，拖空白转视角。">
+      <canvas id="friction-canvas" aria-hidden="true"></canvas><svg id="friction-schematic" viewBox="0 0 730 335" role="img" aria-label="侧视示意" hidden></svg>
+      <div class="scene-note" id="friction-scene-note" hidden></div>
+    </div>
+    <dl class="readings" aria-label="实时实验读数">
+      <div><dt>测力计</dt><dd id="friction-pull">0.00 N</dd></div>
+      <div class="fr-contact"><dt id="friction-kind">静摩擦</dt><dd id="friction-friction-force">0.00 N</dd></div>
+      <div><dt>木块速度</dt><dd id="friction-speed">0.00 m/s</dd></div>
+      <div><dt>正压力</dt><dd id="friction-normal">4.90 N</dd></div>
+    </dl>
+  </section>
+  <aside class="console" aria-label="移动拉柄与实验状态">
+    <div class="manual"><label for="friction-hand">移动拉柄</label><span id="friction-hand-value">0.60 m</span><span id="friction-state" class="badge" data-kind="rest" role="status">静止</span></div>
+    <input type="range" id="friction-hand" min=".6" max="3.20" step=".01" value=".6" aria-describedby="friction-hand-value">
+    <div class="options"><button type="button" id="friction-auto" aria-pressed="false">辅助拉动</button><button type="button" id="friction-reset">回起点</button><label class="vector"><input id="friction-vectors" type="checkbox">看受力</label></div>
+    <p id="friction-status" class="hint"></p>
+    <button type="button" class="capture fr-quick-record" id="friction-record" disabled>记录匀速读数</button>
+    <details id="friction-advanced" class="fr-extra"><summary>实验参数</summary>
+    <form id="friction-parameters" class="fr-free-form" novalidate>
+
+     <div class="fr-free-grid">
+      <label>总质量（kg）<input id="friction-param-mass" type="number" min=".1" max="1.2" step="any" value=".5" inputmode="decimal"></label>
+      <label>重力加速度（m/s²）<input id="friction-param-g" type="number" min="1" max="20" step="any" value="9.8" inputmode="decimal"></label>
+      <label>静摩擦系数 μs<input id="friction-param-muS" type="number" min="0" max=".9" step="any" value=".34" inputmode="decimal"></label>
+      <label>动摩擦系数 μk<input id="friction-param-muK" type="number" min="0" max=".9" step="any" value=".25" inputmode="decimal"></label>
+      <label>弹簧刚度（N/m）<input id="friction-param-K" type="number" min="12" max="36" step="any" value="20" inputmode="decimal"></label>
+      <label>辅助目标拉速（m/s）<input id="friction-param-speed" type="number" min=".1" max=".6" step="any" value=".32" inputmode="decimal"></label>
+     </div>
+     <div class="options"><button id="friction-apply" type="submit">应用并回起点</button><button id="friction-defaults" type="button">恢复默认</button></div>
+     <p id="friction-param-message" class="fr-free-feedback" aria-live="polite" hidden></p>
+    </form></details>
+    <p id="friction-live" class="sr-only" role="status"></p>
+  </aside>
+</div>
+<details class="trace fr-records" id="friction-evidence"><summary>曲线与记录</summary>
+<span id="friction-compare-legend" hidden></span>
+<svg id="friction-chart" role="img" aria-label="测力计与木块速度曲线"></svg>
+<section class="trace" id="friction-journal" hidden aria-labelledby="friction-journal-title">
+  <div class="trace-title"><h2 id="friction-journal-title">匀速读数对照</h2><button type="button" id="friction-clear">清空</button></div>
+  <p class="comparison" id="friction-comparison"></p>
+  <div class="table-wrap"><table><thead><tr><th scope="col">摩擦系数 μs／μk</th><th scope="col">总质量 · g</th><th scope="col">弹簧K · 辅助目标</th><th scope="col">压力</th><th scope="col">测力计均值</th><th scope="col">速度均值</th><th scope="col">采样时间段</th></tr></thead><tbody id="friction-records"></tbody></table></div>
+</section>
+</details>
+</section>
+<footer class="footer"><details><summary>模型边界</summary><p>拉力水平，台面水平。接触面的摩擦系数是为了体现规律设定的示意值，不是实际材料数据。受力与滑动由数值模型计算，辅助模式只调拉柄，不直接改木块速度。近似匀速须持续至少 0.60 秒，每趟仅记一次；教具不替代实际弹簧测力计调零和读数。</p></details><a href="./friction.html">课堂预设</a><a href="../learning/routes.html?route=motion&amp;node=friction-measure#route-workbench">返回原知识点</a></footer>
+<noscript><p>开启 JavaScript 后可操作实验台。</p></noscript>
+</main></body></html>

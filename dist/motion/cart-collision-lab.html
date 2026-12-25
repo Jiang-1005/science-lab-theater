@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双车碰撞 · 科学实验剧场</title><link rel="stylesheet" href="cart-collision-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script><script defer src="collision-cart-core.js"></script>
+<script defer src="cart-collision-clock.js"></script><script defer src="collision-cart-stage.js"></script><script defer src="collision-cart-evidence.js"></script><script defer src="cart-collision-lab.js"></script>
+</head><body><a class="skip" href="#cc-lab">跳到教具</a>
+<header class="mast">
+<a href="../learning/routes.html?route=high-momentum&amp;node=cart-collision#route-workbench">← 知识路径</a>
+<h1>双车碰撞</h1><button id="cc-full" type="button">投屏全屏</button></header>
+<main>
+<div class="lab" id="cc-lab">
+<section class="theater" aria-label="轨道双车三维碰撞">
+<div class="tools cameras">
+<div class="buttons" role="group" aria-label="观察机位">
+<button id="cc-orbit" type="button" aria-pressed="true">自由 3D</button><button id="cc-front" type="button" aria-pressed="false">正侧</button><button id="cc-top" type="button" aria-pressed="false">俯视</button>
+<button id="cc-framing" type="button" aria-pressed="false">全轨</button><button id="cc-view-reset" type="button">复位视角</button>
+</div><div class="buttons screen"><button id="cc-full-tools" aria-pressed="false" type="button" hidden>显示参数</button><button id="cc-exit" type="button" hidden>退出全屏</button></div></div>
+<div class="viewport" id="cc-viewport"><canvas id="cc-canvas" tabindex="0" aria-label="拖动或用方向键观察两辆小车；轻点车身调质量或初速度"></canvas>
+<div id="cc-fallback" hidden><p>3D 不可用 · 轨道示意</p><svg role="img" id="cc-fallback-track" viewBox="0 0 640 142" preserveAspectRatio="xMidYMid meet"><line x1="16" y1="105" x2="624" y2="105" stroke="#789ca0" stroke-width="5"></line><path d="M40 95V114M320 95V114M600 95V114" stroke="#456875" stroke-width="2"></path><g id="cc-svg-a"><rect x="-24" y="64" width="48" height="33" rx="7" fill="#993f19"></rect><g fill="#344e48" aria-hidden="true"><circle cx="-15.32" cy="96.82" r="5.68"></circle><circle cx="15.32" cy="96.82" r="5.68"></circle><g fill="#b7cbc5"><circle cx="-15.32" cy="96.82" r="1.8"></circle><circle cx="15.32" cy="96.82" r="1.8"></circle></g></g><text x="0" y="86" fill="white" text-anchor="middle" font-size="19">A</text></g><g id="cc-svg-b"><rect x="-24" y="64" width="48" height="33" rx="7" fill="#126760"></rect><g fill="#344e48" aria-hidden="true"><circle cx="-15.32" cy="96.82" r="5.68"></circle><circle cx="15.32" cy="96.82" r="5.68"></circle><g fill="#b7cbc5"><circle cx="-15.32" cy="96.82" r="1.8"></circle><circle cx="15.32" cy="96.82" r="1.8"></circle></g></g><text x="0" y="86" fill="white" text-anchor="middle" font-size="19">B</text></g></svg></div></div>
+
+<div class="timeline">
+<div id="cc-overview" class="readouts" role="group" aria-label="两车速度、系统总动量和总动能">
+<article class="read-a"><div class="quantity"><b>A</b><span id="cc-ma">1 kg</span><small>m/s</small></div>
+<div class="value"><span id="cc-va-before" hidden></span><output id="cc-va" aria-live="off">0</output></div>
+<button class="edit-cart" id="cc-edit-a" type="button" aria-controls="cc-tune" aria-expanded="false" aria-label="调整 A 车质量与初速度" title="调整 A 车质量与初速度"></button></article>
+<article class="read-b"><div class="quantity"><b>B</b><span id="cc-mb">1 kg</span><small>m/s</small></div>
+<div class="value"><span id="cc-vb-before" hidden></span><output id="cc-vb" aria-live="off">0</output></div>
+<button class="edit-cart" id="cc-edit-b" type="button" aria-controls="cc-tune" aria-expanded="false" aria-label="调整 B 车质量与初速度" title="调整 B 车质量与初速度"></button></article>
+<article><div class="quantity">总动量<small>kg·m/s</small></div>
+<div class="value"><span id="cc-p-before" hidden></span><output id="cc-p" aria-live="off">0</output></div></article>
+<article><div class="quantity">总动能<small>J</small></div>
+<div class="value"><span id="cc-k-before" hidden></span><output id="cc-k" aria-live="off">0</output></div></article>
+</div>
+<div class="controls">
+<div class="drive" role="group" aria-label="运动控制">
+<button id="cc-play" type="button" class="primary">开始</button>
+<button id="cc-contact" type="button" title="精确定位两车初次接触，未能接触时停在观测终点">找接触</button>
+<button id="cc-step" type="button" aria-label="向前 0.1 秒，最多到观测终点">+0.1 s</button>
+<button id="cc-reset" type="button">回起点</button>
+</div>
+<div class="state">
+<div class="buttons presets" role="group" aria-label="仅更换恢复系数，并回到起点">
+<button id="cc-e0" type="button" aria-pressed="false" title="完全非弹性碰撞">e = 0</button>
+<button id="cc-e1" type="button" aria-pressed="true" title="弹性碰撞">e = 1</button></div>
+<span id="cc-custom-e" hidden></span>
+<output id="cc-now" aria-live="off">0 s</output><span id="cc-phase" role="status"></span><span id="cc-live-gap">缓冲端间隙 2 m</span>
+</div></div>
+<p id="cc-transport-status" class="hint" role="status"></p>
+<div id="cc-tune" class="tuning" role="group" aria-label="快调发车条件" hidden>
+<b id="cc-who">A</b>
+<button id="cc-tune-mass" type="button" aria-pressed="true">质量</button><button id="cc-tune-speed" type="button" aria-pressed="false">初速</button>
+<input id="cc-knob" type="range" min="0.1" max="3" step="0.1" value="1" aria-label="A 车质量，改动后回到起点">
+<output id="cc-knob-value" for="cc-knob" aria-live="off">1 kg</output><button id="cc-tune-close" type="button" aria-label="收起快调" title="收起快调">×</button>
+</div>
+<label id="cc-replay" class="replay"><span>回看</span><input id="cc-scrub" aria-label="回看已到达的时刻" type="range" min="0" max="0" value="0" step="any" disabled></label>
+<details class="precision"><summary>精确时刻与转角</summary>
+<form id="cc-time-form" class="time-form" autocomplete="off"><label for="cc-exact-time">时刻 <small>s</small></label><input type="text" id="cc-exact-time" inputmode="text" value="0" placeholder="例：2.5 或 7/3"><button type="submit" id="cc-go">查看</button></form>
+<div class="tools camera"><div class="buttons">
+<button id="cc-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="cc-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button></div><span id="cc-angle" class="hint"></span></div>
+</details>
+</div></section>
+<aside class="panel" aria-label="两车可调参数">
+<div class="tools"><h2>发车条件</h2><button id="cc-home" type="button">恢复示例</button></div>
+<form id="cc-form" autocomplete="off" novalidate>
+<div class="fields">
+<label for="cc-mass-a">A 车质量 <small>kg</small></label><input id="cc-mass-a" type="text" inputmode="decimal" value="1">
+<label for="cc-mass-b">B 车质量 <small>kg</small></label><input id="cc-mass-b" type="text" inputmode="decimal" value="1">
+<label for="cc-v-a">A 初速度 <small>m/s</small></label><input id="cc-v-a" type="text" inputmode="text" value="1">
+<label for="cc-v-b">B 初速度 <small>m/s</small></label><input id="cc-v-b" type="text" inputmode="text" value="0">
+<label for="cc-gap">两车初始间隙 <small>m</small></label><input id="cc-gap" type="text" inputmode="decimal" value="2">
+<label for="cc-e">恢复系数 e</label><input id="cc-e" type="text" inputmode="decimal" value="1">
+</div><button id="cc-apply" type="submit" class="primary">应用并回起点</button>
+<p class="hint">沿刻度增大的方向为正。e 取 0 到 1。</p>
+</form>
+<p id="cc-params-status" class="hint" role="status"></p><p id="cc-error" class="error" role="alert" hidden></p>
+</aside>
+<details class="evidence" id="cc-log"><summary>碰前碰后对照与记录</summary>
+<div class="tools"><div class="buttons"><button id="cc-store" type="button" disabled>存这次碰撞</button><button id="cc-clear" type="button" disabled>清空手记</button></div></div>
+<fieldset class="guess"><legend>保持发车条件相同，只改变 e。两次碰撞中，哪个量都保持不变？</legend>
+<label><input type="radio" name="cc-prediction" value="p">系统总动量</label><label><input type="radio" name="cc-prediction" value="k">系统总动能</label><label><input type="radio" name="cc-prediction" value="both">两项都不变</label><label><input type="radio" name="cc-prediction" value="neither">两项都变</label></fieldset>
+<button id="cc-check" type="button" disabled>核对预测</button><p id="cc-evidence-status" class="hint" role="status"></p><div id="cc-evidence"></div>
+</details>
+</div>
+<footer><details><summary>模型边界与出处</summary><p>单水平轨、无摩擦。理想瞬时碰撞，只估计碰前后速度和动量，不估冲击力或接触持续时间。车到观测端或满 8 秒即停止观察，不是撞墙。动能减少不等于总能量消失。虚拟模型不替代实物验证。</p>
+<p><a href="https://openstax.org/books/university-physics-volume-1/pages/9-3-conservation-of-linear-momentum" rel="noreferrer">动量守恒</a> · <a href="https://openstax.org/books/university-physics-volume-1/pages/9-4-types-of-collisions" rel="noreferrer">碰撞类型</a></p></details>
+<a href="../index.html">科学实验剧场</a><a href="../learning/routes.html?route=high-momentum&amp;node=cart-collision#route-workbench">返回知识路径</a></footer><p id="cc-full-status" class="hint" role="status"></p>
+</main></body></html>

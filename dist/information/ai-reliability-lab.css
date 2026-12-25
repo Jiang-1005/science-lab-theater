@@ -1,0 +1,62 @@
+:root{font-family:system-ui,sans-serif;color:#253f40;background:#fbf8ee;--ink:#253f40;--quiet:#4a6060;--border:#c6d6cd;--paper:#fffefa;--teal:#155d52;--warm:#c98651}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{width:min(1400px,100%);padding:clamp(8px,2vw,29px);margin:auto}
+.mast{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+h1{font-size:clamp(1.4rem,3.15vw,2.62rem);line-height:1.12;margin:0}
+a{color:#205f58;text-underline-offset:4px}
+.mast a{min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
+.bench{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(288px,1fr);gap:clamp(8px,2vw,21px);align-items:start}
+.stage,.panel{min-width:0;overflow:hidden;border:1px solid var(--border);border-radius:17px;background:var(--paper)}
+.panel{padding:clamp(10px,1.7vw,20px)}
+#reliability-viewport{height:clamp(330px,calc(100svh - 200px),535px);background:radial-gradient(ellipse at 46% 46%,#fffdf2,#e8efe8)}
+#reliability-canvas,#reliability-diagram{width:100%;height:100%;display:block}
+#reliability-canvas{touch-action:none;cursor:grab}
+#reliability-canvas:active{cursor:grabbing}
+.view{display:flex;gap:6px;align-items:center;border-top:1px solid var(--border);padding:6px 10px}
+#reliability-orientation,#diagram-status{color:var(--quiet);font-size:.83rem;margin:0 0 0 5px}
+#diagram-status{padding:8px 10px}
+.toolbar,.predict{display:flex;align-items:center;gap:6px}
+.toolbar select{min-width:0;flex:1}.toolbar label{flex:0 0 auto}
+button,select,summary{min-height:44px;font:inherit;color:inherit;font-weight:650}
+button,select{border:1px solid #a6bdad;border-radius:8px;background:#fefcf4;padding:4px 9px;max-width:100%}
+button{min-width:44px;cursor:pointer}
+button[aria-pressed=true]{background:#e4eee0;border-color:#689783}
+button.accent{color:white;background:var(--teal);border-color:var(--teal)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #295f8d;outline-offset:3px}
+.verdict{margin:11px 0 8px}
+h2{font-size:clamp(1.02rem,1.65vw,1.28rem);line-height:1.28;margin:0 0 7px}
+.quiet{color:var(--quiet);font-size:.86rem;line-height:1.4;margin:6px 0 0}
+.quiet:empty{display:none}
+.results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.results>div{border:1px solid var(--border);border-radius:10px;padding:8px}
+.result-title{display:flex;align-items:center;justify-content:space-between;gap:3px;line-height:1.1}
+.result-title output{font-size:clamp(1.25rem,3.3vw,2.2rem);font-weight:760;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.fault,.results p{font-size:.82rem;line-height:1.35;color:var(--quiet);margin:.3rem 0}
+#who-wins{margin:7px 0;font-weight:680;line-height:1.38}
+.weights label{display:block;color:var(--quiet);font-size:.85rem}
+.weights input{display:block;width:100%;min-height:44px;accent-color:var(--teal)}
+.inspect{border-top:1px solid var(--border);padding-top:7px;min-width:0}
+.inspect label{display:block;font-size:.85rem;color:var(--quiet)}
+.inspect select{width:100%}
+#case-verdict{font-size:.89rem;line-height:1.45;margin:6px 0;color:var(--quiet);overflow-wrap:anywhere}
+details{border-top:1px solid var(--border)}
+summary{font-size:.87rem;color:var(--teal);cursor:pointer;padding:11px 0 5px}
+#verification-evidence{overflow-wrap:anywhere}
+#verification-evidence table{width:100%;border-collapse:collapse;font-size:.85rem}
+#verification-evidence td,#verification-evidence th{padding:6px 4px;text-align:left}
+#verification-evidence tr+tr{border-top:1px solid #e1e8de}
+footer{margin-top:15px;font-size:.85rem;color:var(--quiet)}
+footer p{margin:0 0 6px}
+@media(max-width:740px) {
+  main{padding:8px}.bench{grid-template-columns:minmax(0,1fr);gap:8px}
+  #reliability-viewport{height:clamp(220px,73vw,356px)} .view{padding-block:4px}
+  .panel{padding:10px}
+}
+@media(max-width:740px) and (max-height:700px) {
+  #reliability-viewport{height:clamp(192px,36svh,243px)}
+  .verdict{margin:8px 0 7px}
+}
+@media print{.view,.mast a,.predict,.toolbar,footer{display:none}.bench{display:block}main{padding:0}}

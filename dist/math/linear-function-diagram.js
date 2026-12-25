@@ -1,0 +1,337 @@
+/* A square-scale Cartesian drawing. Intersections/clips and readings come
+ * from LinearFunctionCore; the artwork maps those coordinates without
+ * snapping an off-window observation to a border or re-solving a slope. */
+(function(root,factory){
+  const api=factory(root);
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  else root.LinearFunctionDiagram=api;
+})(globalThis,function build(root){
+  'use strict';
+  const NS='http://www.w3.org/2000/svg',FONTS='system-ui, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+  const bounds=Object.freeze({xMin:-6,xMax:6,yMin:-6,yMax:6});
+  const format={wide:{w:744,h:625,x:121,y:58,s:500,font:15,step:1},compact:{w:424,h:432,x:47,y:49,s:338,font:15,step:2}};
+  const narrowDx='图上横向差太小，Δx 仍非零',narrowDy='图上纵向差太小，Δy 仍非零';
+  function pointResolution(note,scaleX,scaleY){
+    const smallX=note.dx*scaleX<1,smallY=!note.horizontal&&note.dy*scaleY<1;
+    return {caption:smallX&&smallY?'图上两点难分，Δx、Δy 都非零':smallX?
+      (note.horizontal?'水平常函数；图上 Δx 难分':narrowDx):smallY?narrowDy:note.ordinary,
+      helper:!note.horizontal&&!smallX&&!smallY};
+  }
+  const palette={ink:'#294f55',muted:'#527375',hair:'#e7eee5',major:'#d0e1d9',steel:'#7e9c93',
+    current:'#1e7480',reference:'#a85f39',solution:'#286f82',vertical:'#8d566c',dotA:'#276f81',dotB:'#a75f3a'};
+  const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const attr=(k,v)=>` ${k}="${safe(v)}"`,n=x=>Number(x.toFixed(10));
+  const numerical=x=>typeof x==='number'?x:Number.isFinite(x?.value)?x.value:NaN;
+  const display=x=>x?.exact??(Number.isFinite(numerical(x))?String(numerical(x)):'—');
+  const readable=x=>typeof x==='string'?x:x?.decimal??x?.exact??numerical(x);
+  // Only shorten the footer. The plot, accessible description and evidence
+  // keep their source coordinates. Use decimal digits, not the plotting double:
+  // rounding 5.999… to 6 would move the annotation onto the window boundary.
+  function axisCaption(x,compact){
+    const text=String(display(x));
+    if(text.length<=(compact?32:50))return 'x = '+text;
+    const m=/^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+    if(!m)return 'x = '+text;
+    const digits=m[2]+(m[3]??''),first=digits.search(/[1-9]/);
+    if(first<0)return 'x = 0';
+    const exponent=m[2].length-first-1,significant=digits.slice(first),head=significant.slice(0,6);
+    const value=(m[1]?'−':'')+head[0]+(head.length>1?'.'+head.slice(1):'');
+    const superscript=c=>c==='-'?'⁻':'⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)];
+    const scale=exponent?'×10'+[...String(exponent)].map(superscript).join(''):'';
+    return 'x '+(significant.length>6?'≈':'=')+' '+value+scale;
+  }
+  const uid=new WeakMap();let next=0;
+  function exact(x){
+    try{
+      if(x&&x.numerator!==undefined&&x.denominator!==undefined){
+        const n=BigInt(x.numerator),d=BigInt(x.denominator);if(d>0n)return [n,d];
+      }
+    }catch(_){}
+    return null;
+  }
+  function cmp(x,y){
+    const a=exact(x),b=exact(y);
+    if(a&&b)return Math.sign(Number(a[0]*b[1]-b[0]*a[1]));
+    if(a&&Number.isInteger(y))return Math.sign(Number(a[0]-BigInt(y)*a[1]));
+    if(b&&Number.isInteger(x))return Math.sign(Number(BigInt(x)*b[1]-b[0]));
+    return Math.sign(numerical(x)-numerical(y));
+  }
+  function within(x,y){
+    if(!Number.isFinite(numerical(x))||!Number.isFinite(numerical(y)))return false;
+    return cmp(x,bounds.xMin)>=0&&cmp(x,bounds.xMax)<=0&&cmp(y,bounds.yMin)>=0&&cmp(y,bounds.yMax)<=0;
+  }
+  function svgText(x,y,s,opt={}){
+    return `<text x="${n(x)}" y="${n(y)}" fill="${opt.color||palette.ink}" font-weight="${opt.weight||650}" font-size="${opt.size||16}" text-anchor="${opt.anchor||'middle'}"${opt.data||''}>${safe(s)}</text>`;
+  }
+  function pickLayout(host,o){
+    if(typeof o.compact==='boolean')return o.compact?format.compact:format.wide;
+    const w=host.clientWidth||host.parentElement?.clientWidth;
+    return Number.isFinite(w)&&w>0&&w<590?format.compact:format.wide;
+  }
+  function core(){
+    if(root.LinearFunctionCore)return root.LinearFunctionCore;
+    if(typeof require==='function')try{return require('./linear-function-core.js');}catch(_){}
+    return null;
+  }
+  function model(q){return q?.ok?q:q?.solution?.ok?q.solution:null;}
+  function baseline(C,o,mode){
+    const current=model(o.current)||model(o.live)||model(o.solution)||model(o.model),
+      points=model(o.solution)||model(o.current)||model(o.live)||model(o.model),
+      src=model(o.reference)||model(o.saved),q=mode==='points'?points:current;
+    let ref=src;
+    if(!ref&&o.reference&&C?.solve){
+      const k=readable(o.reference.k),b=readable(o.reference.b),x=readable(q?.probe?.x??0);
+      if(Number.isFinite(numerical(o.reference.k))&&Number.isFinite(numerical(o.reference.b))){const r=C.solve({mode:'coefficients',k,b,x});ref=model(r);}
+    }
+    const probe=o.probe??q?.probe,
+      x=probe?.x,y=probe?.y??(cmp(x,q?.probe?.x)===0?q?.probe?.y:undefined);
+    let related=probe?.referenceY??o.referenceY;
+    if(related===undefined&&ref?.probe&&cmp(ref.probe.x,x)===0)related=ref.probe.y;
+    if(related===undefined&&ref&&Number.isFinite(numerical(x))&&C?.solve){
+      const at=C.solve({mode:'coefficients',k:readable(ref.k),b:readable(ref.b),x:readable(x)});
+      if(at?.ok)related=at.probe?.y;
+    }
+    let pts=o.points??q?.points;
+    if(pts&&!Array.isArray(pts))pts=[pts.p1??pts.a,pts.p2??pts.b].filter(Boolean);
+    return{q,ref,points:Array.isArray(pts)?pts.slice(0,2):[],probe:mode==='points'?null:{x,y,related}};
+  }
+  function tree(o,a,id){
+    const C=core(),small=a===format.compact,unit=a.s/(bounds.xMax-bounds.xMin),xy={};
+    xy.x=t=>a.x+(numerical(t)-bounds.xMin)*unit;
+    xy.y=t=>a.y+(bounds.yMax-numerical(t))*unit;
+    const x0=xy.x(0),y0=xy.y(0),L=a.x,R=a.x+a.s,T=a.y,B=a.y+a.s;
+    const active=o.mode??o.current?.mode??o.live?.mode??o.solution?.mode;
+    const mode=active==='points'?'points':'coefficients',shown=o.revealed===true&&mode==='points';
+    const state=baseline(C,o,mode);
+    const titleParts=[mode==='points'?'两点位置图。':'同单位的一次函数坐标图。'];
+    let pointNote=null;
+    const distinctLines=mode==='coefficients'&&state.q?.k&&state.q?.b&&state.ref?.k&&state.ref?.b&&
+      (cmp(state.q.k,state.ref.k)!==0||cmp(state.q.b,state.ref.b)!==0);
+    let html=`<defs>
+      <clipPath id="${id}-plot"><rect x="${L}" y="${T}" width="${a.s}" height="${a.s}"/></clipPath>
+      <linearGradient id="${id}-paper" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#fffdf5"/><stop offset="1" stop-color="#eef6ed"/></linearGradient>
+      </defs><rect x="1" y="1" width="${a.w-2}" height="${a.h-2}" rx="${small?13:20}" fill="url(#${id}-paper)" stroke="#dce9de"/>
+      <rect data-plot="equal-unit" data-unit="${unit}" data-x-min="-6" data-x-max="6" data-y-min="-6" data-y-max="6" x="${L}" y="${T}" width="${a.s}" height="${a.s}" fill="#fcfdf6" stroke="#94b2a4" stroke-width="1.3"/>`;
+    html+=`<g aria-hidden="true" stroke-linecap="round">`;
+    for(let t=-6;t<=6;t++){
+      const x=xy.x(t),y=xy.y(t),period=t%2===0;
+      if(t!==0&&t!==-6&&t!==6){
+        html+=`<line data-grid-x="${t}" x1="${n(x)}" x2="${n(x)}" y1="${T}" y2="${B}" stroke="${period?palette.major:palette.hair}" stroke-width="${period?1.13:.89}"/>
+          <line data-grid-y="${t}" x1="${L}" x2="${R}" y1="${n(y)}" y2="${n(y)}" stroke="${period?palette.major:palette.hair}" stroke-width="${period?1.13:.89}"/>`;
+      }
+      if(t!==0&&t%a.step===0){
+        const tick=small?4:5.8;
+        html+=`<line x1="${n(x)}" x2="${n(x)}" y1="${B}" y2="${B+tick}" stroke="${palette.steel}"/>
+          <line x1="${L-tick}" x2="${L}" y1="${n(y)}" y2="${n(y)}" stroke="${palette.steel}"/>`;
+        html+=svgText(x,B+(small?21.5:25),t,{size:a.font,color:palette.muted});
+        html+=svgText(L-12,y+(small?5:5),t,{size:a.font,color:palette.muted,anchor:'end'});
+      }
+    }
+    const arrowX=R+8,arrowY=T-8;
+    html+=`<line data-axis="x" x1="${L}" x2="${arrowX}" y1="${n(y0)}" y2="${n(y0)}" stroke="#496a67" stroke-width="1.88"/>
+       <line data-axis="y" x1="${n(x0)}" x2="${n(x0)}" y1="${arrowY}" y2="${B}" stroke="#496a67" stroke-width="1.88"/>
+       <path d="M${arrowX-7} ${n(y0-4)}L${arrowX} ${n(y0)}L${arrowX-7} ${n(y0+4)} M${n(x0-4)} ${arrowY+7}L${n(x0)} ${arrowY}L${n(x0+4)} ${arrowY+7}" stroke="#496a67" stroke-width="1.79" fill="none"/>
+     </g>`;
+    html+=svgText(arrowX+(small?7:15),y0-5,'x',{size:small?15:20,color:palette.ink,weight:760});
+    html+=svgText(x0+11,arrowY-4,'y',{size:small?15:20,color:palette.ink,weight:760});
+    // The zero tick belongs to the coordinate axes, not the movable points.
+    // Keep its ordinary lower-left position unless the real mark (including
+    // the wider square/diamond rim) would obscure it. The exact data, axes
+    // and point centres are never moved.
+    const markerBounds=[];
+    const boundMarker=(x,y,r)=>{
+      if(within(x,y)){const X=xy.x(x),Y=xy.y(y);
+        markerBounds.push({left:X-r,right:X+r,top:Y-r,bottom:Y+r});}
+    };
+    if(mode==='points'){
+      for(const [j,p] of state.points.entries())if(p)
+        boundMarker(p.x,p.y,(small?5.1:7.1)+(j===1?1.5+2.15/2:2.6/2)+1);
+    }else{
+      const {x,y,related}=state.probe,r=small?5.7:7;
+      boundMarker(x,related,r+2+2.2/2+1);boundMarker(x,y,r+2.3/2+1);
+    }
+    const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+    const zeroFont=small?13:17,zeroPad=small?7:10,zeroBase=small?15:19;
+    const originAt=(side,lower,ring)=>{
+      const x=x0+side*zeroPad*ring,y=y0+(lower?zeroBase:-zeroPad)*ring,anchor=side<0?'end':'start';
+      return {x,y,anchor,box:{left:x-(side<0?zeroFont*.72:0)-1,
+        right:x+(side>0?zeroFont*.72:0)+1,top:y-zeroFont*.87-1,bottom:y+zeroFont*.22+1}};
+    };
+    let origin=originAt(-1,true,1);
+    outer:for(const ring of [1,1.5,2,3])for(const [side,lower] of [[-1,true],[1,true],[-1,false],[1,false]]){
+      const p=originAt(side,lower,ring);
+      if(!markerBounds.some(b=>overlaps(b,p.box))){origin=p;break outer;}
+    }
+    html+=svgText(origin.x,origin.y,'0',{size:zeroFont,color:palette.ink,anchor:origin.anchor});
+    function drawLine(q,id){
+      if(!q?.ok||!C?.clip)return '';
+      const p=C.clip(q,bounds);
+      if(!p?.visible||p.points?.length!==2)return '';
+      const [a,b]=p.points;
+      if(![a.x,a.y,b.x,b.y].every(v=>Number.isFinite(numerical(v))))return '';
+      const style=id==='reference'?' stroke-dasharray="8 5"':id==='vertical'?' stroke-dasharray="10 5 2 5"':'',
+        width=id==='reference'?4.5:3.1;
+      return `<line data-function-line="${id}" data-kind="${q.kind}" data-x1="${numerical(a.x)}" data-y1="${numerical(a.y)}" data-x2="${numerical(b.x)}" data-y2="${numerical(b.y)}" x1="${n(xy.x(a.x))}" x2="${n(xy.x(b.x))}" y1="${n(xy.y(a.y))}" y2="${n(xy.y(b.y))}" stroke="${palette[id]}" stroke-width="${width}" stroke-linecap="round"${style}/>`;
+    }
+    if(mode==='coefficients'){
+      html+=`<g clip-path="url(#${id}-plot)">`+drawLine(state.ref,'reference')+drawLine(state.q,'current')+'</g>';
+      const {x,y,related}=state.probe;
+      if(Number.isFinite(numerical(x))&&(cmp(x,bounds.xMin)>=0&&cmp(x,bounds.xMax)<=0)){
+        const X=xy.x(x);
+        html+=`<line data-probe-guide="same-x" data-world-x="${numerical(x)}" x1="${n(X)}" x2="${n(X)}" y1="${T}" y2="${B}" stroke="#4d8e8b" opacity=".52" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+      }
+      const outside=[];
+      function probe(name,v,ref){
+        if(!Number.isFinite(numerical(v))||!Number.isFinite(numerical(x)))return;
+        if(!within(x,v)){outside.push(name);return;}
+        const X=xy.x(x),Y=xy.y(v),r=small?5.7:7.0,rim=ref?'reference':'current';
+        html+=`<g data-probe="${rim}" data-world-x="${numerical(x)}" data-world-y="${numerical(v)}">`;
+        if(ref)html+=`<path d="M${n(X)} ${n(Y-r-2)}L${n(X+r+2)} ${n(Y)}L${n(X)} ${n(Y+r+2)}L${n(X-r-2)} ${n(Y)}Z" stroke="${palette.reference}" stroke-width="2.2" fill="none"/>`;
+        else html+=`<circle cx="${n(X)}" cy="${n(Y)}" r="${r}" fill="#fffdf0" stroke="${palette.current}" stroke-width="2.3"/><circle cx="${n(X)}" cy="${n(Y)}" r="${r*.47}" fill="${palette.current}"/>`;
+        html+='</g>';
+        titleParts.push(`${name}线 x=${display(x)} 时 y=${display(v)}。`);
+      }
+      probe('参考',related,true);probe('当前',y,false);
+      if(outside.length){
+        titleParts.push(`${outside.join('和')}探针在图窗外。`);
+        html+=svgText(a.w*.5,a.h-10,`${outside.join(' / ')}探针：在图窗外`,{size:small?15:19,color:'#825941',data:attr('data-offscreen',outside.join(','))});
+      }else if(Number.isFinite(numerical(x)))html+=svgText(a.w*.5,a.h-10,`${axisCaption(x,small)}  ·  ${state.ref?'同 x 比较':'探针读数'}`,{size:small?15:19,color:palette.muted});
+    }else{
+      if(shown){
+        if(state.q?.kind==='vertical')html+=`<g clip-path="url(#${id}-plot)">`+drawLine(state.q,'vertical')+'</g>';
+        else if(state.q?.kind!=='coincident')html+=`<g clip-path="url(#${id}-plot)">`+drawLine(state.q,'solution')+'</g>';
+        if(state.points.length===2&&['linear','constant'].includes(state.q?.kind)&&state.points.every(p=>within(p.x,p.y))){
+          const [a1,b1]=state.points,horizontal=state.q.kind==='constant';
+          const P=[n(xy.x(a1.x)),n(xy.y(a1.y))],Q=[n(xy.x(b1.x)),n(xy.y(b1.y))];
+          pointNote={dx:Math.abs(P[0]-Q[0]),dy:Math.abs(P[1]-Q[1]),horizontal,
+            ordinary:horizontal?'水平直线：常函数':'同一条线通过 A、B'};
+          const native=pointResolution(pointNote,1,1);
+          pointNote.caption=native.caption;
+          // A zero rise has no triangle. A positive, subpixel projected leg
+          // still contributes to k, but cannot justify a drawn right angle.
+          if(!horizontal)html+=`<path data-two-point-helper="right-angle" visibility="${native.helper?'visible':'hidden'}" d="M${P[0]} ${P[1]}H${Q[0]}V${Q[1]}" fill="none" stroke="#628988" stroke-width="1.5" opacity=".64" stroke-dasharray="4 4"/>`;
+        }
+      }
+      const near=state.points.length>1&&Math.hypot(xy.x(state.points[0].x)-xy.x(state.points[1].x),xy.y(state.points[0].y)-xy.y(state.points[1].y))<(small?30:42);
+      const outside=[],labels=[],fs=small?18:22,half=fs*.49,ceil=fs*.81,floor=fs*.24;
+      const legal=(v,l,r)=>Math.min(r,Math.max(l,v));
+      function placeLetter(x,y,j){
+        const lr=x>R-26||near&&j===0?-1:1,ud=y<T+20?1:-1,pad=small?13:17;
+        const vertical=near&&j===1&&y>=T+20&&y<=B-20?[20,ud*pad]:[ud*pad,-ud*pad];
+        const tries=[[lr*pad,vertical[0]],[lr*pad,vertical[1]],[-lr*pad,vertical[0]],[-lr*pad,vertical[1]]];
+        for(const off of [2,3,4])for(const s of [lr,-lr])for(const v of vertical){tries.push([s*pad*off,v],[s*pad,v*off]);}
+        for(const [dx,dy] of tries){
+          const tx=legal(x+dx,L+half+3,R-half-3),ty=legal(y+dy,T+ceil+3,B-floor-3);
+          const avoidsLetters=labels.every(a=>Math.abs(a.x-tx)>2*half+3||Math.abs(a.y-ty)>ceil+floor+3);
+          const labelBox={left:tx-half,right:tx+half,top:ty-ceil,bottom:ty+floor};
+          const avoidsMarkers=markerBounds.every(m=>!overlaps(m,labelBox));
+          if(avoidsLetters&&avoidsMarkers&&!overlaps(origin.box,labelBox)){
+            labels.push({x:tx,y:ty});return [tx,ty];}
+        }
+        // The grid is much larger than two labels, even at compact scale.
+        // The fallback is used only if every nearby side is blocked.
+        const tx=legal(x+lr*pad*4,L+half+3,R-half-3),ty=j===0?T+ceil+3:B-floor-3;
+        labels.push({x:tx,y:ty});return[tx,ty];
+      }
+      for(const [j,p] of state.points.entries()){
+        const k=j===0?'a':'b',name=k.toUpperCase(),color=j===0?palette.dotA:palette.dotB;
+        if(!p||!Number.isFinite(numerical(p.x))||!Number.isFinite(numerical(p.y)))continue;
+        titleParts.push(`${name}点(${display(p.x)},${display(p.y)})。`);
+        if(!within(p.x,p.y)){outside.push(name);continue;}
+        const x=xy.x(p.x),y=xy.y(p.y),r=small?5.1:7.1;
+        html+=`<g data-point="${k}" data-world-x="${numerical(p.x)}" data-world-y="${numerical(p.y)}">`;
+        if(j===1)html+=`<rect x="${n(x-r-1.5)}" y="${n(y-r-1.5)}" width="${n((r+1.5)*2)}" height="${n((r+1.5)*2)}" rx="1.4" fill="none" stroke="${color}" stroke-width="2.15"/>`;
+        else html+=`<circle cx="${n(x)}" cy="${n(y)}" r="${r}" fill="#fff9e5" stroke="${color}" stroke-width="2.6"/><circle cx="${n(x)}" cy="${n(y)}" r="${r*.39}" fill="${color}"/>`;
+        const [tx,ty]=placeLetter(x,y,j);
+        html+=svgText(tx,ty,name,{size:fs,color,weight:790,data:attr('data-point-label',k)});
+        html+='</g>';
+      }
+      const ordinary=state.q?.kind==='constant'?'水平直线：常函数':'同一条线通过 A、B';
+      const msg=outside.length?`${outside.join(' / ')} 点在图窗外`:!shown?'先观察 A、B 两点':
+        state.q?.kind==='vertical'?'竖直线：不能表示为 y = f(x)':state.q?.kind==='coincident'?'两点重合：不能确定唯一一条直线':
+          pointNote?.caption??ordinary;
+      if(pointNote)pointNote.prefix=titleParts.join('');
+      titleParts.push(msg+'。');
+      html+=svgText(a.w*.5,a.h-10,msg,{size:small?15:19,color:outside.length?'#825941':palette.muted,
+        data:outside.length?attr('data-offscreen',outside.join(',')):(shown?attr('data-revealed-kind',state.q?.kind??'none'):'')});
+    }
+    const labelX=small?52:132;
+    if(mode==='coefficients'){
+      html+=`<path d="M${labelX} 23 h${small?15:26}" stroke="${palette.current}" stroke-width="3.1" stroke-linecap="round"/>`;
+      html+=svgText(labelX+(small?22:33),28,'当前',{size:small?15:18,anchor:'start',color:palette.current});
+      if(state.ref){
+        const xx=labelX+(small?77:99);
+        html+=`<path d="M${xx} 23 h${small?15:26}" stroke="${palette.reference}" stroke-width="3.5" stroke-dasharray="5 3" stroke-linecap="round"/>`;
+        html+=svgText(xx+(small?22:33),28,'参考',{size:small?15:18,anchor:'start',color:palette.reference});
+      }
+    }else{
+      html+=svgText(labelX,28,'两点定位',{size:small?15:18,anchor:'start',color:palette.ink});
+    }
+    html+=svgText(R,28,'每小格 1',{size:small?15:18,anchor:'end',color:palette.muted});
+    return{html,title:titleParts.join(''),mode,shown,unit,pointNote,distinctLines};
+  }
+  function measurePointDrawing(root,layout,note){
+    if(!root||!note)return;
+    let scaleX,scaleY;
+    try{
+      const rect=root.getBoundingClientRect?.(),matrix=root.getScreenCTM?.();
+      if(rect&&!(rect.width>0&&rect.height>0))return;
+      // Use each projected screen axis, including viewBox letterboxing.
+      const uniform=rect?Math.min(rect.width/layout.w,rect.height/layout.h):NaN;
+      scaleX=matrix?Math.hypot(matrix.a,matrix.b):uniform;
+      scaleY=matrix?Math.hypot(matrix.c,matrix.d):uniform;
+    }catch(_){return;}
+    if(![scaleX,scaleY].every(v=>Number.isFinite(v)&&v>0))return;
+    const {caption,helper}=pointResolution(note,scaleX,scaleY);
+    root.querySelector?.('[data-two-point-helper]')?.setAttribute?.('visibility',helper?'visible':'hidden');
+    if(caption===note.caption)return;
+    const mark=root.querySelector?.('[data-revealed-kind]');
+    if(!mark)return;
+    mark.textContent=caption;
+    root.setAttribute?.('aria-label',note.prefix+caption+'。');
+  }
+  // Two mathematically distinct finite lines may have identical plotted
+  // endpoints, especially through the same intercept. Screen resolution
+  // cannot establish coincidence. Compare the actual projected segments,
+  // including their clipped ends and any viewBox/CSS transform.
+  function unresolvedLines(root,distinct){
+    if(!distinct||!root)return false;
+    try{
+      const m=root.getScreenCTM?.(),box=root.getBoundingClientRect?.();
+      if(!m||!box||!(box.width>0&&box.height>0)||
+        ![m.a,m.b,m.c,m.d,m.e,m.f].every(Number.isFinite)||Math.abs(m.a*m.d-m.b*m.c)<1e-12)return false;
+      const projected=name=>{
+        const line=root.querySelector('[data-function-line="'+name+'"]');
+        if(!line)return null;
+        const point=i=>{
+          const x=Number(line.getAttribute('x'+i)),y=Number(line.getAttribute('y'+i));
+          return [m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f];
+        };
+        return [point(1),point(2)];
+      };
+      const a=projected('current'),b=projected('reference');
+      if(!a||!b||![...a.flat(),...b.flat()].every(Number.isFinite))return false;
+      const distance=([x,y],[u,v],[r,s])=>{
+        const dx=r-u,dy=s-v,d=dx*dx+dy*dy;
+        const t=d?Math.max(0,Math.min(1,((x-u)*dx+(y-v)*dy)/d)):0;
+        return Math.hypot(x-u-t*dx,y-v-t*dy);
+      };
+      return Math.max(...a.map(p=>distance(p,...b)),...b.map(p=>distance(p,...a)))<1;
+    }catch(_){return false;}
+  }
+  function render(host,o={}){
+    if(!host||typeof host!=='object')return null;
+    const a=pickLayout(host,o),svg=String(host.tagName||host.nodeName||'').toLowerCase()==='svg'||host.namespaceURI===NS;
+    let id=uid.get(host);if(!id){id='linearf-'+(++next);uid.set(host,id);}
+    const d=tree(o,a,id),attributes={viewBox:`0 0 ${a.w} ${a.h}`,role:'img','aria-label':d.title,preserveAspectRatio:'xMidYMid meet',
+      'font-family':FONTS,'data-mode':d.mode,'data-revealed':String(d.shown),'data-unit':d.unit};
+    if(svg){for(const [key,v] of Object.entries(attributes))host.setAttribute?.(key,v);host.innerHTML=d.html;}
+    else host.innerHTML=`<svg xmlns="${NS}"${Object.entries(attributes).map(([k,v])=>attr(k,v)).join('')}>${d.html}</svg>`;
+    const figure=svg?host:host.querySelector?.('svg');
+    if(d.pointNote)measurePointDrawing(figure,a,d.pointNote);
+    const linesUnresolved=unresolvedLines(figure,d.distinctLines);
+    if(linesUnresolved)figure.setAttribute?.('aria-label',d.title+'图上两线难分，精确系数不同。');
+    return{mode:d.mode,unit:d.unit,bounds,layout:a===format.compact?'compact':'wide',linesUnresolved};
+  }
+  return Object.freeze({render});
+});

@@ -1,0 +1,62 @@
+:root{color-scheme:light;font:16px/1.42 "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:#f8faf7;color:#29413d;--line:#dbe5db;--tone:#2d6156}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{max-width:1450px;margin:auto;padding:clamp(12px,2.7vw,40px)}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
+h1{font-size:clamp(22px,3.2vw,44px);line-height:1.08;letter-spacing:-.035em;font-weight:735;margin:0}
+a{color:#2d6055;text-decoration-thickness:1px;text-underline-offset:.22em}
+header>a{white-space:nowrap;font-size:.83rem}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) clamp(246px,25vw,320px);gap:clamp(12px,2vw,29px);align-items:start}
+.model,.controls{min-width:0}
+.viewport{position:relative;isolation:isolate;height:min(68svh,687px);min-height:376px;border:1px solid #dbe5db;border-radius:18px;overflow:hidden;background:radial-gradient(ellipse at 44% 26%,#fffef4 0%,#eef6eb 70%,#e9efe4 100%)}
+canvas,#stir-diagram{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas{touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#stir-diagram svg{display:block;width:100%;height:100%}
+.views{position:absolute;z-index:1;right:8px;bottom:8px;display:flex;gap:5px}
+button,select{font:inherit}
+button{min-height:44px;border:1px solid var(--line);border-radius:9px;background:#fcfef9;color:#294f49;cursor:pointer;padding:5px 10px}
+button:hover{background:#e9f4ed}
+.views button{min-width:44px;font-size:.82rem;padding:3px 8px;background:#fffff7ed}
+.views button[aria-pressed=true]{border-color:#6b9084}
+:focus-visible{outline:2px solid #195c50;outline-offset:2px}
+canvas:focus-visible{outline-offset:-4px}
+.vessels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.vessel{border-top:1px solid var(--line);padding:5px 0 8px;min-width:0}
+.choice{display:grid;grid-template-columns:23px minmax(0,1fr);align-items:center;gap:6px}
+.choice b{width:22px;height:22px;display:grid;place-items:center;border:1px solid #8ba69d;border-radius:50%;font-size:.82rem}
+#vessel-b b{border-radius:4px}
+select{min-width:0;width:100%;min-height:44px;background:#fffefa;color:#295251;border:1px solid var(--line);border-radius:7px;padding:3px 4px;font-size:.86rem}
+.masses{margin:8px 0 4px;display:grid;grid-template-columns:minmax(0,1fr) minmax(min-content,max-content) min-content;gap:4px;align-items:baseline;font-size:.82rem}
+.masses output{font-size:1.15rem;color:#24534a;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.cross{display:block;font-size:.76rem;font-weight:620;color:#47655b}
+.interval{display:flex;justify-content:space-between;gap:2px;font-size:.76rem;color:#47655b;line-height:1.35}
+.interval output{font-weight:680;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vessel[data-reached=true] .choice b{background:#daeacd}
+#stir-note{margin:4px 0 8px;font-size:.87rem;font-weight:670;min-height:1.25em}
+.actions{display:flex;gap:6px}
+#run{flex:1;background:var(--tone);border-color:var(--tone);color:white}
+#run:disabled{opacity:.6;cursor:default}
+#run:not(:disabled):hover{background:#255248}
+.timeline{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px;margin-top:5px;font-size:.76rem;color:#41685c}
+.timeline output{font-variant-numeric:tabular-nums;font-weight:650}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:#357663}
+footer{margin-top:8px;font-size:.8rem;color:#456253}
+summary{cursor:pointer;width:max-content;max-width:100%;padding:6px 0}
+footer p{margin:0 0 6px;max-width:62ch}
+@media(max-width:740px){
+main{padding:10px 10px 14px}
+header{margin-bottom:8px}
+.bench{display:block}
+.viewport{height:43svh;min-height:230px;max-height:450px;border-radius:13px}
+/* Keep every real gear key clear of the existing view controls on narrow screens. */
+.viewport[data-render-mode="3d"]{height:auto;min-height:0;max-height:none}
+.viewport[data-render-mode="3d"] canvas{position:relative;inset:auto;height:calc(clamp(230px,43svh,450px) - 2px)}
+.viewport[data-render-mode="3d"] .views{position:static;justify-content:flex-end;flex-wrap:wrap;padding:4px 5px}
+.controls{padding-top:6px}
+.vessel{padding:4px 0 4px}
+.masses{margin:4px 0;gap:2px 4px}
+#stir-note{margin-top:3px;margin-bottom:5px}
+}
+@media(max-width:370px){.views{right:5px;bottom:5px}}

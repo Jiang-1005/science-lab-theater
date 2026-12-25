@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>一天中，影子怎么变？｜科学实验剧场</title>
+<link rel="stylesheet" href="day-shadow-lab.css">
+</head>
+<body><main>
+<header><h1>一天中，影子怎么变？</h1><a id="graph-return" href="../learning/routes.html?route=method&amp;node=compare-one#route-workbench">学习路径</a></header>
+<div class="bench">
+<section class="model" aria-label="带方位和直尺的杆影台">
+  <div class="viewport" id="shadow-viewport" data-render-mode="2d">
+    <canvas id="shadow-canvas" hidden tabindex="-1" title="拨台面时刻盘调地方太阳时，提拉铜杆调杆高，拖空白处转动视角。" aria-label="三维杆影，拨动台面时刻盘调地方太阳时，或用时间滑条；沿铜杆上段提拉调杆高；拖空白处或用方向键转视角，加减键缩放，Home 回正。杆高也可用滑条调整。"></canvas>
+    <div id="shadow-diagram" aria-label="二维杆影正投影"></div>
+  </div>
+    <div class="views" id="view-tools" hidden>
+      <button id="view-front" type="button" aria-pressed="true">回正</button><button id="view-top" type="button" aria-pressed="false">北向俯视</button>
+      <button id="view-light" type="button" aria-pressed="false" title="斜视时显示太阳光线与高度角示意">光线</button>
+      <button id="zoom-out" type="button" aria-label="缩小模型">−</button><button id="zoom-in" type="button" aria-label="放大模型">＋</button>
+    </div>
+</section>
+<section class="controls" aria-label="调整地方太阳时和杆高">
+  <div class="timeslot"><label for="solar-time">地方太阳时 <output id="solar-time-value">09:00</output></label><input id="solar-time" type="range" min="480" max="960" step="5" value="540"></div>
+  <div class="times" aria-label="快速选择地方太阳时">
+    <button id="time-9" type="button" aria-pressed="true">09:00</button><button id="time-12" type="button" aria-pressed="false">12:00</button><button id="time-15" type="button" aria-pressed="false">15:00</button>
+  </div>
+  <div class="timeslot"><label for="rod-height">杆高 <output id="rod-height-value">10 cm</output></label><input id="rod-height" type="range" min="6" max="20" step="1" value="10"></div>
+  <dl class="meters">
+    <div><dt>杆尖影长</dt><dd><output id="shadow-length">12.91</output><span>cm</span></dd></div>
+    <div><dt>影向</dt><dd><output id="shadow-direction">北偏西 63.4°</output></dd></div>
+    <div><dt>太阳高度</dt><dd><output id="shadow-altitude">37.8</output><span>°</span></dd></div>
+  </dl>
+  <p id="shadow-note" aria-live="polite" role="status">杆不动。比较 09:00、12:00 和 15:00。</p>
+  <div class="actions"><button id="record-shadow" type="button">记下这一刻</button></div>
+  <details id="latitude-settings"><summary id="latitude-summary">地点 · 北纬 30°</summary>
+    <div class="timeslot"><label for="latitude">北纬 <output id="latitude-value">30°</output></label><input id="latitude" type="range" min="20" max="50" step="1" value="30"></div>
+  </details>
+  <details id="records-shadow" hidden><summary>对照记录 <output id="records-count">0</output></summary>
+    <table><thead><tr><th scope="col">地方太阳时</th><th scope="col">影长</th><th scope="col">影向</th></tr></thead><tbody id="record-list"></tbody></table>
+    <button id="compare-marks" type="button" aria-pressed="false" hidden>俯看已记落点</button>
+    <button id="clear-records" type="button">清空记录</button>
+  </details>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>春分／秋分的理想水平地面。地方太阳时 12:00 指太阳经过当地南北方向的时刻，不一定是钟表的 12:00。小圈标记杆尖的理想投影，影长取其到杆脚的距离。影向是相对正北的模型角度。不预测某天的天气，也不代替实际影长记录。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=18">小学科学实验目录第 88 项</a></details></footer>
+<noscript>启用 JavaScript 后可操作。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="day-shadow-core.js"></script>
+<script src="day-shadow-evidence.js"></script>
+<script src="day-shadow-stage.js"></script>
+<script src="day-shadow-lab.js"></script>
+<script src="../learning/map-return.js"></script>
+</body>
+</html>

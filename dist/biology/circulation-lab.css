@@ -1,0 +1,102 @@
+:root {--ink:#173f45;--dim:#375a60;--line:#c2ddda;--panel:#fffefa;--mint:#e9f6ed;--green:#195e50;--rose:#a04739;background:#f7f8ee;color:var(--ink);font-family:system-ui,sans-serif;font-size:16px}
+* {box-sizing:border-box}
+body {margin:0}
+[hidden] {display:none !important}
+.sr-only {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.lab {width:min(1320px,100%);margin:auto;padding:clamp(10px,3vw,42px)}
+.lab-head {display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.lab-head h1 {font-size:clamp(1.85rem,4.6vw,3.25rem);line-height:1.1;flex-basis:100%;margin:0 0 .08em}
+a {color:#1c625b;text-decoration-thickness:1.5px;text-underline-offset:4px}
+.home {display:inline-flex;min-height:44px;align-items:center}
+.main-panel,.lower {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:clamp(10px,2vw,20px)}
+.scene,.trace,.map-box,.practice {min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:20px}
+.scene {overflow:hidden}
+.viewport {height:clamp(310px,47vw,530px);position:relative;overflow:hidden;background:radial-gradient(ellipse at 48% 40%,#fffdf7 5%,#edf5ea 57%,#d9eae2 100%)}
+#heart {width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#heart:active {cursor:grabbing}
+.view-tag,.unavailable {position:absolute;background:#fffef5ee;color:var(--ink);border:1px solid #c6ddda;border-radius:99px;font-weight:650;pointer-events:none}
+.view-tag {top:11px;left:11px;font-size:.85rem;padding:.4em .8em}
+.unavailable {border-radius:12px;inset:25% 12% auto;text-align:center;padding:1rem}
+.viewport.is-unavailable {height:auto;min-height:0;background:var(--mint)}
+.viewport.is-unavailable .unavailable {position:static;display:block;margin:0;padding:10px 13px;text-align:left;border:0;border-radius:0}
+.camera-line {display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:7px 9px}
+small {font-variant-numeric:tabular-nums;color:var(--dim)}
+.trace,.practice,.map-box {padding:clamp(10px,2.4vw,22px)}
+h2 {font-size:clamp(1.12rem,2.4vw,1.46rem);margin:0 0 8px}
+.trace-head {display:flex;gap:3px 12px;flex-wrap:wrap;align-items:baseline}
+.start {flex:1 1 9rem}
+button,select,summary {font:inherit;min-height:44px;color:inherit;font-weight:620}
+button,select {border:1px solid #9fbfba;border-radius:10px;background:#fffef9;padding:5px 9px;max-width:100%}
+button {cursor:pointer}
+button[aria-pressed=true] {background:var(--mint);border-color:#699886}
+button.accent {background:var(--green);color:#fff;border-color:var(--green)}
+button:disabled {opacity:.62;cursor:default}
+:focus-visible {outline:3px solid #275e8c;outline-offset:2px}
+label {display:grid;gap:4px;font-weight:620;min-width:0}
+.buttons {display:flex;gap:5px;flex-wrap:wrap}
+.flow-step {display:flex;gap:5px 7px;align-items:baseline;flex-wrap:wrap;font-size:clamp(1.15rem,2.8vw,1.65rem);margin:.55em 0}
+#stepcount {color:var(--dim);font-size:.75rem;font-variant-numeric:tabular-nums}
+.flow-arrow {color:var(--rose);font-weight:840}
+.context {color:var(--dim);line-height:1.52;margin:.6em 0;font-size:.92rem}
+details {border-top:1px solid var(--line);margin-top:10px}
+summary {cursor:pointer;padding:10px 0 5px}
+.settings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.check {display:flex;align-items:center;gap:8px;min-height:44px}
+.check input {width:1.2rem;height:1.2rem;accent-color:var(--green)}
+.lower {margin-top:clamp(10px,2vw,20px);grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+#circuit-diagram {display:block;width:min(100%,560px);height:auto;margin:auto}
+@media(min-width:1180px) {.lower {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.student-path {line-height:1.65;font-weight:660;overflow-wrap:anywhere;color:var(--green);background:var(--mint);padding:10px;border-radius:10px}
+.practice .buttons {margin-top:10px}
+.feedback {line-height:1.6;min-height:1.6em;margin-top:7px}
+.feedback[data-invalid=true] {color:#8c3126;font-weight:700}
+.paper-card {display:inline-flex;align-items:center;min-height:44px}
+footer {margin:12px 0;font-size:.88rem;line-height:1.6;color:var(--dim)}
+.sources {margin-top:0}
+.sources p {margin:0}
+.sources nav {display:flex;gap:0 16px;flex-wrap:wrap}
+.sources nav a {display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:680px) {
+  .main-panel,.lower {grid-template-columns:minmax(0,1fr)}
+  .viewport {height:clamp(280px,85vw,420px)}
+}
+@media(prefers-reduced-motion:reduce) {*,*::before,*::after {scroll-behavior:auto !important}}
+@media print {
+  :root{background:white;color:black}
+  .home,.scene,.trace,.practice,footer a{display:none}
+  .lower{display:block}
+  .map-box{border:none}
+  #circuit-diagram{max-width:115mm}
+}
+
+/* A classroom can start at the organ and the current direction; the practice
+   and inspection-only data are intentionally not expanded on first load. */
+.lab {padding-top:clamp(8px,1.55vw,21px)}
+.lab-head {margin-bottom:8px;justify-content:space-between}
+.lab-head h1 {flex:0 0 auto;font-size:clamp(1.42rem,3.4vw,2.25rem);margin:0}
+.trace {align-self:start;padding:12px clamp(11px,2vw,20px)}
+.trace-head {align-items:flex-end;gap:5px 10px}
+.start {flex:1 1 8rem}
+.diagram-link {display:inline-flex;min-height:44px;align-items:center;font-size:.91rem}
+.viewport {height:clamp(370px,calc(100svh - 176px),700px)}
+.camera-line {border-top:1px solid var(--line)}
+.camera-line .view-tag {position:static;background:none;border:0;padding:3px 0;font-size:.8rem}
+#angles {display:block;margin:.55em 0 0}
+#circuit-diagram {scroll-margin-top:12px}
+.lower>.practice {margin:0}
+.practice>summary {padding-top:6px;font-size:1.13rem;color:var(--green)}
+.practice:not([open])>summary {padding:3px 0;align-content:center}
+.trace .context:empty {display:none}
+@media(max-width:680px) {
+  .lab {padding:8px}
+  .viewport {height:clamp(280px,89vw,460px)}
+  .controls button,.camera-line button {padding-inline:7px;font-size:.9rem}
+  .trace .start select {width:100%}
+}
+@media(max-width:680px) and (max-height:700px) {
+  /* Keep the instrument, the longest active reading and Next in one view on
+     shorter phones without shrinking any touch target or overlaying labels. */
+  .viewport {height:clamp(202px,38svh,264px)}
+  .camera-line {padding-block:5px;row-gap:3px}
+  .trace .context {margin-block:.35em}
+}

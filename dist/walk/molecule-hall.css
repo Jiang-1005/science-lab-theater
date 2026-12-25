@@ -1,0 +1,26 @@
+.molecule-hall-controls{display:grid;gap:4px;padding:8px;border:1px solid #c5d1c3;border-radius:12px;background:#f8f9ef;color:#253c32;box-shadow:0 4px 16px #20382b35;font-size:12px}
+.molecule-hall-controls[hidden],.molecule-hall-controls [hidden]{display:none!important}
+.molecule-hall-status{font-weight:630;font-size:11px;color:#4c6151;text-align:center}
+.molecule-hall-readings{display:grid;gap:2px;font-variant-numeric:tabular-nums}
+.molecule-hall-readings output{padding:2px 4px;white-space:normal;overflow-wrap:normal;text-align:center}
+.molecule-hall-nav,.molecule-hall-turn{display:grid;gap:4px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.molecule-hall-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.molecule-hall-nav[data-near="true"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.molecule-hall-controls button{min-height:36px;padding:3px 2px;border:1px solid #b3c5b6;border-radius:7px;background:#eef3e8;color:#213d35;font-weight:650;font-size:12px}
+.molecule-hall-controls button:focus-visible{outline:2px solid #216b57;outline-offset:2px}
+.molecule-hall-controls button:disabled{opacity:.48}
+main[data-molecule-near] #live-bench-anchor{left:50%;bottom:8px;width:min(330px,calc(100% - 20px))}
+main[data-molecule-near] .touch-controls,main[data-molecule-near] .movement,main[data-molecule-near] .keys,main[data-molecule-near] .statusWidget{visibility:hidden!important}
+@media(max-width:650px),(pointer:coarse){.molecule-hall-controls button{min-height:44px}.molecule-hall-controls{padding:5px;gap:3px}.molecule-hall-controls .molecule-hall-readings output{font-size:11px}}
+
+.molecule-hall-settings,.molecule-hall-challenge{display:grid;gap:3px}.molecule-hall-selects,.molecule-hall-flags,.molecule-hall-presets,.molecule-hall-choices{display:grid;gap:3px}.molecule-hall-selects{grid-template-columns:repeat(2,minmax(0,1fr))}.molecule-hall-selects label{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;gap:3px}.molecule-hall-selects select{font-size:12px;min-height:36px;min-width:0;border:1px solid #b3c5b6;border-radius:6px;background:#fffefa;color:#213d35}
+.molecule-hall-flags{grid-template-columns:repeat(5,minmax(0,1fr))}.molecule-hall-presets,.molecule-hall-choices{grid-template-columns:repeat(4,minmax(0,1fr))}
+.molecule-hall-controls button[aria-pressed="true"]{background:#d0e4d7;border-color:#538b72;color:#184f40}
+.molecule-hall-challenge output{text-align:center;font-size:12px;color:#334d43}
+@media(max-width:650px),(pointer:coarse){.molecule-hall-selects select{min-height:44px}.molecule-hall-controls button{font-size:11px}.molecule-hall-controls .molecule-hall-settings button{min-height:44px}}
+
+.molecule-hall-history{display:grid;gap:3px;color:#253c32}
+.molecule-hall-history-title{font-size:12px;font-weight:650;text-align:center}
+.molecule-hall-history-list{margin:0;list-style:none;padding:0;max-height:min(96px,22vh);overflow:auto;overscroll-behavior:contain;display:grid;gap:4px;scrollbar-width:thin}
+.molecule-hall-history-list li{font-size:11px;line-height:1.3;background:#eef2e7;border-radius:7px;padding:5px 6px;overflow-wrap:anywhere}
+.molecule-hall-history-list strong{font-size:11px;color:#365a48}.molecule-hall-clear{display:flex;gap:4px}.molecule-hall-clear button{flex:1}
+.molecule-hall-clear [data-mol-action="clear-confirm"]{border-color:#ab6d5b;background:#f5e8df;color:#773f31}

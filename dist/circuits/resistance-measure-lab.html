@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>测未知电阻 · 科学实验剧场</title><link rel="stylesheet" href="resistance-measure-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="resistance-measure-core.js"></script><script defer src="resistance-measure-stage.js"></script><script defer src="resistance-measure-evidence.js"></script><script defer src="resistance-measure-lab.js"></script>
+</head><body><a class="skip" href="#rm-lab">跳到教具</a>
+<header class="mast"><a data-k12-return href="../learning/routes.html?route=electricity&amp;node=resistance-measure#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>两只表读到的，真能算出未知电阻吗？</h1><button id="rm-full" type="button">投屏全屏</button></div>
+<div class="lab" id="rm-lab">
+<section class="theater" aria-label="三维虚拟电表与接线台">
+<div class="tools primary-tools"><div class="buttons" role="group" aria-label="观察机位">
+<button id="rm-orbit" type="button" aria-pressed="true">自由 3D</button><button id="rm-front" type="button" aria-pressed="false">正面看指针</button><button id="rm-top" type="button" aria-pressed="false">俯视接线</button><button id="rm-switch" type="button" aria-pressed="false">近看开关</button>
+</div><div class="buttons quick-compare" role="group" aria-label="接线对照与开关">
+<button id="rm-power" type="button" class="primary" aria-pressed="false">闭合开关</button><button id="rm-template" type="button">测样品两端</button><button id="rm-wrong" type="button">伏表跨电源</button>
+</div><button id="rm-exit" type="button" hidden>退出全屏</button></div>
+<div class="viewport" id="rm-viewport"><canvas id="rm-canvas" tabindex="0" aria-label="拖动或用方向键环视；点可见端子接线，点电源翘板 I 接通或 O 断开"></canvas><div id="rm-fallback" hidden></div></div>
+<div class="readouts" id="rm-overview"></div>
+<div class="bench-feedback"><p id="rm-message" class="hint" role="status"></p><p id="rm-error" class="error" role="alert" hidden></p><p id="rm-port-status" class="hint" role="status"></p></div>
+</section>
+<aside class="panel" aria-label="电源设定和端子接线">
+<details class="bench-more"><summary>电源、样品与串联电阻</summary>
+<form id="rm-setup" novalidate autocomplete="off">
+<div class="fields">
+<label for="rm-volts">虚拟电源 <small>V</small></label><input id="rm-volts" type="text" inputmode="decimal" value="3">
+<label for="rm-sample">这次样品</label><select id="rm-sample"><option value="x1">样品甲</option><option value="x2">样品乙</option><option value="x3">样品丙</option></select>
+<label for="rm-limiter">串联参照电阻</label><select id="rm-limiter"><option value="5">5 Ω</option><option value="10" selected>10 Ω</option><option value="30">30 Ω</option></select>
+</div><div class="buttons"><button id="rm-apply" type="submit">应用设置</button><button id="rm-three" type="button">电源 3 V</button><button id="rm-six" type="button">电源 6 V</button></div>
+</form>
+</details>
+<details class="advanced"><summary>端子按钮与连线表</summary><p class="hint">断开开关后，先选一个端子，再选另一个。可直接点三维端子；电源翘板 I 接通，O 断开，也可用按钮。</p>
+<div id="rm-ports" class="ports" role="group" aria-label="接线端子"></div><div class="buttons"><button type="button" id="rm-cancel-wire" disabled>取消所选</button><button id="rm-unwire" type="button">清空连线</button></div>
+<div id="rm-wires" class="wires" aria-label="当前连线"></div></details>
+<details class="bench-more"><summary>更多视角与数字显示</summary>
+<div class="tools camera"><div class="buttons">
+<button id="rm-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="rm-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="rm-view-reset" type="button">复位视角</button>
+</div><label><input id="rm-digital" type="checkbox" checked>辅助数字读数</label><span id="rm-angle" class="hint"></span></div>
+</details>
+</aside>
+<details class="evidence" aria-label="读数记录和核算"><summary>读数记录与核算</summary>
+<div class="tools"><h2>两次读数，是同一个对象吗？</h2><div class="buttons">
+<button id="rm-store" type="button">存这一组读数</button><button id="rm-graph" type="button" aria-pressed="false">显示 U–I 图</button></div></div>
+<form id="rm-verify-form" novalidate autocomplete="off"><div class="time-in">
+<label for="rm-guess">未知电阻 <small>Ω</small></label><input id="rm-guess" type="text" inputmode="decimal" placeholder="用同一样品两次读数算"><button id="rm-verify" type="submit">核对</button></div>
+<p class="hint" role="status" id="rm-verify-status"></p></form>
+<div id="rm-evidence"></div>
+</details>
+</div>
+<footer><details><summary>模型边界</summary><p>虚拟低压欧姆电路，固定温度。电流表与电压表按理想内阻处理；这页不替代真实仪表选择、接线和实物安全教学。</p></details><a data-k12-return href="../learning/routes.html?route=electricity&amp;node=resistance-measure#route-workbench">返回知识路径</a></footer>
+<p class="hint" id="rm-full-status" role="status"></p>
+</main><script src="../learning/k12-bench-return.js"></script>
+</body></html>

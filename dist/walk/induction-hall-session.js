@@ -1,0 +1,264 @@
+/* Reversible on-table classroom visit for the original ideal magnetic induction
+ * visual model. No separate renderer or simulated electrical measurements. */
+(function(g,f){'use strict';const api=f();if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceInductionHallSession=api;})(globalThis,function(){
+'use strict';
+const F=Object.freeze,finite=(...a)=>a.every(Number.isFinite),same=(a,b)=>a?.length===b?.length&&a.every((x,i)=>x===b[i]),clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n)),
+ visible=o=>{for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;},within=(o,r)=>{for(let p=o;p;p=p.parent)if(p===r)return true;return false;},
+ defaultPose=()=>({azimuth:344,elevation:24,zoom:1}),plain=e=>!e.defaultPrevented&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,root,canvas,scope,retireCircuit,returnFocus}={}){
+ if(!T?.Raycaster||!world?.isScene||!core?.advance||!orbit?.turn||!support?.install||!root?.ownerDocument||!root.parentElement||renderer?.domElement!==canvas||typeof scope!=='function'||typeof retireCircuit!=='function'||typeof returnFocus!=='function')return null;
+ const doc=root.ownerDocument,main=root.parentElement,V=(...a)=>new T.Vector3(...a),board=circuit?.root?.getObjectByName('Original series board coordinate scale'),deck=circuit?.root?.getObjectByName('Inset nonconductive board');
+ let adapt=null,model=null,rootMesh=null;const bindings=new Map();
+ function makeSupport(){if(adapt)return true;adapt=support.install({T,world,circuit,transformer,core,donor,orbit,document:doc,renderer,scope,retireCircuit});if(!adapt)return false;model=adapt.model;rootMesh=model.root;return !!rootMesh;}
+ let active=false,image=false,dead=false,view='front',pose=defaultPose(),field=false,receipt=null,pending=null,queued=null,held=null,lastPlan=null;
+ let q=core.solve(core.defaults),notice='',clockTime=0,visits=0,finder=null,historyOpen=false,rows=[],recordIntent=null,recordEpoch=0;const HOLD_MS=85,MAX_STEP_MS=250,NOTEBOOK_LIMIT=10;
+ const node=(tag,id,label)=>{const e=doc.createElement(tag);if(id)e.id=id;if(label!=null)e.textContent=label;return e;};
+ const make=(id,label,fn)=>{const b=node('button',id,label);b.type='button';b.addEventListener('click',fn);return b;};
+ const panel=node('section','induction-hall-controls'),entry=make('induction-hall-entry','磁铁与线圈',()=>activate());
+ panel.setAttribute('aria-label','磁铁与线圈，同场景理想磁通模型');
+ const toolbar=node('div','induction-hall-toolbar'),heading=node('strong',null,'磁铁与线圈'),back=make('induction-hall-back','返回电路台',()=>deactivate(true)),modeButtons=[];
+ for(const [k,t] of [['front','仪表'],['orbit','转视角'],['ruler','刻尺'],['coil','线圈']])modeButtons.push([k,make('induction-hall-'+k,t,()=>setView(k))]);
+ toolbar.append(heading,...modeButtons.map(x=>x[1]),back);
+ const setting=node('div','induction-hall-setting'),fields=new Map(),committedFields=new Map();
+ for(const [k,t,step] of [['turns','匝数','1'],['radius','半径 cm','0.1']]){
+   const label=node('label',null,t),input=node('input','induction-hall-'+k);input.type='number';input.min=String(core.limits[k][0]);input.max=String(core.limits[k][1]);input.step=step;input.inputMode='decimal';input.setAttribute('aria-label',t);
+   label.append(input);setting.append(label);fields.set(k,input);
+   input.addEventListener('change',()=>request({[k]:input.value}));
+ }
+ const pole=make('induction-hall-pole','',()=>request({polarity:-q.params.polarity})),arrows=make('induction-hall-field','磁场示意',()=>setField(!field));
+ setting.append(pole,arrows);
+ const values=node('div','induction-hall-values'),reading=node('output','induction-hall-reading'),distance=node('output','induction-hall-distance'),speed=node('output','induction-hall-speed'),flux=node('output','induction-hall-flux'),hint=node('small','induction-hall-hint');
+ hint.setAttribute('aria-live','polite');values.append(distance,speed,flux,reading);
+ const recordBar=node('div','induction-hall-record-bar'),save=make('induction-hall-save','记一刻',e=>saveRecord(e)),recordsButton=make('induction-hall-records','记录 0/10',()=>toggleHistory());
+ recordsButton.setAttribute('aria-controls','induction-hall-history');recordsButton.setAttribute('aria-expanded','false');recordBar.append(save,recordsButton,hint);
+ const history=node('section','induction-hall-history'),header=node('div'),historyClose=make('induction-hall-history-close','关闭',()=>closeHistory(true)),list=node('ol','induction-hall-record-list');
+ header.append(node('strong',null,'模型计算记录 · 非伏安、非实测'),historyClose);history.append(header,list);history.hidden=true;panel.append(toolbar,setting,values,recordBar,history);entry.hidden=panel.hidden=true;main.append(entry,panel);
+ save.addEventListener('pointerdown',e=>armRecord(e,'pointer'));save.addEventListener('pointerup',e=>releaseRecord(e,'pointer'));save.addEventListener('pointercancel',invalidateRecord);save.addEventListener('lostpointercapture',()=>{if(recordIntent&&!recordIntent.released)invalidateRecord();});
+ save.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')armRecord(e,'key');});save.addEventListener('keyup',e=>{if(e.key===' ')releaseRecord(e,'key');});save.addEventListener('blur',invalidateRecord);
+ const fmt=n=>n!==0&&Math.abs(n)<.0005?n.toExponential(2):String(Number(n.toFixed(3))),snum=n=>(n>0?'+':'')+fmt(n);
+ function rect(e){const a=e?.getBoundingClientRect?.();return a&&finite(a.left,a.top,a.width,a.height)&&a.width>0&&a.height>0?{left:a.left,top:a.top,width:a.width,height:a.height,right:a.left+a.width,bottom:a.top+a.height}:null;}
+ const rkey=r=>r?[r.left,r.top,r.width,r.height].join('|'):'';
+ function mounted(s){const t=circuit.root,anchor=s?.anchor;return !!(t?.parent&&world.getObjectById(t.id)===t&&board?.parent===t&&deck?.parent===t&&visible(t)&&visible(deck)&&anchor&&world.getObjectById(anchor.id)===anchor&&within(anchor,t)&&s.door&&s.rects===s.door.rects);}
+ function gate(s){return !dead&&s.scene===world&&s.renderer===renderer&&s.focused!==false&&!s.moving&&!s.drag&&!s.inspection&&!s.screenDrag&&!transformer?.blocks&&mounted(s);}
+ function eligible(){const s=scope();return gate(s)&&s.ready===true&&(!active||adapt?.active&&adapt.mount.parent===circuit.root&&visible(adapt.mount)&&!board.visible);}
+ function finderEligible(){const s=scope();return gate(s)&&s.finderEligible===true&&!active&&!image&&board.visible===true;}
+ function cssVisible(o){for(let e=o;e&&e!==doc;e=e.parentElement){const c=doc.defaultView?.getComputedStyle?.(e);if(e.hidden||!c||c.display==='none'||['hidden','collapse'].includes(c.visibility)||Number(c.opacity)<.98)return false;}return true;}
+ function surface(on=true,forFinder=false){
+   if(!(forFinder?finderEligible():eligible())||doc.hidden||doc.visibilityState==='hidden'||doc.hasFocus?.()===false||on&&!active||root.hidden||canvas.hidden||root.isConnected===false||canvas.isConnected===false||!cssVisible(canvas)||
+      renderer.domElement!==canvas||renderer.getRenderTarget?.()!=null||renderer.getScissorTest?.()===true)return null;
+   const r=rect(root),c=rect(canvas),p=on?rect(panel):null,bar=rect(main.querySelector('.topbar')),gl=renderer.getContext?.(),frame=renderer.info?.render?.frame,vp=doc.defaultView?.visualViewport,w=gl?.drawingBufferWidth,h=gl?.drawingBufferHeight;
+   if(!r||rkey(r)!==rkey(c)||r.width<90||r.height<90||on&&(!p||!cssVisible(panel))||!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||!Number.isSafeInteger(frame)||!finite(w,h)||w<=0||h<=0||vp&&(vp.scale!==1||vp.offsetLeft||vp.offsetTop))return null;
+   return {r,p,bar,gl,frame,w,h,key:[rkey(r),rkey(p),rkey(bar),w,h].join(';')};
+ }
+ function area(s){const r=s.r,l=8,t=s.bar?Math.max(8,Math.ceil(s.bar.bottom-r.top+4)):8,b=Math.min(r.height-8,Math.floor(s.p.top-r.top-4)),w=r.width-16,h=b-t;return w>=90&&h>=84?{l,t,w,h}:null;}
+ function onCanvas(x,y,s){if(!finite(x,y)||x<s.r.left||y<s.r.top||x>=s.r.right||y>=s.r.bottom)return false;const o=doc.elementFromPoint?.(x,y);return o===canvas||o===root;}
+ const poseKey=()=>[view,pose.azimuth,pose.elevation,pose.zoom,field,view==='ruler'?(held?.anchor??queued?.to.params.distance??q.params.distance):null].join('|');
+ const camPose=c=>[...c.matrixWorld.elements,...c.projectionMatrix.elements];
+ function localState(o){o.updateWorldMatrix(true,false);const g=o.geometry,a=g?.attributes?.position,m=o.material;
+   return {o,parent:o.parent,g,a,version:a?.version,m,map:m?.map,texVer:m?.map?.version,index:g?.index,indexVersion:g?.index?.version,matrix:[...o.matrixWorld.elements]};}
+ function unchanged(x){const o=x?.o;if(!o||!visible(o)||!within(o,rootMesh)||o.parent!==x.parent||o.geometry!==x.g||o.geometry?.attributes?.position!==x.a||x.a?.version!==x.version||o.geometry?.index!==x.index||x.index?.version!==x.indexVersion||o.material!==x.m||o.material?.map!==x.map||x.map?.version!==x.texVer||o.material?.visible===false||o.material?.colorWrite===false)return false;o.updateWorldMatrix(true,false);return same(x.matrix,o.matrixWorld.elements);}
+ function named(o,n){for(let p=o;p;p=p.parent)if(p.name===n)return true;return false;}
+ function category(o){
+   if(o.name==='needle-tip')return 'needle';if(o.name==='meter-dial')return 'dial';if(/^metric-tape-(?:front|back)$/.test(o.name))return 'tape';
+   if(model.isGripTarget(o,'ruler'))return model.isGripTarget(o,'orbit')?'grip':'ruler-grip';
+   if(named(o,'physical-coil')&&o.material?.transparent!==true)return 'coil';return null;
+ }
+ function bind(){
+   const live=new Set();rootMesh.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.position?.count||!category(o))return;live.add(o);if(bindings.has(o))return;
+     const old=o.onAfterRender;bindings.set(o,old);
+     o.onAfterRender=function(r,s,c,...rest){old?.call(this,r,s,c,...rest);
+       if(pending&&r===renderer&&s===world&&c===pending.cam&&visible(o)&&o.material?.visible!==false&&o.material?.colorWrite!==false){const rendered=rest[1];if(rendered&&rendered!==o.material)return;pending.submitted.set(o,localState(o));}};
+   });for(const [o,f] of bindings)if(!live.has(o)){o.onAfterRender=f;bindings.delete(o);}
+ }
+ function metadataIs(n){const m=model.metadata,p=n.params,pack=rootMesh.getObjectByName('magnet-carriage');if(!m||!pack||pack.position.x!==p.distance||pack.userData.distance!==p.distance||m.distance!==p.distance||m.radius!==p.radius||m.turns!==p.turns||m.polarity!==p.polarity||m.reading!==n.reading||m.linkedFlux!==n.linkedFlux||m.perTurnFlux!==n.perTurnFlux||m.status!==n.status)return false;
+   let count=0,yes=true;rootMesh.traverse(o=>{if(o.name==='signed-needle'){count++;yes&&=o.userData.reading===n.reading&&o.userData.sign===Math.sign(n.reading)&&Math.abs(o.rotation.z+1.13*n.reading/(Math.abs(n.reading)+2))<1e-10;}});return count===2&&yes;}
+ function hitAt(o,local,p,s){const pt=o.localToWorld(local.clone()).project(p.cam);if(!finite(pt.x,pt.y,pt.z)||Math.max(Math.abs(pt.x),Math.abs(pt.y),Math.abs(pt.z))>=1)return false;
+   const x=s.r.left+(pt.x+1)*s.r.width/2,y=s.r.top+(1-pt.y)*s.r.height/2;return onCanvas(x,y,s)&&adapt.hit(x,y,p.cam,s.r)?.object===o;}
+ // Probe actual original mesh surfaces, including numbered tape UV positions;
+ // center-of-box hit proxies are deliberately not accepted.
+ function witness(p,s,types){
+   for(const [o,snap] of p.submitted){if(!types.includes(category(o))||!unchanged(snap))continue;const a=o.geometry.attributes.position,I=o.geometry.index,len=I?.count??a.count;
+     const pts=[];
+     if(category(o)==='tape')for(const cm of [0,5,10,15,20,25])for(const dx of [-.009,0,.009]){const u=(cm+.41)/25.82;pts.push(V((o.name.endsWith('back')?1-u:u)-.5+dx,.5-.713,0));}
+     else{
+       const stride=Math.max(3,Math.floor(len/38)*3);for(let i=0;i+2<len;i+=stride){const z=V();for(let j=0;j<3;j++)z.add(V().fromBufferAttribute(a,I?I.getX(i+j):i+j));pts.push(z.multiplyScalar(1/3));}
+     }
+     for(const pt of pts)if(hitAt(o,pt,p,s))return {o,pt,snap};
+   }return null;
+ }
+ function required(v){return v==='front'?[['dial'],['needle'],['grip']]:v==='ruler'?[['tape'],['ruler-grip','grip']]:v==='coil'?[['coil']]:[['grip','coil','dial','tape']];}
+ function valid(blocking=false){const s=surface(),r=receipt;if(!s||!r||queued||pending||r.q!==q||r.mode!==view||s.key!==r.surface.key||s.gl!==r.surface.gl||s.frame!==r.surface.frame||r.viewKey!==poseKey()||!same(r.camera,camPose(r.cam))||adapt.current()?.q!==q||!metadataIs(q))return false;
+   return r.witnesses.every(w=>unchanged(w.snap)&&(!blocking||hitAt(w.o,w.pt,r,s)));
+ }
+ function healthy(){return !historyOpen&&valid(true);}
+ function clear(){pending=receipt=null;lastPlan=null;recordEpoch++;invalidateRecord();}
+ function release(){const g=held;held=null;if(g)try{if(root.hasPointerCapture?.(g.id))root.releasePointerCapture(g.id);}catch(_){};}
+ function rest(){const n=core.solve({...q.params,speed:0});return n.ok?n:q;}
+ function revoke(reason='当前画面未确认'){
+   cancelFinder();release();clear();queued=q.params.speed!==0?{from:q,to:rest(),kind:'rest'}:null;notice=reason;updateNav();return false;
+ }
+ function finderAvailable(){return !finder&&!held&&finderEligible()&&!!surface(false,true);}
+ function requestFinder(){
+   if(!finderAvailable()||!eligible())return false;const z=surface(false),s=scope();if(!z||!Array.isArray(s.seat)||s.seat.length!==4||!s.seat.every(Number.isFinite))return false;
+   circuit.root.updateWorldMatrix(true,false);finder={gl:z.gl,key:z.key,frame:z.frame,seat:[...s.seat],door:s.door,rects:s.rects,anchor:s.anchor,table:circuit.root,matrix:[...circuit.root.matrixWorld.elements],q,visits};updateNav();return true;
+ }
+ function finderCurrent(f,after=false){
+   const z=surface(false),s=scope();circuit.root.updateWorldMatrix(true,false);
+   return !!(f&&z&&!active&&!image&&!held&&eligible()&&board.visible&&f.q===q&&f.visits===visits&&f.gl===z.gl&&f.key===z.key&&same(f.seat,s.seat)&&f.door===s.door&&f.rects===s.rects&&f.anchor===s.anchor&&f.table===circuit.root&&same(f.matrix,circuit.root.matrixWorld.elements)&&z.frame===f.frame+(after?1:0));
+ }
+ function cancelFinder(){finder=null;}
+ function finishFinder(presented,beforeFrame){
+   const f=finder;cancelFinder();return !!(f&&presented&&beforeFrame===f.frame&&finderCurrent(f,true)&&scope().currentOrdinary===true&&circuit.state?.()&&activate());
+ }
+ function activate(){
+   if(active||image||finder||!eligible()||scope().currentOrdinary!==true||!surface(false)||!circuit.state?.()||!makeSupport())return false;
+   q=rest();view='front';pose=defaultPose();field=false;queued=null;clear();notice='';
+   if(!adapt.enter(q))return false;active=image=true;visits++;
+   root.classList.add('induction-hall-near');entry.hidden=entry.disabled=true;panel.hidden=false;returnFocus();updateNav();return true;
+ }
+ function deactivate(refocus=false){
+   cancelFinder();if(!active)return false;closeHistory();release();active=false;clear();queued=null;q=rest();adapt?.exit();root.classList.remove('induction-hall-near');panel.hidden=true;entry.hidden=entry.disabled=true;if(refocus)returnFocus();return true;
+ }
+ function ordinaryDraw(){if(!active){image=false;updateNav();}}
+ function updateNav(){
+   if(finder&&!finderCurrent(finder))cancelFinder();
+   const open=!active&&!image&&!finder&&scope().currentOrdinary===true&&!!surface(false)&&!!circuit.state?.();entry.hidden=entry.disabled=!open;panel.hidden=!active;
+   if(!open&&!active&&doc.activeElement===entry)returnFocus();
+   const fresh=active&&!historyOpen&&valid(),edit=fresh&&!held&&view!=='ruler';
+   for(const [k,b] of modeButtons){b.disabled=historyOpen||!!held||!active||(!fresh&&k!=='front');b.setAttribute('aria-pressed',String(view===k));}
+   for(const [k,input] of fields){
+     const v=String(q.params[k]),newCommitted=committedFields.get(k)!==v;
+     if(doc.activeElement!==input||!edit||newCommitted){input.value=v;if(newCommitted||!edit)input.removeAttribute('aria-invalid');}
+     committedFields.set(k,v);input.disabled=!edit;
+   }
+   pole.disabled=!edit;pole.textContent=q.params.polarity===1?'N 极朝线圈':'S 极朝线圈';arrows.disabled=!fresh||!!held||view==='ruler';arrows.setAttribute('aria-pressed',String(field));
+   const dash='—';distance.textContent=fresh?'轴距 '+fmt(q.params.distance)+' cm':'轴距 '+dash;
+   speed.textContent=fresh?'轴速 '+snum(q.effectiveSpeed)+' cm/s':'轴速 '+dash;
+   flux.textContent=fresh?'相对磁通 '+snum(q.linkedFlux):'相对磁通 '+dash;
+   reading.textContent=fresh&&view==='front'?'相对感应 '+snum(q.reading):'相对感应 '+dash;
+   save.disabled=!(fresh&&view==='front'&&!held&&!invalidDraft());recordsButton.disabled=!active||!eligible();if(!fresh)invalidateRecord();
+   hint.textContent=!active?'':historyOpen?'查看记录':queued?'等待新画面':!fresh?notice||'等待实际模型画面':invalidDraft()?notice||'参数未应用':view==='ruler'?'拖实体滑座；仪表在全景中':view==='coil'?'原线圈近看 · 模型量，非实测':view==='orbit'?'拖握柄移动；拖空处转视角':q.status==='blocked'?'已到轴距边界，反向拖动':held?'松手即停 · R 记当前帧':'拖握柄改变磁通 · 相对量，非伏安';
+ }
+ function invalidateRecord(){if(recordIntent)recordIntent.invalid=true;}
+ function invalidDraft(){return [...fields.values()].some(input=>input.getAttribute('aria-invalid')==='true');}
+ function canRecord(){return !historyOpen&&view==='front'&&!invalidDraft()&&healthy();}
+ function armRecord(e,source){
+   const s=surface(),p=receipt,ok=plain(e)&&!e.repeat&&finite(e.timeStamp)&&!held&&canRecord()&&s&&
+    (source==='key'||e.pointerId!=null&&finite(e.pointerId)&&e.isPrimary===true&&e.button===0&&e.buttons===1&&['mouse','touch','pen'].includes(e.pointerType));
+   recordIntent={source,invalid:!ok,stamp:e.timeStamp,id:e.pointerId,type:e.pointerType,key:e.key,epoch:recordEpoch,q,layout:s?.key,gl:s?.gl,camera:p?.camera,released:source==='key'&&e.key==='Enter'};
+ }
+ function releaseRecord(e,source){const i=recordIntent;if(!i||i.source!==source)return;
+   if(!plain(e)||!finite(e.timeStamp)||e.timeStamp<i.stamp||(source==='pointer'?(e.pointerId!==i.id||e.pointerType!==i.type||e.isPrimary!==true||e.button!==0||e.buttons!==0):e.key!==i.key)){i.invalid=true;return;}
+   i.stamp=e.timeStamp;i.released=true;
+ }
+ function saveRecord(e,shortcut=false){
+   const i=recordIntent;recordIntent=null;if(!plain(e)||!canRecord()||(!shortcut&&held))return false;
+   if(!shortcut){
+    const s=surface(),p=receipt;
+    if(i){if(i.invalid||!i.released||i.q!==q||i.epoch!==recordEpoch||i.layout!==s?.key||i.gl!==s?.gl||!same(i.camera,p?.camera)||!finite(e.timeStamp)||e.timeStamp<i.stamp||(i.source==='key'?e.detail!==0:!(e.detail>0)||finite(e.pointerId)&&e.pointerId>=0&&e.pointerId!==i.id||e.pointerType&&e.pointerType!==i.type))return false;}
+    else if(e.detail!==0)return false;
+   }
+   // Original 10-entry notebook behavior: retain immutable exact current
+   // model observations, replacing the oldest only when the limit is full.
+   rows=[q,...rows].slice(0,NOTEBOOK_LIMIT);renderHistory();return true;
+ }
+ function renderHistory(){recordsButton.textContent='记录 '+rows.length+'/'+NOTEBOOK_LIMIT;recordsButton.title=rows.length===NOTEBOOK_LIMIT?'再次记录将替换最早一条':'只记录已呈现的虚拟模型帧';list.replaceChildren(...rows.map((n,i)=>{const li=node('li',null,(i+1)+' · '+(n.params.polarity===1?'N':'S')+' 极 · '+fmt(n.params.distance)+' cm · '+snum(n.effectiveSpeed)+' cm/s · '+n.params.turns+' 匝 · 半径 '+fmt(n.params.radius)+' cm · 相对磁通 '+snum(n.linkedFlux)+' · 相对感应 '+snum(n.reading));return li;}));}
+ function toggleHistory(){if(historyOpen)return closeHistory(true);if(!active||!eligible())return false;revoke();historyOpen=true;history.hidden=false;recordsButton.setAttribute('aria-expanded','true');historyClose.focus({preventScroll:true});updateNav();return true;}
+ function closeHistory(refocus=false){if(!historyOpen)return false;historyOpen=false;history.hidden=true;recordsButton.setAttribute('aria-expanded','false');clear();if(refocus){recordsButton.focus({preventScroll:true});updateNav();}return true;}
+ function request(claim){if(held||view==='ruler'||!healthy())return false;const n=core.solve({...q.params,...claim,speed:0});if(!n.ok){notice=n.message;fields.get(n.field)?.setAttribute('aria-invalid','true');invalidateRecord();updateNav();return false;}
+   notice='';for(const input of fields.values())input.removeAttribute('aria-invalid');
+   if(core.sameSettings(q.params,n.params)){for(const [k,input] of fields)input.value=String(q.params[k]);updateNav();return true;}
+   queued={from:q,to:n,kind:'setting'};clear();updateNav();return true;}
+ function setView(next){if(held||historyOpen||!active||!eligible()||!['front','orbit','ruler','coil'].includes(next)||next!=='front'&&!healthy())return false;if(queued&&queued.kind!=='rest')return false;view=next;pose=defaultPose();if(next==='ruler')field=false;clear();returnFocus();updateNav();return true;}
+ function setField(next){if(held||view==='ruler'||!healthy()||typeof next!=='boolean')return false;field=next;clear();updateNav();return true;}
+ function cameraFor(s,a){
+   const cam=adapt.eye();if(!cam)return null;
+   // The actual bench blocks the underside; do not advertise a fictitious
+   // under-table view. The fixed physical apparatus remains on the inlay.
+   if(cam.position.y<=new T.Box3().setFromObject(deck,true).max.y+.004)return null;
+   const ux=(cam.right-cam.left)/a.w,uy=(cam.top-cam.bottom)/a.h;
+   cam.left-=a.l*ux;cam.right=cam.left+s.r.width*ux;cam.top+=a.t*uy;cam.bottom=cam.top-s.r.height*uy;
+   cam.updateProjectionMatrix();cam.updateMatrixWorld(true);return cam;
+ }
+ function prepare(now){
+   if(!active)return null;if(finite(now))clockTime=Math.max(clockTime,now);
+   if(historyOpen){if(!surface())deactivate();return null;}
+   const s=surface(),a=s&&area(s);if(!s||!a){deactivate();return null;}
+   if(held&&(clockTime-held.lastMove>=HOLD_MS)&&!queued&&q.params.speed!==0){queued={from:q,to:rest(),kind:'rest'};clear();}
+   const target=queued?.to??q,vkey=poseKey(),key=s.key+';'+vkey;
+   // Explicitly re-prepare after a state/view/size change or externally
+   // modified model. A stable classroom frame reuses the exact fitted model.
+   if(!lastPlan||lastPlan.q!==target||lastPlan.key!==key||!metadataIs(target)){
+     const camera={...pose,...(view==='ruler'?{rulerAnchor:held?.anchor??target.params.distance}:{})};
+     if(!adapt.prepare(target,{view,camera,showField:field,width:a.w,height:a.h})){revoke('模型未能定位');return null;}lastPlan={q:target,key};
+   }
+   const cam=cameraFor(s,a);if(!cam){revoke('真实台面限制了该视角');return null;}
+   bind();pending={q:target,cam,surface:s,viewKey:vkey,mode:view,camera:camPose(cam),submitted:new Map()};return pending;
+ }
+ function present(p){
+   const s=surface();if(!p||pending!==p||!s||s.key!==p.surface.key||s.gl!==p.surface.gl||s.frame!==p.surface.frame+1||p.viewKey!==poseKey()||!same(p.camera,camPose(p.cam))||!(renderer.info?.render?.triangles>0)||adapt.current()?.q!==p.q||!metadataIs(p.q))return revoke('当前帧未提交');
+   let witnesses=[];const previous=receipt;
+   if(previous&&previous.q===p.q&&same(previous.camera,p.camera)&&previous.mode===p.mode&&previous.surface.key===s.key&&previous.witnesses.every(w=>p.submitted.has(w.o)&&unchanged(w.snap))){
+     witnesses=previous.witnesses.map(w=>({o:w.o,pt:w.pt,snap:p.submitted.get(w.o)}));
+   }else{
+     for(const types of required(view)){const w=witness(p,s,types);if(!w)return revoke('实体观测被遮挡或未提交');witnesses.push(w);}
+   }
+   // No data is authoritative until the same physical ruler/grip/needle
+   // has actually been submitted by the host and passes the complete-world
+   // occlusion and DOM ray for this frame.
+   if(!witnesses.every(w=>unchanged(w.snap)&&hitAt(w.o,w.pt,p,s)))return revoke('当前实体观测不可见');
+   if(queued){if(queued.from!==q||queued.to!==p.q)return revoke();q=queued.to;queued=null;}
+   if(p.q!==q)return revoke();
+   receipt={...p,surface:s,witnesses};pending=null;updateNav();return true;
+ }
+ function terminal(e,g,up=false){const s=surface();let capture=false;try{capture=root.hasPointerCapture?.(g.id)===true;}catch(_){}
+   return held===g&&capture&&s&&s.gl===g.gl&&s.key===g.key&&e.isPrimary===true&&e.pointerId===g.id&&e.pointerType===g.type&&plain(e)&&finite(e.clientX,e.clientY,e.timeStamp)&&e.timeStamp>=g.stamp&&e.buttons===(up?0:1)&&(up?e.button===0:[0,-1].includes(e.button))&&onCanvas(e.clientX,e.clientY,s);}
+ function pointerDown(e){
+   if(finder)cancelFinder();if(!active)return image;if(historyOpen)return true;if(held){if(e.pointerId!==held.id)revoke('多点触摸已停止');return true;}
+   const s=surface();if(!s||!healthy()||!plain(e)||!onCanvas(e.clientX,e.clientY,s)||e.isPrimary!==true||!['mouse','pen','touch'].includes(e.pointerType)||e.button!==0||e.buttons!==1||!finite(e.pointerId,e.timeStamp))return true;
+   const r=receipt,grip=adapt.grip(e.clientX,e.clientY,r.cam,s.r);
+   if(view==='ruler'&&!grip||view==='coil'&&!grip)return true;
+   if(grip&&(!r.submitted.has(grip.object)||!unchanged(r.submitted.get(grip.object))))return true;
+   try{root.focus({preventScroll:true});root.setPointerCapture(e.pointerId);if(root.hasPointerCapture?.(e.pointerId)!==true)return true;}catch(_){return true;}
+   held={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,stamp:e.timeStamp,origin:e.timeStamp,lastMove:clockTime,key:s.key,gl:s.gl,grip,anchor:view==='ruler'?q.params.distance:null,started:false};
+   e.preventDefault?.();updateNav();return true;
+ }
+ function pointerMove(e){
+   if(!active)return image;const g=held;if(!g||e.pointerId!==g.id)return true;if(!terminal(e,g)||e.getCoalescedEvents?.().some(x=>x.buttons!==1||![0,-1].includes(x.button)||x.pointerId!==g.id||!finite(x.timeStamp))){revoke('手势已取消');return true;}
+   if(queued||pending)return true; // One still-unsubmitted change cannot authorize another.
+   if(!healthy()){revoke('手势对应画面已失效');return true;}
+   if(!g.grip){const dx=e.clientX-g.x,dy=e.clientY-g.y;g.x=e.clientX;g.y=e.clientY;g.stamp=e.timeStamp;
+     if(dx||dy){view='orbit';const next=orbit.turn(pose,-dx*.5,0);pose={azimuth:next.azimuth,elevation:clamp(pose.elevation+dy*.4,1,82),zoom:1};clear();}updateNav();return true;}
+   const den=g.grip.ax**2+g.grip.ay**2,along=((e.clientX-g.x)*g.grip.ax+(e.clientY-g.y)*g.grip.ay)/den,px=Math.abs(along)*Math.sqrt(den);
+   if(!finite(along)||px<(g.started?.18:g.type==='touch'?3:2))return true;
+   const dt=Math.min(MAX_STEP_MS,e.timeStamp-g.stamp)/1000;if(!(dt>0))return true;
+   // Only a timestamped real signed move can advance the existing model.
+   // A delayed release, missing frame or gap cannot infer an unseen pulse.
+   const n=core.advance({...q.params,speed:clamp(along/dt,...core.limits.speed)},dt);if(!n.ok){revoke();return true;}
+   g.started=true;g.x=e.clientX;g.y=e.clientY;g.stamp=e.timeStamp;g.lastMove=clockTime;
+   if(n.params.distance!==q.params.distance||n.effectiveSpeed!==q.effectiveSpeed){queued={from:q,to:n,kind:'drag'};clear();updateNav();}
+   return true;
+ }
+ function pointerEnd(e,type){
+   if(!active)return image;const g=held;if(!g||e.pointerId!==g.id)return true;
+   if(type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)===true)return true;
+   if(type!=='pointerup'||!terminal(e,g,true)){revoke('手势已取消');return true;}
+   // Never consume release coordinates, never commit a move that did not
+   // own a rendered frame. Keep only last already-presented distance.
+   release();clear();queued=q.params.speed!==0?{from:q,to:rest(),kind:'rest'}:null;updateNav();return true;
+ }
+ function secondContact(e){if(finder)cancelFinder();if(held&&e.pointerId!==held.id){revoke('多点触摸已停止');return true;}return false;}
+ function key(e){if(finder&&!e.defaultPrevented&&!e.isComposing)cancelFinder();if(!active&&!image)return false;const own=e.target&&panel.contains(e.target);if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return !!own;
+   const k=String(e.key||'').toLowerCase();if(k==='escape'&&!e.shiftKey){if(historyOpen)closeHistory(true);else if(held)revoke();else if(active)deactivate(true);e.preventDefault?.();return true;}
+   if(own)return true;if(k==='r'&&active&&!historyOpen&&!e.repeat&&plain(e)&&canRecord()){saveRecord(e,true);e.preventDefault?.();return true;}if(e.target?.matches?.('input,select,textarea,button,[contenteditable]'))return false;
+   if(!['w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown','home',' ','+','-','='].includes(k))return false;e.preventDefault?.();
+   if(!active||held||!healthy())return true;if(k==='home')setView('front');else{
+     const step=e.shiftKey?30:15,a={arrowleft:[step,0],arrowright:[-step,0],arrowup:[0,step],arrowdown:[0,-step]}[k];if(a){view='orbit';const n=orbit.turn(pose,a[0],0);pose={azimuth:n.azimuth,elevation:clamp(pose.elevation+a[1],1,82),zoom:1};clear();updateNav();}}
+   return true;
+ }
+ function dispose(){if(dead)return;deactivate();dead=true;for(const [o,f] of bindings)o.onAfterRender=f;bindings.clear();adapt?.dispose();entry.remove();panel.remove();}
+ return F({activate,deactivate,enter:activate,suspend:deactivate,revoke,healthy,prepare,present,ordinaryDraw,updateNav,finderAvailable,requestFinder,cancelFinder,finishFinder,adjustLayout:()=>revoke('布局已变化'),pointerDown,pointerMove,pointerEnd,secondContact,key,dispose,
+    get active(){return active;},get image(){return image;},get blocks(){return active||image;},get holding(){return !!held;},get model(){return model;},get root(){return adapt?.mount??null;},get solution(){return q;},get records(){return F(rows.slice());},get finderPending(){return !!finder;},get visitCount(){return visits;},get view(){return view;}});
+}
+return F({install});
+});

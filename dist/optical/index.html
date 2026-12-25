@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>光路工坊 · 证据实验室</title>
+<link rel="stylesheet" href="./optical.css"><link rel="stylesheet" href="../daylight.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="./engine.js"></script>
+<script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="./bench-orbit.js"></script>
+<script defer src="./optical-interaction-guard.js"></script>
+<script defer src="./observation.js"></script>
+<script defer src="./source-assembly.js"></script>
+<script defer src="./optical.js"></script>
+</head>
+<body class="optics-day optics-workbench">
+<header class="mast">
+<a class="crumb" href="../index.html"><span aria-hidden="true">↖</span> 证据实验室</a>
+<a class="brand" href="./index.html"><svg viewBox="0 0 45 28" width="31" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" d="M0 15h14l8-13 13 23H8l6-10m9-1 13-2m-12 5 17 1m-16-4 14-7"/></svg><span>光路工坊</span></a>
+<a class="lab-path-link" href="../learning/routes.html">知识与实验</a>
+</header>
+<main>
+<section class="studio" aria-label="光路搭建和测量">
+<div class="desk-grid">
+ <div class="bench" id="optical-bench">
+ <div class="presets" role="group" aria-label="实验预设">
+  <button type="button" data-preset="dispersion" aria-pressed="true">色散</button>
+  <button type="button" data-preset="focus" aria-pressed="false">聚焦</button>
+  <button type="button" data-preset="slab" aria-pressed="false">折射</button>
+  <button type="button" data-preset="reflection" aria-pressed="false">反射</button>
+  <button type="button" data-preset="tir" aria-pressed="false">全内反射</button>
+ </div>
+ <div class="toolbar">
+ <div class="toolbar-start"><h1>光具座</h1><span class="style-tag" id="display-mode">3D 加载中</span></div>
+ <div class="toolgroup">
+  <div class="segmented optical-view-tabs" role="group" aria-label="观察角度">
+   <button type="button" id="oblique" aria-pressed="true">自由环视</button>
+   <button type="button" id="top" aria-pressed="false">俯视</button>
+   <button type="button" id="side" aria-pressed="false">侧视</button>
+  </div>
+  <button type="button" id="toggle-build" aria-controls="bench-inspector" aria-expanded="false">器材与参数</button>
+  <details class="optic-view-help">
+   <summary>视角工具</summary>
+   <div class="optic-help-panel">
+    <div class="optic-help-controls">
+      <div id="optic-zoom" class="view-controls" role="group" aria-label="自由视角缩放"><button type="button" id="zoom-out" aria-label="缩小视角">−</button><button type="button" id="zoom-in" aria-label="放大视角">＋</button><button type="button" id="camera-home" aria-label="复位视角">复位</button></div>
+      <button type="button" class="icon-button" id="full" title="投影全屏" aria-label="投影全屏"><svg viewBox="0 0 24 24" width="15" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+    </div>
+    <p class="optic-help-orbit"><b>触控</b>　单指拖动环视，双指缩放。<br><b>键盘</b>　焦点在光具座时，方向键转动，+ / − 缩放，Home 复位。</p>
+    <p class="optic-help-arrange">俯视拖动器材；选中后用方向键微调。</p>
+    <p class="optic-help-side">侧视便于看光轴。拖器材请切回俯视。</p>
+    <p class="optic-help-plan"><b>二维视图</b>　拖动台面上的器材；选中后用方向键微调。</p>
+    <p class="optic-help-spatial">台底只观察；器材只在台面摆放。</p>
+    <p id="optic-view-fact">切换视角不改变光路和读数。</p>
+   </div>
+  </details>
+  <button type="button" class="icon-button" id="undo" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled><svg viewBox="0 0 24 24" width="15" aria-hidden="true"><path d="M8 5L3 10l5 5m-5-5h12a5 5 0 010 10h-4" /></svg></button>
+  <button type="button" class="tool-text" id="move-mode" aria-pressed="false" title="拖动器材而不是镜头">摆器材</button>
+ </div>
+ </div>
+ <div id="mirror-quick" class="mirror-quick" role="group" aria-label="平面镜常用参数" hidden></div>
+ <div id="hero-metrics" class="metrics stage-metrics" aria-label="台面实时读数"></div>
+ <div id="viewport" tabindex="0" aria-label="光具座" aria-describedby="optic-view-fact">
+  <canvas id="world" aria-hidden="true"></canvas>
+  <canvas id="fallback" aria-hidden="true" hidden></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <span class="axis-badge orbit-status" id="orbit-status"></span>
+  <span class="view-hint" id="view-hint">视角不改变读数</span>
+  <span class="view-hint optic-underside-note">台底只观察 · 回到台上再拖动</span>
+ </div>
+ <p id="issues" class="issues" role="status" hidden></p>
+ <p id="workbench-observation" class="bench-observation" aria-label="当前实验读数" hidden></p>
+ <div class="shelf" aria-label="添加元件">
+
+ <div class="parts" id="parts"></div>
+ </div>
+ </div>
+ <aside id="bench-inspector" class="inspector" aria-label="元件参数" hidden>
+ <div class="inspector-header"><div><h2 id="part-name">选中元件</h2></div><span id="part-indicator" class="part-indicator">—</span></div>
+ <div class="object-nav" id="objects" aria-label="当前台面元件"></div>
+ <div class="settings" id="settings"></div>
+ <div class="inspector-end"><button type="button" id="remove" class="delete" disabled>移除元件</button><span id="object-count">0 个元件</span></div>
+ </aside>
+</div>
+<div class="evidence">
+ <details class="screen-card" aria-labelledby="screen-title">
+  <summary id="screen-title">光屏与详细读数</summary>
+  <div class="section-head"><label id="screen-select-wrap" hidden>光屏 <select id="screen-select" aria-label="选择光屏"></select></label></div>
+
+  <div class="screen-plot" id="screen-plot"></div>
+  <div class="readout-table" id="readout-table"></div>
+ </details>
+ <details class="challenge-card" aria-labelledby="challenge-title">
+  <summary>课堂探究与模型说明</summary>
+  <h2 id="challenge-title"></h2>
+  <p id="challenge-goal"></p>
+  <ol id="challenge-steps"></ol>
+  <details id="challenge-reveal"><summary>核对预测</summary><p id="challenge-answer"></p></details>
+  <details><summary>模型边界</summary><p>器材具有完整三维外形，能绕台观察。计算只追踪同一高度平面内的几何光线；玻璃外观不等于求解厚度。薄透镜用近轴近似。同一口径、同一材质下，镜面弯曲表示焦距强弱；极短焦距或大口径是比例示意，不是可加工的厚透镜处方。不模拟干涉、衍射或实际光强。</p></details>
+ </details>
+</div>
+</section>
+<footer><span>离线可用 · 数值是模型结果，不是实测。</span><a href="../index.html">回到科学实验剧场</a></footer>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<noscript><p>启用浏览器 JavaScript 后可运行实验。</p></noscript>
+</main>
+</body>
+</html>

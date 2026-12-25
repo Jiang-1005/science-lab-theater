@@ -1,0 +1,137 @@
+:root{color-scheme:light;--ink:#1c333b;--muted:#476069;--line:#c7dadd;--teal:#176458;--tealTint:#def2ea;--panel:#fff;--ground:#f2f8f9;font:16px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);background:var(--ground)}
+*{box-sizing:border-box}
+body{margin:0;min-width:0}
+[hidden]{display:none!important}
+a{color:#195f67;text-underline-offset:.17em}
+a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible,#stage:focus-visible{outline:3px solid #147568;outline-offset:3px}
+.skip{position:absolute;top:0;left:0;transform:translateY(-150%);padding:.6em;background:#fff;z-index:20}.skip:focus{transform:none}
+body>nav,main{width:min(100%,1520px);margin:auto;padding-inline:clamp(10px,3vw,36px)}
+body>nav,footer{min-height:46px;display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap;font-size:.89rem}
+body>nav{border-bottom:1px solid #d8e6e7}
+main{padding-block:16px 12px}
+main header,.model-bar,.model-footer,.slider-label{display:flex;align-items:center;justify-content:space-between;gap:7px 12px;flex-wrap:wrap}
+main header{margin:0 0 14px}
+h1,h2,p,dl{margin:0}
+h1{font-size:clamp(1.65rem,3.3vw,2.8rem);letter-spacing:.025em;line-height:1.24}
+h2{font-size:1.06rem;line-height:1.3}
+.buttons{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+button,input{font:inherit}
+button{min-height:44px;padding:6px 10px;border:1px solid #9bbdc0;border-radius:8px;background:#f8fbfc;color:#184953;font-size:.88rem;font-weight:700;cursor:pointer}
+button:not(:disabled):hover{background:#eaf4f6;border-color:#4f8b89}
+button[aria-pressed=true],button[type=submit]{color:#13524b;background:var(--tealTint);border-color:#69aa9a}
+button:disabled{opacity:.49;cursor:default}
+.lab-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,32%);align-items:start;gap:clamp(9px,1.25vw,18px)}
+.model,.instrument,.notes-grid>details{background:var(--panel);border:1px solid var(--line);border-radius:15px;min-width:0}
+.model{overflow:hidden}
+.model-bar,.model-footer{padding:7px 12px}
+#stage{position:relative;min-width:0;height:clamp(400px,56vh,610px);outline-offset:-4px;background:radial-gradient(ellipse at 48% 48%,#f7fbfc,#e3f0f3 72%);overflow:hidden}
+#world,#plan{position:absolute;inset:0;width:100%;height:100%;display:block}
+#stage[data-view=orbit]{touch-action:none;cursor:grab}
+#stage.dragging{cursor:grabbing}
+#camera-angle{font-size:.85rem;color:#34535d;font-variant-numeric:tabular-nums}
+#gesture,#webgl-fallback{padding:0 12px 12px;font-size:.82rem;color:var(--muted)}
+.instrument{display:flex;flex-direction:column;gap:10px;padding:13px}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.metrics>div{background:#eff8f5;border:1px solid #d0e6e0;border-radius:9px;padding:8px;min-width:0}
+.metrics span{display:block;color:#345751;font-size:.85rem}
+.metrics output{display:block;color:#145c52;font:750 clamp(1.16rem,2vw,1.7rem)/1.28 ui-monospace,system-ui;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#screen-plot{min-width:0;width:100%;height:auto;display:block}
+#optical-evidence{font-size:.87rem;color:#34555d;min-width:0}
+.slider-label{font-weight:700;border-top:1px solid #dce9e8;padding-top:8px}
+.slider-label output{font:750 1.1rem/1.25 ui-monospace,system-ui;color:var(--teal)}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--teal);margin:0;display:block}
+.muted,small{color:var(--muted);font-size:.84rem}
+.parameters{border-top:1px solid #dce9e8}
+details summary{cursor:pointer;min-height:44px;align-content:center;font-weight:700;color:#244c53}
+details[open] summary{margin-bottom:7px}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.form-grid label{font-size:.82rem;min-width:0;font-weight:630}
+.form-grid small{display:block;font-weight:400}
+input[type=text]{display:block;width:100%;min-width:0;min-height:44px;border:1px solid #9bbdc0;border-radius:7px;padding:5px 8px;color:#173a43;background:#f8fbfc;font-variant-numeric:tabular-nums}
+input[aria-invalid=true]{border-color:#a62e2e;background:#fff7f6}
+form .buttons{margin-block:9px 5px}
+#form-status[data-error=true]{color:#8c2929}#form-status{font-size:.85rem}
+.notes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:13px}
+.notes-grid details{padding-inline:12px}.notes-grid details[open]{padding-bottom:12px}.notes-grid p+p,.notes-grid p+.buttons,.notes-grid .buttons+p{margin-top:5px}
+.table-wrapper{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.87rem;table-layout:fixed}
+th,td{text-align:right;overflow-wrap:anywhere;padding:5px;border-bottom:1px solid #dfe9eb;font-variant-numeric:tabular-nums}
+th:first-child{text-align:left}
+.pulse-readout{display:flex;gap:9px 18px;flex-wrap:wrap}.pulse-readout dd{margin:0;font-weight:750;color:var(--teal);font-variant-numeric:tabular-nums}
+#lab:fullscreen{height:100%;overflow:auto;background:var(--ground);padding:12px}#lab:fullscreen #stage{height:clamp(350px,72vh,900px)}
+.stage-rail button{min-height:44px!important}
+@media(max-width:875px){.lab-grid{grid-template-columns:minmax(0,1fr)}#stage{height:clamp(330px,57vw,540px)}.instrument{gap:7px}}
+@media(max-width:560px){.notes-grid{grid-template-columns:minmax(0,1fr)}main{padding-top:10px}main header{margin-bottom:8px}#stage{height:clamp(300px,91vw,375px)}h1{font-size:1.55rem}.model-bar,.model-footer{padding:7px 9px}.model-bar h2{display:none}.model-bar>div,.model-footer>div{gap:4px}#gesture{font-size:.8rem}.metrics>div{padding:7px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+/* Instrument first. The shared projection rail is intentionally quiet on this
+   exhibit and does not duplicate the live instrument or its navigation. */
+.sr-only,.stage-rail .stage-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;padding:0;margin:0}
+body:has(>.stage-rail)>nav{display:none}
+.stage-rail{background:#f5faf9;color:#23464a;border-color:#ccdfdf;box-shadow:none}
+.stage-rail .stage-back{color:#195f57}.stage-rail .stage-name{color:#47646b;border-color:#b6d0d0}
+.stage-rail button{min-height:38px!important;background:#fff;color:#224e52;border-color:#afcbcc}
+.stage-rail button:hover{background:#eaf5f0}.stage-rail button[aria-pressed=true]{background:#d9eee6;color:#244e47;border-color:#8db8ab}
+.stage-rail .stage-content{padding-block:4px 5px;border-color:#ccdfdf}
+.stage-rail .stage-live{display:none}
+.stage-rail .stage-hint{color:#244e47}
+.stage-rail :is(button,a):focus-visible{outline-color:#166b63}
+.stage-rail .stage-controls{flex:auto}
+.model-bar{padding-block:4px}
+#grip-hint{font-size:.78rem;color:#46645e;white-space:nowrap}
+#stage[data-view=front]:has(#world:not([hidden])){touch-action:none}
+#stage[data-grip="screen"]{cursor:grabbing}
+.view-tools{padding-inline:9px;border-top:1px solid #dbe8e6}
+.view-tools summary{min-height:31px;font-size:.78rem;color:#496970}
+.view-tools[open] summary{margin:0}
+.view-tools .model-footer{padding:2px 0 8px}
+.direct-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.direct-controls>div{min-width:0}
+.direct-controls .slider-label{border:0;padding:0;gap:.15rem .4rem;font-size:.81rem}
+.direct-controls .slider-label output{font-size:.91rem;overflow-wrap:anywhere;max-width:100%}
+.direct-controls input[type=range]{min-height:39px}
+#screen-shift{accent-color:#a16a35}
+#stage[data-grip="screen"]~.view-tools{border-top-color:#b28250}
+.screen-shift-compare{font-size:.81rem;line-height:1.32;color:#345751}
+.screen-state{font-size:.82rem;color:#77512f;line-height:1.34}
+#webgl-fallback{padding:0 9px 6px}
+@media(max-width:875px){
+ #stage{height:clamp(233px,min(62vw,44vh),438px)}
+ .instrument{padding:9px;gap:5px}
+}
+@media(max-width:560px){
+ body>nav,main{padding-inline:8px}
+ body>nav{min-height:31px;gap:.35rem 1rem;font-size:.78rem}
+ main,.stage-compact[data-experiment=optics] main{padding-top:5px!important}
+ main header,.stage-compact[data-experiment=optics] main>header{margin-bottom:5px!important;gap:5px 9px}
+ h1,.stage-compact[data-experiment=optics] h1{font-size:clamp(1.17rem,5vw,1.5rem)!important}
+ header button{min-height:36px;padding:4px 6px;font-size:.78rem}
+ .lab-grid{gap:6px}
+ #stage,#lab:fullscreen #stage{height:clamp(175px,min(63vw,36vh),340px)}
+ .model-bar{padding:3px 6px;gap:4px 6px}
+ .model-bar button{padding:4px 7px;min-height:39px;font-size:.8rem;white-space:nowrap}
+ #grip-hint{font-size:.72rem}
+ .view-tools summary{min-height:28px}
+ .metrics>div{padding:5px 7px}
+ .metrics span{font-size:.76rem}
+ .metrics output{font-size:1.17rem}
+ .direct-controls .slider-label{line-height:1.2}
+ .instrument .buttons button{min-height:42px}
+ .stage-rail .stage-top,.stage-rail .stage-content{padding-inline:8px}
+ .stage-rail .stage-quick{gap:4px}
+ .stage-rail .stage-quick button{min-height:36px!important}
+}
+
+/* Keep the whole detector ruler on the first portrait projection frame.
+   Desktop keeps its projection shortcuts; on narrow viewports the same
+   actions are kept at the instrument, rather than repeated above it. */
+@media (min-width:330px) and (max-width:560px){
+ .stage-rail .stage-top{min-height:40px}
+ .stage-compact[data-experiment="optics"] .stage-rail .stage-content{display:none}
+ .lab-grid{gap:4px}
+ .model{position:relative}
+ .model-bar{padding-inline-end:76px}
+ .view-tools:not([open]){position:absolute;inset-block-start:2px;inset-inline-end:6px;border:0;padding:0}
+ .view-tools:not([open]) summary{min-height:39px;white-space:nowrap}
+ .instrument{padding-block:6px;gap:2px}
+ .metrics>div{padding-block:4px}
+}

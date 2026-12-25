@@ -1,0 +1,46 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>空气占空间 · 科学实验剧场</title><link rel="stylesheet" href="trapped-air-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="../chemistry/reaction-rate-orbit.js"></script>
+<script defer src="trapped-air-core.js"></script><script defer src="trapped-air-stage.js"></script><script defer src="trapped-air-evidence.js"></script><script defer src="trapped-air-lab.js"></script>
+</head><body><a class="skip" href="#ta-lab">跳到教具</a>
+<header class="mast"><a href="../learning/routes.html?route=primary-air&amp;node=trapped-air#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main><div class="headline"><h1>倒扣杯</h1><button id="ta-full" type="button">投屏全屏</button></div>
+<div class="lab" id="ta-lab">
+<section class="theater" aria-label="倒扣杯与水箱三维对照">
+<div class="viewport" id="ta-viewport"><canvas id="ta-canvas" tabindex="0" aria-label="用方向键或拖动环视倒扣杯和水箱"></canvas>
+<div id="ta-fallback" hidden><div id="ta-fallback-diagram"></div><p id="ta-fallback-message" class="hint" role="status"></p></div></div>
+<div class="tools view-tools"><div class="buttons" role="group" aria-label="观察机位">
+<button id="ta-orbit" type="button" aria-pressed="true">自由 3D</button><button id="ta-front" type="button" aria-pressed="false" aria-label="平视水线">平视</button><button id="ta-top" type="button" aria-pressed="false" aria-label="从上面看">俯视</button>
+</div><select id="ta-mode" aria-label="三维舞台：封口或通气"><option value="sealed">甲 封口</option><option value="open">乙 通气</option></select>
+<details class="camera"><summary>机位微调</summary><div class="tools"><div class="buttons">
+<button id="ta-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="ta-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="ta-view-reset" type="button">复位视角</button>
+</div><span id="ta-angle" class="hint"></span></div></details><button id="ta-exit" type="button" hidden>退出全屏</button></div>
+</section>
+<aside class="panel" aria-label="两杯读数与深度调节">
+<div class="readouts" id="ta-overview"></div>
+<div class="timeline"><div class="depth-label"><label for="ta-depth">杯口深度</label><output id="ta-now">0 cm</output></div>
+<input type="range" id="ta-depth" min="0" max="45" step="0.1" value="0"></div>
+<div class="buttons depth-presets" role="group" aria-label="两杯共用深度预设">
+<button id="ta-outside" type="button" aria-label="杯口刚碰水面">碰水面</button><button id="ta-shallow" type="button">浅浸</button><button id="ta-deep" type="button" aria-label="深浸预设：杯顶低于外水面 4 厘米" title="跳到杯顶低于外水面 4 厘米的位置">深浸预设</button><button id="ta-home" type="button" aria-label="恢复示例">重做</button></div>
+<details class="advanced"><summary>改变杯子和气压</summary>
+<form id="ta-form" novalidate autocomplete="off">
+<div class="fields">
+<label for="ta-height">杯内高 <small>cm</small></label><input id="ta-height" type="text" inputmode="decimal" value="8">
+<label for="ta-diameter">杯内直径 <small>cm</small></label><input id="ta-diameter" type="text" inputmode="decimal" value="5">
+<label for="ta-pressure">初始气压 <small>kPa</small></label><input id="ta-pressure" type="text" inputmode="decimal" value="101.325" aria-describedby="ta-pressure-scope">
+<label for="ta-exact-depth">杯口深度 <small>cm</small></label><input id="ta-exact-depth" type="text" inputmode="decimal" value="0">
+</div><p id="ta-pressure-scope" class="hint">改气压相当于重新扣杯，存气量会变。</p><div class="buttons"><button type="submit" id="ta-apply">应用条件</button></div></form>
+<p id="ta-params-status" class="hint" role="status"></p><p id="ta-error" class="error" role="alert" hidden></p>
+</details>
+</aside>
+<details class="evidence" aria-label="观察空气与水的去向"><summary>观察记录与预测</summary>
+<div class="tools"><div class="buttons"><button id="ta-store" type="button">存两组观察</button><button id="ta-clear" type="button" disabled>清空手记</button></div></div>
+<fieldset class="guess"><legend>杯顶压到外水面或更深时，哪组贴在杯顶的纸片会碰到水？</legend>
+<label><input type="radio" name="ta-prediction" value="sealed">空气出不去的</label>
+<label><input type="radio" name="ta-prediction" value="open">空气能出去的</label>
+<label><input type="radio" name="ta-prediction" value="both">两组都碰</label><label><input type="radio" name="ta-prediction" value="neither">两组都不碰</label></fieldset><button id="ta-check" type="button" disabled>核对预测</button><p id="ta-evidence-status" class="hint" role="status"></p><div id="ta-evidence"></div>
+</details>
+</div><footer><details><summary>模型边界</summary><p>使用理想圆筒、平静水面与等温空气。开放组的细通路通到水面上方，模型忽略管里的水量。纸片只标示此刻是否触水，不模拟吸水、晾干、滴水速度或气泡数量。不能替代实物实验。</p></details><a href="../learning/routes.html?route=primary-air&amp;node=trapped-air#route-workbench">返回知识路径</a></footer>
+<p class="hint" role="status" id="ta-full-status"></p>
+</main></body></html>

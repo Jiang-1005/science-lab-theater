@@ -1,0 +1,376 @@
+(() => {
+  'use strict';
+  const {CircleRollCore:C,CircleRollStage:G,CircleRollEvidence:E}=globalThis;
+  const ids='wheel-viewport wheel-canvas wheel-diagram wheel-note view-tools diameter diameter-value angle angle-value mode run reset wheel-keep wheel-reference travel report ratio view-front view-top view-read-scale zoom-in zoom-out'.split(' ');
+  const e=Object.fromEntries(ids.map(k=>[k,document.getElementById(k)]));
+  const canvas=e['wheel-canvas'],viewport=e['wheel-viewport'],diag=e['wheel-diagram'],tools=e['view-tools'],note=e['wheel-note'];
+  if(!C||!E||!canvas||!viewport||!e.run){if(note)note.textContent='教具未完整加载，请刷新。';return;}
+  const tau=2*Math.PI,wrap=r=>((r%tau)+tau)%tau,inc=Math.PI/12;
+  const front={yaw:-.12,pitch:.22,zoom:1,...G?.FRONT_VIEW};
+  let camera={...front},stage=null,retained=null,presented=false,drag=null,view='front',readRule=null,q=C.solve(C.DEFAULTS),active=null,raf=null,reference=null,observed=null,pageAway=false;
+  const canPresent=()=>{
+    const surface=stage?canvas:diag,box=surface.getBoundingClientRect();
+    return !pageAway&&!document.hidden&&!surface.hidden&&box.width>=30&&box.height>=30;
+  };
+  let nativePending=false,retryFrame=null,retryBudget=0;
+  function surfaceVisible(el){
+    const b=el.getBoundingClientRect(),css=globalThis.getComputedStyle?.(el),v=css?.visibility??el.style.visibility;
+    return !pageAway&&!document.hidden&&!el.hidden&&v!=='hidden'&&v!=='collapse'&&
+      css?.display!=='none'&&css?.opacity!=='0'&&Number.isFinite(b.width)&&Number.isFinite(b.height)&&b.width>=30&&b.height>=30;
+  }
+  const diagramVisible=()=>surfaceVisible(diag);
+  const canKeep=()=>!active&&!drag?.grip&&q.reportCm!==null&&observed===q&&
+    (nativePending||!stage?diagramVisible():surfaceVisible(canvas)&&stage.observation?.(q)===true);
+  function cancelRetry(){if(retryFrame!==null){cancelAnimationFrame(retryFrame);retryFrame=null;}}
+  function clearPending(){nativePending=false;retryBudget=0;cancelRetry();canvas.style.visibility='';}
+  const set=(el,x)=>{const s=String(x??'');if(el.textContent!==s)el.textContent=s;};
+  const attr=(el,k,x)=>{const s=String(x??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
+  const modelValue=(key,val)=>C.solve({...q.params,[key]:val});
+  function keepButton(){
+    const k=e['wheel-keep'];if(!k)return;
+    k.disabled=!!drag?.grip||!reference&&!canKeep();
+    set(k,reference?'清除对照':'保留一圈');
+  }
+  function missedSurface(){
+    if(active)active.waiting=true;
+    presented=false;observed=null;cancelRetry();keepButton();
+  }
+  function noteText(){
+    if(readRule&&!nativePending)return readRule==='saved'?'近看保留的蓝夹；返回原位后可继续操作车轮。':'近看当前刻度；返回原位后可继续操作车轮。';
+    const full=q.reportCm!==null;
+    return q.params.mode==='spin'?(stage&&!nativePending&&q.angleDeg===0?'沿轮缘拨动，轮心不动；不能用路程量周长。':'轮子原地转，没有前进，不能用路程量周长。'):full?(q.angleDeg===720?'尺上距起点为两圈的长度；周长只算一圈。':'记号回到最低点，尺上从零到这里的距离就是一圈周长。'):q.angleDeg===0?(stage&&!nativePending?'抓轮轴沿尺推；到画面边缘停住手，尺会接着走，到整圈松手。':'沿尺滚满一圈，再读周长。'):`尚未到${q.laps>0?'下一':''}整圈，别把当前距起点的距离当周长。`;
+  }
+  function labels(changed=false){
+    const r=E.reading(q);
+    for(const id of ['travel','report','ratio'])set(e[id],r[id]);
+    if(changed)e.diameter.value=String(q.params.diameterCm),e.mode.value=q.params.mode;
+    const angleShown=Math.floor(q.angleDeg);
+    e.angle.value=String(angleShown);
+    const [degrees,fraction]=q.paramsExact.angleDeg.split('.');
+    // Display the animated model, not just the integer slider position.
+    // Truncate rather than rounding a partial turn up to the full-turn mark.
+    const decimals=fraction?.slice(0,2).replace(/0+$/u,'');
+    const shown=!fraction?degrees:decimals?'约 '+degrees+'.'+decimals:'略大于 '+degrees;
+    set(e['angle-value'],shown+'°');set(e['diameter-value'],q.params.diameterCm+' cm');
+    e.angle.setAttribute('aria-valuetext',fraction?'模型转角'+shown+' 度，滑条刻度 '+angleShown+' 度':shown+' 度');
+    e.diameter.setAttribute('aria-valuetext',q.params.diameterCm+' 厘米');
+    set(note,noteText());
+    attr(note,'reason',q.reason);
+    keepButton();
+    e.run.disabled=!active&&q.angleDeg>=720;
+    set(e.run,active?'暂停':q.angleDeg>=720?'已转两圈':q.angleDeg%360===0?'转一圈':'转到整圈');
+    for(const [k,x] of Object.entries({angle:q.angleDeg,centerX:q.centerCm.x,markX:q.rimMarkCm.x,markY:q.rimMarkCm.y,laps:q.laps,report:q.reportCm,mode:q.params.mode,running:!!active}))attr(viewport,k,x);
+  }
+  function flatten(){
+    if(!diagramVisible()){missedSurface();return false;}
+    const html=E.renderDiagram(q,reference);diag.innerHTML=html;
+    if(!html.includes('data-circle-roll-evidence="ready"')||!diagramVisible()){
+      missedSurface();return false;
+    }
+    observed=q;keepButton();return true;
+  }
+  function retryNative(){
+    if(!nativePending||!stage||active||pageAway||document.hidden||retryFrame!==null||retryBudget<=0)return;
+    retryFrame=requestAnimationFrame(()=>{retryFrame=null;
+      if(!nativePending||!stage||active||pageAway||document.hidden)return;
+      retryBudget--;draw();
+    });
+  }
+  function pendingDiagram(){
+    finish(false,false);presented=false;observed=null;
+    if(!nativePending){nativePending=true;retryBudget=8;}
+    if(document.activeElement===canvas||tools.contains(document.activeElement))e.angle.focus();
+    canvas.style.visibility='hidden';canvas.tabIndex=-1;tools.hidden=true;diag.hidden=false;
+    const ok=flatten();attr(viewport,'renderMode',ok?'2d':'pending');
+    if(!ok)diag.hidden=true;
+    set(note,noteText());retryNative();return ok;
+  }
+  const orbitLabel='三维车轮与尺：滚动时推轮轴，原地转时拨轮缘。拖空白或方向键换视角，加减号缩放，Home 回正。';
+  const canReadRule=()=>{const b=canvas.getBoundingClientRect();return !!stage&&b.width>=270&&b.height>=200;};
+  const distinctReference=()=>!!reference&&Math.abs(reference.reportCm-q.travelCm)>.001;
+  function syncReadRule(){
+    const available=canReadRule(),button=e['view-read-scale'];
+    if(!available)readRule=null;
+    if(readRule==='saved'&&!reference)readRule='live';
+    if(button){
+      button.hidden=!available;button.disabled=!available;
+      if(button.getAttribute('aria-pressed')!==String(!!readRule))button.setAttribute('aria-pressed',String(!!readRule));
+      set(button,readRule==='live'&&distinctReference()?'近看对照':readRule?'返回原位':'近看刻度');
+      const title=readRule==='live'&&distinctReference()?'近看同一尺上的保存蓝夹':readRule?'返回原观察机位（Esc）':'近看当前实体厘米尺';
+      if(button.title!==title)button.title=title;
+    }
+    const label=readRule==='saved'?'原实体尺，保存的蓝夹。只观察刻度，不能拖轮；Esc 返回原视角。':readRule==='live'?'原实体尺，当前距离指针。只观察刻度，不能拖轮；Esc 返回原视角。':orbitLabel;
+    if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label);
+    if(readRule){canvas.dataset.readRule=readRule;canvas.style.cursor='default';}
+    else if(canvas.dataset.readRule){delete canvas.dataset.readRule;canvas.style.cursor='';}
+    for(const [key,name] of [['view-front','front'],['view-top','top']]){
+      const active=String(!readRule&&view===name);
+      if(e[key].getAttribute('aria-pressed')!==active)e[key].setAttribute('aria-pressed',active);
+    }
+    e['zoom-in'].disabled=e['zoom-out'].disabled=!!readRule;
+    set(note,noteText());
+  }
+  function fallback(keep=false){
+    finish(false,false);const old=stage;stage=null;clearPending();readRule=null;presented=false;observed=null;labels();syncReadRule();
+    if(old){if(keep)retained=old;else try{old.dispose();}catch(_){}}
+    if(document.activeElement===canvas||tools.contains(document.activeElement))e.angle.focus();
+    canvas.hidden=true;canvas.tabIndex=-1;tools.hidden=true;diag.hidden=false;
+    attr(viewport,'renderMode','2d');return flatten();
+  }
+  function draw(){
+    if(drag?.grip&&!gripOwned(drag))finish(false,false);
+    if(!canPresent()){missedSurface();return false;}
+    if(!stage)return flatten();
+    syncReadRule();
+    try{
+      const a=stage,pose={...camera,allowCrop:camera.zoom>1,wheelGesture:drag?.grip};
+      if(readRule)pose.readRule=readRule;
+      const ok=a.render(q,pose,reference);
+      if(stage!==a)return !stage&&observed===q&&diagramVisible();
+      if(ok===false)return fallback();
+      if(ok!==true)return pendingDiagram();
+      if(nativePending&&a.observation?.(q)===true){
+        clearPending();canvas.tabIndex=0;tools.hidden=false;diag.hidden=true;attr(viewport,'renderMode','3d');syncReadRule();
+      }else if(nativePending)return pendingDiagram();
+      presented=surfaceVisible(canvas)&&a.observation?.(q)===true;observed=presented?q:null;keepButton();
+      for(const k of ['yaw','pitch','zoom'])attr(canvas,k,camera[k]);
+      return presented;
+    }catch(_){return fallback();}
+  }
+  function install(){
+    if(!G?.createStage){fallback();return;}
+    clearPending();canvas.hidden=false;canvas.tabIndex=0;
+    try{stage=retained||G.createStage(canvas,{onError:()=>fallback()});}catch(_){stage=null;}
+    retained=null;
+    if(!stage){fallback();return;}
+    tools.hidden=false;diag.hidden=true;attr(viewport,'renderMode','3d');
+    canvas.setAttribute('aria-label',orbitLabel);labels();draw();
+  }
+  function stop(){active=null;if(raf!==null){cancelAnimationFrame(raf);raf=null;}}
+  function mutate(key,x){
+    finish(false,false);const seek=key==='angleDeg';
+    // A different wheel or a different contact model is a new trial, not
+    // permission to carry over a previous turn or its measured length.
+    const y=seek?modelValue(key,x):C.solve({...q.params,[key]:x,angleDeg:0});
+    if(!y.ok||!seek&&y.params[key]===q.params[key]){labels(true);return;}
+    stop();q=y;labels(true);draw();
+  }
+  function tick(stamp){
+    raf=null;if(!active)return;
+    if(!canPresent()){
+      missedSurface();raf=requestAnimationFrame(tick);return;
+    }
+    // Do not charge time between the last presented position and the
+    // first frame after reflow. Neither the wheel nor its scale can be seen.
+    const previous=q,clock=active.clock,last=active.last;
+    if(active.waiting){active.clock+=stamp-active.last;active.waiting=false;}
+    active.last=stamp;
+    const p=Math.min(1,Math.max(0,(stamp-active.clock)/active.ms));
+    const angle=p===1?active.goal:active.start+(active.goal-active.start)*p;
+    const y=modelValue('angleDeg',angle);
+    if(y.ok)q=y;
+    labels();
+    if(!draw()){
+      // Neither real scene nor current diagram could present this interval.
+      // The first valid frame after recovery stays at the last observed angle.
+      q=previous;active.clock=clock;active.last=last;active.waiting=true;labels();
+    }else if(p===1){stop();labels();retryNative();}
+    if(active)raf=requestAnimationFrame(tick);
+  }
+  e.run.addEventListener('click',()=>{
+    if(pageAway)return;
+    finish(false);if(active){stop();labels();draw();return;}
+    if(q.angleDeg>=720)return;
+    const start=q.angleDeg,goal=(Math.floor(start/360)+1)*360;
+    const now=performance.now();
+    active={start,goal,clock:now,last:now,waiting:!canPresent(),ms:Math.max(140,1700*(goal-start)/360)};
+    labels();raf=requestAnimationFrame(tick);
+  });
+  e.reset.addEventListener('click',()=>mutate('angleDeg',0));
+  e['wheel-keep']?.addEventListener('click',()=>{
+    if(drag?.grip||!reference&&!canKeep()){keepButton();return;}
+    reference=reference?null:E.reference(q);
+    const out=e['wheel-reference'];
+    if(out){
+      out.hidden=!reference;
+      out.dataset.diameter=reference?String(reference.diameterCm):'';
+      out.dataset.report=reference?String(reference.reportCm):'';
+      out.dataset.ratio=reference?String(reference.ratio):'';
+      out.replaceChildren();
+      if(reference){
+        for(const label of [
+          '对照直径 '+reference.diameterCm+' cm',
+          '一圈 '+reference.reportCm.toFixed(2)+' cm',
+          '比值 '+reference.ratio.toFixed(3)
+        ]){
+          const part=document.createElement('span');part.textContent=label;out.appendChild(part);
+        }
+      }
+    }
+    labels();draw();
+  });
+  for(const id of ['diameter','angle','mode'])e[id].addEventListener(id==='mode'?'change':'input',()=>{
+    mutate(id==='diameter'?'diameterCm':id==='angle'?'angleDeg':'mode',e[id].value);
+  });
+  e.angle.addEventListener('keydown',ev=>{
+    if(ev.defaultPrevented||ev.isComposing||ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey)return;
+    const forward=ev.key==='ArrowRight'||ev.key==='ArrowUp';
+    if(!forward&&ev.key!=='ArrowLeft'&&ev.key!=='ArrowDown')return;
+    // The integer thumb is deliberately floored so a partial turn cannot
+    // look complete. Step from the actually presented fractional angle,
+    // not that rounded thumb (360.4° must reach 360°, not skip to 359°).
+    const [whole,fraction]=q.paramsExact.angleDeg.split('.');
+    if(!fraction)return; // Integers retain all native range behavior.
+    ev.preventDefault();
+    mutate('angleDeg',String(Number(whole)+(forward?1:0)));
+  });
+  function pressed(v){view=v;e['view-front'].setAttribute('aria-pressed',String(v==='front'));e['view-top'].setAttribute('aria-pressed',String(v==='top'));}
+  function fixed(which,keep=true){finish(false,false);readRule=null;camera={...front,zoom:keep?camera.zoom:front.zoom};if(which==='top')camera.pitch=Math.PI/2;pressed(which);draw();}
+  function turn(x,y){if(!stage)return;camera={...camera,yaw:wrap(camera.yaw+x),pitch:wrap(camera.pitch+y)};pressed('orbit');draw();}
+  function zoom(n){if(!stage)return;finish(false,false);camera={...camera,zoom:Math.max(.73,Math.min(1.55,Math.round((camera.zoom+n)*100)/100))};draw();}
+  e['view-front'].addEventListener('click',()=>fixed('front'));e['view-top'].addEventListener('click',()=>fixed('top'));
+  e['zoom-out'].addEventListener('click',()=>zoom(-.15));e['zoom-in'].addEventListener('click',()=>zoom(.15));
+  e['view-read-scale']?.addEventListener('click',()=>{
+    if(!canReadRule())return;
+    finish(false,false);
+    readRule=!readRule?'live':readRule==='live'&&distinctReference()?'saved':null;
+    draw();
+  });
+  // A teacher may push the real axle from one contact to the next without
+  // lifting a finger. Beyond the visible runway the camera follows the hand;
+  // the wheel remains on the same scale, not an enlarged/simulated slider.
+  // Pause at the next full turn so it can be inspected and kept on release.
+  let carryFrame=null,carry=null;
+  function stopCarry(){
+    if(carryFrame!==null){cancelAnimationFrame(carryFrame);carryFrame=null;}
+    carry=null;
+  }
+  // A preview may become a measured circumference only while the same
+  // primary hand owns this *actual* wheel and the captured canvas. An ID
+  // alone does not prove possession (a mouse chord, reused pointer or a
+  // delayed event after lost capture can otherwise keep rolling the wheel).
+  const gripOwned=d=>!!d?.grip&&canvas.hasPointerCapture?.(d.id)===true&&canPresent()&&stage?.gripReady(d.grip);
+  const gripEvent=(d,p,up=false)=>gripOwned(d)&&p.pointerType===d.kind&&p.isPrimary===true&&
+    (up?p.button===0&&p.buttons===0:p.buttons===1);
+  function armCarry(d){
+    if(!gripOwned(d)){finish(false);return;}
+    const pressure=stage?.edgePressure?.(d.grip,d.x,d.y)||0,dir=Math.sign(pressure);
+    if(!dir){stopCarry();return;}
+    if(carry?.dir===dir){carry.pressure=pressure;return;}
+    stopCarry();
+    const stop=(dir>0?Math.ceil(q.angleDeg/360):Math.floor(q.angleDeg/360))*360;
+    if(stop===q.angleDeg)return;
+    const now=performance.now();
+    carry={dir,pressure,stop,last:now+180};
+    const lease=carry;
+    function advance(stamp){
+      carryFrame=null;
+      if(lease!==carry||drag!==d)return;
+      if(!gripOwned(d)){finish(false);return;}
+      if(stamp>lease.last){
+        const next=stage.followWheel(d.grip,d.x,d.y,lease.pressure,stamp-lease.last,lease.stop);lease.last=stamp;
+        if(!next||next.deg===null){finish(false);return;}
+        const n=modelValue('angleDeg',next.deg);
+        if(n.ok){q=n;labels();draw();}
+        if(lease!==carry||drag!==d||next.done)return;
+      }
+      carryFrame=requestAnimationFrame(advance);
+    }
+    carryFrame=requestAnimationFrame(advance);
+  }
+  function finish(commit=false,paint=true){
+    const d=drag;if(!d)return;drag=null;stopCarry();if(canvas.style)canvas.style.cursor='';
+    try{if(canvas.hasPointerCapture(d.id))canvas.releasePointerCapture(d.id);}catch(_){}
+    if(d.grip){if(!commit)q=d.base;labels();if(paint)draw();}
+  }
+  canvas.addEventListener('pointerdown',p=>{
+    if(!stage||readRule||!presented||drag||!canPresent()||!p.isPrimary||p.button!==0)return;
+    const grip=!active&&observed===q?stage.beginWheel?.(p.clientX,p.clientY,q,p.pointerType==='touch'):null;
+    if(grip&&(!['mouse','touch','pen'].includes(p.pointerType)||p.buttons!==1))return;
+    drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,grip,base:q};
+    try{canvas.setPointerCapture(p.pointerId);}catch(_){}
+    if(!canvas.hasPointerCapture?.(p.pointerId)){finish(false);return;}
+    if(grip){
+      if(!gripOwned(drag)){finish(false);return;}
+      if(canvas.style)canvas.style.cursor='grabbing';
+      p.preventDefault();keepButton();
+    }
+  });
+  function move(p,up=false){
+    if(drag?.id!==p.pointerId)return;
+    if(drag.grip&&!gripEvent(drag,p,up)){finish(false);return;}
+    // Empty-space orbit still belongs to the captured pointer, not a
+    // recycled or late movement after capture has been lost.
+    if(!drag.grip&&(canvas.hasPointerCapture?.(drag.id)!==true||p.isPrimary===false||
+       p.pointerType!==undefined&&p.pointerType!==drag.kind||
+       (drag.kind==='mouse'||drag.kind==='pen')&&Number.isFinite(p.buttons)&&p.buttons!==1)){finish(false);return;}
+    const x=p.clientX-drag.x,y=p.clientY-drag.y;
+    if(!drag.moved&&Math.hypot(x,y)<4)return;
+    if(drag.grip){
+      // Capture can deliver an ordinary release outside this canvas. Freeze
+      // the last visible roll there: no off-screen measurement or edge drive.
+      // Cancellation, loss of the drawn surface or lost capture still abort.
+      const [l,t,w,h]=drag.grip.bounds;
+      if(!drag.grip.spin&&stage?.gripReady(drag.grip)&&
+        (p.clientX<l||p.clientX>l+w||p.clientY<t||p.clientY>t+h)){stopCarry();return;}
+      const a=stage?.wheelAngle(drag.grip,p.clientX,p.clientY);
+      if(a==null){finish(false);return;}
+      drag.moved=true;drag.x=p.clientX;drag.y=p.clientY;
+      if(a!==q.angleDeg){const n=modelValue('angleDeg',a);if(n.ok){q=n;labels();draw();}}
+      if(drag?.grip)armCarry(drag);
+    }else{drag.x=p.clientX;drag.y=p.clientY;drag.moved=true;turn(-x*Math.PI/300,y*Math.PI/300);}
+  }
+  canvas.addEventListener('pointermove',move);
+  canvas.addEventListener('pointerup',p=>{
+    if(drag?.id!==p.pointerId)return;
+    if(drag.grip){
+      if(!gripEvent(drag,p,true)){finish(false);return;}
+      if(drag.x!==p.clientX||drag.y!==p.clientY)move(p,true);
+    }
+    finish(true);
+  });
+  for(const kind of ['pointercancel','lostpointercapture'])canvas.addEventListener(kind,p=>{
+    if(drag?.id!==p.pointerId)return;
+    // An old lost-capture notification may arrive after the same pointer
+    // has legitimately captured a fresh wheel grip.
+    if(kind==='lostpointercapture'&&canvas.hasPointerCapture?.(p.pointerId)===true)return;
+    finish(false);
+  });
+  canvas.addEventListener('blur',()=>finish(false));
+  globalThis.addEventListener?.('blur',()=>finish(false));
+  // Page transitions can arrive before the document-visibility notification.
+  // A cached page may return much later: never spend that absent interval or
+  // keep a whole-turn measurement until the actual surface is drawn again.
+  globalThis.addEventListener?.('pagehide',()=>{
+    pageAway=true;finish(false,false);stop();missedSurface();labels();
+  });
+  globalThis.addEventListener?.('pageshow',()=>{
+    if(!pageAway)return;
+    pageAway=false;draw();
+  });
+  globalThis.addEventListener?.('keydown',p=>{
+    if(readRule&&p.key==='Escape'&&!p.defaultPrevented){p.preventDefault();readRule=null;draw();}
+  });
+  canvas.addEventListener('keydown',p=>{
+    if(!stage)return;
+    if(readRule){
+      if(p.key==='Escape'||p.key==='Home'){p.preventDefault();readRule=null;draw();}
+      return;
+    }
+    if(drag?.grip){
+      if(p.key==='Escape'){p.preventDefault();finish(false);return;}
+      if(['Home','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-'].includes(p.key))finish(false,false);
+    }
+    const m={ArrowLeft:[-inc,0],ArrowRight:[inc,0],ArrowUp:[0,inc],ArrowDown:[0,-inc]};
+    if(p.key==='Home'){p.preventDefault();fixed('front',false);}
+    else if(m[p.key]){p.preventDefault();turn(...m[p.key]);}
+    else if(['+','=','-'].includes(p.key)){p.preventDefault();zoom(p.key==='-'?-.15:.15);}
+  });
+  canvas.addEventListener('webglcontextlost',p=>{p.preventDefault();fallback(true);});
+  canvas.addEventListener('webglcontextrestored',()=>{
+    if(typeof requestAnimationFrame==='function')requestAnimationFrame(install);else setTimeout(install,0);
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){finish(false,false);if(active)stop();labels();draw();}else draw();});
+  if(typeof ResizeObserver==='function')new ResizeObserver(draw).observe(viewport);
+  labels(true);install();
+})();

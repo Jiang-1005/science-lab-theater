@@ -1,0 +1,218 @@
+/* Geometry witness for one rendered native seed tray. It never authorizes
+ * the session, predicts growth, reads framebuffer pixels or owns a draw. */
+(function(g,f){'use strict';const api=f(g);if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceSeedReadWitness=api;})(globalThis,function(g){'use strict';
+ const F=Object.freeze,ANGLE=24*Math.PI/180,R=.84,SCALE=.02,EPS=2e-5,keys=['a','b'];
+ const geometry=new WeakMap(),triangles=new WeakMap(),instances=new WeakMap(),subsets=new WeakMap();
+ const stop=reason=>F({ok:false,reason}),pass=F({ok:true,reason:null});
+ const fin=(...a)=>a.every(Number.isFinite),near=(a,b,e=1e-6)=>fin(a,b)&&Math.abs(a-b)<=e;
+ const under=(n,p)=>{if(p)for(let o=n;o;o=o.parent)if(o===p)return true;return false;};
+ const shown=n=>{if(!n)return false;for(let o=n;o;o=o.parent)if(o.visible===false)return false;return true;};
+ const mats=n=>Array.isArray(n.material)?n.material:[n.material];
+ const hitMat=h=>Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex??0]:h.object.material;
+ const paint=m=>!!m&&m.visible!==false&&m.colorWrite!==false&&(m.opacity??1)>0;
+ // Treat true opaque blockers conservatively. The authored glass, covers,
+ // paper and transmission layers aren't proof of a pixel-transparent image.
+ const mask=m=>paint(m)&&!(m.transmission>.05)&&(!m.transparent||(m.opacity??1)>=.98);
+ function local(T,o){
+  if(o.isSprite||o.isSkinnedMesh||o.morphTargetInfluences?.some(x=>x!==0))return null;
+  const g=o.geometry,p=g?.getAttribute('position');if(!p?.count)return null;
+  let box=geometry.get(g);
+  if(!box||box.p!==p||box.v!==p.version){
+   const bounds=new T.Box3().setFromBufferAttribute(p);
+   if(bounds.isEmpty()||!fin(...bounds.min,...bounds.max))return null;
+   box={p,v:p.version,bounds};geometry.set(g,box);
+  }
+  if(!o.isInstancedMesh)return box.bounds;
+  const m=o.instanceMatrix,old=instances.get(o);
+  if(old?.attribute===m&&old.version===m.version&&old.count===o.count&&old.base===box)return old.bounds;
+  const q=new T.Box3(),one=new T.Box3(),mx=new T.Matrix4();
+  for(let i=0;i<o.count;i++){o.getMatrixAt(i,mx);q.union(one.copy(box.bounds).applyMatrix4(mx));}
+  if(q.isEmpty())return null;
+  instances.set(o,{attribute:m,version:m.version,count:o.count,base:box,bounds:q});return q;
+ }
+ function subset(T,o,region,pose){
+  const g=o.geometry,p=g?.getAttribute('position'),i=g?.index,d=g?.drawRange;
+  if(o.type!=='Mesh'||o.raycast!==T.Mesh.prototype.raycast||o.getVertexPosition!==T.Mesh.prototype.getVertexPosition||
+     Array.isArray(o.material)||g?.groups?.length||g?.morphAttributes?.position?.length||!i?.isBufferAttribute||
+     !p?.isBufferAttribute||i.normalized||p.usage!==T.StaticDrawUsage||i.usage!==T.StaticDrawUsage||
+     i.count<900||i.count%3||!Number.isSafeInteger(d?.start)||d.start<0||d.start%3||
+     !(d.count===Infinity||(Number.isSafeInteger(d.count)&&d.count>=0&&d.count%3===0)))return o;
+  const det=pose.determinant();if(!fin(det)||Math.abs(det)<1e-12)return o;
+  const {min,max}=region.clone().applyMatrix4(pose.clone().invert()).expandByScalar(EPS);
+  let c=triangles.get(g);
+  if(!c||c.p!==p||c.i!==i||c.pv!==p.version||c.iv!==i.version){
+   const a=new Float64Array(i.count*2);
+   for(let j=0;j<i.count;j+=3)for(let k=0;k<3;k++){
+    const x=p.getComponent(i.getX(j),k),y=p.getComponent(i.getX(j+1),k),z=p.getComponent(i.getX(j+2),k);
+    if(!fin(x,y,z))return o;
+    a[2*j+k]=Math.min(x,y,z);a[2*j+k+3]=Math.max(x,y,z);
+   }
+   c={p,i,pv:p.version,iv:i.version,a};triangles.set(g,c);
+  }
+  const end=Math.min(i.count,d.start+d.count),a=c.a;
+  let n=0,s=subsets.get(o);
+  if(!s||s.source!==i){
+   const geo=new T.BufferGeometry();geo.setIndex(new T.BufferAttribute(new i.array.constructor(i.count),1));
+   geo.boundingBox=new T.Box3();geo.boundingSphere=new T.Sphere();
+   s={source:i,geo,proxy:new T.Mesh(geo,o.material)};subsets.set(o,s);
+  }
+  const {geo,proxy}=s,b=geo.boundingBox;b.makeEmpty();
+  for(let j=d.start;j<end;j+=3){
+   const k=2*j,x=a[k],y=a[k+1],z=a[k+2],u=a[k+3],v=a[k+4],w=a[k+5];
+   if(x>max.x||y>max.y||z>max.z||u<min.x||v<min.y||w<min.z)continue;
+   geo.index.array[n++]=i.getX(j);geo.index.array[n++]=i.getX(j+1);geo.index.array[n++]=i.getX(j+2);
+   b.min.x=Math.min(b.min.x,x);b.min.y=Math.min(b.min.y,y);b.min.z=Math.min(b.min.z,z);
+   b.max.x=Math.max(b.max.x,u);b.max.y=Math.max(b.max.y,v);b.max.z=Math.max(b.max.z,w);
+  }
+  if(!n)return null;if(n===end-d.start)return o;
+  // Preserve original index order, vertices, material, draw sides and layers.
+  // The private helper never enters the scene or gets used by a renderer.
+  geo.attributes=g.attributes;geo.setDrawRange(0,n);b.getBoundingSphere(geo.boundingSphere);
+  proxy.material=o.material;proxy.matrixWorld.copy(o.matrixWorld);proxy.layers.mask=o.layers.mask;return proxy;
+ }
+ function readable(T,{evidence:e,mount:m,mountAPI=g.ScienceSeedMount,scene,opaqueRoots=[]}={}){
+  const k=e?.group,side=e?.side,s=side==='front'?1:-1,c=e?.camera,r=e?.safeRegion,b=e?.rect,w=e?.width,h=e?.height;
+  if(!keys.includes(k)||!['front','back'].includes(side)||e.mode!=='near'||e.opticalFit!==true||
+     !near(e.pitch,ANGLE)||!near(e.yaw,s===1?0:Math.PI)||!c?.isOrthographicCamera||!near(c.near,.022)||!near(c.far,35)||
+     !b||b.width!==w||b.height!==h||!r||!fin(w,h,b.left,b.top,r.left,r.right,r.top,r.bottom)||
+     r.left<0||r.top<0||r.right>w||r.bottom>h||r.right-r.left<302||r.bottom-r.top<170)return stop('view');
+  const app=m?.apparatus,root=app?.root,tray=app?.trays?.[k],other=app?.trays?.[k==='a'?'b':'a'],box=tray?.root,stamp=e.frame;
+  if(mountAPI?.isCertified?.(m)!==true||!scene?.isScene||!shown(root)||root!==m.stage?.root||root.parent!==m.desk?.root||
+     m.root!==m.desk.root||!under(root,scene)||!under(m.desk.deck,scene)||c.parent&&!under(c,scene)||
+     !Array.isArray(opaqueRoots)||opaqueRoots.some(n=>!under(n,scene))||
+     root.name!=='seed-instrument'||box?.parent!==root||other?.root?.parent!==root||box!==e.selected)return stop('mount');
+  const V=(...v)=>new T.Vector3(...v),mx=new T.Matrix4(),q=c.projectionMatrix.elements,origin=m.certificate?.origin,
+   expected=[SCALE,0,0,0,0,SCALE,0,0,0,0,SCALE,0,origin?.x,origin?.y,origin?.z,1];
+  const compatible=(a,b)=>mx.multiplyMatrices(a,b).elements.every((n,i)=>near(n,i%5===0?1:0));
+  const eye=V().setFromMatrixPosition(c.matrixWorld),z=V(0,0,1).transformDirection(c.matrixWorld),o=V().setFromMatrixPosition(box.matrixWorld);
+  const scale=q[0]*w/2;
+  if(!root.matrixWorld.elements.every((n,i)=>near(n,expected[i]))||
+     !near(box.position.x,k==='a'?-5.91:5.91)||!near(box.position.y,0)||!near(box.position.z,0)||
+     !fin(...q,...c.matrixWorld.elements)||!compatible(c.matrixWorld,c.matrixWorldInverse)||
+     !compatible(c.projectionMatrix,c.projectionMatrixInverse)||!near(q[11],0)||!near(q[15],1)||
+     !near(z.x,0)||!near(z.y,Math.sin(ANGLE))||!near(z.z,s*Math.cos(ANGLE))||
+     !near(eye.x,o.x,.002)||!near(eye.z,o.z+s*R,.002)||
+     eye.y-o.y-R*Math.tan(ANGLE)<.019||eye.y-o.y-R*Math.tan(ANGLE)>.033||
+     !c.parent&&eye.distanceTo(c.position)>1e-6||
+     !near(scale,q[5]*h/2)||!near(scale*.00208,e.minAuthoredMidSectionPx)||e.minAuthoredMidSectionPx<2.5)return stop('view');
+  const a=box.userData,known=e.known;
+  if(stamp!==app.frame||stamp?.day!==e.day||stamp.source!==e.source||!['manual','sample'].includes(e.source)||
+     stamp.onlyObserved!==true||stamp.simulatesGrowth!==false||!Number.isInteger(e.day)||e.day<0||e.day>10||
+     a?.box!==k.toUpperCase()||box.name!=='tray-'+k||a.day!==e.day||a.total!==e.total||
+     a.germinated!==e.germinated||stamp.counts?.[k]!==e.germinated||a.observed!==known||
+     a.example!==(e.source==='sample')||a.observationOnly!==true||e.lid!==tray.cover?.visible||
+     e.lid!==(a.air==='limited')||typeof known!=='boolean'||known!==(e.germinated!==null)||
+     !Number.isInteger(e.total)||e.total<1||e.total>30||
+     known&&(!Number.isInteger(e.germinated)||e.germinated<0||e.germinated>e.total)||
+     tray.seeds?.parent!==box||tray.seeds.children.length!==30)return stop('stamp');
+  function pixel(world){
+   const n=world.clone().project(c);return {world,n,x:(n.x+1)*w/2,y:(1-n.y)*h/2};
+  }
+  const inView=p=>fin(p.x,p.y,p.n.z)&&Math.abs(p.n.z)<1&&p.x>=r.left+1&&p.x<=r.right-1&&p.y>=r.top+1&&p.y<=r.bottom-1;
+  const shots=[],targets=new Set();
+  function add(p,node,kind,alternate){
+   if(!shown(node)||!node.layers.test(c.layers)||!mats(node).some(paint))return false;
+   const px=pixel(p);if(!inView(px))return false;
+   shots.push({px,node,kind,alternate});targets.add(node);if(alternate)targets.add(alternate);return true;
+  }
+  const badges=t=>t.root.children.filter(n=>n.isMesh&&n.material?.map?.isCanvasTexture&&
+   n.material.map.image?.width===240&&n.material.map.image?.height===176),pair=badges(tray),opp=badges(other);
+  const plate=pair.find(n=>Math.sign(n.position.z)===s);
+  if(pair.length!==2||opp.length!==2||!plate||pair[0].material.map!==pair[1].material.map||
+     opp.some(n=>n.material.map===plate.material.map)||!near(plate.scale.x,.73)||!near(plate.scale.y,.49)||
+     V(0,0,1).transformDirection(plate.matrixWorld).z*s<.99999||
+     ![[-.16,0],[0,.18],[.16,0],[0,-.18]].every(([x,y])=>add(V(x,y,0).applyMatrix4(plate.matrixWorld),plate,'badge')))return stop('badge');
+  function centre(n){const d=local(T,n);return d?.getCenter(V()).applyMatrix4(n.matrixWorld);}
+  function ring(n,i){
+   const p=n.geometry.getAttribute('position'),v=V();
+   return Array.from({length:8},(_,j)=>v.fromBufferAttribute(p,i*9+j).clone().applyMatrix4(n.matrixWorld));
+  }
+  const mean=p=>p.reduce((b,x)=>b.add(x),V()).multiplyScalar(1/p.length);
+  for(let i=0;i<30;i++){
+   const seed=tray.seeds.children[i],sprout=seed.getObjectByName('root-'+k+'-'+(i+1)),
+    visible=known&&i<e.total,grown=known&&i<e.germinated;
+   if(seed.name!=='seed-'+k+'-'+(i+1)||sprout?.parent!==seed||seed.visible!==visible||sprout.visible!==grown)return stop('stamp');
+   if(!visible)continue;
+   const bean=seed.getObjectByName('mung-bean'),center=bean&&centre(bean);
+   if(!center||!add(center,bean,'bean'))return stop('bean');
+   if(!grown)continue;
+   const stem=sprout.getObjectByName('radicle'),tip=sprout.getObjectByName('radicle-tip'),d=stem?.geometry;
+   if(!stem?.isMesh||!tip?.isMesh||d?.parameters?.tubularSegments!==24||d?.parameters?.radialSegments!==8||
+      d.getAttribute('position').count!==225)return stop('root');
+   const rings=ring(stem,12).map(pixel),t=pixel(mean(ring(stem,13))),u=pixel(mean(ring(stem,11))),
+    dx=t.x-u.x,dy=t.y-u.y,len=Math.hypot(dx,dy);
+   const widths=rings.map(p=>(dx*p.y-dy*p.x)/len);
+   if(!fin(len,...widths)||len<=0||!rings.every(inView)||Math.max(...widths)-Math.min(...widths)<2.5||
+      ![10,12,17,21].every(j=>add(mean(ring(stem,j)),stem,'root'))||
+      !add(tip.getWorldPosition(V()),tip,'root',stem))return stop('root');
+  }
+  if(!known){
+   // An unrecorded tray still has its actual label and visible paper.
+   // Neither that visible gap nor a missing plant can grant a record.
+   const pad=tray.substrate,range=pad&&local(T,pad);
+   if(!range||![-.55,0,.55].every(x=>add(V(range.max.x*x,0,range.max.z).applyMatrix4(pad.matrixWorld),pad,'paper')))return stop('paper');
+  }
+  const sight=new T.Box3(),frame=c.matrixWorldInverse,point=V(),ray=new T.Raycaster(),pose=new T.Matrix4(),objects=[];
+  let lowest=Infinity;
+  ray.layers.mask=c.layers.mask;
+  for(const {px} of shots){sight.expandByPoint(point.copy(px.world).applyMatrix4(frame));lowest=Math.min(lowest,px.world.y);}
+  sight.max.z=-c.near;sight.expandByScalar(EPS);
+  // Always include the actual scene, not just the current apparatus or a
+  // caller-supplied shortlist. This includes the opposite tray and new masks.
+  scene.traverseVisible(n=>{
+   if(!(n.isMesh||n.isSprite)||!n.layers.test(c.layers))return;
+   const target=targets.has(n),list=mats(n),solid=list.some(mask),overlay=solid&&list.some(m=>mask(m)&&m.depthTest===false);
+   if(!target&&!solid)return;
+   pose.multiplyMatrices(frame,n.matrixWorld);
+   const bound=local(T,n),q=bound?bound.clone().applyMatrix4(pose).expandByScalar(EPS):null;
+   const full=overlay?sight.clone():sight;if(overlay)full.min.z=-c.far-EPS;
+   if(q&&!full.intersectsBox(q))return;
+   const helper=subset(T,n,full,pose);
+   if(!helper)return;
+   // The true near camera looks downward: an object entirely below a
+   // sampled point cannot be met before that point. Work on the actual
+   // filtered triangle bounds, not the full 61 m floor's camera-side box.
+   const used=helper===n?bound:helper.geometry.boundingBox;
+   const top=used?used.clone().applyMatrix4(n.matrixWorld).max.y:Infinity;
+   if(!overlay&&!target&&top<lowest-EPS)return;
+   const tight=helper===n?q:used.clone().applyMatrix4(pose).expandByScalar(EPS);
+   objects.push({n,helper,q:tight,top,overlay,solid});
+  });
+  const scratch=new T.Mesh(),instance=new T.Matrix4(),hits=[];
+  function intersect(p){
+   const {px,node,kind,alternate}=p;
+   ray.setFromCamera(px.n,c);
+   const distance=point.copy(px.world).sub(ray.ray.origin).dot(ray.ray.direction),u=point.copy(px.world).applyMatrix4(frame);
+   const x=u.x,y=u.y,z=u.z;
+   if(!fin(distance)||distance<=c.near||distance>c.far)return false;
+   let chosen=Infinity,blocked=Infinity,screen=false;
+   for(const v of objects){
+    const {n,helper,q,top,overlay,solid}=v,wants=n===node||n===alternate;
+    if(!wants&&!solid||!overlay&&!wants&&top<px.world.y-EPS||
+       q&&(x<q.min.x||x>q.max.x||y<q.min.y||y>q.max.y||!overlay&&q.max.z<z-EPS))continue;
+    ray.near=c.near;ray.far=overlay?c.far:Math.min(c.far,distance+EPS);
+    const sample=h=>{
+     const t=hitMat(h);
+     if(wants&&paint(t))chosen=Math.min(chosen,h.distance);
+     else if(mask(t)){if(t.depthTest===false)screen=true;else blocked=Math.min(blocked,h.distance);}
+    };
+    if(n.isInstancedMesh){
+     // Stock raycast can retain a sphere from an older instance layout.
+     scratch.geometry=n.geometry;scratch.material=n.material;
+     for(let i=0;i<n.count;i++){
+      n.getMatrixAt(i,instance);scratch.matrixWorld.multiplyMatrices(n.matrixWorld,instance);
+      hits.length=0;scratch.raycast(ray,hits);for(const h of hits)sample(h);
+     }
+    }else{
+     hits.length=0;helper.raycast(ray,hits);for(const h of hits)sample(h);
+    }
+    if(screen)return false;
+   }
+   return Number.isFinite(chosen)&&blocked>chosen+1e-7;
+  }
+  for(const p of shots)if(!intersect(p))return stop('occluded-'+p.kind);
+  return pass;
+ }
+ function check(T,opts){try{return readable(T,opts);}catch(_){return stop('unproven');}}
+ return F({check});
+});

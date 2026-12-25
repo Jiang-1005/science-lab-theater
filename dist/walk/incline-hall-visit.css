@@ -1,0 +1,53 @@
+/* One local entrance; keep the existing right-side peer buttons free. */
+#physics-incline-entry{position:absolute;left:22px;top:86px;z-index:3;min-height:44px;padding:0 13px;border:1px solid #c8d6d2;border-radius:10px;background:#f9fbf4;color:#244b58;font-weight:700;box-shadow:0 3px 10px #19394025}
+#physics-incline-entry[hidden],#incline-hall-controls[hidden]{display:none!important}
+#live-bench-anchor:has(>#incline-hall-controls:not([hidden])){left:auto!important;right:18px;bottom:142px;width:240px;transform:none}
+#incline-hall-controls{pointer-events:auto;background:#fafbf6;color:#244b58;border:1px solid #cbd9d3;border-radius:10px;padding:7px 9px;box-shadow:0 5px 18px #18394332}
+.incline-hall-row{display:flex;align-items:center;justify-content:space-between;gap:6px}.incline-hall-row strong{font-size:14px;white-space:nowrap}.incline-hall-row button{min-height:40px;padding:0 8px;font-size:12px;border:1px solid #b6c9c3;border-radius:7px;background:#e9f1eb;color:#234852}.incline-hall-row button:disabled{opacity:.48}#incline-hall-status{display:block;font-size:11px;color:#415b60}
+@media(max-width:650px),(pointer:coarse){#physics-incline-entry{left:10px;top:65px;min-height:44px;padding:0 10px;font-size:13px}#live-bench-anchor:has(>#incline-hall-controls:not([hidden])){left:8px!important;right:8px;top:64px;bottom:auto;width:auto;transform:none}}
+
+/* The existing room remains the whole picture. Only the small teaching
+ * controller moves to the edge during real source inspection. */
+#incline-hall-controls button:disabled{opacity:.46}
+#incline-hall-controls [hidden]{display:none!important}
+#incline-hall-controls #incline-hall-near{white-space:nowrap}
+body:has(#viewport.incline-hall-near) .movement,body:has(#viewport.incline-hall-near) .keys,body:has(#viewport.incline-hall-near) .statusWidget{display:none!important}
+#viewport.incline-hall-near~#live-bench-anchor:has(>#incline-hall-controls:not([hidden])),body:has(#viewport.incline-hall-near) #live-bench-anchor:has(>#incline-hall-controls:not([hidden])){left:auto!important;right:18px;top:auto;bottom:18px;width:292px;transform:none}
+#incline-hall-views{display:flex;gap:5px;margin:5px 0}
+#incline-hall-views button{flex:1;min-height:34px;min-width:34px;color:#244b58;background:#edf4ed;border:1px solid #becfc6;border-radius:6px;font-weight:600}
+#incline-hall-parameters{display:grid;gap:4px}
+#incline-hall-setup,#incline-hall-readings{font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#234852}
+#incline-hall-form{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr) auto;gap:4px}
+#incline-hall-form select,#incline-hall-form input,#incline-hall-form button{min-width:0;min-height:34px;border-radius:6px;border:1px solid #b6c9c3;padding:2px 5px;font:inherit;font-size:12px;color:#244b58;background:#fff}
+#incline-hall-form button{background:#e9f1eb;font-weight:600}
+#incline-hall-form input[aria-invalid=true]{border-color:#b94b32}
+#incline-hall-parameter-message{font-size:11px;line-height:1.3;color:#87542d;min-height:1.3em}
+@media(max-width:650px),(pointer:coarse){body:has(#viewport.incline-hall-near) #live-bench-anchor:has(>#incline-hall-controls:not([hidden])){left:8px!important;right:8px;top:auto;bottom:8px;width:auto;transform:none}
+#incline-hall-controls #incline-hall-views button{min-height:40px}#incline-hall-form select,#incline-hall-form input,#incline-hall-form button{min-height:40px}
+}
+
+/* Stable close-view panel envelope: showing a fresh readout must not resize
+ * the authority region and invalidate its own submitted camera frame. */
+body:has(#viewport.incline-hall-near) #incline-hall-controls{box-sizing:border-box;height:min(250px,42vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+@media(max-width:650px),(pointer:coarse){body:has(#viewport.incline-hall-near) #incline-hall-controls{height:min(260px,42vh)}}
+
+/* Virtual release and current-model telemetry, the first controls above
+ * exact parameter entry; same fixed panel avoids receipt/layout feedback. */
+#incline-hall-motion{display:grid;gap:3px;margin:3px 0 5px;padding-bottom:4px;border-bottom:1px solid #ccd9d2}
+#incline-hall-motion-actions{display:grid;grid-template-columns:auto auto auto minmax(44px,1fr);gap:4px;align-items:center}
+#incline-hall-motion-actions button{min-height:34px;min-width:39px;padding:0 6px;border:1px solid #b6c9c3;border-radius:6px;color:#244b58;background:#edf3ed;font-size:12px;white-space:nowrap;font-weight:650}
+#incline-hall-motion-actions #incline-hall-release{background:#e8b46f;border-color:#b37b3e;color:#50351f}
+#incline-hall-progress{width:100%;min-width:0;accent-color:#a9682b}
+#incline-hall-clock-state,#incline-hall-telemetry,#incline-hall-live-force{font-size:11px;color:#244b58;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:650px),(pointer:coarse){#incline-hall-motion-actions button{min-height:40px}}
+
+/* A compact comparison action alongside the existing model telemetry.
+ * The notebook replaces controls within the same fixed panel, not the scene. */
+#incline-hall-record-actions,#incline-hall-journal-head{display:flex;gap:5px;align-items:center;min-height:34px;margin:3px 0}
+#incline-hall-record-actions button,#incline-hall-journal-head button{min-height:34px;padding:0 7px;border-radius:6px;border:1px solid #b6c9c3;background:#e9f1eb;color:#244b58;font-size:12px;white-space:nowrap;font-weight:650}
+#incline-hall-record-message,#incline-hall-journal-note{font-size:11px;line-height:1.3;color:#52685e;overflow-wrap:anywhere}
+#incline-hall-journal-head strong{flex:1;font-size:13px;color:#244b58}
+#incline-hall-record-list{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:5px;font-variant-numeric:tabular-nums}
+#incline-hall-record-list li{padding:7px 7px 5px;border:1px solid #d4ded7;border-radius:6px;background:#f0f5ec;display:grid;gap:2px;color:#244b58;line-height:1.34;font-size:11px;overflow-wrap:anywhere}
+#incline-hall-record-list strong{font-size:12px;color:#264b52}
+@media(max-width:650px),(pointer:coarse){#incline-hall-record-actions button,#incline-hall-journal-head button{min-height:40px}}

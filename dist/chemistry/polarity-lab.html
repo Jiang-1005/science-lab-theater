@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分子极性 · 科学实验剧场</title>
+<link rel="stylesheet" href="polarity-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script><script defer src="polarity-core.js"></script><script defer src="polarity-stage.js"></script><script defer src="polarity-evidence.js"></script><script defer src="polarity-lab.js"></script></head>
+<body><a class="skip" href="#pol-lab">跳到教具</a><header class="mast"><a href="../learning/routes.html?route=solutions&amp;node=molecule-polarity#route-workbench">知识与实验</a><div class="mast-actions"><a href="../index.html">科学实验剧场</a><button type="button" id="pol-full">投屏全屏</button></div></header>
+<main><div class="headline"><h1>键有极性，分子就一定有极性吗？</h1></div><p id="pol-full-note" class="status" role="status"></p>
+<div class="lab" id="pol-lab">
+<section class="theater" aria-label="分子球棍模型">
+<div class="toolbar"><div class="row tabs" role="group" aria-label="选择模型"><button id="pol-water" type="button" aria-pressed="true">水 H₂O</button><button id="pol-co2" type="button" aria-pressed="false">二氧化碳 CO₂</button><button id="pol-hypothetical" type="button" aria-pressed="false">假想两键</button></div><button type="button" id="pol-exit-full" hidden>退出全屏</button></div>
+<div id="pol-view" class="view" tabindex="0" aria-label="拖动或使用方向键环视球棍模型">
+<canvas id="pol-canvas" aria-hidden="true"></canvas><svg id="pol-flat" role="img" viewBox="0 0 680 440" aria-label="分子的平面正投影" hidden></svg>
+<div id="pol-view-state" class="view-state"></div><div class="data-tag" id="pol-structure"></div>
+</div>
+
+</section>
+<aside aria-labelledby="pol-control-title" class="panel">
+<h2 id="pol-control-title">先看结构</h2>
+<div class="geometry-row">
+<label id="pol-sweep-wrap" for="pol-sweep" hidden>快调夹角<input type="range" id="pol-sweep" min="30" max="180" step="0.5" value="120" aria-describedby="pol-distance pol-input-note"></label>
+<span id="pol-distance"></span>
+</div>
+<form id="pol-form" novalidate hidden><div class="params">
+<label>夹角 <small>°</small><input id="pol-angle" type="number" min="30" max="180" step="any" inputmode="decimal" value="120"></label>
+<label>箭 A <small>相对量</small><input id="pol-aStrength" type="number" min="0" max="3" step="any" inputmode="decimal" value="1"></label>
+<label>箭 B <small>相对量</small><input id="pol-bStrength" type="number" min="0" max="3" step="any" inputmode="decimal" value="1"></label>
+
+<button type="submit" id="pol-apply">应用参数</button>
+</div></form>
+<div class="prediction-line">
+<fieldset class="guess"><legend>合成结果为零吗？</legend><div class="row"><label><input type="radio" name="pol-guess" value="cancel">合成为零</label><label><input type="radio" name="pol-guess" value="nonzero">合成非零</label></div></fieldset>
+<button type="button" class="primary" id="pol-check" disabled>核对我的预测</button>
+</div>
+<p id="pol-notice" class="status" role="status">先选一个预测。</p>
+<section class="result-evidence" aria-label="定量证据">
+<div id="pol-evidence"></div><p id="pol-input-note" class="status" role="status"></p>
+<div class="row proof-tools"><label class="check"><input type="checkbox" id="pol-proof-toggle" aria-controls="pol-evidence">看分量证据</label>
+<label id="pol-theory-label" class="check" hidden><input type="checkbox" id="pol-theory">看合成方法</label>
+<button type="button" id="pol-reset-params">恢复这组三值</button></div>
+</section>
+</aside>
+<div class="toolbar camera-tools"><div class="row views" role="group" aria-label="选视角"><button id="pol-orbit" type="button" aria-pressed="true">自由 3D</button><button id="pol-front" type="button" aria-pressed="false">分子平面</button><button id="pol-reset-view" type="button">视角复位</button></div><label class="check"><input type="checkbox" id="pol-bonds" checked>看键的指向</label></div>
+<p id="pol-mode-note" class="status mode-note"></p>
+</div>
+<footer><div><details><summary>模型边界与实验结构数据</summary><p>球棍只表示空间结构，不还原原子尺寸或电子云。课上箭头从偏正指向偏负，不是物理学从负指向正的电偶极矩符号。箭长只在当前模型中示意，不用 D，不比较两种真实分子的实际极性强弱。间距按模型中两端的球心计算，不是第三条键或屏幕投影长度。假想两键等长，间距用键长的倍数表示，不是实际分子尺寸。</p><ul>
+<li><a href="https://cccbdb.nist.gov/expgeom2x.asp?casno=7732185">NIST 实验结构：中性水</a></li><li><a href="https://cccbdb.nist.gov/expgeom2x.asp?casno=124389">NIST 实验结构：中性二氧化碳</a></li><li><a href="https://goldbook.iupac.org/terms/view/E01929/html">IUPAC 物理电偶极矩定义</a></li></ul></details></div><a href="../learning/routes.html?route=solutions&amp;node=molecule-polarity#route-workbench">返回知识路径</a></footer>
+</main></body></html>

@@ -1,0 +1,55 @@
+#weak-acid-visit-entry{position:absolute;right:22px;top:136px;z-index:3}
+#weak-acid-visit-entry,#weak-acid-visit button,#weak-acid-visit select{min-height:36px;padding:0 10px;border:1px solid #bed0c8;border-radius:8px;background:#f5f9f2;color:#274e50;font:inherit;font-weight:650;white-space:nowrap}
+#weak-acid-visit-entry{box-shadow:0 4px 12px #143c3920}
+#weak-acid-visit{position:absolute;right:22px;top:100px;z-index:4;box-sizing:border-box;display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:calc(100% - 44px);padding:7px 8px;border:1px solid #d0dfd4;border-radius:12px;background:#f9fbf4;color:#36594f;font-size:12px;box-shadow:0 5px 18px #173d3b1a}
+#weak-acid-visit [hidden],#weak-acid-visit[hidden],#weak-acid-visit-entry[hidden]{display:none!important}
+#weak-acid-visit :disabled,#weak-acid-visit-entry:disabled{opacity:.52}
+#weak-acid-visit-status{color:#5c746d;font-size:11px}
+#weak-acid-visit label{display:flex;align-items:center;gap:5px}
+#weak-acid-visit select{min-width:105px}
+[data-weak-acid-close] .movement,[data-weak-acid-close] .keys,[data-weak-acid-close] #enter-hall{visibility:hidden;pointer-events:none}
+@media(max-width:650px){
+ #weak-acid-visit-entry{right:10px;top:106px;font-size:12px}
+ #weak-acid-visit{top:104px;right:10px;left:10px;max-width:none;gap:5px;padding:6px;font-size:11px}
+ #weak-acid-visit select,#weak-acid-visit button{padding:0 6px;min-height:32px}
+ #weak-acid-visit-status{flex:1;min-width:80px}
+}
+/* Two original mathematical model inputs, not instructions for a physical
+   experiment. Actual calculator readings are a separate, gated display. */
+#weak-acid-visit:has(>#weak-acid-model-form:not([hidden])){width:min(440px,calc(100% - 44px));justify-content:flex-start}
+#weak-acid-model-form{display:grid;grid-template-columns:minmax(85px,1fr) minmax(80px,1fr) auto auto;gap:5px;align-items:end;width:100%;border-top:1px solid #d3e0d6;padding-top:5px}
+#weak-acid-model-form label{display:grid;align-items:start;gap:3px;min-width:0;font-size:11px}
+#weak-acid-model-form input{width:100%;min-width:0;box-sizing:border-box;min-height:36px;padding:3px 5px;border:1px solid #bed0c8;border-radius:7px;background:#fffef8;color:#244c4d;font:inherit;font-size:13px;font-variant-numeric:tabular-nums}
+#weak-acid-model-form input[aria-invalid=true]{border-color:#a44936;outline:1px solid #a44936}
+#weak-acid-model-form input:disabled{opacity:.55}
+#weak-acid-model-readouts{display:grid;gap:4px;width:100%;min-width:0;padding-top:3px;font-variant-numeric:tabular-nums}
+#weak-acid-model-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;color:#244d4c}
+#weak-acid-model-summary>div{padding:5px 6px;border:1px solid #d2e0d4;border-radius:7px;background:#eff5ed;overflow-wrap:anywhere}
+#weak-acid-model-summary output{font-weight:740}
+#weak-acid-model-details{font-size:11px}
+#weak-acid-model-details summary{min-height:26px;line-height:26px;cursor:pointer;font-weight:700}
+#weak-acid-model-details table{border-collapse:collapse;width:100%;color:#31554e;font-variant-numeric:tabular-nums}
+#weak-acid-model-details th,#weak-acid-model-details td{padding:3px 4px;border-bottom:1px solid #d5e0d6;text-align:left;overflow-wrap:anywhere}
+#weak-acid-visit:has(#weak-acid-model-details[open]){max-height:min(55vh,306px);overflow:auto;overscroll-behavior:contain}
+@media(max-width:650px),(pointer:coarse){
+ #weak-acid-visit:has(>#weak-acid-model-form:not([hidden])){width:auto;max-width:none}
+ #weak-acid-model-form{grid-template-columns:minmax(70px,1fr) minmax(70px,1fr) auto auto;gap:4px}
+ #weak-acid-model-form input,#weak-acid-model-form button{min-height:42px;font-size:12px;padding:3px 4px}
+ #weak-acid-model-summary>div{padding:4px;font-size:11px}
+}
+/* Existing virtual model journal. Current calculated data and saved
+   comparisons are distinct, with no new scene or physical measurement. */
+#weak-acid-model-record:not(:disabled){background:#e2efdf;color:#264d43;border-color:#a9c8b0}
+#weak-acid-visit:has(>#weak-acid-model-journal:not([hidden])){width:min(440px,calc(100% - 44px));max-height:min(62vh,355px);overflow:auto;overscroll-behavior:contain;align-content:flex-start}
+#weak-acid-model-journal{width:100%;min-width:0;padding-top:5px;border-top:1px solid #d3e0d6;font-variant-numeric:tabular-nums;box-sizing:border-box}
+#weak-acid-model-journal>strong{display:block;font-size:12px;color:#31544e}
+#weak-acid-model-journal-list{list-style:none;margin:5px 0 0;padding:0;display:grid;gap:5px;min-width:0}
+#weak-acid-model-journal-list>li{padding:7px;border:1px solid #d3e0d6;border-radius:7px;background:#eff5ed;min-width:0;overflow-wrap:anywhere}
+#weak-acid-model-journal-list>li>b{display:block;color:#244d4c;font-size:12px}
+#weak-acid-model-journal-list dl{margin:5px 0 0;display:grid;grid-template-columns:minmax(74px,auto) minmax(0,1fr);gap:3px 6px;font-size:11px}
+#weak-acid-model-journal-list dt,#weak-acid-model-journal-list dd{margin:0;min-width:0}
+#weak-acid-model-journal-list dd{color:#244d4c;overflow-wrap:anywhere}
+@media(max-width:650px),(pointer:coarse){
+ #weak-acid-visit:has(>#weak-acid-model-journal:not([hidden])){width:auto;max-width:none;max-height:min(62vh,355px)}
+ #weak-acid-model-record,#weak-acid-model-history{min-height:36px}
+}

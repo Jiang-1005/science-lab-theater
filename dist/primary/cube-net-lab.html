@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>正方体展开图 · 科学实验剧场</title>
+<link rel="stylesheet" href="cube-net-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="cube-net-core.js"></script>
+<script defer src="cube-net-stage.js"></script>
+<script defer src="cube-net-evidence.js"></script>
+<script defer src="cube-net-lab.js"></script>
+<script defer src="../learning/k12-bench-return.js"></script>
+</head>
+<body>
+<a class="skip" href="#cube-workbench">跳到教具</a>
+<header class="mast"><a data-k12-return href="../learning/routes.html?route=primary-measurement&amp;node=cube-net-fold#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main>
+<div class="headline"><h1>六个方片，能折成正方体吗？</h1><button type="button" id="cube-full">投屏全屏</button></div><p class="notice fullscreen-notice" id="cube-full-notice" role="status"></p>
+<div class="workbench" id="cube-workbench">
+<section class="theater" aria-label="折叠舞台">
+<div class="stage-bar"><h2>折叠舞台</h2><div class="camera-controls">
+<button id="cube-orbit" type="button" aria-pressed="true">自由 3D</button><button id="cube-face" type="button" aria-pressed="false">平看</button><button id="cube-reset-view" type="button">视角复位</button><a class="to-grid" href="#cube-board">去拼摆</a><button id="cube-exit-full" type="button" hidden>退出全屏</button>
+</div></div>
+<div class="view" id="cube-view" tabindex="0" aria-label="拖动或用方向键旋转。加减键缩放。">
+<canvas id="cube-canvas" aria-hidden="true"></canvas>
+<svg id="cube-flat" viewBox="0 0 420 420" role="img" aria-label="方片布局平面示意" hidden></svg>
+</div>
+<div class="view-readouts">
+<div class="view-corner" id="cube-view-state"></div>
+<div class="view-ruler" id="cube-ruler" hidden><i aria-hidden="true"></i><span id="cube-ruler-label">1 cm</span></div>
+</div>
+<div class="fold">
+<label for="cube-angle">折叠角 <output id="cube-angle-read" for="cube-angle">0°</output></label>
+<input id="cube-angle" type="range" min="0" max="90" step="1" value="0" aria-label="方片折叠角度">
+<div class="row"><button id="cube-start" type="button" class="primary">折到 90°</button><button id="cube-unfold" type="button">展开</button></div>
+</div>
+</section>
+<section class="board" id="cube-board" aria-label="方片拼摆台">
+<div class="stage-bar"><h2>拼六块方片</h2><span class="counter" id="cube-counter">6 / 6</span></div>
+<div class="row presets"><label for="cube-preset">起始形状</label><select id="cube-preset"><option value="cross">十字</option><option value="rectangle">2 × 3 长方形</option><option value="strip">六格长条</option><option value="empty">空白</option></select><button id="cube-load" type="button">摆上</button></div>
+<div class="layout-tools"><div class="row" role="group" aria-label="选择网格操作"><button id="cube-make" type="button" aria-pressed="true">拼摆</button><button id="cube-mark" type="button" aria-pressed="false">标记两面</button></div><button id="cube-undo" type="button">撤销</button></div>
+<p id="cube-grid-help" class="grid-help">点选或拖动方片；键盘用方向键到另一格，按回车操作。</p>
+<div id="cube-grid" class="grid" role="group" aria-label="七乘七编辑网格" aria-describedby="cube-grid-help"></div>
+<div class="row under-grid"><button id="cube-remove" type="button" disabled>移除选中方片</button><button id="cube-clear" type="button">清空</button></div>
+<p id="cube-edit-hint" class="notice" role="status">空格添一片；已有方片先点选，再点空格移动。</p>
+<div class="scale"><label for="cube-edge">统一边长 <output id="cube-edge-read" for="cube-edge">4 cm</output></label><input id="cube-edge" type="range" min="2" max="10" value="4" step="0.5" aria-label="所有方片的统一边长，单位厘米"></div>
+</section>
+<section class="evidence" aria-label="预测与证据">
+<div class="stage-bar"><h2>预测与证据</h2><div class="row"><button id="cube-reveal" type="button">检查折叠结果</button><button id="cube-save" type="button" disabled>留作对照</button></div></div>
+<div class="prediction"><p id="cube-pair">先在拼摆台标记两个面。</p><label for="cube-prediction">你猜这两面 <select id="cube-prediction"><option value="">还没选</option><option value="adjacent">相邻</option><option value="opposite">相对</option></select></label></div>
+<p class="notice" id="cube-status" role="status">先预测，再把同一个展开图折到 90°。</p><div id="cube-evidence"></div>
+</section>
+</div>
+<footer><details><summary>模型边界</summary><p>等大的刚性正方形沿共边理想折叠；不模拟纸厚、折叠顺序中的碰撞或手工误差。页面只演示正方体，不包含长方体或圆柱。</p></details><a data-k12-return href="../learning/routes.html?route=primary-measurement&amp;node=cube-net-fold#route-workbench">返回知识路径</a></footer>
+</main>
+</body></html>

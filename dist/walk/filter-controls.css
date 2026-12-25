@@ -1,0 +1,62 @@
+.filter-bench-controls[hidden]{display:none!important}
+.filter-bench-controls{
+  box-sizing:border-box;inline-size:min(100%,19.5rem);padding:.375rem .5rem;
+  display:grid;gap:.2rem;border:1px solid #a6bdb7;border-radius:.6rem;color:#18352f;
+  background:#f4f8f5;box-shadow:0 .25rem .9rem #193f382b;pointer-events:auto;
+  font:500 .75rem/1.3 system-ui,sans-serif
+}
+.filter-bench-readouts,.filter-bench-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin:0}
+.filter-bench-readouts dt{color:#405d52}
+.filter-bench-readouts dd{margin:0;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.filter-bench-inputs label{min-width:0;display:grid;grid-template-columns:1fr auto;align-items:center}
+.filter-bench-value{font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}
+.filter-bench-inputs input{grid-column:1/-1;min-width:0;width:100%;height:44px;margin:0;accent-color:#245b4e;touch-action:pan-y}
+.filter-bench-commands button{justify-self:end;min-width:44px;min-height:44px;padding:0 .65rem;border:1px solid #adc1b7;border-radius:.4rem;color:#194c40;background:#fff;font:inherit;font-weight:650;touch-action:manipulation}
+.filter-bench-controls :is(input,button):focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+
+/* Tab order follows the visual reading path: reset top-right, then the two sliders. */
+.filter-bench-controls{grid-template-columns:minmax(0,1fr) auto}
+.filter-bench-readouts{grid-template-columns:repeat(3,minmax(0,1fr));grid-column:1;grid-row:1;align-self:center}
+.filter-bench-commands{grid-column:2;grid-row:1;display:flex;gap:.2rem}
+.filter-bench-commands button{padding:0 .22rem;white-space:nowrap}
+.filter-bench-commands .filter-bench-play{color:#fff;background:#225b48;border-color:#225b48}
+.filter-bench-inputs{grid-column:1/-1;grid-row:2}
+.filter-bench-pores{min-width:0;margin:0;padding:0;border:0;display:grid;grid-template-columns:repeat(2,minmax(44px,1fr));gap:.2rem}
+.filter-bench-pores legend{padding:0}
+.filter-bench-pores button{min-width:44px;min-height:44px;padding:0 .18rem;color:#194c40;background:#fff;border:1px solid #adc1b7;border-radius:.38rem;font:inherit;font-weight:650;touch-action:manipulation}
+.filter-bench-pores button[aria-pressed=true]{color:#fff;background:#225b48;border-color:#225b48}
+
+/* Keep the live funnel, spare paper and both cups above the short-screen controls. */
+@media (min-width:320px) and (max-width:650px) and (min-height:440px) and (max-height:600px){
+  #live-bench-anchor:has(> .filter-bench-controls:not([hidden])){bottom:62px}
+}
+/* Below 440px, use the compact dock in portrait and near-square landscape. */
+@media (min-width:320px) and (max-width:650px) and (min-height:380px) and (height < 440px) and (max-aspect-ratio:6/5){
+  #live-bench-anchor:has(> .filter-bench-controls:not([hidden])){bottom:62px}
+}
+@media (min-width:320px) and (max-width:650px) and (min-height:440px) and (max-height:600px),
+       (min-width:320px) and (max-width:650px) and (min-height:380px) and (height < 440px) and (max-aspect-ratio:6/5){
+  .filter-bench-controls{padding-block:.25rem;line-height:1.2}
+  main:has(> #live-bench-anchor > .filter-bench-controls:not([hidden])) .statusWidget{top:66px;bottom:auto;max-width:150px}
+  main:has(> #live-bench-anchor > .filter-bench-controls:not([hidden])) .touch-controls{bottom:6px}
+  main:has(> #live-bench-anchor > .filter-bench-controls:not([hidden])) .movement{grid-template-columns:repeat(4,44px);grid-template-rows:44px;padding:3px}
+  main:has(> #live-bench-anchor > .filter-bench-controls:not([hidden])) .movement button{grid-area:auto}
+  main:has(> #live-bench-anchor > .filter-bench-controls:not([hidden])) .touch-controls :is(#enter-hall,#stop-travel){padding-inline:.5rem;font-size:.8rem}
+}
+
+/* A single station-only view switch, not another panel or a place marker. */
+.filter-bench-inspect[hidden]{display:none!important}
+.filter-bench-inspect{
+ position:absolute;top:76px;right:22px;z-index:2;min-width:64px;min-height:44px;
+ padding:.3rem .6rem;border:1px solid #8bab9e;border-radius:.6rem;color:#194c40;background:#f4f8f5;
+ font:650 .8125rem/1.15 system-ui,sans-serif;white-space:nowrap
+}
+.filter-bench-inspect[aria-pressed=true]{color:#fff;background:#225b48;border-color:#225b48}
+@media(max-width:650px){.filter-bench-inspect{top:66px;right:10px}}
+
+/* The teacher is looking into the original filter, not walking. In the
+   short upright view, spend the dormant movement row on the specimen. */
+@media(min-width:320px) and (max-width:650px) and (min-height:380px) and (max-height:600px){
+ main[data-filter-paper-detail] > #live-bench-anchor:has(> .filter-bench-controls:not([hidden])){bottom:12px}
+ main[data-filter-paper-detail] > .touch-controls{display:none}
+}

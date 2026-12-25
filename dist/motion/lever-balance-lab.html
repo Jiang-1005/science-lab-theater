@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>杠杆的平衡 · 科学实验剧场</title>
+<link rel="stylesheet" href="lever-balance-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="lever-core.js"></script><script defer src="lever-entry.js"></script>
+<script defer src="lever-balance-stage.js"></script><script defer src="lever-balance-interaction.js"></script>
+<script defer src="lever-balance-evidence.js"></script><script defer src="lever-balance-notebook.js"></script>
+<script defer src="lever-balance-lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#lv-lab">跳到教具</a>
+<header class="mast"><a href="../learning/index.html#map-grid">全部教具</a></header>
+<main>
+<div class="headline"><h1>杠杆平衡</h1><button id="lv-full" type="button">全屏</button></div>
+<div id="lv-lab" class="lab" aria-label="杠杆平衡教具">
+<section class="theater" aria-label="可调砝码的杠杆台">
+<div class="toolbar">
+<div class="buttons" role="group" aria-label="观察视图"><button type="button" id="lv-orbit" aria-pressed="true">自由 3D</button><button type="button" id="lv-front" aria-pressed="false">正视</button></div>
+<label class="gravity"><input type="checkbox" id="lv-gravity" checked> 画出重力</label><button type="button" id="lv-exit" hidden>退出全屏</button>
+</div>
+<div id="lv-viewport" class="viewport">
+<canvas id="lv-canvas" tabindex="0" aria-label="杠杆 3D 台，方向键操作"></canvas>
+<svg id="lv-flat-svg" hidden role="img" aria-label="杠杆正视和挂点"></svg>
+</div>
+<div class="toolstrip" id="lv-tools">
+<div class="buttons" role="group" aria-label="拖动时做什么"><button type="button" id="lv-op-orbit" aria-pressed="true">拖动环视</button><button type="button" id="lv-op-move" aria-pressed="false">拖砝码</button></div>
+</div>
+<div class="stage-info"><p id="lv-stage-note" class="hint" role="status"></p><span id="lv-angle" hidden></span></div>
+</section>
+<aside class="panel" aria-label="砝码与力矩">
+<output class="moment-output" id="lv-readout" aria-label="水平释放瞬间的净力矩">
+<span><span class="moment-prefix">净力矩</span> <strong id="lv-net">0</strong> N·m</span>
+<span id="lv-tendency" class="moment-direction">平衡</span>
+</output>
+<form id="lv-form" novalidate autocomplete="off">
+<div class="load-grid">
+<div class="head-cell"></div><span class="head-cell">质量（g）</span><span class="head-cell">挂点（cm）</span>
+<span class="load-tag a">A</span><input type="text" id="lv-a-mass" inputmode="decimal" aria-label="A 的质量，克" value="200"><input type="text" id="lv-a-position" inputmode="text" aria-label="A 的挂点，厘米" value="-10">
+<span class="load-tag b">B</span><input type="text" id="lv-b-mass" inputmode="decimal" aria-label="B 的质量，克" value="100"><input type="text" id="lv-b-position" inputmode="text" aria-label="B 的挂点，厘米" value="20">
+</div>
+<div class="apply-row"><button class="primary" type="submit" id="lv-apply">应用参数</button><button type="button" class="quiet" id="lv-reset">恢复示例</button></div>
+<p class="hint sign-key">挂点：以杆上刻度为准，0 是支点。</p>
+<p id="lv-param-status" class="hint" role="status"></p><p id="lv-error" class="error" role="alert" hidden></p>
+<details id="lv-advanced"><summary>第三只砝码与重力</summary><div class="load-grid extra-load">
+<div class="head-cell"></div><span class="head-cell">质量（g）</span><span class="head-cell">挂点（cm）</span>
+<label class="load-tag c"><input type="checkbox" id="lv-c-enabled" aria-label="加入第三只砝码 C"> C</label><input type="text" id="lv-c-mass" inputmode="decimal" aria-label="C 的质量，克" value="50" disabled><input type="text" id="lv-c-position" inputmode="text" aria-label="C 的挂点，厘米" value="10" disabled>
+</div>
+<div class="forces"><label for="lv-g">重力加速度 g（m/s²）<small>1 至 20</small></label><input type="text" id="lv-g" inputmode="decimal" value="9.8"></div>
+<button type="submit">应用参数</button>
+</details>
+</form>
+<details class="view-more balance-b" id="lv-b-balance">
+<summary>试算 B 配平</summary>
+<div class="balance-b-body"><output id="lv-b-advice" aria-label="保持原挂点时 B 的配重"></output><button type="button" id="lv-b-try" hidden disabled>试摆 B</button></div>
+<div class="balance-b-body" id="lv-b-pos-row" hidden><output id="lv-b-pos-advice" aria-label="保持原质量时 B 的挂点" hidden></output><button type="button" id="lv-b-pos-try" hidden disabled>移动 B</button></div>
+</details>
+<details class="view-more" id="lv-view-more"><summary>视角微调</summary><div class="buttons" role="group" aria-label="调整视角"><button id="lv-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="lv-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="lv-in" type="button" aria-label="放大">＋</button><button id="lv-out" type="button" aria-label="缩小">−</button><button id="lv-view-reset" type="button">复位视角</button></div></details>
+</aside>
+<details class="notebook"><summary>力矩明细与记录</summary><section id="lv-notebook" aria-label="力矩明细与记录"></section></details>
+</div>
+<p class="hint" id="lv-full-status" role="status"></p>
+<footer>
+<details><summary>模型边界</summary><p>只比较杠杆水平放开那一刻的转动倾向。不模拟最后停在哪个角度。竖直重力的作用线到支点的垂距是力臂；支承反力与理想杆重不贡献绕支点的力矩，图中未画。实物还需调平并检查摩擦。</p></details>
+<a href="../primary/force-meter.html">练习测力</a><a href="../learning/routes.html?route=motion&amp;node=lever-balance#route-workbench">返回知识路径</a>
+</footer>
+</main>
+</body>
+</html>

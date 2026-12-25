@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="按年级和学科探索科学实验剧场，在同一座广场进入现有的可操作教具。">
+<meta name="theme-color" content="#edf5ef"><title>科学广场 · 科学实验剧场</title>
+<link rel="stylesheet" href="./plaza.css">
+<script defer src="./catalog/catalog.js"></script>
+<script defer src="/exhibits/vendor/three.min.js"></script>
+<script defer src="./stage/science-plaza-stage.js"></script>
+<script defer src="./plaza.js"></script>
+</head>
+<body>
+<header class="mast"><a class="brand" href="/"><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="12"/><ellipse cx="17" cy="17" rx="7" ry="12" transform="rotate(43 17 17)"/><circle cx="24" cy="10" r="2.5"/></svg><span>科学实验剧场</span></a><nav aria-label="站内导航"><a href="/walk/">3D 漫游</a><a href="/">原教具首页</a></nav></header>
+<main id="plaza">
+<section class="intro" aria-labelledby="heading"><div><h1 id="heading">科学广场</h1><p>逛学科馆，或直接找一个实验开始动手。</p></div><div class="search"><label for="query">搜教具</label><div class="searchbox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="m14 14 4 4"/></svg><input id="query" type="search" autocomplete="off" placeholder="如：透镜、月相、显微镜"><button id="clear" aria-label="清空搜索" type="button" hidden>×</button></div></div></section>
+<div class="campus">
+<section class="map" aria-labelledby="map-title">
+<header class="map-head"><h2 id="map-title">学科地图</h2><button id="reset-view" type="button" hidden>回正</button></header>
+<div id="map-scene" class="map-scene"><canvas id="campus-canvas" aria-hidden="true"></canvas><div id="map-fallback" class="map-fallback" hidden aria-label="学科馆快捷入口"></div></div>
+<footer class="map-foot"><p id="map-hint">拖动转视角，点馆找实验</p><div class="map-stages" id="map-stages" aria-label="按学段进入"></div></footer>
+</section>
+<section class="directory" aria-labelledby="directory-title"><div class="directory-head"><h2 id="directory-title" tabindex="-1">实验目录</h2><output id="result-count" aria-live="polite"></output></div>
+<div class="controls"><label>学段<select id="stage-filter"></select></label><label>年级<select id="grade-filter" aria-describedby="grade-note"></select></label></div>
+<div id="subject-filter" class="subjects" aria-label="学科"></div>
+<p id="grade-note" class="grade-note" hidden>同时显示这个学段内未细分年级的教具。</p>
+<div id="results" class="results"><p class="empty">正在读取实验目录…</p></div>
+</section>
+</div>
+</main>
+<dialog id="lab" aria-labelledby="lab-title"><div class="lab-head"><button class="back" id="close-lab" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5 7 12l7 7M7 12h13"/></svg><span>返回广场</span></button><div class="lab-names"><h2 id="lab-title">实验</h2><p id="lab-path"></p></div><select id="lab-switch" aria-label="在本组切换实验" title="切换实验会结束当前运行，先保存所需记录"></select><a id="direct-lab" target="_blank" rel="noopener">原页打开</a></div><div id="lab-wrap"></div></dialog>
+</body></html>

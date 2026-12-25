@@ -1,0 +1,15 @@
+.circle-hall-controls[hidden],.circle-hall-controls [hidden]{display:none!important}
+.circle-hall-controls{box-sizing:border-box;width:100%;max-height:min(56vh,420px);overflow:auto;padding:.45rem .6rem;border:1px solid #aabbb3;border-radius:.7rem;background:#f4f8f5;color:#18352f;box-shadow:0 .25rem .9rem #193f382b;pointer-events:auto;font:600 .82rem/1.35 system-ui,sans-serif}
+.circle-hall-head,.circle-hall-row,.circle-hall-readings{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:.22rem 0}
+.circle-hall-head{justify-content:space-between;position:sticky;top:0;background:#f4f8f5;z-index:1}
+.circle-hall-controls :is(button,input,select){font:inherit;color:inherit;min-height:36px;border:1px solid #b4c8be;border-radius:.42rem;background:#fff;padding:3px 6px;box-sizing:border-box}
+.circle-hall-controls button:disabled{opacity:.46}
+.circle-hall-controls [aria-pressed=true]{background:#325b4d;color:#fff}
+.circle-hall-controls :is(button,input,select):focus-visible{outline:2px solid #285d81;outline-offset:1px}
+.circle-hall-readings{font-variant-numeric:tabular-nums;border-top:1px solid #ccd9ce;padding-top:.25rem}
+#live-bench-anchor:has(>.circle-hall-controls:not([hidden])){left:auto;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(62px + env(safe-area-inset-bottom,0px));width:min(19.5rem,calc(100% - 20px));transform:none}
+main[data-circle-view] .touch-controls .movement{visibility:hidden}
+@media(max-width:679px){#live-bench-anchor:has(>.circle-hall-controls:not([hidden])){left:8px;right:8px;bottom:8px;width:auto;transform:none}.circle-hall-controls{max-height:110px;padding:.3rem .42rem;font-size:.78rem}.circle-hall-controls :is(button,input,select){min-height:36px;padding:2px 4px}}
+.circle-hall-controls details{margin:.2rem 0}.circle-hall-controls summary{cursor:pointer;font-weight:650}
+.circle-hall-row label{display:flex;align-items:center;gap:4px;min-width:0;flex:1;white-space:nowrap}.circle-hall-row input[type=range]{min-width:55px;flex:1;padding:0;width:100%}
+.circle-hall-reference{display:block;color:#185a71;border-top:1px solid #ccd9ce;padding-top:.25rem;font-variant-numeric:tabular-nums}

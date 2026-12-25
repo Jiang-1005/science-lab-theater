@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>反应速率 · 科学实验剧场</title>
+<link rel="stylesheet" href="reaction-rate-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="reaction-rate-core.js"></script><script defer src="reaction-rate-clock.js"></script><script defer src="reaction-rate-orbit.js"></script><script defer src="reaction-rate-stage.js"></script>
+<script defer src="reaction-rate-evidence.js"></script><script defer src="reaction-rate-lab.js"></script>
+</head><body>
+<a class="skip" href="#rr-lab">跳到教具</a>
+<header class="mast">
+  <a href="../learning/routes.html?route=solutions&amp;node=reaction-rate#route-workbench">‹ 教具</a>
+  <h1>反应速率</h1><button id="rr-full" type="button">全屏</button>
+</header>
+<main>
+<div id="rr-lab" class="lab" aria-label="比较两个理想反应">
+<section class="theater" aria-label="两组反应窗">
+<div class="views" role="group" aria-label="观察视角">
+ <button type="button" id="rr-orbit" aria-pressed="true">自由 3D</button>
+ <button type="button" id="rr-front" aria-pressed="false">正视对照</button>
+ <button type="button" id="rr-exit" hidden>退出全屏</button>
+ <span id="rr-angle" hidden></span>
+</div>
+<div class="viewport" id="rr-viewport"><canvas id="rr-canvas" tabindex="0" aria-label="可横向或竖向环视两个反应窗；方向键旋转，加减键缩放。暂停在零秒时，可点底座的设温刻度；也可在反应条件输入精确温度"></canvas><div id="rr-fallback" role="group" aria-label="3D 不可用时的两组示意" tabindex="-1" hidden></div></div>
+<p class="legend" id="rr-stage-note"><span><b class="a" aria-hidden="true">●</b> A</span><span><b class="b" aria-hidden="true">■</b> B</span><span><b class="a" aria-hidden="true">●</b><b class="b" aria-hidden="true">■</b> P</span><span id="rr-symbol-unit">每格 0.05 mol/L · 不是真实分子</span><button type="button" id="rr-fine-symbols" aria-pressed="false" aria-describedby="rr-symbol-unit" hidden>细分示意格</button></p>
+</section>
+<aside class="panel" aria-label="两组同一时刻的读数">
+<div id="rr-readings"></div>
+<div class="time">
+ <div class="timeline"><label for="rr-time">时间</label><input id="rr-time" type="range" min="0" max="120" step="0.01" value="0">
+ <output id="rr-time-now" for="rr-time">0.00 s</output></div>
+ <div class="transport">
+   <button type="button" id="rr-run" class="primary">开始</button><button type="button" id="rr-step" aria-label="向前 1 秒">＋1 s</button><button type="button" id="rr-t0" aria-label="回到 0 秒">归零</button>
+   <form class="seek" id="rr-time-form" novalidate autocomplete="off">
+    <label class="target" for="rr-time-value"><input id="rr-time-value" aria-label="共同跳转时刻，秒" aria-describedby="rr-time-error" type="text" inputmode="decimal" value="0"><span>s</span></label>
+    <button type="submit" id="rr-seek">跳转</button>
+   </form>
+ </div>
+ <p id="rr-time-error" class="error" role="alert" hidden></p>
+</div>
+<details id="rr-conditions">
+<summary>反应条件</summary>
+<form id="rr-form" novalidate autocomplete="off">
+<div class="inputs">
+<div></div><span>甲组</span><span>乙组</span>
+<label>初始 A <small>mol/L</small></label><input id="rr-a-a" aria-label="甲组初始 A 浓度" type="text" inputmode="decimal" value="0.5"><input id="rr-b-a" aria-label="乙组初始 A 浓度" type="text" inputmode="decimal" value="0.5">
+<label>初始 B <small>mol/L</small></label><input id="rr-a-b" aria-label="甲组初始 B 浓度" type="text" inputmode="decimal" value="0.5"><input id="rr-b-b" aria-label="乙组初始 B 浓度" type="text" inputmode="decimal" value="1">
+<label>温度 <small>°C</small></label><input id="rr-a-temp" aria-label="甲组温度，摄氏度" type="text" inputmode="decimal" value="25"><input id="rr-b-temp" aria-label="乙组温度，摄氏度" type="text" inputmode="decimal" value="25">
+</div>
+<div class="buttons"><button type="submit" id="rr-apply">应用并归零</button><button type="button" id="rr-reset">恢复示例</button></div>
+</form>
+<div id="rr-residuals" aria-label="反应物剩余浓度"></div>
+</details>
+<p id="rr-input-status" class="hint" role="status"></p><p id="rr-error" class="error" role="alert" hidden></p>
+<details id="rr-display">
+ <summary>视角与播放</summary>
+ <div class="buttons">
+  <button type="button" id="rr-yaw" aria-label="水平转 30 度">横转 30°</button>
+  <button type="button" id="rr-pitch" aria-label="竖直转 30 度">竖转 30°</button>
+  <button type="button" id="rr-view-reset">复位视角</button>
+ </div>
+ <div class="buttons"><label><input id="rr-particles" type="checkbox" checked>看粒子</label><label>播速 <select id="rr-speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select></label></div>
+</details>
+</aside>
+<details class="evidence" id="rr-observations">
+<summary>曲线与记录</summary>
+<div class="buttons" role="group" aria-label="曲线读数"><button id="rr-mode-product" type="button" aria-pressed="true">产物浓度</button><button id="rr-mode-rate" type="button" aria-pressed="false">瞬时速率</button></div>
+<div id="rr-window-bar" class="buttons" hidden><button id="rr-window-toggle" type="button" aria-controls="rr-window-controls" aria-expanded="false" hidden>量两点间的平均速率</button>
+<div class="buttons" id="rr-window-controls" hidden><label for="rr-window-from">起点 <select id="rr-window-from"></select></label><label for="rr-window-to">终点 <select id="rr-window-to"></select></label></div></div>
+<div id="rr-evidence"></div>
+<fieldset class="guess"><legend>等反应充分，哪组产物上限更高？</legend><label><input type="radio" name="rr-guess" value="a">甲组</label><label><input type="radio" name="rr-guess" value="b">乙组</label><label><input type="radio" name="rr-guess" value="same">一样</label></fieldset>
+<div class="buttons"><button id="rr-check" type="button" disabled>核对理论上限</button><label id="rr-conversion-tools" for="rr-conversion" hidden>对照进度 <select id="rr-conversion" aria-label="对照各盘各自理论上限的比例"><option value="25">25%</option><option value="50" selected>50%</option><option value="75">75%</option></select></label><button id="rr-save" type="button" disabled>记录这一刻</button><button id="rr-clear" type="button" disabled>清空记录</button></div>
+<p class="hint" id="rr-evidence-status" role="status"></p>
+</details>
+</div>
+<footer><details><summary>模型边界</summary><p>默认每个符号表示 0.05 mol/L。细看时两组采用相同的格值，只改变示意比例，两组投料不变时全程不换格。正数不足一格也不画，不表示浓度为零。这里是封闭、均相的虚构一步反应 A + B → P；不是实测。所用速率式与参数仅为示例，不代表真实反应的普遍规律，也不覆盖压强、催化剂或平衡移动。120 s 只是演示上限，不代表反应结束。</p></details><a href="../learning/routes.html?route=solutions&amp;node=reaction-rate#route-workbench">返回知识路径</a></footer>
+<p class="hint" id="rr-full-status" role="status"></p>
+</main>
+</body></html>

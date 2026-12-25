@@ -1,0 +1,31 @@
+/* A near look is still the real hall. Keep location, stop and exit visible. */
+main:has(> #live-bench-anchor > .seed-observation-hall-controls[data-seed-optics="true"]:not([hidden])) :is(.movement,.keys){display:none}
+@media (max-width:650px){
+ main:has(> #live-bench-anchor > .seed-observation-hall-controls[data-seed-optics="true"]:not([hidden])) > #live-bench-anchor{bottom:max(8px,env(safe-area-inset-bottom,0px))}
+ main:has(> #live-bench-anchor > .seed-observation-hall-controls[data-seed-optics="true"]:not([hidden])) > .statusWidget{top:64px;bottom:auto}
+}
+@media (min-width:660px) and (max-height:440px) and (orientation:landscape){
+ main:has(> #live-bench-anchor > .seed-observation-hall-controls[data-seed-optics="true"]:not([hidden])) > #live-bench-anchor{
+  left:auto;right:max(10px,env(safe-area-inset-right,0px));bottom:max(8px,env(safe-area-inset-bottom,0px));transform:none
+ }
+ main:has(> #live-bench-anchor > .seed-observation-hall-controls[data-seed-optics="true"]:not([hidden])) > .statusWidget{
+  left:auto;right:max(10px,env(safe-area-inset-right,0px));top:auto;bottom:calc(104px + env(safe-area-inset-bottom,0px))
+ }
+}
+
+/* The normal arrival camera aims at the actual pair of trays. Keep this
+   desk's opaque controls out of their tap area before entering near optics. */
+@media (max-width:650px) and (min-height:380px) and (max-height:500px){
+ main:has(> #live-bench-anchor > .seed-observation-hall-controls:not([hidden]):not([data-seed-optics="true"])) > #live-bench-anchor{
+  top:104px;bottom:auto
+ }
+ main:has(> #live-bench-anchor > .seed-observation-hall-controls:not([hidden]):not([data-seed-optics="true"])) > .statusWidget{
+  top:64px;bottom:auto
+ }
+}
+@media (min-width:820px) and (max-height:440px) and (orientation:landscape) and (pointer:coarse){
+ main:has(> #live-bench-anchor > .seed-observation-hall-controls:not([hidden]):not([data-seed-optics="true"])) > #live-bench-anchor{
+  left:auto;right:max(10px,env(safe-area-inset-right,0px));transform:none;
+  width:min(312px,calc(50% - 80px - max(10px,env(safe-area-inset-right,0px))))
+ }
+}

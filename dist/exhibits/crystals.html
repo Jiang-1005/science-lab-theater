@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>晶胞共享计数 · 科学实验剧场</title><link rel="stylesheet" href="crystal-free.css"><link rel="stylesheet" href="../projection.css"></head>
+<body data-experiment="crystals">
+<header>
+  <div class="mark" aria-hidden="true" hidden><svg viewBox="0 0 40 40" fill="none" stroke="#9ec6c9" stroke-width="1.3"><path d="M20 3 35 11.5V28.5L20 37 5 28.5V11.5Z M5 11.5 20 20 35 11.5M20 20V37"/><g stroke="none" fill="#65d7c0"><circle cx="5" cy="11.5" r="3"/><circle cx="35" cy="11.5" r="3"/><circle cx="20" cy="37" r="3"/></g><circle cx="20" cy="20" r="4" fill="#ffc36e" stroke="none"/></svg></div>
+  <div class="name"><h1>晶胞共享计数</h1></div>
+  <div class="actions"><button id="settings">教师设置</button><button id="reset">重置</button></div>
+</header>
+<main>
+  <section id="stage" aria-label="氯化钠晶胞三维教具">
+    <div id="crystal-studio" data-crystal-explore hidden>
+      <div class="studio-head"><div><a class="studio-back" href="../index.html" aria-label="返回实验剧场">实验剧场</a><h2>晶胞</h2></div><button type="button" id="studio-ledger" aria-controls="explain" aria-expanded="false">讲解与参数</button></div>
+      <div class="studio-tools" role="group" aria-label="晶胞工具">
+        <button type="button" id="studio-whole" aria-pressed="true">整格</button><button type="button" id="studio-slice" aria-pressed="false">剖面</button><button type="button" id="studio-coord" aria-pressed="false">配位</button><button type="button" id="studio-pair" aria-pressed="false" aria-controls="studio-pair-controls">两点尺</button><button type="button" id="studio-block" aria-pressed="false">邻格</button><button type="button" id="studio-home" aria-label="回正视角">回正</button>
+      </div>
+      <div id="studio-slice-controls" class="studio-adjust" hidden>
+        <label class="studio-axis">截面 <select id="slice-axis"><option value="x">垂直 X</option><option value="y">垂直 Y</option><option value="z">垂直 Z</option></select></label>
+        <label class="studio-range"><span class="studio-sr">截面从负轴面移入</span><input id="slice-depth" type="range" min="0" max="100" step="0.5" value="50"></label>
+        <label class="studio-depth"><span class="studio-sr">从负轴面移入百分比</span><input id="slice-depth-num" type="number" min="0" max="100" step="0.5" value="50" title="0 至 100%，每步 0.5%">%</label>
+        <button type="button" id="slice-side">保留低侧</button>
+      </div>
+      <div id="studio-pair-controls" class="studio-adjust" hidden><label>起点 A<select id="pair-start"></select></label><label>终点 B<select id="pair-end"></select></label><button type="button" id="pair-clear">重选</button></div>
+      <div id="studio-coord-controls" class="studio-adjust" hidden><label class="studio-center">中心粒子 <select id="coord-site"></select></label></div>
+    </div>
+    <div id="toprow"><div class="switch"><button id="whole" aria-pressed="true">完整球</button><button id="cut" aria-pressed="false">切开看</button><button id="share" aria-pressed="false">共享放大</button></div><button id="home">视角复位</button></div>
+    <div id="viewport" tabindex="0" aria-label="晶胞三维观察。拖动空白处或用方向键旋转。"><canvas id="crystal-canvas" aria-hidden="true"></canvas><svg id="crystal-plan" role="img" aria-label="固定剖面的晶胞示意" hidden></svg><svg id="studio-plan" role="img" aria-label="二维观测图" viewBox="0 0 360 300" hidden></svg><div id="vp-label" hidden></div><div id="error" role="alert" hidden>当前为二维示意；实验参数和读数仍可用。</div></div>
+    <div id="studio-ribbon" data-crystal-explore hidden><div id="studio-reading"></div><div id="studio-supplement"></div></div>
+    <div id="shareStrip" hidden><div class="shareInfo" id="shareInfo"></div><button id="separation">合回去</button></div>
+    <div id="legend"><span><i></i>Cl⁻ 氯离子</span><span><i class="na"></i>Na⁺ 钠离子</span><small>拖动或按方向键旋转 · 视角不改计数</small></div>
+    <div class="crystal-camera"><button id="crystal-yaw" type="button">横转 15°</button><button id="crystal-pitch" type="button">竖转 15°</button><button id="crystal-front" type="button" aria-pressed="false">正视</button><output id="crystal-turn"></output></div>
+  </section>
+  <section id="explain">
+    <details id="crystal-params"><summary>自由参数</summary>
+      <form id="crystal-form">
+        <div class="crystal-fields"><label>晶格结构<select id="crystal-kind"><option value="nacl">氯化钠 · NaCl</option><option value="sc">简单立方 · X</option><option value="bcc">体心立方 · X</option><option value="fcc">面心立方 · X</option></select></label><label>边长 a（nm）<input id="crystal-a" type="text" inputmode="decimal" maxlength="60" value="0.564"></label></div>
+        <div class="crystal-fields"><label>邻格<select id="crystal-neighbors"><option value="1">仅选中格</option><option value="2">2 × 2 × 2</option></select></label><button type="submit" id="crystal-apply">应用参数</button></div>
+        <p id="crystal-error" role="status"></p>
+      </form>
+      <p id="crystal-dimension"></p><p class="muted">边长和邻格仅用于几何示范，不改变选中单胞的计数。</p>
+    </details>
+    <nav id="steps" aria-label="讲解步骤"></nav>
+    <div id="body" aria-live="polite" aria-atomic="true">
+      <div id="kicker"></div><h2 id="question"></h2><p id="description"></p>
+      <div id="options" aria-label="猜一猜，每个晶胞平均含几个钠离子？"></div>
+      <div id="math"></div><div id="ledger" hidden></div><div id="crystal-evidence"></div><div id="footnote"></div>
+      <div id="exercise" hidden><b>换一个晶胞，还会算吗？</b>虚构晶体：X 在 8 个顶点，Y 在 6 个面心。X∶Y 是多少？<div id="transferOptions"></div><div id="feedback" role="status"></div></div>
+    </div>
+    <div class="bottom"><button id="back">上一步</button><button id="next" class="primary">从顶点开始 →</button></div>
+  </section>
+</main>
+<footer><span>常规立方晶胞 · 球的大小和颜色为示意，细线标出晶胞边界与格点，不代表共价键。</span><span>键盘 ← → 切换步骤，旋转模型时用方向键</span></footer>
+<dialog id="dialog">
+  <form id="configForm">
+    <h2>教师设置</h2><p>修改提问和展示方式。离子位置及均摊规则保持不变。</p>
+    <label>开场提问（选项为 1、4、13 个 Na⁺）<input type="text" id="firstText" maxlength="70" required></label>
+    <label>顶点提问<input type="text" id="cornerText" maxlength="70" required></label>
+    <div class="row"><label>Cl⁻ 颜色<input type="color" id="colorCl"></label><label>Na⁺ 颜色<input type="color" id="colorNa"></label><label>开场步骤<select id="start"></select></label></div>
+    <label>球体显示比例 <output id="sizeLabel"></output><input type="range" min="70" max="130" step="5" id="size"></label>
+    <p>仅在当前页面生效。修改副本 crystal-free.js 的 CONFIG 可保存为新课件。</p>
+    <div class="bottom"><button type="button" id="defaults">恢复默认</button><button type="button" id="cancel">取消</button><button type="submit" class="primary">应用</button></div>
+  </form>
+</dialog>
+<nav class="lab-nav" aria-label="工作坊导航"><a href="../index.html">返回实验剧场</a><a href="teacher-cards.html">查看教师跟做卡</a></nav>
+<script src="./vendor/three.min.js"></script><script src="../fluids/buoyancy-orbit.js"></script>
+<script src="crystal-free-core.js"></script><script src="crystal-inspect-core.js"></script><script src="crystal-free-evidence.js"></script><script src="crystal-inspect-stage.js"></script><script src="crystal-free-stage.js"></script><script src="crystal-inspect-ui.js"></script><script src="crystal-free.js"></script><script src="../projection.js"></script>
+</body></html>

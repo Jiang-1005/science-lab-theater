@@ -1,0 +1,27 @@
+.fraction-bench-controls[hidden],.fraction-bench-controls [hidden]{display:none!important}
+.fraction-bench-controls{box-sizing:border-box;inline-size:100%;max-height:min(56vh,420px);overflow:auto;padding:.45rem .6rem;border:1px solid #aabbb3;border-radius:.7rem;background:#f4f8f5;color:#18352f;box-shadow:0 .25rem .9rem #193f382b;pointer-events:auto;font:600 .82rem/1.35 system-ui,sans-serif}
+.fraction-native-head{display:flex;align-items:center;justify-content:space-between;gap:.4rem;position:sticky;top:0;background:#f4f8f5;z-index:1;padding-block:.15rem}
+.fraction-native-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:.22rem 0}
+.fraction-bench-controls input,.fraction-bench-controls select,.fraction-bench-controls button{box-sizing:border-box;font:inherit;color:inherit;min-height:36px;border:1px solid #b4c8be;border-radius:.42rem;background:#fff;padding:3px 6px}
+.fraction-bench-controls input{inline-size:3.3rem}
+.fraction-bench-controls select{flex:1;min-inline-size:0}
+.fraction-bench-controls button:disabled{opacity:.46}
+.fraction-bench-controls [aria-pressed="true"]{background:#325b4d;color:#fff}
+.fraction-bench-controls :is(button,input,select):focus-visible{outline:2px solid #285d81;outline-offset:1px}
+.fraction-native-status:empty{display:none}
+.fraction-native-status,.fraction-native-evidence p{margin:.17rem 0;font-weight:550;overflow-wrap:anywhere}
+.fraction-native-evidence{font-variant-numeric:tabular-nums;border-top:1px solid #ccd9ce;padding-top:.25rem}
+.fraction-native-compare{font-weight:650!important}
+.fraction-native-feedback{color:#395c4b;padding-top:.2rem}
+.fraction-native-feedback[data-fraction-feedback="overlap"],.fraction-native-feedback[data-fraction-feedback="gap"]{color:#8a4b2e}
+.fraction-bench-controls details{margin:.25rem 0}
+.fraction-bench-controls summary{font-weight:700;cursor:pointer}
+#live-bench-anchor:has(>.fraction-bench-controls:not([hidden])){left:auto;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(62px + env(safe-area-inset-bottom,0px));width:min(19.5rem,calc(100% - 20px));transform:none}
+@media(max-width:679px){
+ #live-bench-anchor:has(>.fraction-bench-controls:not([hidden])){left:8px;right:8px;bottom:8px;width:auto;transform:none}
+ .fraction-bench-controls{max-height:110px;padding:.3rem .42rem;font-size:.78rem}
+ .fraction-bench-controls input,.fraction-bench-controls select,.fraction-bench-controls button{min-height:36px;padding:2px 4px}
+}
+/* The eventual math-room controller owns this attribute only while the
+   dedicated real board eye blocks walking; do not alter other halls. */
+main[data-fraction-view] .touch-controls .movement{visibility:hidden}

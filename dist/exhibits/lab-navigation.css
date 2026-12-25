@@ -1,0 +1,2 @@
+.lab-nav{width:calc(100% - 44px);max-width:1380px;margin:20px auto 24px;padding:12px 14px;font:650 14px/1.5 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;background:#152a32;border:1px solid #385460;border-radius:8px;color:#e4faf3;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.lab-nav a{color:#d4ffe9;text-decoration:none}.lab-nav a:hover{text-decoration:underline}.lab-nav a:focus-visible{outline:2px solid #ffe19c;outline-offset:3px}

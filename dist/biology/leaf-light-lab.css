@@ -1,0 +1,84 @@
+:root{color-scheme:light;font:16px/1.45 "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:#f7faf4;color:#193b2c;font-synthesis:none;--line:#d8e8d6;--text:#1e4931;--green:#225a3b;--focus:#12573d}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{max-width:1420px;margin:auto;padding:clamp(12px,2.75vw,40px)}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:9px;margin:0 0 13px;color:var(--text)}
+h1{font-size:clamp(23px,3.15vw,44px);font-weight:730;line-height:1.05;letter-spacing:-.035em;margin:0}
+a{color:#23533b;text-decoration-thickness:1px;text-underline-offset:.22em}
+header>a{font-size:.87rem;white-space:nowrap}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) clamp(230px,25vw,310px);gap:clamp(12px,2vw,28px);align-items:start}
+.model,.controls{min-width:0}
+.viewport{position:relative;isolation:isolate;height:min(66vh,710px);height:min(66svh,710px);min-height:405px;overflow:hidden;border:1px solid #d7e7d3;border-radius:20px;background:radial-gradient(ellipse at 47% 31%,#fffdf0 0%,#edf6e9 60%,#d9e9d8 100%)}
+canvas,#leaf-diagram{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas{touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#leaf-diagram svg{width:100%;height:100%;display:block}
+.views{position:absolute;right:8px;bottom:8px;display:flex;gap:4px;align-items:center}
+button,select{font:inherit}
+button{min-height:42px;border:1px solid var(--line);border-radius:10px;background:#fcfef9;color:#224c35;cursor:pointer;padding:6px 12px}
+button:hover{background:#e9f4e9}
+.views button{width:auto;min-width:42px;font-size:.82rem;padding:3px 8px;background:#fffff5ed}
+.views button[aria-pressed=true]{border-color:#679274}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+canvas:focus-visible{outline-offset:-4px}
+.controls{padding:2px 0 0}
+.dials{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:10px;align-items:center;margin:0 0 13px;font-weight:650;font-size:.87rem}
+.dials label{display:flex;gap:5px;justify-content:space-between}
+.dials output,#offset-value{font-weight:500;color:#4b6958;font-variant-numeric:tabular-nums;min-width:2.1rem;text-align:right}
+#offset-value{min-width:3rem;white-space:nowrap}
+input[type=range]{width:100%;height:38px;margin:0;accent-color:#2d7650}
+.samples{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:1px 0 8px}
+.samples>div{display:flex;align-items:center;gap:7px;min-width:0;padding:7px 7px;border-top:1px solid var(--line);font-size:.83rem}
+.samples b{border:1px solid #95ac8d;border-radius:50%;width:25px;height:25px;flex:0 0 25px;display:grid;place-items:center}
+#leaf-verdict{margin:0 0 11px;min-height:1.45em;font-weight:650;font-size:.9rem}
+#leaf-verdict[data-conclusion=uncontrolled],#leaf-verdict[data-conclusion=no-contrast]{color:#754d23}
+.actions{display:flex;gap:7px}
+#reveal-evidence{flex:1;background:var(--green);border-color:var(--green);color:white}
+#reveal-evidence:hover{background:#1a4f33}
+details{margin-top:12px;font-size:.82rem;color:#3f5e49}
+summary{cursor:pointer;width:max-content;max-width:100%;padding:7px 0}
+details label{display:grid;grid-template-columns:1fr 1.3fr;align-items:center;gap:8px;margin:4px 0 0}
+select{background:#fff;color:var(--text);border:1px solid #bfd2bc;border-radius:7px;padding:6px 4px;min-width:0;min-height:36px}
+footer p{margin:0 0 6px;max-width:59ch}
+@media(max-width:740px){
+main{padding:10px 11px 15px}
+header{margin-bottom:8px}
+.bench{display:block}
+.viewport{min-height:260px;height:49svh;max-height:450px;border-radius:14px}
+.controls{padding-top:6px}
+.dials{margin-bottom:5px}
+.dials>input{height:44px}
+.views button,.actions button{min-height:44px}
+.views button{min-width:44px}
+.samples{padding:0 0 5px}
+.samples>div{padding:5px 7px}
+#leaf-verdict{margin-bottom:6px}
+details{margin-top:5px}
+}
+@media(max-width:380px){.views{bottom:5px;right:5px}}
+
+/* On a short phone view, keep the same drawing area above the controls. */
+@media (min-width:280px) and (max-width:430px) and (min-height:380px) and (max-height:530px){
+  .viewport{
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:clamp(258px,calc(49svh - 2px),448px) auto;
+    height:auto;
+    max-height:none;
+  }
+  .viewport > :is(canvas,#leaf-diagram){
+    grid-area:1 / 1;
+    position:relative;
+    inset:auto;
+  }
+  .viewport > .views{
+    grid-area:2 / 1;
+    position:static;
+    justify-content:flex-end;
+    flex-wrap:wrap;
+    padding:4px 5px;
+    border-top:1px solid var(--line);
+    background:#f7faf4;
+  }
+}

@@ -1,0 +1,35 @@
+:root{color-scheme:light;--ink:#172a32;--muted:#496275;--edge:#cbdde6;--blue:#15577a;--bright:#e5f5f4;--surface:#f2f9f8;--pad:clamp(11px,1.55vw,21px);font:16px/1.45 system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:var(--ink);background:var(--surface)}
+*{box-sizing:border-box}[hidden]{display:none!important}body,h1,h2,p{margin:0}a{color:var(--blue)}h1{font-size:clamp(1.56rem,3.35vw,2.9rem);line-height:1.13;letter-spacing:-.035em}h2{font-size:1.12rem;font-weight:720}button,input{font:inherit;color:inherit;min-width:0}button,input[type=text]{border:1px solid #a3bbcb;border-radius:.64rem;min-height:44px;background:#fff;padding:.42rem .68rem}button{cursor:pointer}button:disabled{opacity:.55;cursor:default}[aria-pressed=true]{border-color:#498395;background:var(--bright);font-weight:690}.primary{background:var(--blue);border-color:var(--blue);color:white}:where(a,button,input,summary,canvas):focus-visible{outline:3px solid #1c66b0;outline-offset:3px}
+main,.mast{width:min(1420px,calc(100% - 42px));margin:auto}.skip{position:absolute;left:.6rem;top:-20rem;background:white;padding:.66rem;z-index:10}.skip:focus{top:.5rem}.mast,.headline,.tools,.buttons,.motion,footer{display:flex;flex-wrap:wrap;gap:.48rem;align-items:center}.mast,.headline,.tools,footer{justify-content:space-between}.mast{min-height:50px}.headline{padding:.3rem 0 .95rem}.hint{font-size:.86rem;color:var(--muted)}.hint:empty{display:none}
+.lab{display:grid;grid-template-columns:minmax(0,1.54fr) minmax(320px,.8fr);gap:12px;align-items:start}.lab:fullscreen{overflow:auto;background:var(--surface);padding:12px}.theater,.panel,.evidence{min-width:0;background:white;border:1px solid var(--edge);border-radius:1rem}.theater{overflow:hidden}.theater>.tools,.motion,.panel,.evidence{padding:var(--pad)}.theater>.tools{padding-bottom:.49rem}.theater>.camera,.motion{padding-block:.28rem .42rem}.viewport{position:relative;overflow:hidden;margin:0 .55rem;background:#f4fafc;border-radius:.78rem}.viewport canvas{display:block;width:100%;height:clamp(338px,42vw,540px);touch-action:none;cursor:grab}.viewport canvas:active{cursor:grabbing}.viewport:has(canvas[hidden]){min-height:125px}.viewport p{padding:1rem}
+.evidence{grid-column:1/-1}.guess{min-width:0;display:flex;flex-wrap:wrap;gap:0 .8rem;border:1px solid var(--edge);border-radius:.65rem;margin:.6rem 0;padding:.05rem .65rem}.guess legend{font-size:.91rem}.guess label{display:inline-flex;align-items:center;min-height:44px;gap:.37rem}.guess input{accent-color:var(--blue);width:18px;height:18px;margin:0}#mb-evidence{margin:.65rem 0 0;min-width:0;overflow-wrap:anywhere}#mb-evidence-status:not(:empty){margin-top:.34rem}footer{align-items:flex-start;padding:.75rem 0;gap:.6rem;color:var(--muted);font-size:.88rem}footer p{max-width:68ch}footer p+p{margin-top:.3rem}
+@media(max-width:860px){main,.mast{width:calc(100% - 20px)}.mast{min-height:44px}.headline{padding:.25rem 0 .72rem}.lab{grid-template-columns:minmax(0,1fr);gap:9px}.viewport canvas{height:clamp(270px,75vw,420px)}.theater button{font-size:.86rem;padding-inline:.45rem}}
+.atom-palette{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem;margin:.7rem 0}.atom-palette button{min-height:61px;display:grid;place-items:center;padding:.29rem .2rem;line-height:1.12;border-top:3px solid var(--atom)}.atom-palette b{font-size:1.37rem}.atom-palette span{font-size:.81rem;color:var(--muted)}[data-add=H],[data-element=H]{--atom:#8799a5}[data-add=C],[data-element=C]{--atom:#496777}[data-add=N],[data-element=N]{--atom:#466dc0}[data-add=O],[data-element=O]{--atom:#c15247}.atoms{min-height:44px}.atoms button{border-top:3px solid var(--atom);min-width:48px;font-variant-numeric:tabular-nums}.selection{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.45rem;align-items:center;margin:.59rem 0}.bonds{border-block:1px solid var(--edge);padding:.65rem 0}.bonds select{font:inherit;min-height:44px;border:1px solid #a3bbcb;color:inherit;background:white;border-radius:.64rem;padding:.3rem .5rem}.bonds>.buttons{margin-top:.44rem}.bonds ul{margin:.52rem 0 0;padding-inline-start:1.2rem;font-size:.89rem;color:var(--muted)}.bonds ul:empty{display:none}#mb-notice:not(:empty),.error:not(:empty){margin-top:.46rem}.error{color:#932c1c}canvas:focus-visible{outline-offset:-4px}
+.viewport{isolation:isolate}.empty{pointer-events:none;position:absolute;z-index:2;inset:0;display:grid;place-content:center;text-align:center;font-size:clamp(.94rem,2vw,1.16rem);color:#284652;background:linear-gradient(140deg,#edf7f4,#f8fbef)}.domains{padding:0 var(--pad) .62rem}.domains>span{text-align:right}.lab:fullscreen .viewport canvas{height:clamp(345px,68vh,710px)}#mb-fallback{padding:.75rem;min-height:155px}#mb-fallback svg{max-width:100%;display:block;margin:auto}
+@media(max-width:860px){.empty{font-size:.95rem}.atom-palette button{min-height:58px}.lab:fullscreen .viewport canvas{height:clamp(275px,55vh,530px)}}
+
+.lab:fullscreen[data-presentation=true]{display:block}.lab:fullscreen[data-presentation=true]>.panel,.lab:fullscreen[data-presentation=true]>.evidence{display:none}.lab:fullscreen[data-presentation=true] .viewport canvas{height:clamp(270px,73vh,1000px)}
+
+
+/* Make the four actual pieces reachable on the same phone screen as the model. */
+.panel>.atom-palette{margin-top:0}
+@media (min-width:330px) and (max-width:560px){
+  .lab:not(:fullscreen) .theater>.tools>.buttons[aria-label="观察机位"]>button{min-width:44px}
+  .lab:not(:fullscreen) .theater>.camera{flex-wrap:nowrap;gap:.3rem}
+  .lab:not(:fullscreen) .camera>.buttons{flex:0 0 auto;flex-wrap:nowrap;gap:.25rem}
+  .lab:not(:fullscreen) .camera>#mb-angle{min-width:0;text-align:right;font-size:.8rem}
+  .lab:not(:fullscreen) .theater>.domains{padding-block:.25rem .45rem}
+}
+/* A short desktop viewport can show the complete model as well as its editor. */
+@media (min-width:861px) and (max-height:800px){
+  .lab:not(:fullscreen) .viewport canvas{height:clamp(338px,min(42vw,calc(100svh - 220px)),540px)}
+}
+
+/* One live reference, in the existing controls row. Hidden drafts take no space. */
+.model-bar .current-reference{flex:1 1 96px;min-width:0;text-align:right;color:var(--ink);font-size:.81rem;line-height:1.15;font-variant-numeric:tabular-nums}
+.current-reference>[data-molecule-model]{display:grid;justify-items:end;gap:.12rem}
+.current-reference span span{white-space:nowrap}
+.model-bar>.buttons:not(:has(button:not([hidden]))){display:none}
+
+/* A saved hand-built graph is actionable; keep the compact journal rows. */
+.mbe-log li:has(.mbe-recall){display:flex;align-items:center;justify-content:space-between;gap:.45rem}.mbe-log li:has(.mbe-recall)>p{min-width:0}.mbe-recall{flex:0 0 auto;min-height:44px;font-size:.83rem;white-space:nowrap}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#eef7f7">
+  <title>先调零，再测力 · 科学实验剧场</title>
+  <link rel="stylesheet" href="force-meter.css">
+  <script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+  <script defer src="force-meter-core.js"></script><script defer src="force-meter-evidence.js"></script><script defer src="force-meter-stage.js"></script><script defer src="force-meter.js"></script>
+  <script defer src="../learning/k12-bench-return.js"></script>
+</head>
+<body>
+  <a class="skip" href="#fm-experiment">跳到测力计</a>
+  <header class="fm-head"><a data-k12-return href="../learning/routes.html?route=primary-forces&amp;node=spring-force-read#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+  <main class="fm-shell">
+    <div class="fm-title"><h1>先调零，再测力</h1><button type="button" id="fm-full">投屏全屏</button></div>
+    <section id="fm-experiment" aria-label="弹簧测力计">
+      <div class="fm-bench">
+        <section class="fm-apparatus" aria-label="可操作的测力计与挂件">
+          <div class="fm-bar">
+            <div role="group" aria-label="视角"><button type="button" id="fm-orbit" aria-pressed="true">自由 3D</button><button type="button" id="fm-side" aria-pressed="false">正面读针</button><button type="button" id="fm-view-reset">复位视角</button></div>
+            <output id="fm-angle" class="fm-sr-only" aria-label="观察角度"></output><button type="button" id="fm-exit" hidden>退出全屏</button>
+          </div>
+          <div tabindex="0" class="fm-view" id="fm-viewport" aria-label="弹簧测力计观察台"><canvas id="fm-canvas" aria-hidden="true"></canvas><svg id="fm-diagram" role="img" aria-label="弹簧测力计正视图" hidden></svg><span id="fm-hint" class="fm-sr-only">拖画面环视 · 拖台面挂件上钩</span></div>
+        </section>
+        <aside class="fm-controls" aria-label="调零、悬挂和读数">
+          <ol class="fm-steps fm-sr-only" aria-label="实验步骤"><li id="fm-step-zero" aria-current="step">调零</li><li id="fm-step-load">挂重</li><li id="fm-step-read">读针</li></ol>
+          <div class="fm-first"><div><div class="fm-field"><label for="fm-meter">量程</label><select id="fm-meter"><option value="two">0–2 N</option><option value="five">0–5 N</option></select></div><div role="group" aria-label="移动零点指针" class="fm-zero"><button type="button" id="fm-zero-minus" aria-label="指针上移一小格">上调一格</button><button type="button" id="fm-zero-plus" aria-label="指针下移一小格">下调一格</button></div></div><div><div class="fm-field"><label for="fm-load">挂件</label><select id="fm-load"><option value="force1_2">A · 蓝色挂件</option><option value="force2">C · 银色挂件</option><option value="force2_1">B · 橙色挂件</option><option value="refD">D · 银色边界对照挂件</option><option value="mass200">标有 200 g 的挂件</option><option value="force5">E · 边界对照挂件</option><option value="force5_01">F · 边界对照挂件</option></select></div><div class="fm-attach"><button type="button" id="fm-attach">挂上</button><button type="button" id="fm-detach" disabled>取下</button></div></div></div>
+          <p id="fm-status" class="fm-note" role="status">看空载指针是否对齐 0。</p>
+          <form id="fm-read-form" novalidate><label for="fm-read-input">输入示数（N）</label><div><input id="fm-read-input" inputmode="decimal" autocomplete="off" type="text" maxlength="12"><button type="submit" id="fm-check-reading">核对</button></div><p id="fm-read-feedback" role="status" hidden></p></form>
+          <label class="fm-reveal"><input type="checkbox" id="fm-reveal">看刻度解析</label><p id="fm-explain" class="fm-note" hidden></p>
+        </aside>
+      </div>
+      <section id="fm-journal" class="fm-journal" aria-labelledby="fm-journal-title" hidden><div><h2 id="fm-journal-title">测量记录</h2><button type="button" id="fm-clear">清空</button></div><ul id="fm-log"></ul></section>
+    </section>
+    <footer class="fm-foot"><details><summary>模型边界</summary><p>模拟竖直悬挂、停稳后的示数。不代替实物调零。别让实物测力计超量程。</p></details><a data-k12-return href="../learning/routes.html?route=primary-forces&amp;node=spring-force-read#route-workbench">返回原知识点</a></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,33 @@
+/* Only the current silent-wave bench: actual apparatus remains the visual
+ * foreground, with compact existing-science controls on the edge. */
+#sound-hall-controls[hidden],#sound-hall-controls [hidden]{display:none!important}
+#live-bench-anchor:has(>#sound-hall-controls:not([hidden])){left:auto!important;right:18px;bottom:94px;width:min(338px,calc(100vw - 24px));transform:none}
+#sound-hall-controls{pointer-events:auto;color:#234852;background:#f9fcf8;border:1px solid #bdcec7;border-radius:10px;padding:8px;box-shadow:0 3px 16px #18394325;max-height:min(68vh,485px);overflow:auto;scrollbar-width:thin;font-variant-numeric:tabular-nums}
+#sound-hall-controls button,#sound-hall-controls select,#sound-hall-controls input:not([type=range]){min-height:32px;min-width:0;border:1px solid #b6c9c3;border-radius:6px;background:#f3f8f2;color:#234852;padding:3px 6px;font:inherit;font-size:12px}
+#sound-hall-controls button{font-weight:650;cursor:pointer}#sound-hall-controls button:disabled,#sound-hall-controls select:disabled,#sound-hall-controls input:disabled{opacity:.5;cursor:default}
+.sound-hall-head,.sound-hall-actions,#sound-hall-views{display:flex;align-items:center;gap:5px;margin-bottom:5px}
+.sound-hall-head strong{font-size:14px;flex:1;white-space:nowrap}.sound-hall-head button{white-space:nowrap;font-size:11px!important}.sound-hall-actions button{flex:1;white-space:nowrap}
+#sound-hall-views button{flex:1;min-width:28px;padding-inline:1px}
+#sound-hall-settings,.sound-hall-settings>div{display:grid;gap:4px}.sound-hall-pair{display:grid;grid-template-columns:16px minmax(0,1fr) minmax(0,1fr);gap:4px;align-items:center}
+#sound-hall-controls label{color:#45656b;font-size:11px;min-width:0;display:flex;gap:4px;align-items:center;white-space:nowrap}
+#sound-hall-controls label input:not([type=range]),#sound-hall-controls label select{flex:1;width:100%}
+#sound-hall-controls #sound-hall-apply{background:#246a70;color:#fff}#sound-hall-controls .sound-hall-settings>.sound-hall-actions{display:flex}
+#sound-hall-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:5px 0}
+#sound-hall-metrics>div{background:#edf5f3;border-radius:6px;padding:5px;display:grid;gap:2px;color:#24535a;overflow-wrap:anywhere}
+#sound-hall-metrics b{font-size:11px}#sound-hall-metrics output{font-weight:700;font-size:13px;line-height:1.2}#sound-hall-metrics small{font-size:11px}
+#sound-hall-observe{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:4px;align-items:center}
+#sound-hall-observe label{display:grid;gap:2px}#sound-hall-observe input[type=range]{width:100%;min-width:0;accent-color:#28757c}
+#sound-hall-phase-reading{grid-column:1/-1;font-size:12px;min-height:1.3em;font-weight:650;color:#24535a}
+#sound-hall-graph-toggle{margin:4px 0;width:100%}#sound-hall-graph{width:100%;background:#fcfcf6;padding:0}
+#sound-hall-waveform{display:block;width:100%;height:auto;margin:0}
+#sound-hall-status{display:block;font-size:11px;min-height:1.3em;line-height:1.35;color:#4c6c6d}
+body:has(#viewport.sound-hall-near) .movement,body:has(#viewport.sound-hall-near) .touch-controls,body:has(#viewport.sound-hall-near) .keys,body:has(#viewport.sound-hall-near) .statusWidget{display:none!important}
+body:has(#viewport.sound-hall-near) #live-bench-anchor:has(>#sound-hall-controls:not([hidden])){bottom:14px}
+@media(max-width:650px),(pointer:coarse){
+ #live-bench-anchor:has(>#sound-hall-controls:not([hidden])){left:8px!important;right:8px;width:auto;bottom:98px;transform:none}
+ #sound-hall-controls{max-height:62px;padding:5px}
+ body:not(:has(#viewport.sound-hall-near)) #sound-hall-controls> :not(.sound-hall-head):not(#sound-hall-status){display:none!important}
+ body:has(#viewport.sound-hall-near) #live-bench-anchor:has(>#sound-hall-controls:not([hidden])){bottom:8px}
+ body:has(#viewport.sound-hall-near) #sound-hall-controls{max-height:min(40vh,204px);overflow:auto;padding:6px}
+ #sound-hall-controls button,#sound-hall-controls select,#sound-hall-controls input:not([type=range]){min-height:34px}
+}

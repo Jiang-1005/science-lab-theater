@@ -1,0 +1,163 @@
+:root{
+ --ink:#d9edf1;--strong:#fff8eb;--muted:#92aab0;--soft:#aac3cb;--bg:#0c1519;--surface:#152329;--deeper:#111b20;--edge:#30444a;--gold:#facf86;--accent:#7de6d1;
+ color-scheme:dark;font:500 16px/1.55 "Inter","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse 1000px 520px at 80% 6%,#172a31,transparent),var(--bg);color:var(--ink)}a{color:inherit;text-decoration:none}a:hover{color:var(--gold)}button,select{font:inherit}button{color:inherit;cursor:pointer;touch-action:manipulation}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,#viewport:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.36;cursor:not-allowed}button,.part-indicator,.style-tag{border:1px solid var(--edge);border-radius:7px;background:var(--surface)}svg path{stroke-linecap:round;stroke-linejoin:round}
+.mast{height:58px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:0 clamp(16px,3.6vw,56px);border-bottom:1px solid #3b575a99;background:#0c1519b8}.crumb{font-size:14px;color:var(--soft);white-space:nowrap}.crumb span{margin-right:6px;color:var(--gold)}.brand{display:flex;align-items:center;gap:8px;font-weight:750;color:var(--strong);letter-spacing:.10em}.brand svg{color:var(--gold)}.edition{justify-self:end;color:var(--muted);font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.06em;white-space:nowrap}.edition i{display:inline-block;width:4px;height:4px;border-radius:100%;background:var(--gold);margin:0 3px 2px}
+main{max-width:1570px;margin:auto;padding:0 clamp(14px,3.6vw,58px)}.intro{padding:29px 0 24px;display:flex;align-items:end;justify-content:space-between;gap:28px}.eyebrow,.micro{font:650 11px/1.55 ui-monospace,"Noto Sans SC",monospace;letter-spacing:.12em;color:var(--accent)}.eyebrow span{display:inline-block;color:var(--gold);border:1px solid #695b42;padding:2px 6px;border-radius:3px;margin-right:5px}.intro h1{font:750 clamp(33px,4.5vw,64px)/1.16 "STSong","Songti SC","Noto Serif CJK SC","Microsoft YaHei",serif;letter-spacing:-.052em;margin:9px 0;color:var(--strong)}.intro h1 span{color:#adccc7}.intro p{margin:0;color:var(--soft);font-size:clamp(14px,1.35vw,17px)}.chapter{max-width:234px;padding:1px 0 2px 14px;border-left:2px solid var(--gold);margin-bottom:3px}.chapter b{font-size:14px;color:var(--gold);letter-spacing:.03em}.chapter p{font-size:13px;margin-top:4px;color:var(--muted)}
+.studio{border-top:1px solid var(--edge)}.presets{display:flex;gap:9px;padding:13px 0 12px;flex-wrap:wrap}.presets button{background:transparent;font-size:15px;min-height:39px;padding:4px 14px;white-space:nowrap}.presets span{color:var(--muted);font:600 11px ui-monospace,monospace;margin-right:5px}.presets button[aria-pressed="true"]{border-color:#dae3c7;background:#dce8d2;color:#152824;font-weight:760}.presets button[aria-pressed="true"] span{color:#345951}.presets button:hover:not([aria-pressed="true"]){background:#26383c;color:var(--strong)}
+.desk-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(236px,312px);gap:13px;align-items:stretch}.bench,.inspector,.screen-card,.challenge-card{border:1px solid #385057;border-radius:12px;overflow:hidden;background:#152329}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:49px;padding:6px 10px 6px 14px;background:#1b2a30;color:#f5f9f3;border-bottom:1px solid #2c4146}.toolbar-start,.toolgroup,.segmented{display:flex;align-items:center;gap:8px}.toolbar-start b{white-space:nowrap;font-size:14px}.live-dot{width:7px;height:7px;background:#80e9c3;border-radius:50%;box-shadow:0 0 9px #60e0b690}.style-tag{white-space:nowrap;padding:2px 5px;font:600 10px/1.6 ui-monospace,"Noto Sans CJK SC",monospace;color:var(--muted)}.toolgroup{gap:7px}.icon-button{min-width:33px;min-height:33px;display:grid;place-items:center}.icon-button path{stroke:currentColor;stroke-width:1.7;fill:none}.icon-button:hover:not(:disabled){border-color:var(--accent)}.segmented{gap:0;border:1px solid var(--edge);border-radius:7px;padding:2px}.segmented button{font-size:13px;border:0;background:transparent;min-height:26px;padding:2px 10px;color:var(--soft)}.segmented button[aria-pressed=true]{background:#344c50;color:#fff}
+#viewport{height:clamp(360px,35vw,527px);position:relative;overflow:hidden;background:radial-gradient(ellipse at 42% 35%,#2c4044,#0c1418 78%);isolation:isolate;touch-action:pan-y;outline-offset:-4px!important}#viewport.dragging{cursor:grabbing;touch-action:none}#world,#fallback{width:100%;height:100%;display:block;position:absolute;inset:0;touch-action:inherit}#world[hidden],#fallback[hidden]{display:none}#labels{position:absolute;inset:0;pointer-events:none}.object-label{position:absolute;transform:translate(-50%,-50%);line-height:1;white-space:nowrap;font-size:12px;font-weight:650;padding:5px 7px;border-radius:5px;color:#ccdde0;background:#102126e6;border:1px solid #66888b75;box-shadow:0 3px 8px #02090dcc}.object-label.sel{border-color:#ffc779cc;color:#ffda99}.axis-badge,.view-hint{pointer-events:none;position:absolute;bottom:8px;color:#95afb3}.axis-badge{left:8px}.axis-badge text{font:600 8px ui-monospace,monospace;fill:currentColor}.view-hint{right:8px;text-align:right;background:#111f23d9;border-radius:4px;padding:3px 6px;font-size:11px}
+.shelf{display:flex;align-items:stretch;padding:9px 10px;gap:8px;border-top:1px solid #354a4d;background:linear-gradient(105deg,#172a2f,#1f3237)}.shelf-tag{align-self:center;padding:0 5px;font-size:11px;line-height:1.26;color:#a8c2c5;white-space:nowrap}.parts{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;flex:1}.part{min-width:0;display:grid;justify-items:center;align-content:center;gap:2px;padding:3px 1px;min-height:50px;background:#1b2d32;border-color:#3b5154;font-size:11px;white-space:nowrap}.part svg{width:25px;height:20px;stroke:var(--gold);stroke-width:1.3;fill:none}.part:hover:not(:disabled){background:#30424a;border-color:var(--gold);color:#fff}
+.inspector{padding:15px;display:flex;flex-direction:column;background:radial-gradient(ellipse at 85% 0%,#223840,#15242a 73%)}.inspector-header,.inspector-end,.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.inspector h2,.evidence h2{font:700 22px/1.22 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;margin:3px 0 0;color:var(--strong)}.part-indicator{color:var(--gold);padding:3px 7px;font:650 11px ui-monospace,monospace;white-space:nowrap}.object-nav{display:flex;flex-wrap:wrap;gap:5px;min-height:34px;margin:13px 0 0;padding-bottom:10px;border-bottom:1px solid #3c5357}.object-nav button{font-size:12px;padding:6px 8px;border-radius:6px;background:#25373f}.object-nav button[aria-pressed=true]{background:#d9e5d7;border-color:#d9e5d7;color:#172821;font-weight:730}.settings{padding:4px 0;flex:1}.settings p{font-size:13px;color:var(--muted);margin:11px 0}.param{padding:8px 0 0}.param-head{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:13px}.param label{color:#d1e4e6;white-space:nowrap}.param input[type=number]{color:var(--gold);background:#101c22;border:1px solid #334b50;border-radius:5px;width:68px;font:600 13px ui-monospace,monospace;padding:4px 3px 4px 5px;text-align:right}.param output,.param .unit{font:650 11px ui-monospace,monospace;color:var(--soft);margin-left:4px}.param input[type=range]{width:100%;margin:3px 0 0;display:block;height:22px;accent-color:var(--accent);cursor:pointer}.param select,.section-head select{border:1px solid var(--edge);padding:4px 5px;color:var(--strong);background:#101c22;border-radius:6px;font-size:13px;max-width:100%}.position{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-top:7px}.position .param-head{gap:2px;justify-content:space-between}.position input[type=number]{max-width:60px}.position .param{min-width:0}.inspector-end span{color:var(--muted);font-size:11px}.inspector-end{border-top:1px solid #344a50;padding-top:11px;margin-top:10px}.delete{background:none;color:#fbad9d;padding:4px 8px;font-size:13px}.delete:hover:not(:disabled){border-color:#f9a593}
+.evidence{display:grid;grid-template-columns:minmax(0,1fr) minmax(236px,312px);gap:13px;margin-top:13px}.screen-card,.challenge-card{padding:16px;background:#15242a}.section-head label{font-size:13px;color:var(--muted)}.micro{font-size:10px;color:#91c9bf}.metrics{display:flex;flex-wrap:wrap;gap:7px;align-items:stretch;margin:12px 0 5px}.metric{border:1px solid #3a5659;border-radius:6px;background:#101f25;padding:6px 12px;min-width:95px}.metric small{display:block;font-size:11px;color:var(--soft)}.metric strong{display:block;font:670 26px/1.16 ui-monospace,monospace;color:var(--gold)}.metric strong span{font-size:11px;color:var(--soft);margin-left:3px}.screen-plot svg{width:100%;display:block}.screen-plot p{font-size:14px;color:var(--soft);padding:8px;background:#132128;border-radius:5px}.readout-table{overflow:auto;max-height:213px;margin-top:3px}.readout-table table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;white-space:nowrap}.readout-table td,.readout-table th{border-bottom:1px solid #3a5054;padding:4px 6px}.readout-table th{color:var(--muted);font-size:11px;font-weight:600;position:sticky;top:0;background:#15242a}.readout-table td:not(:first-child){font-variant-numeric:tabular-nums}.readout-table .dot{display:inline-block;border-radius:50%;width:8px;height:8px;margin-right:4px}.challenge-card p,.challenge-card li{font-size:14px;color:var(--soft)}.challenge-card p{margin:8px 0}.challenge-card ol{font-size:14px;margin:8px 0 10px;padding-left:20px}.challenge-card li+li{margin-top:4px}.challenge-card details{border-top:1px solid var(--edge);padding-top:5px;margin-top:6px}.challenge-card summary{cursor:pointer;color:var(--gold);font-size:13px}footer{display:flex;justify-content:space-between;gap:14px;color:var(--muted);font-size:12px;padding:22px 0}.toast{position:fixed;left:50%;bottom:20px;max-width:calc(100vw - 20px);transform:translateX(-50%);padding:7px 13px;background:#e9ead6;color:#1b302b;border-radius:6px;z-index:10;font-size:14px;box-shadow:0 6px 24px #0009}:fullscreen .bench{border:0}:fullscreen #viewport{height:calc(100vh - 111px)}:fullscreen .shelf{max-height:62px}
+@media(max-width:850px){.desk-grid,.evidence{grid-template-columns:minmax(0,1fr) 231px;gap:9px}.inspector,.screen-card,.challenge-card{padding:11px}#viewport{height:clamp(320px,46vw,450px)}.chapter{display:none}.shelf-tag{display:none}}
+@media(max-width:690px){.mast{padding:0 13px;height:50px}.edition{font-size:0}.brand{font-size:15px}.crumb{font-size:12px}main{padding:0 9px}.intro{padding:14px 3px 12px}.intro h1{font-size:clamp(28px,7.4vw,47px)}.intro p{font-size:13px}.desk-grid,.evidence{display:block}.inspector,.challenge-card{margin-top:9px}.evidence{margin-top:9px}#viewport{height:clamp(274px,80vw,420px)}.style-tag{display:none}.presets{gap:5px;padding:9px 0}.presets button{padding:3px 7px;font-size:13px;min-height:37px}.presets span{margin-right:2px;font-size:10px}.toolbar{min-height:45px}.shelf{padding:6px}.part{min-height:46px;font-size:10px}.part svg{width:19px;height:16px}.settings{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.settings>.position,.settings>.hint{grid-column:span 2}.object-label{font-size:10px;padding:3px 4px}.view-hint{font-size:10px}.readout-table td,.readout-table th{padding:4px 3px}.screen-card,.challenge-card{padding:11px}footer{font-size:11px;padding-bottom:20px}}
+@media(max-width:340px){.presets button{padding:3px 5px;font-size:12px}.presets span{display:none}.part{min-height:42px;font-size:9px}.part svg{width:17px;height:15px}.shelf{padding:4px}.toolgroup,.toolbar-start{gap:4px}.toolbar{padding:5px}.segmented button{padding:2px 6px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+.issues{margin:0;padding:7px 11px;background:#362d22;color:#fce1a8;font-size:13px;border-top:1px solid #816543}#world,#fallback{touch-action:none}
+.stage-metrics{padding:6px 10px 8px;margin:0;border-bottom:1px solid #354a54;gap:6px;background:#0c1c23}.stage-metrics>div{min-width:0;margin:0;padding:4px 7px}.stage-metrics strong{font-size:clamp(.96rem,1.5vw,1.28rem);white-space:normal}.stage-metrics span{font-size:.76rem}.intro{padding-block:clamp(12px,2.2vw,30px) !important}.intro h1{font-size:clamp(2rem,5.1vw,4.8rem)!important}
+@media(max-width:660px){.stage-metrics{padding:4px 5px 5px;gap:4px}.stage-metrics>div{padding:5px}.stage-metrics strong{font-size:.95rem}}
+
+/* Camera controls are independent of apparatus editing. */
+.toolbar .toolgroup{flex-wrap:wrap;justify-content:flex-end}
+.toolbar .tool-text,.view-controls button{min-height:33px;padding:3px 8px;font-size:12px;white-space:nowrap}
+.toolbar .tool-text[aria-pressed=true]{background:#56482d;border-color:#cba273;color:#fff0c9}
+.view-controls{display:flex;gap:4px}
+.view-controls[hidden]{display:none}
+.view-controls button:disabled{opacity:.38}
+#viewport[data-gesture=orbit],#viewport[data-gesture=arrange]{touch-action:none}
+#viewport[data-gesture=orbit]{cursor:grab}
+#viewport[data-gesture=arrange]{cursor:move}
+#viewport.orbit-drag,#viewport.dragging{cursor:grabbing}
+.orbit-status{padding:4px 6px;font:600 11px/1.2 ui-monospace,monospace;background:#101b22d9;color:#c3dfd7;border:1px solid #45625b;border-radius:5px}
+.view-hint{max-width:calc(100% - 136px);line-height:1.3}
+.bench:fullscreen #viewport{height:calc(100dvh - 124px)}
+@media(max-width:690px){
+ .toolbar .toolgroup{gap:4px}
+ .toolbar .tool-text,.view-controls button{min-height:37px;padding:3px 6px}
+ .toolbar .segmented button{min-height:33px;padding-inline:6px}
+ #viewport[data-gesture=orbit],#viewport[data-gesture=arrange]{min-height:285px}
+}
+@media(max-width:430px){.toolbar{padding-inline:6px;align-items:flex-start}.toolbar-start b{display:none}.toolbar-start .live-dot{margin-top:13px}.toolbar .toolgroup{justify-content:flex-start}.orbit-status{font-size:10px}}
+
+#optical-bench{scroll-margin-top:12px}
+
+/* Compact view controls. The existing controller owns active state and input. */
+#optical-bench .toolbar {position:relative; z-index:1}
+#optical-bench .toolbar .toolgroup {min-width:0; max-width:100%; flex-wrap:wrap}
+#optical-bench .toolbar :is(button, .optic-view-help summary) {min-width:44px; min-height:44px}
+#optical-bench .toolbar .optical-view-tabs {flex:none}
+#optical-bench .toolbar .optical-view-tabs button {white-space:nowrap; font-size:13px; padding:4px 8px}
+#optical-bench .toolbar .optical-view-tabs button[aria-pressed=true] {box-shadow:inset 0 -2px #287165}
+#optical-bench .toolbar [hidden] {display:none !important}
+.optic-view-help summary {
+ display:flex; align-items:center; gap:.3em; justify-content:center; white-space:nowrap; padding:4px 8px;
+ color:#244d56; background:#f6fbfc; border:1px solid #89aeb8; border-radius:7px; font-size:13px; cursor:pointer;
+ touch-action:manipulation; list-style:none
+}
+.optic-view-help summary::-webkit-details-marker {display:none}
+.optic-view-help summary::after {content:"⌄"}
+.optic-view-help summary:focus-visible {outline:2px solid #287165; outline-offset:2px}
+.optic-help-panel {
+ position:absolute; z-index:2; inset-block-start:calc(100% + 4px); inset-inline-end:6px;
+ width:min(20rem, calc(100% - 12px)); padding:9px 11px; border:1px solid #89aeb8; border-radius:8px;
+ background:#fbffff; color:#244d56; box-shadow:0 6px 16px #16313d22; font-size:13px; line-height:1.55
+}
+.optic-view-help:not([open]) .optic-help-panel {display:none}
+.optic-help-panel p {margin:0 0 .35em}
+.optic-help-panel p:last-child {margin:0}
+.optic-help-panel :is(.optic-help-orbit,.optic-help-arrange,.optic-help-side,.optic-help-plan,.optic-help-spatial),
+#viewport .optic-underside-note {display:none}
+#optical-bench:has(#viewport[data-gesture=orbit] #world:not([hidden])) .optic-help-orbit,
+#optical-bench:has(#viewport[data-gesture=arrange]:not([data-access=underside]) #world:not([hidden])) .optic-help-arrange,
+#optical-bench:has(#viewport[data-gesture=read] #world:not([hidden])) .optic-help-side,
+#optical-bench:has(#viewport[data-gesture] #world:not([hidden])) .optic-help-spatial,
+#optical-bench:has(#fallback:not([hidden])) .optic-help-plan,
+#viewport[data-access=underside]:has(#world:not([hidden])) .optic-underside-note {display:block}
+#viewport[data-access=underside]:has(#world:not([hidden])) :is(#view-hint,#labels),
+#optical-bench:has(#fallback:not([hidden])) :is(#oblique,#side,#orbit-status) {display:none}
+#optical-bench:has(#fallback:not([hidden])) #display-mode {display:inline-block}
+/* On the enlarged screen, keep the physical centre mark visible under projector washout. */
+#screen-plot svg line[x1="50%"][y1="27"] {stroke:#386367;stroke-width:2}
+/* A toolbar which wraps must not subtract a fixed height from the live picture. */
+@media(max-width:690px){
+ #optical-bench:fullscreen {display:flex; flex-direction:column}
+ #optical-bench:fullscreen > :is(.toolbar,.stage-metrics,.issues,.shelf) {flex:0 0 auto}
+ #optical-bench:fullscreen > #viewport {height:auto; min-height:0; flex:1 1 0}
+}
+@media(max-width:480px){
+ #optical-bench .toolbar .toolgroup {width:100%; justify-content:flex-start}
+ #optical-bench:has(#fallback:not([hidden])) .toolbar {flex-wrap:wrap}
+ #optical-bench:has(#fallback:not([hidden])) .toolbar .toolgroup {width:auto}
+}
+
+/* Standalone bench: expose the physical instrument first. Classroom embeds
+   keep their established cues and full DOM meter contract. */
+.optics-workbench [hidden]{display:none!important}
+.optics-workbench #optical-bench > .presets{padding:7px 11px;gap:5px;border-bottom:1px solid #d5e2e3}
+.optics-workbench #optical-bench > .presets button{min-height:44px}
+html:not(.lesson-embedded) .optics-workbench:not(.is-showcase):not(.optics-editing) .desk-grid{grid-template-columns:minmax(0,1fr)}
+html:not(.lesson-embedded) .optics-workbench:not(.optics-editing) :is(.shelf,#undo,#move-mode){display:none}
+html:not(.lesson-embedded) .optics-workbench.has-compact-optics #hero-metrics,
+html.lesson-embedded .optics-workbench :is(#workbench-observation,#toggle-build){display:none!important}
+html:not(.lesson-embedded) .optics-workbench:not(.is-showcase) main{max-width:1320px;padding-top:12px}
+.optics-workbench #part-indicator,.optics-workbench #orbit-status,
+.optics-workbench:not(.optics-editing) #view-hint{display:none!important}
+.optics-workbench #optical-bench:has(#world:not([hidden])) #display-mode{display:none}
+.optics-workbench #toggle-build{font-weight:680;padding:6px 9px;white-space:nowrap}
+.optics-workbench #toggle-build[aria-expanded=true]{background:#d9efe8;border-color:#74b0a4;color:#184c44}
+.optics-workbench .optic-help-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px}
+.optics-workbench #workbench-observation{
+  margin:0;padding:10px 13px;border-top:1px solid #cddedd;background:#f3faf8;color:#21594e;
+  font-size:clamp(.92rem,1.8vw,1.14rem);font-weight:690;line-height:1.35;font-variant-numeric:tabular-nums
+}
+.optics-workbench .evidence .screen-card,.optics-workbench .evidence .challenge-card{padding:6px 12px}
+.optics-workbench .evidence details>summary{min-height:44px;align-content:center;display:list-item;font-size:1rem;color:#285962;font-weight:680}
+.optics-workbench .evidence .challenge-card details>summary{font-size:.88rem}
+.optics-workbench .evidence .screen-card[open] .screen-plot{margin-top:8px}
+html:not(.lesson-embedded) body.optics-workbench:not(.is-showcase) .bench:not(:fullscreen) #viewport{
+  height:clamp(390px,calc(100svh - 234px),750px)
+}
+.optics-workbench.is-showcase #toggle-build{display:none!important}
+.optics-workbench.is-showcase #workbench-observation{flex:0 0 auto}
+.optics-workbench .bench:fullscreen{display:flex;flex-direction:column}
+.optics-workbench .bench:fullscreen #viewport{flex:1 1 0;height:auto;min-height:0}
+.optics-workbench .bench:fullscreen :is(.presets,.toolbar,.bench-observation,.issues,.shelf){flex:0 0 auto}
+@media(max-width:690px){
+  html:not(.lesson-embedded) body.optics-workbench:not(.is-showcase) .bench:not(:fullscreen) #viewport{
+   height:clamp(325px,calc(83vw + 7vh),510px)
+  }
+  .optics-workbench .toolbar .toolgroup{width:100%;row-gap:4px}
+  .optics-workbench #optical-bench .toolbar .optical-view-tabs button{padding-inline:6px}
+  .optics-workbench #optical-bench > .presets{padding-inline:7px}
+  .optics-workbench #optical-bench > .presets button{padding-inline:9px}
+  .optics-workbench #optical-bench .toolbar-start:has(#display-mode:not([hidden])){display:none}
+  .optics-workbench #optical-bench:has(#fallback:not([hidden])) .toolbar-start:has(#display-mode){display:flex}
+}
+
+/* Reflection worksheet: the two incident-geometry controls sit on the stage, not below it. */
+.optics-workbench.has-mirror-quick #mirror-quick{
+ display:grid;grid-template-columns:repeat(2,minmax(0,13rem));justify-content:start;gap:10px;
+ padding:3px 10px;background:#f3faf8;border-block-end:1px solid #d5e2e3
+}
+.optics-workbench.has-mirror-quick #mirror-quick .param{margin:0;min-width:0}
+.optics-workbench.has-mirror-quick #mirror-quick .param-head{gap:4px;min-width:0}
+.optics-workbench.has-mirror-quick #mirror-quick .param-head>div{
+ display:flex;align-items:center;gap:3px;min-width:0
+}
+.optics-workbench.has-mirror-quick #mirror-quick input{
+ min-height:44px;width:clamp(53px,13vw,86px);font-size:clamp(.88rem,2vw,1.05rem)
+}
+.optics-workbench.has-mirror-quick #settings .param:has(:is(#p-angle,#p-y)){display:none}
+html:not(.lesson-embedded) body.optics-workbench.has-mirror-quick .bench:not(:fullscreen) #viewport{
+ height:clamp(350px,calc(100svh - 310px),705px)
+}
+@media(max-width:690px){
+ html:not(.lesson-embedded) body.optics-workbench.has-mirror-quick .bench:not(:fullscreen) #viewport{
+  height:clamp(220px,calc(100svh - 348px),400px);min-height:0
+ }
+ .optics-workbench.has-mirror-quick #mirror-quick .param-head label{font-size:.8rem;white-space:nowrap}
+ .optics-workbench.has-mirror-quick #mirror-quick .param-head .unit{font-size:.65rem}
+}

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3f7f9"><title>凸透镜成像 · 科学实验剧场</title>
+<link rel="stylesheet" href="imaging.css">
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
+<script defer src="imaging-core.js"></script><script defer src="imaging-parameters.js"></script>
+<script defer src="imaging-stage.js"></script>
+<script defer src="imaging-diagram.js"></script>
+<script defer src="imaging.js"></script>
+<script defer src="../learning/k12-bench-return.js"></script>
+</head>
+<body>
+<a class="skip" href="#experiment">跳到教具</a>
+<header class="mast"><a data-k12-return href="../learning/routes.html?route=optics&amp;node=lens-image#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
+<main class="shell">
+ <div class="title-row"><h1>凸透镜成像</h1><span class="stage-hint" id="stage-hint" aria-hidden="true"></span><button id="fullscreen" type="button">投屏全屏</button></div>
+ <section class="lab" id="experiment" aria-label="凸透镜成像实验">
+  <div class="lab-grid">
+   <section class="scene" aria-label="可操作光具座">
+    <div class="toolstrip">
+     <div class="segments" aria-label="视角"><button id="view-orbit" type="button" aria-pressed="true">自由 3D</button><button id="view-side" type="button" aria-pressed="false" aria-label="正侧测量">正侧图</button><button id="view-top" type="button" aria-pressed="false">俯视</button></div>
+     <div class="camera-controls" aria-label="视角操作"><button id="zoom-out" type="button" aria-label="缩小视角">−</button><button id="zoom-in" type="button" aria-label="放大视角">＋</button><button id="reset-view" type="button" aria-label="复位视角">复位</button></div>
+     <div class="camera-readout sr-only" id="camera-angle" aria-label="当前视角"></div><button id="exit-fullscreen" type="button" hidden>退出全屏</button>
+    </div>
+    <div class="viewport" id="imaging-viewport" tabindex="0" aria-label="光具座，拖动观察">
+     <canvas id="imaging-canvas" aria-hidden="true"></canvas>
+     <div id="film-scale" class="film-scale" hidden><span id="film-scale-bar" aria-hidden="true"></span><span id="film-scale-value"></span></div>
+     <svg id="imaging-diagram" role="img" aria-label="从侧面读数的光路图" hidden></svg>
+    </div>
+    <p id="renderer-status" class="renderer-note" role="status" hidden></p>
+    <dl class="readings" aria-label="实时读数">
+      <div><dt>物距</dt><dd id="value-u">12.0 cm</dd></div>
+      <div><dt>光屏位置</dt><dd id="value-s">9.0 cm</dd></div>
+      <div><dt>理论像位</dt><dd id="value-v">未观察</dd></div>
+      <div><dt>像的性质</dt><dd id="value-image-type">未观察</dd></div>
+      <div><dt>光屏现象</dt><dd id="value-surface">未观察</dd></div>
+    </dl>
+   </section>
+   <aside class="settings" aria-label="实验操作">
+    <div class="light-row">
+     <button id="light-toggle" type="button" class="primary" aria-pressed="false">点亮光路</button>
+     <div class="fixed-focus"><b>焦距</b><span id="imaging-f-read">6 cm</span><b>物高</b><span id="imaging-h-read">2.25 cm</span></div>
+    </div>
+    <div class="range-row object-field">
+     <label for="object-distance">物距</label>
+     <input id="object-distance" type="range" min="3" max="20" step=".1" value="12">
+     <label class="precise"><input id="object-number" type="number" min="3" max="20" step=".1" value="12" inputmode="decimal" aria-label="物距数值（厘米）"><span>cm</span></label>
+    </div>
+    <div class="range-row screen-field">
+     <label for="screen-distance">光屏</label>
+     <input id="screen-distance" type="range" min="2" max="24" step=".1" value="9" aria-label="光屏位置（厘米）">
+     <label class="precise"><input id="screen-number" type="number" min="2" max="24" step=".1" value="9" inputmode="decimal" aria-label="光屏位置数值（厘米）"><span>cm</span></label>
+    </div>
+    <output class="imaging-feedback" id="imaging-parameter-status" aria-live="polite" hidden></output>
+    <div class="segments move-controls" aria-label="正侧图拖动方式"><button id="mode-orbit" type="button" aria-pressed="true">转视角</button><button id="mode-object" type="button" aria-pressed="false">拖物体</button><button id="mode-screen" type="button" aria-pressed="false">拖光屏</button></div>
+    <div class="case-switch" aria-label="快设物距，单位厘米">
+     <span>物距</span><button type="button" data-distance="18">18</button><button type="button" data-distance="12" aria-pressed="true">12</button><button type="button" data-distance="9">9</button><button type="button" data-distance="7">7</button><button type="button" data-distance="6">6</button><button type="button" data-distance="4">4</button>
+    </div>
+    <div class="evidence-controls" id="evidence-controls" hidden>
+     <label><input type="checkbox" id="show-guides">辅助线</label>
+     <button id="focus-screen" type="button" disabled>对准像面</button>
+     <button id="inspect-film" type="button" aria-pressed="false" aria-controls="imaging-viewport" hidden>近看光屏</button>
+     <button id="film-rule" type="button" aria-pressed="false" aria-controls="imaging-viewport" title="将零线固定在光轴的毫米尺移到像旁；一小格 1 mm，上下两端读数之差是像高" hidden>屏上毫米尺</button>
+     <button id="inspect-virtual" type="button" aria-pressed="false" aria-controls="imaging-viewport" hidden>透镜后看</button>
+     <button id="eye-compare" type="button" aria-pressed="false" aria-controls="imaging-viewport" hidden>同眼位裸眼对照</button>
+     <button id="record-case" type="button">记读数</button>
+    </div>
+    <details class="imaging-custom" id="imaging-custom">
+     <summary>自由参数</summary>
+     <form id="imaging-custom-form" novalidate>
+      <div class="imaging-custom-fields">
+       <label>焦距（cm）<input id="imaging-custom-f" type="number" min="4" max="8" step=".1" inputmode="decimal" value="6"></label>
+       <label>物高（cm）<input id="imaging-custom-h" type="number" min=".75" max="3" step=".25" inputmode="decimal" value="2.25"></label>
+      </div>
+      <div class="imaging-custom-actions"><button type="submit" id="imaging-custom-apply">应用</button><button type="button" id="imaging-custom-default">恢复课堂预设</button></div>
+     </form>
+    </details>
+    <p id="case-explanation" class="sr-only" hidden></p>
+    <p id="record-status" class="sr-only" role="status"></p>
+   </aside>
+  </div>
+ <section class="journal" id="journal" aria-labelledby="journal-title" hidden>
+  <div class="journal-head"><h2 id="journal-title">对照记录</h2><button type="button" id="clear-records" disabled>清空记录</button></div>
+  <p id="journal-empty">点亮光路后，可把不同参数的读数留在同一张表。</p>
+  <div class="table-wrap" id="journal-table" role="region" aria-labelledby="journal-title" tabindex="0" hidden><table><thead><tr><th scope="col">物距</th><th scope="col">理论像位</th><th scope="col">像的性质</th><th scope="col">光屏位置</th><th scope="col">光屏现象</th><th scope="col">焦距</th><th scope="col">物高</th><th scope="col">理论像高</th></tr></thead><tbody id="journal-rows"></tbody></table></div>
+ </section>
+ </section>
+ <footer class="sources"><details><summary>模型边界</summary><p>屏面夹尺的零线位于光轴高度，最小格为 1 mm。用两端的刻度差量完整合焦的像；若投影模糊或超出屏边，不把光斑或残像的宽度当成完整像高。表中的像高是理论值。 这组镜片的直径和边缘厚度相同。调短焦距后，从侧面可以看到中央变厚。镜面形状仅供比较；光线和像距仍由理想薄透镜近轴模型计算，不模拟厚透镜两面的折射。实像越过导轨并不是虚像；虚像可用眼睛观察，不会由右侧光屏接住。「透镜后看」从镜后同一个眼位追迹理想近轴光线，透过直径 8 cm 镜片的中央 6 cm 观察原发光字；裸眼对照保持眼位和视角不变。表中倍数是虚像与物体的线性尺寸之比，不是两次观察的视角之比。此处不模拟人眼调焦或真实玻璃像差。光线、标尺和读数是模拟，不替代真实仪器操作。</p></details><a href="camera.html">下一课：简易照相机</a><a data-k12-return href="../learning/routes.html?route=optics&amp;node=lens-image#route-workbench">返回原知识点</a></footer>
+ <noscript><p>开启 JavaScript 后可操作光具座。</p></noscript>
+</main>
+</body>
+</html>

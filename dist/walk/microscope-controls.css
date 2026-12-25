@@ -1,0 +1,135 @@
+.micro-bench-controls[hidden]{display:none!important}
+.micro-bench-controls{
+ box-sizing:border-box;inline-size:min(100%,19.5rem);padding:.375rem .5rem;
+ display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem;
+ border:1px solid #a6bdb7;border-radius:.6rem;color:#18352f;background:#f4f8f5;
+ box-shadow:0 .25rem .9rem #193f382b;pointer-events:auto;font:600 .75rem/1.3 system-ui,sans-serif
+}
+.micro-bench-objectives,.micro-bench-focus{display:grid;gap:.22rem}
+.micro-bench-objectives{grid-template-columns:repeat(3,minmax(44px,1fr))}
+.micro-bench-focus{grid-column:1/-1;grid-template-columns:repeat(4,minmax(44px,1fr))}
+.micro-bench-reading{margin:0;align-self:center;inline-size:4.7rem}
+.micro-bench-reading dt{color:#405d52}
+.micro-bench-reading dd{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.micro-bench-controls button{min-width:44px;min-height:44px;padding:0 .15rem;border:1px solid #adc1b7;border-radius:.4rem;color:#194c40;background:#fff;font:inherit;touch-action:manipulation;white-space:nowrap}
+.micro-bench-controls button[aria-pressed=true]{color:#fff;background:#225b48;border-color:#225b48}
+.micro-bench-controls button:disabled{color:#58645e;background:#e6ece8}
+.micro-bench-controls button:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+
+.micro-bench-detail-row{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.22rem}
+.micro-bench-controls:has([data-ocular]){grid-template-columns:minmax(144px,1fr) minmax(92px,1fr)}
+.micro-bench-controls:has([data-ocular]) .micro-bench-reading{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px;inline-size:auto;gap:.16rem;padding-left:.12rem}
+.micro-bench-reading dt,.micro-bench-reading dd{grid-column:1}
+.micro-bench-reading [data-ocular]{grid-column:2;grid-row:1/span 2}
+#ocular-view{position:absolute;top:76px;right:18px;z-index:2;margin:0;text-align:center;color:#233a32;font:650 .72rem/1.2 system-ui,sans-serif;pointer-events:none}
+#ocular-view canvas{display:block;width:132px;height:132px;border:4px solid #31423b;border-radius:50%;background:#151b17;box-shadow:0 2px 12px #27372a44}
+#ocular-view figcaption{max-inline-size:132px;margin:4px auto 0;padding:4px;border-radius:5px;background:#f1f5eca8}
+#ocular-view .ocular-measurement{display:block;font-variant-numeric:tabular-nums}
+#ocular-view .ocular-observation{margin-inline-start:.22rem;font-weight:800;white-space:nowrap}
+#ocular-view .ocular-observation[hidden]{display:none!important}
+@media(max-width:650px){
+ #ocular-view{right:8px;top:68px}
+ #ocular-view canvas{width:90px;height:90px}
+ #ocular-view figcaption{max-inline-size:90px}
+ #ocular-view .ocular-specimen{display:none}
+ #ocular-view .ocular-observation{display:block;margin-inline-start:0}
+}
+
+.micro-bench-illumination[hidden]{display:none}
+.micro-bench-illumination{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(44px,1fr) 4ch;align-items:center;gap:.4rem;padding-inline:.2rem;font-variant-numeric:tabular-nums}
+.micro-bench-illumination input{inline-size:100%;min-inline-size:0;block-size:44px;margin:0;accent-color:#225b48;cursor:ew-resize}
+.micro-bench-illumination output{text-align:end}
+
+/* Very short portrait only: keep the glass between the control dock and the
+   movement pads. The same eye and lighting controls use the right-hand space;
+   the last 106px stay clear for the existing enter/stop buttons.
+   The 380–439px band also covers near-square windows through 460px wide. */
+@media (min-width:320px) and (max-width:399px) and (min-height:440px) and (max-height:500px),
+       (min-width:320px) and (max-width:460px) and (380px <= height < 440px),
+       (min-width:320px) and (max-width:399px) and (500px < height <= 650px){
+ main:has(> #live-bench-anchor > .micro-bench-controls:not([hidden])){
+  --micro-short-dock-top:68px;
+  --micro-short-light-bottom:106px;
+  --micro-short-light-block:46px;
+  --micro-short-eye-gap:4px;
+ }
+ #live-bench-anchor:has(> .micro-bench-controls:not([hidden])){
+  inset-block-start:var(--micro-short-dock-top);
+  inset-block-end:auto;
+ }
+ #live-bench-anchor > .micro-bench-controls:not([hidden]){
+  padding-block:3px;
+  row-gap:3px;
+ }
+ #live-bench-anchor > .micro-bench-controls:not([hidden]) .micro-bench-illumination:not([hidden]){
+  position:absolute;
+  inset-block-start:calc(100dvh - var(--micro-short-dock-top) - var(--micro-short-light-bottom) - var(--micro-short-light-block));
+  inset-inline-end:0;
+  inline-size:144px;
+  block-size:var(--micro-short-light-block);
+  grid-template-columns:auto minmax(44px,1fr) 4ch;
+  gap:4px;padding:0 5px;
+  border:1px solid #a6bdb7;border-radius:.6rem;background:#f4f8f5;
+  box-shadow:0 .25rem .9rem #193f382b;
+ }
+ main:has(> #live-bench-anchor > .micro-bench-controls:not([hidden])) > #ocular-view:not([hidden]){
+  inset-block-start:auto;
+  inset-block-end:calc(var(--micro-short-light-bottom) + var(--micro-short-light-block) + var(--micro-short-eye-gap));
+  right:6px;
+  inline-size:92px;
+ }
+ #ocular-view canvas{margin-inline:auto}
+ #ocular-view figcaption{margin-block-start:2px;max-inline-size:none;padding:2px 0;white-space:nowrap;font-size:11px}
+ /* Keep the short-screen eye footprint: the two concise rows add only
+    four CSS pixels to the existing single-row caption, not another panel. */
+ #ocular-view figcaption:has(.ocular-observation:not([hidden])){margin-block-start:1px;padding:0;line-height:1}
+}
+
+/* Keep the same 90px eye and 44px lighting slider in the right rail.
+   Below 440px park that rail alongside the existing left movement pad. */
+@media (min-width:320px) and (max-width:460px) and (380px <= height < 440px){
+ main:has(> #live-bench-anchor > .micro-bench-controls:not([hidden])){
+  --micro-short-light-bottom:50px;
+ }
+}
+
+/* The existing eyepiece retains its original rail and dimensions. A failed
+   raster never leaves old pixels beneath a new magnification caption. */
+#ocular-view[data-ocular-unavailable] canvas{visibility:hidden}
+#micro-ocular-journal-menu[hidden],#micro-ocular-journal[hidden],#micro-ocular-journal button[hidden]{display:none!important}
+#micro-ocular-journal-menu{position:absolute;right:18px;top:247px;width:132px;display:flex;gap:2px;z-index:3;pointer-events:auto}
+#micro-ocular-journal-menu button,#micro-ocular-journal button{min-height:44px;min-width:44px;border:1px solid #adc1b7;border-radius:7px;color:#194c40;background:#f9fcfa;font:650 12px/1.2 system-ui,sans-serif;touch-action:manipulation}
+#micro-ocular-journal-menu button{flex:1;padding:0 2px}
+#micro-ocular-journal-menu button:disabled,#micro-ocular-journal button:disabled{color:#51605a;background:#e6ece8}
+#micro-ocular-journal-menu button:focus-visible,#micro-ocular-journal button:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+#micro-ocular-journal{position:absolute;right:8px;top:68px;z-index:5;pointer-events:auto;width:min(318px,calc(100% - 16px));max-height:calc(100% - 150px);overflow:auto;box-sizing:border-box;padding:8px;display:grid;gap:5px;background:#f7faf6;border:1px solid #a6bdb7;border-radius:9px;color:#253c32;font:600 12px/1.42 system-ui,sans-serif;box-shadow:0 4px 16px #193f382b}
+.micro-ocular-journal-clear{display:flex;gap:4px}.micro-ocular-journal-clear button{flex:1;padding:0 4px}
+.micro-ocular-journal-list{display:grid;gap:5px}.micro-ocular-journal-list figure{display:flex;align-items:center;gap:8px;margin:0;padding:5px;background:#eaf2ed;border-radius:6px}
+.micro-ocular-journal-list canvas{width:76px;height:76px;flex:none;border-radius:50%;background:#151b17}
+.micro-ocular-journal-list figcaption{display:grid;gap:1px;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.micro-ocular-journal-status:empty{display:none}
+@media(max-width:650px){#micro-ocular-journal-menu{right:8px;top:190px;width:90px}#micro-ocular-journal-menu button{font-size:11px}}
+@media (min-width:320px) and (max-width:399px) and (min-height:440px) and (max-height:500px),
+       (min-width:320px) and (max-width:460px) and (380px <= height < 440px),
+       (min-width:320px) and (max-width:399px) and (500px < height <= 650px){
+ #micro-ocular-journal-menu{left:3px;right:auto;top:167px;width:90px}
+}
+
+/* Original fixed model ruler, drawn as a real DOM stroke over the pupil
+   content rather than the 4px border. It is never baked into the slide. */
+#ocular-view .micro-ocular-scale{pointer-events:none;position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px;color:#fff;font:650 10px/11px system-ui,sans-serif;white-space:nowrap}
+#ocular-view .micro-ocular-scale[hidden]{display:none!important}
+#ocular-view .micro-ocular-scale i{display:block;height:2px;background:#fff;box-shadow:0 0 0 1px #17322dcc}
+#ocular-view .micro-ocular-scale b{display:block;padding:0 2px;border-radius:2px;background:#18382ede;font:inherit}
+
+/* Same microscope structural inspection: no detached backdrop or second canvas. */
+#micro-inspect-enter{grid-column:1/-1;min-height:44px;}
+.micro-bench-controls[data-micro-inspection]{visibility:hidden;pointer-events:none}
+#micro-inspect-controls[hidden]{display:none!important}
+#micro-inspect-controls{position:absolute;z-index:5;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;background:#f4f8f5ec;border:1px solid #a6bdb7;border-radius:9px;box-shadow:0 4px 16px #193f382b;pointer-events:auto}
+#micro-inspect-controls button{min-height:44px;min-width:44px;border:1px solid #adc1b7;border-radius:6px;padding:0 8px;color:#194c40;background:#fff;font:650 12px/1.2 system-ui,sans-serif;white-space:nowrap;touch-action:manipulation}
+#micro-inspect-controls button:disabled{color:#58645e;background:#e6ece8}
+#micro-inspect-controls button:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+main:has(#viewport.micro-inspection-near) .touch-controls,main:has(#viewport.micro-inspection-near) .keys,main:has(#viewport.micro-inspection-near) #biology-cell-entry,main:has(#viewport.micro-inspection-near) #biology-leaf-entry{visibility:hidden;pointer-events:none}
+#viewport.micro-inspection-near{touch-action:none;cursor:grab}
+@media(max-width:420px){#micro-inspect-controls{width:calc(100% - 18px);box-sizing:border-box;justify-content:space-between;padding:4px;gap:2px}#micro-inspect-controls button{padding-inline:4px}}

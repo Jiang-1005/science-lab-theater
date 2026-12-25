@@ -1,0 +1,55 @@
+.force-meter-hall-controls{
+ box-sizing:border-box;width:min(100%,312px);margin:0;
+ display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:4px;padding:4px;
+ border:1px solid #96b2ac;border-radius:10px;background:#f7f9f1;color:#1c3940;
+ font:650 .77rem/1.2 system-ui,sans-serif;box-shadow:0 3px 12px #18353e24;
+}
+.force-meter-hall-controls[hidden],.force-meter-hall-controls [hidden]{display:none!important}
+.force-meter-hall-controls :is(button,select,input){
+ box-sizing:border-box;min-height:44px;min-width:44px;padding:0 .22rem;margin:0;
+ border:1px solid #8aa8a1;border-radius:6px;background:#fff;color:#1c3940;
+ font:inherit;pointer-events:auto;touch-action:manipulation;
+}
+.force-meter-hall-controls button:focus-visible,.force-meter-hall-controls :is(select,input):focus-visible{
+ outline:2px solid #1c5f9a;outline-offset:1px;
+}
+.force-meter-hall-controls [data-force-action="hook"]{background:#1e6256;color:#fff;border-color:#1e6256;padding-inline:.32rem}
+.force-meter-hall-controls :is(button[aria-pressed="true"],button[aria-expanded="true"]){background:#e5efe5;border-color:#769f8d}
+.force-meter-hall-controls :is(button:disabled,select:disabled,input:disabled,[aria-disabled="true"]){opacity:.56}
+.force-meter-hall-status{
+ margin:0;padding:0 .2rem;color:#294c52;min-height:1.2em;
+ overflow-wrap:anywhere;pointer-events:none;
+}
+.force-meter-hall-status[data-tone="caution"]{color:#7b461d}
+.force-meter-hall-status[data-tone="ready"]{color:#245c4e}
+.force-meter-hall-tools{display:flex;gap:4px;align-items:center;min-width:0}
+.force-meter-hall-tools button{flex:1 1 auto;white-space:nowrap}
+.force-meter-hall-tools select[data-force-field="view"]{min-width:82px;max-width:104px;text-overflow:ellipsis}
+.force-meter-hall-setup{
+ display:grid;grid-template-columns:minmax(68px,.88fr) minmax(99px,1.12fr) repeat(2,44px);
+ gap:4px;min-width:0;
+}
+.force-meter-hall-setup select{width:100%;text-overflow:ellipsis;color:#183b40}
+.force-meter-hall-setup [data-force-action^="zero-"]{font-size:1rem}
+.force-meter-hall-read{
+ display:grid;grid-template-columns:minmax(56px,1fr) minmax(44px,auto);
+ margin:0;gap:4px;min-width:0;
+}
+.force-meter-hall-read input{width:100%;font-size:1rem;font-variant-numeric:tabular-nums}
+/* The hall measures this element, not an estimated constant. Technician/reader
+   presets reserve only one 44 px row, even when checking from the near view. */
+.force-meter-hall-controls[data-force-detail="true"]{
+ grid-template-columns:minmax(60px,1fr) auto;grid-auto-rows:minmax(44px,auto);padding-block:2px;
+}
+.force-meter-hall-controls[data-force-detail="true"] .force-meter-hall-tools button{min-width:44px;padding-inline:.14rem}
+.force-meter-hall-controls[data-force-detail="true"] .force-meter-hall-tools select[data-force-field="view"]{width:82px}
+.force-meter-hall-controls[data-force-detail="true"] [data-force-action="context"]{min-width:44px}
+.force-meter-hall-controls[data-force-detail="true"][data-force-panel="read"]{
+ grid-template-columns:minmax(64px,1fr) auto minmax(104px,115px);
+}
+.force-meter-hall-controls[data-force-detail="true"] .force-meter-hall-read{
+ grid-template-columns:minmax(56px,1fr) 44px;
+}
+.force-meter-hall-controls[data-force-detail="true"] .force-meter-hall-status{
+ overflow-wrap:anywhere;line-height:1.14;
+}

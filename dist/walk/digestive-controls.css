@@ -1,0 +1,203 @@
+.digestive-hall-controls{box-sizing:border-box;width:min(100%,312px);padding:8px 10px;border:1px solid #baccbf;border-radius:12px;background:#fbfdf7;color:#163c3b;box-shadow:0 5px 17px #244b3a12;font-size:13px}
+.digestive-hall-controls[hidden],.digestive-hall-feedback[hidden]{display:none}
+.digestive-hall-head,.digestive-hall-actions{display:flex;align-items:center;gap:8px}
+.digestive-hall-label{color:#506b60}
+.digestive-hall-controls input[type=range]{display:block;width:100%;min-height:28px;margin:2px 0 1px;accent-color:#287668}
+.digestive-hall-actions button,.digestive-hall-choices button{min-height:32px;padding:3px 8px;color:inherit;border:1px solid #c2d2c9;border-radius:7px;background:#eef6f1;font:inherit}
+.digestive-hall-actions button:disabled{opacity:.48}
+.digestive-hall-controls summary{padding:5px 0;cursor:pointer}
+.digestive-hall-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.digestive-hall-controls button:focus-visible,.digestive-hall-controls input:focus-visible,.digestive-hall-controls summary:focus-visible{outline:2px solid #165b50;outline-offset:2px}
+.digestive-hall-choices [aria-pressed=true]{border-color:#246958;background:#d3eade}
+.digestive-hall-feedback{margin:4px 0 0;line-height:1.38}
+
+/* The shared anchor normally ignores pointers between benches. */
+.digestive-hall-controls{position:relative;pointer-events:auto}
+.digestive-hall-head details{margin-left:auto}
+.digestive-hall-rear{min-width:44px;min-height:44px;padding:4px;border:1px solid #c2d2c9;border-radius:7px;color:inherit;background:#eef6f1;font:inherit;white-space:nowrap}
+.digestive-hall-rear[aria-pressed=true]{border-color:#246958;background:#d3eade}
+.digestive-hall-head summary{white-space:nowrap;min-height:28px;display:flex;align-items:center;gap:4px}
+.digestive-hall-head summary::before{content:"▸";color:#396858}
+.digestive-hall-head details[open] summary::before{content:"▾"}
+.digestive-hall-choices{position:absolute;inset:auto 0 calc(100% + 5px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:7px;background:#fbfdf7;border:1px solid #baccbf;border-radius:9px;box-shadow:0 6px 18px #244b3a25}
+.digestive-hall-choices button{min-height:38px}
+@media(max-width:650px),(pointer:coarse){
+ main:has(> #live-bench-anchor .digestive-hall-controls:not([hidden])) .movement{grid-template-columns:repeat(4,40px);grid-template-rows:44px;gap:2px;padding:3px;border-radius:12px}
+ main:has(> #live-bench-anchor .digestive-hall-controls:not([hidden])) .movement button{grid-column:auto;grid-row:auto}
+ #live-bench-anchor:has(> .digestive-hall-controls:not([hidden])){bottom:110px}
+ .digestive-hall-controls{padding:6px 9px}
+ .digestive-hall-actions button{min-height:37px}
+}
+
+/* Optional same-hall destination, in the existing teaching row only. */
+.digestive-hall-actions:has(> .digestive-hall-day-shadow:not([hidden])){gap:4px;flex-wrap:wrap}
+.digestive-hall-actions .digestive-hall-day-shadow{min-height:44px;white-space:nowrap;font-weight:700;margin-inline-start:auto}
+
+/* At the short, narrow digestive seat, leave the navigation and lesson as
+   two real footer rows. The location is not a control: keep its complete
+   wording in the otherwise empty left gutter. Scope the reclaimed space to
+   this seat so the ordinary canvas, projection and wider UI stay unchanged. */
+@media (min-width:320px) and (max-width:399px) and (min-height:430px) and (max-height:455px) and (orientation:portrait){
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])){
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) max-content max-content;
+  row-gap:4px;
+  padding-inline:max(8px,env(safe-area-inset-left,0px)) max(8px,env(safe-area-inset-right,0px));
+  padding-block-end:max(5px,env(safe-area-inset-bottom,0px));
+ }
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .topbar{
+  inset-block-start:max(5px,env(safe-area-inset-top,0px));
+  padding-block-end:1px;
+ }
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .topbar > .tools{padding-block:0}
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .statusWidget{
+  top:calc(max(5px,env(safe-area-inset-top,0px)) + 52px);
+  left:max(8px,env(safe-area-inset-left,0px));
+  bottom:auto;
+  max-inline-size:84px;
+  padding:4px 6px;
+  gap:4px;
+  align-items:flex-start;
+  line-height:1.25;
+ }
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .statusWidget .statusDot{flex:none;margin-block-start:4px}
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .statusWidget #place{min-inline-size:0;overflow-wrap:anywhere}
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .touch-controls{
+  position:relative;
+  inset:auto;
+  grid-area:3/1;
+ }
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .touch-controls .movement{
+  flex:none;
+  padding-block:1px;
+ }
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > .touch-controls > :is(#enter-hall,#stop-travel){
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+ }
+ /* Keep the view action's footprint when it is genuinely hidden. Otherwise
+    hiding it moves the dock's top edge, which immediately makes the
+    same failed comparison appear to be a different viewport. */
+ .digestive-hall-controls > .digestive-hall-head > .digestive-hall-rear[hidden]{
+  display:block!important;
+  visibility:hidden;
+  pointer-events:none;
+ }
+ main:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])) > #live-bench-anchor{
+  position:relative;
+  inset:auto;
+  grid-area:2/1;
+  justify-self:center;
+  transform:none;
+  width:min(312px,calc(100% - 4px));
+ }
+}
+
+/* One live digestive seat only. These rules reflow the existing words and
+   buttons at large computed text sizes; the normal short/desk layouts remain. */
+@media (min-width:320px) and (max-width:399px) and (min-height:430px) and (max-height:455px) and (orientation:portrait){
+ main[data-digestive-large-type]:has(> #live-bench-anchor > .digestive-hall-controls:not([hidden])){
+  padding-inline:max(5px,env(safe-area-inset-left,0px)) max(5px,env(safe-area-inset-right,0px));
+ }
+ main[data-digestive-large-type] > .topbar > .brand{
+  flex:1 1 0;
+  min-inline-size:0;
+  min-block-size:44px;
+  gap:3px;
+  padding:2px 5px;
+  line-height:1.12;
+ }
+ main[data-digestive-large-type] > .topbar > .brand .brandMark{flex:0 0 25px}
+ main[data-digestive-large-type] > .topbar > .brand > span:last-child{min-inline-size:0;overflow-wrap:anywhere}
+ main[data-digestive-large-type] > .topbar > .tools{
+  flex:0 1 182px;
+  display:grid;
+  grid-template-columns:repeat(3,minmax(44px,1fr));
+  align-items:stretch;
+  min-inline-size:0;
+  padding-inline:2px;
+ }
+ main[data-digestive-large-type] > .topbar > .tools > details{min-inline-size:0}
+ main[data-digestive-large-type] > .topbar > .tools :is(button,summary){
+  min-inline-size:44px;
+  min-block-size:44px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  text-align:center;
+  padding-inline:3px;
+  line-height:1.12;
+ }
+ main[data-digestive-large-type] > .topbar > .tools summary{height:auto}
+ main[data-digestive-large-type] > .touch-controls > .movement{
+  grid-template-columns:repeat(4,44px);
+  grid-template-rows:44px;
+  padding-inline:1px;
+ }
+ main[data-digestive-large-type] > .touch-controls > :is(#enter-hall,#stop-travel){
+  min-inline-size:44px;
+  min-block-size:44px;
+  white-space:normal;
+  margin-inline-start:4px;
+  padding-inline:5px;
+  line-height:1.12;
+ }
+ main[data-digestive-large-type] #live-bench-anchor > .digestive-hall-controls .digestive-hall-head{
+  display:grid;
+  grid-template-columns:max-content fit-content(5em) max-content minmax(0,1fr);
+  grid-template-areas:"route organ turn list";
+  gap:4px;
+ }
+ main[data-digestive-large-type] .digestive-hall-head > .digestive-hall-label{grid-area:route}
+ main[data-digestive-large-type] .digestive-hall-head > strong{grid-area:organ;min-inline-size:0}
+ main[data-digestive-large-type] .digestive-hall-head > .digestive-hall-rear{grid-area:turn}
+ main[data-digestive-large-type] .digestive-hall-head > details{grid-area:list;min-inline-size:0;margin-inline-start:0}
+ main[data-digestive-large-type] .digestive-hall-head > details > summary{
+  min-inline-size:44px;
+  min-block-size:44px;
+  padding:0 2px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.12;
+ }
+ main[data-digestive-large-type] .digestive-hall-head > details > summary::before{
+  content:"";
+  box-sizing:border-box;
+  flex:0 0 6px;
+  height:6px;
+  border-block-start:2px solid #396858;
+  border-inline-end:2px solid #396858;
+  transform:rotate(45deg);
+ }
+ main[data-digestive-large-type] .digestive-hall-head > details[open] > summary::before{transform:rotate(135deg)}
+ main[data-digestive-large-type] .digestive-hall-controls input[type=range]{min-block-size:44px}
+ main[data-digestive-large-type] .digestive-hall-controls .digestive-hall-actions{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(44px,1fr));
+  align-items:stretch;
+  gap:4px;
+ }
+ main[data-digestive-large-type] .digestive-hall-controls .digestive-hall-actions:has(> .digestive-hall-day-shadow:not([hidden])){
+  grid-template-columns:repeat(3,minmax(44px,1fr)) minmax(74px,1.12fr);
+ }
+ main[data-digestive-large-type] .digestive-hall-controls .digestive-hall-actions > button{
+  min-inline-size:44px;
+  min-block-size:44px;
+  margin-inline-start:0;
+  padding:0 3px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.12;
+ }
+ main[data-digestive-large-type] .digestive-hall-controls .digestive-hall-choices > button{min-inline-size:44px;min-block-size:44px}
+}
+
+/* One real optical view beside the current scrubber, not an extra toolbar. */
+.digestive-hall-scrub:has(> .digestive-hall-bolus:not([hidden])){
+ display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center
+}
+.digestive-hall-scrub > input{min-width:0}
+.digestive-hall-bolus{box-sizing:border-box;inline-size:max(70px,calc(4em + 14px));min-height:44px;padding:3px 4px;
+ color:inherit;border:1px solid #c2d2c9;border-radius:7px;background:#eef6f1;font:inherit;white-space:nowrap}
+.digestive-hall-bolus[aria-pressed=true]{border-color:#246958;background:#d3eade}
+.digestive-hall-bolus[hidden]{display:none!important}

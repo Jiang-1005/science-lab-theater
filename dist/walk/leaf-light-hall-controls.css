@@ -1,0 +1,34 @@
+/* The third real biology bench. No global dock or pre-existing lab changes. */
+#biology-leaf-entry{position:absolute;right:22px;top:86px;z-index:3;padding:0 14px;min-height:42px;border:1px solid #cadad0;border-radius:12px;background:#f7fbf4;color:#275546;font-weight:700;box-shadow:0 3px 10px #18382c22}
+#live-bench-anchor:has(>#leaf-hall-controls:not([hidden])){left:auto!important;right:18px;bottom:142px;width:286px;transform:none}
+#leaf-hall-controls{pointer-events:auto;color:#244a3e;background:#fbfcf6;border:1px solid #cadbd0;border-radius:13px;box-shadow:0 6px 24px #203f3433;padding:8px;font-size:12px;max-height:57vh;overflow:auto}
+.leaf-hall-head,.leaf-hall-neighbors,.leaf-hall-views{display:flex;gap:5px;align-items:center;justify-content:space-between}
+.leaf-hall-head strong{font-size:14px}
+#leaf-hall-controls button{min-height:32px;border:1px solid #bed0c7;background:#e8f1e8;color:#24523f;border-radius:7px;padding:0 8px;font-size:12px;font-weight:700;white-space:nowrap}
+#leaf-hall-controls button:disabled{opacity:.54;cursor:default}
+#leaf-hall-controls button[aria-pressed=true]{background:#d6e8db;border-color:#729d83}
+.leaf-hall-results{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:5px 0}
+.leaf-hall-results>div{display:flex;gap:5px;align-items:center;min-width:0;padding:5px;background:#edf3e9;border-radius:6px}
+.leaf-hall-results>div>span{font-size:14px;font-weight:800}
+.leaf-hall-results output{font-weight:700;min-width:0;overflow-wrap:anywhere}
+#leaf-hall-verdict{display:block;min-height:2.8em;line-height:1.35;font-weight:600}
+.leaf-hall-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#leaf-hall-reveal{background:#2b674c;color:white}
+#leaf-hall-reset{grid-column:3}
+#leaf-hall-controls details{margin-top:4px;border-top:1px solid #dbe5d9}
+#leaf-hall-controls summary{min-height:25px;padding:4px 0;cursor:pointer;font-weight:700}
+#leaf-hall-params label{display:flex;align-items:center;gap:6px;justify-content:space-between;min-height:30px}
+#leaf-hall-params input,#leaf-hall-params select{min-width:0;max-width:62%;accent-color:#347c57}
+#leaf-hall-params output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
+.leaf-hall-neighbors{padding-top:5px;border-top:1px solid #dbe5d9}
+.leaf-hall-neighbors button{flex:1}
+.leaf-hall-views{margin:4px 0}
+#viewport.leaf-hall-near~.touch-controls,#viewport.leaf-hall-near~.keys,#viewport.leaf-hall-near~.statusWidget{display:none!important}
+#viewport.leaf-hall-near~#live-bench-anchor{bottom:18px}
+@media(max-width:650px){
+ #biology-leaf-entry{right:10px;top:64px;min-height:36px;font-size:12px}
+ #live-bench-anchor:has(>#leaf-hall-controls:not([hidden])){bottom:112px;left:8px!important;right:8px;width:auto;max-width:none}
+ #viewport.leaf-hall-near~#live-bench-anchor{bottom:8px}
+ #leaf-hall-controls{max-height:44vh;padding:6px}
+ #leaf-hall-controls button{min-height:30px}
+}

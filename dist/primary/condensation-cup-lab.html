@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>冷杯外的水珠从哪来？｜科学实验剧场</title>
+<link rel="stylesheet" href="condensation-cup-lab.css">
+</head>
+<body><main>
+<header><h1>冷杯外的水珠从哪来？</h1><a id="graph-return" href="../learning/index.html#map-grid">返回教具</a></header>
+<div class="bench">
+  <section aria-label="两个完全相同的带盖杯">
+    <div class="viewport" id="cup-viewport" data-render-mode="2d">
+      <canvas id="cup-canvas" hidden tabindex="-1" aria-label="三维双杯。点杯身或水珠近看；A、B 选择杯，Esc 回双杯。拖动或用方向键环绕，Home 回正。"></canvas>
+      <div id="cup-diagram" aria-label="双杯正面示意"></div>
+    </div>
+    <div class="views"><div id="view-tools" hidden>
+      <select id="cup-inspector" aria-label="观察范围"><option value="">双杯全景</option><option value="A">近看 A 杯</option><option value="B">近看 B 杯</option><option value="A-meter">读 A 杯测温片</option><option value="B-meter">读 B 杯测温片</option><option value="A-cut">剖看 A 杯</option><option value="B-cut">剖看 B 杯</option></select>
+      <button id="cup-section" type="button">剖开看</button><button id="view-front" type="button" aria-pressed="true">回正</button><button id="view-top" type="button" aria-pressed="false">俯看</button><button id="view-bottom" type="button" aria-pressed="false">仰看</button>
+    </div><button id="view-wall" type="button">平面示意</button></div>
+  </section>
+  <section class="experiment" aria-label="控制两只杯的外壁温度">
+    <div class="wall-controls">
+      <div class="wall"><div class="control-line"><label for="wall-a">A 杯壁温</label><output id="read-a" for="wall-a">8 °C</output></div><input id="wall-a" type="range" min="2" max="36" step="0.1" value="8"><output id="result-a" class="state">有外壁水珠</output></div>
+      <div class="wall"><div class="control-line"><label for="wall-b">B 杯壁温</label><output id="read-b" for="wall-b">24 °C</output></div><input id="wall-b" type="range" min="2" max="36" step="0.1" value="24"><output id="result-b" class="state">未达结露条件</output></div>
+    </div>
+    <div class="actions"><button id="swap-wall" type="button">交换壁温</button><button id="toggle-reveal" type="button">隐藏结果</button></div>
+    <div class="ambient"><div class="control-line"><label for="humidity">室内湿度</label><output id="read-rh" for="humidity">55%</output></div><input id="humidity" type="range" min="20" max="100" step="1" value="55"></div>
+    <div class="dew" id="dew-reading">
+      <div class="dew-point"><span>露点</span><output id="read-dew">14.40 °C</output></div>
+      <div class="dew-targets" role="group" aria-label="将一只杯壁设为当前模型露点"><span>调至露点</span><button type="button" id="dew-set-a" aria-label="把 A 杯壁温设为当前露点">A 杯</button><button type="button" id="dew-set-b" aria-label="把 B 杯壁温设为当前露点">B 杯</button></div>
+      <span id="dew-set-limit" hidden></span>
+      <div class="dew-margins" role="group" aria-label="杯壁相对露点"><output id="dew-gap-a" aria-live="off"></output><output id="dew-gap-b" aria-live="off"></output></div>
+    </div>
+    <p id="cup-message" role="status" aria-live="polite">交换壁温，看看水珠会不会换边。</p>
+    <details id="room-settings"><summary id="room-summary">室温 24 °C</summary>
+      <div class="control-line"><label for="air-c">室温</label><output id="read-air" for="air-c">24 °C</output></div><input id="air-c" type="range" min="10" max="36" step="0.1" value="24">
+      <button id="set-equal-wall" type="button">两杯都与室内同温</button>
+    </details>
+  </section>
+</div>
+<dialog id="wall-dialog" aria-labelledby="wall-title"><div class="dialog-head"><h2 id="wall-title">杯壁剖面</h2><div class="wall-cups" role="group" aria-label="选择杯壁"><button type="button" id="section-a" aria-pressed="false">A 杯</button><button type="button" id="section-b" aria-pressed="false">B 杯</button></div><button type="button" id="close-wall" autofocus>关闭</button></div><div id="wall-diagram"></div></dialog>
+<footer><details id="condensation-model"><summary>关于模型</summary><p>两只同型杯都盖紧，杯内液面不变。「剖开看」只切换观察方式，不打开杯。青绿色的剖面是玻璃，琥珀色是杯内液体；点剖面可放大杯壁与水珠接触处。贴在杯外的测温片显示设定壁温，分辨率为 0.1 °C；判断是否刚到露点以原模型为准。这里比较的是杯外壁：它比露点冷时，空气里的水汽可在杯外变成小水珠。图中的珠子只示意位置，不表示数量、快慢或水量。刚到露点不等于已经能看到水珠。</p><p id="humidity-onset" hidden></p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=10">小学科学第 19 项：凝结部分</a></details></footer>
+<noscript>启用 JavaScript 后可调整壁温。</noscript>
+</main>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="condensation-cup-core.js"></script>
+<script src="condensation-cup-proof.js"></script>
+<script src="condensation-cup-stage.js"></script>
+<script src="condensation-cup-lab.js"></script>
+<script src="../learning/map-return.js"></script>
+</body>
+</html>
