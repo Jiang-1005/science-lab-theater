@@ -25,6 +25,13 @@
   const disable=(x,v)=>{if(v)attr(x,'aria-disabled',true);else x.removeAttribute('aria-disabled');};
   const el=node('section','stir-observation-hall-controls'),status=node('p','stir-hall-observation'),
     limit=node('p','stir-hall-viewport-note');
+  const thresholdLine=node('span'),statusBreak=node('br'),feedbackLine=node('span');
+  const feedbackText=Object.freeze({
+   '同温同量，哪杯先溶到 9 g？':'同温同量，哪杯先？',
+   '同样搅拌，两杯同时溶到 9 g。':'同档同刻；快慢≠最终可溶量',
+   'A 杯先溶到 9 g。更快不等于最终能溶更多。':'A先；快慢≠最终可溶量',
+   'B 杯先溶到 9 g。更快不等于最终能溶更多。':'B先；快慢≠最终可溶量'
+  });
   text(limit,'画面太矮。转为竖屏或加高窗口，再读数。');attr(limit,'role','status');
   const gears=node('div','stir-hall-gears'),reads=node('div','stir-hall-readings'),actions=node('div','stir-hall-actions');
   el.hidden=status.hidden=true;
@@ -87,6 +94,29 @@
   const shown=()=>!el.hidden;
   const finite=n=>Number.isFinite(n)&&n>=0&&n<=timeRule.max;
   const grams=x=>x.replace(/^＜/,'少于 ')+' 克';
+  // Use only the original accepted observation's first REACHABLE 0.1s
+  // slider tick. A continuous model sample may reach before that tick.
+  // No forecast for an unreached cup, and no new computation of rates.
+  function thresholdValue(r){
+   if(typeof r?.reached!=='boolean'||typeof r.crossingText!=='string')return null;
+   if(!r.reached)return r.crossingText==='未溶到 9 g'?'未达':null;
+   const m=/^滑条 ([1-9][0-9]?\.[0-9]|0\.[1-9]) 秒首达 9 g$/.exec(r.crossingText);
+   return m&&finite(Number(m[1]))?m[1]+'秒':null;
+  }
+  function paintStatus(next){
+   const a=thresholdValue(next.readings.a),b=thresholdValue(next.readings.b);
+   text(thresholdLine,'模拟9 g滑条首达：A'+a+' · B'+b);
+   text(feedbackLine,Object.hasOwn(feedbackText,next.status)?feedbackText[next.status]:next.status);
+   // Keep the two retained lines in the existing live region; BR is a real
+   // line break even when the available width can hold both phrases.
+   if(status.children.length!==3||status.children[0]!==thresholdLine||
+      status.children[1]!==statusBreak||status.children[2]!==feedbackLine)
+    status.replaceChildren(thresholdLine,statusBreak,feedbackLine);
+  }
+  function clearStatus(){
+   if(status.children.length||status.textContent)status.replaceChildren();
+   text(thresholdLine,'');text(feedbackLine,'');
+  }
   function valid(s){
    return !!s&&Object.isFrozen(s)&&!!s.params&&Object.isFrozen(s.params)&&s.limitSec===timeRule.max&&s.thresholdG===9&&
     finite(s.t)&&finite(s.thumbSec)&&typeof s.running==='boolean'&&s.done===(s.t===s.limitSec)&&!(s.done&&s.running)&&
@@ -95,7 +125,7 @@
      const r=s.readings?.[k];
      return controls[field(k)].values.includes(s.params[field(k)])&&Object.isFrozen(r)&&!!r&&
       typeof r.solid==='string'&&mass.test(r.solid)&&typeof r.dissolved==='string'&&mass.test(r.dissolved)&&
-      typeof r.reached==='boolean'&&(s.t<1?r.recentG===null&&r.recentText==='—':
+      thresholdValue(r)!==null&&(s.t<1?r.recentG===null&&r.recentText==='—':
        Number.isFinite(r.recentG)&&r.recentG>=0&&typeof r.recentText==='string'&&/^＜?\d\.\d\d g$/.test(r.recentText));
     });
   }
@@ -111,7 +141,7 @@
     attr(recent,'aria-label',name+'近一模拟秒新增'+(r.recentG===null?'：未满一秒':grams(r.recentText.slice(0,-2))));
    }
    last.seek=next.thumbSec;val(seek,last.seek);attr(seek,'aria-valuetext',next.ariaTime);
-   text(clock,next.ariaTime);text(run,next.runLabel);text(status,'模拟 · '+next.status);
+   text(clock,next.ariaTime);text(run,next.runLabel);paintStatus(next);
    attr(el,'data-stir-ready',true);disable(seek,false);disable(reset,false);disable(run,next.done);
    return true;
   }
@@ -122,7 +152,7 @@
     attr(m,'aria-label',name+'暂无已呈现的质量读数');attr(recent,'aria-label',name+'暂无已呈现的一秒新增量');
    }
    attr(seek,'aria-valuetext','暂无已呈现的模拟时间');text(clock,'模拟 —');text(run,'播放');
-   disable(seek,true);disable(reset,true);disable(run,true);text(status,'');
+   disable(seek,true);disable(reset,true);disable(run,true);clearStatus();
   }
   function setVisible(show){
    if(show!==true)withdraw();

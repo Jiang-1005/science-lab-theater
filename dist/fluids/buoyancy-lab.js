@@ -13,21 +13,36 @@
   let q=Core.solve(input),stage=null,view='orbit',camera={...START},vectors=false,frame=0,drag=null,rows=[],statusExtra='';
   const turns=new Map();
   let parked=null,restoreView='orbit',restorePending=false,contextEpoch=0;
-  let shown=null;
+  let shown=null,paintFailed=false,recordPaintedFrame=0;
+  let pageActive=true,pageEpoch=0;
+  const unavailable='当前测量画面未呈现，本次未记录。';
+  const model=()=>({solution:q,camera,view,vectors});
   function measurable(node){
     const r=node.getBoundingClientRect();
-    return !document.hidden&&!node.hidden&&Number.isFinite(r.width)&&Number.isFinite(r.height)&&r.width>=30&&r.height>=30;
+    return pageActive&&!document.hidden&&!node.hidden&&Number.isFinite(r.width)&&Number.isFinite(r.height)&&r.width>=30&&r.height>=30;
   }
   const surface=()=>stage&&view==='orbit'?canvas:side;
   function samePaint(){
     const node=surface();
     return shown&&shown.q===q&&shown.node===node&&shown.stage===stage&&shown.view===view&&shown.camera===camera&&
-      shown.vectors===vectors&&measurable(viewport)&&measurable(node)&&sameGripRect(shown.rect.slice(2),gripRect(node===side).slice(2));
+      shown.vectors===vectors&&measurable(viewport)&&measurable(node)&&sameGripRect(shown.rect.slice(2),gripRect(node===side).slice(2))&&
+      (node===canvas?stage?.hasPresented?.(model())===true:side.getAttribute('data-state')===q.mode&&side.getAttribute('data-forces')===String(vectors));
   }
-  function recordControl(){id('record').disabled=!measurable(viewport)||!measurable(surface());}
+  function recordControl(){
+    const node=surface();
+    id('record').disabled=paintFailed||!measurable(viewport)||!measurable(node)||(node===canvas&&stage?.canSubmit?.()!==true);
+  }
+  function failPaint(){shown=null;paintFailed=true;recordControl();}
   function didPaint(node){
     shown=measurable(viewport)&&measurable(node)?{q,node,stage,view,camera,vectors,rect:gripRect(node===side)}:null;
-    recordControl();
+    paintFailed=!shown;
+    if(shown&&statusExtra===unavailable){statusExtra='';sync();}
+    else recordControl();
+  }
+  function paintSide(){
+    Diagram.render(side,q,{showForces:vectors});
+    if(side.getAttribute('data-state')===q.mode&&side.getAttribute('data-forces')===String(vectors))didPaint(side);
+    else failPaint();
   }
   try{stage=globalThis.BuoyancyStage?.create(canvas)??null;}catch(_){}
   if(!stage)view='side';
@@ -67,8 +82,8 @@
     const use3=!!stage&&view==='orbit';canvas.hidden=!use3;side.toggleAttribute('hidden',use3);recordControl();
   }
   function resumeStage(){
-    if(!restorePending||!parked||document.hidden||drag||turns.size)return false;
-    const owner=parked,epoch=contextEpoch,sample=q,eye=camera,show=vectors,
+    if(!restorePending||!parked||!pageActive||document.hidden||drag||turns.size)return false;
+    const owner=parked,epoch=contextEpoch,life=pageEpoch,sample=q,eye=camera,show=vectors,
       oldVisibility=canvas.style.visibility;
     // Size the original canvas without ever covering the working 2D view
     // with an unpainted frame. Reuse the renderer and original scene.
@@ -76,29 +91,49 @@
     try{painted=owner.drawRestored?.({solution:sample,camera:eye,view:'orbit',vectors:show})===true;}
     catch(_){}
     finally{canvas.style.visibility=oldVisibility??'';}
-    if(!painted||owner!==parked||epoch!==contextEpoch||sample!==q||eye!==camera||show!==vectors||document.hidden){
+    if(!painted||owner!==parked||epoch!==contextEpoch||sample!==q||eye!==camera||show!==vectors||!pageActive||life!==pageEpoch||document.hidden){
       canvas.hidden=true;return false;
     }
     restorePending=false;parked=null;stage=owner;view=restoreView;sync();
     if(view==='orbit')didPaint(canvas);
     return view==='orbit';
   }
-  function draw(){frame=0;paintCurrent();}
+  function draw(){const already=recordPaintedFrame!==0&&recordPaintedFrame===frame;frame=0;recordPaintedFrame=0;if(!already||!samePaint())paintCurrent();}
   // A deliberate record may arrive before the queued animation callback.
   // Present its exact current model synchronously without cancelling or
   // duplicating that callback. A hidden/nonmeasurable surface cannot do so.
   function paintCurrent(){
+    if(!pageActive){recordControl();return;}
     if(!stage&&resumeStage())return;
     if(!measurable(viewport)||!measurable(surface())){shown=null;recordControl();return;}
-    if(!stage||view==='side'){Diagram.render(side,q,{showForces:vectors});didPaint(side);return;}
-    try{stage.render({solution:q,camera,view,vectors});didPaint(canvas);}
-    catch(_){try{stage.destroy();}catch(__){}stage=null;view='side';release();sync();
-      if(measurable(side)){Diagram.render(side,q,{showForces:vectors});didPaint(side);}
+    if(!stage||view==='side'){paintSide();return;}
+    try{if(stage.drawRestored?.(model())===true)didPaint(canvas);else failPaint();}
+    catch(_){try{stage.destroy();}catch(__){}stage=null;view='side';shown=null;paintFailed=false;release();sync();
+      if(measurable(side))paintSide();
     }
   }
-  function queue(){if(!frame)frame=requestAnimationFrame(draw);}
+  function queue(){
+    if(!pageActive||document.hidden||frame)return;
+    const epoch=pageEpoch;
+    frame=requestAnimationFrame(()=>{if(epoch===pageEpoch)draw();});
+  }
+  function releaseHeld(){
+    const held=[...turns.keys()];if(drag)held.push(drag.id);
+    release();
+    for(const pointer of held)try{
+      if(viewport.hasPointerCapture(pointer))viewport.releasePointerCapture(pointer);
+    }catch(_){}
+  }
+  function retirePagePresentation(){
+    ++pageEpoch;
+    releaseHeld();
+    if(frame)cancelAnimationFrame(frame);
+    frame=recordPaintedFrame=0;shown=null;paintFailed=true;
+    stage?.retirePresented?.();parked?.retirePresented?.();
+    recordControl();
+  }
   function update(k,n,fromGrip=false){
-    if(!Number.isFinite(n))return;
+    if(!pageActive||!Number.isFinite(n))return;
     // A preset or the separate height slider owns the next depth. This
     // drag is calibrated against its original depth, so its old pointer
     // must not write that stale position back after the explicit change.
@@ -106,8 +141,8 @@
     input[k]=n;q=Core.solve(input);input[k]=q[k];statusExtra='';sync();queue();
   }
   function record(){
-    if(!samePaint())paintCurrent();
-    if(!samePaint()){recordControl();return;}
+    if(!samePaint()){paintCurrent();if(frame&&samePaint())recordPaintedFrame=frame;}
+    if(!samePaint()){statusExtra=unavailable;sync();return;}
     const row={...q};const label=states[row.mode]??'';
     const key=x=>[x.bottom,x.mass,x.density].map(v=>Number(v).toFixed(6)).join('|');
     const repeated=rows.some(x=>key(x)===key(row)),replaced=!repeated&&rows.length===JOURNAL_LIMIT;
@@ -149,12 +184,13 @@
   }
   function checkGripRect(){if(drag&&!sameGripRect(drag.rect,gripRect(drag.side)))retireGrip();}
   function orbit(dx,dy){
+    if(!pageActive)return;
     retireGrip();camera=Orbit.turn(camera,dx,dy);sync();queue();
   }
-  function mode(next){retireGrip();release();if(parked)restoreView=next;view=stage?next:'side';sync();queue();}
+  function mode(next){if(!pageActive)return;retireGrip();release();if(parked)restoreView=next;const v=stage?next:'side';if(v!==view)paintFailed=false;view=v;sync();queue();}
   const point=e=>[e.clientX,e.clientY];
   function start(e){
-    if(e.button!==0||e.isPrimary===false&&turns.size===0||drag||turns.size>=2||document.hidden||!samePaint())return;
+    if(!pageActive||e.button!==0||e.isPrimary===false&&turns.size===0||drag||turns.size>=2||document.hidden||!samePaint())return;
     const p=point(e);
     const hit=view==='side'?e.target.closest?.('[data-lift]'):!turns.size&&stage?.pick?.(p[0],p[1]);
     if(hit){
@@ -173,6 +209,7 @@
     const d=drag;if(!d)return;
     if(!sameGripRect(d.rect,gripRect(d.side))||d.owner!==stage||d.eye!==camera||
       !measurable(viewport)||!measurable(d.side?side:canvas)||!viewport.hasPointerCapture?.(d.id)||
+      (!d.side&&stage?.canSubmit?.()!==true)||
       e.isPrimary===false||(!terminal&&Number.isFinite(e.buttons)&&!(e.buttons&1))){
       retireGrip();return;
     }
@@ -192,6 +229,7 @@
     if(Number.isFinite(e.timeStamp))d.t=e.timeStamp;
   }
   function move(e){
+    if(!pageActive)return;
     const p=point(e);
     if(drag?.id===e.pointerId){
       sampleGrip(e);e.preventDefault();return;
@@ -212,15 +250,15 @@
     if(!drag&&!turns.size)viewport.classList.remove('active');
   }
   id('orbit').addEventListener('click',()=>mode('orbit'));id('side').addEventListener('click',()=>mode('side'));
-  id('view-reset').addEventListener('click',()=>{camera={...START};mode('orbit');});
+  id('view-reset').addEventListener('click',()=>{if(!pageActive)return;camera={...START};mode('orbit');});
   id('air').addEventListener('click',()=>update('bottom',10));id('half').addEventListener('click',()=>update('bottom',Core.halfBottom));
   id('submerged').addEventListener('click',()=>update('bottom',4));
   id('mass').addEventListener('change',e=>update('mass',Number(e.target.value)));
   id('density').addEventListener('change',e=>update('density',Number(e.target.value)));
   id('bottom').addEventListener('input',e=>update('bottom',e.target.valueAsNumber));
-  id('solutions').addEventListener('change',e=>{vectors=e.target.checked;statusExtra='';renderRows();sync();queue();});
+  id('solutions').addEventListener('change',e=>{if(!pageActive){e.target.checked=vectors;return;}vectors=e.target.checked;statusExtra='';renderRows();sync();queue();});
   id('record').addEventListener('click',record);
-  id('clear').addEventListener('click',()=>{rows=[];id('log').replaceChildren();id('journal').hidden=true;id('record').focus();statusExtra='';sync();});
+  id('clear').addEventListener('click',()=>{if(!pageActive)return;rows=[];id('log').replaceChildren();id('journal').hidden=true;id('record').focus();statusExtra='';sync();});
   id('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){text('note','当前浏览器不允许页面全屏。');}});
   id('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
   document.addEventListener('fullscreenchange',()=>{retireGrip();id('exit').hidden=!document.fullscreenElement;queue();});
@@ -237,7 +275,7 @@
       if(viewport.hasPointerCapture(pointer))viewport.releasePointerCapture(pointer);
     }catch(_){}
     if(stage){restoreView=view;parked=stage;stage=null;}
-    view='side';sync();queue();
+    view='side';shown=null;paintFailed=false;sync();queue();
     if(focus===id('orbit')||focus===id('view-reset'))
       viewport.focus({preventScroll:true});
   });
@@ -246,16 +284,26 @@
     restorePending=true;queue();
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){retireGrip();release();shown=null;recordControl();}
+    if(document.hidden)retirePagePresentation();
     else queue();
+  });
+  window.addEventListener('pagehide',()=>{
+    pageActive=false;
+    retirePagePresentation();
+  });
+  window.addEventListener('pageshow',()=>{
+    // Initial pageshow may follow the first successful draw. Only a
+    // pagehide return needs a new measured frame and fresh input ownership.
+    if(pageActive)return;
+    pageActive=true;sync();queue();
   });
   viewport.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&drag){retireGrip();e.preventDefault();return;}
-    if(!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(!pageActive||!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;
     const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(!d)return;
     orbit(...d);e.preventDefault();
   });
-  viewport.addEventListener('wheel',e=>{if(document.activeElement!==viewport||!stage||view!=='orbit'||e.ctrlKey)return;e.preventDefault();retireGrip();camera=Zoom.magnify(camera,Math.exp(-Math.max(-170,Math.min(170,e.deltaY))*.002));queue();},{passive:false});
+  viewport.addEventListener('wheel',e=>{if(!pageActive||document.activeElement!==viewport||!stage||view!=='orbit'||e.ctrlKey)return;e.preventDefault();retireGrip();camera=Zoom.magnify(camera,Math.exp(-Math.max(-170,Math.min(170,e.deltaY))*.002));queue();},{passive:false});
   new ResizeObserver(()=>{checkGripRect();recordControl();queue();}).observe(viewport);
   sync();queue();
 })();

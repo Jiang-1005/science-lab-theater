@@ -1,5 +1,19 @@
 # Changelog / 更新记录
 
+## Source snapshot 626 (2026-12)
+
+- Free-friction bench stores the visible chart measurement window, rather than a later unseen interval, and keeps the HUD aligned with the presented grip.
+- Four actual source-controlled runs passed eight normal and 42 guard observations; independent original pointer, clear/re-record and 130 physical-model draws preserved valid behavior. Controlled Three/DOM/native Canvas, not physical measurement or real-device/Chrome validation.
+
+## Source snapshot 625 (2026-12)
+
+- In-hall microscope stage-wheel close view uses the same physical instrument, world and perspective camera. Return requires a fresh ordinary frame, including after resize or departure; original X/Y steps, structural inspection, objective settings and ocular records are preserved.
+- Standalone buoyancy keeps mass/depth readings and records tied to a currently presented view across page lifecycle changes; unseen interaction is not authorized.
+- Titration rejects coalesced stale valve starts and mistaken pause, retaining valid operations.
+- Stirring compares each cup's first reachable 0.1-second slider tick at or above 9 g, preserving the model and earlier controls.
+- Add 12 bilingual subject-grouped teacher follow-along cards and three explanatory figures: stir threshold curves, equal-length pendulum geometry, and microscope same-instrument close view.
+- Controlled source/Three/DOM checks include microscope 8/8 actual replays at two widths (78 scenario labels including repeated setup), independent ordinary prism/buoyancy/galvanic regression, and earlier same-version stirring and buoyancy checks. No claim of real Chrome/GPU/mobile, classroom adoption or physical measurements.
+
 ## Source snapshot 620 (2026-12)
 
 - Original microscope: rotate physical X/Y specimen-stage wheels in 10 μm steps; preserve the optical model, measurement eligibility, and previous records. Tiny controls on narrow displays still need touch-usability improvement.

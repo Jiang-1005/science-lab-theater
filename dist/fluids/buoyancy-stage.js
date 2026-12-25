@@ -1196,9 +1196,10 @@
     const kit=buildModel(T,scene,{document:root.document,maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,
       legacyRect:()=>canvas.getBoundingClientRect?.(),legacyCamera:camera});
     if(!kit){renderer.dispose();if(canvas.style)canvas.style.background=originalBackground;return null;}
-    let width=1,height=1,dpr=0,dead=false;
+    let width=1,height=1,dpr=0,dead=false,presented=null;
     const rect=()=>canvas.getBoundingClientRect?.()||{left:0,top:0,width,height};
     function render({solution:q,camera:rig,view='orbit',vectors=false}={}){
+      presented=null;
       if(dead||!q)return;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -1217,30 +1218,53 @@
     // Require a real, nonempty draw to this canvas and screen, in the same
     // dimensions, before replacing the working SVG. A cropped block may be
     // legitimately out of view, so do not require a particular mesh hit.
+    function inspect(){
+      if(dead)return null;
+      const gl=renderer.getContext?.(),state=renderer.info?.render,r=rect();
+      if(gl?.canvas!==canvas||renderer.domElement!==canvas||gl.isContextLost?.()!==false||
+         renderer.getRenderTarget?.()!==null||renderer.info?.autoReset!==true||
+         ![state?.frame,state?.calls].every(Number.isSafeInteger)||!Number.isFinite(state?.triangles)||state.triangles<0||
+         ![r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight].every(Number.isFinite)||
+         Math.min(r.width,r.height,canvas.clientWidth,canvas.clientHeight)<=1)return null;
+      return {gl,state,frame:state.frame,calls:state.calls,triangles:state.triangles,
+        rect:[r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight]};
+    }
+    function bufferMatches(a){
+      return canvas.width>1&&canvas.height>1&&a.gl.drawingBufferWidth===canvas.width&&a.gl.drawingBufferHeight===canvas.height;
+    }
+    function canSubmit(){const ok=!!inspect();if(!ok)presented=null;return ok;}
     function drawRestored(model){
+      presented=null;
       if(dead||!model?.solution)return false;
-      const inspect=()=>{
-        const gl=renderer.getContext?.(),state=renderer.info?.render,r=rect();
-        if(gl?.canvas!==canvas||renderer.domElement!==canvas||gl.isContextLost?.()!==false||
-           renderer.getRenderTarget?.()!==null||renderer.info?.autoReset!==true||
-           ![state?.frame,state?.calls].every(Number.isSafeInteger)||!Number.isFinite(state?.triangles)||state.triangles<0||
-           ![r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight].every(Number.isFinite)||
-           Math.min(r.width,r.height,canvas.clientWidth,canvas.clientHeight)<=1)return null;
-        return {gl,state,frame:state.frame,rect:[r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight]};
-      };
       const before=inspect();if(!before)return false;
       render(model);
       const after=inspect();
-      return !!after&&after.gl===before.gl&&after.state===before.state&&after.frame===before.frame+1&&
-        after.state.calls>0&&after.state.triangles>0&&before.rect.every((n,i)=>n===after.rect[i])&&
-        canvas.width>1&&canvas.height>1&&after.gl.drawingBufferWidth===canvas.width&&after.gl.drawingBufferHeight===canvas.height&&
-        kit.matches(model.solution);
+      if(!(after&&after.gl===before.gl&&after.state===before.state&&after.frame===before.frame+1&&
+        after.calls>0&&after.triangles>0&&before.rect.every((n,i)=>n===after.rect[i])&&
+        bufferMatches(after)&&kit.matches(model.solution)))return false;
+      presented={after,solution:model.solution,rig:model.camera,view:model.view??'orbit',vectors:!!model.vectors,
+        width:canvas.width,height:canvas.height,pixelRatio:root.devicePixelRatio||1};
+      return true;
+    }
+    function hasPresented(model){
+      const p=presented;
+      if(!p||!model||p.solution!==model.solution||p.rig!==model.camera||p.view!==(model.view??'orbit')||
+        p.vectors!==!!model.vectors)return false;
+      const a=inspect(),b=p.after;
+      // An ordinary page scroll does not change the already submitted
+      // camera projection or buffer size. A size/GL/frame change retires
+      // this particular receipt, even if the fault later disappears.
+      const ok=!!a&&a.gl===b.gl&&a.state===b.state&&a.frame===b.frame&&a.calls===b.calls&&a.triangles===b.triangles&&
+        a.rect.slice(2).every((n,i)=>n===b.rect[i+2])&&p.width===canvas.width&&p.height===canvas.height&&
+        p.pixelRatio===(root.devicePixelRatio||1)&&bufferMatches(a)&&kit.matches(model.solution);
+      if(!ok)presented=null;
+      return ok;
     }
     function destroy(){
-      if(dead)return;dead=true;kit.dispose();scene.clear();renderer.dispose();
+      if(dead)return;dead=true;presented=null;kit.dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=originalBackground;
     }
-    return Object.freeze({render,drawRestored,pick:kit.pick,project:kit.project,handlePosition:kit.handlePosition,verticalDelta:kit.verticalDelta,destroy,
+    return Object.freeze({render,drawRestored,hasPresented,canSubmit,retirePresented(){presented=null;},pick:kit.pick,project:kit.project,handlePosition:kit.handlePosition,verticalDelta:kit.verticalDelta,destroy,
       beginDrag:kit.beginDrag,endDrag:kit.endDrag});
   }
   return Object.freeze({create,buildApparatus});

@@ -554,6 +554,10 @@
   function onKey(e){return canTurnValve()&&stage.hitStopcock(e.clientX,e.clientY,view,running,
     e.pointerType==='touch'?Math.min(10,Math.max(7,(Number(e.width)||16)*.5)):0);}
   const modified=e=>e.ctrlKey||e.altKey||e.metaKey||e.shiftKey;
+  // Retire the whole tap if any real sample left the original slop.
+  // A coalesced drag may return to the key before the dispatched endpoint.
+  const valveMoved=(p,e)=>!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||Math.hypot(e.clientX-p.x,e.clientY-p.y)>=p.slop;
+  const valveExcursion=(p,e)=>valveMoved(p,e)||(e.getCoalescedEvents?.()??[]).some(n=>valveMoved(p,n));
   canvas.addEventListener('pointerdown',e=>{
     if(!Number.isFinite(e.pointerId))return;
     const multi=valvePointers.size&&!valvePointers.has(e.pointerId);valvePointers.add(e.pointerId);
@@ -568,7 +572,7 @@
   canvas.addEventListener('pointermove',e=>{
     const p=valveLease;
     if(p&&p.id===e.pointerId){
-      if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||Math.hypot(e.clientX-p.x,e.clientY-p.y)>=p.slop)forgetValve();
+      if(valveExcursion(p,e))forgetValve();
     }else if(!valvePointers.size&&e.pointerType==='mouse'&&!e.buttons)canvas.style.cursor=onKey(e)?'pointer':'';
   });
   canvas.addEventListener('pointerup',e=>{
@@ -576,7 +580,7 @@
     if(!p||p.id!==e.pointerId)return;
     const now=canvas.getBoundingClientRect(),sameFrame=['left','top','width','height'].every(k=>Math.abs(now[k]-p.box[k])<.51);
     const confirmed=sameFrame&&canvas.hasPointerCapture?.(e.pointerId)===true&&!modified(e)&&p.rev===valveRevision&&p.owner===stage&&p.cam===camera&&p.view===view&&p.open===running&&
-      Math.hypot(e.clientX-p.x,e.clientY-p.y)<p.slop&&onKey(e);
+      !valveExcursion(p,e)&&onKey(e);
     forgetValve();if(confirmed){e.preventDefault?.();g('run').click();}
   });
   for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{

@@ -138,6 +138,12 @@ main:has(#viewport.micro-inspection-near) .touch-controls,main:has(#viewport.mic
    The compact toggle shares the existing structural row; no extra dock. */
 #micro-reticle-toggle{min-height:44px;grid-column:1}
 .micro-bench-controls:has(#micro-reticle-toggle:not([hidden])) #micro-inspect-enter{grid-column:2}
+/* Optical traverse close-view control reuses the last existing 44px detail row. */
+.micro-bench-detail-row[data-micro-traverse-detail]{grid-template-columns:repeat(2,minmax(44px,1fr));min-height:44px;}
+.micro-bench-detail-row[data-micro-traverse-detail]:has(#micro-reticle-toggle:not([hidden])){grid-template-columns:repeat(3,minmax(44px,1fr));}
+.micro-bench-controls .micro-bench-detail-row[data-micro-traverse-detail] > :is(#micro-inspect-enter,#micro-reticle-toggle,#micro-traverse-near){grid-column:auto;min-width:44px;min-height:44px;}
+#micro-traverse-near[aria-pressed=true]{color:#fff;background:#225b48;}
+
 #micro-reticle-controls[hidden],.micro-reticle-guide[hidden]{display:none!important}
 #micro-reticle-controls{position:absolute;z-index:4;left:18px;bottom:62px;width:min(226px,calc(100% - 116px));display:grid;gap:3px;box-sizing:border-box;padding:6px;background:#f5f9f5;border:1px solid #a6bdb7;border-radius:9px;color:#194c40;font:650 12px/1.2 system-ui,sans-serif;pointer-events:auto;box-shadow:0 4px 16px #193f382b}
 .micro-reticle-axis{display:flex;align-items:center;gap:3px}

@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 620. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 626. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -54,15 +54,17 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent apparatus improvements · 620
+### Recent apparatus improvements · 626
 
-- **Biology · Microscope:** turn the X/Y stage knobs on the original 3D mechanism to move the specimen in 10 μm steps; correct the independent horizontal and vertical eyepiece reticles without losing measurements or the original viewing angle. The narrow-screen knobs still have touch-usability limitations.
-- **Chemistry · Filtration:** an interrupted demonstration retains the last displayed transfer, material readings, and records; return to the same state and explicitly press Run to continue.
-- **Physics · Prism:** screen manipulation requires a submitted frame of the same receiver; on returning to the page, a fresh frame is required.
-- **Physics · Friction and optics:** improve the surface normals of the steel spring, and show a double-slit intensity profile driven by the same model as the screen.
-- **Across subjects:** continue improving same-scene manipulation and recording, including physical circuit connections, crystal coordination, and molecular-angle comparisons; discover experiments by subject and grade.
+- **Biology · Microscope:** close in on the physical X/Y stage wheels in the same scene, move the slide in 10 μm steps, and return to the original view without losing the specimen or records. Recording still requires a valid original eyepiece view.
+- **Physics · Buoyancy:** keep the last presented immersion and scale reading authoritative across visibility and frame interruption; a fresh frame is required for a new record.
+- **Chemistry · Titration:** coalesced pointer input no longer opens the valve or pauses an ongoing experiment incorrectly.
+- **Physics · Free friction:** record the force-and-speed sample interval actually shown to the teacher, rather than a later unseen window.
+- **Primary science · Stirring:** compare the first reachable 0.1-second simulated slider tick at which each cup dissolves 9 g. Unreached and rewound conditions remain explicit.
 
-See the [changelog](CHANGELOG.md) for changes and validation scope, and the [three-minute classroom demonstrations](docs/classroom-demos.en.md) for classroom use.
+<p align="center"><img src="docs/images/microscope-stage-close-view.png" width="82%" alt="Original microscope model in ordinary and close views, with projected wheel dimensions"></p>
+
+See the [changelog](CHANGELOG.md) for changes and validation scope. Explore [12 bilingual teacher follow-along cards by subject](docs/teacher-cards/README.en.md) and the [three-minute classroom demonstrations](docs/classroom-demos.en.md).
 
 ## Quick start
 
