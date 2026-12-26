@@ -1,7 +1,7 @@
 name: Public classroom browser smoke
 on:
   push:
-    branches: [main]
+    branches: [main, 'qa/public982-browser-receipt']
     paths:
       - 'dist/**'
       - 'scripts/browser-smoke.cjs'
