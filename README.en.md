@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 981. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 982. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 

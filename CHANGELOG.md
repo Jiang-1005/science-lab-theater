@@ -1,5 +1,9 @@
 # Changelog / 更新记录
 
+## Source snapshot 982 (2026-12)
+
+- Refine the geography pavilion with mineral-grain surfaces, architectural structure and a clearer physical entrance sign while preserving the original native classroom route and scientific data.
+
 ## Source snapshot 981 (2026-12)
 
 - Improve the filtration stand with a real split collar, clearance bore, cast web, drilled ears, screw, washer and brass head. Preserve the existing pipe path and experimental data.
