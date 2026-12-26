@@ -67,45 +67,53 @@
     if(kind==='return')return '<path d="M'+x+' '+(y-4.5)+'l4.5 8h-9Z" fill="none" stroke="'+ink+'" stroke-width="1.35"/>';
     return '<path d="M'+x+' '+(y-4.5)+'l4.5 4.5 -4.5 4.5 -4.5 -4.5Z" fill="none" stroke="'+ink+'" stroke-width="1.35"/>';
   }
-  // Abstract index motifs, deliberately not countable drawings of the verification facts.
-  const SCI={
-    window:'M18 9h44v41H18Zm8 8v24h28V17Z',
-    bridge:'M8 34q32-31 64 0v12H59l-9-9H30l-9 9H8Z',
-    lantern:'M32 5h16v5h5l10 12v16L51 49H29L17 38V22l10-12h5Z',
-    mountain:'M8 45 24 18 35 32 49 8 73 45Z',
-    chime:'M21 17q19-19 38 0v19H21Zm10 21h18l-3 11H34Z',
-    leaf:'M20 46C21 17 38 4 64 6c-1 24-16 41-44 40Zm0 0-8 7',
-    sail:'M38 6h3v37h24l-8 8H23l-6-8Zm6 2 18 31H44Z',
-    box:'M13 23 38 8 63 18l8 12-7 15-21 6-23-9Z',
-    fan:'M13 13q27-13 54 0L47 44l-6 8h-3l-6-8Z',
-    board:'M13 13h54v37H13Zm9 8v21h36V21Z',
-    imprint:'M12 13 48 8 66 19 64 45 35 49 17 42Z',
-    ring:'M40 5a22 22 0 1 0 0 44 22 22 0 0 0 0-44Zm0 9a13 13 0 1 1 0 26 13 13 0 0 1 0-26Z',
-    flag:'M27 5h4v38h12l6 7H9l7-7h11Zm7 2 31 8-8 13-23-5Z',
-    wheels:'M11 32h58v8H11Zm15-16a15 15 0 1 0 0 30 15 15 0 0 0 0-30Zm29-3a16 16 0 1 0 0 32 16 16 0 0 0 0-32Z',
-    disc:'M39 7c32 0 32 29 0 29S7 7 39 7Zm3 28v8h14v6H24v-6h13v-8Z',
-    slider:'M12 23h56v18H12Zm23-6h15v6H35Z',
-    ruler:'M11 40h58v8H11ZM36 6h8v34h-8Zm-7 6h22v12H29Z',
-    rail:'M18 9h8v34h29V8h8v42H18Z',
-    rotor:'M40 9a19 19 0 1 0 0 38 19 19 0 0 0 0-38Zm-8-4h16v7H32Zm-2 18h20v10H30Z',
-    chain:'M15 11 q9-5 18 0l12 12-8 7-13-10-7 6 13 13-8 6L9 31q-7-12 6-20Zm37 4 15 10q13 8-1 19-11 8-22 1l-11-9 9-8 11 8 7-5-13-8Z',
-    gear:'M34 3h12l2 7 7 2 7-4 7 8-4 6 2 6 7 3-1 10-7 2-4 6 1 6H49l-4-5H34l-3 5H19l1-7-4-5-7-3 1-10 7-2 2-5-4-7 8-8 6 4 5-2ZM40 20a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
-    shroud:'M22 19q18-28 36 0l7 23H15Z',
-    fragment:'M21 18 49 9 67 31 56 48 32 52 12 38Z'
+  // Same neutral printed index strokes as the physical 3D card.
+  // Derived from the actual card Canvas paths; no closed, countable specimen
+  // replicas are invented for the archived verification criteria.
+  const INDEX_STROKES={
+    "window":[["M205 132L205 91L232 62L255 62L279 91L279 132","outline",7,"round","round"],["M194 133L296 133","accent",6,"round","round"]],
+    "bridge":[["M193 102L220 79L270 79L295 102","outline",7,"round","round"],["M199 120L223 126L259 121L290 127","accent",6,"round","round"]],
+    "lantern":[["M275 99A32 38 0 1 1 211 99A32 38 0 1 1 275 99","outline",7,"butt","miter"],["M226 60L259 60L254 48L232 48L226 60","outline",7,"round","round"],["M242 139L242 145","accent",6,"round","round"]],
+    "mountain":[["M189 132L217 100L233 109L255 66L294 132","outline",7,"round","round"],["M246 81L255 66L271 94","accent",6,"round","round"]],
+    "chime":[["M207 66L286 66","outline",7,"round","round"],["M245 66L245 121","outline",7,"round","round"],["M219 90L272 90L263 116L229 116","outline",7,"round","round"],["M250 129A5 5 0 1 1 240 129A5 5 0 1 1 250 129","accent",5,"round","round"]],
+    "leaf":[["M290 101A47 29 0 1 1 196 101A47 29 0 1 1 290 101","outline",7,"butt","miter"],["M194 128L215 117","accent",6,"round","round"]],
+    "sail":[["M224 132L224 60L287 119L224 119","outline",7,"round","round"],["M204 133L273 133","accent",6,"round","round"]],
+    "box":[["M199 92L245 69L286 90L246 113L199 92L199 123L245 141L286 119","outline",7,"round","round"],["M245 112L245 140","accent",6,"round","round"]],
+    "fan":[["M202 65L226 57L254 68L282 99L247 132L202 65","outline",7,"round","round"],["M247 132L260 142","accent",6,"round","round"]],
+    "board":[["M208 68L286 68L286 131L208 131L208 68","outline",7,"round","round"],["M221 86L239 86L239 102","accent",6,"round","round"]],
+    "gray":[["M282 92A39 39 0 1 1 204 92A39 39 0 1 1 282 92","accent",7,"butt","miter"]],
+    "ring":[["M286 96A40 40 0 1 1 206 96A40 40 0 1 1 286 96","outline",7,"butt","miter"],["M266 96A20 20 0 1 1 226 96A20 20 0 1 1 266 96","accent",6,"butt","miter"]],
+    "flag":[["M218 134L218 56L263 61L276 77L260 88L218 80","outline",7,"round","round"],["M199 134L241 134","accent",6,"round","round"]],
+    "wheels":[["M283 97A37 37 0 1 1 209 97A37 37 0 1 1 283 97","outline",7,"butt","miter"],["M209 134L288 134","accent",6,"round","round"]],
+    "disc":[["M290 99A43 32 0 1 1 204 99A43 32 0 1 1 290 99","outline",7,"butt","miter"],["M255 99A8 8 0 1 1 239 99A8 8 0 1 1 255 99","accent",6,"butt","miter"]],
+    "slider":[["M192 111L296 111","outline",7,"round","round"],["M222 108L222 80L261 80L261 108","outline",7,"round","round"],["M205 124L283 124","accent",6,"round","round"]],
+    "ruler":[["M202 127L203 69L288 69L288 127","outline",7,"round","round"],["M220 121L269 121","accent",6,"round","round"]],
+    "rail":[["M196 130L272 55","outline",7,"round","round"],["M217 140L293 65","outline",7,"round","round"],["M233 102L256 121","accent",6,"round","round"]],
+    "rotor":[["M286 98A40 40 0 1 1 206 98A40 40 0 1 1 286 98","outline",7,"butt","miter"],["M255 98A9 9 0 1 1 237 98A9 9 0 1 1 255 98","accent",6,"butt","miter"],["M247 89L261 67L276 70","accent",6,"round","round"]],
+    "chain":[["M270 104A34 18 0 1 1 202 104A34 18 0 1 1 270 104","outline",7,"butt","miter"],["M237 103L279 75","accent",6,"round","round"]],
+    "gear":[["M279 98A33 33 0 1 1 213 98A33 33 0 1 1 279 98","outline",7,"butt","miter"],["M258 98A12 12 0 1 1 234 98A12 12 0 1 1 258 98","accent",5,"butt","miter"],["M273 75L290 68L294 82","outline",7,"round","round"]]
   };
-  const themeMotifs=['window','bridge','lantern','mountain','chime','leaf','sail','box','fan','board','imprint','ring','flag','wheels','disc','slider','ruler','rail','rotor','chain','gear','shroud'];
-  function artifact(m,prefix){
-    const c=m.selected, symbol=c.symbol.toLowerCase();
-    const s=has(SCI,symbol)?symbol:themeMotifs[(Array.from(symbol||m.dataset.id).reduce((v,ch)=>v+ch.codePointAt(0),0))%themeMotifs.length];
-    const sample=s;
-    return '<g data-reliability-specimen="'+c.id+'" data-reliability-symbol="'+sample+'">'
-      +'<path d="M30 79h62l10 8-10 5H29l-10-5Z" fill="#a38969" stroke="#6a7b69"/>'
-      +'<path d="M30 79h62l10 8H19Z" fill="#ead8b4"/>'
-      +'<ellipse cx="59" cy="75" rx="29" ry="4" fill="#668275" opacity=".26"/>'
-      +'<g transform="translate(20 23)" aria-hidden="true"><path d="'+SCI[sample]+'" transform="translate(2 3)" fill="#7b7568" opacity=".24"/>'
-      +'<path d="'+SCI[sample]+'" fill="url(#'+prefix+'-'+(m.dataset.id==='set2'?'artifactB':'artifactA')+')" fill-rule="evenodd" stroke="#415c4e" stroke-width="1.2"/>'
-      +'<path d="M28 23q4-5 11-6" stroke="#f0e6c8" stroke-linecap="round" opacity=".64" fill="none"/></g>'
-      +'</g>';
+  function artifact(m){
+    const c=m.selected, symbol=c.symbol.toLowerCase(), gray=c.unscored;
+    const p=gray?{surface:'#e6ebe3',outline:'#485d52',accent:'#788c82',stock:'#d7dfd4'}:
+      m.dataset.id==='set2'?{surface:'#e9f2ef',outline:'#345e75',accent:'#688752',stock:'#dcebe9'}:
+        {surface:'#f6edd7',outline:'#3a654f',accent:'#9b6236',stock:'#f1e2c4'};
+    const strokes=INDEX_STROKES[gray?'gray':symbol]??[];
+    const ink=strokes.map(([d,color,width,cap,join],i)=>'<path data-reliability-index-stroke="'+i+'" d="'+d+'" fill="none" stroke="'+p[color]+'" stroke-width="'+width+'" stroke-linecap="'+cap+'" stroke-linejoin="'+join+'"/>').join('');
+    // Display the selected filing card itself, not a new physical model of
+    // its catalogued object. Its measured facts still live in the archive.
+    return '<g data-reliability-specimen="'+c.id+'" data-reliability-symbol="'+ESC(symbol)+'" data-reliability-index-card="true" aria-hidden="true">'
+      +'<rect x="18.5" y="24" width="84" height="65" rx="3.5" fill="#a6b3a5"/>'
+      +'<rect x="17" y="20" width="85" height="65.5" rx="3.5" fill="'+p.stock+'" stroke="#879c8c" stroke-width=".8"/>'
+      +'<g transform="translate(20.3 23.3) scale(.232)">'
+      +'<rect width="338" height="254" rx="3" fill="'+p.surface+'"/>'
+      +'<rect width="338" height="19" fill="'+p.outline+'"/>'
+      +'<rect x="31" y="159" width="274" height="4" fill="'+p.accent+'"/>'
+      +'<g data-reliability-index-motif="true" transform="'+(gray?'translate(40 0)':'translate(63 10) scale(.9)')+'">'+ink
+      +(gray?'<text x="243" y="113" font-size="63" font-weight="800" text-anchor="middle" fill="'+p.outline+'">?</text>':'')+'</g>'
+      +'<text data-reliability-index-id="'+c.id+'" x="22" y="149" font-size="112" font-weight="880" fill="'+p.outline+'">'+c.id+'</text>'
+      +Array.from({length:4},(_,i)=>'<rect x="'+(36+i*24)+'" y="202" width="13" height="'+(i%2===0?18:28)+'" fill="'+(i<3?p.accent:p.outline)+'"/>').join('')
+      +'</g></g>';
   }
   function card(c,i,tool,X,m){
     const a=c.outputs?key(c.outputs,tool):null, outcome=m.checked&&!c.unscored&&c.results?key(c.results,tool):null;
@@ -141,7 +149,9 @@
       +'<path d="M'+(X-4)+' 139h184" stroke="#fcfff5" stroke-width="1.4"/>'
       +'<rect x="'+(X+1)+'" y="121" width="26" height="14" rx="2.5" fill="#d8b582" stroke="#907651" stroke-width=".7"/>'
       +'<text x="'+(X+14)+'" y="132" font-weight="800" text-anchor="middle" font-size="11"> '+toolKey(tool)+'</text>'
-      +(result?'<text x="'+(X+173)+'" y="132" text-anchor="end" font-size="11" font-weight="740">核对 '+ESC(result.correct)+' / '+ESC(result.total)+'</text>':'')
+      +(result?'<text x="'+(X+173)+'" y="132" text-anchor="end" font-size="11" font-weight="740"'
+        +(!m.selected?' data-reliability-overview="'+tool+'" data-correct="'+ESC(result.correct)+'" data-total="'+ESC(result.total)+'" data-loss="'+ESC(result.loss)+'"':'')+'>'
+        +(!m.selected?'正确 '+ESC(result.correct)+' / '+ESC(result.total)+' · 损失 '+ESC(result.loss):'核对 '+ESC(result.correct)+' / '+ESC(result.total))+'</text>':'')
       +m.rows.filter(c=>!c.unscored).map((c,i)=>card(c,i,tool,X,m)).join('')
       +m.rows.filter(c=>c.unscored).map(c=>card(c,0,tool,X,m)).join('')+'</g>';
   }
@@ -151,20 +161,18 @@
     return '<defs><linearGradient id="'+prefix+'-floor" x2="0" y2="1"><stop stop-color="#fafff7"/><stop offset="1" stop-color="#e6f0e5"/></linearGradient>'
       +'<linearGradient id="'+prefix+'-wood" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f2e7c9"/><stop offset="1" stop-color="#bfaa82"/></linearGradient>'
       +'<linearGradient id="'+prefix+'-wall" x2="0" y2="1"><stop stop-color="#f9fff9"/><stop offset="1" stop-color="#d9e8dc"/></linearGradient>'
-      +'<linearGradient id="'+prefix+'-artifactA" x2="1" y2=".8"><stop stop-color="#c6d9c5"/><stop offset=".52" stop-color="#6d9782"/><stop offset="1" stop-color="#476959"/></linearGradient>'
-      +'<linearGradient id="'+prefix+'-artifactB" x2="1" y2=".8"><stop stop-color="#f1d2ac"/><stop offset=".6" stop-color="#b48563"/><stop offset="1" stop-color="#795e4a"/></linearGradient>'
       +'</defs><style>.re-proof-pick[role=button]{cursor:pointer}.re-proof-pick:focus-visible .re-proof-focus{stroke:#0a4761;stroke-width:2.8}</style>'
       +'<rect width="416" height="292" rx="13" fill="url(#'+prefix+'-floor)"/>'
       +'<g font-family="system-ui, sans-serif" font-variant-numeric="tabular-nums" fill="'+colors.ink+'">'
       +'<rect x="14" y="11" width="388" height="92" rx="10" fill="#aab9a7" opacity=".51"/>'
       +'<rect x="14" y="9" width="388" height="92" rx="9" fill="url(#'+prefix+'-wall)" stroke="#879c8c" stroke-width="1.1"/>'
       +'<path d="M22 17h371M22 18v75" stroke="#fafff4" stroke-width="2"/>'
-      +(c?artifact(m,prefix):'')
+      +(c?artifact(m):'')
       +'<rect x="109" y="21" width="281" height="66" rx="5" fill="#fffdf3" stroke="#a0b0a0" stroke-width="1"/>'
       +'<text x="121" y="41" font-size="11.8" fill="'+colors.dim+'">'
       +ESC(short(m.dataset.label,12))+(c?'　·　'+c.id:'')+'</text>'
       +'<text x="121" y="61" font-size="16.2" font-weight="780"'+(c?' data-reliability-selected-label="'+c.id+'"':'')+'>'
-      +ESC(c?short(c.title,16):'选择图签')+'</text>'
+      +ESC(c?short(c.title,16):m.checked?'核对总览':'选择图签')+'</text>'
       +(c?'<text x="121" y="77" font-size="11.3" fill="'+colors.dim+'">'+ESC(topTruth?'馆藏基准：'+topTruth:c.unscored?'资料不足 · 不计分':'核对本张图签')+'</text>':'')
       +tray(m,'a',16,prefix)+tray(m,'b',215,prefix)
       +actionMark('exhibit',24,273)+'<text x="35" y="277" font-size="12.4">展出</text>'

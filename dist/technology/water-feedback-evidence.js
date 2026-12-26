@@ -91,13 +91,18 @@
     if(s?.ok!==true||cap===null||config(p,s.paramsExact)!==q.key||!Array.isArray(times)||times.length<2||times.length>2000||
       times[0]!==0||times.at(-1)!==120||!Array.isArray(timesExact)||timesExact.length!==times.length||!Array.isArray(g?.open)||!Array.isArray(g?.feedback)||
       !groups.every(k=>g[k].length===times.length)||!Array.isArray(s.jumps))return null;
-    const traces={open:[],feedback:[]};
+    const traces={open:[],feedback:[]},switches=[];
     for(let i=0;i<times.length;i++){
       const t=times[i],time=exact(t,timesExact[i]);
       if(!range(t,0,120)||!time||(i>0&&cmp(time,timesExact[i-1])!==1))return null;
       for(const k of groups){
         const m=tray(g[k][i],k,p,t,cap,{account:false});if(!m)return null;
         traces[k].push({t,time,h:m.height,deficit:m.deficit,removed:m.removed});
+        // Count the sampled command, including a start at t=0 and a fault stop.
+        // A zero-flow pump can still receive an on command.
+        if(k==='feedback'&&m.pumpOn!==(switches.at(-1)?.on??false)){
+          switches.push(Object.freeze({time,on:m.pumpOn,fault:m.sensor.status==='disconnected'}));
+        }
       }
     }
     const jumps=[];let prev=-1;
@@ -113,7 +118,7 @@
       }
       jumps.push(obj);prev=j.t;
     }
-    const answer={key:q.key,traces,jumps};
+    const answer={key:q.key,traces,jumps,switches};
     if(Object.isFrozen(s)&&Object.isFrozen(times)&&Object.isFrozen(timesExact)&&Object.isFrozen(g)&&groups.every(k=>Object.isFrozen(g[k])&&g[k].every(Object.isFrozen))&&Object.isFrozen(s.jumps))seriesCache.set(s,answer);
     return answer;
   }
@@ -160,13 +165,29 @@
     return {ok:true,...q,prediction:pred,checked:expanded,result,full,lines:observations(traj,q,full),
       records:(Array.isArray(records)?records:[]).filter(r=>r&&saved.has(r))};
   }
+  function cycles(solution,series){
+    const q=input(solution),events=q&&readSeries(series,q)?.switches;
+    if(!events)return null;
+    const inflow=exact(q.feedback.ledger.inflow,solution.groups.feedback.ledgerExact?.inflow);
+    if(inflow===null||cmp(inflow,'0')<0)return null;
+    let lo=0,hi=events.length;
+    while(lo<hi){
+      const i=(lo+hi)>>1;
+      if(cmp(events[i].time,q.time)<=0)lo=i+1;else hi=i;
+    }
+    const last=events[lo-1]??null;
+    if((last?.on??false)!==q.feedback.pumpOn)return null;
+    // The clock starts with the relay off. Every subsequent edge alternates.
+    const observed=Object.freeze({starts:Math.ceil(lo/2),stops:Math.floor(lo/2),last,inflow});
+    return {observed,next:events[lo]?.time??null};
+  }
   function create(){
     let all=[];
     function getRecords(solution){
       const q=solution===undefined?null:input(solution);
       return Object.freeze((solution===undefined?all:q?all.filter(x=>x.key===q.key):[]).slice());
     }
-    function record(solution){
+    function record(solution,series){
       const q=input(solution);
       if(!q)return Object.freeze({ok:false,code:'invalid',entries:empty});
       if(all.some(x=>x.key===q.key&&cmp(x.time,q.time)===0))return Object.freeze({ok:false,code:'duplicate',entries:getRecords()});
@@ -183,7 +204,8 @@
       };
       const depth=range(q.p.disturbanceDepth,0,80)?exact(q.p.disturbanceDepth,solution.paramsExact?.disturbanceDepth):null;
       const disturbance=depth===null?null:Object.freeze({time:q.event,depth});
-      const row=Object.freeze({time:q.time,key:q.key,open:pick('open'),feedback:pick('feedback'),target:q.p.target,flow:q.p.flow,loss:q.p.loss,disturbance});
+      const counts=series&&cycles(solution,series)?.observed;
+      const row=Object.freeze({...(counts?{counts}:{}),time:q.time,key:q.key,open:pick('open'),feedback:pick('feedback'),target:q.p.target,flow:q.p.flow,loss:q.p.loss,disturbance});
       saved.add(row);all.push(row);
       return Object.freeze({ok:true,entry:row,entries:getRecords()});
     }
@@ -329,6 +351,8 @@
       '<div style="'+panel+'" data-water-record-time="'+r.time+'"><strong>记录 '+(i+1)+' · '+exactTime(r.time)+' s</strong>'+
       '<p style="'+note+';font-size:.83em" data-water-record-conditions="true">'+recordConditions(r)+'</p><p style="'+note+'">'+
       groups.map(k=>names[k]+' '+num(r[k].height)+' cm（'+cmdName[r[k].command]+'）').join('；')+'</p>'+probeLine(r.feedback.sensor,true)+
+      (r.counts?'<p style="'+note+';color:'+ink.feedback+'" data-water-starts="'+r.counts.starts+'" data-water-stops="'+r.counts.stops+'">'+
+        '<strong>闭环泵命令 · 启 '+r.counts.starts+' 次，停 '+r.counts.stops+' 次</strong><br>累计供水 '+safeText(r.counts.inflow)+' mL</p>':'')+
       (r.disturbance?'<p data-water-record-disturbance="'+safeText(r.disturbance.depth)+'" data-time="'+safeText(r.disturbance.time)+'" style="'+note+
         ';font-size:.83em">'+(cmp(r.disturbance.depth,'0')===0?'未设外扰':'外扰设置：'+exactCondition(r.disturbance.time)+' s，设定抽低 '+exactCondition(r.disturbance.depth)+' cm')+'</p>':'')+'</div>').join('')+
       '</div><p style="'+note+';font-size:.84em">条件不同不能直接把差异归因于闭环。</p></details>';
@@ -369,5 +393,5 @@
     }
     cache.set(host,{locations,chunks});return m;
   }
-  return Object.freeze({model,render,create});
+  return Object.freeze({model,render,create,cycles});
 });

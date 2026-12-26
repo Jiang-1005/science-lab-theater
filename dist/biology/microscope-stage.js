@@ -667,7 +667,7 @@
       if(!aimPointer(clientX,clientY))return null;
       const showing=hit=>hit.object.material.visible&&visible(hit.object);
       const hit=grabRay.intersectObjects(lensMeshes,false).find(showing);
-      if(!hit)return null;
+      if(!hit||!wasDrawnFace(hit))return null;
       grabRay.far=hit.distance;
       // Even see-through specimen glass is a real pointer target in front.
       // Never select the silhouette of a lens through another apparatus part.
@@ -760,7 +760,74 @@
     // in this page's own camera and control coordinates.
     const lampMeshes=[];dial.traverse(o=>{if(o.isMesh)lampMeshes.push(o);});
     const lampBlockers=[...gripMeshes,...occluders.filter(o=>!lampMeshes.includes(o))];
-    let paintedLamp=null,submitted=null;
+    let paintedLamp=null,submitted=null,pendingDraw=null;
+    // The stage and camera requested by the controller do not by themselves
+    // prove what Three submitted. Bind the real draw callbacks to this frame
+    // and individual objective and dial faces.
+    const lensMaterialFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
+    const cameraState=()=>({world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone(),layers:eye.layers.mask});
+    const sameEye=f=>f.world.equals(eye.matrixWorld)&&f.projection.equals(eye.projectionMatrix)&&f.layers===eye.layers.mask;
+    function lensState(mesh){
+      const g=mesh.geometry,m=mesh.material;
+      return {geometry:g,material:m,world:mesh.matrixWorld.clone(),layers:mesh.layers.mask,
+        position:g.attributes.position?.version,index:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,
+        fields:lensMaterialFields.map(k=>m[k])};
+    }
+    function sameLens(saved,mesh){
+      if(!saved)return false;
+      const g=mesh.geometry,m=mesh.material;
+      return saved.geometry===g&&saved.material===m&&saved.world.equals(mesh.matrixWorld)&&saved.layers===mesh.layers.mask&&
+        saved.position===g.attributes.position?.version&&saved.index===g.index?.version&&
+        saved.start===g.drawRange.start&&saved.count===g.drawRange.count&&
+        lensMaterialFields.every((k,i)=>Object.is(saved.fields[i],m[k]));
+    }
+    scene.onBeforeRender=(owner,s,c,target)=>{
+      const f=pendingDraw;if(!f)return;
+      if(f.open||f.done||owner!==renderer||s!==scene||c!==eye||target!==null||!sameEye(f.camera))f.invalid=true;
+      f.open=true;
+    };
+    scene.onAfterRender=(owner,s,c)=>{
+      const f=pendingDraw;if(!f)return;
+      f.done=f.open&&owner===renderer&&s===scene&&c===eye&&sameEye(f.camera);
+      f.open=false;
+    };
+    function noteFace(owner,s,c,g,m,group){
+      const f=pendingDraw;if(!f)return;
+      const expected=f.lenses.get(this);
+      if(!f.open||owner!==renderer||s!==scene||c!==eye||!sameEye(f.camera)||
+          !sameLens(expected,this)||g!==expected.geometry||m!==expected.material||group!==null){f.invalid=true;return;}
+      if(!m.visible||!m.colorWrite||!(m.opacity>0))return;
+      const start=Math.max(0,g.drawRange.start),end=Math.min(g.index?.count??g.attributes.position?.count??0,start+g.drawRange.count);
+      if(end-start>=3)f.drawn.set(this,{start,end});
+    }
+    lensMeshes.forEach(mesh=>{mesh.onAfterRender=noteFace;});
+    const trackedMeshes=lensMeshes.concat(lampMeshes);
+    // Three can run onAfterRender even when the mesh draw was skipped.
+    // Count only the single solid draw bracketed by this dial mesh's hooks.
+    for(const mesh of lampMeshes){
+      mesh.onBeforeRender=function(owner){
+        const f=pendingDraw,r=owner.info?.render;
+        if(f&&r)f.lamp={mesh:this,calls:r.calls,triangles:r.triangles};
+      };
+      mesh.onAfterRender=function(owner,s,c,g,m,group){
+        const a=pendingDraw?.lamp,r=owner.info?.render;
+        if(!r||a?.mesh!==this||r.calls!==a.calls+1)return;
+        const start=Math.max(0,g.drawRange.start),end=Math.min(g.index?.count??g.attributes.position.count,start+g.drawRange.count);
+        if((r.triangles-a.triangles)*3!==end-start)return;
+        noteFace.call(this,owner,s,c,g,m,group);
+      };
+    }
+    function wasDrawnFace(hit){
+      const f=submitted?.draw,drawn=f?.drawn.get(hit.object),face=hit.faceIndex*3;
+      return !!(drawn&&sameLens(f.lenses.get(hit.object),hit.object)&&Number.isInteger(hit.faceIndex)&&face>=drawn.start&&face+3<=drawn.end);
+    }
+    function drawInstrument(){
+      scene.updateMatrixWorld(true);
+      const f={camera:cameraState(),lenses:new Map(trackedMeshes.map(mesh=>[mesh,lensState(mesh)])),drawn:new Map()};
+      pendingDraw=f;
+      try{renderer.render(scene,eye);}finally{pendingDraw=null;}
+      return f.done&&!f.invalid&&sameEye(f.camera)?f:null;
+    }
     const sameRect=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
     const surfaceRect=()=>canvas.getBoundingClientRect?canvas.getBoundingClientRect():{left:0,top:0,width:canvas.clientWidth,height:canvas.clientHeight};
     const buffer=gl=>[gl?.drawingBufferWidth,gl?.drawingBufferHeight];
@@ -771,7 +838,8 @@
     // Keep the exact last accepted surface/scene ownership for its handles.
     function hasPresented(){
       const gl=renderer.getContext?.(),box=surfaceRect();
-      if(!submitted||dead||gl!==submitted.gl||!contextReady(gl)||!box||submitted.box.width!==box.width||submitted.box.height!==box.height||
+      if(!submitted||dead||gl!==submitted.gl||!contextReady(gl)||!box||!sameEye(submitted.draw.camera)||
+        submitted.box.width!==box.width||submitted.box.height!==box.height||
         buffer(gl).some((v,i)=>v!==submitted.buffer[i])||
         Number.isFinite(submitted.frame)&&renderer.info?.render?.frame!==submitted.frame){
         invalidatePresentation();return false;
@@ -781,12 +849,16 @@
     function beginIllumination(clientX,clientY,q,rig,view){
       const painted=paintedLamp,rect=aimPointer(clientX,clientY);
       if(!rect||!painted||painted.q!==q||painted.rig!==rig||painted.view!==view||
-        !sameRect(painted.box,rect)||Math.abs(grabRay.ray.direction.y)<.23)return null;
+        Math.abs(grabRay.ray.direction.y)<.23)return null;
       const showing=hit=>hit.object.material.visible&&visible(hit.object);
       const hit=grabRay.intersectObjects(lampMeshes,false).find(showing);
       if(!hit)return null;
       grabRay.far=hit.distance;
       if(grabRay.intersectObjects(lampBlockers,false).some(showing))return null;
+      // A geometric hit with no matching submission is blocked even if
+      // scrolling would otherwise allow a fresh lamp render at this point.
+      if(!wasDrawnFace(hit))return false;
+      if(!sameRect(painted.box,rect))return null;
       const pivot=dial.getWorldPosition(new T.Vector3()),sector=new T.Vector2(hit.point.x-pivot.x,hit.point.z-pivot.z),
         plane=new T.Plane(new T.Vector3(0,1,0),-hit.point.y),work=new T.Vector3(),next=new T.Vector2(),
         matrix=eye.matrixWorld.clone(),projection=eye.projectionMatrix.clone();
@@ -795,7 +867,7 @@
       return {kind:'light',travel(x,y){
         if(dead||!paintedLamp||paintedLamp.rig!==rig||paintedLamp.view!==view||
           !sameRect(rect,canvas.getBoundingClientRect?.())||!matrix.equals(eye.matrixWorld)||
-          !projection.equals(eye.projectionMatrix)||!aimPointer(x,y))return null;
+          !projection.equals(eye.projectionMatrix)||!aimPointer(x,y)||!wasDrawnFace(hit))return null;
         const ray=grabRay.ray;
         if(Math.abs(ray.direction.y)<.23||!ray.intersectPlane(plane,work))return null;
         next.set(work.x-pivot.x,work.z-pivot.z);
@@ -928,12 +1000,12 @@
       const frontOrder=eye.matrixWorld.elements[9]>1e-9?5:0;
       for(const front of frontElements)front.renderOrder=frontOrder;
       const before=renderer.info?.render?.frame;
-      renderer.render(scene,eye);
+      const draw=drawInstrument();
       const after=renderer.info?.render?.frame,box=surfaceRect();
-      if(renderer.getContext?.()!==gl||!contextReady(gl)||!sameRect(initialBox,box)||
+      if(!draw||renderer.getContext?.()!==gl||!contextReady(gl)||!sameRect(initialBox,box)||
         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before)){dpr=0;return false;}
       const bounds={left:box.left,top:box.top,width:box.width,height:box.height};
-      submitted={gl,frame:after,buffer:buffer(gl),box:bounds};
+      submitted={gl,frame:after,buffer:buffer(gl),box:bounds,draw};
       paintedLamp={q,rig:o.camera,view:o.view,box:bounds};
       return true;
     }

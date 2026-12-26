@@ -437,9 +437,67 @@
       badge.userData={mode:world.mode,topContact:world.g.topContact,
         comparisonIsIndependent:true,numericGasVolume:world.g.airVolume,tinyGapNotVisuallyResolvable:tiny};
     }
-    let w=1,h=1,dpr=0,dead=false,modeCache=null;
+    let w=1,h=1,dpr=0,dead=false,modeCache=null,depthReceipt=null;
     const p3=new T.Vector3(),shift=new T.Vector3(),direction=new T.Vector3();
+    let paperInk=null;
+    function paperFit(){
+      if(dead||!world||w<280||h<232)return null;
+      // Verify the actual two contact-label textures, not enlarged overlay text.
+      if(!paperInk){
+        const read=(mat,rgb)=>{
+          const im=mat.map.image,c=im?.getContext?.('2d');if(!c||im.width!==267||im.height!==139)return null;
+          let data;try{data=c.getImageData(0,0,267,139).data;}catch(_){return null;}
+          let x0=267,x1=-1,y0=139,y1=-1;
+          for(let y=15;y<124;y++)for(let x=12;x<255;x++){
+            const i=(y*267+x)*4;
+            if(data[i+3]>=245&&rgb.every((v,j)=>Math.abs(data[i+j]-v)<=3)){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+          }
+          return x1>x0&&y1>y0?[(x1-x0)/267/3,(y1-y0)/139]:null;
+        };
+        paperInk=[read(paperDry,[108,108,73]),read(paperWet,[45,107,118])];
+      }
+      const cardW=Math.min(w*.63,HUD_WIDTH),cardH=cardW*.31,rest=cardH+17,R=world.r+CUP_T,
+        availH=h-rest-4,availW=w-12;
+      const lens=Math.max(R*h/availW,R*h/availH),pixel=h/(2*lens);
+      if(!paperInk.every(a=>a&&Math.min(a[0]*paper.scale.x,a[1]*paper.scale.y)*pixel>=10))return null;
+      return {lens,cardW,cardH,rest};
+    }
+    const canPaperFocus=()=>!!paperFit();
+    function waterFit(){
+      if(dead||!world||w<280||h<232)return null;
+      const cardW=Math.min(w*.63,HUD_WIDTH),cardH=cardW*.31,rest=cardH+17,
+        // One physical 2 cm window around the mouth, for both treatments.
+        // Retain the complete rim; the open cup's upper waterline may
+        // legitimately be outside this local observation.
+        R=world.r+CUP_T+.12,availW=w-16,availH=h-rest-10,
+        lens=Math.max(R*h/availW,h/availH);
+      return {lens,cardW,cardH,rest};
+    }
+    const canWaterFocus=()=>!!waterFit();
     function frame(o){
+      const water=o.view==='front'&&o.waterFocus===true?waterFit():null;
+      if(water){
+        const {lens,cardW,cardH,rest}=water,offset=-rest*lens/h,pixel=2*lens/h,y=world.y+.58;
+        cam.position.set(0,y,111);cam.up.set(0,1,0);cam.lookAt(0,y,0);cam.updateMatrixWorld(true);
+        cam.left=-lens*w/h;cam.right=lens*w/h;cam.top=lens+offset;cam.bottom=-lens+offset;
+        cam.updateProjectionMatrix();cam.getWorldDirection(direction);
+        p3.set(0,cam.bottom+(cardH*.5+8)*pixel,-9).applyMatrix4(cam.matrixWorld);badge.position.copy(p3);badge.scale.set(cardW*pixel,cardH*pixel,1);
+        scene.userData.wholeTankFraming=false;scene.userData.eyeLevelRead=true;scene.userData.waterClose=true;
+        return;
+      }
+      const close=o.view==='top'&&o.paperFocus===true?paperFit():null;
+      if(close){
+        // Same original cup, same contact plane and scale in both treatments.
+        // Deliberately keep its entire roof/mouth projection above the
+        // existing treatment card; the normal whole-tank view is untouched.
+        const {lens,cardW,cardH,rest}=close,offset=-rest*lens/h,pixel=2*lens/h;
+        cam.position.set(0,world.top+111,0);cam.up.set(0,0,-1);cam.lookAt(0,world.top,0);cam.updateMatrixWorld(true);
+        cam.left=-lens*w/h;cam.right=lens*w/h;cam.top=lens+offset;cam.bottom=-lens+offset;
+        cam.updateProjectionMatrix();cam.getWorldDirection(direction);
+        p3.set(0,cam.bottom+(cardH*.5+8)*pixel,-9).applyMatrix4(cam.matrixWorld);badge.position.copy(p3);badge.scale.set(cardW*pixel,cardH*pixel,1);
+        scene.userData.wholeTankFraming=false;scene.userData.eyeLevelRead=false;scene.userData.paperClose=true;
+        return;
+      }
       const c=o.camera??{},view=o.view??'orbit',complete=c.fitTank===true||view==='overview',
         viewTop=view==='top',front=view==='front'||view==='read'||view==='side',
         lookDepth=complete?FLOOR*.45:(Math.min(world.y,0)+Math.max(world.top,0))*.5,
@@ -473,12 +531,47 @@
         // Keep the zero and the 45 cm end inside the field above the existing card.
         useH=Math.min(Math.max(h*.72,h-cardRest-13),Math.max(h*.53,h-cardRest-6)),useW=w*.914,
         W=(R-L)*h/(2*useW),H=(U-B)*h/(2*useH),
-        zoom=clamp(finite(c.zoom,1),.63,2.58),adapt=Math.max(W,H),
-        // Fixed teaching views frame their complete witness independently.
-        // A free close-up must not crop the named waterline/scale in Front.
-        // Leave the saved free-orbit zoom intact for returning to the cup.
-        f=viewTop||view==='front'?adapt:c.allowCrop?adapt/zoom:Math.max(adapt*.967,adapt/zoom),
-        fitX=(L+R)*.5,fitY=(B+U)*.5-cardRest*f/h,
+        zoom=clamp(finite(c.zoom,1),.63,2.58),adapt=Math.max(W,H);
+      let frontBracket=null;
+      if(view==='front'&&!complete){
+        // Keep both neighbouring 5 cm engravings readable on the real
+        // depth ruler. Only when the ordinary front fit clips the next
+        // ink band: preserve the original specimen upper screen margin,
+        // then solve for the smallest downward fit that keeps that ink
+        // above the screen edge. The existing centre treatment card does
+        // not belong to this outboard ruler; no extra bottom band is added.
+        const next=Math.min(45,5*(Math.floor(Math.max(0,-world.y)/5)+1)),
+          inkBottom=m[5]*(-next-2.10)+m[13],
+          usualCenter=(B+U)*.5-cardRest*adapt/h,
+          upperMargin=(U-usualCenter)/adapt;
+        const fitted=margin=>{
+          if(inkBottom>=usualCenter-adapt*margin)return {span:adapt,center:usualCenter};
+          const span=Math.max(adapt,(U-inkBottom)/(upperMargin+margin));
+          return Number.isFinite(span)&&span>adapt?{span,center:U-upperMargin*span}:{span:adapt,center:usualCenter};
+        };
+        let fit=fitted(1-6/h);
+        // At a narrow aspect the outboard number can reach under the
+        // original opaque centre badge. Only apply its top limit if the
+        // actual engraving's physical x band intersects that rectangle
+        // in the currently proposed fit. Ordinary wide front views retain
+        // the smaller screen-edge adjustment and the badge itself is untouched.
+        const half=next>=10?1.36:0,numberX=dx=>{
+          p3.set(gX-(gW-.046)*.5+4.14+dx,-next,.054);gauge.localToWorld(p3);
+          const u=m[0]*p3.x+m[4]*p3.y+m[8]*p3.z+m[12];
+          return w*.5*(1+(u-(L+R)*.5)/(fit.span*aspect));
+        },left=numberX(-half-1.50),right=numberX(half+1.50),
+          badgeLeft=(w-cardW)*.5,badgeRight=(w+cardW)*.5;
+        if(left<badgeRight+3&&right>badgeLeft-3){
+          const aboveBadge=1-2*(cardH+11)/h;
+          if(inkBottom<fit.center-fit.span*aboveBadge)fit=fitted(aboveBadge);
+        }
+        if(fit.span>adapt)frontBracket=fit;
+      }
+      // Fixed teaching views frame their complete witness independently.
+      // A free close-up must not crop the named waterline/scale in Front.
+      // Leave the saved free-orbit zoom intact for returning to the cup.
+      const f=viewTop||view==='front'?(frontBracket?.span??adapt):c.allowCrop?adapt/zoom:Math.max(adapt*.967,adapt/zoom),
+        fitX=(L+R)*.5,fitY=frontBracket?.center??((B+U)*.5-cardRest*f/h),
         Y=view==='read'?0:fitY,shiftFrustum=fitY-Y;
       shift.set(m[0]*fitX+m[1]*Y,m[4]*fitX+m[5]*Y,m[8]*fitX+m[9]*Y);
       cam.position.add(shift);cam.updateMatrixWorld(true);cam.left=-f*aspect;cam.right=f*aspect;cam.top=f+shiftFrustum;cam.bottom=-f+shiftFrustum;
@@ -494,7 +587,8 @@
       if(dead||q?.ok!==true||!g||!Number.isFinite(q.params?.depth))return false;
       const nw=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,nh=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
         nd=Math.min(root.devicePixelRatio||1,nw>=840?1.45:1.65);
-      if(nw!==w||nh!==h||nd!==dpr){w=nw;h=nh;dpr=nd;renderer.setPixelRatio(nd);renderer.setSize(w,h,false);}
+      const resized=nw!==w||nh!==h||nd!==dpr;
+      if(resized){w=nw;h=nh;dpr=nd;renderer.setPixelRatio(nd);renderer.setSize(w,h,false);}
       if(q!==last||mode!==modeCache){last=q;modeCache=mode;update(q,mode,g);}
       const tr=o.releaseProgress,display=o.showRelease===true&&mode==='open'&&q.params.depth>0&&Number.isFinite(tr)&&tr>0&&tr<1;
       signalBubble.visible=display;
@@ -503,7 +597,58 @@
       paint();
       scene.userData={virtualOnly:true,waterlineY:0,conditionsIndependent:true,treatment:mode,
         oneCentimeterPerWorldUnit:true,notActualProcedure:true,neverBubbleInSteadyModel:!display};
-      frame(o);renderer.render(scene,cam);return true;
+      // Keep the actual camera/scale fixed only while a teacher is holding
+      // the physical depth indicator. Automatic refitting mid-drag would turn
+      // screen displacement into a different number of centimetres.
+      if(!o.holdDepthFrame||resized||!depthReceipt)frame(o);
+      depthReceipt=null;
+      const gl=renderer.getContext?.(),rect=canvas.getBoundingClientRect?.(),counter=renderer.info?.render?.frame,
+        width=canvas.width,height=canvas.height,bufferW=gl?.drawingBufferWidth,bufferH=gl?.drawingBufferHeight;
+      renderer.render(scene,cam);
+      if(rect&&rect.width>1&&rect.height>1&&!canvas.hidden&&!root.document.hidden&&
+        [width,height,bufferW,bufferH].every(n=>Number.isFinite(n)&&n>1)&&!gl.isContextLost?.()&&
+        canvas.width===width&&canvas.height===height&&gl.drawingBufferWidth===bufferW&&gl.drawingBufferHeight===bufferH&&
+        Number.isFinite(counter)&&renderer.info?.render?.frame>counter&&renderer.info?.render?.triangles>0){
+        depthReceipt={solution:q,rect:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},
+          width,height,bufferW,bufferH,gl};
+      }
+      return true;
+    }
+    function depthPresented(solution){
+      const d=depthReceipt,r=canvas.getBoundingClientRect?.();
+      return !!d&&d.solution===solution&&!root.document.hidden&&!canvas.hidden&&
+        canvas.width===d.width&&canvas.height===d.height&&d.gl.drawingBufferWidth===d.bufferW&&
+        d.gl.drawingBufferHeight===d.bufferH&&!d.gl.isContextLost?.()&&
+        !!r&&['left','top','width','height'].every(k=>Math.abs(r[k]-d.rect[k])<.1);
+    }
+    const depthRay=new T.Raycaster();
+    function depthGrip(solution,x,y){
+      if(scene.userData.waterClose||!depthPresented(solution)||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const r=depthReceipt.rect,screen=point=>{
+        const v=point.clone().project(cam);
+        return {x:r.left+(v.x+1)*r.width*.5,y:r.top+(1-v.y)*r.height*.5};
+      };
+      if(x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
+      // The existing opaque treatment card is not a see-through grab zone.
+      const b=screen(badge.position),s=2*cam.top-2*cam.bottom,
+        bx=badge.scale.x*r.height/s,by=badge.scale.y*r.height/s;
+      if(Math.abs(x-b.x)<=bx&&Math.abs(y-b.y)<=by)return null;
+      depthRay.setFromCamera(new T.Vector2((x-r.left)*2/r.width-1,1-(y-r.top)*2/r.height),cam);
+      const solids=[];
+      scene.traverseVisible(n=>{
+        if(n.isMesh&&n.material?.visible!==false&&!n.material?.transparent)solids.push(n);
+      });
+      const hit=depthRay.intersectObjects(solids,false)[0];if(!hit)return null;
+      // Only actual moving cheeks, index bridge and instrument-carriage
+      // metal may be held. A transparent bath is not an invisible handle.
+      let part=hit.object;
+      while(part&&part!==leg&&part!==carriage)part=part.parent;
+      if(!part)return null;
+      const at=screen(hit.point),below=screen(hit.point.clone().add(new T.Vector3(0,-1,0))),
+        dx=below.x-at.x,dy=below.y-at.y,norm=Math.hypot(dx,dy);
+      // In a nearly overhead view the vertical motion is unobservable.
+      if(norm<.75)return null;
+      return {dx,dy,norm};
     }
     function project(id){
       if(dead||!world)return null;
@@ -519,7 +664,7 @@
     }
     function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=former??'';}
-    return Object.freeze({render,project,destroy});
+    return Object.freeze({render,project,depthGrip,depthPresented,canPaperFocus,canWaterFocus,destroy});
   }
   return Object.freeze({create,defaults,outerLevel:OUTER_LEVEL,tankFloor:FLOOR,cupWallThickness:CUP_T});
 });

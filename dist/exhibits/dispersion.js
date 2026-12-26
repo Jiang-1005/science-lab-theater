@@ -104,9 +104,21 @@ function go(patch,exact=false,inFrame=false){
  setFields();text('form-status',exact?'已应用当前参数。':'');
  pause();pulseCursor=0;pulseOn=false;calcTimes(!inFrame);sync();if(!inFrame)queue();return true;
 }
-function setView(value){endPointer();view=scene?value:'front';syncView();queue();}
-function rotate(dx,dy){if(pointer?.axis)endPointer();camera=B.turn(camera,dx,dy);syncView();queue();}
-function zoom(k){camera={...camera,zoom:clip(camera.zoom*k,.8,2.4)};queue();}
+function leaveTravelFocus(){
+ if(camera.travelFocus){const {travelFocus,...base}=camera;camera=base;}
+}
+function setView(value){endPointer();leaveTravelFocus();view=scene?value:'front';syncView();queue();}
+function rotate(dx,dy){if(pointer?.axis)endPointer();if(dx||dy)leaveTravelFocus();camera=B.turn(camera,dx,dy);syncView();queue();}
+function zoom(k){
+ const f=camera.travelFocus;
+ if(f){
+  if(!Number.isFinite(k)||k<=0)return;
+  const next=clip(f.scale/k,f.minScale,f.startScale);
+  if(next>=f.startScale-1e-10)leaveTravelFocus();
+  else camera={...camera,travelFocus:{...f,scale:next}};
+ }else camera={...camera,zoom:clip(camera.zoom*k,.8,2.4)};
+ queue();
+}
 function failStage(){try{scene?.destroy?.();}catch(_){}scene=null;setView('front');}
 function queue(){if(!pageAway&&!document.hidden&&!frame)frame=requestAnimationFrame(paint);}
 function paint(){
@@ -165,6 +177,18 @@ for(const k of keys)$('param-'+k).addEventListener('input',()=>{
 $('custom').addEventListener('submit',e=>{e.preventDefault();go(Object.fromEntries(keys.map(k=>[k,$('param-'+k).value])),true);});
 $('zero-dispersion').onclick=()=>go({b:'0'},true);
 $('angle').oninput=e=>go({i:e.target.value});
+$('angle').addEventListener('keydown',e=>{
+ // Free parameters can be more precise than the native 0.1° thumb.
+ // The first Arrow must reach the adjacent grid mark from the applied
+ // exact incidence, not skip it after the browser rounded the thumb.
+ if(dirty||!angleFree||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+ const up=e.key==='ArrowRight'||e.key==='ArrowUp';
+ if(!up&&e.key!=='ArrowLeft'&&e.key!=='ArrowDown')return;
+ const [whole,fraction='']=raw('i').split('.');
+ if(fraction.length<=1)return; // canonical decimal; already on the grid
+ const lower=Number(whole)*10+Number(fraction[0]);
+ e.preventDefault();go({i:String((lower+(up?1:0))/10)});
+});
 $('screen-shift').oninput=e=>{if(!dirty){const d=e.target.value;endPointer();go({d});}};
 $('baseline').onclick=()=>go({i:'57'});$('changed').onclick=()=>go({i:'65'});
 $('compare').onclick=()=>{compare=!compare;sync();queue();};
@@ -211,9 +235,10 @@ viewport.addEventListener('pointerdown',e=>{
  }
  if((axis&&dirty)||(!axis&&view!=='orbit'))return;
  const lamp=axis?.kind==='lamp',screen=axis?.kind==='screen';
- if(screen&&(!Number.isFinite(e.pointerId)||Number.isFinite(e.buttons)&&!(e.buttons&1)))return;
+ if(screen&&(!Number.isFinite(e.pointerId)||!cleanPrimaryContact(e)))return;
+ if(lamp&&(!Number.isFinite(e.pointerId)||![e.clientX,e.clientY].every(Number.isFinite)||!cleanPrimaryContact(e)))return;
  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,axis,origin:raw(lamp?'i':'d'),free:angleFree,
-   ...(screen?{type:e.pointerType,at:e.timeStamp}:{})};
+   ...(axis?{type:e.pointerType,at:e.timeStamp}:{})};
  if(axis)viewport.dataset.grip=lamp?'lamp':'screen';
  viewport.focus({preventScroll:true});try{viewport.setPointerCapture(e.pointerId);}catch(_){if(axis){endPointer();return;}}
  if((lamp&&viewport.hasPointerCapture||screen)&&!viewport.hasPointerCapture?.(e.pointerId)){endPointer();return;}
@@ -254,6 +279,18 @@ function staleScreen(p,e){
  return e.isPrimary===false||p.type&&e.pointerType&&p.type!==e.pointerType||
    Number.isFinite(p.at)&&Number.isFinite(e.timeStamp)&&e.timeStamp<p.at;
 }
+// Both instrument grips are direct primary-contact actions. A secondary mouse
+// button or pen barrel can be pressed and released inside a single packet.
+function cleanPrimaryContact(e,screen=false){
+ // A delivered secondary-release transition can already have buttons===1.
+ return (!Number.isFinite(e.buttons)||e.buttons===1)&&(!screen||!Number.isFinite(e.button)||e.button<=0);
+}
+function packetChords(p,e,keepWithinDelivery=false){
+ const steps=e.getCoalescedEvents?.()??[];
+ return steps.some(s=>s.pointerId===p.id&&!staleScreen(p,s)&&
+   (!keepWithinDelivery||!Number.isFinite(s.timeStamp)||!Number.isFinite(e.timeStamp)||s.timeStamp<=e.timeStamp)&&
+   !cleanPrimaryContact(s,keepWithinDelivery));
+}
 function displacement(e,p){
  if(p.axis.kind==='lamp'){
   if(!validLamp(p))return undefined;
@@ -276,11 +313,11 @@ viewport.addEventListener('pointermove',e=>{
  if(pointer?.id!==e.pointerId)return;
  if(pointer.axis){
   const screen=pointer.axis.kind==='screen';
-  if(screen&&staleScreen(pointer,e))return;
-  if((screen?!validScreen(pointer):!validLamp(pointer))||
-     (screen||e.pointerType==='mouse')&&Number.isFinite(e.buttons)&&!(e.buttons&1)){endPointer();return;}
-  if(screen&&![e.clientX,e.clientY].every(Number.isFinite))return;
-  if(screen&&Number.isFinite(e.timeStamp))pointer.at=e.timeStamp;
+  if(staleScreen(pointer,e))return;
+  if(!cleanPrimaryContact(e,screen)||packetChords(pointer,e,screen)){endPointer();return;}
+  if(!(screen?validScreen(pointer):validLamp(pointer))){endPointer();return;}
+  if(![e.clientX,e.clientY].every(Number.isFinite))return;
+  if(Number.isFinite(e.timeStamp))pointer.at=e.timeStamp;
   pointer.next=displacement(e,pointer);queue();
  }
  else{rotate((e.clientX-pointer.x)*.55,(pointer.y-e.clientY)*.42);pointer.x=e.clientX;pointer.y=e.clientY;}
@@ -292,15 +329,17 @@ function endPointer(e){
  // A delayed loss notification must not cancel a still-captured new
  // instrument grab. Sample an actual pointerup before releasing its lease.
  if(prev?.axis&&e?.type==='lostpointercapture'&&viewport.hasPointerCapture?.(prev.id))return;
- if(prev?.axis?.kind==='screen'&&e&&e.type!=='lostpointercapture'){
+ if(prev?.axis&&e&&e.type!=='lostpointercapture'){
   if(staleScreen(prev,e))return;
   // A second button release while the primary is still held is not the
   // terminal event of the screen's own gesture.
-  if(e.type==='pointerup'&&e.button!==0&&e.button!=null)return;
+  if(prev.axis.kind==='screen'&&e.type==='pointerup'&&e.button!==0&&e.button!=null)return;
  }
  const terminal=e?.type==='pointerup'&&(e.button===0||e.button==null),
-  screenCommit=prev?.axis?.kind==='screen'&&terminal?displacement(e,prev):undefined,
-  lampCommit=prev?.axis?.kind==='lamp'&&terminal?displacement(e,prev):undefined;
+  cleanTerminal=prev?.axis&&terminal&&(!Number.isFinite(e.buttons)||e.buttons===0)&&!packetChords(prev,e,prev.axis.kind==='screen'),
+  lampTerminal=prev?.axis?.kind==='lamp'&&cleanTerminal,
+  screenCommit=prev?.axis?.kind==='screen'&&cleanTerminal?displacement(e,prev):undefined,
+  lampCommit=lampTerminal?displacement(e,prev):undefined;
  pointer=null;delete viewport.dataset.grip;viewport.classList.remove('dragging');
  if(prev?.id!==undefined&&viewport.hasPointerCapture?.(prev.id)){try{viewport.releasePointerCapture(prev.id);}catch(_){}}
  if(prev?.axis){
@@ -318,6 +357,7 @@ window.addEventListener('blur',()=>endPointer());
 viewport.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&pointer?.axis){endPointer();e.preventDefault();return;}
  if(!scene||view!=='orbit'||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='Escape'&&camera.travelFocus){endPointer();leaveTravelFocus();queue();e.preventDefault();return;}
  if(pointer?.axis)endPointer();
  const step={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,15],ArrowDown:[0,-15]}[e.key];
  if(step)rotate(...step);else if(e.key==='+'||e.key==='=')zoom(1.17);else if(e.key==='-')zoom(1/1.17);else if(e.key==='Home'){camera={...start};syncView();queue();}else return;
@@ -325,9 +365,14 @@ viewport.addEventListener('keydown',e=>{
 });
 viewport.addEventListener('wheel',e=>{
  if(!scene||view!=='orbit'||document.activeElement!==viewport||e.ctrlKey||pointer?.axis)return;
- zoom(Math.exp(-clip(e.deltaY,-180,180)*.002));e.preventDefault();
+ const k=Math.exp(-clip(e.deltaY,-180,180)*.002);
+ if(k>1&&!camera.travelFocus&&!pageAway&&!document.hidden&&!frame&&!pointer&&!dirty){
+  const focus=scene.travelRulerFocusAt?.(q,e.clientX,e.clientY);
+  if(focus)camera={...camera,travelFocus:focus};
+ }
+ zoom(k);e.preventDefault();
 },{passive:false});
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();failStage();});
-new ResizeObserver(()=>{if(pointer?.axis)endPointer();queue();}).observe(viewport);
+new ResizeObserver(()=>{if(pointer?.axis)endPointer();leaveTravelFocus();queue();}).observe(viewport);
 setFields();calcTimes();sync();syncView();queue();
 })();

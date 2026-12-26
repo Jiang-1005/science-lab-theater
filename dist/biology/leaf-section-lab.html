@@ -14,7 +14,7 @@
 <button id="lf-section-mode" type="button" aria-pressed="false">看整片叶</button>
 <button id="lf-orbit" type="button" aria-pressed="true">自由 3D</button><button id="lf-front" type="button" aria-pressed="false">正看剖面</button><button id="lf-top" type="button" aria-pressed="false">俯视</button>
 </div><div class="buttons projection"><button id="lf-full-tools" type="button" aria-pressed="false" hidden>显示实验控件</button><button id="lf-exit" type="button" hidden>退出全屏</button></div></div>
-<div class="viewport" id="lf-viewport"><canvas id="lf-canvas" tabindex="0" aria-label="拖动或用方向键环视叶片与各层组织"></canvas>
+<div class="viewport" id="lf-viewport"><canvas id="lf-canvas" tabindex="0" aria-label="点选剖面上的组织，拖动或用方向键环视叶片" title="点选组织看标注，拖动环视"></canvas>
 <div id="lf-fallback" hidden><p>当前设备未开启 3D，仍可看剖面并调参数。</p><div id="lf-diagram"></div></div></div>
 <div class="timeline">
 <div class="cut-title"><label for="lf-section">剖面视野</label><output id="lf-where" for="lf-section">截到主脉横宽 0%</output></div>
@@ -38,7 +38,7 @@
 </div><span id="lf-angle" class="hint"></span></div>
 <div class="tools samples"><div class="buttons"><button id="lf-blade" type="button">看叶肉与气孔</button><button id="lf-midrib" type="button">看主脉</button></div>
 <button id="lf-motion" type="button" aria-pressed="true">水汽方向提示</button></div>
-<div class="tools layer"><label for="lf-highlight">高亮组织</label><select id="lf-highlight">
+<div class="tools layer"><label for="lf-highlight">高亮组织（也可点剖面）</label><select id="lf-highlight">
 <option value="none">不高亮</option><option value="cuticle">上侧角质层</option><option value="upper-epidermis">上表皮</option><option value="palisade">栅栏组织</option><option value="spongy">海绵组织</option><option value="air-spaces">组织气隙</option><option value="lower-epidermis">下表皮</option><option value="lower-cuticle">下侧角质层</option><option value="stoma">气孔</option><option value="guard-cells">保卫细胞</option><option value="midrib">主脉</option><option value="xylem">木质部</option><option value="phloem">韧皮部</option></select></div>
 <p id="lf-location-note" class="hint" role="status"></p>
 <form id="lf-form" autocomplete="off" novalidate>

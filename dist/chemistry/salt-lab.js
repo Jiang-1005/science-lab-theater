@@ -29,6 +29,7 @@
   let note='先称盐和水，想一想混合后的总质量。';const touches=new Map();
   try{scene=globalThis.SaltStage?.create(canvas)??null;}catch(_){}
   if(!scene)view='side';
+  const samples=globalThis.SaltSamples?.controls(lab,()=>{release();sync();queue();});
 
   function state(){return {stock,a,b};}
   // Name only the committed source; a new scale setting is not a solution,
@@ -99,6 +100,10 @@
     const bearing=orbit?.angles(camera)??camera;
     text('angle',scene?(view==='orbit'?Math.round(bearing.azimuth)%360+'° · 俯仰 '+Math.round(bearing.elevation)+'°':'正侧'):'');
     text('stage-hint',scene?(view==='orbit'?'拖动空白处转视角':'正侧看容器内外'):'当前设备用示意图，仍可完成配制');
+    // In this lesson only A can be diluted. Decanting a homogeneous B
+    // leaves its concentration unchanged, including after many small pours.
+    const order=a?.salt>0&&a.mass>stock.mass/2&&b?.mass>0?'<':null;
+    samples?.update(!!scene&&inCompare&&!busy&&view==='orbit',a,b,order);
     canvas.hidden=!scene;fallback.toggleAttribute('hidden',!!scene);
   }
 
@@ -107,7 +112,22 @@
     const tone=k==='A'?'#3c857c':k==='B'?'#ad772c':'#507b86';
     const label=k==='A'?'A · 加水':k==='B'?'B · '+bCaption():!q?'混合杯':pureStock()?'称出的纯水':'配好的盐水';
     const shape='M'+(cx-r)+' '+(cy-h)+'L'+(cx-r+10)+' '+(cy-12)+'Q'+(cx-r+10)+' '+cy+' '+(cx-r+24)+' '+cy+'H'+(cx+r-24)+'Q'+(cx+r-10)+' '+cy+' '+(cx+r-10)+' '+(cy-12)+'L'+(cx+r)+' '+(cy-h);
-    const fill=level>.01?'<path d="M'+(cx-r+11)+' '+(cy-level-5)+'Q'+cx+' '+(cy-level+4)+' '+(cx+r-11)+' '+(cy-level-5)+'L'+(cx+r-13)+' '+(cy-11)+'Q'+(cx+r-13)+' '+(cy-5)+' '+(cx+r-24)+' '+(cy-5)+'H'+(cx-r+24)+'Q'+(cx-r+13)+' '+(cy-5)+' '+(cx-r+13)+' '+(cy-11)+'Z" fill="#bddfe6" fill-opacity=".58"/>':'';
+    // Retain the old deep liquid outline. At shallow levels the fixed
+    // nine-unit meniscus used to pass below its own rounded floor,
+    // turning less remaining liquid into a larger inverted patch.
+    const liquidOutline=depth=>'M'+(cx-r+11)+' '+(cy-depth-5)+'Q'+cx+' '+(cy-depth+4)+' '+(cx+r-11)+' '+(cy-depth-5)+'L'+(cx+r-13)+' '+(cy-11)+'Q'+(cx+r-13)+' '+(cy-5)+' '+(cx+r-24)+' '+(cy-5)+'H'+(cx-r+24)+'Q'+(cx-r+13)+' '+(cy-5)+' '+(cx-r+13)+' '+(cy-11)+'Z';
+    let fill='';
+    if(level>=9)fill='<path d="'+liquidOutline(level)+'" fill="#bddfe6" fill-opacity=".58"/>';
+    else if(level>0){
+      // Clip the shrinking surface to that SAME original rounded inner
+      // floor and shoulders. At nine units it meets the deeper outline
+      // exactly. Curve sag shrinks with the actual layer, not a minimum
+      // displayed volume. A zero mass never produces a colored patch.
+      const clip='salt-shallow-'+k,top=cy-5-level,base=cy-5;
+      const wet='M'+(cx-r+11)+' '+top+'Q'+cx+' '+base+' '+(cx+r-11)+' '+top+'V'+base+'H'+(cx-r+11)+'Z';
+      fill='<defs><clipPath id="'+clip+'" clipPathUnits="userSpaceOnUse"><path d="'+liquidOutline(9)+'"/></clipPath></defs>'+
+        '<path d="'+wet+'" fill="#bddfe6" fill-opacity=".58" clip-path="url(#'+clip+')"/>';
+    }
     const ticks=[.24,.42,.61,.80].map(y=>'<path d="M'+(cx+r-14)+' '+(cy-y*h)+'h-12" stroke="#93bbc2" stroke-width="2"/>').join('');
     return '<ellipse cx="'+cx+'" cy="'+(cy+3)+'" rx="90" ry="17" fill="#a4cad2" opacity=".24"/>'+fill+'<path d="'+shape+'" fill="#f6ffff" fill-opacity=".22" stroke="#69abb6" stroke-width="3"/><ellipse cx="'+cx+'" cy="'+(cy-h)+'" rx="'+r+'" ry="10" fill="none" stroke="#84bfc9" stroke-width="2"/>'+ticks+
       '<text x="'+cx+'" y="'+(cy+49)+'" fill="'+tone+'" font-size="21" text-anchor="middle" font-weight="700">'+label+'</text>';
@@ -129,29 +149,85 @@
       phase==='prepared'?(pureStock()?'称出的纯水 ':'配制好的盐水 ')+g(stock?.mass):'电子秤，食盐 '+g(draft.salt)+'，水 '+g(draft.water));
   }
   const duration={mix:2300,split:1700,water:1400,decant:1400};
+  // Same visible-frame interval ceiling as the original independent free
+  // transfer. A late callback cannot erase the physical animation between
+  // two completed native frames. The 2D/reduced-motion path is unchanged.
+  const MAX_NATIVE_PRESENTED_FRAME_MS=160;
+  function finishEffect(done){
+    effect=null;({stock,a,b}=done.after);phase=done.phase;note=done.note;
+    if(done.kind==='split'){amtA=Math.min(25,maxA()||0);amtB=Math.min(25,b?.mass??0);}
+    sync();
+    const nextFocus={mix:'split',split:'amount-a',water:'add',decant:'decant'}[done.kind];
+    const startControl={mix:'mix',split:'split',water:'add',decant:'decant'}[done.kind];
+    if(done.startedBy==='salt-'+startControl&&nextFocus){
+      const one=id(nextFocus);
+      ((!one.disabled?one:id('compare-reset')))?.focus?.({preventScroll:true});
+    }
+  }
+  function drawNativeEffect(ts){
+    const move=effect,active=scene,request=samples?.data,eye=camera,mode=view,
+      prior=state(),priorPhase=phase,elapsed=move.elapsed,progress=move.progress;
+    // Measure only the interval between completed, visible native frames.
+    // An omitted/mismatched draw cannot spend an animation interval or
+    // publish the terminal vessel and its new classroom quantities.
+    if(Number.isFinite(ts)){
+      if(move.t!==null)move.elapsed+=Math.min(MAX_NATIVE_PRESENTED_FRAME_MS,Math.max(0,ts-move.t));
+      move.t=ts;
+    }else move.t=null;
+    move.progress=clamp(move.elapsed/duration[move.kind],0,1);
+    const at=move.t,complete=move.progress>=1,next=complete?move.after:prior;
+    const rollback=()=>{if(effect===move){move.elapsed=elapsed;move.progress=progress;move.t=null;}};
+    try{
+      // At the terminal frame, render the original settled geometry and
+      // exact future contents first, without changing the current ledger,
+      // busy controls or original action focus.
+      const ok=active.render({phase:complete?move.phase:move.kind==='mix'?'mixing':phase,
+        draft,stock:next.stock,a:next.a,b:next.b,camera:eye,view:mode,
+        effect:complete?null:move,weighItem,discarded:drain(next.stock,next.b),samples:request});
+      const current=scene===active&&effect===move&&camera===eye&&view===mode&&
+        stock===prior.stock&&a===prior.a&&b===prior.b&&phase===priorPhase&&move.t===at&&
+        !document.hidden;
+      const granted=!!(ok&&current);
+      if(!(samples?samples.present(request,granted):granted)){
+        rollback();if(effect)queue();return;
+      }
+      if(complete){
+        const r=canvas.getBoundingClientRect(),width=canvas.clientWidth,height=canvas.clientHeight;
+        finishEffect(move);
+        const end=canvas.getBoundingClientRect();
+        // A legitimate layout change after switching control panels needs
+        // its own actual paint; don't keep pixels for the earlier extent.
+        if(scene!==active||canvas.hidden||document.hidden||width!==canvas.clientWidth||
+          height!==canvas.clientHeight||r.width!==end.width||r.height!==end.height){
+          samples?.withdraw();queue();
+        }
+      }else queue();
+    }catch(_){
+      rollback();
+      if(scene===active){try{active.destroy();}catch(__){}scene=null;view='side';sync();diagram();}
+      if(effect)queue();
+    }
+  }
   function draw(ts){
     frame=0;
     // Page visibility may change before its queued lifecycle event. Never
     // advance the virtual transfer using a hidden-frame timestamp.
     if(document.hidden){if(effect)effect.t=null;return;}
+    // The existing 2D explanatory diagram and explicit reduced-motion
+    // immediate action are not required to produce a native 3D submission.
+    if(effect&&scene&&!reduced?.matches){drawNativeEffect(ts);return;}
     if(effect){
       if(effect.t!==null)effect.elapsed+=Math.max(0,ts-effect.t);
       effect.t=ts;
       effect.progress=reduced?.matches?1:clamp(effect.elapsed/duration[effect.kind],0,1);
-      if(effect.progress>=1){
-        const done=effect;effect=null;({stock,a,b}=done.after);phase=done.phase;note=done.note;
-        if(done.kind==='split'){amtA=Math.min(25,maxA()||0);amtB=Math.min(25,b?.mass??0);}
-        sync();
-        const nextFocus={mix:'split',split:'amount-a',water:'add',decant:'decant'}[done.kind];
-        const startControl={mix:'mix',split:'split',water:'add',decant:'decant'}[done.kind];
-        if(done.startedBy==='salt-'+startControl&&nextFocus){
-          const one=id(nextFocus);
-          ((!one.disabled?one:id('compare-reset')))?.focus?.({preventScroll:true});
-        }
-      }
+      if(effect.progress>=1)finishEffect(effect);
     }
     if(scene){
-      try{scene.render({phase:effect?.kind==='mix'?'mixing':phase,draft,stock,a,b,camera,view,effect,weighItem,discarded:drain()});}
+      try{
+        const active=scene,request=samples?.data;
+        const ok=active.render({phase:effect?.kind==='mix'?'mixing':phase,draft,stock,a,b,camera,view,effect,weighItem,discarded:drain(),samples:request});
+        samples?.present(request,scene===active&&ok);
+      }
       catch(_){try{scene.destroy();}catch(__){}scene=null;view='side';sync();diagram();}
     }else diagram();
     if(effect)queue();
@@ -160,7 +236,7 @@
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
       if(frame)cancelAnimationFrame(frame);
-      frame=0;if(effect)effect.t=null;
+      frame=0;if(effect)effect.t=null;samples?.withdraw();
     }else queue();
   });
   function transition(kind,next,nextPhase,resultText){

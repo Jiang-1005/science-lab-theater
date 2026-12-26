@@ -224,10 +224,16 @@
     chooseFraming();cameraUI();
   });
   on(els.heart,'pointerdown',e=>{
+    // A physical valve tap belongs to one touch only. A second actual
+    // finger ends that pending tap; neither later release can toggle it.
+    // Ordinary single-finger orientation drags retain their original path.
+    if(pointer?.gate&&pointer.kind==='touch'&&e.pointerType==='touch'&&e.pointerId!==pointer.id){
+      releaseGesture();return;
+    }
     if(!stage||!e.isPrimary||e.button!==0||pointer)return;
     const x=e.clientX,y=e.clientY, gate=!document.hidden&&!state.play.running?stage.pickValve?.(x,y):null;
     const bounds=els.heart.getBoundingClientRect();
-    pointer={id:e.pointerId,x,y,sx:x,sy:y,gate,q:state.q,epoch:state.play.epoch,camera,mode,closed,
+    pointer={id:e.pointerId,kind:e.pointerType,x,y,sx:x,sy:y,gate,q:state.q,epoch:state.play.epoch,camera,mode,closed,
       width:bounds.width,height:bounds.height,slop:e.pointerType==='touch'?7:3};
     els.heart.setPointerCapture?.(e.pointerId);
   });

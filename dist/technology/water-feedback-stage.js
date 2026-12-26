@@ -28,7 +28,7 @@
     const T=root.THREE,O=root.BuoyancyOrbit;
     if(!T||!O||!canvas||!root.document?.createElement)return null;
     let renderer;
-    try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
+    try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:!!root.WaterFeedbackCaliper,powerPreference:'high-performance'});}catch(_){return null;}
     renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xdcefe9,0);
     if(renderer.shadowMap)renderer.shadowMap.enabled=false;
     const original=canvas.style?.background;
@@ -309,6 +309,36 @@
         pointer.rotation.y=outward<0?PI:0;
         pointer.name='target-ruler-index-'+side+'-'+id;
       }
+      // The feedback switch has two settings, not two water surfaces: stop at
+      // target; restart at target minus band. A captive two-sided min flag
+      // hangs on the outside of the existing orange setpoint clip. The lower
+      // flag is a witness, not a new drag handle, sensor or flow actuator.
+      let restartRegister=null,guideRod=null,lowFlag=null;
+      if(id==='feedback'){
+        restartRegister=g(scale,'closed-loop-restart-register');
+        const plum=alloy('#734264',.20),edge=basic('#762848'),x=4.002;
+        // The sampling display can reach x=4.25 relative to this ruler at
+        // small tank areas. Keep every part within x=4.14, regardless of
+        // the setpoint, instead of growing a flag through the real meter.
+        cube(restartRegister,.24,.20,.38,steel,3.99,-.82,0,.03).name='restart-guide-top-crimp';
+        guideRod=cube(restartRegister,.17,1,.24,plum,x,0,0);
+        guideRod.name='restart-guide-tongue';
+        lowFlag=g(restartRegister,'restart-index-carriage');
+        cube(lowFlag,.28,.30,.69,steel,3.995,0,0,.035).name='restart-index-crosshead';
+        const profile=new T.Shape();
+        // The pointed reading edge stays on the true lower datum. The
+        // enamel tail extends DOWN along the outer unprinted ruler margin;
+        // it cannot cover its neighbour one centimetre above.
+        profile.moveTo(3.00,0);profile.lineTo(3.49,.169);profile.lineTo(3.92,.169);
+        profile.lineTo(4.11,-.019);profile.lineTo(4.11,-2.61);profile.lineTo(3.90,-2.85);
+        profile.lineTo(3.13,-2.85);profile.lineTo(2.93,-2.61);profile.lineTo(2.93,-.83);
+        profile.lineTo(3.28,-.33);profile.closePath();
+        const sight=own(new T.ExtrudeGeometry(profile,{depth:.058,bevelEnabled:false}).translate(0,0,-.029));
+        for(const face of [-1,1]){
+          const blade=mesh(lowFlag,sight,edge,0,0,face*.269);
+          blade.name='restart-index-'+(face>0?'front':'rear');
+        }
+      }
       const tgt=g(tank,'target-guide-'+id,0,0,-SILL_EDGE),dash=[];
       for(let i=0;i<PARTS;i++)for(const side of [-1,1]){
         const m=plane(tgt,1,GUIDE_HEIGHT,targetInk,0,0,0);m.rotation.y=side===1?0:PI;m.renderOrder=10;
@@ -453,6 +483,52 @@
         cube(terminal,2.98,.37,2.12,steel,0,-.88,0,.12).name='sensor-terminal-flange-feedback';
         round(terminal,.76,.64,boot,0,1.14,0).name='sensor-terminal-gland-feedback';
         probeBoot=round(station,.85,.74,boot,0,0,0);probeBoot.name='sensor-probe-gland-feedback';
+      }
+      // A real model-only readout of the sampled controller datum, not
+      // the instantaneous liquid height. It sits on a narrow insulated
+      // mast bolted to the existing closed-loop pump's non-fluid case.
+      const readerRoot=station?g(pump,'sample-reader-case-feedback',2.0,44,3.45):null;
+      let readerFace=null,readerHousing=null,readerMap=null,readerWire=null,readerStamp='';
+      if(readerRoot){
+        const support=g(pump,'sample-reader-support-feedback');
+        cube(support,.94,.19,1.08,steel,2.81,9.34,1.45,.10).name='sample-reader-foot-feedback';
+        round(support,.29,34.05,steel,2.81,26.46,1.45).name='sample-reader-mast-feedback';
+        for(const dx of [-.28,.28])round(support,.08,.07,polished,2.81+dx,9.47,1.45).name='sample-reader-anchor-screw-feedback';
+        const beam=round(support,.30,1,steel,0,0,0);
+        segment(beam,[2.81,43.42,1.45],[2.81,43.42,2.66],.30);
+        beam.name='sample-reader-support-arm-feedback';
+        cube(readerRoot,1.30,1.38,.22,steel,.81,-.58,-.88,.12).name='sample-reader-back-mount-feedback';
+        readerHousing=cube(readerRoot,11.0,5.60,1.70,role,0,0,0,.30);
+        readerHousing.name='sample-reader-housing-feedback';
+        cube(readerRoot,10.44,5.03,.15,black,0,0,.86,.16).name='sample-reader-bezel-feedback';
+        readerMap=tex(800,374);
+        readerFace=plane(readerRoot,9.92,4.64,basic('#ffffff',{map:readerMap}),0,0,.95);
+        readerFace.name='sample-reader-face-feedback';
+        const rearGland=round(readerRoot,.26,.47,satin('#3d2751',{shininess:10}),0,0,-1.05);
+        rearGland.rotation.x=HALF;rearGland.name='sample-reader-input-gland-feedback';
+        const terminalOutput=round(terminal,.36,.53,satin('#3d2751',{shininess:10}),1.43,-.26,.20);
+        terminalOutput.rotation.z=-HALF;terminalOutput.name='sample-reader-terminal-output-feedback';
+        readerWire=mesh(sensing,own(new T.BufferGeometry()),satin('#602b85',{shininess:12}),0,0,0);
+        readerWire.name='sample-reader-signal-feedback';
+      }
+      function paintReader(sample){
+        if(!readerFace)return;
+        const available=sample?.status==='connected'&&Number.isFinite(sample.height)&&Number.isFinite(sample.sampledAt);
+        const height=available?sample.height:null,time=available?sample.sampledAt:null,status=sample?.status??'none';
+        readerFace.userData={source:'sampled-controller-model',status,sampledHeightCm:height,sampledAt:time,waterlineIsNotSensorReading:true};
+        const key=[status,height,time].join('|');if(readerStamp===key)return;readerStamp=key;
+        const c=readerMap.image.getContext('2d');
+        c.fillStyle='#132f2b';c.fillRect(0,0,800,374);
+        c.fillStyle='#24483e';c.fillRect(8,8,784,358);
+        text(c,status==='disconnected'?'探头断线':'探头采样',400,40,57,status==='disconnected'?'#ffcfa1':'#cee5d3',730);
+        c.fillStyle='#78988b';c.fillRect(25,77,750,3);c.fillRect(25,220,750,2);
+        text(c,'高度',105,145,54,'#cfe1d1',165);
+        text(c,available?height.toFixed(2):'—',420,145,111,'#f8f6dc',510,mono);
+        text(c,'cm',701,145,72,'#cfe1d1',130,mono);
+        text(c,'时刻',105,289,54,'#cfe1d1',165);
+        text(c,available?time.toFixed(2):'—',420,289,111,'#f8f6dc',510,mono);
+        text(c,'s',701,289,72,'#cfe1d1',130,mono);
+        readerMap.needsUpdate=true;
       }
       const fault=g(sensing,'sensor-gap-'+id),gapMark=g(fault,'sensor-gap-mark-'+id);
       const brokenEnds=station?['probe','terminal'].map(end=>{
@@ -599,6 +675,16 @@
           );
           signalTube=own(new T.TubeGeometry(signalRun,32,.63,12,false));
           signal.geometry=signalTube;showBrokenCable(signalRun);
+          // The display is on a separate insulated readout branch from
+          // the terminal's side gland; it never supplies water or changes
+          // the original probe cable/disconnection event.
+          const V=(x,y,z)=>new T.Vector3(x,y,z),start=V(rx+1.695,82.20,rz+.20),
+            elbow=V(px+3.80,71,pz-2.1),arrival=V(px+2.0,44,pz+1.70),end=V(px+2.0,44,pz+2.17),
+            route=new T.CurvePath();
+          route.add(new T.CubicBezierCurve3(start,V(rx+4.4,82.2,rz+.20),V(px+3.8,78,pz-2.1),elbow));
+          route.add(new T.CubicBezierCurve3(elbow,V(px+3.8,60,pz-2.1),V(px+2.0,44,pz+.55),arrival));
+          route.add(new T.LineCurve3(arrival,end));
+          geometry(readerWire,new T.TubeGeometry(route,56,.14,10,false));
         }else{
           segment(signal,[sp+color.outer*.6,84.84,z0],[sp+color.outer*7.5,84.84,z0],.36);
           gapMark.position.set(sp+color.outer*4.05,84.84,z0);
@@ -610,7 +696,7 @@
         }
         tankGlass.userData={...modelDims,areaCm2:area,widthCm:w,depthCm:d,capacityMl:area*L};
       }
-      function apply(q,p,showTarget,targetPreview){
+      function apply(q,p,showTarget,targetPreview,bandPreview){
         shape(p.area);const waterline=q.height;
         if(h0!==waterline){
           h0=waterline;water.visible=waterline>0;
@@ -629,6 +715,14 @@
         tgt.userData={targetCm:goal,waterSurface:false,...(preview?{preview:true}:{})};
         targetCursor.userData={targetCm:goal,waterSurface:false,...(preview?{preview:true}:{})};
         tgt.visible=targetCursor.visible=showTarget;
+        if(restartRegister){
+          const band=bandPreview??p.band,span=band-.82;
+          restartRegister.position.y=targetValue;restartRegister.visible=showTarget;
+          guideRod.scale.y=span;guideRod.position.y=-(band+.82)*.5;
+          lowFlag.position.y=-band;
+          lowFlag.userData={role:'configured-pump-restart',thresholdCm:targetValue-band,
+            setpointCm:targetValue,hysteresisCm:band,waterSurface:false,sensorReading:false,preview:preview||bandPreview!==undefined};
+        }
         const a=q.inflowRate,spill=q.overflowRate,go=a>0,pours=spill>0;
         inflow.visible=go;overflow.visible=pours;
         inflow.userData={flowMlS:a,pumpCommand:q.pumpOn,deliberateSymbol:true};
@@ -656,6 +750,7 @@
         const str=missing?'传感断开':q.pumpOn?(go?'泵开 · 进水':'泵开 · 无流'):'泵停';
         tank.userData={id,heightCm:q.height,areaCm2:p.area,volumeMl:q.volume,pumpOn:q.pumpOn,
           inflowRate:a,overflowRate:spill,sensor:mode,equalScale:true};
+        paintReader(q.sensor);
         if(status0===str)return;status0=str;
         const tile=signMap.image,c=tile.getContext('2d'),w=tile.width,h=tile.height;
         c.fillStyle='#f8faef';c.fillRect(0,0,w,h);
@@ -667,14 +762,32 @@
         text(c,str,367,h*.535,go||missing?55:59,missing?'#9a4037':'#31585a',298);
         signMap.needsUpdate=true;card.userData={id,command:q.pumpOn,status:str,sensor:mode};
       }
-      return {apply,shadow,card,tank,targetCursor};
+      return {apply,shadow,card,tank,targetCursor,readerRoot,readerFace,readerHousing,restartRegister,lowFlag};
     }
     const machines=Object.fromEntries(Object.entries(roles).map(([id,role])=>[id,makeTank(id,role)]));
+    let gauge=null;
+    function mountGauge(){
+      const {restartRegister:register,lowFlag:flag}=machines.feedback;
+      return root.WaterFeedbackCaliper.build({T,g,cube,mesh,plane,own,tex,basic,alloy,text,register,flag,renderer,cam,scene,canvas});
+    }
     const openTank=new T.Vector3(),closedTank=new T.Vector3();
     let w=1,h=1,px0=0,dead=false;
     const aim=[0,42,0],centre=new T.Vector3(),fp=new T.Vector3(),mount=new T.Vector3();
     function fit(s,view,p){
       const aspect=w/h;
+      if(view==='band'&&gauge){
+        gauge.aim(s,aspect);cards.visible=false;
+        for(const m of Object.values(machines))m.shadow.visible=false;
+        return;
+      }
+      if(view==='sample'){
+        const anchor=machines.feedback.readerFace.getWorldPosition(new T.Vector3()),f=Math.max(7.4,8.1/aspect);
+        cam.position.set(anchor.x,anchor.y,anchor.z+190);cam.up.set(0,1,0);cam.lookAt(anchor);cam.updateMatrixWorld(true);
+        cam.top=f;cam.bottom=-f;cam.left=-f*aspect;cam.right=f*aspect;cam.updateProjectionMatrix();
+        cards.visible=false;
+        for(const m of Object.values(machines))m.shadow.visible=false;
+        return;
+      }
       if(view==='front'||view==='side'){cam.position.set(0,aim[1],190);cam.up.set(0,1,0);}
       else{
         const d=O.pose({azimuth:finite(s?.azimuth,defaults.azimuth),elevation:finite(s?.elevation,defaults.elevation)},aim,190);
@@ -695,7 +808,10 @@
         bound(x+rule-4.3,x+rule+4.3,-4.2,84.2,depth*.16-.55,depth*.16+.55);
         bound(x+pipe-4.0,x+pipe+4.0,-3.3,89.9,-depth*.62-3.25,-depth*.62+3.65);
         bound(x+Math.min(-1.6,pipe)-1.0,x+Math.max(1.4,pipe)+1.0,82.2,89.8,-depth*.62-.93,1.02);
-        if(id==='feedback')bound(x+ww*.64-1,x+ww*.64+8.1,77.8,86.95,-dd-1.63,-dd-.21);
+        if(id==='feedback'){
+          bound(x+ww*.64-1,x+ww*.64+8.1,77.8,86.95,-dd-1.63,-dd-.21);
+          bound(x+pipe-3.55,x+pipe+7.55,9.2,46.85,-depth*.62+1.0,-depth*.62+4.42);
+        }
         const lowerOut=-outer*(ww+DRAIN_LIP+1.12);
         bound(x+Math.min(0,lowerOut),x+Math.max(0,lowerOut),-3.1,-.75,DRAIN_Z-1.9,DRAIN_Z+1.9);
         // Reserve the same space while idle or spilling. Playback must not
@@ -742,6 +858,26 @@
       gl.isContextLost?.()===false&&gl.drawingBufferWidth>0&&gl.drawingBufferHeight>0;
     const targetRay=new T.Raycaster(),targetNdc=new T.Vector2();
     const rectSame=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
+    function beginReader(x,y,q){
+      const box=canvas.getBoundingClientRect?.(),painted=paintedTarget,reader=machines.feedback.readerRoot;
+      if(dead||!painted||!usable(painted.gl)||painted.snapshot!==q||!rectSame(box,painted.box)||!reader)return null;
+      const matrix=cam.matrixWorld.clone(),projection=cam.projectionMatrix.clone();
+      const valid=()=>!dead&&paintedTarget?.snapshot===q&&usable(paintedTarget.gl)&&rectSame(box,canvas.getBoundingClientRect?.())&&
+        matrix.equals(cam.matrixWorld)&&projection.equals(cam.projectionMatrix);
+      const hit=(u,v)=>{
+        if(!valid()||!Number.isFinite(u)||!Number.isFinite(v)||u<box.left||u>box.left+box.width||v<box.top||v>box.top+box.height)return false;
+        targetNdc.set((u-box.left)*2/box.width-1,1-(v-box.top)*2/box.height);targetRay.setFromCamera(targetNdc,cam);
+        const first=targetRay.intersectObject(scene,true).find(h=>{
+          const n=h.object,m=n.material;if(!n.isMesh||m?.visible===false)return false;
+          for(let p=n;p;p=p.parent)if(!p.visible)return false;
+          return n.name.startsWith('tank-glass-')||(!m.transparent&&m.depthWrite!==false);
+        });
+        if(!first)return false;
+        for(let p=first.object;p;p=p.parent)if(p===reader)return true;
+        return false;
+      };
+      return hit(x,y)?{valid,hit}:null;
+    }
     function beginTarget(x,y,q){
       const box=canvas.getBoundingClientRect?.(),painted=paintedTarget;
       if(dead||!painted||!usable(painted.gl)||painted.snapshot!==q||!rectSame(box,painted.box)||!Number.isFinite(x)||!Number.isFinite(y)||
@@ -794,6 +930,7 @@
     function render(o={}){
       const q=o.snapshot??o.solution;
       paintedTarget=null;
+      gauge?.activate(false);
       if(dead||q?.ok!==true||!q.groups?.open||!q.groups?.feedback)return false;
       const beforeBox=canvas.getBoundingClientRect?.();
       if(!beforeBox||!(beforeBox.width>0&&beforeBox.height>0))return null;
@@ -802,15 +939,23 @@
         H=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,px=Math.min(root.devicePixelRatio||1,W>=870?1.40:1.64);
       if(W!==w||H!==h||px!==px0){w=W;h=H;px0=px;renderer.setPixelRatio(px);renderer.setSize(w,h,false);}
       if(!Number.isFinite(q.params.area)||q.params.area<MIN_AREA||q.params.area>MAX_AREA)return false;
-      for(const id of Object.keys(machines))machines[id].apply(q.groups[id],q.params,o.showTarget!==false,o.targetPreview);
+      const detail=o.view==='band'&&!!root.WaterFeedbackCaliper;
+      if(detail){
+        if(!gauge)gauge=mountGauge();
+        gauge.activate(true);
+      }
+      for(const id of Object.keys(machines))machines[id].apply(q.groups[id],q.params,detail||o.showTarget!==false,o.targetPreview,
+        detail&&o.bandPreview!==undefined?Number(o.bandPreview):undefined);
       scene.userData={time:q.t,cmPerWorldUnit:1,modelOnly:true,sharedScaleCm:[0,80],geometryCreatesNoFlow:true};
       fit(o.camera,o.view,q.params);
       const gl=context(),before=renderer.info?.render?.frame;
+      if(detail&&nativeReport)gauge.prepare(q);
       renderer.render(scene,cam);
       const b=canvas.getBoundingClientRect?.(),report=renderer.info?.render;
       if(nativeReport&&context()?.isContextLost?.())return false;
       if(!rectSame(b,beforeBox)||!usable(gl)||nativeReport&&
         (!Number.isFinite(before)||!(report?.frame>before)||!(report?.triangles>0)))return null;
+      if(detail&&nativeReport)gauge.finish();
       paintedTarget={snapshot:q,gl,box:{left:b.left,top:b.top,width:b.width,height:b.height}};
       return true;
     }
@@ -818,7 +963,7 @@
       if(dead)return;dead=true;assets.forEach(a=>a.dispose());assets.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';
     }
-    return Object.freeze({render,beginTarget,destroy});
+    return Object.freeze({render,beginTarget,beginReader,beginBand:(x,y,q)=>gauge?.begin(x,y,q),destroy});
   }
   return Object.freeze({create,dimensions,defaults});
 });

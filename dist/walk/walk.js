@@ -914,7 +914,11 @@ const heatInspection=(r=physicalRoom)=>r&&heatViewport?.station===r?heatViewport
 function cancelHeatInspection(r=physicalRoom){if(heatInspection(r)?.cancel()){keys.clear();last=null;}}
 // Only a successfully presented, unchanged, original close-view frame may turn
 // the thermostat. An already-running or previously heated trial is never cleared here.
-let bathDialDraw=null;
+let bathDialDraw=null,bathObservationPageActive=true;
+// A paused warm reading never gets a new observation ticket between
+// pagehide and the next pageshow plus actual committed heat view.
+addEventListener('pagehide',()=>{bathObservationPageActive=false;if(bathDialDraw?.write===false)bathDialDraw=null;});
+addEventListener('pageshow',()=>{bathObservationPageActive=true;if(bathDialDraw?.write===false)bathDialDraw=null;});
 // Only the original paused, ordinary in-scene heat trial may yield a record.
 let heatRecordDraw=null;
 function heatRecordScope(r){
@@ -1005,12 +1009,13 @@ function bathDrawKey(){
 }
 function bathDrawn(r,view,prior,seq,gl){
  const state=r?.session?.getState(),key=bathDrawKey();
- if(!state||state.t!==0||state.running||!view?.isOrthographicCamera||!key||r!==physicalRoom||
+ if(!state||!Number.isFinite(state.t)||state.t<0||state.running||
+    (state.t!==0&&!bathObservationPageActive)||!view?.isOrthographicCamera||!key||r!==physicalRoom||
     !heatInspection(r)?.active()||r.controls?.element?.getAttribute('data-heat-panel')!=='closed'||
     !dayDrawCommitted(renderer,scene,gl,seq))return;
  bathDialDraw=prior&&prior.r===r&&prior.view===view&&prior.gl===gl&&prior.key===key&&prior.state===state&&
   prior.cam.equals(view.matrixWorld)&&prior.lens.equals(view.projectionMatrix)?prior:
-  {r,view,gl,key,state,cam:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};
+  {r,view,gl,key,state,write:state.t===0,cam:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};
 }
 function prepareBathDial(station,mount,event,view,at,start){
  const plan=window.ScienceHeatRailProbeGrab?.planBathDial?.(window.THREE,{stage:mount.apparatus,raycaster:start,scene});
@@ -1019,13 +1024,43 @@ function prepareBathDial(station,mount,event,view,at,start){
  let prior=plan.angle,lastTime=event.timeStamp,setting=token?.state.params.bathC,lease=null,done=false,traveled=false;
  const originX=event.clientX,originY=event.clientY,startedAt=event.timeStamp,slop=type==='touch'?8:4;
  const owned=()=>!done&&token&&token===bathDialDraw&&token.r===station&&token.view===view&&token.gl===dayCanvasWitness(renderer)&&
-  station===physicalRoom&&token.state===station.session.getState()&&token.state.t===0&&!token.state.running&&
+  station===physicalRoom&&token.state===station.session.getState()&&!token.state.running&&
+  (token.write?token.state.t===0:token.state.t>0&&bathObservationPageActive)&&
   root.hasPointerCapture?.(id)&&station.controls?.element?.getAttribute('data-heat-panel')==='closed'&&
   token.key===bathDrawKey()&&token.cam.equals(view.matrixWorld)&&token.lens.equals(view.projectionMatrix)&&
   api.physicalSetting===token.state.params.bathC&&!document.hidden&&!busy()&&!roomTransit&&!path.length;
  function cancel(){if(!done){done=true;if(lease)api.close(lease);}}
  const inert={exclusive:true,at:()=>lastTime,move(){},finish(){},cancel(){}};
  if(!owned()||!Number.isFinite(prior)||!Number.isFinite(lastTime)||event.isPrimary!==true||event.buttons!==1)return inert;
+ // Only a cold trial may preview/change the thermostat. In a paused warm
+ // trial the identical real knob can own a short observation point, but
+ // never starts the write lease or moves the physical setpoint.
+ if(!token.write){
+  function tapPoint(e,release){
+   if(!e||!owned()||api.wheel?.userData.displayC!==token.state.params.bathC||
+       e.pointerId!==id||e.pointerType!==type||e.isPrimary!==true||
+       !Number.isFinite(e.timeStamp)||e.timeStamp<lastTime||e.timeStamp-startedAt>450||
+       e.buttons!==(release?0:1)||(release?e.button!==0:e.button!==-1&&e.button!==0)||
+       !Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||
+       Math.hypot(e.clientX-originX,e.clientY-originY)>slop){cancel();return false;}
+   const ray=at(e.clientX,e.clientY)?.ray,a=ray&&plan.sample(ray,release);
+   if(!Number.isFinite(a)||Math.abs(Math.atan2(Math.sin(a-prior),Math.cos(a-prior)))>1.68){cancel();return false;}
+   lastTime=e.timeStamp;prior=a;return true;
+  }
+  function tap(e,release){
+   // Do not let a grouped excursion which returned to the down point
+   // become a short observation. Each coalesced move is a held contact.
+   let path;
+   try{path=e.getCoalescedEvents?.()??[];}catch(_){cancel();return false;}
+   if(!Array.isArray(path)){cancel();return false;}
+   for(const point of path)if(!tapPoint(point,false))return false;
+   return tapPoint(e,release);
+  }
+  return {exclusive:true,at:()=>lastTime,move(e){tap(e,false);},finish(e){
+   const ok=tap(e,true);cancel();
+   if(ok&&heatInspection(station)?.toggleDial(view))bathDialDraw=null;
+  },cancel};
+ }
  lease=api.start();
  function sample(e,release){
   if(!owned()||!api.owns(lease)||e.pointerId!==id||e.pointerType!==type||e.isPrimary!==true||
@@ -1762,6 +1797,32 @@ function toggleSensorReader(r){
  root.parentElement?.setAttribute?.('data-sensor-reader','');
  return true;
 }
+function waterProbeView(r){
+ if(r?.labName!=='双水箱'||r!==physicalRoom||!closeToBench()||r.controls?.element.hidden!==false||
+    r.controls.recordHistoryOpen?.()||roomTransit||path.length||busy()||document.hidden||$('destinations').open||
+    !r.stage?.root||!worldVisible(r.stage.root)||scene?.getObjectById(r.stage.root.id)!==r.stage.root||
+    !dayCanvasWitness(renderer)||typeof root.getBoundingClientRect!=='function')return null;
+ const v=root.getBoundingClientRect(),dock=r.controls.element.getBoundingClientRect?.(),
+  topbar=document.querySelector?.('.topbar')?.getBoundingClientRect?.(),vv=window.visualViewport;
+ if(![v.left,v.top,v.width,v.height,topbar?.bottom,dock?.left,dock?.right,dock?.top,dock?.height].every(Number.isFinite)||
+    !(v.width>=320&&v.height>=380&&dock.height>0&&dock.right>dock.left)||
+    vv&&(vv.scale!==1||vv.offsetLeft||vv.offsetTop||vv.width+1<v.width||vv.height+1<v.height))return null;
+ const w=v.width,h=v.height,top=Math.max(12,topbar.bottom-v.top+9),end=dock.top-v.top-9;
+ const zones=[{left:Math.max(14,dock.right-v.left+12),right:w-14,top,bottom:h-14},
+              {left:14,right:Math.min(w-14,dock.left-v.left-12),top,bottom:h-14},
+              {left:14,right:w-14,top,bottom:end}];
+ return r.stage?.readerView?.({w,h,zones,opaqueRoot:campus.root,inside:p=>r.door.classify(p)==='inside'})??null;
+}
+function refreshWaterProbe(r,view){
+ if(!r?.controls?.setSampleReader)return;
+ r.controls.setSampleReader(!!(view??waterProbeView(r)),inspectionRoom===r&&!!r.waterProbeLooking&&!!r.waterProbeDraw);
+}
+function toggleWaterProbe(r){
+ if(inspectionRoom===r&&r.waterProbeLooking)return endBenchInspection();
+ if(inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||drag||screenDrag||!waterProbeView(r))return false;
+ keys.clear();last=null;waterRecordDraw=null;syncWaterRecords(r,null);inspectionRoom=r;r.waterProbeLooking=true;r.waterProbeDraw=false;inspectionDirty=true;
+ root.parentElement?.setAttribute?.('data-water-probe-reader','');return true;
+}
 function galvanicSeated(r,near=false){
  return r===galvanicHall?.station&&r===physicalRoom&&sharedChemTargetMounted(r)&&galvanicHall.router.has(r)&&closeToBench()&&r.controls?.element.hidden===false&&
   !roomTransit&&!path.length&&!busy()&&!document.hidden&&!$('destinations').open&&
@@ -2080,6 +2141,11 @@ function endBenchInspection(){
  if(room===moleculeHall?.station&&room.moleculeLooking){moleculeHall.cancelPointer();room.moleculeLooking=false;room.controls?.setNear(false);root.parentElement?.removeAttribute?.('data-molecule-near');moleculeHall.revoke();return true;}
  if(room===galvanicHall?.station&&room.galvLooking){clearScreenDrag();room.galvLooking=false;room.session.dispatch('return');room.controls?.setNear(false);root.parentElement?.removeAttribute?.('data-galvanic-near');galvanicHall.revoke();return true;}
  if(room.cockNear){stopTitrationPress();room.cockNear=false;titrationValveReceipt=null;room.controls?.setValve?.(false,false);refreshTitrationLevel(room);return true;}
+ if(room.waterProbeLooking){
+  room.waterProbeLooking=false;room.waterProbeDraw=false;
+  root.parentElement?.removeAttribute?.('data-water-probe-reader');
+  refreshWaterProbe(room);return true;
+ }
  if(room.sensorLooking){
   room.sensorLooking=false;room.sensorReadDraw=false;
   root.parentElement?.removeAttribute?.('data-sensor-reader');
@@ -2828,9 +2894,9 @@ function commitFrontLift(g,e,up){
     !d.world.equals(a.world)||!d.lens.equals(a.lens)||r.session.getState()!==g.live){
    clearScreenDrag();return;
  }
- const lift=g.plan.sample(e.clientX,e.clientY,g.active);
- if(lift===null)return;
- g.active=true;if(lift===g.live.solution.params.lift)return;
+ const lift=g.plan.sampleExact?.(e.clientX,e.clientY,g.active);
+ if(lift===null||lift===undefined)return;
+ g.active=true;if(lift===String(g.live.inputs.lift))return;
  g.live=r.session.dispatch('lift',lift);paintRoom(r,g.live);
 }
 let cupLiftDraw=null;
@@ -4398,6 +4464,7 @@ function activateRoom(){
     if(action==='earth-pair'&&r.labName==='地球自转与昼夜')return toggleEarthPair(r);
     if(action==='front-ruler'&&r.labName==='冷锋与抬升')return toggleFrontRuler(r);
     if(action==='front-section'&&r.labName==='冷锋与抬升')return toggleFrontSection(r);
+    if(action==='water-read-probe'&&r.labName==='双水箱')return toggleWaterProbe(r);
     if(action==='water-record-save'&&r.labName==='双水箱')return saveWaterRecord(r);
     if(action==='water-record-clear'&&r.labName==='双水箱')return clearWaterRecords(r);
     if(action==='water-record-review'&&r.labName==='双水箱'){waterRecordDraw=null;syncWaterRecords(r,null);return true;}
@@ -4465,6 +4532,7 @@ function activateRoom(){
  if(r.repaintBench)r.repaintBench();else paintRoom(r,r.session.getState());
  r.controls.setVisible(true);
  if(r.controls.setReaderView)refreshSensorReader(r);
+ if(r.controls.setSampleReader)refreshWaterProbe(r);
  if(r.controls.setFilterLook)refreshFilterLook(r);
  if(r.controls.setScreenObservation)refreshLensScreenView(r);
  if(r.controls.setReceiverObservation)refreshPrismReceiver(r);
@@ -4491,7 +4559,7 @@ function paintRoom(r,state){
 function positionBenchControls(){
  const r=physicalRoom;
  if(!r?.controls||r.controls.element.hidden)return;
- const a=r.stage.getWorldAnchor().project(inspectionRoom===r&&!r.filterLooking&&!r.lensLooking&&!r.titrationReading&&!r.sensorLooking?inspectionCamera:camera);
+ const a=r.stage.getWorldAnchor().project(inspectionRoom===r&&!r.filterLooking&&!r.lensLooking&&!r.titrationReading&&!r.sensorLooking&&!r.waterProbeLooking?inspectionCamera:camera);
  const el=$('live-bench-anchor'),box=root.getBoundingClientRect(),maxW=Math.min(312,box.width-20);
  const left=Math.max(maxW/2+10,Math.min(box.width-maxW/2-10,(a.x+1)*box.width/2));
  el.style.setProperty('--bench-x',Math.round(left)+'px');
@@ -5084,22 +5152,39 @@ function reliabilityFinderSeat(menu=false){
  if(r===h.room&&(!r.session||r.canTapPacket?.()===false||!h.plan(r,h.station,pos)?.length))return false;
  return r===h.room||r===h.station;
 }
+function reliabilityFinderTarget(to,menu=false){
+ const h=reliabilityHall,r=physicalRoom;
+ if(!h||!reliabilityFinderSeat(menu))return false;
+ if(to===h.station)return true;
+ // A native return is only the exact already-mounted source bench. Never
+ // promote an independent catalogue entry or bypass the shared doorway.
+ if(to!==h.room||r!==h.station||!to.session||to.canTapPacket?.()===false||!to.stage?.root||
+    scene?.getObjectById(to.stage.root.id)!==to.stage.root||!worldVisible(to.stage.root))return false;
+ const next=h.plan(r,to,pos);
+ return !!next?.length&&roomReach(to,next.at(-1));
+}
 function reliabilityFinderChoice(item){
- if(item.id!=='ai-reliability'||item.href!=='/information/ai-reliability-lab.html'||reliabilityFinderPending||!reliabilityFinderSeat(true))return null;
- return {station:reliabilityHall.station,label:'AI 图签核对台',here:physicalRoom===reliabilityHall.station,reliabilityMode:true,
+ const h=reliabilityHall;
+ if(!h||reliabilityFinderPending)return null;
+ if(item.id==='sensor-sample'&&item.href==='/information/sensor-sample-lab.html'&&reliabilityFinderTarget(h.room,true))
+   return {station:h.room,label:'取样台',reliabilityMode:true,
+    ariaLabel:'回到当前信息科技馆的真实取样台，保留原采样与收据；可另打开独立教具'};
+ if(item.id!=='ai-reliability'||item.href!=='/information/ai-reliability-lab.html'||!reliabilityFinderTarget(h.station,true))return null;
+ return {station:h.station,label:'AI 图签核对台',here:physicalRoom===h.station,reliabilityMode:true,
    ariaLabel:'在当前信息科技馆使用真实图签核对台；可另打开独立教具'};
 }
-function reliabilityFinderQueue(){
- if(reliabilityFinderPending||!reliabilityFinderSeat())return false;
+function reliabilityFinderQueue(to){
+ if(reliabilityFinderPending||!reliabilityFinderTarget(to))return false;
  const h=reliabilityHall,r=physicalRoom,m=reliabilityMount,s=forceReadSurface(renderer);
- reliabilityFinderPending={h,r,m,source:r.stage.root,model:m.model.root,modelState:m.state,sensor:h.room.session.getState(),
+ reliabilityFinderPending={h,r,m,to,targetRoot:to===h.room?to.stage.root:null,source:r.stage.root,model:m.model.root,modelState:m.state,sensor:h.room.session.getState(),
    rows:JSON.stringify(h.rows),door:r.door,rects:r.door.rects,geometry:finderGeometryStamp(),position:{...pos},yaw,pitch,
    scene,renderer,camera,gl:s.gl,layout:s.layout,frame:s.frame,armed:false};
  return true;
 }
 function reliabilityFinderValid(){
  const f=reliabilityFinderPending,s=forceReadSurface(renderer);
- return !!f&&reliabilityFinderSeat()&&f.h===reliabilityHall&&f.m===reliabilityMount&&f.r===physicalRoom&&document.activeElement===root&&
+ return !!f&&reliabilityFinderTarget(f.to)&&f.h===reliabilityHall&&f.m===reliabilityMount&&f.r===physicalRoom&&document.activeElement===root&&
+   (!f.targetRoot||f.to.stage.root===f.targetRoot)&&
    f.source===physicalRoom.stage.root&&f.model===f.m.model.root&&f.modelState===f.m.state&&
    f.sensor===f.h.room.session.getState()&&f.rows===JSON.stringify(f.h.rows)&&f.door===physicalRoom.door&&
    f.rects===physicalRoom.door.rects&&f.geometry===finderGeometryStamp()&&finderSamePoint(pos,f.position)&&
@@ -5146,7 +5231,7 @@ function reliabilityFinderPresent(ticket,eye,display,origin){
    (f.r!==f.h.station||f.h.overview?.draw===f.m.submission&&!!f.m.submission);
  reliabilityFinderCancel();
  if(!ok)return false;
- return f.r===f.h.station||switchGeo(f.h.station,true);
+ return f.r===f.to||switchGeo(f.to,true);
 }
 function cartFinderCatalog(item){return item.id==='newton-acceleration'&&item.href==='/motion/acceleration-lab.html';}
 function cartFinderSeat(to){
@@ -5163,7 +5248,7 @@ function physicsAccelerationChoice(item){
  if(!cartFinderCatalog(item))return null;
  const to=physicsAccelerationHall?.station,from=physicalRoom;
  if(!cartFinderSeat(to))return null;
- const choice={station:to,label:'单车模型',cartModel:true,ariaLabel:'在原物理馆单车台演示、记录模型计算值；双组曲线与回看取点使用独立教具'};
+ const choice={station:to,label:'单车模型',cartModel:true,ariaLabel:'在原物理馆用同一小车演示、记录模型计算值，可顺序 A/B 对照、曲线取点和回看'};
  return from===to?{...choice,here:true}:planGeoSwitch(to,true,true)?choice:null;
 }
 function cancelCartFinderTrip(){
@@ -5349,7 +5434,7 @@ function hallFinderChoice(item,cache,allowJourney=true){
  return planGeoSwitch(target.station,true,true)?{station:target.station,label:target.label}:null;
 }
 function finderNativeButton(item,choice,standalone){
- const go=element('button',choice.nativeLabel??(choice.dcSeriesMode?'馆内串联演示':choice.cartModel?(choice.here?'馆内单车模型':'前往馆内单车'):(choice.crystalMode||choice.thermalMode)?'就地近看':choice.here?'馆内操作':choice.journey?'前往'+choice.journey.portal.label:'前往馆内'+choice.label));
+ const go=element('button',choice.nativeLabel??(choice.dcSeriesMode?'馆内串联演示':choice.cartModel?(choice.here?'馆内单车对照':'前往馆内对照'):(choice.crystalMode||choice.thermalMode)?'就地近看':choice.here?'馆内操作':choice.journey?'前往'+choice.journey.portal.label:'前往馆内'+choice.label));
  go.type='button';go.dataset.scienceFinder=item.id;
  if(choice.here&&scienceHereCatalog(item,choice.station))go.setAttribute('data-science-here','true');
  go.setAttribute('aria-label',choice.ariaLabel??go.textContent+'：'+item.title);
@@ -5470,7 +5555,7 @@ function requestScienceFinderWalk(item,trigger,standalone){
  if(choice.crystalMode&&!crystalArea?.requestFinder())openHall('chemistry',root);
  if(choice.condensationMode&&!condensationHall?.queueFinder())openHall('science',root);
  if(choice.thermalMode&&!thermalArea?.requestFinder(choice.thermalMode))openHall(hall,root);
- if(choice.reliabilityMode&&!reliabilityFinderQueue())openHall('information',root);
+ if(choice.reliabilityMode&&!reliabilityFinderQueue(choice.station))openHall('information',root);
  if(choice.cellMode&&!cellFinderQueue())openHall('biology',root);
 }
 let clearQueryOffer=null,queryComposing=false;
@@ -5512,8 +5597,8 @@ function refreshMenu(){
    const preview=choice?null:finderJourneyEligible(target);
    const explicitStandalone=!!choice||!!target||scienceHereCatalog(item)||leafFinderCatalog(item)||item.id==='acid-base-titration'||item.id==='galvanic-cell'||item.id==='double-slit'&&item.href==='/optical/double-slit-lab.html'||item.id==='pendulum-period'&&item.href==='/motion/pendulum-period-lab.html'||item.id==='circuit-workshop'&&item.href==='/circuits/index.html';
    const cartIndependent=cartFinderCatalog(item);
-   const btn=element('button',cartIndependent?'独立页·双组曲线':explicitStandalone?'打开独立教具':'进入');
-   btn.type='button';btn.setAttribute('aria-label',(cartIndependent?'打开独立教具（双组曲线与回看取点）：':explicitStandalone?'打开独立教具：':'进入')+item.title);
+   const btn=element('button',cartIndependent||explicitStandalone?'打开独立教具':'进入');
+   btn.type='button';btn.setAttribute('aria-label',(cartIndependent||explicitStandalone?'打开独立教具：':'进入')+item.title);
    if(typeof item.id==='string'&&item.id&&typeof item.href==='string'&&item.href)
     finderOriginalActions.set(btn,{id:item.id,href:item.href,placement,label:btn.getAttribute('aria-label')});
    btn.addEventListener('click',()=>openLab(item,btn));
@@ -6169,7 +6254,10 @@ function finishPrismScreenDrag(g,e){
 }
 function commitEarthHourDrag(g,offset){
  if(!Number.isFinite(offset)||offset===g.last)return;
- const session=g.station.session,before=session.getState(),state=session.dispatch('hour',offset);
+ const session=g.station.session,before=session.getState(),minute=offset*60,exact=Math.round(minute);
+ // Only the original precise reference hour may bypass ordinary drag notches.
+ const restored=offset===g.plan.origin&&exact>=0&&exact<=1440&&exact%3!==0&&Math.abs(minute-exact)<1e-8;
+ const state=restored?session.dispatch('minute',exact):session.dispatch('hour',offset);
  g.last=state.referenceHour;
  if(state.referenceHour!==before.referenceHour)paintRoom(g.station,state);
 }
@@ -6755,6 +6843,7 @@ function resize(){
  camera.updateProjectionMatrix();
  if(stirWide)stirApplyWalkCrop(stirRuntime,camera,r);else stirReleaseWalkCrop(stirRuntime,camera);
  if(physicalRoom?.controls?.setReaderView)refreshSensorReader(physicalRoom);
+ if(physicalRoom?.controls?.setSampleReader)refreshWaterProbe(physicalRoom);
  if(physicalRoom?.controls?.setFilterLook)refreshFilterLook(physicalRoom);
  if(physicalRoom?.controls?.setScreenObservation)refreshLensScreenView(physicalRoom);
  if(physicalRoom?.controls?.setReceiverObservation)refreshPrismReceiver(physicalRoom);
@@ -6924,6 +7013,23 @@ function simulate(t){
      else if(r===moleculeHall?.station&&r.moleculeLooking){if(drawMoleculeNear(t,r))return;}
      else if(r===galvanicHall?.station&&r.galvLooking){if(drawGalvanicNear(t,r))return;}
      else if(r.cockNear){if(drawTitrationValve(r,t))return;}
+     else if(r.waterProbeLooking){
+       // The same session and renderer provide both water and probe
+       // readings. Near observation neither freezes nor invents samples.
+       if(r.session.getState().running&&r.session.tick)paintRoom(r,r.session.tick(dtRead)||r.session.getState());
+       const view=waterProbeView(r),display=renderer,origin=scene,gl=dayCanvasWitness(display),subject=r.session.getState();
+       if(view&&gl){
+         const before=display.info?.render?.frame,sample=r.stage.sampleReaderSnapshot(),wanted=r.session.solutionFor(subject)?.groups?.feedback?.sensor;
+         opticalBenchImageOnCanvas=true;
+         try{
+           display.render(origin,view);
+           if(dayDrawCommitted(display,origin,gl,before)&&subject===r.session.getState()&&sample===r.stage.sampleReaderSnapshot()&&
+              sample?.status===wanted?.status&&sample?.height===wanted?.height&&sample?.sampledAt===wanted?.sampledAt){
+             inspectionDirty=false;r.waterProbeDraw=true;refreshWaterProbe(r,view);return;
+           }
+         }catch(_){/* No actual close-up was presented. Return to the seat. */}
+       }
+     }
      else if(r.sensorLooking){
        // Simulation must advance on the original clock. A lost paint
        // retains the last public receipt, not the physical/data clock.
@@ -7263,6 +7369,9 @@ function simulate(t){
  }
  // Normal focused seating rechecks changed CSS without forcing a layout
  // measurement on every ordinary walking frame. Pressing always rechecks.
+ if(rr?.controls?.setSampleReader&&!(t<rr.nextWaterProbeCheck)){
+   rr.nextWaterProbeCheck=t+200;refreshWaterProbe(rr);
+ }
  if(rr?.controls?.setReaderView&&!(t<rr.nextSensorReaderCheck)){
    rr.nextSensorReaderCheck=t+200;refreshSensorReader(rr);
  }
@@ -7893,17 +8002,19 @@ try{
       waterRecords:window.ScienceLiveWaterRecords&&window.WaterFeedbackEvidence?window.ScienceLiveWaterRecords.create(window.WaterFeedbackEvidence):null,
       createStage(){
         const stage=window.ScienceLiveWaterStage.build(T,anchor,{display}),dial=campus.waterBench.durationDial;
-        if(!dial)return stage;
         const paint=stage.update;
-        stage.pickDuration=(pointer,{state,opaqueRoots})=>state.durationAdjustmentAllowed?dial.pick(pointer,{opaqueRoots}):null;
+        if(dial)stage.pickDuration=(pointer,{state,opaqueRoots})=>state.durationAdjustmentAllowed?dial.pick(pointer,{opaqueRoots}):null;
         stage.update=state=>{
-          if(dial.getValue()!==state.duration)dial.select(state.duration);
+          if(dial&&dial.getValue()!==state.duration)dial.select(state.duration);
+          // Retain the actual original core sample, rather than using
+          // the current feedback liquid height as a supposed measurement.
+          const sample=roomMap.get('technology')?.session?.solutionFor(state)?.groups?.feedback?.sensor??null;
           // A dry, paused zero state has a command but hasn't delivered water.
-          return paint(state.t===0&&!state.running?{...state,flow:0}:state);
+          return paint({...state,...(dial&&state.t===0&&!state.running?{flow:0}:null),feedbackSensor:sample});
         };
         return stage;
       },createSession:()=>window.ScienceLiveWaterSession.create(window.WaterFeedbackCore),
-      createControls:(parent,onAction)=>window.ScienceLiveWaterControls.build({parent,onAction,withDuration:!!campus.waterBench.durationDial,withTarget:true,withRecords:!!(window.ScienceLiveWaterRecords&&window.WaterFeedbackEvidence)})});
+      createControls:(parent,onAction)=>window.ScienceLiveWaterControls.build({parent,onAction,withDuration:!!campus.waterBench.durationDial,withTarget:true,withRecords:!!(window.ScienceLiveWaterRecords&&window.WaterFeedbackEvidence),withReader:true})});
  }
  if(prismDoor&&campus.prismBench&&window.ScienceLivePrismSession&&window.SciencePrismControls){
    const stage=campus.prismBench;

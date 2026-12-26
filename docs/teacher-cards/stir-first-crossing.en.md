@@ -12,4 +12,10 @@ Open the local Science Plaza at `http://localhost:8000/walk/index.html` → Scie
 
 ![The two source-model curves and comparison threshold](../images/stir-first-crossing.png)
 
+**Additional standalone observation** ([Stirring and dissolving](../../dist/primary/stir-dissolve-lab.html)): keep A stationary and B at strong stirring. Inspect the same cup model’s liquid surface and light reflection. B’s shallow cavity illustrates stirring shape only; both cups retain the same volume. Pause freezes the observation and does not add measurements. This change applies to the standalone page, not the hall entry.
+
+![Software render of the standalone dual-cup water surface](../images/stir-water-surface-737.png)
+
+Full-scene controlled software raster illustration, not a browser screenshot; the reflected light was separately verified on a single wet surface with software GLES.
+
 [Back to teaching cards](README.en.md) · [简体中文](stir-first-crossing.zh.md)

@@ -14,7 +14,7 @@
   const batchSigns=f({a:'○',b:'■',c:'◇'});
   const relText=f({smaller:'小于孔径',equal:'等于孔径',larger:'大于孔径'});
   const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const zero=f({n:0n,d:1n,text:'0'}), num=v=>typeof v==='number'&&Number.isFinite(v), hundred=f({n:100n,d:1n,text:'100'});
+  const zero=f({n:0n,d:1n,text:'0'}), minIdealPore=f({n:2n,d:100n}), num=v=>typeof v==='number'&&Number.isFinite(v), hundred=f({n:100n,d:1n,text:'100'});
   const cmp=(a,b)=>{const x=a.n*b.d-b.n*a.d;return x<0n?-1:x>0n?1:0;};
   const sum=(a,b)=>({n:a.n*b.d+b.n*a.d,d:a.d*b.d});
   function exact(raw){
@@ -147,7 +147,11 @@
     if(v.kind==='gone')return '这一刻的滤液账没有已溶盐；请同时核对进料和滤纸两栏。';
     return liquid.clearWithinModel?
       '接收杯里的液体在模型中清澈，但盐账仍有 '+grams(liquid.exact.salt)+' 已溶盐。清澈不能证明它是纯水，更不能判断是否可饮用。':
-      '接收杯里还有矿物颗粒，也测得 '+grams(liquid.exact.salt)+' 已溶盐。两项是不同的证据；可缩小理想孔径，看看外观变清后再读盐账。';
+      '接收杯里还有矿物颗粒，也测得 '+grams(liquid.exact.salt)+' 已溶盐。两项是不同的证据；'+
+        // Match the exact lower bound of the existing ideal-pore control.
+        (q.batches.some(g=>g.exact.filtrate.n>0n&&cmp(g.diameter,minIdealPore)<0)?
+          '本模型孔径最小为 0.02 mm；这组有粒径更小的矿粒，仅调整孔径不能让它变清澈。':
+          '可缩小理想孔径，看看外观变清后再读盐账。');
   }
   function result(q){
     const v=q.evidence;
@@ -306,7 +310,7 @@
       table(q)+'<p class="wf-e-note" data-filtration-conservation="true">初始 '+grams(q.parts.initial.exact.total)+'；三处合计 '+grams(q.parts.initial.exact.total)+
       '。小数显示四舍五入，守恒按未舍入的模型值核对。</p>'+
       '<p class="wf-e-clear" data-filtration-clarity>'+esc(clarityLine(q))+'</p>'+
-      (q.evidence?result(q):'<p class="wf-e-note">先预测，再核对滤液组成。</p>')+
+      (q.evidence?result(q):'<p class="wf-e-note">'+(q.parts.initial.containsDissolvedSalt?'先预测，再核对滤液组成。':'这组未加盐，只作对照。要检验盐的去向，请先在实验条件中加入已溶盐。')+'</p>')+
       grainRows(q)+(q.showMethod?method:'')+history(q)+
       '<p class="wf-e-note">本模型不检验饮用安全。</p></section>':
       '<section data-water-filtration-evidence data-filtration-invalid="true"><p>还没有有效的质量账。</p></section>';

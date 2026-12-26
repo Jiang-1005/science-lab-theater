@@ -301,11 +301,14 @@
       thermoX=t=>thermoRun*((t-thermoMin)/(thermoMax-thermoMin)-.5),
       thermoTac=new Map(),thermoInk=texture(528,132,(c,w,h)=>{
         c.fillStyle='#e2e8d4';c.fillRect(0,0,w,h);
-        ink(c,'设温  °C',w*.5,116,24,'#244d4b',118,cj);
+        // Keep the original setting/unit ink in the clear gaps between major digits,
+        // below the actual slider hairline, not beneath its moving copper tab.
+        ink(c,'设温',99,103,24,'#244d4b',50,cj);
+        ink(c,'°C',429,103,24,'#244d4b',37,cj);
         c.fillStyle='#315652';c.fillRect(44,65,440,3);
         for(let n=0;n<=8;n++){
           const x=44+n*55,major=n%2===0;c.fillRect(x-1,major?42:51,3,major?25:16);
-          if(major)ink(c,String(10+n*5),x,91,29,'#274748',53,mono);
+          if(major)ink(c,String(10+n*5),x,103,84,'#274748',54,mono);
         }
       }),thermoLacquer=basic('#fff',{map:thermoInk}),thermoBrass=alloy('#b88039',.34);
     function thermostat(structure,id,side){
@@ -696,8 +699,8 @@ bool rrPeerOccludes(){
         captionsClear=!(view==='orbit'&&s?.allowCrop===true&&zoom>1&&
           Object.values(variants).some(q=>{
             const [l,r,b,t]=projectedBox(q.x,Y0+HH*.5,0,W*.5,HH*.5,D*.5);
-            return captionY+captionH>b+m[13]&&captionY-captionH<t+m[13]&&
-              [-dx*px,dx*px].some(x=>x+captionW>l+m[12]&&x-captionW<r+m[12]);
+            return captionY+captionH>b&&captionY-captionH<t&&
+              [-dx*px,dx*px].some(x=>x+captionW>l&&x-captionW<r);
           }));
       const sign=fwd.x<0?1:-1,
         frontBounds=projectedBox(variants[nearId].x,Y0+HH*.5,0,W*.5+.044,HH*.5+.065,D*.5+.044);
@@ -718,7 +721,41 @@ bool rrPeerOccludes(){
     // isContextLost becomes true before the queued DOM event. A no-error
     // return from render() does not mean either reaction window was drawn.
     function contextLost(){return renderer.getContext?.()?.isContextLost?.()===true;}
+    // A render call alone does not attest a visible current observation.
+    // Retain only a genuine default-target draw of this immutable sample.
+    let submitted=null,normalSignature=null;
+    const retirePresentation=()=>{submitted=null;};
+    function surface(){
+      const g=renderer.getContext?.(),r=canvas.getBoundingClientRect();
+      const expectedW=Math.floor(w*pixel),expectedH=Math.floor(h*pixel);
+      if(dead||renderer.domElement!==canvas||canvas.hidden||!g||g.canvas!==canvas||
+        g.isContextLost?.()!==false||renderer.getRenderTarget?.()!==null||
+        renderer.getScissorTest?.()!==false||canvas.width!==expectedW||canvas.height!==expectedH||
+        g.drawingBufferWidth!==expectedW||g.drawingBufferHeight!==expectedH||
+        expectedW<2||expectedH<2||!Number.isFinite(r.width+r.height)||r.width<2||r.height<2)return null;
+      return {g,rect:[r.left,r.top,r.width,r.height],width:expectedW,height:expectedH};
+    }
+    function sameSurface(a,b){
+      return !!(a&&b&&a.g===b.g&&a.width===b.width&&a.height===b.height&&a.rect.every((v,i)=>v===b.rect[i]));
+    }
+    function submit(signature){
+      retirePresentation();
+      const before=surface(),frame=renderer.info?.render?.frame;
+      renderer.render(scene,camera);
+      const after=surface(),info=renderer.info?.render;
+      if(signature&&sameSurface(before,after)&&Number.isSafeInteger(frame)&&info?.frame===frame+1&&
+        Number.isFinite(info.triangles)&&info.triangles>0)submitted={...signature,surface:after,frame:info.frame};
+      return !contextLost();
+    }
+    function hasPresented(o={}){
+      const current=!!(submitted&&submitted.solution===o.solution&&submitted.camera===o.camera&&submitted.view===o.view&&
+        submitted.showParticles===(o.showParticles!==false)&&submitted.fineSymbols===(o.fineSymbols===true)&&
+        renderer.info?.render?.frame===submitted.frame&&sameSurface(submitted.surface,surface()));
+      if(!current)retirePresentation();
+      return current;
+    }
     function render(o={}){
+      retirePresentation();normalSignature=null;
       if(dead||contextLost()||o.solution?.ok!==true||!o.solution.groups?.alpha||!o.solution.groups?.beta)return false;
       const W=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,
         H=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
@@ -728,8 +765,9 @@ bool rrPeerOccludes(){
       }
       const unit=applySolution(nodes,o.solution,o.showParticles!==false,o.fineSymbols===true,committedTemperatureText);
       scene.userData={time:o.solution.t,unit,countsAreIllustrative:true,trajectory:false,physicalSetup:false};
-      fit(o.camera,o.view,o.showParticles!==false);renderer.render(scene,camera);
-      return !contextLost();
+      fit(o.camera,o.view,o.showParticles!==false);
+      normalSignature={solution:o.solution,camera:o.camera,view:o.view,showParticles:o.showParticles!==false,fineSymbols:o.fineSymbols===true};
+      return submit(normalSignature);
     }
     const pickRay=new T.Raycaster(),pointerNdc=new T.Vector2(),pickMeshes=[],pickCards=[],pickPoint=new T.Vector3(),thermoSurfaces=[...thermoTac.keys()];
     function temperatureAt(clientX,clientY){
@@ -769,10 +807,13 @@ bool rrPeerOccludes(){
               nodes[station.id].stand.userData.temperature===current&&committedTemperatureText[station.id]===currentExact;};
           let closed=false;
           function show(n){
+            retirePresentation();
             if(dead)return false;
             nodes[station.id].previewTemperature(n);scene.updateMatrixWorld(true);
             if(contextLost())return false;
-            try{renderer.render(scene,camera);return !contextLost();}catch(_){return false;}
+            // A held mechanical thumb is not a committed observation; only
+            // the genuine restored normal picture can re-attest the sample.
+            try{return submit(n===null?normalSignature:null);}catch(_){return false;}
           }
           result.drag={current,currentExact,sample(px,py){
             if(closed||!same()||!Number.isFinite(px+py))return null;
@@ -796,10 +837,10 @@ bool rrPeerOccludes(){
     }
     function destroy(){
       if(dead)return;
-      dead=true;owned.forEach(x=>x.dispose());owned.clear();scene.clear();renderer.dispose();
+      dead=true;normalSignature=null;retirePresentation();owned.forEach(x=>x.dispose());owned.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';
     }
-    return Object.freeze({render,destroy,contextLost,temperatureAt});
+    return Object.freeze({render,destroy,contextLost,temperatureAt,hasPresented,retirePresentation});
   }
   return Object.freeze({create,buildApparatus,particleCount,symbolCounts,fineDensity,unit:UNIT,defaults});
 });

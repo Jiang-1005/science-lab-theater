@@ -378,7 +378,7 @@
       const hy=yInk(.56);
       text(ctx,'等体积',w*.31,hy,46,'#234b47',w*.26);
       text(ctx,'A',w*.492,hy,48,'#234b47',w*.075,digits);
-      ctx.fillStyle='#234b47';ctx.fillRect(w*.514,hy-18,w*.024,3.5);
+      ctx.fillStyle='#234b47';ctx.fillRect(w*.514,hy-18,w*.024,5.8);
       text(ctx,'相对量',w*.69,hy,46,'#234b47',w*.26);
       text(ctx,'原液',xInk(-1.50),yInk(laneY.stock),35,'#824b2d',92);
       text(ctx,'稀释后',xInk(-1.50),yInk(laneY.diluted),31,'#18676d',100);
@@ -388,7 +388,7 @@
         const x=x0+(x1-x0)*i/10;
         ctx.lineWidth=i%5===0?3:2;ctx.beginPath();ctx.moveTo(x,y);
         ctx.lineTo(x,y+(i%5===0?14:8));ctx.stroke();
-        if(i%5===0)text(ctx,i===0?'0':i===5?'0.5':'1',x,yInk(-.641),26,'#395d52',60,digits);
+        if(i%5===0)text(ctx,i===0?'0':i===5?'0.5':'1',x,yInk(-.641),40,'#395d52',84,digits);
       }
     }
     // Allocate exactly one engraved texture, and only when a teacher first
@@ -432,13 +432,13 @@
       // Use ordinary digits/letters and actual charge strokes rather than
       // relying on offline fonts having superscript and subscript glyphs.
       function formula(x,kind,tint){
-        const y=Y(-.636);
-        ct.fillStyle=tint;ct.fillRect(x-44,y-8,15,15);
-        if(kind==='H'){text(ct,'H',x-12,y,30,'#26483e',22,digits);text(ct,'3',x+1,y+8,17,'#26483e',11,digits);text(ct,'O',x+17,y,30,'#26483e',22,digits);}
-        else text(ct,kind,x+1,y,29,'#26483e',50,digits);
-        const pos=kind==='H'?x+32:kind==='OH'?x+23:x+16;ct.fillStyle='#26483e';ct.fillRect(pos,y-12,11,2.7);
-        if(kind==='H')ct.fillRect(pos+4.2,y-16,2.7,11);
-        if(kind==='OH'){ct.strokeStyle='#f7dfb2';ct.lineWidth=2.6;ct.beginPath();ct.moveTo(x-42,y+5);ct.lineTo(x-34,y-5);ct.stroke();}
+        const y=Y(-.614),chip=x-(kind==='H'?84:kind==='OH'?68:55);
+        ct.fillStyle=tint;ct.fillRect(chip,y-10,20,20);
+        if(kind==='H'){text(ct,'H',x-37,y,44,'#26483e',30,digits);text(ct,'3',x-9,y+11,29,'#26483e',20,digits);text(ct,'O',x+19,y,44,'#26483e',30,digits);}
+        else text(ct,kind,x+(kind==='A'?-4:0),y,44,'#26483e',kind==='A'?30:68,digits);
+        const pos=kind==='H'?x+39:kind==='OH'?x+33:x+15;ct.fillStyle='#26483e';ct.fillRect(pos,y-18,18,5.8);
+        if(kind==='H')ct.fillRect(pos+6.1,y-24.1,5.8,18);
+        if(kind==='OH'){ct.strokeStyle='#f7dfb2';ct.lineWidth=3.4;ct.beginPath();ct.moveTo(chip+3,y+7);ct.lineTo(chip+17,y-7);ct.stroke();}
       }
       formula(w*.204,'H','#276b69');formula(w*.490,'A','#285e84');formula(w*.769,'OH','#af7b39');
       const lo=X(startX),hi=X(startX+trackSpan);

@@ -48,6 +48,23 @@ function matchedTextPlacement(x,words,scope){
   });
 }
 const state={stage:'',grade:0,subject:'',q:'',lab:''};
+let searchCache=null;
+// Use the same authored placement and natural-language search as the
+// in-hall directory. The plaza's independent academic-stage filter is
+// an additional restriction, not a new textbook-year assertion.
+function sharedSearch(){
+ const api=window.ScienceWalkCatalog;
+ if(typeof api?.findWithPlacements!=='function')return null;
+ const key=JSON.stringify([state.stage,state.grade,state.subject,state.q]);
+ if(searchCache?.key===key)return searchCache;
+ const items=entries.map(item=>({...item,placements:placementList(item).filter(p=>placementMatch(p,{stage:state.stage,grade:0}))})).filter(item=>item.placements.length);
+ const rows=api.findWithPlacements({...catalog,items},state.subject,state.grade,state.q).map(r=>({item:byId.get(r.item.id),placement:r.placement})).filter(r=>r.item);
+ return searchCache={key,rows,byId:new Map(rows.map(r=>[r.item.id,r.placement]))};
+}
+function resultEntries(){
+ const found=sharedSearch();
+ return found?found.rows.map(r=>r.item):entries.filter(matching);
+}
 let widget=null,lastTrigger=null,lastTriggerId='', frame=null,currentFrameId='', frameToken=0,lastMapKey=null;
 const dialog=$('lab'), wrap=$('lab-wrap'), pendingLabCloses=[];
 let modalOpening=null;
@@ -82,12 +99,13 @@ function cardMeta(x,primaryOnly=false){
  const placements=placementList(x),base=primaryOnly?placements[0]:x;
  const ps=stageSet(base),gs=gradesFor(base),kind=x.kindLabel||typeNames[x.kind]||'互动教具';
  const words=primaryOnly?[]:searchWords(state.q);
- const current=primaryOnly?base:words.length?matchedTextPlacement(x,words,state):
-   placements.find(p=>(!state.subject||idOf(p.subject)===state.subject)&&placementMatch(p,state));
+ const current=primaryOnly?base:sharedSearch()?.byId.get(x.id)??(words.length?matchedTextPlacement(x,words,state):
+   placements.find(p=>(!state.subject||idOf(p.subject)===state.subject)&&placementMatch(p,state)));
  const display=current?.gradeLabel||(gs.length?(gs.length>3?ps.map(x=>labels[x]).filter(Boolean).join(' · '):gs.map(g=>gradeNames[g]).join('、')):ps.map(s=>labels[s]).filter(Boolean).join(' · '));
  return [readLabel(idOf(current?.subject)||idOf(x.subject)),display,kind].filter(Boolean).join(' · ');
 }
 function matching(x){
+ const found=sharedSearch();if(found)return found.byId.has(x.id);
  if(state.subject&&!allSubjects(x).includes(state.subject))return false;
  if(state.stage||state.grade){
   const ps=placementList(x);
@@ -109,7 +127,7 @@ function chooseMap(target){
  if(matchMedia('(max-width:800px)').matches)$('directory-title').scrollIntoView({block:'start'});
 }
 function render(resetList=false){
- const list=entries.filter(matching);
+ const list=resultEntries();
  opts($('stage-filter'),[['','全部学段'],...stages.map(x=>[x,labels[x]])],state.stage);
  const grades=state.stage?ranges[state.stage]:gradeNames.map((_,i)=>i).slice(1);
  opts($('grade-filter'),[[0,'全部年级'],...grades.map(g=>[g,gradeNames[g]])],state.grade);
@@ -156,7 +174,7 @@ function openLab(x,trigger,change,keepSwitcher=false){
    if(history.state?.plazaReusable&&history.state.plazaBase===base)history.replaceState(entry,'',urlFor());
    else history.pushState(entry,'',urlFor());
  }
- const group=entries.filter(matching);
+ const group=resultEntries();
  const inGroup=group.includes(x);
  $('lab-title').textContent=x.title;$('lab-path').textContent=cardMeta(x,!inGroup);$('direct-lab').href=x.href;
  opts($('lab-switch'),[[x.id,'同组实验'],...(inGroup?group.filter(item=>item.id!==x.id).map(item=>[item.id,item.title]):[])],x.id);

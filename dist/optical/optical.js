@@ -384,7 +384,7 @@ function receiverRuler(g,o,side,hi,screenHeight){
 }
 function mount(o){
  const g=new T.Group(), turnTargets=[], det=o.type==='screen', thick=Math.max(.5,Math.min(3.65,o.size*.28));
- let slabMaterial=null,fitSlit=null,supportFoot=null;const slitGrips=new Map();
+ let slabMaterial=null,fitSlit=null,supportFoot=null;const slitGrips=new Map(),supportFeet=[];
  const dark=material('#1b3138',.51,.58),side=material('#687377',.30,.73),rimMat=material('#9d7f53',.40,.56);
  if(isGlass(o)){
    const pts=localOutline(o),rect=o.type==='glass',bevel=.075,origin=.36;
@@ -441,8 +441,8 @@ function mount(o){
  }else if(o.type==='source'){
    sourceAssembly.build(T,g,o,{beamY:rayY,baseY:tableDeck.sheetY/rigHeight(),launches:E.sourceLaunches(o),color:wcolor});
  }else{
-   const height=det?3.16:2.29,
-     platen=o.type==='lens'?null:capsule(g,thick+.46,o.size+.65,.20,.17,dark);
+   const height=det?3.16:2.29,splitScreen=det&&o.size>=6,
+     platen=o.type==='lens'||splitScreen?null:capsule(g,thick+.46,o.size+.65,.20,.17,dark);
    if(platen)platen.castShadow=true;
    if(platen)supportFoot=platen;
    const ends=[-o.size/2+.14,o.size/2-.14];
@@ -467,6 +467,9 @@ function mount(o){
     mirrorRootSide=(apart-.006)/(2*mirrorFootScale);
    }
    if(o.type!=='lens')for (const z of supportEnds){
+    // Two separate long-screen shoes retain the original axial width, height
+    // and column seats, leaving the centre of the table free. No distance-dependent resizing.
+    if(splitScreen){const shoe=capsule(g,thick+.46,.90,.20,.17,dark);shoe.position.z=z;shoe.castShadow=true;shoe.name='optical-receiver-column-shoe';supportFeet.push(shoe);}
     const post=cylinder(g,postTop,postBottom,postHeight,side,0,postY,z);
     // Receiver-only saddle sits on the .63 head of the original column.
     // The lower crossbar and screen stock seat above it rather than
@@ -628,7 +631,7 @@ function mount(o){
  }
  const circle=new T.Mesh(new T.RingGeometry(Math.min(2.4,Math.max(1.0,o.size*.22)),Math.min(2.4,Math.max(1.0,o.size*.22))+.061,62),new T.MeshBasicMaterial({color:'#ffcd70',side:T.DoubleSide,transparent:true,opacity:.96,depthWrite:false}));
  circle.rotation.x=-Math.PI/2;circle.position.y=.107;g.add(circle);
- return {g,ring:circle,slabMaterial,turnTargets,fitSlit,slitGrips,supportFoot};
+ return {g,ring:circle,slabMaterial,turnTargets,fitSlit,slitGrips,supportFoot,supportFeet};
 }
 function numerical(o){return [o.type,o.size,o.f,o.mode,o.nm,o.thickness,o.type==='slit'?'guided':o.aperture,o.spread].join(':')}
 // Both views use actual opaque lamp surfaces. Cache geometry, never a hit.
@@ -803,7 +806,13 @@ function seatOutboardStock(feet){
    points.push([v.x,v.z]);
   }
   if(!points.some(([x,z])=>x<x0-eps||x>x1+eps||z<z0-eps||z>z1+eps))continue;
-  const polygon=hull(points.flatMap(([x,z])=>[[-pad,-pad],[-pad,pad],[pad,-pad],[pad,pad]].map(([a,b])=>[x+a,z+b])));
+  let polygon=hull(points.flatMap(([x,z])=>[[-pad,-pad],[-pad,pad],[pad,-pad],[pad,pad]].map(([a,b])=>[x+a,z+b])));
+  // A detached column shoe can be wholly beyond the table: join its
+  // actual sole platform to a finite inward deck land, not a floating leaf.
+  if(foot.name==='optical-receiver-column-shoe'&&polygon.length){
+   const land=polygon.flatMap(([x,z])=>{const u=clamp(x,x0+.42,x1-.42),v=clamp(z,z0+.42,z1-.42);return [[u-.21,v-.21],[u-.21,v+.21],[u+.21,v-.21],[u+.21,v+.21]];});
+   polygon=hull([...polygon,...land]);
+  }
   if(polygon.length)supports.push(polygon);
  }
  const signature=supports.length?JSON.stringify([supports,lampLeaves,lampRibs]):'';
@@ -846,6 +855,7 @@ function updateShapes(){
    if(n.fitSlit)n.fitSlit(o);
    if(o.type==='source')lamps.push(n.g);
    if(n.supportFoot)stockFeet.push(n.supportFoot);
+   if(n.supportFeet.length)stockFeet.push(...n.supportFeet);
  }
  seatOutboardLamps(lamps);seatOutboardStock(stockFeet);
 }
@@ -1495,11 +1505,74 @@ function receiver(id){
  const spots=flareLayer.children.filter(x=>x.name==='optical-screen-spot'&&x.userData.screen===id);
  return {faces,spots};
 }
+// Actual rendered surface normals. Edge-clipped circular marks keep
+// their original position/index attributes and may have no vertex normals.
+// A nondegenerate existing triangle supplies the same physical direction;
+// never create fill, normal attributes or a new painted mark to make it fit.
+function receiverSurfaceNormal(o){
+ const g=o?.geometry,p=g?.attributes?.position,a=g?.attributes?.normal;
+ if(!p)return null;
+ let n=null;
+ if(a?.count)n=new T.Vector3().fromBufferAttribute(a,0);
+ else{
+  const ix=g.index,count=ix?.count??p.count,v=new T.Vector3(),u=new T.Vector3(),w=new T.Vector3();
+  for(let i=0;i+2<count;i+=3){
+   const at=(q,j)=>q.fromBufferAttribute(p,ix?ix.getX(i+j):i+j);
+   at(v,0);at(u,1).sub(v);at(w,2).sub(v);u.cross(w);
+   if(u.lengthSq()>1e-20){n=u.clone();break;}
+  }
+ }
+ return n&&n.lengthSq()>1e-20?n.applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)).normalize():null;
+}
+function receiverObserverFace(camera,{id}={}){
+ const r=receiver(id);if(!r||!camera?.isCamera)return null;
+ glScene.updateWorldMatrix(true,true);
+ const V=()=>new T.Vector3(),center=o=>{o.geometry.computeBoundingBox();return o.localToWorld(o.geometry.boundingBox.getCenter(V()));};
+ const groups=[];
+ for(const face of r.faces){
+  const n=receiverSurfaceNormal(face),c=center(face);if(!n)continue;
+  const marks=r.spots.filter(m=>receiverSurfaceNormal(m)?.dot(n)>.90&&center(m).sub(c).dot(n)>-1e-5);
+  if(marks.length)groups.push({face,n,marks});
+ }
+ // One receiving side retains the long-standing single-face close view.
+ if(groups.length<2)return {multiple:false,faceName:null,revision};
+ const solid=physicalSceneSolids([]),ray=new T.Raycaster(),forward=camera.getWorldDirection(V());
+ const opaque=hit=>{
+  const o=hit.object,m=Array.isArray(o.material)?o.material[hit.face?.materialIndex??0]:o.material;
+  return realMaterial(hit)&&m&&!m.transparent&&m.depthWrite!==false;
+ };
+ const sees=(q,mark,n)=>{
+  const ndc=q.clone().project(camera);
+  if(Math.abs(ndc.x)>1||Math.abs(ndc.y)>1||Math.abs(ndc.z)>=1)return false;
+  ray.setFromCamera(new T.Vector2(ndc.x,ndc.y),camera);
+  const f=ray.ray.direction.dot(forward);
+  if(!(f>0)||ray.ray.direction.dot(n)>=-1e-6)return false;
+  ray.near=camera.near/f;ray.far=camera.far/f;
+  const hit=ray.intersectObject(mark,false)[0];
+  if(!hit||hit.point.distanceTo(q)>1e-5)return false;
+  ray.far=hit.distance-1e-6;
+  return !ray.intersectObjects(solid,false).some(opaque);
+ };
+ for(const g of groups)for(const mark of g.marks){
+  if(sees(center(mark),mark,g.n))return {multiple:true,faceName:g.face.name,revision};
+  // A visible portion of a genuinely clipped or partly occluded mark is
+  // sufficient to identify its face. Test only actual triangle interiors.
+  const p=mark.geometry.attributes.position,ix=mark.geometry.index,count=ix?.count??p.count;
+  for(let i=0;i+2<count;i+=3){
+   const at=j=>V().fromBufferAttribute(p,ix?ix.getX(i+j):i+j);
+   const a=at(0),u=at(1),v=at(2);
+   if(u.clone().sub(a).cross(v.clone().sub(a)).lengthSq()<=1e-20)continue;
+   if(sees(mark.localToWorld(a.add(u).add(v).multiplyScalar(1/3)),mark,g.n))
+    return {multiple:true,faceName:g.face.name,revision};
+  }
+ }
+ return {multiple:true,faceName:null,revision};
+}
 // Evaluate physical receiving surfaces with candidate pose mathematics;
 // the returned pose can be applied to the host's existing perspective
 // camera. Never create a rendering surface, mutate the walker or submit
 // a frame on the caller's behalf.
-function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,faceName=null}={}){
+function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,faceName=null,onSurfaces=null}={}){
  const view=receiver(id);
  if(!view||!view.spots.length||!camera?.isPerspectiveCamera||!Number.isFinite(width)||!Number.isFinite(height)||width<320||height<300||!Array.isArray(opaqueRoots))return null;
  glScene.updateWorldMatrix(true,true);
@@ -1541,7 +1614,7 @@ function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,fac
     (!bounded||!parts||parts.some(within))).map(v=>v.o);
  }
  const worldCenter=o=>{o.geometry.computeBoundingBox();return o.localToWorld(o.geometry.boundingBox.getCenter(V()));};
- const worldNormal=o=>V().fromBufferAttribute(o.geometry.attributes.normal,0).applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)).normalize();
+ const worldNormal=receiverSurfaceNormal;
  // Try every original 55° physical view first. A portrait window
  // narrower than the validated 345:430 view can otherwise place
  // the eye inside the actual mirror just to fit its receiving scale.
@@ -1551,9 +1624,9 @@ function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,fac
  const fovs=[55,...(aspect<345/430?[Math.min(72,2*Math.atan(Math.tan(55*Math.PI/360)*(345/430)/aspect)*180/Math.PI)]:[])];
  for(const fov of fovs)for(const face of view.faces){
   if(faceName!==null&&face.name!==faceName)continue; // requested real film, never turn the beam or hide a blocker
-  const normal=worldNormal(face),centre=worldCenter(face),p=face.geometry.attributes.position;
+  const normal=worldNormal(face),centre=worldCenter(face),p=face.geometry.attributes.position;if(!normal)continue;
   const points=[];for(let i=0;i<p.count;i++)points.push(face.localToWorld(V().fromBufferAttribute(p,i)));
-  const matching=view.spots.filter(mark=>worldNormal(mark).dot(normal)>.90&&worldCenter(mark).clone().sub(centre).dot(normal)>-1e-5);
+  const matching=view.spots.filter(mark=>worldNormal(mark)?.dot(normal)>.90&&worldCenter(mark).clone().sub(centre).dot(normal)>-1e-5);
   if(!matching.length)continue;
   const up=V(0,1,0).transformDirection(face.matrixWorld),across=normal.clone().cross(up).normalize();
   const bounds=points.reduce((a,p)=>{const d=p.clone().sub(centre),x=d.dot(across),y=d.dot(up);return [Math.min(a[0],x),Math.max(a[1],x),Math.min(a[2],y),Math.max(a[3],y)];},[Infinity,-Infinity,Infinity,-Infinity]);
@@ -1563,7 +1636,7 @@ function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,fac
   // Include the ORIGINAL printed, signed measurement labels nearest the
   // actual hits. Camera framing only on the optical film could leave a
   // perfectly visible spot but cut off its value/units on a broad view.
-  const ruler=shapes.get(id).g.children.find(o=>o.receiverRulerTexture&&worldNormal(o).dot(normal)>.90);
+  const ruler=shapes.get(id).g.children.find(o=>o.receiverRulerTexture&&worldNormal(o)?.dot(normal)>.90);
   const calibration=[];
   if(ruler){
    const image=ruler.receiverRulerTexture.image,ctx=image?.getContext('2d'),iw=image?.width,ih=image?.height;
@@ -1649,13 +1722,16 @@ function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,fac
     return [(span[1]-span[0])*width*.5,(span[3]-span[2])*height*.5];
    });
    if(pixels.some(p=>p[0]<5||p[1]<5))continue;
+   // Standalone presentation can verify the precise surfaces this plan
+   // measured. Other hosts and the returned geometric plan stay unchanged.
+   if(typeof onSurfaces==='function')onSurfaces({id,face,ruler,spots:matching.slice()});
    return Object.freeze({id,framing,surfaceSpan:span,position:eye.toArray(),target:target.toArray(),up:up.toArray(),fov,near:temp.near,far:temp.far,spotPixels:pixels,labelPixels,revision});
    }
   }
  }
  return null;
 }
-return Object.freeze({attach,setInputs,renderGeometry,apply,setVisible,detach,dispose:disposeModel,pick,currentPick,receiver,nearReceiver,
+return Object.freeze({attach,setInputs,renderGeometry,apply,setVisible,detach,dispose:disposeModel,pick,currentPick,receiver,receiverSurfaceNormal,receiverObserverFace,nearReceiver,
   opaqueSourceContact,receiverSurfaceMarks,slabGauge,wcolor,directions,isGlass,samePt,rayInk,precisePath,gridTexture,whiteSpot,whiteEdge,shapes,
   root:()=>glScene,board:()=>board,beamHeight,revision:()=>revision});
 }
@@ -1724,7 +1800,7 @@ const EVENT={
 };
 let history=[], viewMode='orbit', preset=initialPreset, activeScreen, screenPinned=false, drag=null, changing=null, lastResult, dirty=true, framePending=false;
 let notifyTimer=0, renderedW=0, renderedH=0, activeControls='', renderer=null, glScene, camera, board, roomFloor, map2D, viewBox;
-let renderedPose=null,renderedScene=null;
+let renderedPose=null,renderedScene=null,receiverRead=null,receiverCamera=null,viewReceipt=null;
 let scene=E.normalize(E.presets[preset]());
 let selected=scene.objects.find(o=>o.type===({dispersion:'prism',focus:'screen',slab:'glass',reflection:'mirror',tir:'source'}[preset]))?.id??scene.objects[0]?.id??null;
 let textures=[];
@@ -1831,6 +1907,7 @@ function remove(){
 }
 function setPreset(id){
  if(typeof E.presets[id]!=='function')return;
+ leaveReceiverRead();
  endMirrorGrip();
  finish();const old=snapshot(), next=E.normalize(E.presets[id]());scene=next;preset=id;activeScreen=null;screenPinned=false;
  const intended={dispersion:'prism',focus:'screen',slab:'glass',reflection:'mirror',tir:'source'}[id];
@@ -1876,7 +1953,7 @@ function ctlValue(o,key){
  return ({size:CATALOG[o.type].size,f:8,index:1.52,thickness:3,aperture:2,nm:550,spread:0,angle:0,x:0,y:0})[key]||0;
 }
 const preciseSlabHeading=(o,k)=>preset==='slab'&&k==='angle'&&(o?.type==='source'||o?.type==='glass');
-const preciseWrappedHeading=(o,k)=>k==='angle'&&(o?.type==='prism'||o?.type==='slit'||
+const preciseWrappedHeading=(o,k)=>k==='angle'&&(o?.type==='lens'||o?.type==='prism'||o?.type==='slit'||
  (o?.type==='glass'&&preciseSlabHeading(o,k)));
 const preciseOpticalAngle=(o,k)=>k==='angle'&&(o?.type==='mirror'||preciseWrappedHeading(o,k)||preciseSlabHeading(o,k)||
  (preset==='reflection'&&(o?.type==='source'||o?.type==='screen'))||
@@ -1885,10 +1962,13 @@ const preciseMaterialParam=(o,k)=>(k==='index'||k==='dispersion')&&isGlass(o??{}
 const preciseSlitWidth=(o,k)=>o?.type==='slit'&&(k==='size'||k==='aperture');
 const preciseFocalLength=(o,k)=>o?.type==='lens'&&k==='f';
 const preciseSourceSpread=(o,k)=>o?.type==='source'&&o.mode==='fan'&&k==='spread';
-const preciseReceiverPosition=(o,k)=>o?.type==='screen'&&(k==='x'||k==='y');
+const preciseSourceWavelength=(o,k)=>o?.type==='source'&&o.mode==='fan'&&k==='nm';
+const preciseRailPosition=(o,k)=>(o?.type==='screen'||o?.type==='lens')&&(k==='x'||k==='y');
 const preciseSlabThickness=(o,k)=>preset==='slab'&&o?.type==='glass'&&k==='thickness';
+const preciseLensDiameter=(o,k)=>o?.type==='lens'&&k==='size';
+const preciseScreenSize=(o,k)=>o?.type==='screen'&&k==='size';
 const preserveTypedValue=(o,k)=>preciseMaterialParam(o,k)||preciseSlitWidth(o,k)||preciseFocalLength(o,k)||
- preciseReceiverPosition(o,k)||preciseSlabThickness(o,k)||preciseSourceSpread(o,k);
+ preciseRailPosition(o,k)||preciseSlabThickness(o,k)||preciseSourceSpread(o,k)||preciseSourceWavelength(o,k)||preciseScreenSize(o,k)||preciseLensDiameter(o,k);
 function compactWrappedHeading(v){
  // The solver wraps prism, slit and plate headings and can store 1.6° as 1.6000000000000227.
  // Show the shortest decimal that applies that exact same stored heading.
@@ -1902,8 +1982,8 @@ function ctlText(o,k){
  const v=ctlValue(o,k), shown=fixed(v,CTRL[k][5]);
  if(preciseWrappedHeading(o,k))return compactWrappedHeading(v);
  // A snap is still one decimal even when tick * .1 stores the neighboring
- // floating-point representation. Keep genuine off-grid receiver positions.
- if(preciseReceiverPosition(o,k)&&v===Math.round(v*10)*.1)return shown;
+ // floating-point representation. Keep genuine off-grid receiver or lens positions.
+ if(preciseRailPosition(o,k)&&v===Math.round(v*10)*.1)return shown;
  // Keep the ordinary display where it describes the model. A typed
  // focal length, material setting, plate thickness or slit aperture must also round trip.
  return preciseOpticalAngle(o,k)||preserveTypedValue(o,k)&&Number(shown)!==v?String(v):shown;
@@ -1958,13 +2038,22 @@ function refreshControls(){
    e.setAttribute('aria-valuetext',applied);e.title=applied;
    continue;
   }
-  if(preciseSourceSpread(o,k)&&e.dataset.kind==='range'){
-   // A subdegree typed fan can already be divergent in the solver/physical
-   // emitter. The integer quick slider is not the applied angle.
+  if((preciseScreenSize(o,k)||preciseLensDiameter(o,k))&&e.dataset.kind==='range'){
+   // A finite receiving film or mounted lens can reject rays at its true
+   // authored diameter/width, not the rounded quick-adjust thumb.
+   e.value=Math.round(ctlValue(o,k)*10)/10;
+   const applied=ctlText(o,k)+' cm（当前'+ctlLabel(o,k)+'；滑杆每格 0.1 cm）';
+   e.setAttribute('aria-valuetext',applied);e.title=applied;
+   continue;
+  }
+  const wavelength=preciseSourceWavelength(o,k);
+  if((preciseSourceSpread(o,k)||wavelength)&&e.dataset.kind==='range'){
+   // The integer quick thumb cannot express a subdegree divergent fan
+   // or a fractional monochromatic wavelength used by actual ray tracing.
    const v=ctlValue(o,k),thumb=Math.round(v);
    e.value=thumb;
    if(thumb!==v){
-    const applied=ctlText(o,k)+'°（当前张角；滑杆每格 1°）';
+    const applied=ctlText(o,k)+(wavelength?' nm（当前波长；滑杆每格 1 nm）':'°（当前张角；滑杆每格 1°）');
     e.setAttribute('aria-valuetext',applied);e.title=applied;
    }else{e.removeAttribute('aria-valuetext');e.removeAttribute('title');}
    continue;
@@ -1995,12 +2084,20 @@ function syncLesson(){
  $('challenge-answer').textContent=l.answer;$('challenge-reveal').open=false;
 }
 function view(kind){
- pointerEnd();cancelCamera();
+ leaveReceiverRead();pointerEnd();cancelCamera();
  viewMode=renderer&&Orbit?kind:'top';
  if(viewMode!=='orbit')editInOrbit=false;
  syncViewUI();queue(false);
 }
 function syncViewUI(){
+ if(receiverRead){
+   for(const id of ['oblique','top','side','move-mode'])$(id).setAttribute('aria-pressed','false');
+   $('move-mode').hidden=$('optic-zoom').hidden=$('orbit-status').hidden=true;
+   const vp=$('viewport');vp.dataset.gesture='read';vp.dataset.access='receiver';
+   vp.setAttribute('aria-label','光屏近观。看实际光斑和刻尺；Esc 返回原机位。参数仍可调整。');
+   $('view-hint').textContent=receiverRead.shown?'实际光屏 · Esc 返回':'核对实际光屏与视线';
+   updateReceiverUI();return;
+ }
  const orbit=viewMode==='orbit'&&!!renderer, top=viewMode==='top';
  const editing=top||editInOrbit;
  const underside=orbit&&$('viewport').dataset.access==='underside';
@@ -2019,7 +2116,7 @@ function syncViewUI(){
   $('view-hint').textContent=top?'拖铜柄转镜 · 拖底座平移':editing?'拖铜柄转镜 · 拖底座平移':'拖铜柄转镜 · 拖空处转视角';
   const vp=$('viewport');vp.setAttribute('aria-label',vp.getAttribute('aria-label')+' 捏住镜端铜柄旋转；也可用角度输入框。');
  }
- syncOrbitStatus();
+ syncOrbitStatus();updateReceiverUI();
 }
 function syncOrbitStatus(){
  const status=$('orbit-status');status.hidden=viewMode!=='orbit';
@@ -2028,8 +2125,8 @@ function syncOrbitStatus(){
  status.textContent=Math.round(bearing.azimuth)%360+'°  ·  俯仰 '+Math.round(bearing.elevation)+'°';
  $('zoom-out').disabled=orbitRig.zoom<=.720001;$('zoom-in').disabled=orbitRig.zoom>=3.19999;
 }
-function orbitBy(dx,dy){if(drag)pointerEnd();orbitRig=Orbit.turn(orbitRig,dx,dy);syncOrbitStatus();queue(false);}
-function zoomBy(factor){if(drag)pointerEnd();orbitRig=Orbit.magnify(orbitRig,factor);syncOrbitStatus();queue(false);}
+function orbitBy(dx,dy){if(receiverRead)return;if(drag)pointerEnd();orbitRig=Orbit.turn(orbitRig,dx,dy);syncOrbitStatus();queue(false);}
+function zoomBy(factor){if(receiverRead)return;if(drag)pointerEnd();orbitRig=Orbit.magnify(orbitRig,factor);syncOrbitStatus();queue(false);}
 function resetOrbit(){
  orbitRig={...Orbit.DEFAULT};editInOrbit=false;view('orbit');
 }
@@ -2044,7 +2141,21 @@ const mixCaption=m=>'同点叠光 · '+m.sources.map(l=>{
  return partName(source)+(l.white?'：白光':'：'+l.waves.join(' / ')+' nm');
 }).join('；');
 const slabGauge=d=>{syncModel();return model.slabGauge(d);};
-function emptyScreenHint(d){
+function emptyScreenHint(d,screen){
+ // An empty selected film need not mean an empty bench. Count traced samples,
+ // not painted spots: seven white-light wavelengths can share one position.
+ const elsewhere=new Map();
+ for(const hit of d.hits||[]){
+   if(hit.id!==screen.id && Number.isFinite(hit.offset))elsewhere.set(hit.id,(elsewhere.get(hit.id)||0)+1);
+ }
+ if(elsewhere.size){
+   const objects=d.scene.objects,lit=objects.filter(o=>o.type==='screen'&&elsewhere.has(o.id));
+   if(lit.length){
+     const count=lit.reduce((n,o)=>n+elsewhere.get(o.id),0);
+     const who=lit.length===1?esc(partName(lit[0],objects))+' 接到':'另有 '+lit.length+' 块光屏共接到';
+     return '当前光屏无落点。'+who+' '+count+' 条取样光线，可切换光屏查看。';
+   }
+ }
  const first=d.rays?.[0]?.segments?.at(-1);
  // Report a cause only when every sample really terminates on the same
  // fully closed aperture. A zero-width aperture elsewhere does not block the bench.
@@ -2076,12 +2187,35 @@ function updateEvidence(d){
  }
  $('screen-select').value=activeScreen??'';
  const hits=(d.hits||[]).filter(h=>h.id===activeScreen&&Number.isFinite(h.offset));
+ const painted=screen?receiverSurfaceMarks(d).filter(({h})=>h.id===screen.id):[],
+   bothFaces=painted.some(m=>m.facing<0)&&painted.some(m=>m.facing>0),
+   faceName=f=>f<0?'正面':f>0?'背面':'—',
+   faceKey=f=>f<0?'front':f>0?'back':'unknown',
+   hitFaces=new Map();
+ // The solver appends one screen hit in the same order as its terminal rays.
+ // Retain each raw sample (even identical fan samples), not a deduplicated colour.
+ if(bothFaces){
+   const u=directions(screen).u,arrivals=(d.rays||[]).flatMap(r=>{
+     const h=r.segments?.at(-1);
+     if(h?.event!=='screen'||h.id!==screen.id||!Number.isFinite(h.offset))return [];
+     return [{r,h,facing:Math.sign((h.a[0]-h.b[0])*u[0]+(h.a[1]-h.b[1])*u[1])}];
+   });
+   hits.forEach((h,i)=>{
+     const a=arrivals[i];
+     if(a?.r.source===h.source&&a.r.nm===h.nm&&a.h.b[0]===h.x&&a.h.b[1]===h.y&&a.h.offset===h.offset)
+       hitFaces.set(h,a.facing);
+   });
+ }
  const objEvents=(d.events||[]).filter(e=>e.id===selected||(opticsRef()?.type==='source'&&e.source===selected&&e.event!=='screen'));
  const sorted=hits.slice().sort((a,b)=>a.offset-b.offset), spread=sorted.length<2?null:sorted.at(-1).offset-sorted[0].offset;
- let mm=metric('落到当前光屏',hits.length,'束')+metric('最远两点间距',spread==null?'—':spread>0&&fixed(spread,2)==='0.00'?'＜0.01':fixed(spread,2),'cm');
+ let mm=metric('落到当前光屏',hits.length,'束')+metric(bothFaces?'两面轴向投影跨度':'最远两点间距',spread==null?'—':spread>0&&fixed(spread,2)==='0.00'?'＜0.01':fixed(spread,2),'cm');
  const last=objEvents.find(e=>e.event==='tir')||objEvents.at(0);
- const focusLens=preset==='focus'&&scene.objects.find(o=>o.type==='lens');
- if(focusLens&&screen)mm+=metric('光心至屏中心',fixed(Math.hypot(screen.x-focusLens.x,screen.y-focusLens.y),2),'cm');
+ // Match the existing compact focus observation's lens identity:
+ // a selected lens wins, a single lens is unambiguous, and otherwise
+ // no particular optical centre has been selected.
+ const focusLenses=preset==='focus'?scene.objects.filter(o=>o.type==='lens'):[];
+ const focusLens=focusLenses.find(o=>o.id===selected)??(focusLenses.length===1?focusLenses[0]:null);
+ if(focusLenses.length&&screen)mm+=metric('光心至屏中心',focusLens?fixed(Math.hypot(screen.x-focusLens.x,screen.y-focusLens.y),2):'—','cm');
  else if(last&&Number.isFinite(last.inc))mm+=metric(partName(scene.objects.find(o=>o.id===last.id)||opticsRef())+' · '+(EVENT[last.event]||last.event),eventAngle(last,'inc'),'° 入射');
  else mm+=metric('级联光线',(d.rays||[]).length,'束');
  $('hero-metrics').innerHTML=mm;
@@ -2089,23 +2223,25 @@ function updateEvidence(d){
    $('screen-plot').innerHTML='<p>台面还没有光屏。取一块光屏，再把它放在光路上。</p>';
  }else{
    const half=Math.max(.25,screen.size/2),x=off=>clamp(50+(off/half)*44,6,94);
+   const axisY=bothFaces?69:27;
    const axis=[-1,-.75,-.5,-.25,0,.25,.5,.75,1].map((n,i)=>{
       const xx=x(n*half), big=i%2===0;
-      return '<line x1="'+xx+'%" x2="'+xx+'%" y1="27" y2="'+(big?37:32)+'" stroke="'+(i===4?'#dce8db':'#628286')+'"/>'+
-        (big?'<text x="'+xx+'%" y="53" fill="#42646b" text-anchor="middle" font-size="10">'+fixed(n*half,half>=6?1:2)+'</text>':'');
+      return '<line x1="'+xx+'%" x2="'+xx+'%" y1="'+axisY+'" y2="'+(axisY+(big?10:5))+'" stroke="'+(i===4?(bothFaces?'#386367':'#dce8db'):'#628286')+'"'+(bothFaces&&i===4?' stroke-width="2"':'')+'/>'+
+        (big?'<text x="'+xx+'%" y="'+(axisY+26)+'" fill="#42646b" text-anchor="middle" font-size="10">'+fixed(n*half,half>=6?1:2)+'</text>':'');
    }).join('');
-   const painted=receiverSurfaceMarks(d).filter(({h})=>h.id===screen.id),
-     spots=painted
-    .sort((a,b)=>a.h.offset-b.h.offset).map(({r,h,white,waves,mixed},i)=>{
-     const ink=mixed?mixed.color:white?whiteEdge:wcolor(r.nm);
-     return '<line x1="'+x(h.offset)+'%" x2="'+x(h.offset)+'%" y1="12" y2="25" stroke="'+ink+'" stroke-opacity=".65" stroke-width="2"/><circle cx="'+x(h.offset)+'%" cy="12" r="'+(white?4:i%3+3)+'" fill="'+(white?whiteSpot:ink)+'" fill-opacity="'+(white?1:.78)+'"'+(mixed?' data-coincident-emitters="'+mixed.sources.length+'"':white?' stroke="'+whiteEdge+'" stroke-width="1.4" data-white-sample-count="'+waves.length+'"':'')+'><title>'+
-       (mixed?esc(mixCaption(mixed)):white?'白光同点 · '+waves.length+' 个波长采样':esc(r.nm)+' nm')+'，'+fixed(h.offset,2)+' cm</title></circle>';
+   const spots=painted
+    .sort((a,b)=>a.h.offset-b.h.offset).map(({r,h,facing,white,waves,mixed},i)=>{
+     const ink=mixed?mixed.color:white?whiteEdge:wcolor(r.nm), y=bothFaces?(facing<0?22:57):12, end=bothFaces?(facing<0?32:67):25;
+     return '<line x1="'+x(h.offset)+'%" x2="'+x(h.offset)+'%" y1="'+y+'" y2="'+end+'" stroke="'+ink+'" stroke-opacity=".65" stroke-width="2"/><circle cx="'+x(h.offset)+'%" cy="'+y+'" r="'+(white?4:i%3+3)+'" fill="'+(white?whiteSpot:ink)+'" fill-opacity="'+(white?1:.78)+'"'+(bothFaces?' data-receiver-face="'+faceKey(facing)+'"':'')+(mixed?' data-coincident-emitters="'+mixed.sources.length+'"':white?' stroke="'+whiteEdge+'" stroke-width="1.4" data-white-sample-count="'+waves.length+'"':'')+'><title>'+
+       (bothFaces?faceName(facing)+' · ':'')+(mixed?esc(mixCaption(mixed)):white?'白光同点 · '+waves.length+' 个波长采样':esc(r.nm)+' nm')+'，'+fixed(h.offset,2)+' cm</title></circle>';
     }).join('');
    // Only the printed grid is traced; the visible metal table has an apron.
    // A finite receiving panel can straddle that boundary even with a legal centre.
    const edgeOutside=E.outline(screen).some(([x,y])=>x<B.minX-1e-8||x>B.maxX+1e-8||y<B.minY-1e-8||y>B.maxY+1e-8);
-   $('screen-plot').innerHTML='<svg height="57" aria-label="沿光屏中心读位置，单位厘米" role="img"><rect x="6%" y="1" width="88%" height="26" rx="6" fill="#e6f1f2" stroke="#95b8be"/>'+axis+spots+'</svg>'+
-    (hits.length?'':'<p>'+emptyScreenHint(d)+'</p>')+
+   const plot=bothFaces?'<svg height="99" aria-label="同一光屏正面、背面轴向位置，单位厘米" role="img"><rect x="6%" y="1" width="88%" height="33" rx="6" fill="#e6f1f2" stroke="#95b8be"/><rect x="6%" y="36" width="88%" height="33" rx="6" fill="#e6f1f2" stroke="#95b8be"/><text x="8%" y="12" fill="#42646b" font-size="11">正面</text><text x="8%" y="47" fill="#42646b" font-size="11">背面</text>':
+     '<svg height="57" aria-label="沿光屏中心读位置，单位厘米" role="img"><rect x="6%" y="1" width="88%" height="26" rx="6" fill="#e6f1f2" stroke="#95b8be"/>';
+   $('screen-plot').innerHTML=plot+axis+spots+'</svg>'+
+    (hits.length?'':'<p>'+emptyScreenHint(d,screen)+'</p>')+
     (painted.some(m=>m.mixed)?'<p>同一受光面、同一点的不同光源合为一个色标。按光源等权示意，不代表实测亮度或色度。</p>':'')+
     (edgeOutside?'<p>超出网格的屏面不计入落点。</p>':'');
  }
@@ -2113,8 +2249,8 @@ function updateEvidence(d){
  const row=(cells)=>'<tr>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
  let data='';
  if(sorted.length){
-  data+='<table aria-label="光屏读数"><thead><tr><th scope="col">波长</th><th scope="col">落点 / cm</th><th scope="col">距屏中心 / cm</th></tr></thead><tbody>'+
-   sorted.map(h=>row([dot(h.nm),'('+fixed(h.x,2)+', '+fixed(h.y,2)+')',sgn(h.offset)+fixed(h.offset,2)])).join('')+'</tbody></table>';
+  data+='<table aria-label="光屏读数"><thead><tr><th scope="col">'+(bothFaces?'受光面 / 波长':'波长')+'</th><th scope="col">落点 / cm</th><th scope="col">距屏中心 / cm</th></tr></thead><tbody>'+
+   sorted.map(h=>row([(bothFaces?'<span data-receiver-face="'+faceKey(hitFaces.get(h))+'">'+faceName(hitFaces.get(h))+' </span>':'')+dot(h.nm),'('+fixed(h.x,2)+', '+fixed(h.y,2)+')',sgn(h.offset)+fixed(h.offset,2)])).join('')+'</tbody></table>';
  }
  if(objEvents.length){
   // Ordinary white-light sets span more than 20 interface events. Keep
@@ -2157,6 +2293,7 @@ function makeThree(){
  }catch(e){console.warn('Optics 3D mode unavailable',e);renderer=null;return false;}
 }
 function fallback(){
+ leaveReceiverRead();viewReceipt=null;
  if(drag)pointerEnd();
  if(renderer){try{renderer.dispose()}catch(_){}}
  renderer=null;renderedPose=null;renderedScene=null;
@@ -2367,37 +2504,233 @@ function issueNotice(d){
  $('issues').textContent=[...new Set(all)].slice(0,2).join(' ');
  $('issues').hidden=!all.length;
 }
+// The close observation has its own camera, never another renderer or
+// substitute screen. Only the existing actual receiving surfaces and
+// their native printed scale can authorize it.
+// A whole-frame triangle counter is not evidence that the authored
+// instrument under a pointer was submitted. Retain the actual main-pass
+// callbacks for its own meshes, without replacing any geometry or controls.
+const surfaceMaterialFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
+function surfaceState(mesh){
+ const g=mesh.geometry,m=mesh.material,materials=Array.isArray(m)?m:[m],ink=mesh.receiverRulerTexture;
+ return {g,m,materials:materials.map(v=>({v,fields:surfaceMaterialFields.map(k=>v?.[k])})),
+   ink:ink?{texture:ink,map:m.map,image:ink.image,version:ink.version,source:ink.source,sourceVersion:ink.source?.version}:null,
+   matrix:mesh.matrixWorld.clone(),layers:mesh.layers.mask,position:g.attributes.position?.version,
+   index:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,
+   size:g.index?.count??g.attributes.position?.count??0,groups:g.groups.map(v=>[v.start,v.count,v.materialIndex])};
+}
+function sameSurface(a,mesh){
+ if(!a||a.g!==mesh.geometry||a.m!==mesh.material||!a.matrix.equals(mesh.matrixWorld)||a.layers!==mesh.layers.mask)return false;
+ const g=mesh.geometry,m=Array.isArray(mesh.material)?mesh.material:[mesh.material],ink=mesh.receiverRulerTexture;
+ if(a.ink&&(a.ink.texture!==ink||a.ink.map!==mesh.material.map||a.ink.image!==ink.image||a.ink.version!==ink.version||
+    a.ink.source!==ink.source||a.ink.sourceVersion!==ink.source?.version))return false;
+ if(a.position!==g.attributes.position?.version||a.index!==g.index?.version||a.start!==g.drawRange.start||
+    a.count!==g.drawRange.count||a.size!==(g.index?.count??g.attributes.position?.count??0)||
+    a.groups.length!==g.groups.length||a.materials.length!==m.length)return false;
+ return a.groups.every((v,i)=>v[0]===g.groups[i].start&&v[1]===g.groups[i].count&&v[2]===g.groups[i].materialIndex)&&
+   a.materials.every((v,i)=>v.v===m[i]&&surfaceMaterialFields.every((k,j)=>Object.is(v.fields[j],m[i]?.[k])));
+}
+function submittedCamera(cam){return {world:cam.matrixWorld.clone(),projection:cam.projectionMatrix.clone(),layers:cam.layers.mask};}
+function sameSubmittedCamera(a,cam){return a.world.equals(cam.matrixWorld)&&a.projection.equals(cam.projectionMatrix)&&a.layers===cam.layers.mask;}
+function drawPhysicalSurfaces(cam,measurement=null){
+ glScene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
+ const state=submittedCamera(cam),owners=new Map(),record=new Map(),saved=new Map();
+ for(const [id,n] of shapes)n.g.traverse(mesh=>{
+   if(!mesh.isMesh||mesh===n.ring)return;
+   owners.set(mesh,id);record.set(mesh,{state:surfaceState(mesh),ranges:[]});
+ });
+ // Original ray spots live in the flare layer, not under the screen.
+ // Only the exact same-face marks chosen by the native near plan matter.
+ for(const mesh of measurement?.spots??[])if(!record.has(mesh)){
+   owners.set(mesh,measurement.id);record.set(mesh,{state:surfaceState(mesh),ranges:[]});
+ }
+ const before=glScene.onBeforeRender,after=glScene.onAfterRender;let open=false,done=false,invalid=false;
+ const mainPass=()=>!renderer.getRenderTarget||renderer.getRenderTarget()===null;
+ glScene.onBeforeRender=function(owner,s,c,target){
+   before?.apply(this,arguments);
+   if(open||done||owner!==renderer||s!==glScene||c!==cam||target!==null||!mainPass()||!sameSubmittedCamera(state,cam))invalid=true;
+   open=true;
+ };
+ glScene.onAfterRender=function(owner,s,c){
+   done=open&&!invalid&&owner===renderer&&s===glScene&&c===cam&&mainPass()&&sameSubmittedCamera(state,cam);open=false;
+   after?.apply(this,arguments);
+ };
+ for(const [mesh,r] of record){
+   const prior=mesh.onAfterRender;saved.set(mesh,prior);
+   mesh.onAfterRender=function(owner,s,c,g,m,group){
+     prior?.apply(this,arguments);
+     if(this!==mesh||!open||invalid||owner!==renderer||s!==glScene||c!==cam||!mainPass()||
+        !sameSubmittedCamera(state,cam)||!sameSurface(r.state,mesh)||g!==r.state.g||!m?.visible||!m.colorWrite||!(m.opacity>0))return;
+     const whole=r.state.size;
+     // An incidentally submitted subset is not a complete physical mesh.
+     if(g.drawRange.start!==0||!(g.drawRange.count>=whole)||!Number.isInteger(whole)||whole<3)return;
+     if(Array.isArray(mesh.material)){
+       if(!group||!g.groups.includes(group)||mesh.material[group.materialIndex]!==m)return;
+       const lo=Math.max(0,group.start),hi=Math.min(whole,group.start+group.count);
+       if(hi-lo>=3)r.ranges.push([lo,hi]);
+     }else if(group===null&&m===mesh.material)r.ranges.push([0,whole]);
+   };
+ }
+ try{renderer.render(glScene,cam);}finally{
+   glScene.onBeforeRender=before;glScene.onAfterRender=after;
+   for(const [mesh,fn] of saved)mesh.onAfterRender=fn;
+ }
+ return done&&!invalid&&sameSubmittedCamera(state,cam)?{scene:glScene,cam,state,owners,record}:null;
+}
+function completeSurface(r,mesh){
+ if(!sameSurface(r?.state,mesh))return false;
+ for(let n=mesh;n;n=n.parent)if(!n.visible)return false;
+ let end=0;for(const [lo,hi] of [...r.ranges].sort((a,b)=>a[0]-b[0])){
+   if(lo>end)break;end=Math.max(end,hi);
+ }
+ return end===r.state.size&&end>=3;
+}
+function physicalReceipt(held=false){
+ const r=viewReceipt,rect=$('viewport').getBoundingClientRect(),gl=renderer?.getContext?.(),f=r?.physical;
+ if(!f||r.kind!=='normal'||(!held&&(r.scene!==scene||r.result!==lastResult))||r.renderer!==renderer||r.gl!==gl||
+    f.scene!==glScene||f.cam!==camera||!sameSubmittedCamera(f.state,camera)||
+    r.frame!==renderer.info?.render?.frame||gl?.isContextLost?.()!==false||r.buffer[0]!==gl.drawingBufferWidth||r.buffer[1]!==gl.drawingBufferHeight||
+    !cameraPageActive||document.hidden||$('world').hidden||r.w!==Math.floor(rect.width)||r.h!==Math.floor(rect.height))return null;
+ return f;
+}
+function drawnPhysicalHit(hit,held=false){
+ const f=physicalReceipt(held),r=f?.record.get(hit.object),face=hit.faceIndex*3;
+ return !!(r&&completeSurface(r,hit.object)&&Number.isInteger(hit.faceIndex)&&face>=0&&face+3<=r.state.size);
+}
+function drawnPhysicalPart(id,held=false){
+ const f=physicalReceipt(held);if(!f)return false;
+ for(const [mesh,owner] of f.owners)if(owner===id&&!mesh.receiverRulerTexture&&completeSurface(f.record.get(mesh),mesh))return true;
+ return false;
+}
+function receiverPresentation(r){
+ const f=r?.physical,m=r?.measurement,gl=renderer?.getContext?.();
+ if(!f||!m||m.id!==activeScreen||f.scene!==glScene||f.cam!==receiverCamera||
+    !sameSubmittedCamera(f.state,receiverCamera)||r.renderer!==renderer||r.gl!==gl||
+    r.frame!==renderer.info?.render?.frame||gl?.isContextLost?.()!==false||
+    r.buffer[0]!==gl.drawingBufferWidth||r.buffer[1]!==gl.drawingBufferHeight||
+    !m.face?.name.startsWith('optical-receiving-film-')||!m.ruler?.receiverRulerTexture||
+    m.ruler.material.map!==m.ruler.receiverRulerTexture||!m.spots.length)return false;
+ const belongs=mesh=>{for(let p=mesh;p;p=p.parent)if(p===glScene)return true;return false;};
+ const shownMesh=mesh=>belongs(mesh)&&completeSurface(f.record.get(mesh),mesh);
+ return shownMesh(m.face)&&shownMesh(m.ruler)&&m.spots.every(mesh=>
+   mesh.name==='optical-screen-spot'&&mesh.userData.screen===m.id&&shownMesh(mesh));
+}
+function renderReceipt(cam,w,h,kind,measurement=null){
+ const gl=renderer?.getContext?.(),before=renderer?.info?.render?.frame;
+ const physical=drawPhysicalSurfaces(cam,measurement);
+ const report=renderer.info?.render,rect=$('viewport').getBoundingClientRect();
+ return gl&&gl===renderer.getContext?.()&&gl.canvas===$('world')&&gl.isContextLost?.()===false&&
+   gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&Number.isFinite(before)&&Number.isFinite(report?.frame)&&report.frame>before&&report.triangles>0&&
+   Math.floor(rect.width)===w&&Math.floor(rect.height)===h?
+   {kind,scene,result:lastResult,renderer,gl,w,h,physical,measurement,frame:report.frame,buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight]}:null;
+}
+function receiptCurrent(kind){
+ const r=viewReceipt,rect=$('viewport').getBoundingClientRect(),gl=renderer?.getContext?.();
+ return !!r&&r.kind===kind&&r.scene===scene&&r.result===lastResult&&r.renderer===renderer&&r.gl===gl&&
+   gl?.isContextLost?.()===false&&gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&cameraPageActive&&!document.hidden&&
+   !$('world').hidden&&r.w===Math.floor(rect.width)&&r.h===Math.floor(rect.height)&&(kind!=='receiver'||receiverPresentation(r));
+}
+function receiverAvailable(){
+ return Number.isFinite(activeScreen)&&!!model.receiver(activeScreen)?.spots.length;
+}
+function updateReceiverUI(){
+ const button=$('screen-near');if(!button)return;
+ button.hidden=!renderer;button.disabled=!renderer||(!receiverRead&&(!receiptCurrent('normal')||!receiverAvailable()));
+ button.setAttribute('aria-pressed',String(!!receiverRead?.shown));
+ button.textContent=receiverRead?(receiverRead.shown?'返回光具座':'取消近观'):'读光屏';
+ button.title=receiverRead?'返回原光具座机位':receiverAvailable()?'看真实落点和同面刻尺':'先使光束有效落到光屏';
+}
+function leaveReceiverRead(message='',redraw=false){
+ if(!receiverRead)return false;
+ receiverRead=null;viewReceipt=null;
+ delete $('viewport').dataset.receiverRead;
+ syncViewUI();if(message)toast(message);if(redraw)queue(false);return true;
+}
+function toggleReceiverRead(){
+ if(leaveReceiverRead('',true))return;
+ if(!receiptCurrent('normal')||!receiverAvailable()||!poseFresh()||dirty||framePending)return;
+ const rect=$('viewport').getBoundingClientRect();
+ if(rect.width<320){toast('视口太窄，可横屏或全屏后读光屏。');return;}
+ const side=model.receiverObserverFace(camera,{id:activeScreen});
+ if(side?.multiple&&(!side.faceName||side.revision!==model.revision())){
+  toast('两面都有落点 · 先转到能看见光斑的一侧。');return;
+ }
+ pointerEnd();cancelCamera();finish();receiverRead={shown:false,faceName:side?.multiple?side.faceName:null};viewReceipt=null;
+ $('viewport').dataset.receiverRead='pending';syncViewUI();queue(false);
+}
+function prepareReceiverRead(w,h){
+ if(!receiverRead||!cameraPageActive||document.hidden||!receiverAvailable())return false;
+ if(!receiverCamera)receiverCamera=new T.PerspectiveCamera(55,w/h,.018,185);
+ let measurement=null;
+ const plan=model.nearReceiver(receiverCamera,{id:activeScreen,width:w,height:h,faceName:receiverRead.faceName??null,
+   onSurfaces:surfaces=>{measurement=surfaces;}});
+ if(!plan||plan.revision!==model.revision()||!measurement?.face||!measurement.ruler||!measurement.spots.length)return false;
+ receiverCamera.position.set(...plan.position);receiverCamera.up.set(...plan.up);
+ receiverCamera.aspect=w/h;receiverCamera.fov=plan.fov;receiverCamera.near=plan.near;receiverCamera.far=plan.far;
+ receiverCamera.clearViewOffset();receiverCamera.lookAt(...plan.target);receiverCamera.updateMatrixWorld(true);receiverCamera.updateProjectionMatrix();
+ viewReceipt=renderReceipt(receiverCamera,w,h,'receiver',measurement);
+ // A feasible camera and a successful scene counter are not a presented
+ // reading. The selected film, original signed ink and every actual mark
+ // of this same face must all have their own complete submissions.
+ if(!receiverPresentation(viewReceipt))return false;
+ receiverRead.shown=true;$('viewport').dataset.receiverRead='shown';renderedPose=null;renderedScene=scene;
+ renderedW=w;renderedH=h;$('labels').innerHTML='';syncViewUI();return true;
+}
 function queue(retrace=false){
  dirty=dirty||retrace;if(framePending)return;
  framePending=true;
  requestAnimationFrame(()=>{
   framePending=false;
-  const r=$('viewport').getBoundingClientRect(),w=Math.floor(r.width),h=Math.floor(r.height);
-  if(w<40||h<40)return;
+  const r=$('viewport').getBoundingClientRect();let w=Math.floor(r.width),h=Math.floor(r.height);
+  if(w<40||h<40){leaveReceiverRead();viewReceipt=null;return;}
   let changed=dirty||!lastResult;
   if(changed){
     lastResult=E.trace(scene,{sourceContact:opaqueSourceContact(),mountedLensRims:true});dirty=false;updateEvidence(lastResult);issueNotice(lastResult);
   }
   if(renderer){
    try{
-    if(renderedW!==w||renderedH!==h){
+    let prepared=false,forceSize=false;
+    if(receiverRead){
+      if(renderedW!==w||renderedH!==h){
+        renderer.setPixelRatio(Math.min(w>650?1.45:1.7,devicePixelRatio||1));renderer.setSize(w,h,false);
+      }
+      if(roomFloor)roomFloor.visible=true;
+      syncModel();model.renderGeometry(lastResult,changed);prepared=true;
+      let accepted=false;try{accepted=prepareReceiverRead(w,h)}catch(_){}
+      if(accepted)return;
+      leaveReceiverRead('当前没有可清楚近观的真实落点，已返回原机位。');
+      // Releasing the observation height may immediately change the actual
+      // surface. Re-read it before restoring the original camera.
+      const a=$('viewport').getBoundingClientRect();w=Math.floor(a.width);h=Math.floor(a.height);forceSize=true;
+      if(w<40||h<40){viewReceipt=null;return;}
+    }
+    if(forceSize||renderedW!==w||renderedH!==h){
       renderer.setPixelRatio(Math.min(w>650?1.45:1.7,devicePixelRatio||1));renderer.setSize(w,h,false);
     }
-    fitCamera(w,h);syncModel();model.renderGeometry(lastResult,changed);
-    renderer.render(glScene,camera);
+    fitCamera(w,h);if(!prepared){syncModel();model.renderGeometry(lastResult,changed);}
+    viewReceipt=renderReceipt(camera,w,h,'normal');
+    if(forceSize&&!viewReceipt){fallback();paint2D(lastResult,w,h);renderedW=w;renderedH=h;renderedScene=scene;paintLabels(w,h);updateReceiverUI();return;}
+    if(!viewReceipt){
+      // Geometry and camera updates alone are not a presented pose. A
+      // failed frame must not authorize a fresh physical hit or label an
+      // instrument that has never reached this drawing surface.
+      renderedPose=null;renderedScene=null;$('labels').innerHTML='';updateReceiverUI();return;
+    }
     renderedPose={mode:viewMode,orbit:orbitRig,preset};
    }catch(e){console.warn('Optics render restored as plan view',e);fallback();paint2D(lastResult,w,h);}
   }else paint2D(lastResult,w,h);
-  renderedW=w;renderedH=h;renderedScene=scene;paintLabels(w,h);
+  renderedW=w;renderedH=h;renderedScene=scene;paintLabels(w,h);updateReceiverUI();
  });
 }
 function pixel(ev){const r=$('viewport').getBoundingClientRect();return [ev.clientX-r.left,ev.clientY-r.top]}
 const deniedTable=Object.freeze({kind:'pending',canSelect:false,canDrag:false,canEditFields:false});
 const planTable=Object.freeze({kind:'plan',canSelect:true,canDrag:true,canEditFields:true});
+const receiverFields=Object.freeze({kind:'receiver',canSelect:true,canDrag:false,canEditFields:true});
 function poseFresh(){
  return renderedPose?.mode===viewMode&&renderedPose.preset===preset&&(viewMode!=='orbit'||renderedPose.orbit===orbitRig);
 }
 function editingAccess(){
+ if(receiverRead)return receiverRead.shown&&receiptCurrent('receiver')?receiverFields:deniedTable;
  if(!renderer)return planTable;
  return poseFresh()?Guard.access(T,camera,{mode:viewMode}):deniedTable;
 }
@@ -2433,15 +2766,24 @@ function pick(p){
  }).sort((a,b)=>a.dist-b.dist);
  return values[0]?.dist<20?values[0].o:null;
 }
-function frontPart(p,ctx=inspection(p)){
+function frontPart(p,ctx=inspection(p),surface=null){
  if(!renderer)return viewBox?pick(p):null;
  if(!ctx?.access.canSelect)return null;
  const objects=new Map([...shapes].map(([id,v])=>[v.g,scene.objects.find(o=>o.id===id)]));
  const resolve=hit=>{
    let n=hit.object;while(n&&n.parent!==glScene)n=n.parent;
-   return objects.get(n)??null;
+   const part=objects.get(n);return part?{part,hit}:null;
  };
- return Guard.frontPart(ctx,{parts:[...objects.keys()],resolve,fallback:()=>pick(p),beamY:beamHeight()});
+ const found=Guard.frontPart(ctx,{parts:[...objects.keys()],resolve,
+   fallback:()=>{const part=pick(p);return part?{part,hit:null}:null;},beamY:beamHeight()});
+ if(!found)return null;
+ const {part,hit}=found,body=hit&&hit.object!==shapes.get(part.id)?.ring?hit:null;
+ // An unsubmitted first authored face is not a route to the back of the
+ // apparatus. The original near-distance selection remains available
+ // only when that apparatus itself really presented a physical mesh.
+ if(body?!drawnPhysicalHit(body):!drawnPhysicalPart(part.id))return null;
+ if(surface)surface.hit=body;
+ return part;
 }
 function capture(p){
  const el=$('viewport');el.focus({preventScroll:true});
@@ -2555,8 +2897,9 @@ function startMirrorTurn(ev,p){
  if(!o||Math.hypot(first.point.x-o.x,-first.point.z-o.y)<.20)return false;
  // Once the actual brass owns the hit, never reinterpret an invalid
  // secondary/stale grip as a camera pan or ordinary equipment move.
- if(document.hidden||ev.isPrimary===false||
-    (Number.isFinite(ev.buttons)&&!(ev.buttons&1))){ev.preventDefault();return true;}
+ if(!cameraPageActive||document.hidden||$('world').hidden||ev.isPrimary===false||
+    !['mouse','touch','pen'].includes(ev.pointerType)||!Number.isFinite(ev.pointerId)||!Number.isFinite(ev.timeStamp)||
+    !p.every(Number.isFinite)||!mirrorPrimarySample(ev)){ev.preventDefault();return true;}
  const field=document.activeElement;
  if(field?.dataset?.kind==='number'&&field?.blur)field.blur();
  // An input commit (including that blur) can precede its first rendered
@@ -2571,15 +2914,26 @@ function startMirrorTurn(ev,p){
  if(!$('viewport').hasPointerCapture?.(ev.pointerId)){pointerEnd();ev.preventDefault();return true;}
  $('viewport').classList.add('dragging');ev.preventDefault();return true;
 }
+function mirrorPrimarySample(ev){return ev.buttons===1&&(ev.button===-1||ev.button===0);}
+function mirrorGripIdentity(turn,ev){
+ return !!turn&&ev.pointerId===turn.pointer&&ev.pointerType===turn.device&&ev.isPrimary!==false&&
+   Number.isFinite(ev.timeStamp)&&ev.timeStamp>=turn.time;
+}
 function mirrorGripEvent(turn,ev,release=false){
  if(!turn||turn.aperture||!turn.turn||ev.pointerId!==turn.pointer)return false;
- // Older queued samples must not overwrite the last real angle, or end
- // a newer grip. Equal timestamps remain valid at coarse event precision.
- if(Number.isFinite(turn.time)&&Number.isFinite(ev.timeStamp)&&ev.timeStamp<turn.time)return null;
- return !document.hidden&&sameMirrorFrame(turn)&&$('viewport').hasPointerCapture?.(turn.pointer)&&
-   ev.isPrimary!==false&&ev.pointerType===turn.device&&
-   (release ? ev.button===0&&(!Number.isFinite(ev.buttons)||ev.buttons===0)
-     : !Number.isFinite(ev.buttons)||!!(ev.buttons&1));
+ // A late or different hand cannot steer or retire a newer grip. A real
+ // captured primary chord, however, ends the trial; it cannot resume
+ // merely because its secondary button was released before pointerup.
+ if(!mirrorGripIdentity(turn,ev))return null;
+ if(!cameraPageActive||document.hidden||$('world').hidden||!sameMirrorFrame(turn)||!$('viewport').hasPointerCapture?.(turn.pointer)||
+    !Number.isFinite(ev.clientX)||!Number.isFinite(ev.clientY))return false;
+ if(release)return ev.button===0&&ev.buttons===0;
+ if(!mirrorPrimarySample(ev))return false;
+ if(typeof ev.getCoalescedEvents==='function'){
+  try{if(ev.getCoalescedEvents().some(q=>mirrorGripIdentity(turn,q)&&!mirrorPrimarySample(q)))return false;}
+  catch(_){return false;}
+ }
+ return true;
 }
 function sameMirrorFrame(turn){
  const rect=$('viewport').getBoundingClientRect(),q=turn.frame;
@@ -2615,12 +2969,17 @@ function samePlacementFrame(d){
 function placementEvent(d,ev,release=false){
  if(Number.isFinite(d.time)&&Number.isFinite(ev.timeStamp)&&ev.timeStamp<d.time)return null;
  return samePlacementFrame(d)&&$('viewport').hasPointerCapture?.(d.pointer)&&
+   (!renderer||(d.surface?.hit?drawnPhysicalHit(d.surface.hit,true):drawnPhysicalPart(d.id,true)))&&
    ev.isPrimary!==false&&ev.pointerType===d.device&&
    (release?ev.button===0&&(!Number.isFinite(ev.buttons)||ev.buttons===0):
      !Number.isFinite(ev.buttons)||!!(ev.buttons&1));
 }
 function pointerStart(ev){
- if(ev.button!==0||drag)return;
+ if(receiverRead||ev.button!==0||drag)return;
+ // Recover a missed frame without reusing the press as a new grip. A
+ // later press can acquire the actually presented geometry. An existing
+ // camera gesture retains its separate pointer/viewport contract.
+ if(renderer&&!cameraPointers.size&&!poseFresh()){queue(false);return;}
  const p=pixel(ev);
  if(startSlitTravel(ev,p)||startMirrorTurn(ev,p))return;
  if(viewMode==='orbit'&&!editInOrbit&&renderer&&!ev.shiftKey){
@@ -2643,7 +3002,7 @@ function pointerStart(ev){
   $('viewport').classList.add('orbit-drag');ev.preventDefault();return;
  }
  if(cameraPointers.size)return;
- const ctx=inspection(p),o=frontPart(p,ctx);
+ const ctx=inspection(p),surface={},o=frontPart(p,ctx,surface);
  if(renderer&&!ctx?.access.canDrag){
    if(!o)return;
    // Side picks replace the editor before native focus transfer. Commit
@@ -2666,7 +3025,7 @@ function pointerStart(ev){
     renderedScene!==scene||Math.floor(rect.width)!==renderedW||Math.floor(rect.height)!==renderedH){
    ev.preventDefault();return;
  }
- drag={id:o.id,pointer:ev.pointerId,holdQuick,dx:o.x-q[0],dy:o.y-q[1],x0:p[0],y0:p[1],moved:false,
+ drag={id:o.id,pointer:ev.pointerId,holdQuick,surface,dx:o.x-q[0],dy:o.y-q[1],x0:p[0],y0:p[1],moved:false,
    renderer,view:viewMode,preset,edit:editInOrbit,camera:orbitRig,dpr:devicePixelRatio||1,
    frame:[rect.left,rect.top,rect.width,rect.height],device:ev.pointerType,time:ev.timeStamp};
  select(o.id);finish();drag.start=snapshot();
@@ -2751,6 +3110,13 @@ function pointerEnd(ev){
      if($('viewport').hasPointerCapture?.(drag.pointer))return;
    }else if(slitGripEvent(drag,ev)===null)return;
  }
+ if(drag.turn&&!drag.aperture&&ev&&ev.type!=='pointerup'){
+   // Loss retires the actually lost capture; stale notifications while a
+   // new hand holds it (including missing device fields) are harmless.
+   if(ev.type==='lostpointercapture'){
+     if($('viewport').hasPointerCapture?.(drag.pointer))return;
+   }else if(!mirrorGripIdentity(drag,ev))return;
+ }
  if(!drag.turn&&ev){
    const valid=placementEvent(drag,ev,ev.type==='pointerup');
    if(valid===null)return;
@@ -2788,6 +3154,7 @@ function pointerEnd(ev){
  if(holdQuick){syncPanel();queue(false);}
 }
 function stageKeys(e){
+ if(receiverRead){if(e.key==='Escape'){e.preventDefault();leaveReceiverRead('',true);}return;}
  if(drag){pointerEnd();if(e.key==='Escape'){e.preventDefault();return;}}
  if(e.ctrlKey||e.metaKey||e.altKey)return;
  const arrows={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,15],ArrowDown:[0,-15]};
@@ -2835,12 +3202,14 @@ controls.addEventListener('change',e=>{
 controls.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.kind==='number'){e.preventDefault();e.target.blur()}});
 }
 $('undo').addEventListener('click',undo);$('remove').addEventListener('click',remove);
+$('screen-near').addEventListener('click',toggleReceiverRead);
+$('screen-near').addEventListener('keydown',e=>{if(receiverRead&&e.key==='Escape'){e.preventDefault();leaveReceiverRead('',true);}});
 $('oblique').addEventListener('click',()=>{editInOrbit=false;view('orbit')});$('top').addEventListener('click',()=>view('top'));
 $('side').addEventListener('click',()=>view('side'));
 $('move-mode').addEventListener('click',()=>{if(!editingAccess().canDrag)return;pointerEnd();editInOrbit=!editInOrbit;syncViewUI()});
 $('zoom-in').addEventListener('click',()=>zoomBy(zoomStep));$('zoom-out').addEventListener('click',()=>zoomBy(1/zoomStep));$('camera-home').addEventListener('click',resetOrbit);
 $('viewport').addEventListener('wheel',ev=>{
- if(viewMode!=='orbit'||editInOrbit||document.activeElement!==$('viewport')||ev.ctrlKey)return;
+ if(receiverRead||viewMode!=='orbit'||editInOrbit||document.activeElement!==$('viewport')||ev.ctrlKey)return;
  ev.preventDefault();zoomBy(Math.exp(-clamp(ev.deltaY,-220,220)*.002));
 },{passive:false});
 $('screen-select').addEventListener('change',e=>{activeScreen=Number(e.target.value);screenPinned=true;queue(true)});
@@ -2859,9 +3228,9 @@ $('viewport').addEventListener('pointerdown',pointerStart);
 $('viewport').addEventListener('pointermove',pointerMove);
 for(const kind of ['pointerup','pointercancel','lostpointercapture'])$('viewport').addEventListener(kind,pointerEnd);
 $('viewport').addEventListener('keydown',stageKeys);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(drag)pointerEnd();else cancelCamera();}});
-window.addEventListener('pagehide',()=>{cameraPageActive=false;cancelCamera();});
-window.addEventListener('pageshow',()=>{cancelCamera();cameraPageActive=true;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){leaveReceiverRead();viewReceipt=null;if(drag)pointerEnd();else cancelCamera();}else queue(false);});
+window.addEventListener('pagehide',()=>{cameraPageActive=false;leaveReceiverRead();viewReceipt=null;if(drag?.turn&&!drag.aperture)pointerEnd();else cancelCamera();});
+window.addEventListener('pageshow',()=>{cancelCamera();cameraPageActive=true;queue(false);});
 window.addEventListener('scroll',()=>{if(drag&&(drag.turn?!sameMirrorFrame(drag):!samePlacementFrame(drag)))pointerEnd();if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();},true);
 window.addEventListener('blur',()=>{pointerEnd();finish()});
 function resizeBench(){if(drag&&!drag.turn&&!samePlacementFrame(drag))pointerEnd();if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();queue(false);}
@@ -2869,5 +3238,5 @@ window.addEventListener('resize',resizeBench,{passive:true});
 new ResizeObserver(resizeBench).observe($('viewport'));
 syncPanel();syncLesson();if(!makeThree())fallback();else{$('display-mode').textContent='3D 实时';view('orbit');}
 queue(true);
-window.OpticalWorkbench=Object.freeze({scene:()=>JSON.parse(JSON.stringify(scene)),result:()=>JSON.parse(JSON.stringify(lastResult||null)),view:()=>viewMode,camera:()=>({view:viewMode,...orbitRig,position:camera?.position.toArray()??null}),render:()=>renderer?'three':'plan',selected:()=>selected});
+window.OpticalWorkbench=Object.freeze({scene:()=>JSON.parse(JSON.stringify(scene)),result:()=>JSON.parse(JSON.stringify(lastResult||null)),view:()=>receiverRead?.shown?'receiver':viewMode,camera:()=>({view:receiverRead?.shown?'receiver':viewMode,...orbitRig,position:(receiverRead?.shown?receiverCamera:camera)?.position.toArray()??null}),render:()=>renderer?'three':'plan',selected:()=>selected});
 })();

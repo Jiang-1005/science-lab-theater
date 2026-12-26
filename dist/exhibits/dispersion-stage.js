@@ -935,7 +935,8 @@
     let W=1,Ht=1,dpr=0,dead=false,contextLost=false,suspended=false,drawn=false,
       qNow=null,refNow=null,qStamp='',rStamp='',key='',poseKey='',
       boundsPaths=[],anchors=Object.create(null),paths2=[[],[]],refitAfterGrip=false,
-      grabbable=[];
+      grabbable=[],travelReceipt=null;
+    const travelFaces=routeGuides.map(g=>g.rulerFace),travelInks=new Map(travelFaces.map(face=>[face,face.material.map]));
     const picker=new T.Raycaster(),pointerNdc=new T.Vector2(),screenBodies=new WeakSet(),
       lampBodies=new WeakSet(),screenSolids=[],stopRay=new T.Raycaster(),stopFrom=V(),stopDirection=V();
     function displayedSegments(ray){
@@ -959,7 +960,7 @@
       return path;
     }
     function handleContextLost(e){
-      e?.preventDefault?.();contextLost=true;drawn=false;
+      e?.preventDefault?.();contextLost=true;drawn=false;travelReceipt=null;
     }
     function handleContextRestored(){
       if(dead)return;
@@ -1083,6 +1084,88 @@
       pulseGroup.visible=count>0;
     }
 
+    // A local close look may start only on the actual currently drawn
+    // signed displacement ruler. The general full-rail camera and grip
+    // fitting rules do not participate in this optional read view.
+    const travelFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
+    const travelBox=()=>{
+      const r=canvas.getBoundingClientRect?.();
+      return r&&[r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight].every(Number.isFinite)&&
+        r.width>36&&r.height>36?{left:r.left,top:r.top,width:r.width,height:r.height,w:canvas.clientWidth,h:canvas.clientHeight}:null;
+    };
+    const sameTravelSize=(a,b)=>a&&b&&a.width===b.width&&a.height===b.height&&a.w===b.w&&a.h===b.h;
+    const travelEye=()=>({world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone(),layers:eye.layers.mask});
+    const sameTravelEye=f=>f.world.equals(eye.matrixWorld)&&f.projection.equals(eye.projectionMatrix)&&f.layers===eye.layers.mask;
+    const travelMain=()=>!renderer.getRenderTarget?.()&&!renderer.getScissorTest?.();
+    function travelSurface(face){
+      const g=face.geometry,m=face.material;
+      return {g,m,ink:m.map,inkVersion:m.map?.version,world:face.matrixWorld.clone(),layers:face.layers.mask,
+        position:g.attributes.position?.version,index:g.index?.version,size:g.index?.count??g.attributes.position?.count??0,
+        start:g.drawRange.start,count:g.drawRange.count,fields:travelFields.map(k=>m[k])};
+    }
+    function sameTravelSurface(f,face){
+      const g=face.geometry,m=face.material;
+      return !!(f&&f.g===g&&f.m===m&&f.ink===m.map&&m.map===travelInks.get(face)&&f.inkVersion===m.map.version&&
+        f.world.equals(face.matrixWorld)&&f.layers===face.layers.mask&&f.position===g.attributes.position?.version&&
+        f.index===g.index?.version&&f.size===(g.index?.count??g.attributes.position?.count??0)&&
+        f.start===g.drawRange.start&&f.count===g.drawRange.count&&travelFields.every((k,i)=>Object.is(f.fields[i],m[k])));
+    }
+    function drawTravelRuler(){
+      scene.updateMatrixWorld(true);eye.updateMatrixWorld(true);
+      const f={camera:travelEye(),surfaces:new Map(travelFaces.map(face=>[face,travelSurface(face)])),drawn:new Map()};
+      const before=scene.onBeforeRender,after=scene.onAfterRender,previous=new Map();
+      let open=false,done=false,invalid=false;
+      scene.onBeforeRender=function(owner,s,c,target){
+        before?.apply(this,arguments);
+        if(open||done||owner!==renderer||s!==scene||c!==eye||target!==null||!travelMain()||!sameTravelEye(f.camera))invalid=true;
+        open=true;
+      };
+      scene.onAfterRender=function(owner,s,c){
+        done=open&&!invalid&&owner===renderer&&s===scene&&c===eye&&travelMain()&&sameTravelEye(f.camera);open=false;
+        after?.apply(this,arguments);
+      };
+      for(const face of travelFaces){
+        const prior=face.onAfterRender;previous.set(face,prior);
+        face.onAfterRender=function(owner,s,c,g,m,group){
+          prior?.apply(this,arguments);
+          const state=f.surfaces.get(face);
+          if(this!==face||!open||invalid||owner!==renderer||s!==scene||c!==eye||!travelMain()||
+             !sameTravelEye(f.camera)||!sameTravelSurface(state,face)||g!==state.g||m!==state.m||group!==null||
+             !m.visible||!m.colorWrite||!(m.opacity>0)||g.drawRange.start!==0||!(g.drawRange.count>=state.size)||
+             !Number.isInteger(state.size)||state.size<3)return;
+          f.drawn.set(face,state.size);
+        };
+      }
+      try{renderer.render(scene,eye);}finally{
+        scene.onBeforeRender=before;scene.onAfterRender=after;
+        for(const [face,fn] of previous)face.onAfterRender=fn;
+      }
+      return done&&!invalid&&sameTravelEye(f.camera)?f:null;
+    }
+    const travelPicker=new T.Raycaster();
+    function travelRulerFocusAt(q,clientX,clientY){
+      const f=travelReceipt,r=travelBox(),gl=renderer.getContext?.();
+      if(!f||!screenGripReady()||f.q!==q||qNow!==q||f.gl!==gl||gl?.canvas!==canvas||
+         gl.isContextLost?.()!==false||renderer.info?.render?.frame!==f.frame||
+         f.buffer[0]!==gl.drawingBufferWidth||f.buffer[1]!==gl.drawingBufferHeight||f.dpr!==(root.devicePixelRatio||1)||
+         !sameTravelSize(f.box,r)||!sameTravelEye(f.draw.camera)||!travelMain()||
+         canvas.ownerDocument?.hidden||![clientX,clientY].every(Number.isFinite))return null;
+      const u=(clientX-r.left)/r.width,v=(clientY-r.top)/r.height;
+      if(u<0||u>1||v<0||v>1)return null;
+      travelPicker.setFromCamera({x:2*u-1,y:1-2*v},eye);travelPicker.near=eye.near;travelPicker.far=eye.far;
+      const solids=[];scene.traverseVisible(o=>{const m=o.material;if(o.isMesh&&m&&!Array.isArray(m)&&
+        !m.transparent&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false)solids.push(o);});
+      const hit=travelPicker.intersectObjects(solids,false)[0],face=hit?.object,count=f.draw.drawn.get(face);
+      if(!count||!sameTravelSurface(f.draw.surfaces.get(face),face)||!Number.isInteger(hit.faceIndex)||
+         hit.faceIndex<0||hit.faceIndex*3+3>count)return null;
+      const dir=eye.getWorldDirection(V()),normal=V(0,0,1).transformDirection(face.matrixWorld),
+        upright=V(0,1,0).transformDirection(face.matrixWorld);
+      if(dir.dot(normal)>=-.38||Math.abs(dir.dot(upright))>.82)return null;
+      const startScale=(eye.top-eye.bottom)/r.height,minScale=.0105;
+      if(!(startScale>minScale*1.04))return null;
+      return {side:travelFaces.indexOf(face),point:face.parent.worldToLocal(hit.point.clone()).toArray(),
+        startScale,minScale,scale:startScale,anchorX:2*u-1,anchorY:1-2*v};
+    }
     const temp=V(),p1=V();
     function frame(o,view){
       const a=view==='front'||view==='side'?{azimuth:0,elevation:0}:view==='top'?{azimuth:0,elevation:90}:
@@ -1123,6 +1206,18 @@
         mx=clamp(mx,right+rim-radius*aspect,left-rim+radius*aspect);
         my=clamp(my,hi+rim-radius,lo-rim+radius);
       }
+      const focus=view==='orbit'?o?.travelFocus:null,r=focus?travelBox():null,face=focus?travelFaces[focus.side]:null;
+      if(face&&r&&Array.isArray(focus.point)&&focus.point.length===3&&focus.point.every(Number.isFinite)&&
+          Number.isFinite(focus.scale)&&focus.startScale>focus.minScale&&focus.minScale>0){
+        // Keep this specific original local scale contact, not the global
+        // rig's crop option. A narrow viewport reads a local signed segment.
+        face.parent.updateWorldMatrix(true,true);
+        const p=face.parent.localToWorld(temp.fromArray(focus.point)).applyMatrix4(eye.matrixWorldInverse),
+          remaining=clamp(Math.log(focus.scale/focus.minScale)/Math.log(focus.startScale/focus.minScale),0,1);
+        radius=focus.scale*r.height*.5;
+        mx=p.x-focus.anchorX*remaining*radius*aspect;
+        my=p.y-focus.anchorY*remaining*radius;
+      }
       eye.left=mx-radius*aspect;eye.right=mx+radius*aspect;eye.bottom=my-radius;eye.top=my+radius;
       eye.updateProjectionMatrix();
       prismShadow.visible=eye.position.y>0;
@@ -1133,6 +1228,7 @@
         q.geometry.vertices.every(vector)&&vector(q.geometry.screen?.center)&&vector(q.geometry.screen?.normal)&&vector(q.geometry.screen?.tangent);
     }
     function render(o={}){
+      travelReceipt=null;
       if(dead||contextLost||!valid(o.solution))return false;
       const q=o.solution,view=o.view==='front'||o.view==='side'||o.view==='top'||o.view==='bottom'?o.view:'orbit',
         camera=o.camera||defaults;
@@ -1159,15 +1255,25 @@
         key=drawKey;scene.updateMatrixWorld(true);
       }
       qNow=q;refNow=o.reference;qStamp=nowStamp;rStamp=refStamp;
-      const viewKey=[view,w,h,camera.azimuth,camera.elevation,camera.zoom,camera.allowCrop].join('|');
+      const focus=Array.isArray(camera.travelFocus?.point)&&camera.travelFocus.point.length===3?camera.travelFocus:null;
+      const viewKey=[view,w,h,camera.azimuth,camera.elevation,camera.zoom,camera.allowCrop,
+        focus?[focus.side,...focus.point,focus.scale].join(':'):''].join('|');
       if(o.holdFrame===true&&viewKey===poseKey){
         if(changed)refitAfterGrip=true;
       }else if(changed||viewKey!==poseKey||refitAfterGrip){
         frame(camera,view);poseKey=viewKey;refitAfterGrip=false;
       }
       paintCursor(o.pulse);
-      renderer.render(scene,eye);drawn=true;
-      return true;
+      if(view==='orbit'&&!focus){
+        const gl=renderer.getContext?.(),before=renderer.info?.render?.frame,box=travelBox(),ratio=root.devicePixelRatio||1,
+          buffer=[gl?.drawingBufferWidth,gl?.drawingBufferHeight],draw=drawTravelRuler(),after=renderer.info?.render?.frame,nextBox=travelBox();
+        if(draw&&gl&&renderer.getContext?.()===gl&&gl.canvas===canvas&&gl.isContextLost?.()===false&&
+            Number.isFinite(before)&&Number.isFinite(after)&&after>before&&renderer.info?.render?.triangles>0&&
+            sameTravelSize(box,nextBox)&&box.left===nextBox.left&&box.top===nextBox.top&&ratio===(root.devicePixelRatio||1)&&
+            buffer[0]>1&&buffer[1]>1&&buffer[0]===gl.drawingBufferWidth&&buffer[1]===gl.drawingBufferHeight)
+          travelReceipt={q,gl,frame:after,box,buffer,dpr:ratio,draw};
+      }else renderer.render(scene,eye);
+      drawn=true;return true;
     }
     function project(x,y=0,z=0){
       if(dead||contextLost||suspended||!drawn)return null;
@@ -1223,7 +1329,7 @@
         left:rect.left,top:rect.top,width:rect.width,height:rect.height,layoutW:W,layoutH:Ht};
     }
     function destroy(){
-      if(dead)return;dead=true;drawn=false;
+      if(dead)return;dead=true;drawn=false;travelReceipt=null;
       canvas.removeEventListener?.('webglcontextlost',handleContextLost);
       canvas.removeEventListener?.('webglcontextrestored',handleContextRestored);
       qNow=refNow=null;boundsPaths=[];paths2=[[],[]];anchors=Object.create(null);grabbable=[];screenSolids.length=0;
@@ -1232,7 +1338,7 @@
       renderer.dispose();
       if(canvas.style)canvas.style.background=old??'';
     }
-    return Object.freeze({render,project,pickScreen,pickLamp,screenGripReady,destroy});
+    return Object.freeze({render,project,pickScreen,pickLamp,screenGripReady,travelRulerFocusAt,destroy});
   }
   return Object.freeze({create,defaults,scaleMM:MM,halfPrismDepth:THICK});
 });

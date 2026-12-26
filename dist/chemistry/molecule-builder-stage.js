@@ -24,6 +24,7 @@
     try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
     renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xf3f7ec,0);
     if(renderer.shadowMap)renderer.shadowMap.enabled=false;
+    const display=root.ChemistryPresentation.create(renderer,canvas);
     const prior=canvas.style?.background;
     if(canvas.style)canvas.style.background='radial-gradient(ellipse at 46% 35%,#fffff4 0%,#f1f7ed 58%,#e6f2e8 100%)';
     const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.024,125),assets=new Set();
@@ -228,6 +229,57 @@
         shownAtMost:MAX,anInvalidDrawingRemainsADraft:true,doesNotClaimStability:true};
     }
 
+    // A protractor belongs to the plane through the three selected nuclei.
+    // Its radius is a drawing aid and does not encode a physical bond length.
+    const ruler=group(model,'bond-protractor'),rim=basic('#a44719'),
+      wash=basic('#f1a053',{transparent:true,opacity:.34,depthWrite:false,side:T.DoubleSide});
+    const faceNormal=new T.Vector3(),faceUp=new T.Vector3();
+    let activeAngle=null,reading=null;
+    function measureAngle(o){
+      const angle=o.result?.status==='matched'?o.result.model?.angles?.[o.angleIndex]:null;
+      ruler.visible=!!angle;reading=null;
+      if(angle===activeAngle)return;
+      activeAngle=angle;
+      for(const part of [...ruler.children]){
+        if(part.geometry!==rod){assets.delete(part.geometry);part.geometry.dispose();}
+        part.removeFromParent();
+      }
+      if(!angle)return;
+      const {a,center,b}=angle,c=atomMap.get(center).g.position;
+      const u=atomMap.get(a).g.position.clone().sub(c).normalize(),
+        v=atomMap.get(b).g.position.clone().sub(c).normalize();
+      faceNormal.crossVectors(u,v);
+      const theta=Math.atan2(faceNormal.length(),u.dot(v));
+      // A straight angle has no unique plane. Pick one containing both bonds.
+      if(faceNormal.lengthSq()<1e-14)faceNormal.crossVectors(u,Math.abs(u.y)<.9?axisUp:new T.Vector3(0,0,1));
+      faceNormal.normalize();
+      const tangent=new T.Vector3().crossVectors(faceNormal,u);
+      faceUp.copy(u).multiplyScalar(Math.cos(theta/2)).addScaledVector(tangent,Math.sin(theta/2));
+      ruler.position.copy(c);
+      ruler.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(u,tangent,faceNormal));
+      const radius=.57;
+      mesh(ruler,keep(new T.RingGeometry(.413,radius,72,1,0,theta)),wash,'angle-sector');
+      mesh(ruler,keep(new T.TorusGeometry(radius,.014,9,72,theta)),rim,'angle-rim');
+      const at=(t,r)=>new T.Vector3(r*Math.cos(t),r*Math.sin(t),0);
+      for(let d=15;d<theta*180/PI-2;d+=15){
+        const t=d*PI/180;
+        placeRod(mesh(ruler,rod,rim,'angle-graduation'),at(t,d%45?.53:.486),at(t,radius),.009);
+      }
+      ruler.userData={a,center,b,degrees:theta*180/PI};
+    }
+    function readProjection(){
+      if(!ruler.visible)return;
+      const {a,b,center,degrees}=ruler.userData;
+      const xy=id=>{
+        const v=atomMap.get(id).g.getWorldPosition(new T.Vector3()).project(camera);
+        return new T.Vector2(v.x*W*.5,v.y*He*.5);
+      };
+      const c=xy(center),first=xy(a).sub(c),second=xy(b).sub(c);
+      // In an end-on view the projected direction is undefined at pixel scale.
+      const projected=Math.min(first.length(),second.length())<2?null:
+        Math.atan2(Math.abs(first.cross(second)),first.dot(second))*180/PI;
+      reading={degrees,projected};
+    }
     const gathered=[],P=new T.Vector3(),Q=new T.Vector3(),S=new T.Vector3(),camRot=new T.Quaternion(),move=new T.Vector3();
     function frame(o){
       const c=o.camera??{},view=o.view??'orbit',as=W/He;
@@ -235,7 +287,9 @@
       for(const atom of shown)if(!atom.degenerate){X+=atom.g.position.x;Y+=atom.g.position.y;Z+=atom.g.position.z;n++;}
       if(n){X/=n;Y/=n;Z/=n;}
       const goal=[X,Y,Z];
-      if(view==='top'){camera.position.set(X,Y+28,Z);camera.up.set(0,0,-1);}
+      if(view==='plane'&&ruler.visible){
+        camera.position.set(X,Y,Z).addScaledVector(faceNormal,28);camera.up.copy(faceUp);
+      }else if(view==='top'){camera.position.set(X,Y+28,Z);camera.up.set(0,0,-1);}
       else if(view==='front'||view==='side'){camera.position.set(X+(view==='side'?28:0),Y,Z+(view==='side'?0:28));camera.up.set(0,1,0);}
       else{
         const p=Orbit.pose({azimuth:finite(c.azimuth,defaults.azimuth),elevation:finite(c.elevation,defaults.elevation)},goal,28);
@@ -247,6 +301,7 @@
       gathered.length=0;
       for(const at of shown)if(!at.degenerate)gathered.push([at.g.position,at.radius*1.15]);
       for(const v of domainNodes)gathered.push([v.g.position,v.lobe.scale.y]);
+      if(ruler.visible)gathered.push([ruler.position,.59]);
       if(!gathered.length)gathered.push([new T.Vector3(X,Y,Z),.85]);
       for(const [p,r] of gathered){
         const x=matrix[0]*p.x+matrix[4]*p.y+matrix[8]*p.z+matrix[12],
@@ -304,6 +359,19 @@
         data.push({n,px:p[0],py:p[1],pr,y:0});
       }
       if(!labelShown||!data.length)return;
+      // Reserve the projected measuring arc, even when the centre atom's
+      // preferred label position falls in the gap between the two bonds.
+      const marks=[];
+      if(ruler.visible){
+        const sweep=ruler.userData.degrees*PI/180;
+        ruler.updateMatrixWorld(true);
+        for(let i=0;i<=48;i++){
+          const t=i*sweep/48,point=Q.set(.57*Math.cos(t),.57*Math.sin(t),0).applyMatrix4(ruler.matrixWorld);
+          const [px,py]=css(P,point),pr=.032/f.worldPerPx;
+          marks.push({px,py,pr});x0=Math.min(x0,px-pr);x1=Math.max(x1,px+pr);
+        }
+      }
+      const obstacles=data.concat(marks);
       const hh=f.labelH*.5,xL=clamp(x0-half-12,half+9,W*.5-half-8),xR=clamp(x1+half+12,W*.5+half+8,W-half-9);
       const endXLeft=xL+half-1,endXRight=xR-half+1;
       const topo=new Map();
@@ -318,7 +386,7 @@
       }
       function isClear(atom,A,B){
         const dx=B[0]-A[0],dy=B[1]-A[1],span=dx*dx+dy*dy;
-        return data.every(other=>{
+        return obstacles.every(other=>{
           if(other===atom)return true;
           const q=span<1e-5?0:clamp(((other.px-A[0])*dx+(other.py-A[1])*dy)/span,0,1);
           return Math.hypot(other.px-(A[0]+q*dx),other.py-(A[1]+q*dy))>=other.pr+1.6;
@@ -353,7 +421,7 @@
         if(a.px-half<xL+half+9||a.px+half>xR-half-9)continue;
         for(const sign of (a.py>=He*.44?[-1,1]:[1,-1])){
           const y=a.py+sign*(a.pr+hh+12),end=[a.px,y-sign*hh],start=fromSphere(a,end);
-          if(y-hh<9||y+hh>He-9||data.some(p=>diskBox(p,a.px,y))||
+          if(y-hh<9||y+hh>He-9||obstacles.some(p=>diskBox(p,a.px,y))||
              centered.some(o=>Math.abs(o.x-a.px)<2*half+7&&Math.abs(o.y-y)<2*hh+7)||!isClear(a,start,end))continue;
           dock(a,a.px,y,sign<0?'above':'below',[start,end,end]);
           centered.push({x:a.px,y});used.add(a);break;
@@ -380,37 +448,43 @@
         }
       }
     }
+    const hasPresented=()=>!dead&&ready&&display.current();
     function render(o={}){
+      ready=false;reading=null;display.revoke();
       if(dead)return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
         d=Math.min(root.devicePixelRatio||1,w>=850?1.45:1.62);
       if(w!==W||h!==He||d!==Dpr){W=w;He=h;Dpr=d;renderer.setPixelRatio(d);renderer.setSize(w,h,false);}
       labelShown=o.showLabels!==false;
       const state=resolve(o);sync(state);
+      measureAngle(o);
       const f=frame(o);if(!f)return false;
       placeUI(f,o.selected);
       scene.userData={controlsDoNotSynthesizeAnyGeometry:true,fullyThreeDimensional:true,
         atomCount:shown.length,bondCount:bondNodes.length,displayLoneDomains:domainNodes.length,
         mathDraftIsNotASpecifiedMolecule:!state.matched};
-      scene.updateMatrixWorld(true);ready=true;renderer.render(scene,camera);return true;
+      scene.updateMatrixWorld(true);
+      ready=display.submit(scene,camera,W,He,Dpr);
+      if(ready)readProjection();
+      return true;
     }
     function pick(clientX,clientY){
-      if(dead||!ready||!Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
+      if(!hasPresented()||!Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
       const r=canvas.getBoundingClientRect?.()??{left:0,top:0,width:W,height:He},x=clientX-r.left,y=clientY-r.top;
       if(!r.width||!r.height||x<0||x>r.width||y<0||y>r.height)return null;
       cursor.set(2*x/r.width-1,1-2*y/r.height);ray.setFromCamera(cursor,camera);
       const hit=ray.intersectObjects(validMesh,false)[0];return hit?.object?.userData?.atomId??null;
     }
     function project(id){
-      if(dead||!ready)return null;
+      if(!hasPresented())return null;
       const atom=atomMap.get(id);if(!atom?.g.visible)return null;
       const out=css(P,atom.g.position),rect=canvas.getBoundingClientRect?.()??{left:0,top:0,width:W,height:He},
         x=rect.left+out[0]*rect.width/W,y=rect.top+out[1]*rect.height/He;
       return {x,y,visible:out[0]>=0&&out[0]<=W&&out[1]>=0&&out[1]<=He&&Math.abs(out[2])<=1,selectable:pick(x,y)===id};
     }
-    function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(g=>g.dispose());assets.clear();renderer.dispose();
+    function destroy(){if(dead)return;dead=true;display.destroy();scene.clear();assets.forEach(g=>g.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=prior??'';}
-    return Object.freeze({render,pick,project,destroy});
+    return Object.freeze({render,pick,project,destroy,hasPresented,angleReading:()=>hasPresented()?reading:null});
   }
   return Object.freeze({create,defaults});
 });

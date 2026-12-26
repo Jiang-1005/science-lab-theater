@@ -437,6 +437,14 @@
     });
     const refLabel=put(overlay,new T.Sprite(keep(new T.SpriteMaterial({map:referenceTx,transparent:true,depthWrite:false,depthTest:false}))));
     refLabel.name='critical-reference-plain-label';refLabel.renderOrder=112;
+    // In the section plane the two outgoing unit vectors are perpendicular
+    // at Brewster incidence. Rotate a real, two-legged square from +X onto
+    // the transmitted direction. Its other leg then lands on the reflection.
+    const square=group(arcs,'Brewster right angle between visible beams');
+    const cornerInk=basic('#884b28',{...clear,opacity:.97}),leg=.52;
+    for(const [a,b] of [[[leg,0,0],[leg,leg,0]],[[0,leg,0],[leg,leg,0]]])
+      tube(square,'right angle index',.019,cornerInk,a,b).renderOrder=31;
+    square.visible=false;
     const angleTypes=[
       ['incident',-.99,1,inInk,1.20,'i'],['reflected',.99,1,rInk,1.45,'r'],
       ['transmitted',1,-1,tInk,1.74,'t']
@@ -508,6 +516,7 @@
     let previousLabel=null;
     function badgeText(state,reflect,transmit,projectionGap){
       const [first,second]={
+        brewster:['无反射','布儒斯特角 · p 偏振全透射'],
         direct:['直通','同折射率，方向不变'],
         refracts:['有折射',projectionGap!==null&&projectionGap<1?'投影重叠，仍有透过':
           reflect>0&&reflect<=SOFT_VISIBLE?'极弱反射低于图示分辨':'实线进入介质 2'],
@@ -588,12 +597,23 @@
       // Protect the entire visible section (including the direction cones),
       // not just the transmitted exit. Real hardware still occludes normally.
       const box=[],paths=[],joint=screen(V()),pad=Math.max(3,.078/f.px+1),hardware=[];
-      let preserve=null,fixed=null;
+      let preserve=null,fixed=null,ink=null,quick=false;
       // The frontal bronze index is a genuine control; its projected
       // visible metal must not be painted over by screen-facing labels.
       // Keep the existing original placement first. Only if it touches
       // the actual cursor, reflow the labels that would have been shown.
       if(gauge.visible){
+        // Reserve the printed five-degree numbers too. Thin projected
+        // slices follow the arc without blocking its whole empty quadrant.
+        gauge.updateWorldMatrix(true,false);
+        for(let d=0;d<=90;d+=5){
+          const corners=[];
+          for(const a of [d-2.5,d,d+2.5])for(const r of [3.14,rOut])
+            corners.push(screen(V(...dialPoint(a,r,.019)).applyMatrix4(gauge.matrixWorld)));
+          const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
+          const l=Math.min(...xs),r=Math.max(...xs),u=Math.min(...ys),b=Math.max(...ys);
+          hardware.push({x:(l+r)/2,y:(u+b)/2,w:r-l,h:b-u,pad:1});
+        }
         grip.updateWorldMatrix(true,true);
         grip.traverseVisible(m=>{
           if(!m.isMesh)return;
@@ -611,6 +631,7 @@
       for(const ob of Object.values(beams))if(ob.valid)
         reserve(V(...(ob.id==='incident'?ob.g.userData.from:ob.g.userData.to)),ob.label);
       if(dotted.visible)reserve(V(BX,0,0),refLabel);
+      if(square.visible)reserve(V(leg,leg,0).applyQuaternion(square.quaternion));
       if(datum.visible){reserve(V(0,3.106,.006));reserve(V(0,-2.923,.006));}
       // Keep the name on its own side of the projected optical section. Near
       // edge-on that section collapses: use both real 3D volumes, not "up".
@@ -649,18 +670,21 @@
           return fits(x,y)&&fits(x+W*(99/441-.5),y+H*(65/127-.5))&&fits(x+W*(307/441-.5),y+H*(64/127-.5));
         };
       }
+      function coversSegment(s,x,y,a,b){
+        const X=x-s.x,Y=y-s.y;
+        return !(Math.abs(X)>a+Math.abs(s.dx)||Math.abs(Y)>b+Math.abs(s.dy)||
+          Math.abs(X*s.dy-Y*s.dx)>a*Math.abs(s.dy)+b*Math.abs(s.dx));
+      }
       function put2(sprite,anchor,W,H,tries){
         if(fixed?.has(sprite))return;
         if(preserve&&!preserve.has(sprite)){sprite.visible=false;return;}
         const [x,y]=screen(anchor),limitY=height-f.band-4-H*.5,minY=H*.5+6,
           inX=u=>clamp(u,W*.5+7,width-W*.5-7),inY=u=>clamp(u,minY,limitY),
           a=W*.5+pad,b=H*.5+pad;
-        // Separating axes: the two card axes and the segment's normal.
-        const clear=(xx,yy)=>paths.every(s=>{
-          const X=xx-s.x,Y=yy-s.y;
-          return Math.abs(X)>a+Math.abs(s.dx)||Math.abs(Y)>b+Math.abs(s.dy)||
-            Math.abs(X*s.dy-Y*s.dx)>a*Math.abs(s.dy)+b*Math.abs(s.dx);
-        });
+        // The older light/normal clearance is unchanged; a one-pixel
+        // angle engraving needs only its own ink margin, not the cone width.
+        const clear=(xx,yy)=>paths.every(s=>!coversSegment(s,xx,yy,a,b))&&
+          (!ink||!ink.covers(xx,yy,W,H));
         const mark=paths.find(s=>s.tag===sprite),
           medium=sprite===nCards.n1.mark||sprite===nCards.n2.mark?mediumGuard(sprite,W,H):null,
           angleCard=preserve?angleObjects.find(a=>a.sprite===sprite):null;
@@ -684,8 +708,28 @@
           if(mark&&paths.some(s=>s.tag&&s!==mark&&distance(s,u,v)+8<d))return false;
           best=[u,v];score=cost;return true;
         }
-        for(const [dx,dy] of tries)if(tryAt(x+dx,y+dy))break;
-        if(!best&&preserve){
+        // During the small, critical-only repair, retain the last physical
+        // layout wherever possible. For touched plaques try nearby edges
+        // and progressively farther slide positions; ordinary frames retain
+        // their original search and ray/medium/angle ownership checks.
+        const orig=ink?.original.get(sprite);
+        if(orig)tryAt(orig.x,orig.y,true);
+        if(!best)for(const [dx,dy] of tries)if(tryAt(x+dx,y+dy))break;
+        if(!best&&orig&&quick){
+          const short=(u,v)=>tryAt(u,v,true),cw=W*.5,ch=H*.5,
+            [lo,hi,tp,bm]=ink.bounds,air=1.28;
+          for(const [u,v] of [[orig.x,bm+ch+air],[orig.x,tp-ch-air],[hi+cw+air,orig.y],[lo-cw-air,orig.y]])
+            if(short(u,v))break;
+          if(!best)for(const r of box){
+            const dx=(r.w+W)*.5+(r.pad??4)+.02,dy=(r.h+H)*.5+(r.pad??4)+.02;
+            if(short(orig.x,r.y+dy)||short(orig.x,r.y-dy)||short(r.x+dx,orig.y)||short(r.x-dx,orig.y))break;
+          }
+          if(!best)for(const r of [3,6,10,16,23,32,44,58,76,96]){
+            if(short(orig.x,orig.y+r)||short(orig.x,orig.y-r)||short(orig.x+r,orig.y)||short(orig.x-r,orig.y)||
+              short(orig.x+r,orig.y+r)||short(orig.x-r,orig.y+r)||short(orig.x+r,orig.y-r)||short(orig.x-r,orig.y-r))break;
+          }
+        }
+        if(!best&&preserve&&!quick){
           // Most obstructed cards need only slide past an actual obstacle
           // edge. Test those exact free coordinates first, rather than
           // walking a large equal-grid ring on every pointer movement.
@@ -725,7 +769,7 @@
             }
           }
         }
-        if(!best&&!fixed&&(mark||medium||angleCard)){
+        if(!best&&!quick&&!fixed&&(mark||medium||angleCard)){
           // Only in the necessary front-control reflow, seek a nearby
           // angle within its own quadrant or its own projected medium.
           // Preserve the original path/medium checks in both passes.
@@ -749,17 +793,22 @@
         mediaW=Math.min(139,width*.321),mediaH=mediaW*.279,
         wr=Math.min(72,width*.155),hr=wr*.360,
         wa=anglePlateWidth(width),ha=wa*.393;
+      let referenceFirst=false;
+      function putCriticalReference(){
+        if(dotted.visible){
+          const br=Math.min(155,width*.40);
+          put2(refLabel,V(BX*.69,0,0),br,br*.240,[[0,28],[0,-30],[-25,40],[21,-51]]);
+        }else refLabel.visible=false;
+      }
       function placeExisting(){
+      if(referenceFirst)putCriticalReference();
       put2(nCards.n1.mark,p1,mediaW,mediaH,[[24,-9],[-9,17],[43,18]]);
       put2(nCards.n2.mark,p2,mediaW,mediaH,[[-36,12],[0,-12],[-20,-39]]);
       for(const ob of Object.values(beams)){
         if(ob.valid)put2(ob.label,ob.anchor,wr,hr,[[0,-19],[23,-13],[-17,-17],[12,19],[-29,17],[0,31]]);
         else ob.label.visible=false;
       }
-      if(dotted.visible){
-        const br=Math.min(155,width*.40);
-        put2(refLabel,V(BX*.69,0,0),br,br*.240,[[0,28],[0,-30],[-25,40],[21,-51]]);
-      }else refLabel.visible=false;
+      if(!referenceFirst)putCriticalReference();
       for(const n of angleObjects){
         if(n.theta===null||!n.sprite.userData?.fromNormal){n.sprite.visible=false;continue;}
         const side=n.x,dy=-n.y;
@@ -777,6 +826,45 @@
         box.length=0;box.push(...hardware,...stationary);placeExisting();
         if([...preserve].some(s=>!s.visible)){
           fixed=null;box.length=0;box.push(...hardware);placeExisting();
+        }
+      }
+      // A critical ray has no transmitted power. Its existing 90-degree
+      // annotation is still a real arc from the normal to the interface.
+      // Only when an already-visible plate would cover this printed arc
+      // move the offender; do not change the geometry, the camera, the
+      // incidence control or the earlier arrangement of unrelated cards.
+      const criticalArc=angleObjects[2];
+      if(dotted.visible&&criticalArc.l.visible){
+        const attr=criticalArc.p,points=[],stroke=[],v=V();criticalArc.l.updateWorldMatrix(true,false);
+        for(let i=0;i<attr.count;i+=3)points.push(screen(v.fromBufferAttribute(attr,i).applyMatrix4(criticalArc.l.matrixWorld)));
+        for(let i=1;i<points.length;i++){
+          const [a,b]=[points[i-1],points[i]];
+          stroke.push({x:(a[0]+b[0])*.5,y:(a[1]+b[1])*.5,dx:(b[0]-a[0])*.5,dy:(b[1]-a[1])*.5,criticalInk:true});
+        }
+        const xs=points.map(v=>v[0]),ys=points.map(v=>v[1]),
+          bounds=[Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)],
+          covers=(x,y,w,h)=>{const a=w*.5+1.25,b=h*.5+1.25;
+            return x+a>=bounds[0]&&x-a<=bounds[1]&&y+b>=bounds[2]&&y-b<=bounds[3]&&
+              stroke.some(s=>coversSegment(s,x,y,a,b));};
+        const placed=box.filter(r=>r.sprite),overArc=r=>covers(r.x,r.y,r.w,r.h);
+        if(placed.some(overArc)){
+          const original=placed.map(r=>[r.sprite,r.sprite.position.clone(),r.sprite.scale.clone()]);
+          preserve=new Set(placed.map(r=>r.sprite));const staticCards=placed.filter(r=>!overArc(r)),
+            missing=()=>[...preserve].some(s=>!s.visible);
+          ink={bounds,covers,original:new Map(placed.map(r=>[r.sprite,r]))};quick=true;
+          fixed=new Set(staticCards.map(r=>r.sprite));box.length=0;box.push(...hardware,...staticCards);placeExisting();
+          if(missing()){
+            referenceFirst=true;fixed=null;box.length=0;box.push(...hardware);placeExisting();
+          }
+          if(missing()){
+            quick=false;box.length=0;box.push(...hardware);placeExisting();
+          }
+          // A very narrow edge-on view may not have room for everything.
+          // Never buy an unbroken arc by discarding a previously readable
+          // science label or by covering the active bronze index.
+          if([...preserve].some(s=>!s.visible)){
+            for(const [s,p,z] of original){s.visible=true;s.position.copy(p);s.scale.copy(z);}
+          }
         }
       }
     }
@@ -821,12 +909,14 @@
         mediumNumber(nCards.n1,qN1,q.paramsExact?.n1,labels?.n1);
         mediumNumber(nCards.n2,qN2,q.paramsExact?.n2,labels?.n2);
         const s=r.c?'critical':r.full?'total':r.unresolved?'unresolved':r.matched?'direct':goodT?'refracts':'weak-transmission';
-        active={...r,visibleState:s,goodR};
+        active={...r,visibleState:q.mode==='brewster'&&q.polarization==='p'?'brewster':s,goodR,goodT};
       }
       if(!active)return false;
       gauge.visible=o.view==='front'||o.view==='scale';pivot.rotation.z=toRad(q.angle);
       datum.visible=o.showNormal!==false;
       const opt=o.showAngles!==false;
+      square.visible=opt&&q.mode==='brewster'&&active.goodR&&active.goodT;
+      if(square.visible)square.rotation.z=Math.atan2(active.refracted[1],active.refracted[0]);
       setAngle(angleObjects[0],active.I,opt,'incident',false,nearNormalPlate(q,'i',active.I));
       setAngle(angleObjects[1],active.R,opt&&active.goodR,'reflected',false,reflectedNearCriticalLabel(q,width)??nearNormalPlate(q,'r',active.R));
       setAngle(angleObjects[2],active.c?90:active.A,opt&&!active.full&&(active.c||active.refracted!==null),active.c?'critical':'transmitted',active.positiveCriticalGap,nearNormalPlate(q,'t',active.A));

@@ -27,7 +27,15 @@
     try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
     renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xecf6ed,0);
     if(renderer.shadowMap)renderer.shadowMap.enabled=false;
-    const previous=canvas.style?.background;
+    const previous=canvas.style?.background,originalAria=canvas.getAttribute?.('aria-label');
+    let localMeniscus=false;
+    function readWindow(on){
+      if(on===localMeniscus)return;localMeniscus=on;
+      if(canvas.dataset){if(on)canvas.dataset.meniscusWindow='local';else delete canvas.dataset.meniscusWindow;}
+      if(on)canvas.setAttribute?.('aria-label','平视液面附近的原量筒刻度；显示局部，正面可看全台。');
+      else if(originalAria!=null)canvas.setAttribute?.('aria-label',originalAria);
+      else canvas.removeAttribute?.('aria-label');
+    }
     if(canvas.style)canvas.style.background='radial-gradient(ellipse at 49% 30%,#fffef1 0%,#f1f8ee 63%,#e8f3eb 100%)';
     const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.031,119),assets=new Set();
     const keep=g=>{assets.add(g);return g;};
@@ -126,7 +134,7 @@
     caseBase(scale,'brushed-weighing-pan',4.99,4.49,.31,.14,silver,.724);
     rod(scale,'scale-actual-pan',2.53,.041,silver,0,REST-.0205,0);
     ring(scale,'tray-machining',2.43,.008,pale,0,REST-.006,0);
-    const massMap=map(704,249);
+    const massFaces=new Map(),massMap=map(704,249);
     // The whole bench minifies this face by more than 20× along the tilted
     // short axis; bilinear texels alone drop strokes between pixels.
     massMap.minFilter=T.LinearMipmapLinearFilter;massMap.generateMipmaps=true;
@@ -153,7 +161,7 @@
       p.renderOrder=3;
       block(bevel,'control-lip-left',.277,.127,.211,cream,-2.65,-.016,.191);
       block(bevel,'control-lip-right',.277,.127,.211,cream,2.65,-.016,.191);
-      p.userData={mayReadWhenDryOnly:true};
+      p.userData={mayReadWhenDryOnly:true};massFaces.set(sign,p);
     }
     // Match the recorded dry-mass precision; the texture is an instrument,
     // not a separately rounded observation. Keep the unloaded 0.0 notation.
@@ -422,7 +430,45 @@
 
     const spot=new T.Vector3(),shift=new T.Vector3(),viewDirection=new T.Vector3();
     let width=1,height=1,dpr=0,disposed=false,snapshot=null,readY=CENTER_ZERO;
+    // Look at the actual LCD that was touched. Frame that balance and its
+    // real dry specimen, without magnifying or replacing the LCD texture.
+    let cachedBalanceFit=null;
+    function frameBalance(sign){
+      const f=massFaces.get(sign);if(!f)return false;
+      rig.updateMatrixWorld(true);
+      const centre=f.getWorldPosition(new T.Vector3()),axis=new T.Vector3(0,0,1).transformDirection(f.matrixWorld);
+      camera.position.copy(centre).addScaledVector(axis,55);
+      camera.up.set(0,1,0).transformDirection(f.matrixWorld);
+      camera.lookAt(centre);camera.updateMatrixWorld(true);
+      const box=new T.Box3(),v=new T.Vector3(),aspect=width/height;
+      function fit(sampleCeiling){
+        let L=Infinity,U=-Infinity,B=Infinity,P=-Infinity;
+        for(const part of [scale,sample])part.traverseVisible(n=>{
+          if(!n.isMesh||n===shadeScale||!n.geometry)return;
+          if(!n.geometry.boundingBox)n.geometry.computeBoundingBox();
+          box.copy(n.geometry.boundingBox);
+          for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+            v.set(x,y,z).applyMatrix4(n.matrixWorld);
+            if(part===sample)v.y=Math.min(v.y,sampleCeiling);
+            v.applyMatrix4(camera.matrixWorldInverse);L=Math.min(L,v.x);U=Math.max(U,v.x);B=Math.min(B,v.y);P=Math.max(P,v.y);
+          }
+        });
+        return {half:Math.max((U-L)/(1.85*aspect),(P-B)/1.85,1),x:(L+U)/2,y:(P+B)/2};
+      }
+      const key=[sign,width,height,sample.userData.heightCm].join('|');
+      if(cachedBalanceFit?.key!==key){
+        const entire=fit(Infinity);
+        // Only when a very tall sample makes the LCD tiny in this close-up,
+        // prioritize the intact tray, its contact and the original readout.
+        // The upper specimen is naturally cropped, never hidden or resized.
+        cachedBalanceFit={key,...(height/(2*entire.half)*.50>=17?entire:fit(REST+2.15))};
+      }
+      const {x,y,half}=cachedBalanceFit;
+      camera.left=x-half*aspect;camera.right=x+half*aspect;camera.bottom=y-half;camera.top=y+half;camera.updateProjectionMatrix();
+      readWindow(false);shadeScale.visible=shadeTube.visible=true;guide.visible=false;return true;
+    }
     function frame(o,q){
+      if(o.view==='balance'&&q.phase==='awaiting-mass'&&frameBalance(o.lcdSide))return;
       const c=o.camera??{},which=o.view||'orbit',cap=q.params.capacity,topY=rim(cap)+7.81,aspect=width/height,
         target=which==='meniscus'?[CX+1.16,level(q.cylinderReading),0]:[.34,topY*.47,0];
       if(which==='front'||which==='side'||which==='meniscus'){
@@ -448,9 +494,25 @@
       const factor=clamp(finite(c.zoom,1),.68,2.55),
         wPad=which==='meniscus'?(.94):(width<480?.93:.91),hPad=which==='meniscus'?.89:.91,
         halfW=(U-L)/(2*aspect),halfH=(P-B)*.5,
-        framing=Math.max(halfW/wPad,halfH/hPad,2.0),
-        minSafe=Math.max(halfW/.97,halfH/.97,1.75),
-        F=which==='meniscus'?framing:c.allowCrop?framing/factor:Math.max(minSafe,framing/factor),
+        originalFraming=Math.max(halfW/wPad,halfH/hPad,2.0),
+        minSafe=Math.max(halfW/.97,halfH/.97,1.75);
+      let framing=originalFraming,local=false;
+      // Keep the whole graduated cylinder on adequate displays. When its
+      // real ink / 5 mL spacing would be too small, reserve a 100 mL local
+      // band around the current lowest meniscus. Fit the original vessel
+      // and scale horizontally, never replace their calibration or ink.
+      if(which==='meniscus'&&height/(2*framing)<25){
+        const lo=clamp(q.cylinderReading-50,0,cap-100),hi=lo+100,
+          lowY=level(lo)-.70,highY=level(hi)+.70,
+          candidate=Math.max(halfW/wPad,(highY-lowY)/(2*hPad),2.0);
+        // The conservative original glyph height is .40 model cm; only
+        // offer this crop if its projection can preserve at least 10 px.
+        if(height/(2*candidate)>=25){
+          framing=candidate;B=lowY-target[1];P=highY-target[1];local=true;
+        }
+      }
+      readWindow(local);
+      const F=which==='meniscus'?framing:c.allowCrop?framing/factor:Math.max(minSafe,framing/factor),
         screenX=(L+U)*.5,screenY=(B+P)*.5;
       const physicalLift=which==='meniscus'?0:screenY,offset=screenY-physicalLift;
       shift.set(a[0]*screenX+a[1]*physicalLift,a[4]*screenX+a[5]*physicalLift,a[8]*screenX+a[9]*physicalLift);
@@ -484,11 +546,45 @@
         !a.eye.equals(camera.matrixWorld)||!a.lens.equals(camera.projectionMatrix)){shownFrame=null;return null;}
       return b;
     }
+    // Hit-test only the presented scene; a rail, housing or far panel is
+    // not a hit on the film. Shared draw receipt also retires stale frames.
+    function balanceFaceAt(q,x,y){
+      const shown=presented(q);if(!shown||q.phase!=='awaiting-mass'||![x,y].every(Number.isFinite))return 0;
+      const r=shown.rect,nx=(x-r.left)/r.width,ny=(y-r.top)/r.height;
+      if(nx<0||nx>=1||ny<0||ny>=1)return 0;
+      const ray=new T.Raycaster();ray.setFromCamera({x:nx*2-1,y:1-ny*2},camera);
+      for(const i of ray.intersectObject(scene,true)){
+        const n=i.object,m=Array.isArray(n.material)?n.material[i.face?.materialIndex]:n.material;
+        if(!n.isMesh||!m||!m.visible||m.transparent||m.depthWrite===false||m.colorWrite===false||m.opacity<.999)continue;
+        let visible=true;for(let p=n;p;p=p.parent)if(!p.visible){visible=false;break;}if(!visible)continue;
+        return n===massFaces.get(1)?1:n===massFaces.get(-1)?-1:0;
+      }return 0;
+    }
+    function visibleBalanceFace(q){
+      const d=presented(q);if(!d||q.phase!=='awaiting-mass')return 0;const r=d.rect;
+      for(const [sign,f]of massFaces)for(const [x,y]of [[0,0],[-.28,0],[.28,0]]){
+        const p=f.localToWorld(new T.Vector3(x,y,0)).project(camera);
+        if(balanceFaceAt(q,r.left+(p.x+1)*r.width/2,r.top+(1-p.y)*r.height/2)===sign)return sign;
+      }return 0;
+    }
     function frontShown(q){return shownFrame?.front?presented(q):null;}
+    // In free view, the original vertical carriage must have a legible travel
+    // on this particular rendered camera. Near its pole keep ordinary orbit.
+    function orbitAxis(q,r){
+      const e=camera.matrixWorldInverse.elements,
+        x=e[4]*camera.zoom*r.width/(camera.right-camera.left),
+        y=-e[5]*camera.zoom*r.height/(camera.top-camera.bottom),s=Math.hypot(x,y),
+        travel=sampleSize(q.params.volume).height-q.params.volume/AREA;
+      return Math.abs(e[5])>=.25&&s*travel>=7?{x,y,s}:null;
+    }
+    function orbitGripShown(q){
+      if(!shownFrame?.orbit)return null;
+      const d=presented(q);return d&&orbitAxis(q,d.rect)?d:null;
+    }
     // Intersect the rendered specimen or its moving collar, not the stand,
     // a CSS halo, the through-glass ruler or the suspended sample's bounding box.
     function grabSample(q,x,y){
-      const d=frontShown(q);if(!d||!q.canImmerse||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const d=frontShown(q)||orbitGripShown(q);if(!d||!q.canImmerse||!Number.isFinite(x)||!Number.isFinite(y))return null;
       const r=d.rect,nx=(x-r.left)/r.width,ny=(y-r.top)/r.height;
       if(nx<0||ny<0||nx>=1||ny>=1)return null;
       const ray=new T.Raycaster();ray.setFromCamera({x:2*nx-1,y:1-2*ny},camera);
@@ -500,7 +596,8 @@
         // Level rises by V/A while the body lowers h - V/A from first contact
         // to full immersion. Converting screen travel only by h overstates it.
         return {bottom:sample.userData.bottomY,water:level(q.params.water),park:rim(q.params.capacity)+.43,
-          travel:sampleSize(q.params.volume).height-q.params.volume/AREA,dy:(camera.top-camera.bottom)/(camera.zoom*r.height),rect:r};
+          travel:sampleSize(q.params.volume).height-q.params.volume/AREA,dy:(camera.top-camera.bottom)/(camera.zoom*r.height),rect:r,
+          axis:shownFrame.orbit?orbitAxis(q,r):null};
       }
       return null;
     }
@@ -526,7 +623,7 @@
       renderer.render(scene,camera);
       const after=surfaceStamp();
       if(sameSurface(before,after)&&after.frame===before.frame+1&&renderer.info.render.triangles>0){
-        shownFrame={...after,q,front:o.view==='front',eye:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
+        shownFrame={...after,q,front:o.view==='front',orbit:o.view==='orbit',eye:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
       }
       return true;
     }
@@ -542,8 +639,8 @@
         visible:Math.abs(spot.x)<=1&&Math.abs(spot.y)<=1&&Math.abs(spot.z)<=1};
     }
     function destroy(){if(disposed)return;disposed=true;scene.clear();assets.forEach(g=>g.dispose());assets.clear();renderer.dispose();
-      if(canvas.style)canvas.style.background=previous??'';}
-    return Object.freeze({render,project,grabSample,frontShown,presented,destroy});
+      readWindow(false);if(canvas.style)canvas.style.background=previous??'';}
+    return Object.freeze({render,project,grabSample,frontShown,orbitGripShown,presented,balanceFaceAt,visibleBalanceFace,destroy});
   }
   return Object.freeze({create,defaults,level,meniscusHeight,sampleSize,rim,cylinderRadius:R,cylinderArea:AREA,cylinderFloor:FLOOR,scalePanY:REST});
 });

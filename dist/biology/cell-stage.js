@@ -260,12 +260,32 @@
     const phi=Array.from({length:N},(_,i)=>TAU*i/N);
     const circle=phi.map(t=>[Math.cos(t),Math.sin(t)]);
     const signPow=(v,e)=>Math.sign(v)*Math.pow(Math.abs(v),e);
-    function contour(def){
-      return phi.map(p=>{
-        const m=1+def.jitter*(.64*Math.sin(5*p+def.phase)+.36*Math.sin(7*p-def.phase));
-        const u=signPow(Math.cos(p),2/def.ex)*m,v=signPow(Math.sin(p),2/def.ex)*m;
-        return [u-.046*v,v+.026*u];
-      });
+    function contourPoint(def,p){
+      const m=1+def.jitter*(.64*Math.sin(5*p+def.phase)+.36*Math.sin(7*p-def.phase));
+      const u=signPow(Math.cos(p),2/def.ex)*m,v=signPow(Math.sin(p),2/def.ex)*m;
+      return [u-.046*v,v+.026*u];
+    }
+    function contour(def){return phi.map(p=>contourPoint(def,p));}
+    function refinedPlantContour(def,stations){
+      // Keep the original 36 biological placement stations exactly. Spend
+      // additional angular samples only where the *authored* irregular
+      // contour bows away from its chord in specimen units. All three
+      // nested plant envelopes use one contour and the same real seams.
+      const rim=[],tolerance=.010,scaled=p=>[p[0]*def.rx,p[1]*def.ry];
+      function span(lo,hi,a,b,depth){
+        const [ax,ay]=scaled(a),[bx,by]=scaled(b),dx=bx-ax,dy=by-ay,ll=dx*dx+dy*dy;
+        let error=0;
+        for(let j=1;j<8;j++){
+          const [x,y]=scaled(contourPoint(def,lo+(hi-lo)*j/8)),u=clamp(((x-ax)*dx+(y-ay)*dy)/(ll||1));
+          error=Math.max(error,Math.hypot(x-ax-u*dx,y-ay-u*dy));
+        }
+        if(error>tolerance&&depth<6){
+          const mid=(lo+hi)/2,q=contourPoint(def,mid);
+          span(lo,mid,a,q,depth+1);span(mid,hi,q,b,depth+1);
+        }else rim.push(a);
+      }
+      for(let i=0;i<N;i++)span(phi[i],i+1===N?TAU:phi[i+1],stations[i],stations[(i+1)%N],0);
+      return rim;
     }
     const origin=(p={},mode='ellipsoid')=>({x:p.x||0,y:p.y||0,z:p.z||0,rx:p.rx,ry:p.ry,rz:p.rz,
       angle:p.angle||0,mode,outline:p.outline||circle});
@@ -383,6 +403,16 @@
       const cavity=inner&&z>zMin(inner)+1e-7&&z<zMax(inner)-1e-7;
       if(cavity){
         const b=section(inner,z);
+        // A refined vacuole owns the same real contour as the cytoplasm's
+        // cavity. Its board-facing cut may have more points than the cell's
+        // outer rim. Triangulate that actual hole without reindexing either
+        // rim; unchanged equal-density envelopes retain their old quads.
+        if(b.length!==n){
+          const planar=rim=>rim.map(([x,y])=>new T.Vector2(x,y));
+          const faces=T.ShapeUtils.triangulateShape(planar(a),[planar(b)]),indices=faces.flat();
+          if(reverse)for(let i=0;i<indices.length;i+=3)[indices[i+1],indices[i+2]]=[indices[i+2],indices[i+1]];
+          return withData(a.concat(b),indices);
+        }
         for(let i=0;i<n;i++){
           const j=(i+1)%n;idx.push(i,j,i+n,j,j+n,i+n);
         }
@@ -632,6 +662,43 @@
       // membrane. Retain an inset from the pad's rounded, non-flat shoulder.
       return floor+.022;
     }
+    // The thin cheek specimen can lose its Z=0 contour in a deep cut.
+    // Seat its independent teaching cradle on the retained, drawn outer
+    // membrane, not on a removed slice of the original whole cell.
+    function retainedCradleContact(geometry,mid){
+      const pos=geometry.attributes.position,index=geometry.index;
+      const left=mid-1.84,right=mid+1.84;
+      let floor=Infinity;
+      for(let i=0;i<(index?.count??pos.count);i+=3){
+        for(let k=0;k<3;k++){
+          const a=index?index.getX(i+k):i+k,b=index?index.getX(i+(k+1)%3):i+(k+1)%3,
+            x=pos.getX(a),y=pos.getY(a),xx=pos.getX(b),yy=pos.getY(b);
+          if(x>=left&&x<=right)floor=Math.min(floor,y);
+          if(Math.abs(xx-x)<1e-12)continue;
+          for(const edge of [left,right])if(edge>Math.min(x,xx)&&edge<Math.max(x,xx))
+            floor=Math.min(floor,y+(yy-y)*(edge-x)/(xx-x));
+        }
+      }
+      return floor+.022;
+    }
+    function followCheekCradle(sample,actual){
+      const membrane=sample.parts.membrane.parent,skin=membrane.getObjectByName('front-membrane').geometry;
+      const drawn=actual>0&&membrane.visible&&skin!==stock?skin:null;
+      if(sample.cradleSkin===drawn)return;
+      sample.cradleSkin=drawn;
+      for(const support of sample.cradles){
+        const kept=drawn?retainedCradleContact(drawn,support.x):support.original,
+          y=Number.isFinite(kept)&&kept>support.original+1e-6?kept:support.original,delta=y-support.original;
+        if(delta===support.delta)continue;
+        support.delta=delta;
+        // Extend the old plinth while keeping its lower face fixed. The
+        // seat and its existing fastening screws move as a single part.
+        support.baseMesh.scale.y=(support.baseHeight+delta)/support.baseHeight;
+        support.baseMesh.position.y=support.baseCentre+delta*.5;
+        support.seatMesh.position.y=support.original-.06+delta;
+        for(const {node,y:baseY} of support.fasteners)node.position.y=baseY+delta;
+      }
+    }
     const ledge=mat('#d8e4cf','#eff8e0',73,{transparent:true,opacity:.37,depthWrite:false});
     // Fixed semantic order in the view plane, not fixed in the world XY
     // plane, so labels stay separable when world Y becomes camera depth.
@@ -705,12 +772,18 @@
       shape.preserveWholeAnchor=preserveWholeAnchor;
     }
     function buildSample(key){
-      const d=modelDef[key],g=group(scene,'sample-'+key),points=contour(d);
-      const wall=shellOutline(d,points,1,1);
-      const membrane=d.animal?wall:shellOutline(d,points,.953,.924),innerMem=d.animal?shellOutline(d,points,.982,.956):shellOutline(d,points,.944,.910);
+      const d=modelDef[key],g=group(scene,'sample-'+key),points=contour(d),
+        rim=standalone&&!d.animal?refinedPlantContour(d,points):points;
+      const wall=shellOutline(d,rim,1,1);
+      const membrane=d.animal?wall:shellOutline(d,rim,.953,.924),innerMem=d.animal?shellOutline(d,rim,.982,.956):shellOutline(d,rim,.944,.910);
       // The cytoplasm fills the membrane up to its inner surface. Otherwise
       // the first peel through the membrane exposes an empty disc.
-      const cyto=innerMem,vac=d.animal?null:origin(d.vac),nuc=origin(d.nuc);
+      // The independent specimen's large fluid cavity has a visible
+      // faceted arc at the teacher's existing maximum zoom. Bisect only
+      // its original circle samples; the wall, plastid stations and
+      // mounted teaching-hall geometry preserve their authored density.
+      const vacOutline=standalone?Array.from({length:N*2},(_,i)=>[Math.cos(TAU*i/(N*2)),Math.sin(TAU*i/(N*2))]):circle;
+      const cyto=innerMem,vac=d.animal?null:origin({...d.vac,outline:vacOutline}),nuc=origin(d.nuc);
       fixedSectionSkin(wall,d.animal?14:13,true);
       if(membrane!==wall)fixedSectionSkin(membrane,14,true);
       fixedSectionSkin(cyto,14,true);
@@ -771,12 +844,17 @@
       const stageGrip=group(guide,'guide-'+key);
       // A neutral platform and thin working alignment paths are clearly not
       // a biological wall. The cradles are manufactured physical supports.
-      const pedSpan=key==='onion'?4.2:3.6;
+      const pedSpan=key==='onion'?4.2:3.6,cradles=[];
       for(const s of [-1,1]){
         const x=s*pedSpan,seat=cradleContact(wall,x),base=-5.47,footTop=seat-.092;
-        box(stageGrip,3.9,footTop-base,6.2,ledge,x,(base+footTop)*.5,0,.17).name='specimen-cradle-base';
-        box(stageGrip,3.83,.12,6.15,ledge,x,seat-.06,0,.038).name='specimen-cradle-seat';
+        const baseMesh=box(stageGrip,3.9,footTop-base,6.2,ledge,x,(base+footTop)*.5,0,.17);
+        baseMesh.name='specimen-cradle-base';
+        const seatMesh=box(stageGrip,3.83,.12,6.15,ledge,x,seat-.06,0,.038);
+        seatMesh.name='specimen-cradle-seat';
+        const first=stageGrip.children.length;
         for(const z of [-2.9,2.9])fastener(stageGrip,s*(pedSpan+.84),seat+.004,z,.079);
+        if(standalone&&d.animal)cradles.push({x,original:seat,baseMesh,seatMesh,baseHeight:footTop-base,
+          baseCentre:baseMesh.position.y,fasteners:stageGrip.children.slice(first).map(node=>({node,y:node.position.y})),delta:0});
       }
       const scaffold=at(stageGrip,new T.LineLoop(withData(anchorSurface(points,0,ground,0,d.rx*1.023,d.rz*1.30).map(([x,y,z])=>[x,ground+.032,y-ground])),
         keep(new T.LineBasicMaterial({color:'#91a28b',transparent:true,opacity:.48,depthWrite:false}))));scaffold.name='neutral-placement-outline';
@@ -794,7 +872,7 @@
       // Cache the four assembly choices so changing selection/labels never
       // replaces a cut that has not moved.
       const cutouts={nucleolus:[nucleolus],both:[nuc,...chloroplastCuts],plastids:chloroplastCuts,nucleus:[nuc]};
-      backs.set(key,{g,d,wall,parts,ids,innerNuc,stageGrip,tags,labelAlt,cutouts,orderFaces});
+      backs.set(key,{g,d,wall,parts,ids,innerNuc,stageGrip,tags,labelAlt,cutouts,orderFaces,cradles,cradleSkin:null});
     }
     buildSample('onion');buildSample('leaf');
     const cutDirection=group(scene,'slice-ruler');
@@ -816,7 +894,7 @@
       if(at<0)return false;
       toModel(mesh.localToWorld(out));return true;
     }
-    function tune(state,marked,sectionView){
+    function tune(state,marked,sectionView,pointPart){
       if(state.sample==='cheek'&&!backs.has('cheek'))buildSample('cheek');
       const key=backs.has(state.sample)?state.sample:'onion', active=backs.get(key);
       const placed=new Set(Array.isArray(state.placed)?state.placed:state.placed instanceof Set?state.placed:[]),
@@ -836,6 +914,21 @@
         const cytosol=placed.has('nucleus')?(withPlastids?holes.both:holes.nucleus):(withPlastids?holes.plastids:null);
         for(const id of s.ids)s.parts[id].tune(cut,placed.has(id),marked===id,
           id==='cytoplasm'?cytosol:id==='nucleus'?holes.nucleolus:null);
+        if(standalone&&s.d.animal)followCheekCradle(s,actual);
+        // Only the independent direct point can expose the existing
+        // vacuole/plastid contours on the isolated planar section pass.
+        // Ordinary assembly and both shared room section consumers retain
+        // their earlier layer membership, including the original nucleus.
+        if(standalone){
+          const mark=(part,id)=>{
+            const line=part?.parent.getObjectByName('selected-outline-'+part.parent.name);
+            if(!line)return;
+            if(pointPart===id&&sectionView&&hasCap(part)&&part.parent.visible)markSection(line);
+            else unmarkSection(line);
+          };
+          mark(s.parts.vacuole,'vacuole');
+          for(const p of s.parts.chloroplast?.children??[])mark(p.envelope,'chloroplast');
+        }
         // Model cavities remain available with the next part removed.
         // When both are present, only the inner part paints the shared side
         // surface instead of blending two coincident translucent films.
@@ -1126,8 +1219,8 @@
       // the donor's private Section Layer.
       if(sectionView&&!standalone&&!sharedSection)return null;
       width=w;height=h;
-      const next=JSON.stringify([o.state.sample,o.state.placed instanceof Set?[...o.state.placed]:o.state.placed,o.state.slice,o.state.labels,o.selected,sectionView]);
-      if(next!==signature){signature=next;tune(o.state,o.selected,sectionView);}
+      const next=JSON.stringify([o.state.sample,o.state.placed instanceof Set?[...o.state.placed]:o.state.placed,o.state.slice,o.state.labels,o.selected,sectionView,standalone?o.pointPart:null]);
+      if(next!==signature){signature=next;tune(o.state,o.selected,sectionView,o.pointPart);}
       cameraFrame(o.camera,sectionView?'front':o.view,!standalone&&!sectionView&&o.protectExposedNucleus===true);
       const view=worldCamera();
       prepared=Object.freeze({owner:scene,camera:view,sectionView,
@@ -1213,13 +1306,47 @@
         return pointRay.intersectObjects(solids,false).length===0;
       }finally{pointRay.far=oldFar;pointRay.layers.mask=oldLayers;}
     }
+    // A second independent selection path, for the actual exposed cut
+    // of the existing organelle. Keep the shared/standalone nucleus picker
+    // unchanged, and do not pick the transparent whole cell silhouette.
+    function pickExposedOrganelle(raycaster,receipt,pointLayers){
+      if(!standalone||dead||!raycaster?.ray||prepared!==receipt||!pointLayers)return null;
+      for(let p=scene;p;p=p.parent)if(!p.visible)return null;
+      scene.updateWorldMatrix(true,false);if(!modelMatrix.equals(scene.matrixWorld)||raycaster.ray.direction.z>=0)return null;
+      const sample=backs.get(scene.userData.sample),parts=new Map();
+      if(!sample?.g?.visible)return null;
+      if(hasCap(sample.parts.vacuole))parts.set(sample.parts.vacuole.cap,'vacuole');
+      const plastids=sample.parts.chloroplast;
+      if(plastids?.parent.visible)for(const item of plastids.children){
+        for(const part of [item.envelope,...item.loops])if(hasCap(part))parts.set(part.cap,'chloroplast');
+      }
+      if(!parts.size)return null;
+      const ray=raycaster,oldFar=ray.far,oldLayers=ray.layers.mask;
+      try{
+        ray.layers.mask=pointLayers;ray.far=Infinity;
+        const hit=ray.intersectObjects([...parts.keys()],false)[0];
+        if(!hit)return null;
+        const id=parts.get(hit.object),solids=[],labels=[];
+        for(const node of roots)node.traverseVisible(o=>{
+          if(!o.layers.test(ray.layers)||!o.material?.visible)return;
+          if(o.isSprite)labels.push(o);
+          else if(o.isMesh&&parts.get(o)!==id)solids.push(o);
+        });
+        if(ray.intersectObjects(labels,false).length)return null;
+        // A different organelle or opaque/translucent foreground surface
+        // never grants this point. Same organelle's exposed sublayers are
+        // one teaching part (e.g. the cut chloroplast and its lamellae).
+        ray.far=hit.distance+1e-6;
+        return ray.intersectObjects(solids,false).length?null:id;
+      }finally{ray.far=oldFar;ray.layers.mask=oldLayers;}
+    }
     function destroy(){
       if(dead)return;dead=true;prepared=null;
       own.forEach(x=>x.dispose());own.clear();sectionNodes.clear();
       for(const node of roots)node.removeFromParent();
       roots.length=0;scene.userData=priorData;
     }
-    return Object.freeze({root:scene,prepare,prepareSharedSection,withSharedSection,withOriginalSection,pickExposedNucleus,destroy,
+    return Object.freeze({root:scene,prepare,prepareSharedSection,withSharedSection,withOriginalSection,pickExposedNucleus,...(standalone?{pickExposedOrganelle}:{}),destroy,
       get prepared(){return prepared;},get disposed(){return dead;}});
   }
   function create(canvas){
@@ -1234,10 +1361,10 @@
     const scene=new T.Scene(),apparatus=buildApparatus(T,{parent:scene,document:root.document,orbit,
       maxAnisotropy:()=>renderer.capabilities?.getMaxAnisotropy?.()||1,standalone:true});
     if(!apparatus){renderer.dispose();if(canvas.style)canvas.style.background=original||'';return null;}
-    let width=1,height=1,px=0,dead=false,pointLayers=0,receipt=null;
+    let width=1,height=1,px=0,dead=false,pointLayers=0,receipt=null,organellesPresented=null;
     const contextLost=()=>dead||renderer.getContext?.()?.isContextLost?.()===true;
     function render(o={}){
-      pointLayers=0;receipt=null;
+      pointLayers=0;receipt=null;organellesPresented=null;
       if(!o.state||contextLost())return null;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,
         h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -1245,13 +1372,37 @@
       if(w!==width||h!==height||dpr!==px){width=w;height=h;px=dpr;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);}
       const p=apparatus.prepare(o,width,height);
       if(!p)return null;
-      const camera=p.camera,before=renderer.info?.render?.frame;
-      if(!p.sectionView)renderer.render(scene,camera);
-      else apparatus.withOriginalSection(p,eye=>renderer.render(scene,eye));
-      // A requested model change does not grant an observation receipt.
-      if(contextLost()||(Number.isFinite(before)&&!(renderer.info.render.frame>before)))return null;
-      // Only the original dedicated cell renderer uses layer 1.
+      const camera=p.camera,before=renderer.info?.render?.frame,gl=renderer.getContext?.(),
+        dw=Math.floor(w*dpr),dh=Math.floor(h*dpr);
+      const surface=()=>{const box=canvas.getBoundingClientRect?.();
+        return !contextLost()&&gl&&gl===renderer.getContext?.()&&renderer.domElement===canvas&&
+          (!gl.canvas||gl.canvas===canvas)&&!canvas.hidden&&box?.width>1&&box.height>1&&
+          dw>1&&dh>1&&gl.drawingBufferWidth===dw&&gl.drawingBufferHeight===dh?box:null;
+      };
+      const start=surface();if(!start){px=0;return null;}
+      let presented=false;
+      const submit=eye=>{
+        // Match the actual dedicated scene/camera submitted by the native
+        // renderer, including the original isolated section pass.
+        const prior=scene.onAfterRender;
+        scene.onAfterRender=function(r,actual,view,...rest){
+          if(r===renderer&&actual===scene&&view===eye)presented=true;
+          prior?.call(this,r,actual,view,...rest);
+        };
+        try{renderer.render(scene,eye);}finally{scene.onAfterRender=prior;}
+      };
+      if(!p.sectionView)submit(camera);
+      else apparatus.withOriginalSection(p,submit);
+      const box=surface(),frame=renderer.info?.render?.frame,triangles=renderer.info?.render?.triangles,
+        placed=o.state.placed instanceof Set?o.state.placed.size:o.state.placed?.length??0,
+        emptySection=p.sectionView&&p.sectionMissed.length===placed;
+      // A deliberately uncut/empty planar section is a genuine clear
+      // frame; an ordinary or populated section must submit real triangles.
+      if(!box){px=0;return null;}
+      if(!presented||!Number.isSafeInteger(before)||!Number.isSafeInteger(frame)||frame<=before||
+         box.width!==start.width||box.height!==start.height||!(triangles>0||emptySection&&triangles===0))return null;
       pointLayers=p.sectionView?1<<1:camera.layers.mask;receipt=p;
+      organellesPresented={receipt:p,gl,frame,width:box.width,height:box.height,dw,dh};
       return {sectionHidden:p.sectionHidden,sectionMissed:p.sectionMissed,underView:p.underView,referenceCutDepth:p.referenceCutDepth};
     }
     const pointRay=new T.Raycaster(),pointUV=new T.Vector2();
@@ -1262,11 +1413,21 @@
       pointRay.setFromCamera(pointUV,receipt.camera);
       return apparatus.pickExposedNucleus(pointRay,receipt,pointLayers);
     }
+    function pickExposedOrganelle(x,y){
+      const p=organellesPresented,box=canvas.getBoundingClientRect?.();
+      if(contextLost()||root.document?.hidden||!p||p.receipt!==receipt||p.gl!==renderer.getContext?.()||
+         renderer.info?.render?.frame!==p.frame||p.gl.drawingBufferWidth!==p.dw||p.gl.drawingBufferHeight!==p.dh||
+         box?.width!==p.width||box.height!==p.height||canvas.hidden||
+         !Number.isFinite(x)||!Number.isFinite(y)||x<box.left||x>box.left+box.width||y<box.top||y>box.top+box.height)return null;
+      pointUV.set(2*(x-box.left)/box.width-1,1-2*(y-box.top)/box.height);
+      pointRay.setFromCamera(pointUV,receipt.camera);
+      return apparatus.pickExposedOrganelle(pointRay,receipt,pointLayers);
+    }
     function destroy(){
       if(dead)return;dead=true;receipt=null;pointLayers=0;apparatus.destroy();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original||'';
     }
-    return Object.freeze({render,pickExposedNucleus,destroy});
+    return Object.freeze({render,pickExposedNucleus,pickExposedOrganelle,destroy});
   }
   return Object.freeze({create,buildApparatus});
 });

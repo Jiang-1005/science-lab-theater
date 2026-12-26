@@ -61,3 +61,7 @@ input[type=range]{height:34px}
 #wheel-note{margin-bottom:5px}
 }
 @media(max-width:370px){.views button{min-width:38px;min-height:38px}}
+
+/* One optional action alongside the already existing frozen comparison. */
+.wheel-compare-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 7px}
+#wheel-compare-view{min-height:44px;padding:3px 7px;font-size:.81rem;white-space:nowrap;color:#245771}

@@ -429,6 +429,17 @@
     // The horizontal forces on the block are compared. All arrows
     // use the SAME scale and are identically zero when their model value is 0.
     const forces=group(scene,'forces',0,H,0);
+    function labelLayout(pixel){
+      // The existing labels are billboards, so separate them perpendicular
+      // to the actual projected rail. A world-Y gap collapses at the poles.
+      // Near a true end-on rail the projected direction is undefined;
+      // the two captions fade together before the perpendicular can turn.
+      const m=camera.matrixWorld.elements,dx=m[0],dy=m[4],length=Math.hypot(dx,dy);
+      const t=clamp((length-.06)/.14,0,1),opacity=t*t*(3-2*t);
+      const nx=length>1e-8?-dy/length:0,ny=length>1e-8?dx/length:1;
+      return {pixel,nx,ny,opacity,
+        x:m[0]*nx+m[4]*ny,y:m[1]*nx+m[5]*ny,z:m[2]*nx+m[6]*ny};
+    }
     function vector(name,color,caption) {
       const g=group(forces,name), m=ink(color,{transparent:true,depthWrite:false,depthTest:false});
       const shaft=rod(g,.004,1,m,0,0,0,'x',false);
@@ -441,14 +452,20 @@
       });
       const tag=add(g,new T.Sprite(own(new T.SpriteMaterial({map:badge,depthTest:false,depthWrite:false,transparent:true}))));
       tag.renderOrder=9;
-      return (value,scale,pixel)=>{
+      return (value,scale,layout)=>{
         g.visible=Math.abs(value)>1e-6;
         if(!g.visible)return;
         const len=Math.abs(value)*scale, cap=Math.min(len*.45,.022), sign=Math.sign(value);
         shaft.position.x=sign*(len-cap)/2;shaft.scale.y=len-cap;
         head.position.x=sign*(len-cap/2);head.rotation.z=-sign*PI/2;head.scale.set(.011,cap,.011);
-        const w=clamp(59*pixel,.078,.14);
-        tag.scale.set(w,w*68/144,1);tag.position.set(sign*len,sign*(w*.43+.006),0);
+        const w=clamp(59*layout.pixel,.078,.14),h=w*68/144;
+        // The two projected rectangles have disjoint support along this
+        // perpendicular, while their anchors remain the SAME arrow tips.
+        const half=(Math.abs(layout.nx)*w+Math.abs(layout.ny)*h)/2,
+          gap=Math.max(w*.43+.006,half+2*layout.pixel);
+        tag.scale.set(w,h,1);
+        tag.position.set(sign*(len+layout.x*gap),sign*layout.y*gap,sign*layout.z*gap);
+        tag.material.opacity=layout.opacity;tag.visible=layout.opacity>0;
       };
     }
     const showPull=vector('pull','#d85215','拉力'),showFriction=vector('friction','#165bcc','摩擦力');
@@ -667,8 +684,8 @@
       // Never overlay a force on a hidden block through the opaque platform.
       forces.visible=!!origin&&belongs(castScreen(origin[0]/width,origin[1]/height)?.object,block);
       if(vectors) {
-        const pixel=2*framing.span/height;
-        showPull(q.pull,unit,pixel);showFriction(q.friction,unit,pixel);showStop(q.stopReaction||0,unit,pixel);
+        const layout=labelLayout(2*framing.span/height);
+        showPull(q.pull,unit,layout);showFriction(q.friction,unit,layout);showStop(q.stopReaction||0,unit,layout);
       }
       renderer.render(scene,camera);
     }

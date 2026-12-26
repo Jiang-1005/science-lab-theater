@@ -278,7 +278,21 @@ function createSwitchSession(key='series'){
   }
   return Object.freeze({getFrame:()=>frame,setActive,confirmDraw,setClosed,setSourceVoltage});
 }
-const circuitApi=Object.freeze({solve,preset,gaussian,createSwitchSession,sourceVoltage});
+// A net can contain several junctions joined by ideal wires. Count only
+// the actual leads on this post, before those wires are collapsed.
+function junction(model,solution,id){
+  const rows=[];
+  for(const p of model.parts){
+    if(p.a!==id&&p.b!==id)continue;
+    const current=solution.ans[p.id]?.i;
+    const signed=Number.isFinite(current)?(p.a===p.b?0:p.b===id?current:-current):null;
+    rows.push({id:p.id,other:p.a===id?p.b:p.a,inward:signed===0?0:signed});
+  }
+  const known=rows.every(x=>x.inward!==null);
+  const sum=direction=>known?rows.reduce((total,r)=>total+Math.max(0,direction*r.inward),0):null;
+  return {rows,incoming:sum(1),outgoing:sum(-1)};
+}
+const circuitApi=Object.freeze({solve,preset,gaussian,createSwitchSession,sourceVoltage,junction});
 if(typeof module!=='undefined')module.exports=circuitApi;
 else globalThis.ScienceCircuitCore=circuitApi;
 
@@ -479,11 +493,11 @@ function bridgeSwitchReference(p){
  const model='从两中点看入电桥：等效电阻 '+phys(bridge.centreResistance,'Ω')+'（模型）。';
  const other=solve({...state,parts:state.parts.map(q=>q===p?{...q,closed:!p.closed}:q)}).ans[p.id];
  if(p.closed&&other?.status==='open'&&Number.isFinite(other.v))
-   return model+'只断开中线时，A 端相对 B 端：'+branchRead(other,'v','V');
+   return model+'只断开中线时，'+p.a+' 相对 '+p.b+'：'+branchRead(other,'v','V');
  // The arbitrary global 0 V datum can sit on an isolated node. A solved
  // floating bridge still has a unique internal branch current.
  if(!p.closed&&['ok','float'].includes(other?.status)&&Number.isFinite(other.i))
-   return model+'只闭合中线时，A → B 电流：'+branchRead(other,'i','A');
+   return model+'只闭合中线时，'+p.a+' → '+p.b+' 电流：'+branchRead(other,'i','A');
  return null;
 }
 // A newer wiring action owns the circuit. A held port may not commit
@@ -494,6 +508,21 @@ function cancelPortDrag(){
  const pointer=drag.pointer;drag=null;
  try{if(board.hasPointerCapture?.(pointer))board.releasePointerCapture(pointer);}catch{}
 }
+function junctionReadout(n){
+ const j=junction(state,data,n.id);
+ if(!j.rows.length)return '';
+ const lines=j.rows.map(({id,other,inward})=>{
+   const branch=part(id),m=data.ans[id],visible=displayBranchValue(branch,m,'i',inward);
+   // The arrow cutoff is visual only. Use the signed reading after the
+   // same open-path zero proof used by the branch inspector.
+   const dir=visible===null?'未定':visible===0?'无方向':visible>0?other+' → '+n.id:n.id+' → '+other;
+   const value=visible===null?'—':phys(Math.abs(visible),'A',branchTiny(m,branch));
+   return '<button type="button" data-junction-part="'+id+'"><b>'+id+'</b><span>'+dir+'</span><strong>'+value+'</strong></button>';
+ }).join('');
+ const totals=j.incoming===null?'支路电流未定，无法分别求和。':
+   '流入 '+phys(j.incoming,'A')+'　流出 '+phys(j.outgoing,'A');
+ return '<div class="junction" aria-label="接线柱 '+n.id+' 的电流"><output>'+totals+'</output>'+lines+'</div>';
+}
 function renderInspector(preserve=''){
  const p=part(selected),n=node(selected),old=preserve||document.activeElement?.id;
  let s='<label>选中对象<select id="selected"><option value="">— 选中元件或节点 —</option><optgroup label="元件">'+opts(state.parts.map(x=>[x.id,TYPES[x.t]+' '+label(x,true)]),selected)+'</optgroup><optgroup label="节点">'+nodeopts(selected)+'</optgroup></select></label>';
@@ -501,7 +530,9 @@ function renderInspector(preserve=''){
    const m=data.ans[p.id];
    $('inspect-title').textContent=p.id+' · '+TYPES[p.t];
    s+='<div class="values"><span>端电压<b>'+branchRead(m,'v','V',p)+'</b></span><span>电流<b>'+branchRead(m,'i','A',p)+'</b></span><span>功率<b>'+branchRead(m,'w','W',p)+'</b></span></div>';
-   s+='<div class="quick-caption">'+statusText[m.status]+' · 符号按 A 端 → B 端</div>';
+   const flow=Math.sign(displayBranchValue(p,m,'i')??0),actual=flow>0?p.a+' → '+p.b:p.b+' → '+p.a;
+   s+='<div class="quick-caption">'+statusText[m.status]+' · 正向 '+p.a+' → '+p.b+
+     (flow?' · <strong data-branch-flow="'+flow+'">电流 '+actual+'</strong>':'')+'</div>';
    if(p.t==='R'||p.t==='E'){
      const isR=p.t==='R',key=isR?'r':'v',reference=sourceReference(p);
      s+='<label id="be-label" for="value">'+(isR?'电阻（Ω）':'理想电源设定（V）')+'<input id="value" type="number" min="'+(isR?1:sourceVoltage.min)+'" max="'+(isR?1000000:sourceVoltage.max)+'" step="any" value="'+p[key]+'"'+(reference?' aria-describedby="source-reference"':'')+'></label>';
@@ -519,6 +550,7 @@ function renderInspector(preserve=''){
  }else if(n){
    $('inspect-title').textContent=n.name+(state.ground===n.id?' · 基准节点':' · 节点');
    s+='<div class="values"><span>相对基准电压<b>'+phys(data.v[n.id],'V')+'</b></span><span>连接元件数<b>'+state.parts.filter(p=>p.a===n.id||p.b===n.id).length+'</b></span></div><div class="quick-caption">'+statusText[data.sys[n.id]]+'</div>';
+   s+=junctionReadout(n);
    s+='<div class="actions"><button type="button" id="ground" '+(state.ground===n.id?'disabled':'')+' title="只改变读数参照，不改变接线">设为 0 V 基准</button><button type="button" id="remove" class="remove" '+(state.nodes.length<=2?'disabled':'')+'>删除节点</button></div>';
  }else{
    $('inspect-title').textContent='观察与接线';
@@ -542,6 +574,7 @@ function renderInspector(preserve=''){
    if($('swap'))$('swap').onclick=()=>{if(p.a!==p.b)cancelPortDrag();[p.a,p.b]=[p.b,p.a];refresh('swap')};
    $('remove').onclick=()=>{cancelPortDrag();state.parts=state.parts.filter(q=>q!==p);selected='';refresh('selected')};
  }else if(n){
+   for(const b of $('inspector').querySelectorAll('[data-junction-part]'))b.onclick=()=>{selected=b.dataset.junctionPart;refresh('selected');};
    $('ground').onclick=()=>{state.ground=n.id;refresh('selected')};
    $('remove').onclick=()=>{cancelPortDrag();state.nodes=state.nodes.filter(q=>q!==n);state.parts=state.parts.filter(q=>q.a!==n.id&&q.b!==n.id);if(state.ground===n.id)state.ground=state.nodes[0].id;selected='';if(joining)cancelJoin();refresh('selected')};
  }
@@ -604,13 +637,14 @@ function setJoin(a,b){
  $('make').disabled=!a||!b||a===b;refreshBoard();
 }
 function beginJoin(type){
- dropDiagramKnife();cancelPortDrag();joining=type;$('connect').hidden=false;
+ workbench?.cancelNode?.();dropDiagramKnife();cancelPortDrag();joining=type;$('connect').hidden=false;
  $('connectLabel').textContent='新建'+TYPES[type]+'：图中依次点两个节点，或在下方选。';
  $('hint').textContent='接线模式：请选择两个节点，先 A 端，再 B 端。';
  document.querySelectorAll('[data-add]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.add===type)));
  setJoin(null,null);$('connect-a').focus({preventScroll:true});
 }
 function cancelJoin(){
+ workbench?.cancelNode?.();
  joining=null;endpointA=null;endpointB=null;$('connect').hidden=true;
  document.querySelectorAll('[data-add]').forEach(b=>b.setAttribute('aria-pressed','false'));
  $('hint').textContent=viewMode==='physical'?'拖空白转动 · 拖接柱改位置 · 点拨杆可开合。':'点拨杆开合 · 拖动圆点改布局。';
@@ -766,7 +800,19 @@ function physicalDrag(phase,hit,p){
    if(repaintToken===null)repaintToken=requestAnimationFrame(()=>{repaintToken=null;refreshBoard();});
    return;
  }
- const k=drag;drag=null;
+ const k=drag;
+ if(k.kind==='node'){
+   const n=node(k.id),terminal=phase==='end'&&p&&n;
+   const x=terminal?Math.round(p.x):n?.x,y=terminal?Math.round(p.y):n?.y;
+   if(n&&(repaintToken!==null||x!==n.x||y!==n.y)){
+     // Consume the accepted terminal coordinate in the original held
+     // layout, before retiring drag. The physical seating planner can then
+     // preserve its last collision-constrained pin and connected leads.
+     if(repaintToken!==null){cancelAnimationFrame(repaintToken);repaintToken=null;}
+     n.x=x;n.y=y;refreshBoard();
+   }
+ }
+ drag=null;
  if(phase==='end'&&k.kind==='port'){
    const n=p?.target,q=part(k.id);
    if(n&&q&&q[k.port==='a'?'b':'a']!==n){q[k.port]=n;$('hint').textContent='已将 '+q.id+' 的 '+k.port.toUpperCase()+' 端接到 '+n+'。';}

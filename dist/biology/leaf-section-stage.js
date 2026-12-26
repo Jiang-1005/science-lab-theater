@@ -745,7 +745,7 @@
     // of coincident faces, flag-dependent material, or camera masking.
     function cutPalisade(parent,rows) {
       if(!rows.length)return;
-      const body=[],color=[],grains=[],grainColor=[],n=16,latitudes=5,tones=new Map(),bounds=[],spans=[],vertex=p();
+      const body=[],color=[],grains=[],grainColor=[],n=32,latitudes=5,tones=new Map(),bounds=[],spans=[],vertex=p();
       function paint(p,co,tri,tint){
         if(!tones.has(tint))tones.set(tint,new T.Color(tint));
         const c=tones.get(tint);for(const v of tri){p.push(...v);co.push(c.r,c.g,c.b);}
@@ -1015,6 +1015,46 @@
           obj.marks[j].scale.setScalar(.88+.31*f);
         }
       }
+    }
+
+    // Draw a constant CSS-pixel keyline along the projected leader. The last
+    // few pixels taper to a hairline so a small lumen stays open. WebGL's
+    // platform-dependent lineWidth cannot supply that profile.
+    const ink=staticGeo(new T.BufferGeometry()),edge=new T.Color('#fffce6'),stroke=new T.Color('#193f37');
+    const inkPos=new T.Float32BufferAttribute(new Float32Array(3*4*2*3),3),rgb=[],indices=[];
+    for(let strip=0;strip<3;strip++){
+      const tint=strip===1?stroke:edge;
+      for(let k=0;k<4;k++)for(let side=0;side<2;side++){
+        rgb.push(tint.r,tint.g,tint.b);
+        if(k&&side===0){
+          const i=strip*8+2*k;
+          indices.push(i-2,i-1,i,i,i-1,i+1);
+        }
+      }
+    }
+    ink.setAttribute('position',inkPos);ink.setAttribute('color',new T.Float32BufferAttribute(rgb,3));ink.setIndex(indices);
+    const pointer=mesh(hud,'leaf-selection-pointer',ink,flat('#ffffff',{vertexColors:true,side:T.DoubleSide,
+      transparent:true,depthTest:false,depthWrite:false,forceSinglePass:true,toneMapped:false}));
+    pointer.renderOrder=101;pointer.frustumCulled=false;
+    function pointTo(screen,tipX,tipY,unitSize,vessel){
+      const dx=tipX-screen.x,dy=tipY-screen.y,len=Math.hypot(dx,dy),span=len/unitSize;
+      pointer.visible=span>10;
+      if(!pointer.visible)return;
+      const ux=dx/len,uy=dy/len,start=vessel?5:2,head=Math.min(12,span*.65),p0=p();
+      // Three adjoining ribbons in the camera plane, an ivory edge on
+      // either side of the ink. Only the existing line touches the target.
+      const stations=[[start,.30,0],[head,3.7,1.15],[head,1.16,1.05],[span,1.16,1.05]];
+      let i=0;
+      for(let strip=0;strip<3;strip++)for(const [along,half,trim] of stations){
+        const offsets=[-half-trim,-half,half,half+trim];
+        for(const side of [strip,strip+1]){
+          const cross=offsets[side];
+          p0.set(screen.x+(ux*along-uy*cross)*unitSize,screen.y+(uy*along+ux*cross)*unitSize,-6)
+            .applyMatrix4(camera.matrixWorld);
+          inkPos.setXYZ(i++,p0.x,p0.y,p0.z);
+        }
+      }
+      inkPos.needsUpdate=true;
     }
 
     const labelCan=root.document.createElement('canvas');
@@ -1437,10 +1477,49 @@
       c.fillStyle='#fffdf2';c.fill();c.strokeStyle='#b2c5a3';c.lineWidth=5;c.stroke();
       c.fillStyle=layerColors[id]||'#668554';
       c.beginPath();c.arc(44,H*.5,13,0,TAU);c.fill();
-      c.font='bold 43px Arial, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+      c.font='bold 58px Arial, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
       c.textAlign='center';c.textBaseline='middle';c.fillStyle='#345e48';
-      c.fillText(text,W*.56,H*.52,W*.66);
+      c.fillText(text,W*.545,H*.47,W*.78);
       labelTex.needsUpdate=true;
+    }
+    // A direct selection belongs to this cut, camera and physical triangle.
+    // A changed view goes back to the ordinary visibility search.
+    const contacts=new WeakMap();
+    let pickNumber=0,contact=null,framedForLabel=false;
+    function pickTissue(clientX,clientY){
+      if(!hasPresented()||mode!=='sample'||!Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
+      const r=committedFrame.surface,u=(clientX-r.left)/r.width,v=(clientY-r.top)/r.height;
+      if(u<0||u>1||v<0||v>1)return null;
+      const {eye,drawn}=committedFrame.model;
+      sight.setFromCamera(sightUV.set(2*u-1,1-2*v),eye);sight.far=eye.far;
+      if(hud.visible&&mark.visible&&sight.intersectObject(mark,false).length)return null;
+      const faces=[];
+      cut.traverseVisible(n=>{
+        if(drawn.has(n))faces.push(n);
+      });
+      // Clear cortex reveals the vascular bands. A solid face in front of
+      // either band still wins. Empty stoma and air space have no proxy.
+      const hit=sight.intersectObjects(faces,false).find(h=>{
+        const materials=h.object.material,m=Array.isArray(materials)?materials[h.face?.materialIndex]:materials;
+        if(!m?.visible||!m.colorWrite||!(m.opacity>0)||h.object.name==='midrib-cortical-tissue')return false;
+        const groups=drawn.get(h.object);
+        if(!Array.isArray(materials))return groups?.has(null)===true;
+        // Only a face in one of the material groups which actually wrote
+        // visible colour participates in the committed cut's picking.
+        const i=3*h.faceIndex;
+        return !!groups&&Number.isInteger(i)&&[...groups].some(g=>g&&g.materialIndex===h.face?.materialIndex&&i>=g.start&&i+2<g.start+g.count);
+      });
+      if(!hit)return null;
+      for(let node=hit.object;node&&node!==cut;node=node.parent){
+        const id=node.name==='sample-stomata'?'guard-cells':node.name.slice(7);
+        if(node.name.startsWith('sample-')&&Object.hasOwn(layerColors,id)&&anchors[id]){
+          const ticket=Object.freeze({id,number:++pickNumber});
+          contacts.set(ticket,{ticket,point:hit.point.clone(),cut:oldSample,view:currentView,
+            framedForLabel,direction:camera.getWorldDirection(p())});
+          return ticket;
+        }
+      }
+      return null;
     }
     function followHUD(q,enabled,usable) {
       const sel=q.highlight, target=anchors[sel?.id];
@@ -1450,7 +1529,9 @@
       // Keep the selected name, but do not draw an x-ray pointer onto it.
       const vessel=sel.id==='xylem'||sel.id==='phloem';
       const mesophyll=sel.id==='palisade'||sel.id==='spongy';
-      const occluded=vessel?!aimVessel(sel.id,target):sel.id==='midrib'?!aimMidrib(q,target):
+      const direct=contact&&contact.direction.dot(camera.getWorldDirection(normal))>1-1e-12;
+      if(direct)target.copy(contact.point);
+      const occluded=direct?false:vessel?!aimVessel(sel.id,target):sel.id==='midrib'?!aimMidrib(q,target):
         mesophyll?!aimMesophyll(sel.id,target):targetHiddenByTissue(sel.id,target)||
           (Object.hasOwn(tagSides,sel.id)&&surfaceTagHidden(sel.id,target));
       drawBadge(sel.label+(occluded?'（遮挡）':''),sel.id);
@@ -1471,7 +1552,9 @@
       if(usable.cropped){
         const hx=labelW*.5*unitSize,hy=labelH*.5*unitSize,gap=3*unitSize;
         const free=([u,v])=>u+hx+gap<=usable.left||u-hx-gap>=usable.right||
-          v+hy+gap<=usable.bottom||v-hy-gap>=usable.top;
+          v+hy+gap<=usable.bottom||v-hy-gap>=usable.top||
+          ((v+hy+gap<=usable.bladeBottom||v-hy-gap>=usable.bladeTop)&&
+            usable.cueSpans.every(([a,b])=>u+hx+gap<=a||u-hx-gap>=b));
         const positions=[[x,y],[x,high],[x,low],[left,y],[right,y],[left,high],
           [right,high],[left,low],[right,low]];
         const place=positions.find(free);
@@ -1494,8 +1577,17 @@
       // the end face open, with just the leader ending on the wall.
       const pin=sel.id==='air-spaces'?Math.min(.055,airSpaceNow.clearance*.82):
         sel.id==='midrib'?Math.min(.055,q.geometry.midrib.width*WIDTH*.30):sel.id==='guard-cells'?guardPinNow:.055;
-      badgePeg.visible=!occluded&&!vessel&&pin>=.009;badgePeg.scale.setScalar(pin);
-      hud.userData={selected:sel.id,point:target.toArray(),notASeparateStructure:true,occluded};
+      const hasPin=!occluded&&!vessel&&pin>=.009;
+      // The final actual anchor may be cropped by the teacher's own zoom.
+      // Retain a pin touching the visible edge: a sphere in this orthographic
+      // view has a conservative projected radius at most its world scale.
+      const outsideDistance=Math.hypot(Math.max(camera.left-screen.x,0,screen.x-camera.right),
+        Math.max(camera.bottom-screen.y,0,screen.y-camera.top));
+      const outsideFrame=!occluded&&outsideDistance>(hasPin?pin:0)+1e-7;
+      if(outsideFrame){leader.visible=false;mark.visible=false;}
+      if(leader.visible)pointTo(screen,tipX,tipY,unitSize,vessel);else pointer.visible=false;
+      badgePeg.visible=hasPin&&!outsideFrame;badgePeg.scale.setScalar(pin);
+      hud.userData={selected:sel.id,point:target.toArray(),notASeparateStructure:true,occluded,outsideFrame};
     }
 
     function fit(view,o,z0,z1,notes,directionCues) {
@@ -1527,11 +1619,19 @@
       // Keep the same framing when only air humidity or the optional
       // direction hints change. The actual window and drawable openings
       // still determine this envelope; a hidden cue is never rendered.
+      // The narrow vapor cues leave usable space beside them. Reserve their
+      // complete projected motion, including the rings, even during a pause.
+      const bladeBottom=low,bladeTop=high,cueSpans=[];
       for(const a of directionCues){
-        const z=a.outletZ??a.z;
-        assess(a.x,height(a.x,z,-1)-VAPOR_CUE_OUTSET-1.0,z);
+        const z=a.outletZ??a.z,y=height(a.x,z,-1)-VAPOR_CUE_OUTSET;
+        assess(a.x,y-1,z);
+        const end=scratch.x,start=scratch.set(a.x,y,z).applyMatrix4(camera.matrixWorldInverse).x;
+        cueSpans.push([Math.min(start,end)-.10,Math.max(start,end)+.10]);
       }
-      const has=notes&&current.highlight.selected&&current.highlight.visible&&mode==='sample',
+      // Keep the scale of the frame that was tapped, even on first selection.
+      // If that frame had no reserved margin, place the badge in a free gutter.
+      const has=notes&&current.highlight.selected&&current.highlight.visible&&mode==='sample'&&
+          (!contact||contact.framedForLabel),
         aspect=w/h, roomX=Math.max(w*.87,w-(w<520?29:68)),roomY=Math.max(h*.69,h-(has?111:61)),
         z=cap(finite(o?.zoom,1),.75,2.70), primary=Math.max((r-left)*h/(2*roomX),(high-low)*h/(2*roomY),wholeView?2.35:1.62),
         safe=Math.max((r-left)*h/(2*Math.max(w*.96,w-9)),(high-low)*h/(2*Math.max(h*.89,h-25))),
@@ -1541,7 +1641,110 @@
       camera.updateMatrixWorld(true);
       camera.top=F;camera.bottom=-F;camera.left=-F*aspect;camera.right=F*aspect;
       camera.updateProjectionMatrix();
-      followHUD(current,notes,{top:high-midY,bottom:low-midY,left:left-midX,right:r-midX,cropped:o?.allowCrop===true&&z>1});
+      framedForLabel=has;
+      followHUD(current,notes,{top:high-midY,bottom:low-midY,left:left-midX,right:r-midX,
+        bladeBottom:bladeBottom-midY,bladeTop:bladeTop-midY,cueSpans:cueSpans.map(([a,b])=>[a-midX,b-midX]),
+        cropped:o?.allowCrop===true&&z>1||!!contact&&!has});
+    }
+
+    // A frame number belongs to the renderer, not to any particular camera.
+    // Check the actual Three traversal and retain only the meshes it drew.
+    let pendingDraw=null;
+    const sameCamera=f=>camera.matrixWorld.equals(f.eye.matrixWorld)&&
+      camera.matrixWorldInverse.equals(f.eye.matrixWorldInverse)&&camera.layers.mask===f.eye.layers.mask&&
+      camera.projectionMatrix.equals(f.eye.projectionMatrix)&&
+      camera.projectionMatrixInverse.equals(f.eye.projectionMatrixInverse);
+    // Object identity alone does not seal a draw: the original object can
+    // temporarily submit a different triangle range or write no surface colour.
+    const materialFields=Object.freeze(['visible','colorWrite','opacity','transparent','side','depthTest',
+      'depthWrite','depthFunc','alphaTest','alphaHash','alphaToCoverage','stencilWrite','polygonOffset',
+      'polygonOffsetFactor','polygonOffsetUnits']);
+    function materialSnapshot(m){return {m,fields:materialFields.map(k=>m?.[k])};}
+    function sameMaterial(saved,m,verified){
+      if(!saved||saved.m!==m)return false;
+      // Within one synchronous model walk, shared material identity needs
+      // the live fields read only once. Each mesh's frozen snapshot must
+      // still match. Actual draw callbacks never use this local cache.
+      const prior=verified?.get(m);
+      if(prior){
+        for(let i=0;i<materialFields.length;i++)if(!Object.is(saved.fields[i],prior.fields[i]))return false;
+      }else{
+        for(let i=0;i<materialFields.length;i++)if(!Object.is(saved.fields[i],m?.[materialFields[i]]))return false;
+        verified?.set(m,saved);
+      }
+      return true;
+    }
+    function sameAppearance(m,n,verified){
+      const g=n.geometry,range=g.drawRange,groups=g.groups,mat=n.material;
+      if(m.start!==range.start||m.countDraw!==range.count||m.groups.length!==groups.length)return false;
+      for(let i=0;i<groups.length;i++){
+        const a=m.groups[i],b=groups[i];
+        if(a.group!==b||a.start!==b.start||a.count!==b.count||a.materialIndex!==b.materialIndex)return false;
+      }
+      if(Array.isArray(mat)){
+        return mat.length===m.materials.length&&mat.every((part,i)=>sameMaterial(m.materials[i],part,verified));
+      }
+      return m.materials.length===1&&sameMaterial(m.materials[0],mat,verified);
+    }
+    function samePart(m,n,verified){
+      return m&&m.geometry===n.geometry&&m.material===n.material&&m.world.equals(n.matrixWorld)&&
+        m.count===n.count&&m.instances===n.instanceMatrix?.version&&
+        m.position===n.geometry.attributes.position?.version&&m.index===n.geometry.index?.version&&sameAppearance(m,n,verified);
+    }
+    function sameModel(f){
+      if(!sameCamera(f))return false;
+      let count=0,ok=true;
+      const verified=new Map();
+      scene.traverseVisible(n=>{
+        if(!n.isMesh||!camera.layers.test(n.layers)||n.material.visible===false)return;
+        count++;if(!samePart(f.parts.get(n),n,verified))ok=false;
+      });
+      return ok&&count===f.parts.size;
+    }
+    function notePart(owner,s,c,geometry,material,group){
+      const f=pendingDraw;if(!f)return;
+      const m=f.parts.get(this),isMulti=Array.isArray(this.material),
+        expected=isMulti?m?.groups.find(q=>q.group===group):null,
+        selected=isMulti?m?.materials[expected?.materialIndex]:m?.materials[0];
+      if(!f.open||owner!==renderer||s!==scene||c!==camera||!sameCamera(f)||
+         !samePart(m,this)||geometry!==m.geometry||
+         (isMulti?!expected:group!==null)||!sameMaterial(selected,material)){f.invalid=true;return;}
+      if(!material.visible||!material.colorWrite||!(material.opacity>0))return;
+      let drawn=f.drawn.get(this);
+      if(!drawn){drawn=new Set();f.drawn.set(this,drawn);}
+      drawn.add(isMulti?group:null);
+    }
+    scene.onBeforeRender=(owner,s,c,target)=>{
+      const f=pendingDraw;if(!f)return;
+      if(f.open||f.done||owner!==renderer||s!==scene||c!==camera||target!==null||!sameModel(f))f.invalid=true;
+      f.open=true;
+    };
+    scene.onAfterRender=(owner,s,c)=>{
+      const f=pendingDraw;if(!f)return;
+      f.done=f.open&&owner===renderer&&s===scene&&c===camera&&sameModel(f);
+      f.open=false;
+    };
+    function hasBody(f){
+      const body=mode==='sample'?cut:physical;
+      for(const mesh of f.drawn.keys())for(let n=mesh;n;n=n.parent)if(n===body)return true;
+      return false;
+    }
+    function drawModel(){
+      scene.updateMatrixWorld(true);
+      const f={eye:camera.clone(),parts:new Map(),drawn:new Map()};
+      scene.traverseVisible(n=>{
+        if(!n.isMesh||!camera.layers.test(n.layers)||n.material.visible===false)return;
+        const geo=n.geometry,mat=n.material;
+        f.parts.set(n,{geometry:geo,material:mat,world:n.matrixWorld.clone(),count:n.count,
+          instances:n.instanceMatrix?.version,position:geo.attributes.position?.version,index:geo.index?.version,
+          start:geo.drawRange.start,countDraw:geo.drawRange.count,groups:geo.groups.map(g=>({
+            group:g,start:g.start,count:g.count,materialIndex:g.materialIndex})),
+          materials:(Array.isArray(mat)?mat:[mat]).map(materialSnapshot)});
+        n.onAfterRender=notePart;
+      });
+      pendingDraw=f;
+      try{renderer.render(scene,camera);}finally{pendingDraw=null;}
+      return f.done&&!f.invalid&&sameModel(f)&&hasBody(f)?f:null;
     }
 
     let committedFrame=null;
@@ -1569,7 +1772,7 @@
     function hasPresented(){
       if(!drawn||dead||!committedFrame||!sameSurface(committedFrame.surface,readSurface())||
         !sameBuffer(committedFrame.buffer,readBuffer())||!nonemptyFrame()||
-        renderer.info?.render?.frame!==committedFrame.id){drawn=false;return false;}
+        renderer.info?.render?.frame!==committedFrame.id||!sameModel(committedFrame.model)){drawn=false;return false;}
       return true;
     }
     function render(o={}) {
@@ -1613,7 +1816,11 @@
           (a.section.openingClip.max-a.section.openingClip.min)*WIDTH>MIN_RENDERED_OPENING);
       vaporCue(cues,q,o.showVapor!==false,finite(o.elapsedMs,0));
       const c=o.camera||{},labels=o.showLabels!==false,
-        frame=[w,h,mode,v,sampleKey,q.highlight.id,labels,c.azimuth,c.elevation,c.zoom,c.allowCrop].join('|');
+        picked=contacts.get(o.tissueHit),
+        hit=picked&&picked.ticket.id===q.highlight.id&&picked.cut===sampleKey&&
+          picked.view===v&&mode==='sample'?picked:null,
+        frame=[w,h,mode,v,sampleKey,q.highlight.id,labels,c.azimuth,c.elevation,c.zoom,c.allowCrop,hit?.ticket.number].join('|');
+      contact=hit;
       if(frame!==lastFrame){
         anchors=locateAnchors(q,hSample,mode,v);
         for(const a of (mode==='whole'?hWhole:hSample))anchors[a.id]=p(a.x,a.y,a.z);
@@ -1622,12 +1829,12 @@
       const prior=renderer.info?.render?.frame;
       if(!Number.isSafeInteger(prior)||prior<0||prior===Number.MAX_SAFE_INTEGER||
         !sameBuffer(buffer,readBuffer())||!sameSurface(surface,readSurface()))return undefined;
-      renderer.render(scene,camera);
+      const model=drawModel();
       const next=renderer.info?.render?.frame;
       if(gl?.isContextLost?.()===true)return false;
-      if(!Number.isSafeInteger(next)||next!==prior+1||!sameBuffer(buffer,readBuffer())||
+      if(!model||!Number.isSafeInteger(next)||next!==prior+1||!sameBuffer(buffer,readBuffer())||
         !sameSurface(surface,readSurface())||!nonemptyFrame())return undefined;
-      committedFrame={surface,buffer,id:next};drawn=true;
+      committedFrame={surface,buffer,id:next,model};drawn=true;
       return true;
     }
     function project(id) {
@@ -1645,6 +1852,8 @@
       if(canvas.style)canvas.style.background=oldBG??'';
     }
     const selectionOccluded=(q,viewMode)=>hasPresented()&&current===q&&mode===viewMode&&hud.visible&&hud.userData.occluded===true;
+    const selectionOutsideFrame=(q,viewMode)=>hasPresented()&&current===q&&mode===viewMode&&
+      hud.visible&&hud.userData.outsideFrame===true;
     // A core opening is not necessarily resolvable in the actual Three mesh.
     // Report the last submitted scene only if all inputs relevant to its cue
     // still agree. null is distinct from a submitted scene without a cue.
@@ -1652,7 +1861,7 @@
       vapors.userData.requested===requested?vapors.visible:null;
     const selectionUnresolved=(q,viewMode)=>hasPresented()&&current===q&&mode===viewMode&&mode==='sample'&&
       q.highlight.id==='guard-cells'&&q.highlight.visible&&!anchors['guard-cells'];
-    return Object.freeze({render,project,selectionOccluded,selectionUnresolved,directionCueDrawn,hasPresented,destroy});
+    return Object.freeze({render,project,pickTissue,selectionOccluded,selectionOutsideFrame,selectionUnresolved,directionCueDrawn,hasPresented,destroy});
   }
   return Object.freeze({create,defaults,widthScale:WIDTH,bladeHalfLength:LENGTH,localHalfLength:LOCAL_LENGTH,heightAt:height});
 });

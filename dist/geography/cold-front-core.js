@@ -58,15 +58,33 @@
     return freeze({ok:true,params:freeze(params)});
   }
 
+  function height(t,td){
+    const depression=minus(t,td);
+    return {n:depression.n*BigInt(lclPerDegree),e:depression.e};
+  }
+  // Preserve exact decimal input when moving the parcel to a threshold.
+  // A value barely outside the chamber must not become a 2000 m observation.
+  function threshold(input,id){
+    const check=validate(input);
+    if(!check.ok||!['a','b'].includes(id))return null;
+    const q=exactByParams.get(check.params);
+    const z=height(q.temperature,id==='a'?q.dewA:q.dewB);
+    if(minus(z,top).n>0n)return null;
+    if(!z.n)return '0';
+    if(z.e>=0)return String(z.n)+'0'.repeat(z.e);
+    const digits=String(z.n).padStart(1-z.e,'0');
+    return (digits.slice(0,z.e)+'.'+digits.slice(z.e)).replace(/0+$/,'').replace(/\.$/,'');
+  }
+
   function solve(input){
     const check=validate(input);
     if(!check.ok)return check;
     const {params}=check,q=exactByParams.get(params);
     function group(td){
-      const depression=minus(q.temperature,td),lcl={n:depression.n*BigInt(lclPerDegree),e:depression.e};
+      const lcl=height(q.temperature,td);
       const margin=minus(q.lift,lcl);
       const relation=margin.n<0n?'below':margin.n>0n?'above':'equal';
-      const groundSaturated=depression.n===0n,lifted=q.lift.n>0n;
+      const groundSaturated=lcl.n===0n,lifted=q.lift.n>0n;
       const status=groundSaturated?'initially-saturated':relation==='equal'?'at':relation;
       return freeze({dewPoint:num(td),lcl:num(lcl),margin:num(margin),status,relation,
         groundSaturated,lifted,lclInView:minus(lcl,top).n<=0n});
@@ -74,5 +92,5 @@
     return freeze({ok:true,params,viewport,groups:freeze({a:group(q.dewA),b:group(q.dewB)})});
   }
 
-  return freeze({defaults,limits,viewport,lclPerDegree,validate,solve});
+  return freeze({defaults,limits,viewport,lclPerDegree,validate,solve,threshold});
 });

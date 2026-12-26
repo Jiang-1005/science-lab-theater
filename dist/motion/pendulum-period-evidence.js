@@ -44,7 +44,7 @@
       +(v.started?(v.done?'10 次合计 '+v.display+' 秒，计时已锁定。':'已完成 '+v.count+' 次，累计 '+v.display+' 秒。'):'还未同向经过计时门。');
   }
   function one(k,v,q,p){
-    const a=k==='a',x=xs[k], y=PIVOT_Y;
+    const a=k==='a',extra=q.a?.angleDeg>5?44:0,x=xs[k]+(extra?(a?4:40):0), y=PIVOT_Y;
     // Only the loci and ruler offsets are computed here, never the motion itself.
     const lengthPx=v.length*PIXELS_PER_M,reach=v.releaseAngle*Math.PI/180,
       xmax=num(lengthPx*Math.sin(reach)),lower=num(y+lengthPx*Math.cos(reach)),gateY=num(y+lengthPx);
@@ -82,11 +82,11 @@
       +'<rect x="'+(x+1)+'" y="307" width="20" height="9" rx="1" fill="#547780"/>'
       +'</g>';
   }
-  const attrs=(a,b)=>' xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+ESC(a)+'" data-pendulum-evidence="'+b+'"';
+  const attrs=(a,b,width=W)=>' xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+H+'" role="img" aria-label="'+ESC(a)+'" data-pendulum-evidence="'+b+'"';
   function renderDiagram(q,frame){
     const d=decode(q,frame);
     if(!d)return '<svg'+attrs('暂无当前模型读数。','invalid')+'><title>暂无当前模型读数</title><rect x="3" y="5" width="354" height="334" rx="14" fill="#f4f8ef"/></svg>';
-    const p='period-e-'+ ++seq;
+    const p='period-e-'+ ++seq,extra=q.a?.angleDeg>5?44:0;
     const name='虚拟双摆同向计时。从右向左经过支点正下方，才通过计时门；反向通过不计。'+speak(d.a)+speak(d.b);
     const defs=linear(p+'-room','#fefff8','#f8fcf5','#e7f1ea')
       +linear(p+'-beam','#f0f8f4','#b4cccb','#8ea9ad')
@@ -94,19 +94,19 @@
       +linear(p+'-wood','#e8cba5','#dbbd92','#bc9367')
       +metal(p+'-left','#edfbef','#8daeb0','#527781')
       +metal(p+'-right','#fff7d7','#c9a474','#997650');
-    return '<svg'+attrs(name,'ready')+'><title>'+ESC(name)+'</title><defs>'+defs+'</defs>'
-      +'<rect x="3" y="5" width="354" height="334" rx="14" fill="url(#'+p+'-room)" stroke="#a2b6a9" stroke-width="1.15"/>'
+    return '<svg'+attrs(name,'ready',W+extra)+'><title>'+ESC(name)+'</title><defs>'+defs+'</defs>'
+      +'<rect x="3" y="5" width="'+(354+extra)+'" height="334" rx="14" fill="url(#'+p+'-room)" stroke="#a2b6a9" stroke-width="1.15"/>'
       +'<g font-family="Noto Sans CJK SC, system-ui, sans-serif" fill="'+INK+'">'
-      +'<path d="M15 321h330" stroke="#76958b" opacity=".19" stroke-width="9" stroke-linecap="round"/>'
-      +'<path d="M12 313h336l4 10H8Z" fill="url(#'+p+'-wood)" stroke="#b49574" stroke-width="1"/>'
-      +'<path d="M8 323h344v5H8Z" fill="#ad8b67" stroke="#a58365" stroke-width="1"/>'
-      +'<path d="M13 321.9h334" stroke="#fff2cc" stroke-width="1.3" opacity=".83"/>'
-      +support('left',21,p)+support('right',327,p)
-      +'<path d="M21 46.5l7-8h309l7 8-7 7H28Z" fill="url(#'+p+'-dark)" stroke="#557981" stroke-width="1.15"/>'
-      +'<rect x="21" y="41.2" width="323" height="12.75" rx="3" fill="url(#'+p+'-beam)" stroke="#6a929a" stroke-width="1.25"/>'
-      +'<path d="M29 44.8h305" stroke="#effbf0" stroke-width="1.1"/>'
-      +'<path d="M100 48h24v9h-24zm136 0h24v9h-24z" fill="#70919a" stroke="#557980" stroke-width="1"/>'
-      +'<circle cx="29" cy="47.5" r="1.8" fill="#597b82"/><circle cx="336" cy="47.5" r="1.8" fill="#597b82"/>'
+      +'<path d="M15 321h'+(330+extra)+'" stroke="#76958b" opacity=".19" stroke-width="9" stroke-linecap="round"/>'
+      +'<path d="M12 313h'+(336+extra)+'l4 10H8Z" fill="url(#'+p+'-wood)" stroke="#b49574" stroke-width="1"/>'
+      +'<path d="M8 323h'+(344+extra)+'v5H8Z" fill="#ad8b67" stroke="#a58365" stroke-width="1"/>'
+      +'<path d="M13 321.9h'+(334+extra)+'" stroke="#fff2cc" stroke-width="1.3" opacity=".83"/>'
+      +support('left',21,p)+support('right',327+extra,p)
+      +'<path d="M21 46.5l7-8h'+(309+extra)+'l7 8-7 7H28Z" fill="url(#'+p+'-dark)" stroke="#557981" stroke-width="1.15"/>'
+      +'<rect x="21" y="41.2" width="'+(323+extra)+'" height="12.75" rx="3" fill="url(#'+p+'-beam)" stroke="#6a929a" stroke-width="1.25"/>'
+      +'<path d="M29 44.8h'+(305+extra)+'" stroke="#effbf0" stroke-width="1.1"/>'
+      +'<path d="M'+(100+(extra?4:0))+' 48h24v9h-24zm'+(136+(extra?36:0))+' 0h24v9h-24z" fill="#70919a" stroke="#557980" stroke-width="1"/>'
+      +'<circle cx="29" cy="47.5" r="1.8" fill="#597b82"/><circle cx="'+(336+extra)+'" cy="47.5" r="1.8" fill="#597b82"/>'
       +one('a',d.a,q,p)+one('b',d.b,q,p)+'</g></svg>';
   }
   return Object.freeze({renderDiagram,reading});

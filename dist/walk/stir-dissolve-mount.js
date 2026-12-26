@@ -170,14 +170,17 @@
   const resolve=a=>a?{current:a,version:a.version,data:a.array.slice()}:null;
   const records=Array.from(new Set(nodes),n=>{
    n.updateWorldMatrix(true,false);const geo=n.geometry;
-   if(geo&&!saved.has(geo))saved.set(geo,{position:resolve(geo.getAttribute('position')),index:resolve(geo.index)});
+   if(geo&&!saved.has(geo))saved.set(geo,{position:resolve(geo.getAttribute('position')),index:resolve(geo.index),
+    morphPosition:(geo.morphAttributes.position||[]).map(resolve),morphNormal:(geo.morphAttributes.normal||[]).map(resolve)});
    return {node:n,parent:n.parent,world:n.matrixWorld.elements.slice(),geo,mat:n.material};
   });
   const same=(at,q,deep)=>q?at===q.current&&at.version===q.version&&
     (!deep||(q.data.length===at.array.length&&q.data.every((v,i)=>v===at.array[i]))):!at;
   return (deep)=>records.every(({node,parent,world,geo,mat})=>node.parent===parent&&node.geometry===geo&&node.material===mat&&
    (!deep||(geo?mesh(node):shown(node)))&&pose(node,world,1e-8))&&
-   [...saved].every(([geo,v])=>same(geo.getAttribute('position'),v.position,deep)&&same(geo.index,v.index,deep));
+   [...saved].every(([geo,v])=>same(geo.getAttribute('position'),v.position,deep)&&same(geo.index,v.index,deep)&&
+    ['position','normal'].every(k=>{const x=geo.morphAttributes[k]||[],y=k==='position'?v.morphPosition:v.morphNormal;
+     return x.length===y.length&&x.every((at,i)=>same(at,y[i],deep));}));
  }
  // One tip of each existing submerged paddle is a different finish. A
  // symmetric unmarked paddle looks identical half a turn later. Keep the
@@ -201,6 +204,146 @@
    try{g.dispose();}finally{m.dispose();}
   };
  }
+
+  // One connected free surface on the existing water, not particles or another
+  // clock. A shallow bowl is a qualitative sign of stirring, not a measured
+  // vortex, a concentration map, or an input into the dissolution calculation.
+  function mountedCupSurface(T,scene){
+    scene.updateWorldMatrix(true,false);
+    // This bench is installed in metres and rotated. Evaluate the exact original
+    // optical studio reference in the rig model frame, not global hall metres.
+    const rigFromWorld=scene.matrixWorld.clone().invert();
+    const prefix='stir-dissolve-',slots=['a','b'].map(id=>({
+      top:scene.getObjectByName(prefix+'flat-liquid-top-'+id),
+      edge:scene.getObjectByName(prefix+'liquid-perimeter-'+id),tool:scene.getObjectByName(prefix+'tool-'+id),previous:[NaN,NaN,NaN]
+    }));
+    if(slots.some(({top,edge,tool})=>!top?.geometry||!edge||!tool))throw Error('Missing real cup surface.');
+    const original=slots[0].top.geometry.parameters,R=original.radius,N=original.segments;
+    // All angles are points of the *original* 112-sided water boundary.
+    // Use fewer sectors near the shaft. Boundary/side share positions; side
+    // normals are deliberately separate from the free-surface normals.
+    const pos=[],norm=[],uv=[],idx=[],U=[],K=[],wave=[],baseZ=slots.map(s=>s.edge.position.y);
+    function point(u,a,kind){
+      const ca=Math.cos(a),sa=Math.sin(a),i=U.length;U.push(u*u);K.push(kind);
+      wave.push(Math.cos(2*a),Math.sin(2*a));
+      pos.push(R*u*ca,R*u*sa,0);norm.push(kind?ca:0,kind?sa:0,kind?0:1);uv.push((1+u*ca)/2,(1+u*sa)/2);return i;
+    }
+    function ring(u,n,kind=0){const out=[];for(let i=0;i<n;i++)out.push(point(u,i*2*Math.PI/n,kind));return out;}
+    const origin=point(0,0,0);let pr=null;
+    for(const [u,n] of [[.2,N/8],[.4,N/4],[.61,N/2],[.82,N/2],[1,N]]){
+      const out=ring(u,n);
+      if(!pr){for(let i=0;i<n;i++)idx.push(origin,out[i],out[(i+1)%n]);}
+      else for(let j=0;j<pr.length;j++){
+        const a=pr[j],b=pr[(j+1)%pr.length],k=j*n/pr.length,x=out[k],y=out[(k+1)%n];
+        if(n===pr.length)idx.push(a,x,y,a,y,b);
+        else{const z=out[(k+2)%n];idx.push(a,x,y,a,y,b,b,y,z);}
+      }
+      pr=out;
+    }
+    // The true rendered triangulation, not the continuous disk approximation:
+    // subtract its area-weighted mean. Integrating any of the three displacement
+    // fields across the polygon then adds zero volume, at every frame/phase.
+    let area=0,mean=0,cmean=0,smean=0;
+    const waveAt=i=>4*U[i]*(1-U[i]);
+    for(let j=0;j<idx.length;j+=3){
+      const a=idx[j],b=idx[j+1],c=idx[j+2],X=i=>pos[3*i],Y=i=>pos[3*i+1],
+        A=(X(b)-X(a))*(Y(c)-Y(a))-(Y(b)-Y(a))*(X(c)-X(a));
+      area+=A;for(const i of [a,b,c]){mean+=A*U[i]/3;cmean+=A*waveAt(i)*wave[2*i]/3;smean+=A*waveAt(i)*wave[2*i+1]/3;}
+    }
+    mean/=area;cmean/=area;smean/=area;
+    // The fourfold-symmetric rings have exactly zero angular mean. Remove
+    // only round-off, so a steady perimeter does not update on ripple frames.
+    if(Math.abs(cmean)<1e-12)cmean=0;if(Math.abs(smean)<1e-12)smean=0;
+    const side=ring(1,N,1),bottom=ring(1,N,2);
+    for(let i=0;i<N;i++){const j=(i+1)%N;idx.push(side[i],bottom[i],bottom[j],side[i],bottom[j],side[j]);}
+    const g=new T.BufferGeometry(),f=a=>new T.Float32BufferAttribute(a,3),
+      dz=[[],[],[]],dn=[[],[],[]];
+    for(let i=0;i<U.length;i++){
+      const level=U[i],bottom=K[i]===2,wall=K[i]!==0,cc=wave[2*i],ss=wave[2*i+1],b=waveAt(i),
+        x=pos[3*i]/R,y=pos[3*i+1]/R,xx=x*x-y*y,xy=2*x*y,k=4/R;
+      const height=[level-mean,b*cc-cmean,b*ss-smean],
+        // Derivatives of 4(1-u^2)(x^2-y^2) and 4(1-u^2)2xy, in scene units.
+        dx=[2*x/R,k*(-2*x*xx+2*x*(1-level)),k*(-2*x*xy+2*y*(1-level))],
+        dy=[2*y/R,k*(-2*y*xx-2*y*(1-level)),k*(-2*y*xy+2*x*(1-level))];
+      for(let j=0;j<3;j++){dz[j].push(0,0,bottom?0:height[j]);dn[j].push(wall?0:-dx[j],wall?0:-dy[j],0);}
+    }
+    g.setIndex(idx);g.setAttribute('position',f(pos));g.setAttribute('normal',f(norm));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.morphTargetsRelative=true;
+    g.morphAttributes.position=dz.map(f);g.morphAttributes.normal=dn.map(f);g.computeBoundingSphere();
+    // A small immutable view-normal LUT for the tank's soft studio reflections.
+    // Both cups share this *same* optical material. No dye, opacity increase by
+    // gear, particles, second water sheet, external texture or lighting pass.
+    const sz=128,pixels=new Uint8Array(sz*sz*4),sat=x=>Math.max(0,Math.min(1,x)),
+      soften=x=>{const u=sat(x);return u*u*(3-2*u);},
+      beam=(x,margin,fall)=>soften((margin+fall-Math.abs(x))/fall);
+    for(let j=0;j<sz;j++)for(let i=0;i<sz;i++){
+      let nx=((i+.5)/sz-.5)/.495,ny=((j+.5)/sz-.5)/.495;
+      const d=Math.hypot(nx,ny);if(d>.999){nx*=.999/d;ny*=.999/d;}
+      const nz=Math.sqrt(1-nx*nx-ny*ny),x=2*nx*nz,y=2*ny*nz,z=2*nz*nz-1,
+        far=soften(-z/.49),upper=soften(z/.45),
+        l1=beam(x+.34-.12*(y-.52),.105,.12)*beam(y-.53,.30,.14),
+        l2=beam(x-.38-.16*(y-.52),.07,.105)*beam(y-.53,.22,.16),
+        ceiling=beam(y-.17+.22*x,.09,.13)*beam(x+.12,.61,.19),
+        flash=sat(far*(l1+.73*l2)+upper*.79*ceiling),
+        sky=sat(.25+.21*y+.10*z+.06*x),a=(j*sz+i)*4;
+      const near=[109+29*sky,160+31*sky,172+32*sky],light=[250,253,241];
+      for(let k=0;k<3;k++)pixels[a+k]=Math.round(near[k]+(light[k]-near[k])*flash);
+      pixels[a+3]=255;
+    }
+    const optic=new T.DataTexture(pixels,sz,sz,T.RGBAFormat);
+    optic.magFilter=T.LinearFilter;optic.minFilter=T.LinearFilter;optic.generateMipmaps=false;
+    optic.colorSpace=T.SRGBColorSpace;optic.needsUpdate=true;
+    const cap=new T.MeshMatcapMaterial({color:0xffffff,matcap:optic,transparent:true,opacity:.48,
+      depthWrite:false,side:T.DoubleSide,toneMapped:false});
+    // A finite ceiling strip gives the eye a reference: straight on still
+    // water, bent on the existing sloping surface. This is a reflection of
+    // the classroom light, not a painted streak or a flow/velocity vector.
+    const lightProject='vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;';
+    cap.onBeforeCompile=shader=>{
+      shader.uniforms.cupRigFromWorld={value:rigFromWorld};
+      // r160 declares FOUR legacy position/normal pairs although these
+      // two cup surfaces always have exactly three. Omit only the unused
+      // fourth term: the full shape then fits the ES2 minimum of 8 vertex
+      // attribute slots; ES3's texture-backed path stays unchanged.
+      const threeOnly=(chunk,term)=>T.ShaderChunk[chunk].replace(term,'');
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <morphtarget_vertex>',threeOnly('morphtarget_vertex','transformed += morphTarget3 * morphTargetInfluences[ 3 ];'))
+        .replace('#include <morphnormal_vertex>',threeOnly('morphnormal_vertex','objectNormal += morphNormal3 * morphTargetInfluences[ 3 ];'))
+        .replace('#include <common>','#include <common>\nvarying vec3 vCupWorld;\nuniform mat4 cupRigFromWorld;')
+        .replace('#include <project_vertex>','#include <project_vertex>\nvCupWorld=(cupRigFromWorld*modelMatrix*vec4(transformed,1.0)).xyz;');
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nvarying vec3 vCupWorld;\nuniform mat4 cupRigFromWorld;')
+        .replace(lightProject,lightProject+
+          '\nvec3 worldCupRay=inverseTransformDirection(reflect(isOrthographic?vec3(0.,0.,-1.):-normalize(vViewPosition),normal),viewMatrix);vec3 cupRay=normalize(mat3(cupRigFromWorld)*worldCupRay);'+
+          '\nvec2 skyPoint=vCupWorld.xz+cupRay.xz*(10.8-vCupWorld.y)/max(.16,cupRay.y);'+
+          '\nfloat strip=(fract((skyPoint.x+.19*skyPoint.y+.43)/7.66)-.5)*7.66, band=abs(strip);'+
+          '\nfloat shine=smoothstep(.10,.28,cupRay.y)*(.18*(1.-smoothstep(.50,.82,band))+.62*(1.-smoothstep(.055,.18,band))+.18*(1.-smoothstep(.04,.13,abs(strip-.42))));'+
+          '\noutgoingLight=mix(outgoingLight,vec3(.98,1.0,.93),shine);diffuseColor.a+=shine*.25;');
+    };
+    cap.customProgramCacheKey=()=>'stir-water-studio-v1-rig-space';
+    cap.userData.studioSurface=true;
+    for(const s of slots){s.top.geometry=g;s.top.material=cap;s.top.updateMorphTargets();}
+    const sweep=[0,.105,.278,.54],ripple=[0,.008,.020,.034];
+    function update(f,t,i){
+      const k=f.stir,s=slots[i],u=Math.min(1,Math.max(0,t/2.4)),start=u*u*(3-2*u),z=sweep[k]*start,
+        a=z?2*s.tool.rotation.y:0,c=ripple[k]*start*Math.cos(a),sn=ripple[k]*start*Math.sin(a),m=s.top.morphTargetInfluences;
+      // Scrubbing backwards reconstructs the same shape. Paused views do
+      // not move on wall time; the 0 gear and a new run are exactly flat.
+      const edgeY=baseZ[i]+(1-mean)*z-cmean*c-smean*sn;
+      if(z===s.previous[0]&&c===s.previous[1]&&sn===s.previous[2]&&m[0]===z&&m[1]===c&&m[2]===sn&&s.edge.position.y===edgeY)return;
+      m[0]=s.previous[0]=z;m[1]=s.previous[1]=c;m[2]=s.previous[2]=sn;
+      if(s.edge.position.y!==edgeY){s.edge.position.y=edgeY;s.edge.updateMatrix();}
+    }
+    function owns(n){
+      const i=slots.findIndex(s=>s.top===n);if(i<0||n.geometry!==g||n.material!==cap)return false;
+      const s=slots[i],m=n.morphTargetInfluences,p=s.previous,initial=p.every(Number.isNaN),values=initial?[0,0,0]:p;
+      if(!m||m.length!==3||!values.every((v,k)=>Number.isFinite(v)&&v===m[k]))return false;
+      const [z,c,sn]=values;
+      return s.edge.position.y===baseZ[i]+(1-mean)*z-cmean*c-smean*sn;
+    }
+    return {apply(frame){update(frame.a,frame.t,0);update(frame.b,frame.t,1);},owns,invalidate(){for(const s of slots)s.previous.fill(NaN);},dispose(){g.dispose();cap.dispose();optic.dispose();}};
+  }
+
  function mount(T,hall,{floor,table=g.ScienceForceMeterTable,stirStage=g.StirDissolveStage,core=g.StirDissolveCore,
    reading=g.StirDissolveEvidence?.reading,document=g.document,makeCanvas=()=>document?.createElement?.('canvas')}={}){
   const campus=hall?.parent,scene=sceneOf(hall);
@@ -210,12 +353,12 @@
   const floors=campus.children.filter(o=>floorOK(T,o,campus));
   if(floors.length!==1||(floor!==undefined&&floors[0]!==floor))return null;
   floor=floors[0];occupied.add(hall);
-  let desk,kit,outline,origin,raw,rest,result,retireMark,accepted=false,dead=false;
+  let desk,kit,outline,origin,raw,rest,result,retireMark,flow,flowHidden=null,accepted=false,dead=false;
   function release(owner){if(owner)try{owner.dispose();}catch(_){}finally{owner.root?.removeFromParent();}}
   function dispose(){
    if(dead)return false;dead=true;certified.delete(result);
    try{retireMark?.();}catch(_){}finally{
-    try{release(kit);}finally{try{release(desk);}finally{occupied.delete(hall);}}
+    try{flow?.dispose();}catch(_){}finally{try{release(kit);}finally{try{release(desk);}finally{occupied.delete(hall);}}}
    }
    return true;
   }
@@ -262,15 +405,31 @@
    kit.root.position.set(-L.scale*c.x,L.deckY-L.scale*raw.min.y,-L.scale*c.z);
    kit.root.scale.setScalar(L.scale);d.root.add(kit.root);
    const p=kit.root.getWorldPosition(new T.Vector3());origin=freeze({x:p.x,y:p.y,z:p.z});
+   // The original detached donor, sole/deck, geometry type and physical seat
+   // have already been checked. Install the same qualitative free surface
+   // before taking the immutable mounted geometry certificate, not another rig.
+   flow=mountedCupSurface(T,kit.root);
+   if(!flow)return null;
    rest=snapshot([floor,d.root,d.deck,d.anchor,...d.feet,kit.root,...originalNodes]);
    const proof=inspect();if(!proof)return null;
    retireMark=markPaddleTips(T,kit);
    const stage=freeze({root:kit.root,anchor:d.anchor,stations:kit.stations,
     getWorldAnchor:()=>d.anchor.getWorldPosition(new T.Vector3()),
-    update(q,frame,sourceTime=frame?.t){try{return !!aligned(false)&&kit.applyFrame(q,frame,sourceTime)===true;}catch(_){return false;}}
+    update(q,frame,sourceTime=frame?.t){
+     // No separate clock and no inferred state. Update only the accepted
+     // native physical pair before the existing shared renderer proves it.
+     // A surface failure is a failed whole-frame transaction, never a
+     // receipt for a partially updated visible A/B pair.
+     try{if(!aligned(false)||kit.applyFrame(q,frame,sourceTime)!==true)return false;
+      try{flow.apply(frame);}catch(_){if(flowHidden===null)flowHidden=kit.root.visible;kit.root.visible=false;flow.invalidate();return false;}
+      if(flowHidden!==null){kit.root.visible=flowHidden;flowHidden=null;}
+      return true;
+     }catch(_){return false;}
+    }
    });
    result=freeze({root:d.root,stationObject:d.root,desk:freeze({...d,footprint:outline}),floor,stage,anchor:d.anchor,
-    physicalFootprint:outline,apparatus:kit,certificate:proof.certificate,supports:proof.supports,verify,dispose});
+    physicalFootprint:outline,apparatus:kit,certificate:proof.certificate,supports:proof.supports,verify,dispose,
+    isWaterSurface:n=>!dead&&flow.owns(n)});
    certified.add(result);accepted=true;return result;
   }catch(_){return null;}
   finally{if(!accepted)dispose();}

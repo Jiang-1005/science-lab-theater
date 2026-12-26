@@ -9,7 +9,7 @@ const presets={cross:example([[0,0],[0,-1],[-1,0],[1,0],[0,1],[0,2]]),rectangle:
 const copy=xs=>xs.map(f=>({...f}));
 const home=()=>({azimuth:331,elevation:23,zoom:1});
 let faces=copy(presets.cross),angle=0,edgeLength=4,camera=home(),mode='orbit',edit='make',move=null,selected=[],history=[],undos=[],prediction=null,revealed=false,invalidLayoutCheck=false,screenFrame=0,animation=0,stage=null;
-let analysis,finalPose,currentEvidence=null,dragTile=null,suppressTileClick=false,enteredFullscreen=false;
+let analysis,finalPose,paintedGeometry=null,retryUsed=false,currentEvidence=null,dragTile=null,suppressTileClick=false,enteredFullscreen=false;
 const cells=new Map(),pointers=new Map(),savedLayoutNumbers=new Map();
 const write=(id,t)=>{const n=$(id);if(n.textContent!==t)n.textContent=t;};
 const setAttr=(id,k,x)=>$(id).setAttribute(k,String(x));
@@ -18,6 +18,7 @@ const worthFolding=()=>finalPose?.foldable===true;
 const note=t=>write('status',t);
 const foldedModel='已经折到 90°。拖动舞台看各面，再检查结果。';
 const foldedLayout='已到 90°计算位置。此设备没有 3D，可用证据区核对。';
+const foldedWaiting='已到 90°计算位置。3D 暂未呈现，可用证据区核对。';
 const editor=t=>write('edit-hint',t);
 const sizeLabel=v=>Number.isInteger(v)?String(v):v.toFixed(1);
 const icon=(a,b)=>a+','+b;
@@ -65,10 +66,13 @@ function drawFlat(){
    if(f)add('text',{x:a+27,y:b+29,'text-anchor':'middle','dominant-baseline':'middle',fill:'#183946','font-size':24,'font-weight':750},f.id);
  }
 }
-function lose(){
- const old=stage;stage=null;
+function cancelViewPointers(){
  const held=[...pointers.keys()];pointers.clear();
  for(const id of held)try{if(view.hasPointerCapture?.(id))view.releasePointerCapture(id);}catch{}
+}
+function lose(){
+ const old=stage;stage=null;retryUsed=false;
+ cancelViewPointers();
  try{old?.destroy();}catch{}
 }
 function openStage(){
@@ -79,24 +83,37 @@ function openStage(){
  return !!stage;
 }
 function draw(){
- screenFrame=0;let didDraw=false;
+ screenFrame=0;let didDraw=false;paintedGeometry=null;
  if(stage){
   try{
+   const frame={stage,faces,angle,edgeLength,camera,mode};
    const p=C.pose(faces,angle);
    const c=mode==='orbit'?camera:{azimuth:0,elevation:0,zoom:1};
-   didDraw=stage.render({pose:p,analysis,camera:c,edgeLength,showEvidence:revealed&&angle===90,selected})!==false;
+   // A transient failure shows the existing flat layout. Restore the
+   // real canvas size before attempting a fresh, synchronous submission.
+   if(!document.hidden){
+    canvas.hidden=false;$('flat').setAttribute('hidden','');
+   }
+   didDraw=frame.stage.render({pose:p,analysis,camera:c,edgeLength,showEvidence:revealed&&angle===90,selected})===true&&
+    frame.stage===stage&&frame.faces===faces&&frame.angle===angle&&frame.edgeLength===edgeLength&&frame.camera===camera&&frame.mode===mode;
+   if(didDraw){paintedGeometry=frame;retryUsed=false;}
   }catch{lose();}
  }
- if(!didDraw)drawFlat();
+ if(!didDraw){
+  cancelViewPointers();drawFlat();
+  // One bounded retry for a transient missed submission; do not create
+  // an unbounded RAF loop on an unavailable/hidden canvas.
+  if(stage&&!document.hidden&&!retryUsed){retryUsed=true;queue();}
+ }
  canvas.hidden=!didDraw;
  // SVG has no reflected HTML .hidden property. The real attribute is
  // what keeps the two presentations mutually exclusive.
  if(didDraw)$('flat').setAttribute('hidden','');else $('flat').removeAttribute('hidden');
  view.dataset.flat=String(!didDraw||mode!=='orbit');
  const hint=$('status').textContent;
- if(angle===90&&(hint===foldedModel||hint===foldedLayout))note(didDraw?foldedModel:foldedLayout);
+ if(angle===90&&(hint===foldedModel||hint===foldedLayout||hint===foldedWaiting))note(didDraw?foldedModel:stage?foldedWaiting:foldedLayout);
  view.tabIndex=didDraw&&mode==='orbit'?0:-1;
- setAttr('view','aria-label',didDraw&&mode==='orbit'?'拖动或用方向键旋转。加减键缩放。':didDraw?'正视折叠图':'平面布局，当前设备不支持 3D 环视。');
+ setAttr('view','aria-label',didDraw&&mode==='orbit'?'拖动或用方向键旋转。加减键缩放。':didDraw?'正视折叠图':stage?'平面布局，3D 暂未呈现。':'平面布局，当前设备不支持 3D 环视。');
  const ruler=$('ruler'), px=didDraw?stage?.getPixelsPerCm?.():null;
  const width=canvas.clientWidth, preferred=px<24?2:px>160?.5:1;
  // Use a smaller real tick where necessary, not a squeezed 1 cm sample.
@@ -112,7 +129,7 @@ function draw(){
  $('orbit').disabled=!didDraw;$('face').disabled=!didDraw;$('reset-view').disabled=!didDraw;
  setAttr('orbit','aria-pressed',didDraw&&mode==='orbit');setAttr('face','aria-pressed',didDraw&&mode==='flat');
  const sight=O?.angles(camera)??camera;
- write('view-state',!didDraw?'平面布局 · 不支持 3D':mode==='flat'?'正视 · 折叠角 '+Math.floor(angle)+'°':'横向 '+Math.round(sight.azimuth)%360+'° · 俯仰 '+Math.round(sight.elevation)+'°');
+ write('view-state',!didDraw?(stage?'平面布局 · 3D 暂未呈现':'平面布局 · 不支持 3D'):mode==='flat'?'正视 · 折叠角 '+Math.floor(angle)+'°':'横向 '+Math.round(sight.azimuth)%360+'° · 俯仰 '+Math.round(sight.elevation)+'°');
 }
 function queue(){if(!screenFrame)screenFrame=requestAnimationFrame(draw);}
 function showCurrent(){
@@ -125,6 +142,7 @@ const movedTile=(d,e)=>Math.hypot(e.clientX-d.x,e.clientY-d.y)>=8;
 const tileFrame=cell=>[grid.getBoundingClientRect(),cell.getBoundingClientRect()]
   .flatMap(r=>[r.left,r.top,r.width,r.height]);
 const sameTileFrame=d=>grid.contains(d.cell)&&tileFrame(d.cell).every((v,i)=>Number.isFinite(v)&&v===d.frame[i]);
+const ownsTile=d=>!!d&&grid.hasPointerCapture?.(d.pointer)===true;
 function cancelTile(){
  if(!dragTile)return;
  dragTile.cancelled=true;grid.querySelector('.dropping')?.classList.remove('dropping');
@@ -177,14 +195,25 @@ function layoutButton(x,y){
 }
 for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)layoutButton(x,y);
 grid.addEventListener('pointerdown',e=>{
+ if(e.isPrimary===false)return;
+ // A rejected grip which left the board may never receive a terminal
+ // event. A new primary contact must not revive that abandoned drag.
+ if(dragTile?.cancelled&&!ownsTile(dragTile))dragTile=null;
  const b=e.target.closest?.('button[data-cell]');if(!b||edit!=='make'||dragTile||(e.pointerType==='mouse'&&e.button!==0))return;
  const f=faces.find(p=>icon(p.x,p.y)===b.dataset.cell);
  if(f)dragTile={id:f.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,active:false,cell:b,frame:tileFrame(b)};
 });
 grid.addEventListener('pointermove',e=>{
  const d=dragTile;if(!d||d.pointer!==e.pointerId||d.cancelled)return;
- if(!sameTileFrame(d)){cancelTile();return;}
- if(!d.active&&movedTile(d,e)){d.active=true;try{grid.setPointerCapture(e.pointerId);}catch{}}
+ if(!sameTileFrame(d)||d.active&&!ownsTile(d)){cancelTile();return;}
+ if(!d.active&&movedTile(d,e)){
+   try{grid.setPointerCapture(e.pointerId);}catch{}
+   // setPointerCapture() returning is not proof of ownership. A failed
+   // or superseded acquisition must never authorize a new face position.
+   if(dragTile!==d)return;
+   if(d.cancelled||!sameTileFrame(d)||!ownsTile(d)){cancelTile();return;}
+   d.active=true;
+ }
  if(!d.active)return;
  grid.querySelector('.dropping')?.classList.remove('dropping');
  const b=document.elementFromPoint?.(e.clientX,e.clientY)?.closest?.('button[data-cell]');
@@ -195,7 +224,7 @@ function endTile(e,commit){
  dragTile=null;grid.querySelector('.dropping')?.classList.remove('dropping');
  if(!commit)return;
  // The final sample can arrive without another move or observer callback.
- const stale=d.cancelled||!sameTileFrame(d);
+ const stale=d.cancelled||!sameTileFrame(d)||d.active&&!ownsTile(d);
  // A fast drag may deliver its first qualifying coordinates on pointerup.
  if(!d.active&&!movedTile(d,e)&&!stale)return;
  suppressTileClick=true;setTimeout(()=>{suppressTileClick=false;},0);
@@ -207,7 +236,14 @@ function endTile(e,commit){
  b.focus();editor('方片 '+d.id+' 已移动。');
 }
 grid.addEventListener('pointerup',e=>endTile(e,true));
-for(const event of ['pointercancel','lostpointercapture','pointerleave'])grid.addEventListener(event,e=>{if(event!=='pointerleave'||!dragTile?.active)endTile(e,false);});
+for(const event of ['pointercancel','lostpointercapture','pointerleave'])grid.addEventListener(event,e=>{
+ const d=dragTile;if(!d||d.pointer!==e.pointerId)return;
+ // A delayed loss notice from the old contact cannot revoke a fresh
+ // capture; a real leave without capture ends even a previously active drag.
+ if(event==='lostpointercapture'&&ownsTile(d))return;
+ if(event==='pointerleave'&&d.active&&ownsTile(d))return;
+ endTile(e,false);
+});
 function angleAt(value,clear=true){
  const a=Math.max(0,Math.min(90,Number(value)||0));
  if(a!==0&&!worthFolding()){angle=0;note('已保持平面。点「检查折叠结果」看原因，或先改摆法。');refresh();return;}
@@ -260,6 +296,14 @@ const markRect=()=>{
  const r=canvas.getBoundingClientRect();
  return [r.left,r.top,r.width,r.height];
 };
+// Mark the paper that belongs to the current fold, not the stale ray target
+// from the previous animation frame. A change of ink alone may still be in
+// the queue: it does not move the sheet or invalidate another stationary tap.
+function pickCurrent(x,y){
+ const f=paintedGeometry;
+ return f&&stage&&f.stage===stage&&f.faces===faces&&f.angle===angle&&f.edgeLength===edgeLength&&
+  f.camera===camera&&f.mode===mode&&!canvas.hidden&&!document.hidden?(stage.pick?.(x,y)??null):null;
+}
 const tapSlop=5;
 function leftTapRegion(p,e){
  const far=q=>Math.hypot(q.clientX-p.startX,q.clientY-p.startY)>=tapSlop;
@@ -268,8 +312,8 @@ function leftTapRegion(p,e){
  try{return !!e.getCoalescedEvents?.().some(far);}catch{return false;}
 }
 view.addEventListener('pointerdown',e=>{
- if(mode!=='orbit'||!stage||pointers.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
- const face=edit==='mark'&&!pointers.size&&e.isPrimary!==false?stage.pick?.(e.clientX,e.clientY):null;
+ if(mode!=='orbit'||!stage||canvas.hidden||pointers.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
+ const face=edit==='mark'&&!pointers.size&&e.isPrimary!==false?pickCurrent(e.clientX,e.clientY):null;
  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,two:pointers.size>0,face,
   orbited:false,kind:e.pointerType,rect:face?markRect():null});
  if(pointers.size===2)for(const p of pointers.values())p.two=true;
@@ -299,16 +343,16 @@ view.addEventListener('pointerup',e=>{
  if(p?.face&&!p.two&&!p.orbited&&edit==='mark'&&e.button===0&&(!Number.isFinite(e.buttons)||e.buttons===0)&&e.isPrimary!==false&&e.pointerType===p.kind&&
     view.hasPointerCapture?.(e.pointerId)===true&&markRect().every((x,i)=>Number.isFinite(x)&&x===p.rect[i])&&
     !leftTapRegion(p,e)){
-  const id=stage?.pick?.(e.clientX,e.clientY);if(id===p.face&&faces.some(f=>f.id===id))pick(id);
+  const id=pickCurrent(e.clientX,e.clientY);if(id===p.face&&faces.some(f=>f.id===id))pick(id);
  }
 });
 for(const event of ['pointercancel','lostpointercapture'])view.addEventListener(event,e=>{
  if(event!=='lostpointercapture'||!view.hasPointerCapture?.(e.pointerId))pointers.delete(e.pointerId);
 });
 view.addEventListener('blur',()=>pointers.clear());
-view.addEventListener('wheel',e=>{if(mode==='orbit'&&stage&&document.activeElement===view&&!e.ctrlKey&&!e.metaKey&&!pointers.size){e.preventDefault();scale(Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.0018));}},{passive:false});
+view.addEventListener('wheel',e=>{if(mode==='orbit'&&stage&&!canvas.hidden&&document.activeElement===view&&!e.ctrlKey&&!e.metaKey&&!pointers.size){e.preventDefault();scale(Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.0018));}},{passive:false});
 view.addEventListener('keydown',e=>{
- if(!stage||mode!=='orbit'||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(!stage||canvas.hidden||mode!=='orbit'||e.altKey||e.metaKey||e.ctrlKey)return;
  const n=e.shiftKey?30:15;
  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-'].includes(e.key))
   for(const p of pointers.values())if(p.face)p.orbited=true;
@@ -339,6 +383,9 @@ document.addEventListener('fullscreenchange',()=>{
  if(isOurs){enteredFullscreen=true;$('exit-full').focus();}
  else if(enteredFullscreen){enteredFullscreen=false;$('full').focus();}
  queue();
+});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)showCurrent();else queue();
 });
 openStage();
 const onResize=()=>{

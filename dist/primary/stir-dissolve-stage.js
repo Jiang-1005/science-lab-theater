@@ -10,6 +10,24 @@
   const finite=(v,a)=>Number.isFinite(v)?v:a;
   const fold=v=>((v+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
   const visualRate=Object.freeze([0,1.05,2.05,3.00]);
+  const toolSpec=Object.freeze({
+    shaft:Object.freeze({radius:.079,height:4.297,y:3.83}),
+    paddle:Object.freeze({width:1.614,height:.235,depth:.205,round:.082,y:1.745}),
+    journal:Object.freeze({radius:.11,height:.272,y:1.79})
+  });
+  const rotationAt=(stir,t)=>stir?fold(t*visualRate[stir]):0;
+  // Orthographic front projection of the rotating rounded-box paddle.
+  // A bevel uses two quarter-arc segments in rounded(), so the x/z
+  // support is the maximum of its two endpoints and 45-degree vertex.
+  // This is visual pose only, never the assumed dissolution rate.
+  function frontToolProjection(stir,t){
+    if(!Number.isInteger(stir)||stir<0||stir>3||!Number.isFinite(t))return null;
+    const angle=rotationAt(stir,t),p=toolSpec.paddle,b=Math.min(p.depth*.21,p.round*.24,p.height*.17),
+      c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+    const paddleWidth=2*((p.width/2-b)*c+(p.depth/2-b)*s+b*Math.max(c,s,(c+s)*Math.SQRT1_2));
+    return Object.freeze({angle,paddleWidth,shaft:toolSpec.shaft,paddle:p,journal:toolSpec.journal,floor:FLOOR,waterLevel:WATER_LEVEL});
+  }
+
 
   function createRig(T,makeCanvas){
     const bag=new Set(),pool=new Map();
@@ -184,11 +202,12 @@
         [.088,.024],[.151,-.006],[.151,-.1455]
       ],28),bronze,[0,5.950,0]);
       const tool=G('stir-dissolve-tool-'+id,g,[0,0,0]);
-      const shaft=C('stir-dissolve-stir-shaft',tool,.079,4.297,chrome,[0,3.83,0],24);
+      const spec=toolSpec;
+      const shaft=C('stir-dissolve-stir-shaft',tool,spec.shaft.radius,spec.shaft.height,chrome,[0,spec.shaft.y,0],24);
       const spindle=C('stir-dissolve-stir-drive-spindle',tool,.143,.598,dull,[0,5.634,0],28);
       const rotationIndex=B('stir-dissolve-stir-rotation-index',tool,.828,.097,.145,.047,contrast,0,5.611,0);
-      const paddle=B('stir-dissolve-stir-end-paddle',tool,1.614,.235,.205,.082,paddles,0,1.745,0);
-      const tip=C('stir-dissolve-stir-journal',tool,.11,.272,bronze,[0,1.79,0],24);
+      const paddle=B('stir-dissolve-stir-end-paddle',tool,spec.paddle.width,spec.paddle.height,spec.paddle.depth,spec.paddle.round,paddles,0,spec.paddle.y,0);
+      const tip=C('stir-dissolve-stir-journal',tool,spec.journal.radius,spec.journal.height,bronze,[0,spec.journal.y,0],24);
       tip.userData.mechanical=true;
 
       const label=G('stir-dissolve-meter-'+id,g,[0,.251,3.359]);label.rotation.x=-.246;
@@ -229,7 +248,7 @@
       side.residue.visible=f.solidG>0;
       side.residue.userData.solidG=f.solidG;
       side.residue.userData.volumeFraction=ratio;
-      side.tool.rotation.y=f.stir?fold(t*visualRate[f.stir]):0;
+      side.tool.rotation.y=rotationAt(f.stir,t);
       side.tool.userData.stir=f.stir;
       side.tool.userData.time=t;side.tool.userData.activation=f.stir>0;
       putReading(side,amounts,f);
@@ -334,7 +353,7 @@
     const moving=new Set([a.residue,b.residue,a.tool,b.tool]);
     kit.root.traverse(o=>{if(!moving.has(o)){o.updateMatrix();o.matrixAutoUpdate=false;}});
     const state={contextLost:false,ready:false,time:null};
-    let dead=false,lost=false,ready=false,size=null,lastView=null,drawnFrame=null;
+    let dead=false,lost=false,ready=false,size=null,lastView=null,drawnFrame=null,drawnSurface=null,drawnSerial=null;
     function aimCamera(rect,pose){
       const ay=fold(finite(pose.yaw,FRONT_VIEW.yaw)), ph=fold(finite(pose.pitch,FRONT_VIEW.pitch));
       const dpi=clamp(finite(root.devicePixelRatio,1),1,1.75);
@@ -356,35 +375,57 @@
       lastView=key;
     }
     const safe=f=>f&&Number.isInteger(f.stir)&&f.stir>=0&&f.stir<=3&&Number.isFinite(f.solidG)&&Number.isFinite(f.dissolvedG);
+    // An attempted WebGL call is not proof that these exact cups appeared.
+    // Only the same current, readable default canvas may attest a new frame.
+    function retire(){drawnFrame=drawnSurface=drawnSerial=null;ready=state.ready=false;}
+    function surface(){
+      const gl=renderer.getContext?.(),r=canvas.getBoundingClientRect(),sw=Math.floor((size?.[0]??0)*(size?.[2]??0)),sh=Math.floor((size?.[1]??0)*(size?.[2]??0));
+      if(dead||lost||canvas.hidden||renderer.domElement!==canvas||!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||
+        renderer.getRenderTarget?.()!==null||renderer.getScissorTest?.()!==false||sw<30||sh<30||
+        canvas.width!==sw||canvas.height!==sh||gl.drawingBufferWidth!==sw||gl.drawingBufferHeight!==sh||
+        r.width!==size?.[0]||r.height!==size?.[1]||![r.left,r.top,r.width,r.height].every(Number.isFinite)||r.width<30||r.height<30)return null;
+      return {gl,rect:[r.left,r.top,r.width,r.height],sw,sh};
+    }
+    const sameSurface=(a,b)=>!!(a&&b&&a.gl===b.gl&&a.sw===b.sw&&a.sh===b.sh&&a.rect.every((v,i)=>v===b.rect[i]));
+    function currentFrame(){
+      if(drawnFrame&&(!sameSurface(drawnSurface,surface())||renderer.info?.render?.frame!==drawnSerial))retire();
+      return drawnFrame;
+    }
     function render(q,frame,pose=FRONT_VIEW){
-      drawnFrame=null;
+      retire();
       if(dead||lost||renderer.getContext?.()?.isContextLost?.())return false;
       if(!q?.ok||!frame?.ok||!safe(frame.a)||!safe(frame.b)||!Number.isFinite(q.totalG)||q.totalG<=0)return false;
       const rect=canvas.getBoundingClientRect();if(!Number.isFinite(rect.width+rect.height)||rect.width<30||rect.height<30)return true;
       const getter=opts.reading||root.StirDissolveEvidence?.reading;
       if(typeof getter!=='function')return false;
       const strings=getter(q,frame);
-      kit.apply(q,frame,strings);
-      aimCamera(rect,pose);scene.updateMatrixWorld(true);renderer.render(scene,camera);
-      drawnFrame=frame;ready=state.ready=true;state.contextLost=false;state.time=frame.t;
+      aimCamera(rect,pose);
+      const before=surface(),serial=renderer.info?.render?.frame;
+      if(!before||!Number.isSafeInteger(serial))return true;
+      kit.apply(q,frame,strings);scene.updateMatrixWorld(true);renderer.render(scene,camera);
+      const after=surface(),info=renderer.info?.render;
+      if(!sameSurface(before,after)||info?.frame!==serial+1||!Number.isFinite(info.triangles)||info.triangles<=0)
+        return !dead&&!lost&&renderer.getContext?.()?.isContextLost?.()!==true;
+      drawnFrame=frame;drawnSurface=after;drawnSerial=info.frame;
+      ready=state.ready=true;state.contextLost=false;state.time=frame.t;
       return true;
     }
     const anchors={a:a.residue,b:b.residue,'readout-a':a.readout.node,'readout-b':b.readout.node};
     function project(id){
-      if(!ready||lost||dead||!Object.hasOwn(anchors,id))return null;
+      if(!currentFrame()||!ready||lost||dead||!Object.hasOwn(anchors,id))return null;
       const r=canvas.getBoundingClientRect();if(r.width<30||r.height<30)return null;
       const p=anchors[id].localToWorld(new T.Vector3()).project(camera);
       return{x:r.left+r.width*(p.x+1)*.5,y:r.top+r.height*(1-p.y)*.5,visible:Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=1};
     }
-    const lostContext=e=>{e.preventDefault?.();lost=true;drawnFrame=null;ready=state.ready=false;state.contextLost=true;};
+    const lostContext=e=>{e.preventDefault?.();lost=true;retire();state.contextLost=true;};
     const restore=()=>{lost=false;state.contextLost=false;size=null;lastView=null;};
     canvas.addEventListener?.('webglcontextlost',lostContext);canvas.addEventListener?.('webglcontextrestored',restore);
     function dispose(){
-      if(dead)return;dead=true;drawnFrame=null;ready=state.ready=false;size=null;
+      if(dead)return;dead=true;retire();size=null;
       canvas.removeEventListener?.('webglcontextlost',lostContext);canvas.removeEventListener?.('webglcontextrestored',restore);
       kit.release();renderer.dispose?.();
     }
-    return Object.freeze({render,project,dispose,get presentedFrame(){return drawnFrame;},get stageState(){return Object.freeze({...state});}});
+    return Object.freeze({render,project,dispose,get presentedFrame(){return currentFrame();},get stageState(){return Object.freeze({...state});}});
   }
-  return Object.freeze({createStage,buildApparatus,FRONT_VIEW});
+  return Object.freeze({createStage,buildApparatus,FRONT_VIEW,frontToolProjection});
 });

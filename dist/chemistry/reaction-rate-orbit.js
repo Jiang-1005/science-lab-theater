@@ -141,6 +141,10 @@
       if (!hasPoint(e)) return;
       p.x = e.clientX;
       p.y = e.clientY;
+      // An optional same-scene instrument may consume one contact's drag.
+      // Keep its coordinates for a real second-finger pinch; no synthetic
+      // event, capture change or new starting camera is necessary.
+      if (gesture.kind!=='pinch'&&options.consumeSingleDrag?.(e)) return;
       if (gesture.kind === 'pinch') {
         const distance = span();
         const requested = gesture.camera.zoom * (distance / gesture.startSpan);
@@ -226,7 +230,7 @@
       }
     }
 
-    return freeze({ turn, zoomBy, reset, cancel, destroy });
+    return freeze({ turn, zoomBy, reset, cancel, destroy, hasActiveContacts:()=>points.size>0 });
   }
 
   return freeze({ mount, defaults, zoomRange });

@@ -32,11 +32,23 @@ function clearSeat(commit=false,keepInput=false){
    panel();schedule();
  }
 }
+// A real cart placement is a single primary contact transaction. An
+// invalid sample ends it without committing any unconfirmed preview.
+function badSeatButton(e,final=false,initial=false){
+ return e.isPrimary===false||e.ctrlKey||e.metaKey||e.altKey||
+   (e.buttons!==undefined&&e.buttons!==(final?0:1))||
+   (e.button!==undefined&&(final||initial?e.button!==0:e.button!==-1&&e.button!==0));
+}
+function badSeatOwner(e,d,final){
+ if(e.pointerType!==d.kind||badSeatButton(e,final))return true;
+ const samples=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[];
+ return samples.some(q=>q.pointerId===d.id&&(q.pointerType!==d.kind||badSeatButton(q)));
+}
 function slideSeat(e,final=false){
  const d=seating;if(!d||d.id!==e.pointerId)return false;
  const sx=e.clientX-d.x,sy=e.clientY-d.y;
  const [left,top,w,h]=d.axis.rect;
- if((view==='side'&&(e.pointerType!==d.kind||e.isPrimary===false||((final?e.button:e.buttons)!==undefined&&(final?e.button!==0:e.buttons!==1))))||
+ if(badSeatOwner(e,d,final)||
     !canSeat()||field.hasPointerCapture?.(d.id)!==true||!sameSize(d)||!Number.isFinite(sx)||!Number.isFinite(sy)||e.clientX<left||e.clientX>left+w||e.clientY<top||e.clientY>top+h){
    clearSeat();releasePointer(e.pointerId);return true;
  }
@@ -363,7 +375,10 @@ field.addEventListener('pointerdown',e=>{
    // different starting coordinate or an orbit from a new camera.
    if(stage.cartSeat&&!sameSetupFrame())return;
    const axis=stage.cartSeat?.(e.clientX,e.clientY);
-   if(axis){const r=field.getBoundingClientRect();seating={axis,field:[r.left,r.top,r.width,r.height],id:e.pointerId,x:e.clientX,y:e.clientY,before:live,next:live.params.x0,atStart:true,moved:false,kind:e.pointerType};}
+   if(axis){
+     if(badSeatButton(e,false,true)){stage.freeCart?.();return;}
+     const r=field.getBoundingClientRect();seating={axis,field:[r.left,r.top,r.width,r.height],id:e.pointerId,x:e.clientX,y:e.clientY,before:live,next:live.params.x0,atStart:true,moved:false,kind:e.pointerType};
+   }
  }
  if(view==='side'&&!seating)return;
  ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});try{field.focus({preventScroll:true});}catch(_){}

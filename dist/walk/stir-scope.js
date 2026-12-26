@@ -45,20 +45,25 @@
      !station||typeof current!=='function'||typeof getPresented!=='function')return null;
   let cert;try{cert=mount.verify();}catch(_){}
   if(!cert)return null;
+  const mountedWater=n=>typeof mount.isWaterSurface==='function'&&mount.isWaterSurface(n)===true;
+  const originalWater=n=>n?.geometry?.type==='CircleGeometry'&&n.geometry.parameters.radius>2;
   if(!K.every(k=>{
    const p=kit.stations?.[k],n='stir-dissolve-';
    return p?.id===k&&p.root?.parent===rig&&p.beaker?.parent===p.root&&p.liquid?.parent===p.root&&p.surface?.parent===p.root&&
     p.beaker.isMesh&&p.beaker.name===n+'beaker-'+k&&p.beaker.userData.openTop===true&&p.beaker.geometry?.type==='LatheGeometry'&&
-    p.liquid.isMesh&&p.surface.isMesh&&p.surface.geometry?.type==='CircleGeometry'&&p.surface.geometry.parameters.radius>2;
+    p.liquid.isMesh&&p.surface.isMesh&&(originalWater(p.surface)||mountedWater(p.surface));
   }))return null;
   const pin=[desk,rig,...K.flatMap(k=>{
    const p=kit.stations[k];return [p.root,p.beaker,p.liquid,p.surface];
   })].map(n=>{
    n.updateWorldMatrix(true,false);
    const pos=n.geometry?.getAttribute('position');
-   return {n,parent:n.parent,matrix:n.matrixWorld.elements.slice(),geo:n.geometry,pos,version:pos?.version};
+   const morph=n.geometry?.morphAttributes,water=mountedWater(n);
+   return {n,parent:n.parent,matrix:n.matrixWorld.elements.slice(),geo:n.geometry,pos,version:pos?.version,water,
+    morph:water?['position','normal'].map(k=>(morph[k]||[]).map(a=>({array:a,version:a.version}))):null};
   });
   const V=(...v)=>new T.Vector3(...v),pt=V(),clip=V(),forward=V(),mid=V(),
+   surfaceRay=new T.Raycaster(),
    inv=new T.Matrix4(),pose=new T.Matrix4(),model=new T.Matrix4(),instance=new T.Matrix4(),eyeBox=new T.Box3(),box=new T.Box3(),
    ray=new T.Raycaster(),perInstance=new T.Mesh(),bounds=new WeakMap(),instanceBounds=new WeakMap(),worldBounds=new WeakMap();
   const unit=new T.Matrix4().elements;
@@ -66,6 +71,8 @@
   const pinned=()=>mountAPI.isCertified(mount)===true&&world(desk)===scene&&pin.every(p=>{
    const n=p.n;n.updateWorldMatrix(true,false);
    return n.parent===p.parent&&n.geometry===p.geo&&n.geometry?.getAttribute('position')===p.pos&&p.pos?.version===p.version&&
+    (!p.water||mountedWater(n)&&['position','normal'].every((k,i)=>{const x=n.geometry.morphAttributes[k]||[],y=p.morph[i];
+     return x.length===y.length&&x.every((a,j)=>a===y[j].array&&a.version===y[j].version);}))&&
     n.matrixWorld.elements.every((x,i)=>Math.abs(x-p.matrix[i])<EPS);
   });
   function optical(c){
@@ -200,17 +207,28 @@
     const x=kit.stations[k];return lit(x.beaker)&&lit(x.surface)&&lit(x.liquid);
    }))return null;
    scene.updateMatrixWorld();
-   if(!sameScope(sight?.scope,s)){
+   // A mounted free surface is not the old flat z=0 disk. Use the
+   // actual nearest surface from each original planar probe location.
+   // The ray travels in this physical surface's own vertical direction,
+   // and the subsequent original camera/occluder proof is unchanged.
+   const shape=K.flatMap(k=>{const n=kit.stations[k].surface;return mountedWater(n)?[...n.morphTargetInfluences]:[];});
+   if(!sameScope(sight?.scope,s)||!same(sight?.shape??[],shape)){
     const shots=K.map(k=>{
-     const n=kit.stations[k].surface;
-     return PROBES.map(([x,y])=>line(s,n,V(x,y,0).applyMatrix4(n.matrixWorld)));
+     const n=kit.stations[k].surface,water=mountedWater(n);
+     return PROBES.map(([x,y])=>{
+      if(!water)return line(s,n,V(x,y,0).applyMatrix4(n.matrixWorld));
+      surfaceRay.set(V(x,y,1).applyMatrix4(n.matrixWorld),V(0,0,-1).transformDirection(n.matrixWorld));
+      surfaceRay.near=0;surfaceRay.far=Infinity;
+      const hit=surfaceRay.intersectObject(n,false).find(h=>paint(hitMaterial(h)));
+      return hit?line(s,n,hit.point):null;
+     });
     });
     if(shots.some(q=>q.some(x=>!x)))return null;
     const paths=shots.flat();
     eyeBox.makeEmpty();
     for(const x of paths){eyeBox.expandByPoint(x.p);eyeBox.expandByPoint(x.a);}
     eyeBox.expandByScalar(EPS);
-    sight={scope:s,shots,paths};
+    sight={scope:s,shape,shots,paths};
    }
    const {shots,paths}=sight,candidates=[],stamp=[];
    let stationary=true;
@@ -243,7 +261,7 @@
    // original fixed liquid-face geometry/materials. Model/UI row stays fresh.
    for(const k of K){
     const n=kit.stations[k].surface;
-    stamp.push(n,...n.matrixWorld.elements,n.geometry,n.raycast,...mats(n).flatMap(materialState));
+    stamp.push(n,...n.matrixWorld.elements,n.geometry,n.raycast,...(mountedWater(n)?n.morphTargetInfluences:[]),...mats(n).flatMap(materialState));
    }
    if(stationary&&sameScope(proofCache?.scope,s)&&same(proofCache.stamp,stamp))
     return proofCache.counts.every(n=>n>=2)?proofCache.counts:null;

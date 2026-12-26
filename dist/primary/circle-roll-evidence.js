@@ -85,26 +85,44 @@
       +(q.travelCm?'<path data-circle-roll-progress="true" d="M'+OVERVIEW_X+' 238H'+p+'" stroke="#246d60" stroke-width="3"/>':'')
       +ticks+ref+'<path data-circle-roll-cursor="full" d="M'+n(p-3.65)+' 230.8h7.3v4.4l-3.65 4-3.65-4Z" fill="#f9fdf3" stroke="#285b54" stroke-width="1.1"/></g>';
   }
+  // Normalized front silhouettes of the real extruded spoke in
+  // circle-roll-stage.js: outer bevel at z=0.0675, face at z=0.0825.
+  // Retaining the actual tessellated perimeter keeps the no-WebGL evidence
+  // independent of Three without inventing a different wheel.
+  const spokeBevel='M-0.08787 -0.168L-0.09291 -0.21882L-0.09683 -0.25884L-0.1007 -0.29886L-0.1045 -0.33887L-0.10825 -0.37889L-0.11195 -0.4189L-0.11559 -0.45892L-0.11918 -0.49894L-0.1227 -0.53895L-0.12618 -0.57897L-0.1296 -0.61899L-0.13301 -0.65961L-0.13281 -0.67022L-0.13221 -0.67996L-0.13121 -0.68922L-0.12979 -0.69803L-0.12794 -0.70638L-0.12565 -0.71427L-0.1229 -0.7217L-0.11965 -0.72866L-0.11591 -0.73513L-0.11165 -0.74109L-0.10688 -0.7465L-0.09865 -0.754L0.09905 -0.754L0.10714 -0.74573L0.11166 -0.74009L0.11569 -0.73397L0.11924 -0.72737L0.12232 -0.72033L0.12495 -0.71285L0.12715 -0.70494L0.12892 -0.69661L0.13028 -0.68786L0.13124 -0.67868L0.13181 -0.66906L0.13201 -0.65882L0.12985 -0.61456L0.12745 -0.57137L0.12479 -0.52889L0.12186 -0.48711L0.11866 -0.44604L0.1152 -0.40568L0.11148 -0.36602L0.10749 -0.32706L0.10323 -0.28881L0.09871 -0.25126L0.09393 -0.21442L0.08744 -0.168Z';
+  const spokeFace='M-0.077 -0.18L-0.08097 -0.22L-0.08489 -0.26L-0.08875 -0.3L-0.09256 -0.34L-0.09631 -0.38L-0.1 -0.42L-0.10364 -0.46L-0.10722 -0.5L-0.11075 -0.54L-0.11422 -0.58L-0.11764 -0.62L-0.121 -0.66L-0.12081 -0.66974L-0.12025 -0.67894L-0.11931 -0.68762L-0.118 -0.69578L-0.11631 -0.7034L-0.11425 -0.7105L-0.11181 -0.71707L-0.109 -0.72311L-0.10581 -0.72862L-0.10225 -0.73361L-0.09831 -0.73807L-0.094 -0.742L0.094 -0.742L0.09815 -0.73776L0.10194 -0.73303L0.10537 -0.72781L0.10844 -0.72211L0.11115 -0.71592L0.1135 -0.70925L0.11549 -0.70209L0.11711 -0.69444L0.11838 -0.68631L0.11928 -0.67769L0.11982 -0.66859L0.12 -0.659L0.11787 -0.61519L0.11547 -0.57208L0.11281 -0.52969L0.10989 -0.488L0.1067 -0.44702L0.10325 -0.40675L0.09953 -0.36719L0.09556 -0.32833L0.09131 -0.29019L0.08681 -0.25275L0.08203 -0.21602L0.077 -0.18Z';
   function wheel(q,v,p){
     const cx=v.xAt(q.centerCm.x),cy=n(FLOOR-q.centerCm.y*SCALE),r=q.radiusCm*SCALE;
     const mx=v.xAt(q.rimMarkCm.x),my=n(FLOOR-q.rimMarkCm.y*SCALE);
     const ix=(cx-mx)/r,iy=(cy-my)/r; // from actual mark toward hub
     const step=(depth,across)=>n(mx+ix*depth-iy*across)+' '+n(my+iy*depth+ix*across);
     const d=Math.min(10,r*.29),w=Math.min(5.5,r*.17);
-    const bolts=Array.from({length:5},(_,i)=>'<circle cy="'+n(-r*.27)+'" r="'+n(Math.max(1.2,r*.037))+'" fill="#485f63" stroke="#b1c3bd" stroke-width=".55" transform="rotate('+i*72+')"/>').join('');
-    const spines=Array.from({length:5},(_,i)=>'<path d="M'+n(-r*.073)+' '+n(-r*.27)+' L'+n(-r*.126)+' '+n(-r*.69)
-      +' Q0 '+n(-r*.77)+' '+n(r*.126)+' '+n(-r*.69)+'L'+n(r*.073)+' '+n(-r*.27)+'Z" fill="url(#'+p+'-spoke)" stroke="#518181" stroke-width=".7" transform="rotate('+i*72+')"/>').join('');
+    // One physical rotor: six spokes, two opposite warm castings, six
+    // exposed brass fasteners at .67r (their back copies are hidden here).
+    // SVG y increases down: stage rotor -theta becomes SVG +theta.
+    const spines=Array.from({length:6},(_,i)=>{
+      const warm=i%3===0,fill=warm?'#c79b67':'#789d91';
+      return '<g data-circle-roll-spoke="'+i+'" transform="rotate('+(-i*60)+') scale('+n(r)+')">'
+        +'<use data-bevel="true" href="#'+p+'-spoke-bevel" xlink:href="#'+p+'-spoke-bevel" fill="'+(warm?'#9e7c52':'#55776d')+'"/>'
+        +'<use data-face="true" href="#'+p+'-spoke-face" xlink:href="#'+p+'-spoke-face" fill="'+fill+'"/>'
+        +'<circle data-circle-roll-rim-fastener="'+i+'" cx="0" cy="-.67" r=".0205" fill="#b28955" stroke="#8a693f" stroke-width=".003"/>'
+        +'</g>';
+    }).join('');
+    // These annular parts are open in the center of the real wheel. Preserve
+    // the gaps between the spokes; never substitute a solid backing disc.
+    const ring=(inner,outer,fill)=>'<circle r="'+n(r*(inner+outer)/2)+'" fill="none" stroke="'+fill+'" stroke-width="'+n(r*(outer-inner))+'"/>';
     return '<g data-circle-roll-wheel="true" data-center-cm-x="'+q.centerCm.x+'" data-center-cm-y="'+q.centerCm.y+'" data-radius-cm="'+q.radiusCm+'">'
-      +'<defs><clipPath id="'+p+'-wheel-clip"><circle cx="'+cx+'" cy="'+cy+'" r="'+n(r)+'"/></clipPath></defs>'
+      +'<defs><clipPath id="'+p+'-wheel-clip"><circle cx="'+cx+'" cy="'+cy+'" r="'+n(r)+'"/></clipPath>'
+      +'<path id="'+p+'-spoke-bevel" d="'+spokeBevel+'"/><path id="'+p+'-spoke-face" d="'+spokeFace+'"/></defs>'
       +'<g transform="translate('+cx+' '+cy+')">'
-      +'<circle r="'+n(r-.5)+'" fill="url(#'+p+'-rubber)" stroke="#1d3338" stroke-width="1"/>'
-      +'<circle r="'+n(r*.92)+'" fill="none" stroke="#74888b" stroke-width="1.1"/>'
-      +'<circle r="'+n(r*.855)+'" fill="#325158" stroke="#1c393d" stroke-width="1"/>'
-      +'<circle r="'+n(r*.79)+'" fill="url(#'+p+'-anodized)" stroke="#799595" stroke-width="1.15"/>'
-      +'<circle r="'+n(r*.71)+'" fill="#485f63" stroke="#93a9a4" stroke-width=".9"/>'
-      +'<g data-circle-roll-spokes="true" transform="rotate('+q.angleDeg+')">'+spines+bolts+'</g>'
-      +'<circle r="'+n(r*.215)+'" fill="url(#'+p+'-core)" stroke="#557876" stroke-width="1.05"/>'
-      +'<circle r="'+n(r*.123)+'" fill="#658a88" stroke="#d8e6d9" stroke-width="1"/>'
+      +ring(.777,1,'url(#'+p+'-rubber)')
+      +ring(.941,.951,'#77897c')
+      +'<g data-circle-roll-spokes="true" transform="rotate('+q.angleDeg+')">'+spines+'</g>'
+      +ring(.710,.815,'url(#'+p+'-anodized)')
+      +ring(.710,.722,'#78968b')
+      +'<circle r="'+n(r*.225)+'" fill="#c79b67"/>'
+      +'<circle r="'+n(r*.159)+'" fill="url(#'+p+'-anodized)"/>'
+      +'<circle r="'+n(r*.071)+'" fill="#3e5d55"/>'
       +'</g><line data-circle-roll-radius-line="true" x1="'+cx+'" y1="'+cy+'" x2="'+mx+'" y2="'+my+'" clip-path="url(#'+p+'-wheel-clip)"'
       +' stroke="#fff9dd" stroke-width="1.3" stroke-dasharray="2.5 3.4" opacity=".88"/>'
       +'<path data-circle-roll-rim-mark="true" data-x-cm="'+q.rimMarkCm.x+'" data-y-cm="'+q.rimMarkCm.y+'" data-tip-x="'+mx+'" data-tip-y="'+my+'"'
@@ -137,9 +155,7 @@
     const defs=GR(p+'-room',[['0%','#fdfef7'],['100%','#eaf2e7']])
       +GR(p+'-ruler',[['0%','#f3ebd0'],['55%','#f2ecd6'],['100%','#e4d4b3']])
       +GR(p+'-rubber',[['0%','#67858a'],['68%','#354e54'],['100%','#253b43']],true)
-      +GR(p+'-anodized',[['0%','#f9fff2'],['48%','#c3d9d2'],['100%','#749994']],true)
-      +GR(p+'-spoke',[['0%','#e0eee5'],['64%','#9dbab7'],['100%','#6c9491']])
-      +GR(p+'-core',[['0%','#fcffef'],['55%','#a6c4be'],['100%','#72948f']],true);
+      +GR(p+'-anodized',[['0%','#f9fff2'],['48%','#c3d9d2'],['100%','#749994']],true);
     return svg(label,'ready')+'<title>'+ESC(label)+'</title><defs>'+defs+'</defs>'
       +'<rect x="2" y="3" width="356" height="262" rx="13" fill="url(#'+p+'-room)" stroke="#9eb6a5" stroke-width="1.1"/>'
       +'<g font-family="Noto Sans CJK SC, system-ui, sans-serif" fill="'+ink+'" style="font-variant-numeric:tabular-nums">'

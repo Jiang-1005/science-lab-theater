@@ -95,6 +95,105 @@ function build(T,parent,{display,core}={}){
  const drip=add('transfer illustration along actual open tube axis',lens,rim,V(funnel.position.x,0,funnel.position.z),-1);
  const mouth=funnel.position.y, dropletHeight=.006, flight=.835, cycles=.184;
  const paper=find('seated dry pleated-paper cone with physical thickness');
+ // Same illustrative open-feed topology as the independent instrument:
+ // source -> visible lift unit -> open nozzle above the paper. This is NOT
+ // another material stock, pressure, a pump specification, or a flow model.
+ // The source cup, receiving cup, paper and their exact ledger stay put.
+ const feedGroup=new T.Group();feedGroup.name='physical open filtration feed illustration';root.add(feedGroup);
+ feedGroup.userData={illustrationOnly:true,openOutlet:true,notFlowRate:true,notPressure:true,notAnotherStock:true};
+ const metal=new T.MeshStandardMaterial({color:'#536f69',roughness:.39,metalness:.24}),
+  finish=new T.MeshStandardMaterial({color:'#a3b1ac',roughness:.34,metalness:.47}),
+  brass=new T.MeshStandardMaterial({color:'#ad9062',roughness:.41,metalness:.42}),
+  baseMat=new T.MeshStandardMaterial({color:'#3b5352',roughness:.66,metalness:.16}),
+  jacket=new T.MeshPhysicalMaterial({color:'#accbca',transparent:true,opacity:.44,roughness:.19,depthWrite:false,clearcoat:.41,side:T.DoubleSide}),
+  liquidInk=new T.MeshBasicMaterial({color:'#2c95aa',transparent:true,opacity:.88,depthWrite:false});
+ function feedMesh(name,g,m,p=V(),order=0){
+  const o=new T.Mesh(g,m);o.name=name;o.position.copy(p);o.renderOrder=order;
+  o.userData.keepInstanceTransform=true;feedGroup.add(o);return o;
+ }
+ const sourceX=pos.feed.x,inletX=sourceX-.023,sourceZ=pos.feed.z-.023,
+  floor=pos.feed.y+feedShape.Y,inletGap=.003,outer=.0125,bore=.0095,wetRadius=.00725,
+  exitX=funnel.position.x+.035,exitZ=funnel.position.z,exitY=1.764,pumpY=1.072,pumpZ=-.164;
+ const inlet=V(inletX,floor+inletGap,sourceZ),exit=V(exitX,exitY,exitZ);
+ const feedCurve=new T.CatmullRomCurve3([
+  inlet,V(inletX,1.060,sourceZ),V(inletX,1.095,sourceZ),V(inletX,1.135,sourceZ),
+  V(sourceX-.012,1.156,.087),V(sourceX,1.150,.035),V(sourceX,1.116,-.025),V(sourceX,1.080,-.075),
+  V(sourceX,pumpY,-.107),V(sourceX,pumpY,-.135),V(sourceX,pumpY,-.194),V(sourceX,pumpY,-.227),
+  V(sourceX,1.082,-.255),V(sourceX+.028,1.117,-.270),V(-.445,1.160,-.240),
+  V(-.400,1.200,-.130),V(-.386,1.255,-.040),V(-.386,1.380,-.040),
+  V(-.386,1.650,-.040),V(-.386,1.748,-.040),V(-.365,1.800,-.040),
+  V(-.295,1.815,-.040),V(-.050,1.815,-.040),V(.120,1.815,-.040),
+  V(exitX,1.806,-.016),V(exitX,1.788,exitZ),exit
+ ]);
+ const rings=160,sides=24,frames=feedCurve.computeFrenetFrames(rings,false),
+  centers=Array.from({length:rings+1},(_,i)=>feedCurve.getPointAt(i/rings));
+ // Separate inner/outward surfaces, joined only by the two annular rims.
+ // The channel has depth and actual unobstructed mouths, not a painted line.
+ function skin(inner,r){
+  const vertices=[],indices=[];
+  function wall(radius,offset,inward){
+   for(let i=0;i<=rings;i++)for(let j=0;j<sides;j++){
+    const a=2*Math.PI*j/sides,p=centers[i].clone().addScaledVector(frames.normals[i],radius*Math.cos(a)).addScaledVector(frames.binormals[i],radius*Math.sin(a));
+    vertices.push(p.x,p.y,p.z);
+    if(i<rings){const k=offset+i*sides+j,l=offset+i*sides+(j+1)%sides;
+     if(inward)indices.push(k,k+sides,l,l,k+sides,l+sides);
+     else indices.push(k,l,k+sides,l,l+sides,k+sides);}
+   }
+  }
+  wall(r,0,false);
+  if(inner){
+   const z=(rings+1)*sides;wall(inner,z,true);
+   for(const end of [0,rings*sides])for(let i=0;i<sides;i++){
+    const a=end+i,b=end+(i+1)%sides;
+    if(end===0)indices.push(a,a+z,b,b,a+z,b+z);
+    else indices.push(a,b,a+z,b,b+z,a+z);
+   }
+  }
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));geo.setIndex(indices);geo.computeVertexNormals();return geo;
+ }
+ const shell=feedMesh('visible open hollow feed tube',skin(bore,outer),jacket,V(),-1);
+ const wet=feedMesh('same source transfer tint inside hollow feed tube',skin(0,wetRadius),liquidInk,V(),-2);
+ wet.userData.illustrationOnly=true;wet.userData.notAnotherStock=true;
+ // An open nozzle ends above the funnel rim and a short visible fall
+ // enters the existing inner paper. Nothing seals the funnel or changes
+ // the existing gravity filtration/drip demonstration.
+ const paperLandingY=paper.position.y+.269,fallH=exitY-paperLandingY;
+ const upperFall=feedMesh('open source fall into original paper',new T.CylinderGeometry(.0047,.0047,fallH,16,1,true),liquidInk,V(exitX,(exitY+paperLandingY)/2,exitZ),-1);
+ upperFall.userData.illustrationOnly=true;upperFall.userData.notAnotherStock=true;
+ function ringBody(name,p,axis,r,R,half,m){
+  const g=profile([[r,-half],[R,-half],[R,half],[r,half],[r,-half]]);
+  const o=feedMesh(name,g,m,p);
+  o.quaternion.setFromUnitVectors(V(0,1,0),axis.clone().normalize());return o;
+ }
+ const pumpPos=V(sourceX,pumpY,pumpZ);
+ const pump=ringBody('bench supported illustrative lift unit',pumpPos,V(0,0,1),.0165,.052,.043,metal);
+ for(const s of [-1,1])ringBody('open feed lift seating collar',pumpPos.clone().add(V(0,0,s*.045)),V(0,0,1),.0165,.055,.008,finish);
+ feedMesh('feed lift unit mounted base',new T.BoxGeometry(.135,.034,.145),baseMat,V(sourceX,.962,pumpZ));
+ feedMesh('feed lift unit solid support',new T.BoxGeometry(.086,.044,.094),finish,V(sourceX,1.000,pumpZ));
+ for(const x of [-.050,.050])for(const z of [-.054,.054])feedMesh('feed lift unit base fastener',new T.CylinderGeometry(.009,.009,.004,16),brass,V(sourceX+x,.981,pumpZ+z));
+ const post=V(-.328,0,.010);
+ function link(name,a,b,r,m){
+  const delta=b.clone().sub(a),o=feedMesh(name,new T.CylinderGeometry(r,r,delta.length(),16),m,a.clone().add(b).multiplyScalar(.5));
+  o.quaternion.setFromUnitVectors(V(0,1,0),delta.normalize());return o;
+ }
+ for(const y of [1.380,1.650]){
+  // The ring follows the actual sampled tube tangent. Seat to the existing
+  // stand with an exterior arm; do not cross the fluid channel or post.
+  const k=centers.reduce((best,p,i)=>Math.abs(p.y-y)+Math.abs(p.x+.386)+Math.abs(p.z+.040)<Math.abs(centers[best].y-y)+Math.abs(centers[best].x+.386)+Math.abs(centers[best].z+.040)?i:best,0),
+   p=centers[k],axis=frames.tangents[k],q=post.clone();q.y=p.y;
+  ringBody('existing retort post feed support collar',q,V(0,1,0),.0213,.028,.011,finish);
+  ringBody('supported feed tube collar',p,axis,.0127,.018,.007,brass);
+  const d=p.clone().sub(q).normalize();
+  link('same stand feed tube support arm',q.clone().addScaledVector(d,.027),p.clone().addScaledVector(d,-.0175),.008,metal);
+ }
+ function paintFeed(state,source){
+  // This lift is an open feed illustration, not a mass/rate/pressure
+  // channel. A trace below the physical intake stays an honest trace.
+  const show=state?.running===true&&source.h>inletGap&&state?.solution?.params?.progress!==100;
+  wet.visible=upperFall.visible=show;
+ }
+ wet.visible=upperFall.visible=false;
+ const feedPath=Object.freeze({group:feedGroup,shell,wet,upperFall,pump,inlet,exit,centers,bore,outer,wetRadius,inletGap});
  const materials=['#be8146','#854a2e','#ae6640'].map(color=>new T.MeshStandardMaterial({color,roughness:.75}));
  const sampleGeo=new T.IcosahedronGeometry(.0055,1);
  const {segments:paperSides,points:paperProfile}=paper.geometry.parameters,
@@ -150,6 +249,7 @@ function build(T,parent,{display,core}={}){
   const fh=stock.shape.level(Math.PI*fm*scale),oh=out.shape.level(Math.PI*om*scale);
   if(fh===null||oh===null)return false;
   const f=paintLiquid(stock,fh,fm),o=paintLiquid(out,oh,om),p=q.params.progress;
+  paintFeed(state,f);
   for(const site of ['feed','filter','filtrate'])for(let k=0;k<3;k++){
     const s=samples[site][k], depth=site==='feed'?f:site==='filtrate'?o:null;
     s.visible=state?.showParticles!==false&&q.batches[k][site]>0&&(!depth||depth.h>0);
@@ -187,12 +287,12 @@ function build(T,parent,{display,core}={}){
  }
  function deactivate(){
   update(boot);
-  for(const o of [stock.body,stock.top,out.body,out.top,drip,...Object.values(samples).flat()])o.visible=false;
+  for(const o of [stock.body,stock.top,out.body,out.top,drip,wet,upperFall,...Object.values(samples).flat()])o.visible=false;
   idle.visible=true;active=false;
  }
  deactivate();
  return {root,anchor,pickables:[funnel,receiver,feedGlass],update,deactivate,
-  getWorldAnchor(){return anchor.getWorldPosition(V());},view(){return {active,funnel,receiver,feedGlass,stock,out,drip,samples,idle,mouth};}};
+  getWorldAnchor(){return anchor.getWorldPosition(V());},view(){return {active,funnel,receiver,feedGlass,stock,out,drip,samples,idle,mouth,feedPath};}};
 }
 g.ScienceLiveFilterStage=Object.freeze({build});
 })(typeof window==='object'?window:globalThis);

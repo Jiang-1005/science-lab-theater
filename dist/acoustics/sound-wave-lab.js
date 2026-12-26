@@ -17,7 +17,7 @@ let samplePin=null,drawnPin=-2,drawnInspect=false;
 // The optional quiet transport runs the already-solved observation samples.
 // Switching A/B changes which source is inspected at *the same sample*.
 // It never starts Web Audio, invents intervening data, or records a microphone.
-let scope=null,quietMisses=0,quietAwaiting=false,lastQuietFrame=null;
+let scope=null,quietMisses=0,quietAwaiting=false,lastQuietFrame=null,lastPresentedFrameArgs=null;
 const scopeFactor=()=>globalThis.SoundWaveInstrument?.slowMotionFactor;
 function scopeTools(){
  const button=$('scope-run'),read=$('scope-read');if(!button||!read)return;
@@ -311,8 +311,8 @@ function choose(next,recovering=false){
  }
  instrument?.inspectCoil?.(coil);
  const note=$('visual-note'),surface=$('canvas');
- if(note)note.textContent=coil?'音圈特写 · 纸盆、弹波与外壳已隐藏 · 示意绕组':'膜片慢动作示意 · 未录音';
- if(surface)surface.setAttribute('aria-label',coil?'同一扬声器的音圈、软引线和固定磁极特写，可环视并手动调相位。':'扬声器和模型麦克风。可拖动环视，或用方向键旋转。');
+ if(note)note.textContent=coil?'音圈特写 · 磁路局部剖开，纸盆、弹波与外壳隐藏 · 示意绕组':'膜片慢动作示意 · 未录音';
+ if(surface)surface.setAttribute('aria-label',coil?'同一扬声器的实际磁路局部剖面、音圈和软引线，可环视并手动调相位。':'扬声器和模型麦克风。可拖动环视，或用方向键旋转。');
  $('coil')?.setAttribute('aria-pressed',String(coil));
  $('model').hidden=mode!=='physical';$('diagram').hidden=mode!=='wave';$('view-tools').hidden=!available;
  if($('phase-tools'))$('phase-tools').hidden=mode!=='physical';
@@ -335,15 +335,30 @@ if($('canvas')&&globalThis.SoundWaveInstrument&&globalThis.ApparatusViewport){
         sampleSignal:C.sampleTimbre,...(inspect?{phase:phaseDegrees*Math.PI/180,sampleValue:t.samples[sampleIndex()]}:{elapsed:Math.max(0,(stamp-start)/1000)})};
       const shown=instrument.setFrame(args);
       if(busy){
-        if($('phase-read'))readPhase(shown,busy,track);
+        // The audio route is independent of the model's visual submission.
+        // Its clock may advance, but a phase is not shown until the matching
+        // membrane frame is actually presented by the same viewport.
         $('canvas').dataset.playback=status;
-        return (status==='playing'||scope?.running===true)&&!document.hidden;
+        return {afterFrame(presented){
+          if(presented){
+            lastPresentedFrameArgs=args;
+            if($('phase-read'))readPhase(shown,true,track);
+          }else{
+            instrument.setFrame(lastPresentedFrameArgs??{});
+            if($('phase-read')){
+              text('phase-angle','画面尚未呈现');
+              text('phase-offset','试听中');
+              $('phase')?.setAttribute('aria-valuetext','试听中，画面尚未呈现，未确认膜片位置');
+            }
+          }
+          return status==='playing'&&!document.hidden;
+        }};
       }
-      // Only the quiet visual observation uses this opt-in receipt.
+      // Quiet visual observation uses the same receipt and can park its clock.
       // A solved model or an offscreen rendering is not an observed phase.
       return {afterFrame(presented){
         if(presented){
-          quietMisses=0;quietAwaiting=false;lastQuietFrame={source:solution,args,track:inspect?phaseTrack:track};scopeTools();
+          quietMisses=0;quietAwaiting=false;lastPresentedFrameArgs=args;lastQuietFrame={source:solution,args,track:inspect?phaseTrack:track};scopeTools();
           if($('phase-read'))readPhase(shown,false,track);
           $('canvas').dataset.playback=status;
           return scope?.running===true&&!document.hidden;
@@ -352,11 +367,11 @@ if($('canvas')&&globalThis.SoundWaveInstrument&&globalThis.ApparatusViewport){
           ({scope,phaseActive,phaseDegrees,phaseTrack,samplePin}=before);scope.last=null;scope.lateMs=0;
           $('phase').value=before.degreesInput;$('phase-track').value=before.trackInput;
         }
-        instrument.setFrame(lastQuietFrame?.args??{});
+        instrument.setFrame(lastPresentedFrameArgs??{});
         quietAwaiting=true;quietMisses++;
         if(quietMisses>=6||document.hidden||document.visibilityState==='hidden')parkScope();
         scopeTools();
-        if(!lastQuietFrame||lastQuietFrame.source!==solution||lastQuietFrame.track!==(inspect?phaseTrack:track)||
+        if(!lastQuietFrame||lastPresentedFrameArgs!==lastQuietFrame.args||lastQuietFrame.source!==solution||lastQuietFrame.track!==(inspect?phaseTrack:track)||
            (!before&&args.phase!==lastQuietFrame.args.phase)){
           text('phase-angle','画面尚未呈现');text('phase-offset','—');
           $('phase')?.setAttribute('aria-valuetext','画面尚未呈现，未确认膜片位置');

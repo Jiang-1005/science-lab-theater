@@ -1,0 +1,105 @@
+name: Public classroom browser smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dist/**'
+      - 'scripts/browser-smoke.cjs'
+      - 'scripts/browser-classroom-matrix.cjs'
+      - '.github/workflows/browser-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: classroom-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Install pinned browser-test tools in runner temp
+        run: |
+          mkdir -p "$RUNNER_TEMP/classroom-browser"
+          npm install --prefix "$RUNNER_TEMP/classroom-browser" --no-package-lock --ignore-scripts --no-fund --no-audit playwright@1.62.1 pngjs@7.0.0
+          node "$RUNNER_TEMP/classroom-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Run public-source classroom cases
+        env:
+          BROWSER_SMOKE_OUT: ${{ github.workspace }}/test-results/public-browser
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export NODE_PATH="$RUNNER_TEMP/classroom-browser/node_modules"
+          mkdir -p "$BROWSER_SMOKE_OUT"
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory dist > "$BROWSER_SMOKE_OUT/http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8000/optical/imaging.html; then break; fi
+            sleep 1
+          done
+          curl --fail --silent --output /dev/null http://127.0.0.1:8000/optical/imaging.html
+          node scripts/browser-smoke.cjs
+      - name: Save exact-commit traces and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-smoke-${{ github.sha }}
+          path: test-results/public-browser/
+          retention-days: 14
+          if-no-files-found: warn
+  classroom-load-matrix:
+    # This is 37-page load/visible-canvas smoke, not exhaustive interaction QA.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - width: 1280
+            height: 900
+          - width: 390
+            height: 844
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Install pinned matrix test tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/classroom-browser"
+          npm install --prefix "$RUNNER_TEMP/classroom-browser" --no-package-lock --ignore-scripts --no-fund --no-audit playwright@1.62.1 pngjs@7.0.0
+          node "$RUNNER_TEMP/classroom-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Run 37 independent apparatus cold loads
+        env:
+          MATRIX_WIDTH: ${{ matrix.width }}
+          MATRIX_HEIGHT: ${{ matrix.height }}
+          MATRIX_OUT: ${{ github.workspace }}/test-results/classroom-matrix
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export NODE_PATH="$RUNNER_TEMP/classroom-browser/node_modules"
+          mkdir -p "$MATRIX_OUT"
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory dist > "$MATRIX_OUT/http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8000/optical/imaging.html; then break; fi
+            sleep 1
+          done
+          curl --fail --silent --output /dev/null http://127.0.0.1:8000/optical/imaging.html
+          node scripts/browser-classroom-matrix.cjs
+      - name: Save exact-commit load matrix receipt and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75f540449e92b4886f43607fa02 # v4
+        with:
+          name: classroom-matrix-${{ matrix.width }}-${{ github.sha }}
+          path: test-results/classroom-matrix/
+          retention-days: 14
+          if-no-files-found: warn

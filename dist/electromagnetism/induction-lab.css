@@ -9,7 +9,7 @@ h1{font-size:clamp(1.24rem,3vw,1.72rem);line-height:1.15;letter-spacing:-.024em}
 .viewport{width:100%;height:clamp(267px,calc(100dvh - 281px),645px);background:#edf6f5;border-radius:.65rem;overflow:hidden;touch-action:none;position:relative;cursor:grab}
 .viewport[data-gesture=orbit],.viewport[data-gesture=pinch]{cursor:grabbing}.viewport[data-gesture=magnet]{cursor:ew-resize}
 .viewport svg,.viewport canvas{display:block;width:100%;height:100%}
-.viewport[data-view=data],.viewport[data-view=ruler]{touch-action:pan-y;cursor:default}.viewport[data-view=ruler][data-gesture=magnet]{cursor:ew-resize}.flat{width:100%;height:100%;padding:5px}
+.viewport[data-view=data],.viewport[data-view=ruler],.viewport[data-view=meter]{touch-action:pan-y;cursor:default}.viewport[data-view=meter]{cursor:pointer}.viewport[data-view=ruler][data-gesture=magnet]{cursor:ew-resize}.flat{width:100%;height:100%;padding:5px}
 button,input,select{font:inherit;color:inherit}button,select,input[type=number]{background:#fff;border:1px solid #a4c3cb;border-radius:7px;min-height:44px}
 button{padding:.36rem .72rem;font-size:.89rem;font-weight:650;cursor:pointer;touch-action:manipulation}
 button:hover:not(:disabled),button[aria-pressed=true]{background:#e2f1f2;color:#004d58;border-color:#76acb7}

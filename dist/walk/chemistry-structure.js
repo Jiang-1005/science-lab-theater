@@ -13,15 +13,102 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  const left=-X,right=-doorHalf;
  function wallRun(a,b,y0,y1,m,n){const stop=Math.min(y1,wallH);return box(b-a,stop-y0,wall,(a+b)/2,(y0+stop)/2,Z-wall/2,m,n);}
  box(w,.10,d,0,-.055,0,palette.foot,'buried floor datum');
- box(w,wallH,wall,0,wallH/2,-Z+wall/2,palette.clay,'rear load-bearing masonry');
+ // The back wall and the bridge carry their own cut-outs. Each light has a
+ // solid glass edge, two glazing stops and a deep reveal on both approaches.
+ const enamel=M(0x315b62,.34,.16), bronze=M(0xba8750,.36,.53),
+   celadon=M(0x92b9b5,.29,.04), chalk=M(0xdbe5da,.37,.02);
+ const lite=new S({color:0xa2d3dd,roughness:.2,transparent:true,opacity:.19,side:T.FrontSide,depthWrite:false});
+ function arch(path,x,half,sill,spring,rise){
+   path.moveTo(x-half,sill);path.lineTo(x-half,spring);
+   path.quadraticCurveTo(x,spring+2*rise,x+half,spring);
+   path.lineTo(x+half,sill);path.closePath();return path;
+ }
+ function solid(section,depth,z,mat,name){
+   return put(new T.ExtrudeGeometry(section,{depth,bevelEnabled:false,curveSegments:16}),mat,name,0,0,z);
+ }
+ function clerestory(a,b,y0,z,centres,half,sill,spring,rise){
+   const masonry=new T.Shape();
+   masonry.moveTo(a,y0);masonry.lineTo(b,y0);masonry.lineTo(b,wallH);masonry.lineTo(a,wallH);masonry.closePath();
+   const mid=z+wall/2;
+   for(const x of centres){
+     const outline=(path,inset)=>arch(path,x,half-inset,sill+inset,spring-inset,rise);
+     masonry.holes.push(outline(new T.Path(),0));
+     function surround(start,end,depth,centre,mat,name){
+       const profile=outline(new T.Shape(),start);
+       profile.holes.push(outline(new T.Path(),end));
+       solid(profile,depth,centre-depth/2,mat,name);
+     }
+     surround(0,.055,.218,mid,enamel,'arched vent | deep enamel sash');
+     solid(outline(new T.Shape(),.055),.014,mid-.007,lite,'arched vent | 14 mm cast glass');
+     for(const side of [-1,1]){
+       surround(.055,.083,.033,mid+side*.0235,palette.steel,'arched vent | inner and outer stops');
+       surround(.004,.031,.018,mid+side*.118,bronze,'arched vent | bronze arris');
+     }
+     // Glazing bars meet the curved head, with a
+     // short bottom rail at the spring line, clear of the specimen benches.
+     const barX=(half-.08)/3;
+     for(const dx of [-barX,barX]){
+       const h=spring+rise*(1-(dx/(half-.055))**2)-sill-.106;
+       box(.044,h,.098,x+dx,sill+.055+h/2,mid,palette.steel,'arched vent | through glazing bar');
+     }
+     box(2*half-.11,.046,.102,x,spring-.09,mid,enamel,'arched vent | spring cross rail');
+     box(2*half+.12,.054,wall-.006,x,sill-.022,mid,palette.foot,'arched vent | stone stool');
+   }
+   solid(masonry,wall,z,palette.clay,'bearing wall | through openings');
+ }
+ clerestory(-X,X,0,-Z,[-2.8,0,2.8],1.19,2.19,3.13,.46);
+ // Stack-bonded lower courses with recessed mortar joints.
+ function lining(a,b,z,normal,rows,side=false){
+   const run=b-a,count=Math.ceil(run/.47),pitch=run/count;
+   const block=(x,y,offset,length,height,depth,mat,name)=>{
+     const t=z+normal*offset;
+     if(side)box(depth,height,length,t,y,x,mat,name);
+     else box(length,height,depth,x,y,t,mat,name);
+   };
+   const centre=(a+b)/2;
+   block(centre,.087,.010,run,.174,.024,enamel,'dado | stone toe');
+   for(let row=0;row<rows;row++)for(let i=0;i<count;i++){
+     const x=a+(i+.5)*pitch;
+     block(x,.175+(row+.5)*.208,.006,pitch-.007,.201,.016,
+       row===0?enamel:row===rows-1?palette.tile[i%4]:celadon,'fired dado | inset joint');
+   }
+   const y=.175+rows*.208;
+   block(centre,y+.016,.011,run,.036,.031,enamel,'dado | glazed cap');
+   block(centre,y+.041,.014,run,.014,.026,bronze,'dado | metal bead');
+ }
+ const innerZ=Z-wall,innerX=X-wall;
+ // A horizontal band seen through a cylinder can look like liquid.
+ // End the trim at the side piers and carry the wash finish to the
+ // skirting behind the instrument, without a joint in its sight line.
+ const wash=2.56;
+ lining(-innerX,-wash,-innerZ,1,4);
+ lining(wash,innerX,-innerZ,1,4);
+ box(2*wash,.174,.024,0,.087,-innerZ+.01,enamel,'dado | central toe');
+ box(2*wash,1.89,.028,0,1.119,-innerZ+.012,chalk,'porcelain | seamless instrument backing');
+ for(const s of [-1,1]){
+   box(.028,1.90,.048,s*wash,1.12,-innerZ+.022,enamel,'porcelain | vertical corner bead');
+   const span=innerX-wash;
+   box(span,.995,.028,s*(innerX+wash)/2,1.5665,-innerZ+.012,chalk,'porcelain | outer field');
+ }
+ for(const s of [-1,1])lining(-innerZ+.028,innerZ-.028,s*innerX,-s,4,true);
+ lining(-innerX,-1.223,innerZ,-1,4);
+ lining(1.223,l,innerZ,-1,4);
+ lining(l,r,innerZ,-1,2);
+ lining(r,innerX,innerZ,-1,4);
+ for(const x of [-2.8,0,2.8]){
+   box(2.62,.074,.094,x,2.114,-innerZ+.033,enamel,'high light | internal drip sill');
+   const slope=box(2.62,.024,.112,x,2.155,-innerZ+.037,chalk,'high light | splayed porcelain apron');
+   slope.rotation.x=.14;
+ }
  for(const s of [-1,1]){
   box(wall,wallH,d,s*(X-wall/2),wallH/2,0,palette.clay,'side load-bearing masonry');
   box(wall+.065,.39,d-.05,s*(X-wall/2),.195,0,palette.foot,'closed stone plinth with noncoplanar end returns');
-  box(.115,2.62,.22,s*1.164,1.31,Z-.05,palette.teal,'framed jamb outside 2.2m door');
  }
- wallRun(left,right,0,H,palette.clay,'wet laboratory left full ceramic backing');
- wallRun(-doorHalf,doorHalf,doorTop,H,palette.clay,'bridge masonry above door');
- wallRun(doorHalf,l,0,H,palette.clay,'display left masonry return');
+ wallRun(left,right-.112,0,H,palette.clay,'wet laboratory left full ceramic backing');
+ clerestory(-doorHalf,doorHalf,doorTop,Z-wall,[0],.982,2.91,3.368,.348);
+ wallRun(right-.112,right,doorTop,H,palette.clay,'left bearing at door head');
+ wallRun(doorHalf,doorHalf+.112,doorTop,H,palette.clay,'right bearing at door head');
+ wallRun(doorHalf+.112,l,0,H,palette.clay,'display left masonry return');
  wallRun(r,X,0,H,palette.clay,'display right masonry return');
  wallRun(l,r,0,lo,palette.foot,'continuous masonry below the display well');
  wallRun(l,r,hi,H,palette.clay,'load-bearing masonry above exhibit');
@@ -39,13 +126,45 @@ function build(T,parent,{w=9.4,d=6.8}={}){
   }
  }
  for(const y of [.21,3.29])box(right-left-.19,.095,.09,(left+right)/2,y,Z-.001,palette.ivory,'band tying ceramic rods into the wall');
- box(3.14,.19,.24,0,doorTop+.095,Z-.035,palette.ivory,'solid door lintel and sign backing');
+ // Continuous jambs line the reveal from street to room. The inside edge
+ // stays exactly at the original 1.10 m clear half-width.
+ const steel=M(0xacc0bd,.31,.48);
+ for(const side of [-1,1]){
+   const x=side*(doorHalf+.058);
+   box(.116,doorTop,.342,x,doorTop/2,Z-.13,enamel,'door | continuous enamel buck');
+   for(const face of [-1,1]){
+     const edge=face===1?Z+.046:Z-.307;
+     box(.113,doorTop,.022,x,doorTop/2,edge,chalk,'door | rebated ceramic casing');
+     box(.025,doorTop-.43,.010,x-side*.032,(doorTop+.43)/2,edge+face*.0085,bronze,'door | captured bead');
+     box(.11,.43,.022,x,.215,edge+face*.003,steel,'door | stainless kick plate');
+   }
+ }
+ box(2.44,.105,.346,0,doorTop+.0525,Z-.13,enamel,'door | soffit return');
+ for(const side of [-1,1]){
+   const z=side>0?Z+.059:Z-.316;
+   box(2.63,.157,.05,0,doorTop+.0785,z,enamel,'door | stepped head');
+   box(2.69,.035,.043,0,doorTop+.174,z,bronze,'door | metal drip');
+   box(2.81,.072,.051,0,doorTop+.224,z,chalk,'door | ceramic lintel cap');
+ }
  box(2.20,.024,.26,0,-.004,Z-.03,palette.foot,'near-flush threshold 8mm');
- box(r-l+.08,.095,.31,wx,lo-.038,Z-.105,palette.teal,'solid chamfer-colour porcelain display sill');
- for(const x of [l-.036,r+.036])box(.072,hi-lo+.14,.17,x,(lo+hi)/2,Z-.012,palette.ivory,'solid milled window jamb');
- for(const y of [lo+.004,hi-.004])box(r-l,.008,.12,wx,y,Z-.075,palette.steel,'eight millimetre structural window rebate edge');
- for(const x of [l+.004,r-.004])box(.008,hi-lo,.12,x,(lo+hi)/2,Z-.075,palette.steel,'eight millimetre structural window jamb edge');
- put(new T.PlaneGeometry(r-l-.016,hi-lo-.016),clear,'one bounded street-facing display glazing',wx,(lo+hi)/2,Z-.097);
+ // The reference plane is the outer face, not the mid-plane. Use a closed
+ // box with outward normals; one transparent face is seen from either side.
+ const paneDepth=.018,paneZ=Z-.097-paneDepth/2,wy=(lo+hi)/2;
+ box(r-l-.016,hi-lo-.016,paneDepth,wx,wy,paneZ,lite,'display | 18 mm through glazing');
+ function rebate(x0,x1,y0,y1,section,depth,z,material,part){
+   for(const s of [-1,1]){
+     box(x1-x0,section,depth,wx,s<0?y0+section/2:y1-section/2,z,material,part);
+     box(section,y1-y0-2*section,depth,s<0?x0+section/2:x1-section/2,wy,z,material,part);
+   }
+ }
+ rebate(l-.047,r+.047,lo-.047,hi+.047,.055,.319,Z-.128,enamel,'display | deep jamb');
+ for(const face of [-1,1]){
+   rebate(l+.008,r-.008,lo+.008,hi-.008,.023,.022,paneZ+face*.020,palette.steel,'display | glazing stop');
+   rebate(l-.04,r+.04,lo-.04,hi+.04,.059,.032,face>0?Z+.045:Z-.302,chalk,'display | fired reveal');
+   rebate(l-.016,r+.016,lo-.016,hi+.016,.014,.017,face>0?Z+.062:Z-.321,bronze,'display | beaded return');
+ }
+ box(r-l+.14,.073,.333,wx,lo-.083,Z-.096,enamel,'display | thick stone sill');
+ box(r-l+.11,.025,.029,wx,lo-.129,Z+.05,bronze,'display | projecting drip edge');
  // The roof is a true slab with a circular hole; the drum sits over the hole.
  const cX=-1.60,cZ=-1.10, rHole=1.23,rCurb=1.44;
  function flatRing(ro,ri,y,h,m,name){

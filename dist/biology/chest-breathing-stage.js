@@ -13,6 +13,53 @@
     UNIT=PI*SHAPE.slice(1).reduce((s,[y,r],i)=>{
       const [y0,r0]=SHAPE[i];return s+(y-y0)*(r*r+r0*r+r0*r0)/3;
     },0);
+  // Preserve every authored station and the exact volume of each band.
+  // The old linear profile was visibly faceted along the large oval bags.
+  // A monotone Hermite profile shares a tangent at each retained body ring;
+  // correct only its inserted radii with a zero-slope endpoint weight so
+  // every discrete frustum integral still equals the original.
+  function roundedBagProfile(){
+    const source=SHAPE.slice(0,-1),last=source.length-1,fixed=last-2,
+      spans=source.slice(1).map(([t,r],i)=>({h:t-source[i][0],s:(r-source[i][1])/(t-source[i][0])})),
+      slopes=source.map((_,i)=>{
+        if(i===0)return spans[0].s;
+        if(i>=fixed)return spans[Math.min(i,spans.length-1)].s;
+        const {h:a,s:u}=spans[i-1],{h:b,s:v}=spans[i];
+        return u*v>0?3*(a+b)/((2*b+a)/u+(b+2*a)/v):0;
+      }),profile=[];
+    for(let i=0;i<last;i++){
+      const [t0,r0]=source[i],[t1,r1]=source[i+1],{h}=spans[i],
+        // Spend extra axial samples only on the two visible tight shoulder
+        // turns, keeping the original radial resolution throughout.
+        divisions=i===2||i===3?16:i===7||i===8?12:8;
+      // The full original mouth-facing last two bands, and their three
+      // exact ring positions, are untouched beneath the hollow coupler.
+      if(i>=fixed){profile.push({t:t0,r:r0,v:i/last});continue;}
+      const sample=(j,adjust)=>{
+        const u=j/divisions,u2=u*u,u3=u2*u;
+        return (2*u3-3*u2+1)*r0+(u3-2*u2+u)*h*slopes[i]+
+          (-2*u3+3*u2)*r1+(u3-u2)*h*slopes[i+1]+adjust*16*u2*(1-u)**2;
+      };
+      const segment=r0*r0+r0*r1+r1*r1,
+        integral=adjust=>{
+          let sum=0,a=r0;
+          for(let j=1;j<=divisions;j++){const b=sample(j,adjust);sum+=a*a+a*b+b*b;a=b;}
+          return sum/divisions;
+        };
+      // A conservative bounded solve on the original monotone data. The
+      // exact V=πh/3 factor cancels, including all original UNIT bands.
+      let lo=-Math.abs(r1-r0),hi=Math.abs(r1-r0);
+      for(let j=0;j<52;j++){const mid=(lo+hi)*.5;if(integral(mid)>segment)hi=mid;else lo=mid;}
+      const fit=(lo+hi)*.5;
+      for(let j=0;j<divisions;j++){
+        const u=j/divisions;
+        profile.push({t:j?t0+h*u:t0,r:j?sample(j,fit):r0,v:(i+u)/last});
+      }
+    }
+    profile.push({t:source[last][0],r:source[last][1],v:1});
+    return profile;
+  }
+  const BAG_PROFILE=roundedBagProfile();
   const arrowFloor=.024;
   const defaults=Object.freeze({azimuth:347,elevation:-16,zoom:1});
   const finite=(x,d)=>Number.isFinite(x)?x:d,clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
@@ -391,11 +438,14 @@
       // The upper ring seats under the hollow coupler. The final radius-zero
       // point closes only the mathematical volume convention, not the real
       // drawn bag mouth: a rendered disk here blocks both breathing directions.
-      const geo=keep(new T.LatheGeometry(SHAPE.slice(0,-1).map(([t,r])=>new T.Vector2(r,t-1)),RADIAL));
-      const at=geo.getAttribute('position');
+      const geo=keep(new T.LatheGeometry(BAG_PROFILE.map(({t,r})=>new T.Vector2(r,t-1)),RADIAL));
+      const at=geo.getAttribute('position'),uv=geo.getAttribute('uv');
       for(let i=0;i<at.count;i++){
         const y=at.getY(i),x0=at.getX(i);
         at.setX(i,x0+s*.080*Math.sin(-y*PI)*Math.sin(-y*PI));
+        // Keep every original UV station and interpolate only within its
+        // original band; don't stretch the bag's authored texture.
+        uv.setY(i,BAG_PROFILE[i%BAG_PROFILE.length].v);
       }
       geo.computeVertexNormals();
       // Preserve the existing oval bag and UV seam. Recompute only the
@@ -485,7 +535,63 @@
       mark.userData={mode,direction:d,steady:group.steady,exactModelFlow:group.flow,canSeeArrows:display};
     }
 
-    let w=1,h=1,dpr=0,dead=false,last=null,which=null,baseV=null,geometry=null,live=null;
+    // Only actual draws of this authored rig can give its physical handle
+    // authority. Three can call renderObject for an empty range, or draw a
+    // depth-only mesh. Neither is proof of a color-presented grip.
+    const solidParts=new Set(),gripShapes=new Map([...graspable].map(o=>[o,{
+      geometry:o.geometry,count:o.geometry.index?.count??o.geometry.attributes.position.count,
+      instances:o.isInstancedMesh?o.count:1
+    }]));
+    rig.traverse(o=>{if(o.isMesh&&o.renderOrder>=0)solidParts.add(o);});
+    function drawSpan(g,group){
+      const n=g.index?.count??g.attributes.position?.count??0,r=g.drawRange;
+      return [Math.max(0,r.start,group?.start??0),Math.min(n,r.start+r.count,group?group.start+group.count:Infinity)];
+    }
+    function drawWitness(g,m,o,group){
+      if(!solidParts.has(o)||m.visible===false||m.transparent||m.wireframe||Array.isArray(m)||
+        renderer.getRenderTarget?.()!==null)return null;
+      const [start,end]=drawSpan(g,group),instances=o.isInstancedMesh?o.count:1;
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start%3!==0||
+        end<=start||(end-start)%3!==0||!Number.isSafeInteger(instances)||instances<1)return null;
+      const colored=m.colorWrite===true&&m.opacity>0;
+      if(!colored&&!(m.depthWrite&&m.depthTest))return null;
+      return {geometry:g,start,end,instances,side:m.side,colored,
+        triangles:(end-start)/3*instances,world:o.matrixWorld.clone(),
+        instanceMatrix:o.isInstancedMesh?o.instanceMatrix.clone():null};
+    }
+    function rayPart(o,d){
+      const g=d.geometry,[start,end]=drawSpan(g,null),m=o.material,
+        sameInstances=!d.instanceMatrix||o.count===d.instances&&
+          o.instanceMatrix.array.every((value,i)=>value===d.instanceMatrix.array[i]);
+      if(g===o.geometry&&start===d.start&&end===d.end&&m?.side===d.side&&
+        o.matrixWorld.equals(d.world)&&sameInstances)return o;
+      // A draw may use a temporary range, material or transform. Raycast
+      // against that submitted geometry instead of a restored live object.
+      // The exceptional CPU-only proxy never enters the scene or renderer.
+      const geo=start===d.start&&end===d.end?g:g.clone();
+      if(geo!==g)geo.setDrawRange(d.start,d.end-d.start);
+      const mat={side:d.side},n=d.instanceMatrix?new T.InstancedMesh(geo,mat,d.instances):new T.Mesh(geo,mat);
+      n.matrixAutoUpdate=false;n.matrixWorld.copy(d.world);
+      if(d.instanceMatrix)n.instanceMatrix.copy(d.instanceMatrix);
+      return n;
+    }
+    let w=1,h=1,dpr=0,dead=false,last=null,which=null,baseV=null,geometry=null,live=null,presented=null;
+    function surface(){
+      const gl=renderer.getContext?.(),rect=canvas.getBoundingClientRect?.(),dw=Math.floor(w*dpr),dh=Math.floor(h*dpr);
+      if(dead||canvas.hidden||root.document?.hidden||!gl||gl.isContextLost?.()||renderer.domElement!==canvas||
+         (gl.canvas&&gl.canvas!==canvas)||!rect||![rect.left,rect.top,rect.width,rect.height].every(Number.isFinite)||
+         rect.width<=1||rect.height<=1||dw<=1||dh<=1||gl.drawingBufferWidth!==dw||gl.drawingBufferHeight!==dh)return null;
+      return {gl,key:[rect.left,rect.top,rect.width,rect.height,dw,dh].join('/')};
+    }
+    function hasPresented(){
+      const p=presented,k=surface();
+      if(!p||!k||p.gl!==k.gl||p.key!==k.key||renderer.info?.render?.frame!==p.frame||
+         !(renderer.info?.render?.triangles>0)||!cam.matrixWorld.equals(p.world)||!cam.projectionMatrix.equals(p.lens)){
+        presented=null;return false;
+      }
+      return true;
+    }
+    function hasGripPresented(){return hasPresented()&&presented.gripParts.size>0;}
     const shift=new T.Vector3(),v=new T.Vector3(),forward=new T.Vector3();
     function pose(o){
       const c=o.camera??{},view=o.view??'orbit',aspect=w/h,
@@ -525,6 +631,7 @@
       mark.position.copy(v);mark.scale.set(panelW*pix,panelH*pix,1);
     }
     function render(o={}){
+      presented=null;sight=null;solids.length=0;
       const q=o.solution??o.snapshot??o.model,
         mode=(o.mode??o.condition)==='open'?'open':'sealed',g=q?.[mode];
       if(dead||q?.ok!==true||!g||!Number.isFinite(q.params?.delta)||!Number.isFinite(g.lungVolume))return false;
@@ -571,10 +678,52 @@
       pose(o);
       scene.userData={comparedMode:mode,deltaMl:q.params.delta,modelOnly:true,sceneNotHumanDimensions:true,
         flowInAirway:g.flow,inspiredStateNotFromObservedSize:true,openHoleNotAirwayClosure:true};
-      renderer.render(scene,cam);return true;
+      const start=surface(),before=renderer.info?.render?.frame;
+      if(!start){dpr=0;return null;}
+      let shown=false;const prior=scene.onAfterRender;
+      // The same dedicated bell scene and camera must actually be submitted.
+      // A counter tick, unrelated scene, or empty buffer grants no grip.
+      scene.onAfterRender=function(r,actual,eye,...rest){
+        if(r===renderer&&actual===scene&&eye===cam)shown=true;
+        prior?.call(this,r,actual,eye,...rest);
+      };
+      const direct=renderer.renderBufferDirect,draws=new Map();
+      // This instance's real Three renderBufferDirect is where triangle
+      // counts and material color/depth masks refer to the specific mesh.
+      // Mesh onAfterRender alone can run even when drawRange is empty.
+      if(typeof direct==='function')renderer.renderBufferDirect=function(eye,actual,g,m,o,group){
+        const d=this===renderer&&eye===cam&&actual===scene?drawWitness(g,m,o,group):null,
+          beforeDraw=renderer.info?.render?.triangles;
+        const result=direct.apply(this,arguments);
+        if(d&&Number.isSafeInteger(beforeDraw)&&renderer.info?.render?.triangles-beforeDraw===d.triangles)
+          draws.set(o,d);
+        return result;
+      };
+      try{renderer.render(scene,cam);}finally{
+        scene.onAfterRender=prior;
+        if(typeof direct==='function')renderer.renderBufferDirect=direct;
+      }
+      const after=surface(),frame=renderer.info?.render?.frame;
+      if(!after){dpr=0;return null;}
+      if(!shown||start.gl!==after.gl||start.key!==after.key||!Number.isSafeInteger(before)||
+         !Number.isSafeInteger(frame)||frame<=before||!(renderer.info?.render?.triangles>0))return null;
+      const gripParts=new Set();
+      for(const [o,d] of draws){
+        const part=rayPart(o,d);
+        if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();
+        solids.push(part);
+        // A truncated or substituted geometry cannot stand for its original
+        // handle piece. Other complete original colored pieces can still
+        // anchor the grab, and a held full piece can pass behind the rim.
+        const shape=gripShapes.get(o);
+        if(d.colored&&shape&&d.geometry===shape.geometry&&d.start===0&&
+          d.end===shape.count&&d.instances===shape.instances)gripParts.add(part);
+      }
+      presented={...after,frame,world:cam.matrixWorld.clone(),lens:cam.projectionMatrix.clone(),gripParts};
+      return true;
     }
     function project(id){
-      if(dead||!live)return null;
+      if(dead||!live||!hasPresented())return null;
       if(id==='vent')v.set(valve.position.x,live.ventY,valve.position.z);
       else if(id==='membrane')v.set(0,membraneHeight(0,live.q.params.delta),0);
       else if(id==='handle'||id==='handle-plus-100'){
@@ -590,24 +739,15 @@
       return {x:rect.left+(v.x+1)*rect.width*.5,y:rect.top+(1-v.y)*rect.height*.5,
         visible:Math.abs(v.x)<=1&&Math.abs(v.y)<=1&&Math.abs(v.z)<=1};
     }
-    let sightKey='',sight=null;
+    let sight=null;
     function visibleGrip(){
-      if(dead||!live)return null;
-      const key=[...cam.matrixWorld.elements,cam.right,w,h,live.mode,live.q.params.delta,
-        live.q.params.outerVolume,live.g.lungVolume,arrows.visible].join('|');
+      if(dead||!live||!hasGripPresented())return null;
       const rect=canvas.getBoundingClientRect?.()??{left:0,top:0,width:w,height:h};
       const client=n=>n&&({x:rect.left+(n.x+1)*rect.width*.5,y:rect.top+(1-n.y)*rect.height*.5,visible:true});
-      if(key===sightKey)return client(sight);
-      sightKey=key;sight=null;
-      // The projected centre is not a hit: the fixed rim and the diaphragm
-      // often hide it. Only a frontmost piece of the actual knob can anchor
-      // the hit area. Keep looking through the deliberately clear glass.
-      solids.length=0;rig.traverseVisible(o=>{
-        if(o.isMesh&&o.renderOrder>=0&&!o.material.transparent){
-          if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
-          solids.push(o);
-        }
-      });
+      sight=null;
+      // The first submitted opaque or depth-writing part must be a
+      // color-presented grip piece, not a hidden knob behind a real blocker.
+      // Keep looking through the deliberately clear glass as before.
       actuator.getWorldPosition(gripCenter);screenRight.setFromMatrixColumn(cam.matrixWorld,0);
       for(const [y,x] of gripProbes){
         gripTarget.copy(gripCenter).addScaledVector(screenRight,x);
@@ -616,12 +756,12 @@
         gripScreen.set(v.x,v.y);gripRay.setFromCamera(gripScreen,cam);
         gripRay.far=gripTarget.sub(gripRay.ray.origin).dot(gripRay.ray.direction);
         const first=gripRay.intersectObjects(solids,false)[0];
-        if(first&&graspable.has(first.object)){sight={x:v.x,y:v.y};break;}
+        if(first&&presented.gripParts.has(first.object)){sight={x:v.x,y:v.y};break;}
       }
       return client(sight);
     }
     function gripHit(clientX,clientY){
-      if(dead||!sight||!Number.isFinite(clientX)||!Number.isFinite(clientY))return false;
+      if(dead||!sight||!hasGripPresented()||!Number.isFinite(clientX)||!Number.isFinite(clientY))return false;
       const rect=canvas.getBoundingClientRect();
       if(rect.width<=0||rect.height<=0||clientX<rect.left||clientX>rect.left+rect.width||
         clientY<rect.top||clientY>rect.top+rect.height)return false;
@@ -630,11 +770,11 @@
       // An empty pixel can lend the real, visible knob a touch margin. Another
       // actual opaque part (collar, membrane, foot) keeps its own orbit hit.
       const first=gripRay.intersectObjects(solids,false)[0];
-      return !first||graspable.has(first.object);
+      return !first||presented.gripParts.has(first.object);
     }
-    function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer.dispose();
+    function destroy(){if(dead)return;dead=true;presented=null;scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=former??'';}
-    return Object.freeze({render,project,visibleGrip,gripHit,destroy});
+    return Object.freeze({render,project,visibleGrip,gripHit,hasPresented,hasGripPresented,destroy});
   }
   return Object.freeze({create,defaults,membraneHeight,membraneAmplitude,bagDimensions,visualVolumeScale:SCALE,
     chamberRadius:R,membraneBorderY:BASE,bagUnitVolume:UNIT,arrowFloor});

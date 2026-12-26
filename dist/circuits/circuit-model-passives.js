@@ -118,6 +118,13 @@
       return owner.node;
     }
 
+    function plugGeometry() {
+      return lathe([
+        [0,-.153],[.043,-.153],[.063,-.132],[.076,-.096],[.0812,-.06],
+        [.077,-.021],[.064,.003],[.062,.035],[0,.035]
+      ],32);
+    }
+
     function terminal(opts = {}) {
       const point = {x: 0, y: HEIGHT, z: 0};
       const owner = instance('circuit-passive-terminal', {a: point});
@@ -144,6 +151,19 @@
       ]),contact);
       part(owner,'circuit-terminal-recess-shadow',new T.CircleGeometry(.057,24),black,0,.268)
         .rotation.x = -Math.PI/2;
+      // A shared post has one stem in the original jack. The exposed brass
+      // shoulder joins the separate ferrules, with a central clamping screw.
+      if (opts.shared) {
+        part(owner,'circuit-junction-stem',plugGeometry(),bright,0,HEIGHT);
+        part(owner,'circuit-junction-shoulder',lathe([
+          [0,.441],[.089,.441],[.109,.450],[.175,.450],[.185,.460],
+          [.185,.488],[.177,.495],[0,.495]
+        ]),contact);
+        part(owner,'circuit-junction-screw',lathe([
+          [0,.487],[.059,.487],[.059,.536],[.068,.547],
+          [.068,.584],[.055,.600],[0,.600]
+        ],24),bright);
+      }
       Object.assign(owner.node.userData, {kind:'banana-terminal', insertion:point, boreRadius:.081, recessedContactY:.267});
       return owner.node;
     }
@@ -152,7 +172,10 @@
       if (![a,b].every(p => p && ['x','y','z'].every(k => Number.isFinite(p[k]))))
         throw new TypeError('Lead contacts must have finite x, y and z coordinates.');
       const A = new T.Vector3(a.x,a.y,a.z), B = new T.Vector3(b.x,b.y,b.z);
-      const contacts = {a:{x:A.x,y:A.y,z:A.z}, b:{x:B.x,y:B.y,z:B.z}};
+      const ends = opts.ends ?? {};
+      const joint = (p,d) => d ? p.clone().add(d) : p;
+      const start = joint(A,ends.a), finish = joint(B,ends.b);
+      const contacts = {a:{x:start.x,y:start.y,z:start.z}, b:{x:finish.x,y:finish.y,z:finish.z}};
       const owner = instance('circuit-passive-lead', contacts);
       owner.node.userData.kind = 'insulated-lead';
       const distance = A.distanceTo(B);
@@ -167,16 +190,28 @@
       // sample this same centerline; endpoints retain the circuit anchors.
       const rise = Math.max(Math.abs(delta.y)*.26+.04,
         clamp(finite(opts.rise, finite(opts.lift, .22+flat*.152)), .09, 1.42));
-      const coreRadius = clamp(finite(opts.radius, .046), .021, .068);
+      // Dense free wiring can have more than five ends at a single post.
+      // Limit conductor size to the available pitch including both boots.
+      const coreRadius = Math.min(clamp(finite(opts.radius, .046), .021, .068),
+        ends.a?.limit ?? Infinity, ends.b?.limit ?? Infinity);
+      // Blend back into the planned arch near each jack, with zero change
+      // of tangent at both ends. Keep the crossing and arrow spans intact.
+      const blend = u => {
+        const s = Math.min(1, u*Math.max(2, flat/.62));
+        return 1-s*s*(3-2*s);
+      };
       // Smoothstep avoids a kink as the sheath leaves each vertically seated
       // connector. The explicit endpoint returns avoid tolerance drift.
       class Cable extends T.Curve {
         getPoint(t, out = new T.Vector3()) {
-          if (t <= 0) return out.copy(A);
-          if (t >= 1) return out.copy(B);
+          if (t <= 0) return out.copy(start);
+          if (t >= 1) return out.copy(finish);
           const u = t*t*(3-2*t), ease = 16*t*t*(1-t)*(1-t);
-          return out.copy(A).addScaledVector(delta,u).addScaledVector(normal,bending*ease)
+          out.copy(A).addScaledVector(delta,u).addScaledVector(normal,bending*ease)
             .setY(A.y+delta.y*u+4*rise*t*(1-t));
+          if (ends.a) out.addScaledVector(ends.a,blend(u));
+          if (ends.b) out.addScaledVector(ends.b,blend(1-u));
+          return out;
         }
       }
       const cable = new Cable(), arclength = cable.getLength();
@@ -188,20 +223,18 @@
       part(owner,'circuit-lead-insulation',new T.TubeGeometry(cable,passes,coreRadius,14,false),rubber);
       const bootLen = Math.min(.24,arclength*.23);
       function plug(key) {
+        if (ends[key]) return false;
         const individual = key === 'a' ? opts.plugAtA : opts.plugAtB;
         return typeof individual === 'boolean' ? individual : opts.plugs === true || opts.plugs?.[key] === true;
       }
-      for (const [i,key,point] of [[0,'a',A],[1,'b',B]]) {
+      for (const [i,key,point] of [[0,'a',start],[1,'b',finish]]) {
         const u = bootLen/arclength;
         class Boot extends T.Curve {
           getPoint(t,out = new T.Vector3()) {return cable.getPointAt(i ? 1-u*t : u*t,out);}
         }
         part(owner,'circuit-lead-sleeve-'+key,new T.TubeGeometry(new Boot(),8,coreRadius*1.24,13,false),boot);
         if (plug(key)) {
-          part(owner,'circuit-lead-plug-'+key,lathe([
-            [0,-.153],[.043,-.153],[.063,-.132],[.076,-.096],[.0812,-.06],
-            [.077,-.021],[.064,.003],[.062,.035],[0,.035]
-          ],32),metal,point.x,point.y,point.z);
+          part(owner,'circuit-lead-plug-'+key,plugGeometry(),metal,point.x,point.y,point.z);
         } else {
           part(owner,'circuit-lead-contact-'+key,new T.SphereGeometry(coreRadius*.93,16,10),metal,point.x,point.y,point.z);
         }

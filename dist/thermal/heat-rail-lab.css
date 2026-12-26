@@ -73,3 +73,15 @@ input[type=range]{height:30px}
 #heat-reference-status{flex-basis:100%;color:#694d29}
 #heat-reference-status:empty{display:none}
 @media(max-width:740px),(pointer:coarse){.reference button{min-height:44px;padding-inline:12px}}
+
+/* Narrow optional local measurement, using the original continuous scene.
+   Keep the front ruler unobstructed; one compact return control only. */
+#heat-viewport[data-probe-focus="true"] .views{top:5px;bottom:auto;right:5px}
+#heat-viewport[data-probe-focus="true"] .views button:not(#view-probes){display:none}
+#heat-viewport[data-probe-focus="true"] #view-probes{width:74px;max-width:74px;min-height:40px}
+
+#view-probes{white-space:nowrap;min-width:38px;padding-inline:5px}
+/* One additional, qualified close view, on the same compact tool row. */
+#heat-viewport[data-material-compact="true"] .views{gap:1px;right:5px}
+#heat-viewport[data-material-compact="true"] .views button{padding-inline:3px;min-width:38px;white-space:nowrap}
+#heat-viewport[data-material-compact="true"][data-material-focus="true"] #view-probes{display:none}

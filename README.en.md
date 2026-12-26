@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited public source snapshot 645. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 981. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -33,6 +33,15 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 </p>
 
 These illustrations are software renders of the released snapshot 602 models, not browser screenshots or photographs.
+
+### Apparatus evolution: making the existing feed visible
+
+<p align="center">
+  <img src="docs/images/filtration-hall-before-795.png" width="48%" alt="Original filtration hall without a visible feed path from the cup">
+  <img src="docs/images/filtration-hall-feed-795.png" width="48%" alt="Same filtration apparatus with a visible open virtual feed path">
+</p>
+
+Left: old model. Right: source snapshot 795, same original apparatus and view. Software depth renders, not browser screenshots. The route illustrates the existing model feed; no material or real pump calculation has been added.
 
 The wider collection covers physics, chemistry, biology, mathematics, primary school science, geography, information science, and technology. Explore the [live theater](https://science-lab-theater-jc.jiangcj05.chatgpt.site/) or the local campus, then filter by subject, grade, or topic.
 
@@ -54,35 +63,22 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent apparatus improvements · 645
+### Recent apparatus improvements · 961
 
-- **Physics · Free buoyancy:** the 3D apparatus and side-view diagram use one readable force-arrow reference scale. For equal immersions, doubling the mass leaves the buoyancy-arrow length unchanged while doubling the weight arrow under the same scale. Scale changes are indicated; exact numerical forces, controls and notes remain unchanged.
-- **Chemistry · Crystal cells:** rotate and modestly enlarge the existing cut-center mark at the exact same sphere center so it is no longer fully obscured by cell-frame rods in the face-on section. Physical back-side occlusion, all centers and other geometry, scientific counts and ruler measurements remain unchanged. [Mesa software raster of actual geometry](docs/images/crystal-center-visibility-644.png): visible face-on centers improve from 8/9 to 9/9, not a browser screenshot.
-- **Physics · Optical workbench:** free orbit now consumes a valid final pointer displacement on release rather than accidentally selecting the lens as a tap. Pinch, genuine taps, apparatus manipulation, scientific conditions and the in-hall shared model are retained.
-- **Science · Spring force meter:** reading and checking the needle requires a valid current visible frame or fresh SVG representation. Retired frames and page ownership cannot write new readings; original range, estimate, hook interaction and records remain.
-- **Physics · Photoelectric effect:** the frequency dial accepts valid left-button mouse ownership; mixed buttons and retired gestures cannot accidentally change the photoelectric conditions. Legitimate mouse, touch and pen controls, particle feedback and records remain.
-- **Astronomy · Moon phases:** suspend the model clock and retire unfinished motion when leaving the page. Returning preserves the last observed angle and ledger; a late release cannot create an unobserved entry. Original scientific geometry and explicit resume controls remain.
-- **Physics · Solid density:** save mass and cylinder readings only from the current successfully presented observation; stale captures, retired pages and missing or undersized render buffers cannot create a record. Immersion, capacity limits, exact versus estimated readings and historical data remain intact.
-- **Physics · Hydrostatic pressure:** retain the apparatus, readings and occlusion rules while reusing identical ray queries during one synchronous pointer contact. Across 40 real interactions per view size, ray queries fell from 112 to 40; actual geometry previews still perform both queries.
-- **Mathematics · Rolling circle:** align the measurement mark with the original rolling origin while preserving genuine wheel geometry.
-- **Biology · Meiosis:** when a pending chromosome is selected, a genuine empty slot tap places that piece rather than selecting a nearby committed chromosome through touch tolerance. Direct selection, drag/return and scientific assignment rules remain. [Scene-based hit comparison (CPU raster)](docs/images/meiosis-slot-intent.png)
-- **Biology · Leaf cross-section:** confirm a selected tissue only after its current frame is actually presented; wait on a dropped frame and use the original 2D section if needed. Original anatomy, stomata, model quantities and notes remain.
-- **Biology · Leaf-light experiment:** standalone pinch zoom uses the same 3D specimen in front, top and bottom views. Original paper shading, revealed evidence and A/B records are retained; stale touch capture after frame or layout invalidation is rejected.
-- **Biology · Cells and microscope:** refine the cell color key; a record immediately after restoring illumination matches the ordinary scale-bar occlusion and current ocular image. Previous photos and the measurement reticle are unchanged.
-- **Chemistry · Galvanic cell and crystals:** reduce the computation spent on marker occlusion and measurement-direction search without altering geometry, readings, or eligibility of obscured endpoints.
-- **Science campus:** the directory close action explicitly returns to the current scene, retaining the original Escape flow. Route search eliminates repeated work without changing paths, wall avoidance or cancellation. In 35 interleaved CPU rounds on 14 actual routes, route-JavaScript time fell 77.03%.
+- **Cube-net fold creases:** mark the original five connected folds on both physical faces, leaving the seven cut edges unchanged and preserving the original fold mathematics.
+- **Digestive organ surfaces:** restore continuous liver and pancreas lighting normals at existing UV seams, preserving original anatomy geometry and teaching controls.
+- **Lens optical bench:** three carriages now have physical U-groove guides around the original rails, retaining travel, optics, measurements and direct manipulation.
+- **Earth rotation globe:** remove north-pole decorative texture streaks while preserving land-water mask, southern material, local time and lighting.
+- **Seed observation identity:** existing A/B cards follow actual tray projections and a deterministic unresolved order, preserving tray models and scientific data.
+- **Trapped-air depth ruler:** preserve the original cup focus and adjacent physical graduations, removing wide clipping and narrow overlay occlusion.
+- **Moon-phase solar sphere:** remove polar texture stretching while retaining original color, illumination and phase data.
+- **Mass-conservation amount ruler:** enlarge the original physical numeral ink while retaining all original graduations and exact small-range values.
+- **Plant-cell vacuole:** double the standalone specimen boundary resolution, preserve the true section cavity and original organelles and data.
+- **Prism travel ruler:** focus on the original physical ruler while preserving true graduations, optical path, drag and camera restoration.
+- **Linear function signed differences:** directional arrowheads on the original delta legs clarify positive and negative changes without altering points or slope.
+- **Friction force diagram:** pull and friction arrows use the same newton scale; unequal forces no longer look equal or clip outside the diagram.
 
-The figure compares controlled CPU workload for crystal measurements. Across 252 real endpoint operations, all 16,128 candidate-direction scores matched and vector clone calls fell 95.95%. The narrow single-layout P95 worsened; these numbers do not establish browser frame rate.
-
-<p align="center"><img src="docs/images/crystal-ruler-cpu-work-comparison.png" width="90%" alt="Controlled CPU work and timing before and after crystal ruler optimization, not browser FPS"></p>
-
-<p align="center"><img src="docs/images/leaf-light-pinch-3views.png" width="80%" alt="Three views of the same leaf-light geometry before and after direct pinch zoom; software raster"></p>
-
-The figure uses an approximate CPU raster of the actual model and camera, not a browser screenshot. Leaf width increases from roughly 233 to 326 pixels in the original 345 × 430 viewport; the scientific state and revealed evidence remain unchanged.
-
-[Leaf cross-section frame recovery (source-model software raster)](docs/images/leafsection-display-authority.png) illustrates why an old tissue cannot be treated as a newly selected one. The middle waiting panel is a labeled diagram, not a screenshot of an unsubmitted frame.
-
-See the [changelog](CHANGELOG.md) for changes and validation scope. Explore [31 bilingual teacher follow-along cards by subject](docs/teacher-cards/README.en.md) and the [three-minute classroom demonstrations](docs/classroom-demos.en.md).
+For earlier improvements and detailed source-model illustrations, see the [apparatus improvement archive](docs/release-notes-through-752.en.md) and [changelog](CHANGELOG.md). For teaching, explore [56 bilingual follow-along cards](docs/teacher-cards/README.en.md) or [three-minute classroom demonstrations](docs/classroom-demos.en.md).
 
 ## Quick start
 
@@ -142,7 +138,10 @@ python3 scripts/check-links.py
 node scripts/check.mjs
 ```
 
-Snapshot 645 passed HTTP byte verification of 767 static resources, 1,314 local references, syntax checks on 545 JS/CJS files and 5 inline scripts, 5 model test files, and 10 compatibility checks. **Controlled source-model checks are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
+Snapshot 961 passed HTTP byte verification of 773 static resources, 1,336 local references, syntax checks on 550 JS/CJS files and 5 inline scripts, 5 model test files, and 10 compatibility checks. **Controlled source-model checks are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
+
+The [GitHub Actions browser smoke configuration](.github/workflows/browser-smoke.yml) provides non-deploying, read-only detailed optics and buoyancy classroom cases plus separate 37-apparatus cold-load/visible-canvas checks in hosted Chromium at desktop and narrow emulated viewports, with exact-commit screenshots, JSON and traces. Cold loads are not exhaustive interaction tests. Only actual Actions receipts establish a browser pass; this is not GPT.site or physical-phone verification.
+
 
 ## Contributing
 

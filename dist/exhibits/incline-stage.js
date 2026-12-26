@@ -68,7 +68,7 @@
    const brace=box(stand,x,.214,0,.38,.16,1.52,black);brace.name='bench-cross-member';
    for(const z of [-.47,.47])cyl(stand,x,.123,z,.051,.03,steel);
  }
- const reach=5.12,dTravel=2.03,finishTicks=[];
+ const reach=5.12,dTravel=2.03,finishTicks=[],rulerPick=new Set(),rulerLabels=[];
  // Bevel only the unmeasured heel: the old square lower corner swept
  // through the fixed hinge cross-member as the deck pitched. This cut is
  // shared by the timber and side trim; the running top and axis stay put.
@@ -92,7 +92,34 @@
      const long=i%5===0;
      const tick=box(board,reach+i*dTravel/10,long?-.068:-.05,side*.789,long?.034:.019,long?.12:.048,.028,cream);
      tick.userData.rulerMark=true;
+     if(i<=0&&i>=-10*distance)rulerPick.add(tick);
      if(i===-10*distance)finishTicks.push(tick);
+   }
+   // Small bonded ivory scale labels on the original brass lower rail.
+   // The text begins beside its actual long division; it does not cover the
+   // cream minor marks, extend below the timber, or copy a screen readout.
+   for(const value of [0,.5,1,1.5,2]){
+     const words=value===2?'2 m':String(value),x=reach-value*dTravel,
+       h=.192,w=words.length===1?.175:value===2?.495:.360,
+       centre=x+.045+w*.5,y=-.1715;
+     const carrier=box(board,centre,y,side*.8096,w,h,.008,cream);
+     carrier.name='incline-ruler-label-seat';carrier.userData.decoration=true;
+     rulerPick.add(carrier);
+     const c=makeCanvas('canvas');c.width=Math.ceil(840*w);c.height=162;
+     const ctx=c.getContext('2d');ctx.fillStyle='#f4e9cb';ctx.fillRect(0,0,c.width,c.height);
+     ctx.fillStyle='#253e3a';ctx.textAlign='center';ctx.textBaseline='alphabetic';
+     const font=n=>'700 '+n+'px Arial, sans-serif';ctx.font=font(210);
+     let m=ctx.measureText(words),inkH=m.actualBoundingBoxAscent+m.actualBoundingBoxDescent,
+       k=Math.min(1,160/(inkH||160),(c.width-9)/(m.width||c.width));
+     ctx.font=font(210*k);m=ctx.measureText(words);
+     const asc=Number.isFinite(m.actualBoundingBoxAscent)?m.actualBoundingBoxAscent:141,
+       desc=Number.isFinite(m.actualBoundingBoxDescent)?m.actualBoundingBoxDescent:0;
+     ctx.fillText(words,c.width*.5,(c.height+asc-desc)*.5);
+     const tex=new T.CanvasTexture(c);if(T.SRGBColorSpace)tex.colorSpace=T.SRGBColorSpace;
+     const face=mesh(board,new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex}),centre,y,side*.8141);
+     if(side<0)face.rotation.y=Math.PI;
+     face.name='incline-ruler-number';face.userData={decoration:true,rulerValueM:value,datumX:x,side};
+     rulerPick.add(face);rulerLabels.push(face);
    }
  }
  const lift=group(scene,'incline-lift'),feet=group(scene,'incline-lift-feet');
@@ -210,7 +237,7 @@
    for(const o of roots)o.removeFromParent();
    for(const r of resources)r.dispose();resources.clear();
  }
- return Object.freeze({roots,board,crate,arm,releasePick,finishTicks,reach,dTravel,groundShadow,boxShadow,sync,dispose});
+ return Object.freeze({roots,board,crate,arm,releasePick,finishTicks,rulerPick,rulerLabels,reach,dTravel,groundShadow,boxShadow,sync,dispose});
  }
  return Object.freeze({createApparatus});
 });

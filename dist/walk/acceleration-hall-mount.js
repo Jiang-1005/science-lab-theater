@@ -34,7 +34,7 @@ function install({T,scene,prism,lens,circuit,buoy,pendulum,core,donor,renderer,c
  const carrier=new T.Group();carrier.name='Original acceleration rail | uniform half-scale metre datum';carrier.position.set(-2*D.scale,D.deck-D.sole*D.scale,0);
  carrier.scale.setScalar(D.scale);holder.add(carrier);
  const anchor=new T.Object3D();anchor.name='acceleration rail physical overview centre';anchor.position.set(2,.08,0);carrier.add(anchor);
- const assets=new Set(),keep=x=>{assets.add(x);return x;};let model=null,door=null,dead=false,pending=null,submitted=null,frame=null;
+ const assets=new Set(),keep=x=>{assets.add(x);return x;};let model=null,door=null,dead=false,pending=null,submitted=null,frame=null,vectorsOn=false;
  const refs=peers.map(r=>({r,body:r.stage.root,parent:r.stage.root.parent,anchor:r.anchor,anchorParent:r.anchor.parent}));
  const material=(color,roughness,metalness)=>keep(new T.MeshStandardMaterial({color,roughness,metalness}));
  const geom=new Map();
@@ -112,11 +112,11 @@ function install({T,scene,prism,lens,circuit,buoy,pendulum,core,donor,renderer,c
    // The hall runtime is the sole owner of playback time. This method
    // preserves the one actual original apparatus and accepts only a live
    // source-solved frame; no copied ruler, second renderer or measurement.
-   function apply(q,previous=null){
-     if(!healthy()||!q?.ok||!q.params||!core.validate(q.params).ok)return false;
+   function apply(q,previous=null,showVectors=vectorsOn){
+     if(!healthy()||!q?.ok||!q.params||!core.validate(q.params).ok||typeof showVectors!=='boolean')return false;
      revoke();
-     if(!model.applyFrame(q,{showVectors:false,observedFlags:null,recording:!!previous,previousSubmitted:previous}))return false;
-     frame=q;return sameFrame();
+     if(!model.applyFrame(q,{showVectors,observedFlags:null,recording:!!previous,previousSubmitted:previous}))return false;
+     frame=q;vectorsOn=showVectors;return sameFrame();
    }
    function context(){
      const s=scope();
@@ -153,7 +153,7 @@ function install({T,scene,prism,lens,circuit,buoy,pendulum,core,donor,renderer,c
      }
      cleanup();return true;
    }
-   return freeze({holder,stand,carrier,anchor,model,door,footprint,seat,get frame(){return frame;},core,apply,healthy,prepare,present,revoke,dispose,
+   return freeze({holder,stand,carrier,anchor,model,door,footprint,seat,get frame(){return frame;},get vectorsOn(){return vectorsOn;},core,apply,healthy,prepare,present,revoke,dispose,
      get submission(){const c=context();return c&&submitted&&c.gl===submitted.gl&&c.seq===submitted.seq&&
        equal(c.extent,submitted.extent)&&equal(pose(submitted.camera),submitted.pose)?submitted:null;}});
  }catch(e){for(const p of peers)if(p.door===door)p.door=old;cleanup();throw e;}

@@ -662,7 +662,20 @@
           const x=w*.5+sign*(zero+i*ticksSpan/50-panelX)*units,major=i%10===0;
           const l=major?87:i%5===0?66:39;
           c.fillStyle=i===50?'#bf4920':'#193b47';c.fillRect(x-(major?5:3),h-l,major?10:6,l);
-          if(major)print(c,String(Number((multiplier*max*i/50).toPrecision(6))),x,73,115,c.fillStyle,161);
+          if(major){
+            const label=String(Number((multiplier*max*i/50).toPrecision(6)));
+            let labelX=x;
+            if(i===50){
+              // Keep the actual engraved end tick and calibrated pointer
+              // exactly where they are. Long numerals at the end of the
+              // tape need a small inward offset, not a cropped digit.
+              c.font='bold 115px Arial,"Microsoft YaHei","PingFang SC",sans-serif';
+              const half=Math.min(161,c.measureText(label).width)*.5,edge=8+half;
+              if(x<edge)labelX+=Math.ceil(edge-x);
+              else if(x>w-edge)labelX-=Math.ceil(x-(w-edge));
+            }
+            print(c,label,labelX,73,115,c.fillStyle,161);
+          }
         }
         print(c,milli?'mN':'N',w*.5-sign*3.176*units,108,milli?106:121,'#176b63',145);
         map.needsUpdate=true;
@@ -1031,8 +1044,55 @@
       framed=true;
       return 2*span/height;
     }
+    // A grip can remain visible when a deliberate orbit crop hides the
+    // measuring block. The existing record receipt checks that block;
+    // an input lease instead checks the real opaque orange handle itself.
+    const nativeGripParts=[];
+    grip.traverse(o=>{if(opaque(o))nativeGripParts.push(o);});
+    let gripReceipt=null,gripAttempt=null;
+    const sameList=(a,b)=>a.length===b.length&&a.every((n,i)=>n===b[i]);
+    function gripSurface(drawing=false){
+      const gl=renderer.getContext?.(),state=renderer.info?.render,b=canvas.getBoundingClientRect?.();
+      if(dead||canvas.hidden||(!drawing&&canvas.style?.visibility==='hidden')||root.document.hidden||
+        gl?.canvas!==canvas||gl.isContextLost?.()!==false||renderer.domElement!==canvas||
+        renderer.getRenderTarget?.()!==null||renderer.info?.autoReset!==true||!b||b.width<=1||b.height<=1||
+        canvas.clientWidth<=1||canvas.clientHeight<=1||
+        ![b.left,b.top,b.width,b.height,canvas.clientWidth,canvas.clientHeight].every(Number.isFinite)||
+        ![state?.frame,state?.calls,state?.triangles].every(Number.isSafeInteger))return null;
+      return {gl,state,frame:state.frame,layout:[b.left,b.top,b.width,b.height,canvas.clientWidth,canvas.clientHeight]};
+    }
+    for(const part of nativeGripParts){
+      const oldBefore=part.onBeforeRender,oldAfter=part.onAfterRender;
+      const owns=args=>args[0]===renderer&&args[1]===scene&&args[2]===camera&&args[3]===part.geometry&&args[4]===part.material;
+      part.onBeforeRender=function(...args){
+        oldBefore?.apply(this,args);const a=gripAttempt;
+        if(a&&owns(args)&&a.state.frame===a.frame+1)a.draws.set(part,[a.state.calls,a.state.triangles]);
+      };
+      part.onAfterRender=function(...args){
+        oldAfter?.apply(this,args);const a=gripAttempt,r=a?.draws.get(part);
+        if(r&&owns(args)&&a.state.frame===a.frame+1&&a.state.calls>r[0]&&a.state.triangles>r[1])a.painted=true;
+      };
+    }
+    function currentGrip(){
+      const p=gripReceipt,s=gripSurface();
+      return p&&s&&p.gl===s.gl&&p.state===s.state&&p.frame===s.frame&&sameList(p.layout,s.layout)&&
+        p.key===geometryKey&&sameList(p.pose,camera.matrixWorld.elements)&&sameList(p.projection,camera.projectionMatrix.elements)&&
+        sameList(p.handle,grip.matrixWorld.elements)&&s.gl.drawingBufferWidth===canvas.width&&s.gl.drawingBufferHeight===canvas.height?p:null;
+    }
+    function takeGrip(model){
+      const p=currentGrip();return p&&p.solution===model.solution&&p.rig===model.camera&&p.view===model.view&&p.vectors===model.vectors?p:null;
+    }
+    function validGrip(lease){
+      const p=currentGrip();
+      // The current committed q may advance during the original held
+      // gesture. A final packet before its next RAF still owns the same
+      // actual rail and camera, never a new scene or resized projection.
+      return !!(p&&lease&&p.gl===lease.gl&&p.key===lease.key&&p.rig===lease.rig&&p.view===lease.view&&
+        p.vectors===lease.vectors&&sameList(p.layout,lease.layout)&&sameList(p.pose,lease.pose)&&sameList(p.projection,lease.projection));
+    }
     let forceExtent=3.9;
     function render({solution:q,camera:rig,view='orbit',vectors=false}={}){
+      gripReceipt=null;
       if(dead)return;
       if(!q||q.ok!==true||![q.width,q.depth,q.height,q.blockWidth,q.blockDepth,q.blockHeight,
         q.bottom,q.waterline,q.initialWaterline,q.mass,q.density,q.weight,q.tension,q.buoyancy,q.immersed,q.volume].every(Number.isFinite))
@@ -1076,7 +1136,17 @@
       const pixel=frame(rig,view,!!vectors);
       forces.visible=!!vectors;
       if(vectors){showW(q.weight,pixel);showT(q.tension,pixel);showB(q.buoyancy,pixel);forceRuler(arrow,pixel);}
-      renderer.render(scene,camera);
+      const before=gripSurface(true);
+      gripAttempt=before?{...before,draws:new Map(),painted:false}:null;
+      try{renderer.render(scene,camera);}
+      finally{
+        const a=gripAttempt;gripAttempt=null;const after=gripSurface(true);
+        if(a?.painted&&after&&a.gl===after.gl&&a.state===after.state&&after.frame===a.frame+1&&
+           sameList(a.layout,after.layout)&&canvas.width>1&&canvas.height>1&&
+           after.gl.drawingBufferWidth===canvas.width&&after.gl.drawingBufferHeight===canvas.height)
+          gripReceipt={...after,key:geometryKey,solution:q,rig,view,vectors,pose:camera.matrixWorld.elements.slice(),
+            projection:camera.projectionMatrix.elements.slice(),handle:grip.matrixWorld.elements.slice()};
+      }
     }
     function drawRestored(model){
       if(dead)return false;
@@ -1118,7 +1188,7 @@
       owned.forEach(a=>a.dispose());owned.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=originalBackground;
     }
-    return Object.freeze({render,drawRestored,pick,project,handlePosition,verticalDelta,destroy,
+    return Object.freeze({render,drawRestored,pick,project,handlePosition,verticalDelta,destroy,takeGrip,validGrip,revokeGrip(){gripReceipt=null;},
       beginDrag(){locked=rail();},endDrag(){locked=null;}});
   }
   return Object.freeze({create,meterRange});

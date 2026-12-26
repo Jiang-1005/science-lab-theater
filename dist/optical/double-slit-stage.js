@@ -597,7 +597,7 @@
       corners.push(new T.Vector3(x,y,z));
     }
     if(shared){shared.mount.add(rig);rig.updateWorldMatrix(true,true);}
-    let alive=true,lost=false,ready=false,oldSize,lastKey=null,activeView=null,submittedSolution=null;
+    let alive=true,lost=false,ready=false,oldSize,lastKey=null,activeView=null,submittedSolution=null,wholeFacing=null;
     let pixels=null,meanProfile=null,meanLevel=.5,rowReady=false,rowHasContrast=false,rowLumaRange=0,receiverReadability=null,measurementReadability=null,readingMemo=null,readingHeader=null,freezeChecked=null,immutableReading=false,proofHeavy=false;
     const receiverNormal=new T.Vector3(),receiverForward=new T.Vector3(),
       paperSight=new T.Raycaster(),paperPoint=new T.Vector3(),paperNdc=new T.Vector3(),paperHits=[],
@@ -1387,11 +1387,35 @@
           readingMemo=proofHeavy&&proofKey?{key:proofKey,receiver:receiverReadability,measurement:measurementReadability}:null;
         }
       }else readingMemo=readingHeader=null;
+      // The ordinary full bench keeps its model readings at facing and
+      // partially visible angles. Only an actually submitted, wholly
+      // non-facing single-sided paper rules out the classroom observation.
+      // Do not give the shared hall or the original near-screen contrast
+      // proof a different status.
+      wholeFacing=null;
+      if(!shared&&o.view!=='screen'&&o.view!=='aperture'){
+        const frame=renderer.info?.render?.frame,gl=renderer.getContext?.();
+        if(Number.isFinite(frame)&&gl){
+          receiverForward.set(0,0,-1).transformDirection(camera.matrixWorld);
+          receiverNormal.set(0,0,1).transformDirection(glass.node.matrixWorld);
+          wholeFacing={q,frame,gl,buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],
+            pose:camera.matrixWorld.clone(),projection:camera.projectionMatrix.clone(),paper:glass.node.matrixWorld.clone(),
+            facing:receiverForward.dot(receiverNormal)<-1e-6};
+        }
+      }
       activeView=o.view;submittedSolution=q;ready=true;return true;
+    }
+    function receiverFacing(q){
+      const f=wholeFacing,gl=renderer?.getContext?.();
+      if(!f||!hasPresented(q)||f.q!==submittedSolution||f.frame!==renderer.info?.render?.frame||f.gl!==gl||
+        f.buffer[0]!==gl.drawingBufferWidth||f.buffer[1]!==gl.drawingBufferHeight||
+        !f.pose.equals(camera.matrixWorld)||!f.projection.equals(camera.projectionMatrix)||
+        !f.paper.equals(glass.node.matrixWorld))return null;
+      return f.facing;
     }
     function render(o={}){
       if(shared||!alive||lost||renderer.getContext?.()?.isContextLost?.())return false;
-      ready=false;submittedSolution=null;
+      ready=false;submittedSolution=null;wholeFacing=null;
       if(!validateModel(o))return false;
       const r=canvas.getBoundingClientRect();if(r.width<30||r.height<30){readingMemo=readingHeader=null;return true;}
       const {q,blocked,contrast,period}=prepareModel(o,r);
@@ -1551,7 +1575,7 @@
     const measurementSight=()=>hasPresented()?measurementReadability:null;
     if(shared)return Object.freeze({root:rig,prepareShared,presentShared,commitShared,nativePose,poseShared,sharedFrameUnchanged,sharedStatus,retireShared,hasPresented,project,pickCursor,pickShutter,pickSource,
       pressSource(down){if(down&&!sharedPresented())return false;const changed=pressSource(down);if(changed)invalidateShared();return changed;},pickCarriage,carriagePresented,readStatus,measurementSight,destroy});
-    return Object.freeze({render,hasPresented,project,pickCursor,pickShutter,pickSource,pressSource,pickCarriage,carriagePresented,readStatus,measurementSight,destroy});
+    return Object.freeze({render,hasPresented,project,pickCursor,pickShutter,pickSource,pressSource,pickCarriage,carriagePresented,readStatus,measurementSight,receiverFacing,destroy});
   }
   function create(canvas,opts={}){return build(canvas,opts);}
   function createApparatus(opts={}){

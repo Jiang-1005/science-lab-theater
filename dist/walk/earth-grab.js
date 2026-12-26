@@ -160,7 +160,12 @@ function plan(T,{stage,raycaster,opaqueRoots=[],initialHour,allowWheel=false,war
    let d=now-last;if(d>Math.PI)d-=TURN;else if(d< -Math.PI)d+=TURN;
    last=now;
    current=Math.max(0,Math.min(24,current+d*HOURS));
-   return held(current);
+   // Precise panel input may be off the three-minute drag notches. A
+   // continuous return to the same shell grip (both angle and accumulated
+   // hour restored, to floating-point precision) belongs to that exact
+   // starting value. All other positions retain the original notch rule.
+   const sameGrip=Math.abs(Math.atan2(Math.sin(now-start),Math.cos(now-start)))<1e-10;
+   return sameGrip&&Math.abs(current-initialHour)<1e-10?initialHour:held(current);
  }});
 }
 function descends(o,ancestor){for(;o;o=o.parent)if(o===ancestor)return true;return false;}

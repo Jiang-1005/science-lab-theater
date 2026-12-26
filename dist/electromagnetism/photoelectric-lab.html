@@ -10,18 +10,19 @@
 <div id="pe-lab" class="lab">
 <section class="theater" aria-label="三维光电管实验台">
 <div class="tools"><div role="group" class="buttons" aria-label="观察机位">
-<button id="pe-orbit" type="button" aria-pressed="true">自由 3D</button><button type="button" id="pe-front" aria-pressed="false">正面看电极</button><button type="button" id="pe-top" aria-pressed="false">从上面看</button>
+<button id="pe-orbit" type="button" aria-pressed="true">自由 3D</button><button type="button" id="pe-front" aria-pressed="false">正面看电极</button><button type="button" id="pe-top" aria-pressed="false">从上面看</button><button type="button" id="pe-dial" aria-pressed="false" title="近看实体频率盘，再按回到原机位">读频率盘</button>
 </div><button id="pe-exit" type="button" hidden>退出全屏</button></div>
-<div class="viewport" id="pe-viewport"><canvas id="pe-canvas" tabindex="0" aria-label="拖动或用方向键自由观察光电管；拨光源背面刻度盘可调频，亦可用频率输入框" title="点光源尾盘刻度或转动中央旋钮可调频，其余区域拖动观察"></canvas><div id="pe-fallback" hidden></div></div>
+<div class="viewport" id="pe-viewport"><canvas id="pe-canvas" tabindex="0" aria-label="拖动或用方向键自由观察光电管；拨光源背面刻度盘可调频，亦可用频率输入框；双击端牌近看，Esc 返回" title="点光源尾盘刻度或转动中央旋钮可调频，其余区域拖动观察；双击电极名牌近看，双击画面或 Esc 返回"></canvas><div id="pe-fallback" hidden></div></div>
 <div class="readouts" id="pe-overview"></div>
 </section>
 <aside class="panel" aria-label="频率、反向电压及其他条件">
 <form novalidate autocomplete="off" id="pe-form">
 <div class="fields primary-fields">
-<label for="pe-f-value" class="knob-label">频率 <small>THz</small></label><input type="text" inputmode="decimal" id="pe-f-value" value="500"><input type="range" id="pe-f" min="350" max="1100" step="1" value="500" aria-label="即时调节频率，太赫兹">
-<label for="pe-reverse-value" class="knob-label">反向电压 <small>V</small></label><input type="text" inputmode="decimal" id="pe-reverse-value" value="0"><input type="range" id="pe-reverse" min="0" max="3" step="0.01" value="0" aria-label="即时调节反向电压大小，伏">
+<label for="pe-f-value" class="knob-label">频率 <small>THz</small></label><span class="exact-control"><input type="text" inputmode="decimal" id="pe-f-value" value="500"><span aria-hidden="true" class="exact-preview"></span></span><input type="range" id="pe-f" min="350" max="1100" step="1" value="500" aria-label="即时调节频率，太赫兹">
+<label for="pe-reverse-value" class="knob-label">反向电压 <small>V</small></label><span class="exact-control"><input type="text" inputmode="decimal" id="pe-reverse-value" value="0"><span aria-hidden="true" class="exact-preview"></span></span><input type="range" id="pe-reverse" min="0" max="3" step="0.01" value="0" aria-label="即时调节反向电压大小，伏">
 </div>
 <div class="buttons setup-actions"><button type="submit" id="pe-apply">应用精确值</button><button type="button" id="pe-reset">恢复示例</button></div>
+<div class="buttons" role="group" aria-label="精确临界条件"><button type="button" id="pe-threshold">调至阈频</button><button type="button" id="pe-stop-exact" disabled>恰好遏止</button></div>
 <p class="hint" id="pe-param-status" role="status"></p><p class="error" id="pe-error" role="alert" hidden></p>
 <details class="instrument-more">
 <summary>材料、通量与对照</summary>

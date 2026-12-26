@@ -2,20 +2,20 @@
   'use strict';
   const {SampleFreshnessCore:C,SensorSampleStage:G,SensorSampleEvidence:E,BuoyancyOrbit:O}=globalThis;
   const by=id=>document.getElementById(id);
-  const els=Object.fromEntries(['sensor-canvas','sensor-diagram','sensor-viewport','current-temperature','current-origin','last-arrived','max-reading','delivery-message','sensor-reset','show-reverse','show-forward','view-front','view-top','sensor-orientation','view-tools','diagram-status','ledger'].map(id=>[id,by(id)]));
+  const els=Object.fromEntries(['sensor-canvas','sensor-diagram','sensor-viewport','current-temperature','current-origin','last-arrived','max-reading','delivery-message','sensor-reset','show-reverse','show-forward','view-front','view-top','view-receiver','view-source','sensor-orientation','view-tools','diagram-status','ledger'].map(id=>[id,by(id)]));
   if(Object.values(els).some(x=>!x))return;
   const [canvas,svg,box]=['sensor-canvas','sensor-diagram','sensor-viewport'].map(x=>els[x]);
   const buttons=Object.fromEntries(Array.from(document.querySelectorAll('[data-packet]')).map(e=>[e.dataset.packet,e]));
   const buttonsForDemo={'show-reverse':['C','B','A','B'],'show-forward':['A','B','C']};
   // The fixed front is gently tilted so its cards stay legible. The first
   // free-orbit frame must start from the same physical camera pose.
-  const poseFor={front:{azimuth:0,elevation:17,zoom:1},top:{azimuth:0,elevation:90,zoom:1}};
+  const poseFor={front:{azimuth:0,elevation:17,zoom:1},top:{azimuth:0,elevation:90,zoom:1},receiver:{azimuth:0,elevation:.15*180/Math.PI,zoom:1},source:{azimuth:0,elevation:90,zoom:1}};
   const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   let pageAway=false;
   const visible=()=>!pageAway&&document.hidden!==true&&document.visibilityState!=='hidden'&&document.visibilityState!=='prerender';
   const now=()=>globalThis.performance?.now?.(), flightMs=470;
   let generation=0,job=null,timer=0,frame=0,stage=null,retained=null,drag=null,demo=null,diagramPainted=false;
-  let camera={...poseFor.front},view='front',state=null;
+  let camera={...poseFor.front},view='front',state=null,paintEpoch=0,sourceReturn=null;
   const phase=x=>Math.round(((x+180)%360+360)%360-180), yaw=x=>Math.round((x%360+360)%360)%360;
   const write=(id,t)=>{const e=els[id];if(e.textContent!==t)e.textContent=t;};
   const show=(id,val)=>{els[id].hidden=!val;};
@@ -39,23 +39,34 @@
         packet.setAttribute('aria-disabled',busy);
     }
   }
-  function fallback(keep=false) {
-    retireDrag();
+  function fallback(keep=false,display=parameters()) {
+    retireSourceReturn();retireDrag();
     const old=stage;stage=null;
     if(old){if(keep)retained=old;else old.destroy?.();}
     if(document.activeElement===canvas||els['view-tools'].contains(document.activeElement))buttons.A?.focus();
     canvas.hidden=true;canvas.tabIndex=-1;showDiagram(true);
     show('view-tools',false);show('diagram-status',true);
-    try{diagramPainted=E?.renderDiagram(svg,parameters())===true;}catch(_){diagramPainted=false;}
+    try{diagramPainted=E?.renderDiagram(svg,display)===true;}catch(_){diagramPainted=false;}
     syncDiagramControls();
+    return diagramPainted&&observable();
   }
-  function paintModel(){
+  function paintModel(display=parameters()){
+    const ticket=++paintEpoch;
     if(stage){
-      try{if(stage.render(parameters())===false)fallback();}catch(_){fallback();}
-    }else {
-      try{diagramPainted=E?.renderDiagram(svg,parameters())===true;}catch(_){diagramPainted=false;}
-      syncDiagramControls();
+      const active=stage;
+      try{
+        const rendered=active.render(display);
+        if(active!==stage||ticket!==paintEpoch)return false;
+        if(rendered===false)return fallback(false,display);
+        return rendered===true&&observable();
+      }catch(_){if(active!==stage||ticket!==paintEpoch)return false;return fallback(false,display);}
     }
+    let painted=false;
+    try{painted=E?.renderDiagram(svg,display)===true;}catch(_){}
+    if(ticket!==paintEpoch||stage)return false;
+    diagramPainted=painted;
+    syncDiagramControls();
+    return diagramPainted&&observable();
   }
   // A visible page can still have a collapsed/unpainted 3D canvas (or
   // an unavailable diagram). Only a drawable, actually prepared surface
@@ -68,8 +79,8 @@
   function updatePose(){
     const a=yaw(camera.azimuth),e=phase(camera.elevation),el=els['sensor-orientation'];
     el.dataset.azimuth=String(a);el.dataset.elevation=String(e);
-    write('sensor-orientation',view==='front'?'正面':view==='top'?'俯视':'自由视角');
-    for(const k of ['front','top'])els['view-'+k].setAttribute('aria-pressed',String(k===view));
+    write('sensor-orientation',view==='front'?'正面':view==='top'?'俯视':view==='receiver'?(job?'送达中':'接收屏'):view==='source'?(job?'送达中':sourceReturn?'返回发端':'发端近看'):'自由视角');
+    for(const k of ['front','top','receiver','source'])els['view-'+k].setAttribute('aria-pressed',String(k===view));
   }
   function startStage(){
     if(!G||!O){fallback();return;}
@@ -86,6 +97,7 @@
     showDiagram(false);updatePose();paintModel();
   }
   function paintControls(){
+    if(view==='receiver'||view==='source')updatePose();
     for(const [id,b] of Object.entries(buttons)){
       const received=state.received.includes(id);b.dataset.received=String(received);
       const t=(received?'重送 ':'送 ')+id;
@@ -121,6 +133,29 @@
   }
   const stopFrame=()=>{if(frame){cancelAnimationFrame(frame);frame=0;}};
   const stopTimer=()=>{if(timer){clearTimeout(timer);timer=0;}};
+  function retireSourceReturn(keep=false){
+    const pending=sourceReturn;
+    if(pending?.frame){cancelAnimationFrame(pending.frame);pending.frame=0;}
+    if(!keep)sourceReturn=null;
+  }
+  function restoreSourceFrame(){
+    const pending=sourceReturn;
+    if(!pending||pending.frame||!visible())return;
+    const ticket=requestAnimationFrame(()=>{
+      if(sourceReturn!==pending||pending.frame!==ticket)return;
+      pending.frame=0;
+      if(!visible())return;
+      if(pending.token!==generation||job||view!=='source'||stage!==pending.stage||state.lastReceipt!==pending.receipt){retireSourceReturn();return;}
+      // The just-submitted receipt must still own the active drawable surface.
+      // A resize or context loss gets its own ordinary draw, not a stale restore.
+      if(!observable()){retireSourceReturn();updatePose();return;}
+      const epoch=paintEpoch;
+      retireSourceReturn();retireDrag();
+      if(epoch!==paintEpoch||pending.token!==generation||job||view!=='source'||stage!==pending.stage||state.lastReceipt!==pending.receipt||!visible())return;
+      updatePose();if(observable())paintModel();
+    });
+    pending.frame=ticket;
+  }
   function retireDrag(){
     const old=drag;drag=null;
     if(old)try{if(canvas.hasPointerCapture?.(old.id))canvas.releasePointerCapture(old.id);}catch(_){}
@@ -129,7 +164,7 @@
   function cancel(){
     // A hold belongs to the current trial, just like a flight. Its late
     // movement or release cannot act on the fresh rack after reset.
-    generation++;stopTimer();stopFrame();retireDrag();job=null;demo=null;
+    generation++;stopTimer();stopFrame();retireSourceReturn();retireDrag();job=null;demo=null;
   }
   function reset({forDemo=false}={}){
     cancel(); state=fresh();
@@ -159,12 +194,27 @@
   function complete(token){
     if(!job||token!==generation||!visible())return;
     if(!observable()){job.anchor=null;paintModel();request(job);return;}
-    stopFrame();
-    const prev=job;job=null;
+    const prev=job;
     const r=C.dispatch(state,{type:prev.duplicate?'resend':'deliver',id:prev.id});
-    if(r.ok){state=r.state;tell(state.deliveries.at(-1));}
-    else announce(r.message??'这个样本没有送达。');
-    panel();paintModel();scheduleDemo(token);
+    if(r.ok){
+      // Prepare the received state without publishing its receipt. The
+      // original receiver must actually present the proposed arrival.
+      const proposed={...parameters(),solution:r.state,model:r.state,selected:null,motion:null};
+      // From the new sender close-up, sign the receipt in the original whole
+      // station view, where the actual receiver is in frame. Return one RAF later.
+      const sourceStage=proposed.view==='source'?stage:null;
+      if(sourceStage)proposed.view='front';
+      if(!paintModel(proposed)){
+        prev.anchor=null;request(prev);return;
+      }
+      if(job!==prev||token!==generation||!visible())return;
+      stopFrame();job=null;state=r.state;
+      if(sourceStage&&stage===sourceStage&&view==='source')sourceReturn={token,stage,receipt:state.lastReceipt,frame:0};
+      tell(state.deliveries.at(-1));panel();restoreSourceFrame();scheduleDemo(token);
+    }else{
+      stopFrame();job=null;announce(r.message??'这个样本没有送达。');
+      panel();paintModel();scheduleDemo(token);
+    }
   }
   function request(packet){
     if(frame||!visible())return;
@@ -181,13 +231,21 @@
     if(media?.matches){complete(packet.token);return;}
     // Only continue from the last visible progress; a long RAF gap across
     // tab hiding cannot skip physical motion or sign a receipt.
+    const previousElapsed=packet.elapsed,previousMotion=packet.motion;
     if(packet.anchor===null||t>=packet.anchor){
       if(packet.anchor!==null)packet.elapsed=Math.min(flightMs,packet.elapsed+(t-packet.anchor));
       packet.anchor=t;
     }
     packet.motion=packet.elapsed/flightMs;
+    // Time and the final physical packet position belong to a successful
+    // submission. A temporarily absent frame cannot spend flight time.
+    if(!paintModel()){
+      packet.elapsed=previousElapsed;packet.motion=previousMotion;packet.anchor=null;
+      request(packet);return;
+    }
+    if(job!==packet||packet.token!==generation)return;
     if(packet.motion>=1){complete(packet.token);return;}
-    paintModel();request(packet);
+    request(packet);
   }
   function send(id,fromDemo=false){
     if(!visible()||job||(!fromDemo&&demo)||!Object.hasOwn(buttons,id))return false;
@@ -199,6 +257,7 @@
     // Starting any transfer invalidates a pick made in the preceding idle
     // state. It need not interrupt a teacher who is simply orbiting the rack.
     if(drag)drag.packet=null;
+    retireSourceReturn();
     job={id,motion:0,elapsed:0,duplicate,anchor:null,token:generation};
     // The receiver still displays its last signed receipt; identify the
     // actual pending transfer separately instead of reusing that receipt.
@@ -223,19 +282,31 @@
     send(demo.sequence[demo.index++],true);
   }
   function fixed(which){
-    if(!stage)return;retireDrag();camera={...poseFor[which]};view=which;updatePose();paintModel();
+    if(!stage)return;retireSourceReturn();retireDrag();camera={...poseFor[which]};view=which;updatePose();paintModel();
   }
   function orbit(horizontal,vertical){
-    if(!stage||!O)return;camera={...camera,...O.turn(camera,horizontal,vertical)};view='orbit';updatePose();paintModel();
+    if(!stage||!O)return;
+    retireSourceReturn();
+    if(view==='receiver'){
+      if(job)return;
+      camera={...camera,azimuth:Math.max(-28,Math.min(28,camera.azimuth+horizontal)),
+        elevation:Math.max(-3,Math.min(24,camera.elevation+vertical))};
+    }else if(view==='source'){
+      if(job)return;
+      camera={...camera,azimuth:Math.max(-18,Math.min(18,camera.azimuth+horizontal)),elevation:Math.max(70,Math.min(110,camera.elevation+vertical))};
+    }else{camera={...camera,...O.turn(camera,horizontal,vertical)};view='orbit';}
+    updatePose();paintModel();
   }
   for(const [id,b] of Object.entries(buttons))b.addEventListener('click',()=>send(id));
   for(const k of Object.keys(buttonsForDemo))els[k].addEventListener('click',()=>makeDemo(k));
   els['sensor-reset'].addEventListener('click',()=>reset());
   els['view-front'].addEventListener('click',()=>fixed('front'));
   els['view-top'].addEventListener('click',()=>fixed('top'));
+  els['view-receiver'].addEventListener('click',()=>fixed('receiver'));
+  els['view-source'].addEventListener('click',()=>fixed('source'));
   media?.addEventListener?.('change',()=>{if(job&&media.matches)complete(generation);});
   function suspendObservation(){
-    stopFrame();retireDrag();
+    stopFrame();retireSourceReturn(true);retireDrag();
     if(job)job.anchor=null;
     if(timer&&demo){
       const stamp=now();
@@ -247,6 +318,7 @@
   }
   function resumeObservation(){
     if(!visible())return;
+    restoreSourceFrame();
     if(job){
       if(media?.matches)complete(generation);
       else request(job);
@@ -277,22 +349,25 @@
     if(!stage||!visible()||canvas.hidden||stage.interactionReady?.()===false||!e.isPrimary||e.button!==0||drag||
       (Number.isFinite(e.buttons)&&e.buttons!==1))return;
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,
-      stage,layout:layout(),kind:e.pointerType,time:e.timeStamp,packet:job||demo?null:packetAt(e)};
+      stage,layout:layout(),kind:e.pointerType,time:e.timeStamp,packet:job||demo||view==='receiver'?null:packetAt(e)};
     try{canvas.setPointerCapture?.(e.pointerId);}catch(_){retireDrag();return;}
     if(canvas.hasPointerCapture&&!canvas.hasPointerCapture(e.pointerId))retireDrag();
   });
   const singlePrimary=e=>!(Number.isInteger(e.buttons)&&e.buttons!==1||Number.isInteger(e.button)&&e.button>0);
   function moveOrbit(e){
     if(!sameEvent(drag,e))return;
-    // A physical card tap belongs to one uninterrupted primary mouse/pen
-    // contact. Another button may be pressed and released using pointermove
-    // (including coalesced samples) before the final primary pointerup.
-    const buttonPointer=drag.kind==='mouse'||drag.kind==='pen';
-    if(!usableDrag(drag)||e.type==='pointermove'&&(
-      Number.isFinite(e.buttons)&&!(e.buttons&1)||buttonPointer&&(
-        !singlePrimary(e)||e.getCoalescedEvents?.().some(x=>!singlePrimary(x))))){retireDrag();return;}
+    // Only samples belonging to the active primary contact can cancel a
+    // card tap or establish its true swept 5px movement.
+    const moving=e.type==='pointermove';
+    if(!usableDrag(drag)||moving&&Number.isFinite(e.buttons)&&!(e.buttons&1)){retireDrag();return;}
+    const samples=moving?(e.getCoalescedEvents?.()??[]).filter(s=>
+      s.pointerId===drag.id&&s.pointerType===drag.kind&&s.isPrimary===true&&
+      Number.isFinite(s.timeStamp)&&s.timeStamp<=e.timeStamp&&
+      (!Number.isFinite(drag.time)||s.timeStamp>=drag.time)):[];
+    if(moving&&(!singlePrimary(e)||samples.some(s=>!singlePrimary(s)))){retireDrag();return;}
+    const swept=samples.some(s=>Math.hypot(s.clientX-drag.startX,s.clientY-drag.startY)>=5);
     if(Number.isFinite(e.timeStamp))drag.time=e.timeStamp;
-    if(!drag.moved&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return;
+    if(!drag.moved&&!swept&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return;
     drag.moved=true;
     const dx=drag.x-e.clientX,dy=e.clientY-drag.y;
     if(dx||dy)orbit(dx*.60,dy*.60);
@@ -339,6 +414,7 @@
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
     if(drag&&!sameLayout(drag.layout,layout()))retireDrag();
     if(job&&!observable())job.anchor=null;
+    if(sourceReturn){retireSourceReturn();retireDrag();updatePose();}
     paintModel();
   }).observe(box);
   if(!C?.create||!C?.dispatch||!(state=fresh())){

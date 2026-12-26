@@ -91,7 +91,7 @@
   dirty=recipeKey(p)!==acceptedRecipe;
   if(dirty)message('配方未应用。','visible');
   else message('');
-  sync();
+  sync();queue();
  }
  function direction(){
   const k=id('kind').value,from=id('from').value;
@@ -126,7 +126,16 @@
   const body=id('log');body.replaceChildren();
   for(const r of history){
    const tr=document.createElement('tr'),t=r.state,l=t.ledger;
-   const cells=[r.label,g(t.a.mass)+(show?' · '+(t.a.mass?pc(t.a.fraction):'空杯'):''),g(t.b.mass)+(show?' · '+(t.b.mass?pc(t.b.fraction):'空杯'):''),g(l.addedWater),g(l.discarded.mass)];
+   const comparison=show&&['<','>'].includes(t.concentrationRelation)&&t.a.mass>0&&t.b.mass>0&&pc(t.a.fraction)===pc(t.b.fraction)?t.concentrationRelation:null;
+   const historicalFraction=k=>{
+    const q=t[k];
+    if(!q.mass)return '空杯';
+    const shown=pc(q.fraction);
+    if(!comparison)return shown;
+    const lower=(k==='a')===(comparison==='<');
+    return (shown.startsWith('＜')?'':'≈')+shown+(lower?' 较低':' 较高');
+   };
+   const cells=[r.label,g(t.a.mass)+(show?' · '+historicalFraction('a'):''),g(t.b.mass)+(show?' · '+historicalFraction('b'):''),g(l.addedWater),g(l.discarded.mass)];
    for(const [i,value] of cells.entries()){
     const td=document.createElement('td');td.textContent=value;
     if(i===0&&r.portions)td.setAttribute('title',splitTitle(r.portions));
@@ -156,6 +165,7 @@
   E.render(svg,{...a,boardSize:{width,height}});
   svg.removeAttribute('hidden');
  }
+ const samples=globalThis.SaltSamples?.controls(lab,()=>{release();syncView();queue();});
  function syncView(){
   const three=!!stage&&view==='orbit',a=Orbit.angles(camera);
   id('orbit').disabled=id('view-reset').disabled=!stage;
@@ -163,13 +173,14 @@
   id('side').setAttribute('aria-pressed',String(!three));
   canvas.hidden=!three;if(three)svg.toggleAttribute('hidden',true);
   set('angle',three?Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°':parkedStage&&view==='orbit'?'暂用正侧':stage?'固定正侧':'2D 正侧');
-  const hint=id('hint'),hasPicking=three&&!!stage.vesselAt;
-  hint.hidden=!three||dirty||!!move||(gestureLearned&&!armedVessel);
+  samples?.update(three&&show&&!dirty&&!move,state.a,state.b,state.concentrationRelation);
+  const hint=id('hint'),hasPicking=three&&!samples?.data&&!!stage.vesselAt;
+  hint.hidden=!three||!!samples?.data||dirty||!!move||(gestureLearned&&!armedVessel);
   set('hint',hasPicking?(armedVessel?vesselName[armedVessel]+' → 点接收杯 · '+(raw('amount')||'—')+' g':'先点来源，再点接收杯'):'拖动画面环视');
   id('angle').dataset.notice=String(!stage&&view==='orbit');
-  const label=three?'盐水自由实验。拖画面或按方向键环视。'+(hasPicking?'点来源、点接收杯；也可用旁边的操作表单。':''):'盐水实验正侧，按同一质量刻度观察两杯。';
+  const label=samples?.data?'A、B 杯离子示意。拖动或用方向键环视。':three?'盐水自由实验。拖画面或按方向键环视。'+(hasPicking?'点来源、点接收杯；也可用旁边的操作表单。':''):'盐水实验正侧，按同一质量刻度观察两杯。';
   if(v.getAttribute('aria-label')!==label)v.setAttribute('aria-label',label);
-  if(!three&&svg.getAttribute('hidden')!==null)paintSide({state,showLedger:show,motion:move});
+  if(!three)paintSide({state,showLedger:show,motion:move});
  }
  function append(actionLabel,portions){
   history.push({label:actionLabel,state,portions});if(history.length>12)history.shift();
@@ -211,6 +222,7 @@
  function render(t){
   frame=0;
   if(offPage||document.hidden)return;
+  const elapsed=move?.presentedMs;
   if(move&&Number.isFinite(t)){
    if(move.lastFrame===null)move.lastFrame=t;
    else if(t>move.lastFrame){
@@ -220,18 +232,30 @@
     move.lastFrame=t;
    }
    move.progress=move.presentedMs/move.ms;
-   if(move.progress>=1)finish();
   }
-  const a={state,view:stage?view:'side',camera,showLedger:show,showResults:show,motion:move,armedVessel,armedWater};
+  const a={state,view:stage?view:'side',camera,samples:samples?.data,showLedger:show,showResults:show,motion:move,armedVessel,armedWater};
   if(stage&&view==='orbit'){
-   try{stage.render(a);}catch(_){try{stage.destroy();}catch(__){}stage=null;release();sync();}
+   try{
+    const active=stage,drawn=active.render(a);
+    const current=stage===active&&view==='orbit'&&a.camera===camera&&a.state===state&&
+      a.motion===move&&a.showResults===show&&!offPage&&!document.hidden;
+    if(!samples.present(a.samples,drawn&&current)){
+     // Do not charge a skipped frame to the running transfer or commit
+     // an unobserved change in mass. The teacher can still cancel.
+     if(move&&move===a.motion){
+      move.lastFrame=null;move.presentedMs=elapsed;move.progress=elapsed/move.ms;queue();
+     }
+     return;
+    }
+   }catch(_){try{stage?.destroy();}catch(__){}stage=null;release();sync();}
   }else paintSide(a);
+  if(move?.progress>=1){finish();return render();}
   if(move)queue();
  }
  function queue(){if(!frame&&!offPage&&!document.hidden)frame=requestAnimationFrame(render);}
  function parkFrame(){
   if(frame)cancelAnimationFrame(frame);
-  frame=0;
+  frame=0;samples?.withdraw();
   // Hidden time must never complete a transaction the teacher has not seen.
   if(move)move.lastFrame=null;
  }
@@ -287,7 +311,7 @@
   }
  }
  function surface(e){
-  if(!stage?.vesselAt||dirty||move||view!=='orbit'||document.hidden||offPage)return undefined;
+  if(!stage?.vesselAt||samples?.data||canvas.style.visibility==='hidden'||dirty||move||view!=='orbit'||document.hidden||offPage)return undefined;
   return stage.vesselAt(e.clientX,e.clientY,camera,state,armedVessel,armedWater);
  }
  function choose(k,e){
@@ -307,23 +331,38 @@
  }
  function mode(k){view=k;release();syncView();queue();}
  function turn(x,y){camera=Orbit.turn(camera,x,y);syncView();queue();}
+ const unmodifiedTap=e=>!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.isPrimary!==false;
+ const primaryButtons=(e,ending=false)=>e.buttons===undefined||e.buttons===(ending?0:1);
+ function tapSamplesFit(e,p){
+  const fits=n=>Number.isFinite(n.clientX)&&Number.isFinite(n.clientY)&&
+    Math.hypot(n.clientX-p.x,n.clientY-p.y)<p.slop;
+  // Every delivered sample is part of the same gesture even if the last
+  // coordinate returns to the cup. A temporary auxiliary button also
+  // retires the existing physical tap, not the already selected source.
+  return fits(e)&&(e.getCoalescedEvents?.()??[]).every(n=>
+    fits(n)&&unmodifiedTap(n)&&primaryButtons(n)&&
+    (n.pointerType===undefined||n.pointerType===p.kind));
+ }
  function start(e){
   if(!stage||view!=='orbit'||e.button!==0||pointers.size>=2)return;
   if(pointers.size)physicalPress=null;
-  else if(e.isPrimary!==false&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&Number.isFinite(e.pointerId)){
+  else if(unmodifiedTap(e)&&primaryButtons(e)&&Number.isFinite(e.pointerId)&&
+          Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){
    const k=surface(e);
-   if(k!==undefined&&(k||armedVessel))physicalPress={id:e.pointerId,k,x:e.clientX,y:e.clientY,
+   if(k!==undefined&&(k||armedVessel))physicalPress={id:e.pointerId,k,kind:e.pointerType,x:e.clientX,y:e.clientY,
      slop:e.pointerType==='touch'?6:3,rev:pickRev,rig:camera,state,rect:canvas.getBoundingClientRect()};
   }
   pointers.set(e.pointerId,[e.clientX,e.clientY]);v.classList.add('active');
   try{v.focus({preventScroll:true});v.setPointerCapture(e.pointerId);}catch(_){}
+  if(physicalPress?.id===e.pointerId&&v.hasPointerCapture?.(e.pointerId)!==true)physicalPress=null;
   e.preventDefault();
  }
  function pointerMove(e){
   if(!pointers.has(e.pointerId))return;
   const pending=physicalPress;
   if(pending&&pending.id===e.pointerId){
-   if(Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<pending.slop){e.preventDefault();return;}
+   if(unmodifiedTap(e)&&e.pointerType===pending.kind&&primaryButtons(e)&&
+      v.hasPointerCapture?.(e.pointerId)===true&&tapSamplesFit(e,pending)){e.preventDefault();return;}
    physicalPress=null;
   }
   const old=pointers.get(e.pointerId),n=[e.clientX,e.clientY],p=[...pointers].find(([k])=>k!==e.pointerId)?.[1];
@@ -337,8 +376,9 @@
   if(e&&pending&&pending.id===e.pointerId){
    physicalPress=null;const r=canvas.getBoundingClientRect();
    if(e.type==='pointerup'&&v.hasPointerCapture?.(e.pointerId)===true&&pointers.size===1&&pointers.has(e.pointerId)&&
-     !e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.isPrimary!==false&&pending.rev===pickRev&&pending.rig===camera&&pending.state===state&&
-     ['left','top','width','height'].every(c=>Math.abs(pending.rect[c]-r[c])<.51)&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<pending.slop&&
+     unmodifiedTap(e)&&e.button===0&&primaryButtons(e,true)&&e.pointerType===pending.kind&&
+     pending.rev===pickRev&&pending.rig===camera&&pending.state===state&&
+     ['left','top','width','height'].every(c=>Math.abs(pending.rect[c]-r[c])<.51)&&tapSamplesFit(e,pending)&&
      surface(e)===pending.k)picked=pending.k;
   }
   const keys=e&&e.pointerId!=null?[e.pointerId]:[...pointers.keys()];
@@ -361,7 +401,10 @@
   if(armedVessel){syncView();queue();}
  });
  id('cancel').addEventListener('click',cancel);
- id('reveal').addEventListener('change',e=>{show=e.target.checked;sync();queue();});
+ id('reveal').addEventListener('change',e=>{
+  if(!e.target.checked)samples?.withdraw();
+  show=e.target.checked;sync();queue();
+ });
  id('clear').addEventListener('click',()=>{clearPick();history=[];log();id(dirty?'prepare':'apply').focus();message('对照记录已清空，杯内盐水不变。');});
  id('orbit').addEventListener('click',()=>mode('orbit'));id('side').addEventListener('click',()=>mode('side'));
  id('view-reset').addEventListener('click',()=>{camera={...START};mode('orbit');});

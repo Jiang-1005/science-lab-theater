@@ -79,7 +79,42 @@ function build(T,parent,{w=9,d=6.2}={}){
   const side=put(new T.ExtrudeGeometry(sh,{depth:D,bevelEnabled:false}),wall,'concrete side cap with true roof slope',x-D/2,0,0);
   side.rotation.y=Math.PI/2;
  }
- const seam=box(.112,.239,d,0,4.50,0,edge,'solid skew fold closure band');seam.rotation.y=Math.atan(k);seam.position.x=.24;
+ // A real stepped closure, not a constant-height box. Both profile
+ // ends use the actual roof overhang ±rr, and every level follows the
+ // existing low/high roof planes and skew cut. The foot is seated just
+ // into the lower plate; the return is flush within the higher plate.
+ // Warm stone face, a slim charcoal metal return and a bevel explain
+ // the roof fold while keeping the original entry and footprint intact.
+ function foldProfile(z){
+  const c=cut(z),at=(x,fn,delta)=>[c+x,fn(c+x,z)+delta,z];
+  return [at(-.100,low,-.012),at(.065,low,-.012),at(.065,high,-.006),
+          at(-.045,high,-.006),at(-.065,high,-.026),at(-.065,low,.012)];
+ }
+ const start=foldProfile(-rr),end=foldProfile(rr),N=start.length,points=[...start,...end],idx=[],surfaces=[];
+ const face=(indices,material)=>{surfaces.push({start:idx.length,count:indices.length,material});idx.push(...indices);};
+ for(let i=0;i<N;i++){
+  const j=(i+1)%N;
+  // Profile is CCW in x/y, with outward side faces along the true slope.
+  face([i,j,j+N,i,j+N,i+N],[0,1,1,1,2,1][i]);
+ }
+ // Both finite end caps are solid warm-stone faces at the eaves.
+ // The little seating foot gives the profile a re-entrant corner.
+ // Triangulate that exact polygon (not a fan across the concavity).
+ function capFold(profile,offset,sign){
+  const flat=profile.map(v=>new T.Vector2(v[0],v[1]));
+  for(const tri of T.ShapeUtils.triangulateShape(flat,[])){
+   const [a,b,c]=tri,[u,v,w]=tri.map(i=>flat[i]);
+   const area=(v.x-u.x)*(w.y-u.y)-(v.y-u.y)*(w.x-u.x);
+   const order=area*sign>=0?[a,b,c]:[a,c,b];
+   face(order.map(i=>i+offset),2);
+  }
+ }
+ capFold(start,0,-1);capFold(end,N,1);
+ const folded=new T.BufferGeometry();
+ folded.setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));folded.setIndex(idx);
+ const solidFold=folded.toNonIndexed();folded.dispose();solidFold.computeVertexNormals();
+ for(const q of surfaces)solidFold.addGroup(q.start,q.count,q.material);
+ put(solidFold,[soffit,edge,archtones[0]],'solid skew fold closure band | continuous raked solid');
  return {root,footprint:{w,d},door:{x:0,z:Z,width:2.2,height:2.55},
   arch:{pieces:sections,clearSpan:half*2,spring,crown:spring+rise,front,rear},
   exhibitSight:{x:0,z:-.65},aperture:{minX:L,maxX:R,minY:Sill,maxY:Head,z:Z}};

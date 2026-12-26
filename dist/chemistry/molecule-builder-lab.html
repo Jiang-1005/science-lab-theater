@@ -3,7 +3,7 @@
 <title>分子搭建台 · 科学实验剧场</title><link rel="stylesheet" href="molecule-builder-lab.css">
 <script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
 <script defer src="reaction-rate-orbit.js"></script><script defer src="molecule-builder-core.js"></script>
-<script defer src="molecule-builder-stage.js"></script><script defer src="molecule-builder-evidence.js"></script><script defer src="molecule-builder-lab.js"></script>
+<script defer src="chemistry-presentation.js"></script><script defer src="molecule-builder-stage.js"></script><script defer src="molecule-builder-evidence.js"></script><script defer src="molecule-builder-lab.js"></script>
 </head><body><a class="skip" href="#mb-lab">跳到教具</a>
 <header class="mast"><a href="../learning/routes.html?route=high-molecules&amp;node=ball-stick#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
 <main>
@@ -23,7 +23,11 @@
 <div class="tools camera"><div class="buttons">
 <button id="mb-yaw" type="button" aria-label="水平转 30 度">横转</button><button id="mb-pitch" type="button" aria-label="竖直转 30 度">竖转</button><button id="mb-view-reset" type="button">复位视角</button>
 </div><span id="mb-angle" class="hint"></span></div>
-<div class="tools domains"><button id="mb-domains" type="button" aria-pressed="false">孤对电子域</button></div>
+<div class="tools domains"><button id="mb-domains" type="button" aria-pressed="false">孤对电子域</button>
+<button id="mb-measure" type="button" aria-pressed="false" aria-controls="mb-ruler" hidden>量键角</button>
+<div class="buttons" id="mb-ruler" hidden><select id="mb-pair" aria-label="键角两端和中心原子"></select>
+<button type="button" id="mb-plane" aria-pressed="false">正看此角</button>
+<output id="mb-reading" aria-live="off"></output></div></div>
 </section>
 <aside class="panel" aria-label="球棍编辑器">
 <div class="atom-palette" role="group" aria-label="添加原子">

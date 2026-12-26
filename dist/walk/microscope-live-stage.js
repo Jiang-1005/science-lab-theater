@@ -424,7 +424,11 @@
     ribs(condenser,-.651,.705,.167,58,.035,blue,.042);
     condenserRing(-.800,.651,.088,chrome); condenserRing(-.895,.55,.123,blue);
     lip(condenser,-.954,.481,.025,gold); disc(condenser,-.943,.445,.058,glass);
-    box(condenser,-.619,-.657,.489,.868,.082,.112,chrome,.04).rotation.y=.673;
+    // Match the independently verified virtual pupil and existing movable
+    // side knob. Its external end stays seated; only the visual inner
+    // obstruction in this classroom model is removed.
+    const leverYaw=.673,inset=.064;
+    box(condenser,-.619-inset*Math.cos(leverYaw),-.657,.489+inset*Math.sin(leverYaw),.740,.082,.112,chrome,.04).rotation.y=leverYaw;
     block(condenser,-.941,-.657,.742,.096,.125,ink);
     // Keep the rear fasteners on the deck but clear of the carriage tracks.
     for(const x of [-2.093,2.093])for(const z of [-1.47,1.321])screw(focus,x,.002,z,.087);

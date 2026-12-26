@@ -18,7 +18,7 @@
   let q = C?.solve(), params = q && {a:q.paramsExact.a,b:q.paramsExact.b}, series = C?.series(params);
   let view = 'orbit', stage = null, parkedStage = null, controls = null, camera = {...homeCamera}, frame = 0, fullFrom = null;
   const dialOriginalLabel=canvas.getAttribute('aria-label');
-  let dialFocus='',dialPress=null,dialClockDraft=false,previousBenchView='orbit';
+  let dialFocus='',dialPress=null,dialClockDraft=false,previousBenchView='orbit',temperatureFocus=null;
   let contextEpoch = 0, aligningClock = false, sectionEvidence = null, pageAway = false;
   let dirty = false, checked = false, running = false, prediction = {};
   const journal = E?.create?.();
@@ -33,8 +33,9 @@
     }
     canvas.hidden = !usable; fallback.hidden = usable;
     viewport.dataset.renderMode = usable ? '3d' : '2d';
-    scenes.forEach(name => { const b = g(name); b.disabled = !usable; b.setAttribute('aria-pressed',String(view === name)); });
-    turnButtons.forEach(b => { b.disabled = !usable || view !== 'orbit'; });
+    scenes.forEach(name => { const b = g(name); b.disabled = !usable; b.setAttribute('aria-pressed',String(!temperatureFocus&&view === name)); });
+    turnButtons.forEach(b => { b.disabled = !usable || !!temperatureFocus || view !== 'orbit'; });
+    if(usable&&temperatureFocus)g('view-reset').disabled=false;
     // The same observation toggle controls bubbles in the real SVG fallback.
     g('bubbles').disabled = false;
     if (!usable) {
@@ -43,7 +44,7 @@
     }
   }
   function loseStage(message = '当前设备未能开启 3D。温度、液位、秒表和图表仍可使用。', recoverable = false) {
-    endDial(true);controls?.cancel?.();
+    endTemperature(false);endDial(true);controls?.cancel?.();
     if (frame) { cancelAnimationFrame(frame); frame = 0; }
     const old = stage; stage = null;
     if (recoverable) { if (old) parkedStage = old; }
@@ -118,11 +119,20 @@
     if (!stage) return;
     try {
       if(dialFocus&&(running||dirty||q.paramsExact.t!=='0'))endDial(true);
-      if (stage.render({solution:q,camera,view,powerFocus:dialFocus,powerPreview:dialPress?.preview,showBubbles:g('bubbles').checked})===false) { loseStage(); return; }
-      g('view-reset').disabled=!dialFocus&&view!=='orbit';
-      canvas.setAttribute('aria-label',dialFocus?(dialFocus==='a'?'甲':'乙')+'加热台净功率旋盘，左右方向键调到相邻5瓦刻线，Esc返回。':view==='barometers'?'环境气压：甲 '+ambientReading('a')+'，乙 '+ambientReading('b')+'。按 Esc 返回原机位。':dialOriginalLabel);
+      const opts={solution:q,camera,view,powerFocus:dialFocus,powerPreview:dialPress?.preview,showBubbles:g('bubbles').checked};
+      if (stage.render({...opts,temperatureFocus})===false) { loseStage(); return; }
+      if(temperatureFocus&&stage.temperatureReady?.(q,temperatureFocus)!==true){
+        endTemperature(false);
+        if(stage.render(opts)===false){loseStage();return;}
+      }
+      g('view-reset').disabled=!dialFocus&&!temperatureFocus&&view!=='orbit';
+      const mass=temperatureFocus?.kind==='mass'?temperatureFocus:null,massLabel=mass?
+        (mass.id==='a'?'甲':'乙')+'杯'+(mass.sign===1?'正面':'背面')+'水量尺 · 局部 '+(mass.center-50)+'–'+(mass.center+50)+' g'+
+        (Math.abs(q.groups[mass.id].remainingMass-mass.center)>50?'（指针已离窗）':'')+' · 双击 / Esc 返回':'';
+      canvas.setAttribute('aria-label',mass?massLabel:temperatureFocus?(temperatureFocus.id==='a'?'甲':'乙')+'杯温度计实际刻度，'+(temperatureFocus.sign===1?'正面':'背面')+'。双击或 Esc 返回原机位。':dialFocus?(dialFocus==='a'?'甲':'乙')+'加热台净功率旋盘，左右方向键调到相邻5瓦刻线，Esc返回。':view==='barometers'?'环境气压：甲 '+ambientReading('a')+'，乙 '+ambientReading('b')+'。按 Esc 返回原机位。':dialOriginalLabel);
       const deg=n=>Math.round((n+360)%360)%360;
-      g('angle').textContent = dialFocus?(dialFocus==='a'?'甲':'乙')+((dialPress?.preview!=null)?'预调 '+dialPress.preview+' W · 松手设定':'净功率 · 点刻线或转动 · Esc / 复位返回'):view === 'orbit' ? '机位 · 横 ' + deg(camera.azimuth) + '° · 竖 ' + deg(camera.elevation) + '°' : '';
+      g('angle').hidden=!mass;
+      g('angle').textContent = mass?massLabel:temperatureFocus?'温度计 · Esc / 复位返回':dialFocus?(dialFocus==='a'?'甲':'乙')+((dialPress?.preview!=null)?'预调 '+dialPress.preview+' W · 松手设定':'净功率 · 点刻线或转动 · Esc / 复位返回'):view === 'orbit' ? '机位 · 横 ' + deg(camera.azimuth) + '° · 竖 ' + deg(camera.elevation) + '°' : '';
     } catch (err) { console.warn('Boiling-water stage render failed.', err); loseStage(); }
   }
   function sceneSoon() {
@@ -335,17 +345,21 @@
     if(q.paramsExact.t==='1800') seek('0');
     transport.start();
   });
-  function background() { endDial(true);controls?.cancel?.(); holdObservation(); }
+  function background() { endTemperature(false);endDial(true);controls?.cancel?.(); holdObservation(); }
   document.addEventListener('visibilitychange',()=>{if(document.hidden){sectionEvidence=null;background();}else if(!pageAway)drawScene();});
   window.addEventListener('pagehide',()=>{pageAway=true;sectionEvidence=null;background();});
   window.addEventListener('pageshow',()=>{pageAway=false;if(!document.hidden)drawScene();});
-  window.addEventListener('blur',()=>{endDial(true);controls?.cancel?.();sceneSoon();});
+  window.addEventListener('blur',()=>{endTemperature(false);endDial(true);controls?.cancel?.();sceneSoon();});
 
+  function endTemperature(redraw=true){
+    if(!temperatureFocus)return false;
+    temperatureFocus=null;delete viewport.dataset.thermometerRead;delete viewport.dataset.massRead;g('angle').hidden=true;sceneUI();if(redraw)sceneSoon();return true;
+  }
   function endDial(close=false){
     const p=dialPress,was=dialFocus;dialPress=null;if(close)dialFocus='';if(close&&was)sceneSoon();
     if(p)locks();if(p&&canvas.hasPointerCapture?.(p.key))try{canvas.releasePointerCapture(p.key);}catch(_){}
   }
-  const pick=e=>view!=='barometers'&&!frame&&!dialClockDraft&&stage&&!running&&!dirty&&q.paramsExact.t==='0'&&!document.hidden&&!canvas.hidden?
+  const pick=e=>!temperatureFocus&&view!=='barometers'&&!frame&&!dialClockDraft&&stage&&!running&&!dirty&&q.paramsExact.t==='0'&&!document.hidden&&!canvas.hidden?
     stage.powerPick?.(e.clientX,e.clientY,q,dialFocus,e.pointerType==='touch'):null;
   // An exposed heater rotor belongs to one actual presented camera and
   // one captured pointer. Redrawing after a scroll cannot give an old
@@ -353,6 +367,26 @@
   const dialBox=()=>{const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight];};
   const oldDialEvent=(p,e)=>e.pointerType&&p.type!==e.pointerType||
     Number.isFinite(p.stamp)&&Number.isFinite(e.timeStamp)&&e.timeStamp<p.stamp;
+  // A held physical dial consumes the primary eligible trajectory, not
+  // just the last sample left after mouse events are coalesced together.
+  function dialTravel(p,e,up=false){
+    const modified=s=>s.altKey||s.ctrlKey||s.metaKey||s.shiftKey;
+    const valid=(s,terminal=false)=>s&&s.isPrimary!==false&&!modified(s)&&
+      (s.pointerId===undefined||s.pointerId===p.key)&&(!s.pointerType||s.pointerType===p.type)&&
+      (!Number.isFinite(s.buttons)||s.buttons===(terminal?0:1))&&
+      (!Number.isFinite(s.button)||(terminal?s.button===0:s.button===0||s.button===-1))&&
+      Number.isFinite(s.clientX)&&Number.isFinite(s.clientY);
+    if(!valid(e,up))return null;
+    let previous=p.stamp,travel=p.travel;
+    for(const s of e.getCoalescedEvents?.()??[]){
+      const terminal=up&&s?.buttons===0&&s.button===0&&s.timeStamp===e.timeStamp;
+      if(!valid(s,terminal)||Number.isFinite(s.timeStamp)&&
+         (Number.isFinite(previous)&&s.timeStamp<previous||Number.isFinite(e.timeStamp)&&s.timeStamp>e.timeStamp))return null;
+      if(Number.isFinite(s.timeStamp))previous=s.timeStamp;
+      travel=Math.max(travel,Math.hypot(s.clientX-p.start[0],s.clientY-p.start[1]));
+    }
+    return Math.max(travel,Math.hypot(e.clientX-p.start[0],e.clientY-p.start[1]));
+  }
   function validDial(p,e){
     const b=dialBox();
     return !document.hidden&&!canvas.hidden&&stage===p.stage&&view===p.view&&dialFocus===p.focus&&camera===p.camera&&q===p.q&&
@@ -373,14 +407,16 @@
   });
   canvas.addEventListener('pointermove',e=>{
     const p=dialPress;if(!p||e.pointerId!==p.key||oldDialEvent(p,e))return;
-    if(!validDial(p,e)||Number.isFinite(e.buttons)&&e.buttons!==1){cancelDialPress(e);return;}
-    p.travel=Math.max(p.travel,Math.hypot(e.clientX-p.start[0],e.clientY-p.start[1]));const hit=pick(e);
+    const travel=validDial(p,e)?dialTravel(p,e):null;
+    if(travel===null){cancelDialPress(e);return;}
+    p.travel=travel;if(Number.isFinite(e.timeStamp))p.stamp=e.timeStamp;const hit=pick(e);
     if(!p.prep){p.preview=hit?.id===p.id?hit.w:null;drawScene();}e.preventDefault();
   });
   canvas.addEventListener('pointerup',e=>{
     const p=dialPress;if(!p||e.pointerId!==p.key||oldDialEvent(p,e))return;
-    if(!validDial(p,e)||e.button!==0||Number.isFinite(e.buttons)&&e.buttons!==0){cancelDialPress(e);return;}
-    const hit=pick(e);
+    const travel=validDial(p,e)&&e.button===0?dialTravel(p,e,true):null;
+    if(travel===null){cancelDialPress(e);return;}
+    p.travel=travel;const hit=pick(e);
     endDial(false);e.preventDefault();
     if(p.q===q&&hit?.id===p.id){
       if(p.prep){if(Math.max(p.travel,Math.hypot(e.clientX-p.start[0],e.clientY-p.start[1]))<=6)dialFocus=p.id;}
@@ -392,6 +428,7 @@
     if(p?.key===e.pointerId&&!oldDialEvent(p,e)&&(name!=='lostpointercapture'||!canvas.hasPointerCapture?.(p.key))){endDial(false);drawScene();}
   });
   canvas.addEventListener('keydown',e=>{
+    if(temperatureFocus&&(e.key==='Escape'||e.key==='Home')){endTemperature(false);drawScene();canvas.focus?.({preventScroll:true});e.preventDefault();return;}
     if(view==='barometers'&&!dialFocus&&(e.key==='Escape'||e.key==='Home')){
       view=previousBenchView;sceneUI();drawScene();g('barometers').focus?.({preventScroll:true});e.preventDefault();return;
     }
@@ -409,18 +446,26 @@
   });
   canvas.addEventListener('blur',()=>{if(dialPress){endDial(false);drawScene();}});
   controls=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,
-    onCamera(c){camera=c;sceneSoon();},enabled:()=>Boolean(stage)&&view==='orbit'&&!dialPress&&!dialFocus&&!document.hidden});
+    onCamera(c){camera=c;sceneSoon();},enabled:()=>Boolean(stage)&&view==='orbit'&&!dialPress&&!dialFocus&&!temperatureFocus&&!document.hidden});
   // Read the actually visible gauge through the same first-opaque hit test as
   // the heater controls. A single drag must remain an ordinary orbit gesture.
   canvas.addEventListener('dblclick',e=>{
-    if(e.button!==0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||frame||dialPress||dialFocus||
-        view==='barometers'||!stage?.airPick?.(e.clientX,e.clientY,q))return;
-    controls?.cancel();previousBenchView=view;view='barometers';sceneUI();drawScene();
+    if(e.button!==0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||frame||dialPress||dialFocus||view==='barometers')return;
+    if(temperatureFocus){endTemperature(false);drawScene();canvas.focus?.({preventScroll:true});e.preventDefault();return;}
+    if(stage?.airPick?.(e.clientX,e.clientY,q)){
+      controls?.cancel();previousBenchView=view;view='barometers';sceneUI();drawScene();
+      canvas.focus?.({preventScroll:true});e.preventDefault();return;
+    }
+    if(pageAway||document.hidden||canvas.hidden)return;
+    const target=stage?.temperaturePick?.(e.clientX,e.clientY,q)||stage?.massPick?.(e.clientX,e.clientY,q);if(!target)return;
+    controls?.cancel();temperatureFocus=target;
+    if(target.kind==='mass')viewport.dataset.massRead='true';else viewport.dataset.thermometerRead='true';
+    sceneUI();drawScene();
     canvas.focus?.({preventScroll:true});e.preventDefault();
   });
   for(const name of scenes) g(name).addEventListener('click',()=>{
     if (!stage) return;
-    endDial(true);controls?.cancel();
+    endTemperature(false);endDial(true);controls?.cancel();
     if(name==='barometers'){
       if(view==='barometers')view=previousBenchView;
       else{previousBenchView=view;view='barometers';canvas.focus?.({preventScroll:true});}
@@ -429,7 +474,7 @@
   });
   g('yaw').addEventListener('click',()=>{endDial(true);controls?.turn(30,0);});
   g('pitch').addEventListener('click',()=>{endDial(true);controls?.turn(0,30);});
-  g('view-reset').addEventListener('click',()=>{endDial(true);controls?.cancel();camera={...homeCamera};sceneSoon();});
+  g('view-reset').addEventListener('click',()=>{if(endTemperature(false)){drawScene();return;}endDial(true);controls?.cancel();camera={...homeCamera};sceneSoon();});
   g('bubbles').addEventListener('change',sceneSoon);
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault(); contextEpoch++;
@@ -460,7 +505,9 @@
       g('evidence-status').textContent='实验画面尚未同步，待画面恢复或二维图显示后再记录。';
       return;
     }
-    const result=journal.record(q);
+    const probeExposure=typeof Stage?.probeExposed==='function'?{
+      a:Stage.probeExposed(q.groups.a),b:Stage.probeExposed(q.groups.b)}:undefined;
+    const result=journal.record(q,probeExposure);
     g('evidence-status').textContent=result?.ok?'已保存这两杯在同一时刻的读数。':'这次没有新增记录，可能已存过或已满。';
     evidence();locks();
   });

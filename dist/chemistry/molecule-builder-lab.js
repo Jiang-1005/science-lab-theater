@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const C=globalThis.MoleculeBuilderCore,S=globalThis.MoleculeBuilderStage,E=globalThis.MoleculeBuilderEvidence,O=globalThis.ReactionRateOrbit;
-  const I=id=>document.getElementById('mb-'+id),work=I('lab'),canvas=I('canvas'),viewport=I('viewport'),views=['orbit','front','top'],cameraButtons=['yaw','pitch','view-reset'];
+  const I=id=>document.getElementById('mb-'+id),work=I('lab'),canvas=I('canvas'),viewport=I('viewport'),views=['orbit','front','top','plane'],cameraButtons=['yaw','pitch','view-reset'];
   const angles={azimuth:344,elevation:22,zoom:1,allowCrop:false},deg=x=>((Math.round(x)%360)+360)%360;
   const elements={H:'氢',C:'碳',N:'氮',O:'氧'};
   const orderNames=['','单键','双键','三键'],sub='₀₁₂₃₄₅₆₇₈₉';
@@ -11,8 +11,38 @@
   let retainedStage=null,recoveryFrame=0,contextEpoch=0,returnFocus=null;
   // Save the actual immutable builder state, not a new reference specimen.
   const savedGraphs=new Map();
+  let measuring=false,angleGraph=null,angleIndex=0;
+  function syncRuler(){
+    const angles=answer.model?.angles;
+    if(angleGraph!==state){
+      angleGraph=state;angleIndex=0;
+      I('pair').replaceChildren(...(angles||[]).map(({a,center,b},i)=>{
+        const option=document.createElement('option');option.value=String(i);
+        option.textContent=[a,center,b].map(id=>label(atom(id))).join('–');
+        return option;
+      }));
+    }
+    const available=!!stage&&!!angles?.length;
+    if(!available)measuring=false;
+    if(!measuring&&view==='plane'){view='orbit';viewControls(!!stage);}
+    I('measure').hidden=!available;
+    I('measure').setAttribute('aria-pressed',String(measuring));
+    I('ruler').hidden=!measuring;
+    I('pair').disabled=angles?.length===1;
+    note('reading','');
+    I('plane').setAttribute('aria-pressed',String(view==='plane'));
+  }
+  I('measure').addEventListener('click',()=>{
+    measuring=!measuring;gesture=null;syncRuler();later();
+  });
+  I('pair').addEventListener('change',()=>{
+    angleIndex=I('pair').selectedIndex;gesture=null;note('reading','');later();
+  });
   function canStore(){
     if(document.hidden||answer.status!=='matched'||renderedState!==state)return false;
+    if(stage&&!stage.hasPresented()){
+      note('reading','');renderedState=null;return false;
+    }
     const visible=stage?canvas:I('fallback');
     const box=visible.getBoundingClientRect();
     return !visible.hidden&&box.width>0&&box.height>0;
@@ -35,8 +65,8 @@
     else{
       (previous??retainedStage)?.destroy?.();retainedStage=null;returnFocus=null;
     }
-    canvas.hidden=true;notice.hidden=false;I('empty').hidden=true;note('angle','');
-    viewControls(false);
+    canvas.style.visibility='';canvas.hidden=true;notice.hidden=false;I('empty').hidden=true;note('angle','');
+    viewControls(false);syncRuler();
     if(raf){cancelAnimationFrame(raf);raf=0;}
     paintFallback();currentReference();syncStore();
     if(relocate){
@@ -68,12 +98,28 @@
   function draw(){
     raf=0;if(!stage||document.hidden)return;
     try{
-      if(stage.render({graph:state,layout:answer.positions,result:answer,selected,camera,view,showLonePairs:domains})===false){fallback();return;}
+      const target=stage;
+      if(target.render({graph:state,layout:answer.positions,result:answer,selected,camera,view,showLonePairs:domains,angleIndex:measuring?angleIndex:null})===false){fallback();return;}
+      if(stage!==target)return;
+      if(raf||!stage.hasPresented()){
+        canvas.style.visibility='hidden';invalidate();currentReference();return;
+      }
+      canvas.style.visibility='';
       renderedState=state;currentReference();syncStore();
+      const read=stage.angleReading?.();
+      if(read)note('reading','空间 '+read.degrees.toFixed(1)+'° · 投影 '+
+        (read.projected===null?'沿键观察，无法读角':read.projected.toFixed(1)+'°'));
       note('angle',view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'');
     }catch(e){console.warn('Could not draw the molecule stage.',e);fallback();}
   }
-  function later(){if(stage&&!raf)raf=requestAnimationFrame(draw);}
+  function invalidate(){
+    renderedState=null;note('reading','');note('angle','');syncStore();
+  }
+  function later(){
+    if(!stage)return;
+    invalidate();
+    if(!raf)raf=requestAnimationFrame(draw);
+  }
   function label(atom){return atom?atom.element+numberText(atom.id.replace(/^a/,'')):'?';}
   function atom(id){return state.atoms.find(a=>a.id===id);}
   function findBond(a,b){return state.bonds.find(x=>(x.a===a&&x.b===b)||(x.a===b&&x.b===a));}
@@ -147,7 +193,7 @@
     I('domains').setAttribute('aria-pressed',String(domains));
     syncStore();
     I('erase').disabled=!records.length;I('check').disabled=!guess||!E?.canCheck;
-    paintAtoms();paintSelection();ev();syncStore();later();
+    syncRuler();paintAtoms();paintSelection();ev();syncStore();later();
     if(active?.disabled&&work.contains(active)){
       const near=atomButtons.get(selected[0])||atomButtons.values().next().value||document.querySelector('[data-add=H]');
       near?.focus();
@@ -263,14 +309,14 @@
       if(ticket!==contextEpoch||!retainedStage)return;
       stage=retainedStage;retainedStage=null;
       const notice=I('fallback'),target=returnFocus,restoreFocus=target&&document.activeElement===notice;
-      returnFocus=null;canvas.hidden=false;notice.hidden=true;viewControls(true);
+      returnFocus=null;canvas.hidden=false;notice.hidden=true;viewControls(true);syncRuler();
       I('empty').hidden=state.atoms.length>0;
       draw();
       if(stage&&restoreFocus&&!target.disabled)target.focus({preventScroll:true});
     });
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){renderedState=null;syncStore();return;}
+    if(document.hidden){invalidate();return;}
     if(stage)later();else{paintFallback();currentReference();}
     syncStore();
   });

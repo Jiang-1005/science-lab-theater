@@ -7,7 +7,7 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
  const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
  const mat=(color,r=.6,metalness=.16)=>new T.MeshStandardMaterial({color,roughness:r,metalness});
  const work=mat('#ada99b',.74,.04), frame=mat('#293638',.67,.35),grip=mat('#2d3532',.86,.04);
- const iron=mat('#3e4a48',.51,.38),steel=mat('#8d9992',.48,.47),brass=mat('#aa9567',.55,.30);
+ const iron=mat('#3e4a48',.51,.38),steel=mat('#8d9992',.48,.47),brass=mat('#dfb35c',.42,.39);
  const paper=mat('#ebe1c4',.84,0), paperEdge=mat('#c7b48c',.80,0);
  const glass=new T.MeshPhysicalMaterial({color:'#d2eae5',roughness:.12,metalness:0,transparent:true,opacity:.22,side:T.FrontSide,depthWrite:false,clearcoat:.57});
  const glassEdge=new T.MeshPhysicalMaterial({color:'#a2beb8',roughness:.18,metalness:0,transparent:true,opacity:.47,side:T.FrontSide,depthWrite:false,clearcoat:.27});
@@ -49,10 +49,62 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
   [outerCone(bowlSeat)-.00025,0],[.169,0],[.175,.008],[.175,.029],[.170,.037],[outerCone(bowlSeat+.037)-.00025,.037],[outerCone(bowlSeat)-.00025,0]
  ],iron,X,bowlSeat,Z,52);
  const cMid=1.598;
- cyl('mechanical split collar around the post',postX,cMid,Z,.049,.049,.078,iron,24);
- rod('bosshead connecting saddle to stand',[postX+.016,cMid,Z],[X-.163,cMid,Z],.024,iron,16);
- rod('bosshead locking screw',[postX,cMid,Z+.030],[postX,cMid,Z+.092],.014,steel,16);
- rod('solid brass locking head',[postX,cMid,Z+.085],[postX,cMid,Z+.123],.028,brass,8);
+ // A split casting grips the post. The saw cut opens towards -X, so
+ // the tightening bolt can cross both ears without crossing the post.
+ const cast=mat('#677878',.48,.35),turned=mat('#bcc5bf',.33,.45);
+ function casting(name,shape,depth,bevel,m,x,z){
+  const length=depth-2*bevel;
+  const g=new T.ExtrudeGeometry(shape,{depth:length,bevelSize:bevel,
+   bevelThickness:bevel,bevelSegments:1,curveSegments:12,steps:1});
+  g.translate(0,0,-length/2);
+  return put(name,g,m,x,cMid,z);
+ }
+ const bore=.0246,cut=.0085,angle=Math.PI-Math.asin(cut/bore);
+ const section=new T.Shape();
+ section.moveTo(-.038,-cut).lineTo(-.038,-.027).lineTo(-.023,-.042)
+  .lineTo(.032,-.042).lineTo(.046,-.028).lineTo(.046,.028)
+  .lineTo(.032,.042).lineTo(-.023,.042).lineTo(-.038,.027).lineTo(-.038,cut);
+ section.absarc(0,0,bore,angle,-angle,true).closePath();
+ // Even at the bevel and between facets the bore clears the .021 post.
+ casting('mechanical split collar around the post',section,.078,.0028,cast,postX,Z)
+  .rotation.x=-Math.PI/2;
+
+ // Taper the cast web into the existing saddle. The window is open
+ // through both faces and leaves continuous top and bottom flanges.
+ const web=new T.Shape(),slot=new T.Path(),end=X-.167-postX;
+ web.moveTo(.041,-.028).lineTo(.071,-.028).lineTo(.099,-.022)
+  .lineTo(end-.041,-.016).lineTo(end-.020,-.013).lineTo(end,-.013)
+  .lineTo(end,.013).lineTo(end-.020,.013).lineTo(end-.041,.016)
+  .lineTo(.099,.022).lineTo(.071,.028).lineTo(.041,.028).closePath();
+ slot.absarc(.108,0,.012,Math.PI/2,-Math.PI/2,false);
+ slot.absarc(.244,0,.009,-Math.PI/2,Math.PI/2,false).closePath();
+ web.holes.push(slot);
+ casting('bosshead connecting saddle to stand',web,.036,.0024,cast,postX,Z);
+
+ // The outboard screw stays forward of the live feed tube. Both ears
+ // are drilled, with a clearance slot between them and a seated washer.
+ const lockX=postX-.065,ear=new T.Shape(),hole=new T.Path();
+ ear.moveTo(.032,-.023).lineTo(0,-.020);
+ ear.absarc(0,0,.020,-Math.PI/2,Math.PI/2,true).lineTo(.032,.023).closePath();
+ hole.absarc(0,0,.010,0,Math.PI*2,false);ear.holes.push(hole);
+ for(const side of [-1,1])casting(side<0?'threaded rear clamp ear':'front clamp ear',
+  ear,.021,.0012,cast,lockX,Z+side*.0162);
+ rod('bosshead locking screw',[lockX,cMid,Z-.031],[lockX,cMid,Z+.042],.0085,steel,20);
+ lathe('turned clamp thrust washer',[
+  [.0087,.0267],[.016,.0267],[.018,.0287],[.018,.032],[.016,.034],[.0087,.034],[.0087,.0267]
+ ],turned,lockX,cMid,Z,24).rotation.x=Math.PI/2;
+ lathe('shouldered brass screw hub',[
+  [.0085,.034],[.014,.034],[.014,.038],[.011,.041],[.011,.050],
+  [.015,.055],[.015,.071],[.012,.074],[0,.074],[0,.042],[.0085,.042],[.0085,.034]
+ ],brass,lockX,cMid,Z,24).rotation.x=Math.PI/2;
+ const key=new T.Shape();
+ key.moveTo(-.010,0).lineTo(-.010,-.013).lineTo(-.016,-.031)
+  .quadraticCurveTo(-.018,-.043,-.005,-.043).lineTo(.006,-.043)
+  .quadraticCurveTo(.013,-.043,.010,-.030).lineTo(.010,0)
+  .lineTo(.010,.013).lineTo(.016,.031)
+  .quadraticCurveTo(.018,.043,.005,.043).lineTo(-.006,.043)
+  .quadraticCurveTo(-.013,.043,-.010,.030).closePath();
+ casting('solid brass locking head',key,.017,.0018,brass,lockX,Z+.061).rotation.z=.42;
  // Profile describes exterior stem -> outer bowl -> lip -> interior bowl
  // -> bore at stem end. Both optical surfaces and the open tube mouth are real.
  const funnel=lathe('clear funnel with open bore and separate inner wall',[

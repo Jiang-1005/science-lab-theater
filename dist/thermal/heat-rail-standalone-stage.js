@@ -137,7 +137,9 @@
           const a=(deg-60)*Math.PI/30,big=deg%5===0,first=xy(.718,a),last=xy(big ? .617 : .676,a);
           c.beginPath();c.moveTo(...first);c.lineTo(...last);c.strokeStyle=big?'#344943':'#6c7665';c.lineWidth=big?4:2;c.stroke();
         }
-        for(const d of [40,60,80]){const p=xy(.812,(d-60)*Math.PI/30);write(c,''+d,p[0],p[1]+7,19,'#31463e',800,'center',30);}
+        // Taller condensed numbers on the same supported print band. Keep
+        // every calibrated tick and the original knob and materials intact.
+        for(const d of [40,60,80]){const p=xy(.805,(d-60)*Math.PI/30);write(c,''+d,p[0],p[1]+34*7/19,34,'#31463e',800,'center',30);}
         scale.tex.needsUpdate=true;
       }
       const wheel=G('heat-rail | rotating setpoint wheel',node);wheel.position.z=.358;
@@ -230,8 +232,10 @@
         const d=mem.node.userData;d.held=!!r;d.timeSec=r?.time??null;d.a=r?.a??null;d.b=r?.b??null;
         if(!mem.ctx)return;
         const c=mem.ctx;c.fillStyle='#293b31';c.fillRect(0,0,496,178);
-        write(c,r?'M  '+r.clock+' s':'M   —',14,68,62,'#f6e5ba',850,'left',465);
-        write(c,r?'A '+r.a+'   B '+r.b+' °C':'取样 / 同刻',14,148,r?51:43,'#e6efde',800,'left',466);mem.tex.needsUpdate=true;
+        // Enlarge the two existing held-value lines within this same physical LCD.
+        // The authored max widths retain the full digits and units.
+        write(c,r?'M  '+r.clock+' s':'M   —',14,68,r?78:62,'#f6e5ba',850,'left',465);
+        write(c,r?'A '+r.a+'   B '+r.b+' °C':'取样 / 同刻',14,148,r?78:43,'#e6efde',800,'left',466);mem.tex.needsUpdate=true;
       }
       memory(undefined);
       function sync(q,frame,cameraState){
@@ -247,7 +251,7 @@
         write(c,value,24,128,94,'#eef8df',850,'left',382);
         write(c,'s',480,126,58,'#e1eac7',760,'right',78);lcd.tex.needsUpdate=true;
       }
-      return Object.freeze({node:n,button,lap,sync});
+      return Object.freeze({node:n,button,lap,displays:Object.freeze({clock:lcd.node,memory:mem.node}),sync});
     }
     const clock=opts.standaloneClock===true?makeClock():null;
 
@@ -333,7 +337,54 @@
     // band, where the extruded stock has the same vertical profile across Z.
     // Follow the actual end shoulders, not a flat strip over the empty bevel.
     // Added geometry breaks must not become new thermal sampling stations.
-    const stock=rounded(LENGTH,RAIL_H,RAIL_D,.139),stockX=stock.getAttribute('position'),
+    // Machine only the heated terminal. Keep the original cold shoulder
+    // and the native rounded transverse profile. Clip at an already
+    // straight section; extend that exact contour to x=0 with a sealed
+    // plane. A real joint against the isothermal block now represents
+    // the ideal full cross-section boundary (no contact-resistance model).
+    function hotEndStock(original) {
+      const pos=original.attributes.position,norm=original.attributes.normal,uv=original.attributes.uv,
+        index=original.index,join=-LENGTH/2+.18,end=-LENGTH/2;
+      const points=[],normals=[],tex=[],rim=new Map();
+      const vertex=i=>({p:new T.Vector3().fromBufferAttribute(pos,i),
+        n:new T.Vector3().fromBufferAttribute(norm,i),uv:new T.Vector2().fromBufferAttribute(uv,i)});
+      const cross=(a,b)=>{const t=(join-a.p.x)/(b.p.x-a.p.x),
+        p=a.p.clone().lerp(b.p,t);p.x=join;
+        const key=[p.y,p.z].map(n=>Math.round(n*1e7)).join(',');
+        if(!rim.has(key))rim.set(key,p.clone());
+        return {p,n:a.n.clone().lerp(b.n,t).normalize(),uv:a.uv.clone().lerp(b.uv,t)};
+      };
+      const triangle=(a,b,c)=>{
+        const u=b.p.clone().sub(a.p),v=c.p.clone().sub(a.p);
+        if(u.cross(v).lengthSq()<1e-22)return;
+        for(const s of [a,b,c]){points.push(s.p.x,s.p.y,s.p.z);normals.push(s.n.x,s.n.y,s.n.z);tex.push(s.uv.x,s.uv.y);}
+      };
+      for(let i=0;i<(index?.count??pos.count);i+=3){
+        const src=Array.from({length:3},(_,j)=>vertex(index?index.getX(i+j):i+j)),out=[];
+        for(let j=0;j<3;j++){const a=src[j],b=src[(j+1)%3],yes=a.p.x>=join,next=b.p.x>=join;
+          if(yes)out.push(a);if(yes!==next)out.push(cross(a,b));
+        }
+        for(let j=1;j+1<out.length;j++)triangle(out[0],out[j],out[j+1]);
+      }
+      const contour=[...rim.values()].sort((a,b)=>Math.atan2(a.z,a.y)-Math.atan2(b.z,b.y));
+      const part=(p,n)=>({p,n,uv:new T.Vector2(p.x/LENGTH+.5,p.y/RAIL_H+.5)}),
+        center=part(new T.Vector3(end,0,0),new T.Vector3(-1,0,0)),capN=center.n;
+      for(let i=0;i<contour.length;i++){
+        const a=contour[i],b=contour[(i+1)%contour.length],
+          hA=new T.Vector3(end,a.y,a.z),hB=new T.Vector3(end,b.y,b.z),
+          n=new T.Vector3(0,b.z-a.z,a.y-b.y).normalize();
+        triangle(part(hA,n),part(hB,n),part(b,n));
+        triangle(part(hA,n),part(b,n),part(a,n));
+        triangle(center,part(hB,capN),part(hA,capN));
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+      g.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+      g.setAttribute('uv',new T.Float32BufferAttribute(tex,2));
+      g.computeBoundingSphere();g.computeBoundingBox();bag.add(g);bag.add(original);
+      return g;
+    }
+    const stock=hotEndStock(rounded(LENGTH,RAIL_H,RAIL_D,.139)),stockX=stock.getAttribute('position'),
       stations=positions.map(x=>x*SCALE-LENGTH/2),ends=new Set(stations);
     for(let j=0;j<stockX.count;j++){
       const x=stockX.getX(j);
@@ -370,7 +421,7 @@
     }
     function lane(id,z,laneTone,inkTone){
       const n=G('heat-rail-lane-'+id,lanes,[0,0,z]);
-      const bar=B('heat-rail-metal-'+id,n,LENGTH,RAIL_H,RAIL_D,.139,metals.steel,LENGTH*.5,RAIL_Y,0);
+      const bar=mesh('heat-rail-metal-'+id,n,stock,metals.steel,[LENGTH*.5,RAIL_Y,0]);
       bar.userData.domainM=[0,WINDOW_M];
       for(const x of [1.26,9.49]){
         B('heat-rail-lane-ceramic-saddle',n,.371,.944,.701,.155,ivory,x,1.064,0);
@@ -508,7 +559,16 @@
       g.stamp=value;const c=g.ctx;c.fillStyle='#203b35';c.fillRect(0,0,370,172);
       c.fillStyle=side.inkTone;c.fillRect(5,5,85,162);
       write(c,side.id,47,124,105,'#f7f3db',890,'center',70);
-      write(c,value,106,118,82,'#f0f8e9',870,'left',207);
+      if(value.startsWith('＜')){
+        // Some offline/native Canvas fallback fonts allocate an advance for
+        // U+FF1C yet draw no glyph. Preserve the original verified threshold
+        // string in the model/DOM; paint its exact less-than sign on this
+        // existing LCD without relying on a CJK glyph. Reserve disjoint ink
+        // bands for the sign, digits and the unchanged °C unit.
+        c.save();c.strokeStyle='#f0f8e9';c.lineWidth=6;c.lineJoin='round';c.lineCap='round';
+        c.beginPath();c.moveTo(125,72);c.lineTo(108,89);c.lineTo(125,106);c.stroke();c.restore();
+        write(c,value.slice(1),132,118,82,'#f0f8e9',870,'left',168);
+      }else write(c,value,106,118,82,'#f0f8e9',870,'left',207);
       write(c,'°C',351,116,41,'#d0e6cf',750,'right',47);
       g.tex.needsUpdate=true;
     }
@@ -578,7 +638,7 @@
     }
     const target=new T.Vector3(4.49,1.49,.03),corners=[];
     for(const x of [-2.64,11.73])for(const y of [-.196,3.18])for(const z of [-2.88,4.14])corners.push(new T.Vector3(x,y,z));
-    const state={ready:false,contextLost:false,frameTime:null,presentationBlocked:false};
+    const state={ready:false,contextLost:false,frameTime:null,presentationBlocked:false,probeFocusAvailable:false,bathFocusAvailable:false};
     let dead=false,lost=false,drawn=false,cache=null,frameSize=null,submitted=null;
     const buffer=gl=>[gl?.drawingBufferWidth,gl?.drawingBufferHeight];
     const contextLive=gl=>(!renderer.getContext||!!gl)&&(!gl?.canvas||gl.canvas===canvas)&&!gl?.isContextLost?.();
@@ -588,8 +648,324 @@
     const identified=gl=>!!gl&&(!!gl.canvas||buffer(gl).some(n=>n!==undefined));
     const sameContext=(a,b)=>a===b||!identified(a)&&!identified(b);
     const hasLostContext=()=>lost||renderer.getContext?.()?.isContextLost?.()===true;
-    function invalidate(){drawn=state.ready=false;submitted=null;}
+    function invalidate(){drawn=state.ready=false;state.probeFocusAvailable=false;state.bathFocusAvailable=false;state.materialFocusAvailable=false;submitted=null;}
     function refuse(){invalidate();state.presentationBlocked=true;state.contextLost=hasLostContext();cache=null;return false;}
+    const nearTokens=new WeakSet(),clockTokens=new WeakSet(),clockReceipts=new WeakSet(),focusYaw=FRONT_VIEW.yaw,focusPitch=FRONT_VIEW.pitch;
+    const projection=(p,cam,r)=>{const z=p.clone().project(cam);return [r.width*(z.x+1)/2,r.height*(1-z.y)/2,z.z];};
+    function focusUsable(token,q){
+      if(!nearTokens.has(token)||!q?.ok||dead)return false;
+      const r=canvas.getBoundingClientRect();
+      if(token.one&&Math.abs(q.params.distA-q.params.distB)<=.030000000001)return false;
+      return r.width===token.width&&r.height===token.height&&
+        ['A','B'].every(id=>Math.abs(q.params['dist'+id]*SCALE-token.anchor[id])<=.50000001&&apparatus.meters[id].swivel.rotation.y===0);
+    }
+    function focusPossible(q,r,one=null){
+      return !!r&&r.width>=300&&r.width<=420&&r.height>=220&&q?.ok&&
+        (one===null?Math.abs(q.params.distA-q.params.distB)<=.030000000001:
+          (one==='A'||one==='B')&&Math.abs(q.params.distA-q.params.distB)>.030000000001)&&
+        apparatus.meters.A.swivel.rotation.y===0&&apparatus.meters.B.swivel.rotation.y===0&&
+        probeRoots.A.userData.xM===q.params.distA&&probeRoots.B.userData.xM===q.params.distB;
+    }
+    const canProbeFocus=(q,one=null)=>focusPossible(q,presentedRect(),one);
+    function makeProbeFocus(q,one=null){
+      if(!canProbeFocus(q,one))return null;
+      const r=presentedRect(),p=probeRoots,A=p.A.position.x,B=p.B.position.x,ids=one?[one]:['A','B'],
+        x0=one?p[one].position.x:Math.min(A,B),x1=one?x0:Math.max(A,B),span=one?1.5:1.25,
+        left=Math.max(0,x0-span),right=Math.min(LENGTH,x1+span),
+        centre=new T.Vector3((x0+x1)/2,1.45,.6),test=camera.clone(),yaw=one?0:focusYaw,pitch=one?.17:focusPitch;
+      test.position.copy(centre).addScaledVector(new T.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),49);
+      test.up.set(-Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),-Math.cos(yaw)*Math.sin(pitch));test.lookAt(centre);test.updateMatrixWorld(true);
+      const bound=new T.Box3(),ruler=rig.getObjectByName('heat-rail-ruler-print'),vec=new T.Vector3(),shift=new T.Vector3();
+      function grow(P){bound.expandByPoint(P.clone().applyMatrix4(test.matrixWorldInverse));}
+      if(!ruler)return null;
+      for(const id of ids)p[id].traverseVisible(o=>{
+        if(!o.isMesh)return;const a=o.geometry.attributes.position;
+        for(let i=0;i<a.count;i++){vec.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld);grow(vec.clone().add(shift.set(-.5,0,0)));grow(vec.clone().add(shift.set(.5,0,0)));}
+      });
+      for(const x of [left,right])for(const y of [-.297,.297])grow(ruler.localToWorld(new T.Vector3(x-LENGTH/2,y,0)));
+      const m=bound.getCenter(new T.Vector3()),offset=new T.Vector3(m.x+(one?.1:0),m.y,0).applyQuaternion(test.quaternion);
+      test.position.add(offset);test.updateMatrixWorld(true);
+      const aspect=r.width/r.height;let h=Math.max(((bound.max.x-bound.min.x)/2+.18)/aspect,(bound.max.y-bound.min.y)/2+.18);
+      test.left=-h*aspect;test.right=h*aspect;test.bottom=-h;test.top=h;test.updateProjectionMatrix();
+      if(one){
+        // At tall/narrow sizes reserve the actual upper-right return button
+        // while retaining the whole padded probe and its original ruler.
+        const screen=rig.getObjectByName('heat-rail-probe-readout-'+one),envelope=[];
+        if(!screen)return null;
+        for(const x of [-.6005,.6005])for(const y of [-.275,.275])for(const dx of [-.5,.5])
+          envelope.push(projection(screen.localToWorld(new T.Vector3(x,y,0)).add(new T.Vector3(dx,0,0)),test,r));
+        const top=Math.min(...envelope.map(z=>z[1])),right=Math.max(...envelope.map(z=>z[0]));
+        if(right>=r.width-84&&top<=52){
+          const yTop=h*(1-2*top/r.height),normalised=1-108/r.height;
+          h=Math.max(h,((bound.max.y-bound.min.y)/2+.18+yTop)/(1+normalised));
+          const pad=Math.max(0,yTop-h*normalised);
+          test.left=-h*aspect;test.right=h*aspect;test.bottom=-h;test.top=h;test.updateProjectionMatrix();
+          test.position.add(new T.Vector3(0,pad,0).applyQuaternion(test.quaternion));test.updateMatrixWorld(true);
+        }
+      }
+      const parts=[];rig.traverseVisible(o=>{if(o.isMesh&&o.material.visible){
+        // The live rigid scene is unchanged during this one focus query.
+        // Exact world AABB can only reject misses; ambiguous mesh types
+        // continue to Three's original full raycast (no hit exceptions).
+        let bounds=null;
+        if(!o.isInstancedMesh&&!o.isSkinnedMesh&&!o.morphTargetInfluences?.length&&o.geometry?.attributes?.position){
+          if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+          const box=o.geometry.boundingBox;if(box&&!box.isEmpty())bounds=box.clone().applyMatrix4(o.matrixWorld).expandByScalar(1e-5);
+        }
+        parts.push({o,bounds});
+      }});
+      const ray=new T.Raycaster(),first=(xy)=>{
+        if(xy[0]<0||xy[0]>r.width||xy[1]<0||xy[1]>r.height)return null;
+        ray.setFromCamera(new T.Vector2(2*xy[0]/r.width-1,1-2*xy[1]/r.height),test);
+        return ray.intersectObjects(parts.filter(a=>!a.bounds||ray.ray.intersectsBox(a.bounds)).map(a=>a.o),false)[0]?.object||null;
+      },own=(o,id)=>{for(;o;o=o.parent)if(o===p[id])return true;return false;};
+      // Focus has exactly one close control at upper right. Reserve its
+      // conservative physical CSS footprint, not a fictitious canvas hotspot.
+      const clear=xy=>xy[0]>=0&&xy[0]<=r.width&&xy[1]>=0&&xy[1]<=r.height&&
+        !(xy[0]>=r.width-84&&xy[1]<=52);
+      for(const id of ids){
+        const meter=rig.getObjectByName('heat-rail-probe-readout-'+id);if(!meter)return null;
+        // The same fixed near camera allows one centimetre adjustment in
+        // either direction. Reserve the entire actual readout envelope at
+        // those end positions, including the single top-right return control.
+        const samples=[];
+        for(const x of [-.6005,.6005])for(const y of [-.275,.275])for(const dx of [-.5,.5])samples.push(projection(meter.localToWorld(new T.Vector3(x,y,0)).add(new T.Vector3(dx,0,0)),test,r));
+        if(samples.some(a=>a[0]<0||a[0]>r.width||a[1]<0||a[1]>r.height)||
+          Math.max(...samples.map(a=>a[0]))>=r.width-84&&Math.min(...samples.map(a=>a[1]))<=52)return null;
+        const top=projection(meter.localToWorld(new T.Vector3(0,.275,0)),test,r),bottom=projection(meter.localToWorld(new T.Vector3(0,-.275,0)),test,r);
+        if(Math.hypot(top[0]-bottom[0],top[1]-bottom[1])<20)return null;
+        if(one){
+          // A separated observation needs the original physical LCD's
+          // digits, not just a larger card or a visible empty panel.
+          // Use the actual local texture; a failed read never opens focus.
+          const im=meter.material.map?.image,c=im?.getContext?.('2d');
+          if(!c||im.width!==370||im.height!==172)return null;
+          let data;try{data=c.getImageData(0,0,370,172).data;}catch(_){return null;}
+          let x0=370,x1=-1,y0=172,y1=-1;
+          for(let y=0;y<172;y++)for(let x=106;x<318;x++){
+            const i=(y*370+x)*4;
+            if(data[i]>=215&&data[i+1]>=220&&data[i+2]>=205&&data[i+3]>220){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+          }
+          if(x1<=x0||y1<=y0)return null;
+          const glyph=(x,y)=>projection(meter.localToWorld(new T.Vector3((x/370-.5)*1.201,(.5-y/172)*.550,0)),test,r),
+            a=glyph((x0+x1)/2,y0),b=glyph((x0+x1)/2,y1);
+          if(Math.hypot(a[0]-b[0],a[1]-b[1])<10)return null;
+          for(let j=0;j<3;j++)for(let k=0;k<3;k++){
+            const xy=glyph(x0+(x1-x0)*(j+.5)/3,y0+(y1-y0)*(k+.5)/3);
+            if(!clear(xy)||first(xy)!==meter)return null;
+          }
+        }
+        for(const x of [-.45,0,.45])for(const y of [-.16,0,.16]){const xy=projection(meter.localToWorld(new T.Vector3(x,y,0)),test,r);if(!clear(xy)||first(xy)!==meter)return null;}
+        // Test a genuine 24px square of visible matching probe rays. This is
+        // a bounded sample, not an inflated selection region or a new grab rule.
+        const centre=projection(meter.getWorldPosition(new T.Vector3()),test,r);let reachable=false;
+        for(const dx of [8,-8,0,12,-12])for(const dy of [-4,0,4,8,-8]){
+          if(reachable)continue;let okay=true;
+          for(const y of [-12,-6,0,6,12])for(const x of [-12,-6,0,6,12])if(okay){const xy=[centre[0]+dx+x,centre[1]+dy+y];if(!clear(xy)||!own(first(xy),id))okay=false;}
+          reachable=okay;
+        }
+        if(!reachable)return null;
+      }
+      let ticks=0,major=0;
+      for(let cm=0;cm<=22;cm++)if(cm*.5>=left&&cm*.5<=right){
+        const xy=projection(ruler.localToWorld(new T.Vector3(cm*.5-LENGTH/2,0,0)),test,r);
+        if(clear(xy)&&first(xy)===ruler){
+          ticks++;
+          if(cm%5===0||cm===22){
+            // Use the original etched-number texture's actual digit area,
+            // not a separate float label or the stroke at its tick.
+            const text=String(cm),span=text.length*22+(text.length-1)*6,
+              start=cm===0?9:cm===22?873-span:cm/22*880-span*.5-(cm===20?4:0),
+              xx=(start+span*.5)/880*LENGTH-LENGTH*.5,y1=.594*(.5-53/160),y2=.594*(.5-144/160),
+              a=projection(ruler.localToWorld(new T.Vector3(xx,y1,0)),test,r),b=projection(ruler.localToWorld(new T.Vector3(xx,y2,0)),test,r);
+            if(Math.hypot(a[0]-b[0],a[1]-b[1])>=10&&[a,b].every(z=>clear(z)&&first(z)===ruler))major++;
+          }
+        }
+      }
+      if(ticks<3||major<1)return null;
+      const token=Object.freeze({width:r.width,height:r.height,anchor:Object.freeze({A,B}),...(one?{one}:{}),
+        position:Object.freeze(test.position.toArray()),quaternion:Object.freeze(test.quaternion.toArray()),up:Object.freeze(test.up.toArray()),lens:Object.freeze([test.left,test.right,test.top,test.bottom])});
+      nearTokens.add(token);return token;
+    }
+    // The existing pair of clock faces is a local camera destination, not
+    // another renderer, duplicate instrument or a pickable overlay.
+    const clockFaces=apparatus.clock?.displays;
+    const bathNode=apparatus.bathDial?.node,bathFace=bathNode?.getObjectByName('heat-rail | calibrated setpoint bezel print'),bathId='bath-ring';
+    let bathInk=null,bathCache=null;
+    const clockPose=id=>JSON.stringify([camera.matrixWorld.toArray(),camera.projectionMatrix.toArray(),...(id===bathId?[bathFace]:Object.values(clockFaces||{})).map(o=>o.matrixWorld.toArray())]);
+    const clockTriangles=()=>Number.isFinite(renderer.info?.render?.triangles)&&renderer.info.render.triangles>0;
+    function clockFaceAt(x,y){
+      const r=presentedRect();
+      if(!clockFaces||!clockTriangles()||!r||!Number.isFinite(x+y)||x<r.left||x>=r.left+r.width||y<r.top||y>=r.top+r.height)return null;
+      const ray=new T.Raycaster(),parts=[];
+      ray.setFromCamera(new T.Vector2(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height),camera);
+      rig.traverseVisible(o=>{if(o.isMesh&&o.material.visible)parts.push(o);});
+      const first=ray.intersectObjects(parts,false)[0]?.object,id=Object.keys(clockFaces).find(k=>clockFaces[k]===first)||(first===bathFace&&state.bathFocusAvailable?bathId:null);
+      if(!id)return null;
+      const receipt=Object.freeze({id,x,y,width:r.width,height:r.height,pose:clockPose(id)});clockReceipts.add(receipt);return receipt;
+    }
+    function clockFocusUsable(token){
+      if(!clockTokens.has(token)||dead||!clockFaces)return false;
+      const r=canvas.getBoundingClientRect();
+      return r.width===token.width&&r.height===token.height;
+    }
+    function fitLocalCamera(node,face,r){
+      const points=[],vec=new T.Vector3();
+      node.traverseVisible(o=>{if(!o.isMesh||!o.geometry?.attributes?.position)return;const a=o.geometry.attributes.position;
+        for(let i=0;i<a.count;i++)points.push(vec.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld).clone());});
+      if(!points.length)return null;
+      const normal=new T.Vector3(0,0,1).transformDirection(face.matrixWorld),up=new T.Vector3(0,1,0).transformDirection(face.matrixWorld),
+        test=camera.clone(),centre=new T.Box3().setFromPoints(points).getCenter(new T.Vector3());
+      test.position.copy(centre).addScaledVector(normal,49);test.up.copy(up);test.lookAt(centre);test.updateMatrixWorld(true);
+      const bound=new T.Box3().setFromPoints(points.map(p=>p.clone().applyMatrix4(test.matrixWorldInverse))),mid=bound.getCenter(new T.Vector3()),aspect=r.width/r.height,footer=56,
+        h=Math.max(((bound.max.x-bound.min.x)/2+.12)/aspect,((bound.max.y-bound.min.y)/2+.12)/(1-footer/r.height));
+      test.position.add(new T.Vector3(mid.x,mid.y-h*footer/r.height,0).applyQuaternion(test.quaternion));test.updateMatrixWorld(true);
+      test.left=-h*aspect;test.right=h*aspect;test.bottom=-h;test.top=h;test.updateProjectionMatrix();
+      const clear=xy=>xy[0]>=0&&xy[0]<=r.width&&xy[1]>=0&&xy[1]<=r.height-footer&&Math.abs(xy[2])<=1;
+      if(points.some(p=>!clear(projection(p,test,r))))return null;
+      const ray=new T.Raycaster(),parts=[];rig.traverseVisible(o=>{if(o.isMesh&&o.material.visible)parts.push(o);});
+      function first(xy){
+        if(!clear(xy))return null;ray.setFromCamera(new T.Vector2(2*xy[0]/r.width-1,1-2*xy[1]/r.height),test);
+        return ray.intersectObjects(parts,false)[0]?.object||null;
+      }
+      return {test,clear,first};
+    }
+    // Measure the original native-number ink once, on its real annulus.
+    // A small or unavailable native surface offers no local dial view.
+    function bathDigits(){
+      if(bathInk)return bathInk;
+      if(!bathFace)return null;
+      const im=bathFace.material?.map?.image;if(im?.width!==522||im.height!==522)return null;
+      const data=im.getContext?.('2d')?.getImageData(0,0,522,522).data;if(!data)return null;
+      const sets=[40,60,80].map(n=>{
+        const a=(n-60)*Math.PI/30,px=261+Math.sin(a)*.810*300,py=261-Math.cos(a)*.810*300,pts=[];
+        for(let y=Math.max(0,Math.floor(py-20));y<Math.min(522,Math.ceil(py+20));y++)for(let x=Math.max(0,Math.floor(px-26));x<Math.min(522,Math.ceil(px+26));x++){
+          const u=(x+.5-261)/300,v=(261-y-.5)/300,i=(y*522+x)*4;
+          if(Math.hypot(u,v)>=.728&&data[i]<160&&data[i+1]<165&&data[i+2]<150&&data[i+3]>220)pts.push(new T.Vector3(u,v,0));
+        }
+        return pts;
+      });
+      if(sets.some(p=>p.length<30))return null;
+      bathInk=sets;return sets;
+    }
+    function bathNearToken(r,fresh=false){
+      if(!bathNode||!bathFace||!r||r.width<300||r.height<220)return null;
+      if(!fresh&&bathCache?.width===r.width&&bathCache.height===r.height)return bathCache.token;
+      let token=null;
+      try{
+        const fit=fitLocalCamera(bathNode,bathFace,r),sets=bathDigits();
+        if(fit&&sets){
+          const {test,clear,first}=fit,proj=(p,o=bathFace)=>projection(o.localToWorld(p.clone()),test,r);
+          const groups=sets.map(ps=>ps.map(p=>proj(p)));
+          const readable=groups.every(ps=>{
+            const ys=ps.map(p=>p[1]);
+            if(Math.max(...ys)-Math.min(...ys)<10||ps.some(p=>!clear(p)))return false;
+            const k=Math.max(1,Math.floor(ps.length/24));
+            return ps.every((p,i)=>i%k!==0||first(p)===bathFace)&&first(ps[0])===bathFace&&first(ps.at(-1))===bathFace;
+          });
+          let ticks=readable,wheel=ticks;
+          if(ticks)for(let n=40;n<=80;n++){
+            const a=(n-60)*Math.PI/30;if(first(proj(new T.Vector3(Math.sin(a)*.70,Math.cos(a)*.70,0)))!==bathFace){ticks=false;break;}
+          }
+          const owner=apparatus.bathDial.wheel;
+          if(ticks)for(let i=0;i<24;i++){
+            const a=i*Math.PI/12;let hit=first(proj(new T.Vector3(.35*Math.sin(a),.35*Math.cos(a),.578),bathNode));
+            for(;hit&&hit!==owner;hit=hit.parent){}if(hit!==owner){wheel=false;break;}
+          }
+          if(readable&&ticks&&wheel)token=Object.freeze({width:r.width,height:r.height,position:Object.freeze(test.position.toArray()),
+            quaternion:Object.freeze(test.quaternion.toArray()),up:Object.freeze(test.up.toArray()),lens:Object.freeze([test.left,test.right,test.top,test.bottom])});
+        }
+      }catch(_){}
+      bathCache={width:r.width,height:r.height,token};return token;
+    }
+    // Both existing material keys and their fixed A/B letters stay in one
+    // optical view. The small positive yaw separates the two fore/aft
+    // assemblies; the level lens prevents B's identity disappearing behind A.
+    let materialCache=null;
+    function materialNearToken(r){
+      if(!apparatus.materialKeys||!r||r.width<300||r.height<232)return null;
+      if(materialCache?.width===r.width&&materialCache.height===r.height)return materialCache.token;
+      let token=null;
+      try{
+        const ids=['A','B'],tags=ids.map(id=>rig.getObjectByName('heat-rail-identification-plate-'+id)),
+          labels=ids.map(id=>rig.getObjectByName('heat-rail-letter-'+id)),
+          plates=ids.map(id=>apparatus.materialKeys[id].faces[0].plate.node),
+          points=[],vec=new T.Vector3();
+        for(const tag of tags)tag.traverseVisible(o=>{
+          if(!o.isMesh)return;const a=o.geometry.attributes.position;
+          for(let i=0;i<a.count;i++)points.push(vec.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld).clone());
+        });
+        const centre=new T.Box3().setFromPoints(points).getCenter(new T.Vector3()),test=camera.clone(),yaw=Math.PI/12;
+        test.position.copy(centre).addScaledVector(new T.Vector3(Math.sin(yaw),0,Math.cos(yaw)),49);
+        test.up.set(0,1,0);test.lookAt(centre);test.updateMatrixWorld(true);
+        const box=new T.Box3().setFromPoints(points.map(p=>p.clone().applyMatrix4(test.matrixWorldInverse))),
+          mid=box.getCenter(new T.Vector3()),aspect=r.width/r.height,footer=56,
+          half=Math.max(((box.max.x-box.min.x)/2+.10)/aspect,((box.max.y-box.min.y)/2+.10)/(1-footer/r.height));
+        test.position.add(new T.Vector3(mid.x,mid.y-half*footer/r.height,0).applyQuaternion(test.quaternion));test.updateMatrixWorld(true);
+        test.left=-half*aspect;test.right=half*aspect;test.bottom=-half;test.top=half;test.updateProjectionMatrix();
+        const clear=xy=>xy[0]>=0&&xy[0]<=r.width&&xy[1]>=0&&xy[1]<=r.height-footer&&Math.abs(xy[2])<=1,
+          ray=new T.Raycaster(),parts=[];
+        rig.traverseVisible(o=>{if(o.isMesh&&o.material.visible)parts.push(o);});
+        const at=(o,x,y)=>projection(o.localToWorld(new T.Vector3(x,y,0)),test,r);
+        const first=(xy,o)=>{
+          if(!clear(xy))return false;
+          ray.setFromCamera(new T.Vector2(2*xy[0]/r.width-1,1-2*xy[1]/r.height),test);
+          return ray.intersectObjects(parts,false)[0]?.object===o;
+        };
+        const readable=points.every(p=>clear(projection(p,test,r)))&&plates.every(o=>{
+          const {width,height}=o.geometry.parameters,a=at(o,0,-height/2),b=at(o,0,height/2);
+          if(Math.hypot(a[0]-b[0],a[1]-b[1])<44)return false;
+          for(const x of [-.4,-.2,0,.2,.4])for(const y of [-.4,-.2,0,.2,.4])if(!first(at(o,x*width,y*height),o))return false;
+          return true;
+        })&&labels.every(o=>{
+          // The plate's rounded support can obscure a corner, not its
+          // printed A/B identity. Qualify the actual existing light ink.
+          const im=o.material.map.image,data=im.getContext('2d').getImageData(0,0,im.width,im.height).data,
+            ink=[],{width,height}=o.geometry.parameters;
+          for(let y=0;y<im.height;y++)for(let x=0;x<im.width;x++)if(data[4*(y*im.width+x)]>190)ink.push([(x+.5)/im.width-.5,.5-(y+.5)/im.height]);
+          if(ink.length<30)return false;
+          const stride=Math.max(1,Math.floor(ink.length/32));
+          return ink.every((p,i)=>i%stride!==0||first(at(o,p[0]*width,p[1]*height),o))&&first(at(o,ink.at(-1)[0]*width,ink.at(-1)[1]*height),o);
+        });
+        if(readable)token=Object.freeze({kind:'material',width:r.width,height:r.height,position:Object.freeze(test.position.toArray()),
+          quaternion:Object.freeze(test.quaternion.toArray()),up:Object.freeze(test.up.toArray()),lens:Object.freeze([test.left,test.right,test.top,test.bottom])});
+      }catch(_){}
+      materialCache={width:r.width,height:r.height,token};return token;
+    }
+    function makeMaterialFocus(){
+      const r=presentedRect();
+      if(!r||!state.materialFocusAvailable||!clockTriangles())return null;
+      const token=materialNearToken(r);if(token)clockTokens.add(token);return token;
+    }
+    function makeClockFocus(receipt){
+      if(!clockReceipts.has(receipt)||!clockFaces)return null;
+      const hit=clockFaceAt(receipt.x,receipt.y),r=presentedRect();
+      if(!hit||hit.id!==receipt.id||hit.pose!==receipt.pose||hit.width!==receipt.width||hit.height!==receipt.height||
+         !r||r.width<300||r.height<220)return null;
+      if(receipt.id===bathId){
+        const token=bathNearToken(r,true);if(token)clockTokens.add(token);return token;
+      }
+      const fit=fitLocalCamera(apparatus.clock.node,clockFaces.clock,r);if(!fit)return null;
+      const {test,first}=fit;
+      for(const face of Object.values(clockFaces)){
+        const {width,height}=face.geometry.parameters;
+        for(const x of [-.42,0,.42])for(const y of [-.38,0,.38]){
+          const xy=projection(face.localToWorld(new T.Vector3(x*width,y*height,0)),test,r);if(first(xy)!==face)return null;
+        }
+      }
+      // Both physical switches remain genuinely reachable from this camera.
+      for(const [owner,name] of [[apparatus.clock.button,'heat-rail-stopwatch-button-inscription'],[apparatus.clock.lap,'heat-rail-lap-M-inscription']]){
+        const face=owner.getObjectByName(name);if(!face)return null;
+        const {width,height}=face.geometry.parameters;
+        for(const x of [-.34,0,.34])for(const y of [-.34,0,.34]){
+          let object=first(projection(face.localToWorld(new T.Vector3(x*width,y*height,0)),test,r));
+          for(;object&&object!==owner;object=object.parent){}if(object!==owner)return null;
+        }
+      }
+      const token=Object.freeze({width:r.width,height:r.height,position:Object.freeze(test.position.toArray()),
+        quaternion:Object.freeze(test.quaternion.toArray()),up:Object.freeze(test.up.toArray()),lens:Object.freeze([test.left,test.right,test.top,test.bottom])});
+      clockTokens.add(token);return token;
+    }
     function orient(r,c){
       const u=phase(finite(c.yaw,FRONT_VIEW.yaw)),v=phase(finite(c.pitch,FRONT_VIEW.pitch));
       camera.position.copy(target).addScaledVector(new T.Vector3(Math.sin(u)*Math.cos(v),Math.sin(v),Math.cos(u)*Math.cos(v)),49);
@@ -600,6 +976,17 @@
       const aspect=r.width/r.height,zoom=clamp(finite(c.zoom,1),.75,c.allowCrop===true?1.6:1),
         h=Math.max((x+.34)/aspect,y+.28)*1.025/zoom;
       camera.left=-h*aspect;camera.right=h*aspect;camera.bottom=-h;camera.top=h;camera.updateProjectionMatrix();
+      state.probeFocused=false;delete state.clockFocused;
+      const token=c.probeFocus;
+      if(token&&nearTokens.has(token)&&r.width===token.width&&r.height===token.height){
+        camera.position.fromArray(token.position);camera.quaternion.fromArray(token.quaternion);camera.up.fromArray(token.up);
+        [camera.left,camera.right,camera.top,camera.bottom]=token.lens;camera.updateMatrixWorld(true);camera.updateProjectionMatrix();if(shadow)shadow.visible=camera.position.y>target.y-.19;state.probeFocused=true;
+      }
+      if(!state.probeFocused&&c.clockFocus&&clockFocusUsable(c.clockFocus)){
+        const t=c.clockFocus;camera.position.fromArray(t.position);camera.quaternion.fromArray(t.quaternion);camera.up.fromArray(t.up);
+        [camera.left,camera.right,camera.top,camera.bottom]=t.lens;camera.updateMatrixWorld(true);camera.updateProjectionMatrix();
+        if(shadow)shadow.visible=camera.position.y>target.y-.19;state.clockFocused=true;
+      }
       const dpi=clamp(finite(root.devicePixelRatio,1),1,1.75);
       if(!cache||cache[0]!==r.width||cache[1]!==r.height||cache[2]!==dpi){
         renderer.setPixelRatio(dpi);renderer.setSize(r.width,r.height,false);cache=[r.width,r.height,dpi];
@@ -627,16 +1014,20 @@
       if(!apparatus.update(q,frame))return false;
       apparatus.clock?.sync(q,frame,cameraState);
       for(const id of ['A','B'])apparatus.materialKeys?.[id]?.sync(q.params['material'+id],cameraState.clockRunning===true);
-      orient(r,cameraState);
+      if(cameraState.probeFocus&&!focusUsable(cameraState.probeFocus,q))orient(r,{...cameraState,probeFocus:null});else orient(r,cameraState);
       if(!contextReady(gl)||!sameContext(renderer.getContext?.(),gl))return refuse();
       const before=renderer.info?.render?.frame;
       scene.updateMatrixWorld(true);renderer.render(scene,camera);
       const after=renderer.info?.render?.frame,box=canvas.getBoundingClientRect();
       if(!sameContext(renderer.getContext?.(),gl)||!contextReady(gl)||!box||
         box.width!==r.width||box.height!==r.height||
-        Number.isFinite(before)&&(!Number.isFinite(after)||after<=before))return refuse();
-      submitted={gl,frame:after,buffer:buffer(gl)};
+        Number.isFinite(before)&&(!Number.isFinite(after)||after<=before)||
+        state.clockFocused&&!clockTriangles())return refuse();
+      submitted={gl,frame:after,buffer:buffer(gl),solution:q};
       frameSize=[r.width,r.height];drawn=state.ready=true;state.contextLost=false;state.frameTime=frame.t;
+      state.probeFocusAvailable=focusPossible(q,r)||focusPossible(q,r,'A');
+      state.bathFocusAvailable=!!bathNearToken(r);
+      state.materialFocusAvailable=clockTriangles()&&!!materialNearToken(r);
       return true;
     }
     function project(label){
@@ -695,7 +1086,8 @@
       const axis=new T.Vector3(SCALE,0,0).project(camera).sub(new T.Vector3().project(camera));
       const dx=axis.x*r.width/2,dy=-axis.y*r.height/2,len2=dx*dx+dy*dy;
       const probe=len2<200**2?null:{key:'dist'+id,start:part.userData.xM,delta:(u,v)=>(u*dx+v*dy)/len2};
-      return {probe,back};
+      const focus=probe&&hit.object===anchors['readout-'+id]&&focusPossible(submitted?.solution,r,id)?id:null;
+      return focus?{probe,back,focus}:{probe,back};
     }
     const grabProbe=(x,y)=>pickControls(x,y).probe;
     function turnMetersToEye(id){
@@ -720,7 +1112,7 @@
       if(shadow){shadow.material.map.dispose();shadow.material.dispose();shadow.geometry.dispose();}
       renderer.dispose?.();
     }
-    return Object.freeze({render,project,grabProbe,pickControls,turnMetersToEye,presentedRect,hasLostContext,dispose,get stageState(){return Object.freeze({...state});}});
+    return Object.freeze({render,project,grabProbe,pickControls,turnMetersToEye,presentedRect,canProbeFocus,makeProbeFocus,focusUsable,clockFaceAt,makeClockFocus,makeMaterialFocus,clockFocusUsable,hasLostContext,dispose,get stageState(){return Object.freeze({...state});}});
   }
   return Object.freeze({buildApparatus,createStage,FRONT_VIEW,WORLD_PER_M:SCALE});
 });

@@ -10,6 +10,8 @@ Before changing specimen, return to 3D (自由 3D standalone; 返回立体 in th
 
 **Minute 2 | Leaf:** Follow the steps above to switch to Green leaf mesophyll (绿色叶肉; 叶肉 in the hall). Locate the same named structures, then find the chloroplasts. Chloroplasts use several green materials; their label uses a category color, not an exact match to every surface.
 
+**Standalone page extension:** vary slice depth and view until an exposed, unobstructed chloroplast or vacuole is visible. Select the actual structure to show its highlight without changing assembly or the check result. Not all structures are selectable at every slice depth.
+
 **Minute 3 | Cheek:** Follow the steps above to switch to Cheek epithelium (口腔上皮; 口腔 in the hall). Each of the three label swatches should match its own section's model color. Select the installed cell membrane (细胞膜) to remove it, then select it again to restore it. Observe the corresponding structure and label disappearing and returning together.
 
 **Ask students:** Without memorizing colors, can you identify the structures shared by the three specimens from their positions in the models?

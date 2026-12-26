@@ -14,7 +14,28 @@
   const probeHome=()=>({azimuth:0,elevation:9,zoom:1,allowCrop:true});
   let measuring=false,redAt='cu',probeCamera=probeHome();
   const activeCamera=()=>measuring?probeCamera:camera;
-  let tap=null,plotted=null,hover=null,hoverFrame=0;
+  let tap=null,plotted=null,diagramFor=null,hover=null,hoverFrame=0;
+  let pageActive=true,returning=false,pageId=0;
+  const ready=()=>pageActive&&!returning&&!document.hidden;
+  // A native click can arrive after a restore even though its press was
+  // made on the previous page. Keep keyboard and canvas .click() working.
+  function onPress(id,act){
+    const button=g(id);
+    let down=pageId,space=pageId;
+    // Button activation on Space occurs on keyup, after a possible return.
+    button.addEventListener('keydown',e=>{
+      if(e.key===' '&&!e.repeat)space=ready()?pageId:-1;
+    });
+    button.addEventListener('keyup',e=>{
+      if(e.key===' '&&(!ready()||space!==pageId))e.preventDefault();
+    });
+    button.addEventListener('pointerdown',()=>{down=ready()?pageId:-1;});
+    button.addEventListener('click',e=>{
+      if(!ready()){scheduleScene();return;}
+      if(e?.detail>0&&down!==pageId)return;
+      act();
+    });
+  }
   const note=(id,msg)=>{if(g(id).textContent!==msg)g(id).textContent=msg;};
   // A native-disabled save button cannot announce why it no longer acts.
   // Keep the existing cap and all journal entries, but carry the actual
@@ -27,7 +48,8 @@
   function drawDiagram(){
     const d=g('diagram');
     d.hidden=!!stage||!q?.ok||!Evidence?.diagram||!Evidence?.model;
-    if(!d.hidden)d.innerHTML=Evidence.diagram(Evidence.model({solution:q}));
+    diagramFor=null;
+    if(!d.hidden){d.innerHTML=Evidence.diagram(Evidence.model({solution:q}));if(d.innerHTML)diagramFor=q;}
   }
   function cancelGestures(){
     stopTap();clearHover();orbit?.cancel?.();
@@ -41,6 +63,7 @@
     for(const id of [...views,...turnButtons,'motion','view-reset'])g(id).disabled=true;
     if(sceneFrame){cancelAnimationFrame(sceneFrame);sceneFrame=0;}
     drawDiagram();
+    if(returning)scheduleScene();
     if(recoverFocus&&q?.ok){
       if(dirty){g('settings').open=true;g('apply').focus({preventScroll:true});}
       else g('wire').focus({preventScroll:true});
@@ -57,10 +80,10 @@
     try{
       stage=Stage?.create?.(canvas)||null;
       if(stage)orbit=Orbit?.mount?.(canvas,{getCamera:activeCamera,
-        onCamera(value){stopTap();clearHover();if(measuring)probeCamera=value;else camera=value;scheduleScene();},enabled:()=>!!stage&&(measuring||view==='orbit')});
+        onCamera(value){stopTap();clearHover();if(measuring)probeCamera=value;else camera=value;scheduleScene();},enabled:()=>ready()&&!!stage&&(measuring||view==='orbit')});
     }catch(err){console.warn('Could not initialize the 3D galvanic cell scene.',err);}
     if(!stage||!orbit){fallback();return;}
-    g('fallback').hidden=true;g('diagram').hidden=true;
+    g('fallback').hidden=true;g('diagram').hidden=true;diagramFor=null;
     for(const id of [...views,'motion','view-reset'])g(id).disabled=false;
     for(const b of turnButtons)g(b).disabled=view!=='orbit';
     periodStart=0;scheduleScene();
@@ -68,18 +91,31 @@
 
   function draw(now,commit=false){
     sceneFrame=0;
-    if(!stage||document.hidden||(!onScreen&&!commit))return;
+    if(!pageActive||document.hidden||(!onScreen&&!commit&&!returning))return;
+    if(!stage){
+      if(returning){drawDiagram();returning=diagramFor!==q;}
+      return;
+    }
+    const page=pageId;
+    plotted=null;
     if(!periodStart)periodStart=now;
     const motion=animate&&q.conducting&&!measuring;
     try{
-      if(stage.render({solution:q,camera:activeCamera(),view,probeRedAt:measuring?redAt:null,showElectrons:motion,showIons:motion,showStationary:!motion&&q.conducting,elapsedMs:motion?now-periodStart:0})===false){
+      if(stage.render({solution:q,camera:activeCamera(),view,probeRedAt:measuring?redAt:null,showElectrons:motion,showIons:motion,showStationary:!motion&&q.conducting,elapsedMs:motion?now-periodStart:0})!==true||
+         !stage.hasPresented?.()){
         fallback();return;
       }
     }catch(err){console.warn('Could not render the 3D galvanic cell scene.',err);fallback();return;}
+    if(page!==pageId||!pageActive||document.hidden)return;
     plotted={q,camera:activeCamera(),view,probe:measuring?redAt:null};
+    returning=false;
     if(motion&&!measuring)scheduleScene();
   }
-  function scheduleScene(){if(stage&&!sceneFrame&&!document.hidden&&onScreen)sceneFrame=requestAnimationFrame(draw);}
+  function scheduleScene(){
+    if(!pageActive||sceneFrame||document.hidden||(!returning&&(!stage||!onScreen)))return;
+    const page=pageId;
+    sceneFrame=requestAnimationFrame(now=>{if(page===pageId)draw(now);});
+  }
   function toggleButton(id,on){
     const button=g(id);
     button.setAttribute('aria-pressed',String(on));button.querySelector('strong').textContent=on?'已接上':'已断开';
@@ -88,7 +124,9 @@
     if(Evidence?.render)Evidence.render(g('evidence'),{solution:q,records,prediction,checked,showMethod:false});
     else note('evidence','当前不能显示证据图，仍可比较上方理论量与读数。');
   }
+  let charge=null;
   function locks(){
+    charge?.sync(q,dirty);
     for(const id of ['wire','bridge'])g(id).disabled=dirty;
     g('store').disabled=dirty||records.length>=JOURNAL_LIMIT;
     g('check').disabled=dirty||!prediction||!Evidence?.canCheck;
@@ -112,13 +150,13 @@
   function drawProbe(){
     // The native meter controls can be visible after the canvas scrolls away.
     // Commit their one requested frame; the ordinary animation still observes onScreen.
-    if(stage&&!document.hidden){if(sceneFrame)cancelAnimationFrame(sceneFrame);sceneFrame=0;draw(performance.now(),true);}
+    if(stage&&ready()){if(sceneFrame)cancelAnimationFrame(sceneFrame);sceneFrame=0;draw(performance.now(),true);}
   }
-  function setProbeSide(id){if(!measuring||dirty||!['cu','zn'].includes(id)||document.hidden)return;
+  function setProbeSide(id){if(!measuring||dirty||!['cu','zn'].includes(id)||!ready())return;
     if(id===redAt)return;
     cancelGestures();redAt=id;drawProbe();meterText();}
-  g('meter').addEventListener('click',()=>showProbe(!measuring));
-  g('reverse').addEventListener('click',()=>setProbeSide(redAt==='cu'?'zn':'cu'));
+  onPress('meter',()=>showProbe(!measuring));
+  onPress('reverse',()=>setProbeSide(redAt==='cu'?'zn':'cu'));
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&measuring){e.preventDefault();showProbe(false,true);}
   });
@@ -135,7 +173,7 @@
     // Treat a committed circuit change as one presentation, not an
     // independent animation tick. A 0 A reading must not be published
     // above the last energized scene while a RAF is delayed.
-    if(stage&&!document.hidden&&plotted?.q!==q){
+    if(stage&&ready()&&plotted?.q!==q){
       if(sceneFrame){cancelAnimationFrame(sceneFrame);sceneFrame=0;}
       // One direct draw also updates an offscreen rig before a return
       // scroll. The ordinary animation still stops outside the viewport.
@@ -185,6 +223,9 @@
       if(fields.includes(result.field)){g(result.field).setAttribute('aria-invalid','true');g(result.field).focus();}
       return;
     }
+    commit(result,label);
+  }
+  function commit(result,label){
     const differentParameters=sourceKey(q)!==sourceKey(result);
     if(differentParameters)checked=false;
     if(unique(result)!==unique(q)){
@@ -203,7 +244,7 @@
     e.preventDefault();
     apply({...q.params,...Object.fromEntries(fields.map(k=>[k,g(k).value]))},'参数已应用。');
   });
-  for(const id of ['wire','bridge'])g(id).addEventListener('click',()=>{
+  for(const id of ['wire','bridge'])onPress(id,()=>{
     if(!dirty)apply({...q.paramsExact,wire:q.params.wire,bridge:q.params.bridge,[id]:!q.params[id]},'');
   });
   g('home').addEventListener('click',()=>apply({...Core.defaults,wire:false},'已恢复示例；历史手记保留。'));
@@ -216,14 +257,22 @@
     evidenceNote(checked?'已核对。沿着图中的两条通路解释你的答案。':'请用相同浓度和电阻，分别存下两路都通、只断盐桥、只断导线的观察。');
     renderEvidence();
   });
-  g('store').addEventListener('click',()=>{
+  onPress('store',()=>{
+    // A saved topology must have a current visible representation. The
+    // existing explicit 2D fallback is valid; a silently stale 3D canvas isn't.
+    if(stage?plotted?.q!==q||!stage.hasPresented?.():diagramFor!==q||g('diagram').hidden){
+      if(stage)drawProbe();
+      evidenceNote('画面未确认，请在当前接线图显示后再次存。');return;
+    }
     const id=unique(q);
     if(dirty||seen.has(id)||records.length>=JOURNAL_LIMIT){
       evidenceNote('相同参数下的这个接法已存过，或手记已满。');return;
     }
-    seen.add(id);records=[...records,q];evidenceNote('已存下本次通路和读数。');locks();renderEvidence();
+    seen.add(id);records=[...records,q];evidenceNote(measuring?
+      '已存本次通路及模型量（负载 U 的大小、稳态 I；断路 U 未读）。不记录表笔方向或带符号的测压值。':
+      '已存下本次通路和读数。');locks();renderEvidence();
   });
-  g('clear').addEventListener('click',()=>{
+  onPress('clear',()=>{
     seen.clear();records=[];checked=false;evidenceNote('手记已清空。');locks();renderEvidence();
   });
 
@@ -243,7 +292,7 @@
   });
   // Install before the orbit listeners so a captured pointer can be checked
   // before release. A rotation, second finger or cancellation never operates a switch.
-  const validFrame=()=>stage&&plotted?.q===q&&plotted.camera===activeCamera()&&plotted.probe===(measuring?redAt:null)&&plotted.view===view&&!dirty&&onScreen&&!document.hidden;
+  const validFrame=()=>stage&&plotted?.q===q&&plotted.camera===activeCamera()&&plotted.probe===(measuring?redAt:null)&&plotted.view===view&&!dirty&&onScreen&&ready()&&stage.hasPresented?.()===true;
   const point=e=>Number.isFinite(e.clientX)&&Number.isFinite(e.clientY);
   function stopTap(){
     const t=tap;tap=null;
@@ -271,18 +320,25 @@
     const touch=e.pointerType==='touch',radius=touch?5:2;
     const target=stage.pick?.(e.clientX,e.clientY,radius);
     if(!target)return;
+    const physical=e.pointerType==='mouse'||e.pointerType==='pen';
+    if(primaryTarget(target)&&physical&&Number.isInteger(e.buttons)&&e.buttons!==1)return;
     const manual=!measuring&&view!=='orbit';
     if(manual){
       try{canvas.setPointerCapture(e.pointerId);}catch(_){return;}
       canvas.focus({preventScroll:true});e.preventDefault();
     }
-    tap={id:e.pointerId,x:e.clientX,y:e.clientY,slop:touch?5:3,radius,target,manual};
+    const rect=canvas.getBoundingClientRect();
+    tap={id:e.pointerId,x:e.clientX,y:e.clientY,slop:touch?5:3,radius,target,manual,
+      kind:e.pointerType,physical,primaryLease:primaryTarget(target)?[q,activeCamera(),view,measuring?redAt:null,rect.left,rect.top,rect.width,rect.height]:null};
     if(loadKey(target)){stage.showKeyPress?.(target);scheduleScene();}
   });
   function moved(t,e){return !point(e)||Math.hypot(e.clientX-t.x,e.clientY-t.y)>=t.slop;}
   const loadKey=id=>id==='load-less'||id==='load-more';
+  // A true knife/bridge switch requires the same short main-contact lease
+  // as the existing physical resistor keys; probe semantics remain separate.
+  const primaryTarget=id=>loadKey(id)||id==='wire'||id==='bridge';
   function loadTravelled(t,e){
-    return (loadKey(t.target)||t.target.startsWith('probe-'))&&typeof e.getCoalescedEvents==='function'&&
+    return (primaryTarget(t.target)||t.target.startsWith('probe-'))&&typeof e.getCoalescedEvents==='function'&&
       e.getCoalescedEvents().some(p=>Number.isFinite(p.clientX)&&Number.isFinite(p.clientY)&&moved(t,p));
   }
   function changeResistor(id){
@@ -293,8 +349,18 @@
     const load=next<1?'1':next>=30?'30':String(next)+(frac?'.'+frac:'');
     if(load!==old)apply({...q.paramsExact,load},'已调整原电池的外接负载。');
   }
+  function loadOwns(t,e,final=false){
+    if(!primaryTarget(t.target))return true;
+    const rect=canvas.getBoundingClientRect(),lease=[q,activeCamera(),view,measuring?redAt:null,rect.left,rect.top,rect.width,rect.height];
+    if(!t.primaryLease||!lease.every((v,i)=>v===t.primaryLease[i])||e.pointerType!==t.kind||e.isPrimary===false||
+       e.ctrlKey||e.altKey||e.metaKey)return false;
+    if(!t.physical)return !final||e.button===0;
+    if(final)return e.button===0&&(!Number.isInteger(e.buttons)||e.buttons===0);
+    const unchorded=p=>(!Number.isFinite(p.button)||p.button<=0)&&(!Number.isInteger(p.buttons)||p.buttons===1);
+    return unchorded(e)&&(e.getCoalescedEvents?.()??[]).every(unchorded);
+  }
   canvas.addEventListener('pointermove',e=>{
-    if(tap?.id===e.pointerId&&(moved(tap,e)||loadTravelled(tap,e)))stopTap();
+    if(tap?.id===e.pointerId&&(moved(tap,e)||loadTravelled(tap,e)||!loadOwns(tap,e)))stopTap();
     if(!validFrame()||tap||e.pointerType==='touch'||e.buttons!==0||!point(e)||e.ctrlKey||e.altKey||e.metaKey)return clearHover();
     hover={x:e.clientX,y:e.clientY};
     if(!hoverFrame)hoverFrame=requestAnimationFrame(paintHover);
@@ -303,7 +369,18 @@
     const t=tap;if(!t||e.pointerId!==t.id)return;
     const captured=canvas.hasPointerCapture?.(e.pointerId)!==false;
     stopTap();
-    if(!captured||!validFrame()||moved(t,e)||loadTravelled(t,e)||stage.pick?.(e.clientX,e.clientY,t.radius)!==t.target)return;
+    if(!captured||!validFrame()||moved(t,e)||loadTravelled(t,e)||!loadOwns(t,e,true))return;
+    let hit=stage.pick?.(e.clientX,e.clientY,t.radius);
+    // A real cap can move away from the stationary pointer during its
+    // own depressed frame. On release restore the original physical cap,
+    // submit that real view, and recheck the same owned key. Do not grant
+    // a different key, a through-object hit, or a stale camera receipt.
+    if(loadKey(t.target)&&hit==null){
+      drawProbe();
+      if(!validFrame()||!loadOwns(t,e,true))return;
+      hit=stage.pick?.(e.clientX,e.clientY,t.radius);
+    }
+    if(hit!==t.target)return;
     if(t.target==='probe-zn'||t.target==='probe-cu')setProbeSide(t.target.slice(6));
     else if(loadKey(t.target))changeResistor(t.target);
     else if(t.target==='bridge'||t.target==='wire')g(t.target).click();
@@ -313,6 +390,17 @@
   });
   canvas.addEventListener('blur',cancelGestures);
   window.addEventListener('blur',cancelGestures);
+  // pagehide can precede visibilitychange. Discard both the held contact
+  // and the observation used by the journal, even on a same-task return.
+  window.addEventListener('pagehide',()=>{
+    pageActive=false;returning=true;pageId++;
+    cancelGestures();plotted=diagramFor=null;periodStart=0;
+    if(sceneFrame)cancelAnimationFrame(sceneFrame);
+    sceneFrame=0;
+  });
+  window.addEventListener('pageshow',()=>{
+    if(!pageActive){pageActive=true;scheduleScene();}
+  });
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();fallback();});
   canvas.addEventListener('webglcontextrestored',()=>mount());
   document.addEventListener('visibilitychange',()=>{cancelGestures();periodStart=0;scheduleScene();});
@@ -332,6 +420,9 @@
     cancelGestures();const here=document.fullscreenElement===lab;g('exit').hidden=!here;
     if(here)(stage?canvas:g('exit')).focus();else{fullFrom?.focus();fullFrom=null;}
     scheduleScene();
+  });
+  charge=globalThis.GalvanicCharge?.mount(g('charge'),(source,next)=>{
+    if(!dirty&&source===q)commit(next,'已调整原电池的外接负载。');
   });
   mount();fill();render();
 })();

@@ -219,7 +219,7 @@
     // The former follows the paper around a fixed pole; it is not a solid
     // bobbin floating behind the diaphragm when viewed through the basket.
     const [[ri,zi],[ro,zo]]=rearProfile.slice(3,5); // both paper rows travel with w=1
-    const tail=zo-.216,seat=.003;
+    const tail=-.437,seat=.003; // Same moving former extends into the rear magnet gap.
     const former=mesh('sound-wave-voice-coil-former',driver,new T.LatheGeometry(
       [[ri,tail],[ro-.018,tail],[ro,tail+.012],[ro,zo+seat],[ri,zi+seat],[ri,tail]]
         .map(([r,z])=>new T.Vector2(r,z)),88),warmMetal);
@@ -230,7 +230,7 @@
     // real appliance's turn count, current, field strength or output.
     // Route the two insulated tails inside the sleeve past the spider bond;
     // only the winding below that bond sits proud of the moving former.
-    const wireR=.2945,wireRad=.00455,low=-.129,high=-.092;
+    const wireR=.2945,wireRad=.00455,low=-.413,high=-.376;
     const startPhi=Math.atan2(-.229,-.171),endPhi=Math.atan2(-.229,.171);
     const spanPhi=3*TAU+endPhi-startPhi,wirePoint=(r,a,z)=>v(r*Math.cos(a),r*Math.sin(a),z);
     const wrappedWire=new T.Curve();
@@ -244,7 +244,7 @@
     const lowInset=wirePoint(.269,startPhi-.22,low-.010),highInset=wirePoint(.269,endPhi+.22,high+.008);
     windingPath.add(new T.CubicBezierCurve3(v(-.171,-.229,-.006),wirePoint(.279,startPhi,-.009),
       wirePoint(.269,startPhi,-.020),firstTail));
-    windingPath.add(new T.CubicBezierCurve3(firstTail,wirePoint(.266,startPhi,-.066),
+    windingPath.add(new T.CubicBezierCurve3(firstTail,wirePoint(.266,startPhi,-.23),
       wirePoint(.266,startPhi-.22,low-.007),lowInset));
     windingPath.add(new T.CubicBezierCurve3(lowInset,wirePoint(.278,startPhi-.16,low-.011),
       loEnd.clone().addScaledVector(localTangent(startPhi),-.018),loEnd));
@@ -252,7 +252,7 @@
     windingPath.add(new T.CubicBezierCurve3(hiEnd,
       hiEnd.clone().addScaledVector(localTangent(endPhi),.016),wirePoint(.279,endPhi+.16,high+.008),highInset));
     windingPath.add(new T.CubicBezierCurve3(highInset,wirePoint(.267,endPhi+.22,high+.010),
-      wirePoint(.266,endPhi,-.052),lastTail));
+      wirePoint(.266,endPhi,-.22),lastTail));
     windingPath.add(new T.CubicBezierCurve3(lastTail,wirePoint(.269,endPhi,-.019),
       wirePoint(.279,endPhi,-.009),v(.171,-.229,-.006)));
     // Sample each design segment directly. The central helix has constant
@@ -321,11 +321,47 @@
       const h=depth*.5;
       return axialProfile(name,[[inner,-h],[r,-h],[r,h],[inner,h],[inner,-h]],material,z);
     }
-    ventedDrum('sound-wave-fixed-center-pole',.218,.249,-.1525,satin);
-    // Retain the original exterior steps, finishes and magnet/plate depths.
-    ventedDrum('sound-wave-magnet-front-steel',.445,.072,-.306,tin,.087);
-    ventedDrum('sound-wave-ferrite-magnet',.418,.227,-.455,steelMagnet,.090);
-    ventedDrum('sound-wave-magnet-rear-steel',.436,.078,-.601,satin,.093);
+    // Illustrative underhung motor: the original short winding travels
+    // inside a real radial gap for the entire enlarged display stroke.
+    // Central pole joins the back steel, and the opposing outer pole is
+    // joined to the annular magnet at its front. These are geometric
+    // relationships, not a field/performance or real-size design solver.
+    const gapInner=.218,gapOuter=.312;
+    axialProfile('sound-wave-fixed-center-pole',
+      [[bore,-.562],[gapInner,-.562],[gapInner,-.028],[bore,-.028],[bore,-.562]],satin);
+    const frontRows=[[gapOuter,-.535],[.345,-.535],[.345,-.342],
+      [.445,-.342],[.445,-.270],[.345,-.270],[.345,-.255],[gapOuter,-.255],[gapOuter,-.535]];
+    const magnetRows=[[.350,-.562],[.418,-.562],[.418,-.342],[.350,-.342],[.350,-.562]];
+    const frontMotor=axialProfile('sound-wave-magnet-front-steel',frontRows,tin);
+    const ferriteMotor=axialProfile('sound-wave-ferrite-magnet',magnetRows,steelMagnet);
+    axialProfile('sound-wave-magnet-rear-steel',
+      [[.093,-.640],[.436,-.640],[.436,-.562],[.093,-.562],[.093,-.640]],satin);
+    // The existing coil inspection is a real capped section of these
+    // same two pieces, not invisible blockers or a second motor. Keep
+    // the full normal assembly in the hall and before/after inspection.
+    function cappedSection(rows) {
+      const start=300*Math.PI/180,length=240*Math.PI/180,end=start+length;
+      const original=new T.LatheGeometry(rows.map(([r,z])=>new T.Vector2(r,z)),32,start,length);
+      const body=original.toNonIndexed();original.dispose();
+      const positions=Array.from(body.attributes.position.array),normals=Array.from(body.attributes.normal.array);
+      body.dispose();
+      const polygon=rows.slice(0,-1).map(([r,z])=>new T.Vector2(r,z));
+      const faces=T.ShapeUtils.triangulateShape(polygon,[]);
+      for(const [phi,sign] of [[start,-1],[end,1]]) {
+        const normal=v(sign*Math.cos(phi),0,-sign*Math.sin(phi));
+        const cap=polygon.map(p=>v(p.x*Math.sin(phi),p.y,p.x*Math.cos(phi)));
+        for(const face of faces){
+          let [a,b,c]=face.map(i=>cap[i]);
+          if(v().subVectors(b,a).cross(v().subVectors(c,a)).dot(normal)<0)[b,c]=[c,b];
+          for(const point of [a,b,c]){positions.push(point.x,point.y,point.z);normals.push(normal.x,normal.y,normal.z);}
+        }
+      }
+      const cut=new T.BufferGeometry();cut.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      cut.setAttribute('normal',new T.Float32BufferAttribute(normals,3));cut.computeBoundingSphere();geometry.add(cut);
+      return cut;
+    }
+    const motorSections=[[frontMotor,frontMotor.geometry,cappedSection(frontRows)],
+      [ferriteMotor,ferriteMotor.geometry,cappedSection(magnetRows)]];
     ring('sound-wave-magnet-rear-machined-ring',driver,.351,.013,-.647,tin);
     // The former decorative dark disc becomes a flared sleeve. Its flange
     // supports the existing outside ring, and its inner end seats in the plate.
@@ -498,6 +534,7 @@
     function inspectCoil(on){
       on=on===true;if(disposed||on===focused)return;
       focused=on;
+      for(const [part,whole,section] of motorSections)part.geometry=on?section:whole;
       if(on){
         const original=[microphone,...speaker.children.filter(n=>n!==driver),...driver.children];
         saved={p:speaker.position.clone(),s:speaker.scale.clone(),visibility:original.map(n=>[n,n.visible])};

@@ -246,7 +246,7 @@ e['swap-wall'].onclick=()=>{
 e['set-equal-wall'].onclick=()=>{referenced.wallAC=referenced.wallBC=null;apply({wallAC:q.airC,wallBC:q.airC});};
 for(const k of ['front','top','bottom'])e['view-'+k].onclick=()=>{if(!stage)return;if(k==='front')stage.reset();else stage.preset(k);viewRead();};
 function selectCut(id){
-  if(!stage?.inspectSection?.(id)){viewRead();return false;}
+  if(!stage?.inspectSection?.(id,true)){viewRead();return false;}
   deferredCup=null;deferredCut=false;deferredMeter=false;viewRead();canvas.focus?.({preventScroll:true});return true;
 }
 e['cup-section']?.addEventListener('click',()=>{

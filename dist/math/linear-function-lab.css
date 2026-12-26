@@ -5,3 +5,4 @@ main,.mast{width:min(1400px,calc(100% - 44px));margin:auto}.mast,.headline,.tool
 @media(max-width:805px){main,.mast{width:calc(100% - 20px)}.lab{grid-template-columns:minmax(0,1fr);gap:10px}.headline{padding:.2rem 0 .65rem}.toolbar{padding:.55rem .65rem}.toolbar button{font-size:.83rem;padding:.33rem .46rem}.diagram #lf-diagram{padding:0 .22rem}}
 
 #lf-diagram svg[data-mode=coefficients] [data-plot]{cursor:crosshair}
+#lf-diagram [data-point-grip],#lf-diagram [data-point]{cursor:grab;touch-action:none}#lf-diagram [data-point-grip]:active,#lf-diagram [data-point]:active{cursor:grabbing}

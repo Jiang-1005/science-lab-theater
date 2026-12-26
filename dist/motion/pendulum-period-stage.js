@@ -9,8 +9,10 @@
   // The original clamps occupy the same real crossbar. The independent
   // A-amplitude setup spreads both along it before release, so at any
   // phase the longest/heaviest legal bobs have distinct swept volumes.
-  // Every old A=5° setup retains the exact original mounting coordinates.
-  const bayFor=q=>q?.model?.kind==='ideal-finite-angle'&&q.a?.angleDeg>5?INDEPENDENT_BAYS:BAYS;
+  // The shared builder retains the established mounting by default.
+  // The standalone finite-angle setup reserves the wider pair before any
+  // release adjustment, so the actual clamps do not move under a held bob.
+  const bayFor=(q,stable=false)=>q?.model?.kind==='ideal-finite-angle'&&(stable||q.a?.angleDeg>5)?INDEPENDENT_BAYS:BAYS;
   const font='ui-sans-serif,system-ui,"Noto Sans SC","Microsoft YaHei",sans-serif';
   const finite=(v,a)=>Number.isFinite(v)?v:a;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -291,7 +293,9 @@
       // the moving gate; the exposed ticks and the rear pivot cap stay clear.
       const scale=group('pendulum-length-reference-'+id,slots,[rulerX,rulerY,rulerZ]);
       scale.userData={pivotY:PIVOT_Y,units:'m',stepM:.2,verticalReferenceOnly:true};
-      for(const y of [PIVOT_Y-.42,PIVOT_Y-9.28])
+      // Keep the lower fixed tie below the full 1.20 m index travel;
+      // it still seats into the original scale backing and fixed spine.
+      for(const y of [PIVOT_Y-.42,PIVOT_Y-9.84])
         box('pendulum-length-scale-tie',slots,.995,.084,.046,.032,chrome,-.461,y,rulerZ);
       box('pendulum-length-scale-backing',scale,rulerW+edgeW+.028,rulerH+.026,rulerD,.021,anodized,edgeW/2,0,0);
       for(const sign of [1,-1]){
@@ -338,8 +342,9 @@
     const inkScale=new T.ShapeGeometry(profile),ap=inkScale.getAttribute('position'),uv=inkScale.getAttribute('uv');
     const left=1.045,right=1.586,bottom=-.503,top=.503;
     for(let i=0;i<ap.count;i++)uv.setXY(i,(ap.getX(i)-left)/(right-left),(ap.getY(i)-bottom)/(top-bottom));
-    const paperDial=doc?.createElement?.('canvas');let inkTex=null;
-    if(paperDial){
+    function dialTexture(fontWorld=.073){
+      const paperDial=doc?.createElement?.('canvas');let inkTex=null;
+      if(paperDial){
       paperDial.width=448;paperDial.height=824;const ink=paperDial.getContext('2d');
       if(ink){
         const sx=448/(right-left),sy=824/(top-bottom);
@@ -350,7 +355,7 @@
           ink.beginPath();ink.moveTo(...x);ink.lineTo(...y);ink.strokeStyle=d===0?'#a34b2c':'#244b42';
           ink.lineWidth=sy*(big?.011:.0068);ink.stroke();
           if(big){
-            const p=xy(1.421,d);ink.font='700 '+Math.round(sy*.073)+'px Arial, sans-serif';
+            const p=xy(1.421,d);ink.font='700 '+Math.round(sy*fontWorld)+'px Arial, sans-serif';
             ink.fillStyle=d===0?'#793418':'#173b35';ink.textAlign='center';ink.textBaseline='middle';
             ink.fillText(d===0?'0°':(d<0?'−':'+')+Math.abs(d)+'°',p[0],p[1],.228*sx);
           }
@@ -360,8 +365,11 @@
         tracked.add(inkTex);
       }
     }
+      return inkTex;
+    }
+    const inkTex=dialTexture();
     const print=new T.MeshBasicMaterial({color:inkTex?0xffffff:0xe8e6ce,map:inkTex,toneMapped:false});tracked.add(print);
-    mesh('pendulum-angle-graduations',dial,inkScale,print,[0,0,-.0935]);
+    const printedB=mesh('pendulum-angle-graduations',dial,inkScale,print,[0,0,-.0935]);
     // Fold the sheet-metal pointer from the eye directly over the print.
     // It reaches the INNER end of a line, leaving its number unobstructed.
     // Rings are counterclockwise looking along +X; indexed end faces and
@@ -388,6 +396,18 @@
     const studIndex=cylinder('pendulum-angle-stud-inlay',b.eye,.019,.0025,indexMetal,alongNormal(.0673).toArray(),24);
     studIndex.quaternion.copy(stud.quaternion);
     pv.userData={fixedToMovingEye:true,protractorStepDegrees:1,zero:'plumb',physicalSimulation:'ideal-unloaded'};
+    // Only the independent finite-amplitude lesson gains the parallel A
+    // scale. Use the original B instrument geometry, true moving eye and
+    // equal printed graduations, not a second simulated angle model.
+    // The shared builder never requests this option.
+    let parallelAngle=null;
+    function makeParallelAngle(){
+      const tex=dialTexture(.095),finitePrint=new T.MeshBasicMaterial({color:tex?0xffffff:0xe8e6ce,map:tex,toneMapped:false});tracked.add(finitePrint);
+      const clonePart=(o,parent)=>{const n=o.clone(true);n.traverse(v=>{if(v.name)v.name+='-A';});parent.add(n);n.visible=false;return n;};
+      const dialA=clonePart(dial,a.pivot),pointerA=clonePart(pv,a.eye),studA=clonePart(stud,a.eye),studInkA=clonePart(studIndex,a.eye);
+      const printA=dialA.getObjectByName('pendulum-angle-graduations-A');printA.material=finitePrint;
+      return {dial:dialA,pv:pointerA,stud:studA,studIndex:studInkA,finitePrint};
+    }
     const tmp=new T.Vector3(), unit=new T.Vector3();
     function pose(itemStation,actual){
       const radius=r0(actual.mass);
@@ -429,15 +449,26 @@
       'plaque-A':a.label,'plaque-B':b.label});
     let dead=false;
     function layoutMatches(solution){
-      const bay=bayFor(solution);
+      const bay=bayFor(solution,options.stableFiniteLayout===true);
       return !dead&&[[a,-bay],[b,bay]].every(([v,x])=>v.station.parent===rig&&v.station.position.x===x&&
         v.station.position.y===0&&v.station.position.z===0&&v.station.quaternion.x===0&&v.station.quaternion.y===0&&
         v.station.quaternion.z===0&&v.station.quaternion.w===1&&v.station.scale.x===1&&v.station.scale.y===1&&v.station.scale.z===1);
     }
     function applyFrame(solution,frame){
       if(dead||!solution?.ok||!valid(frame?.a)||!valid(frame?.b))return false;
-      const bay=bayFor(solution);a.station.position.x=-bay;b.station.position.x=bay;
+      const bay=bayFor(solution,options.stableFiniteLayout===true);a.station.position.x=-bay;b.station.position.x=bay;
       if(!layoutMatches(solution))return false;
+      if(options.stableFiniteLayout===true){
+        const visible=solution.model?.kind==='ideal-finite-angle';
+        if(visible&&!parallelAngle)parallelAngle=makeParallelAngle();
+        if(parallelAngle){
+          for(const [o,parent] of [[parallelAngle.dial,a.pivot],[parallelAngle.pv,a.eye],[parallelAngle.stud,a.eye],[parallelAngle.studIndex,a.eye]]){
+            if(visible){if(o.parent!==parent)parent.add(o);}else o.removeFromParent();
+            o.visible=visible;
+          }
+          printedB.material=visible?parallelAngle.finitePrint:print;
+        }
+      }
       pose(a,frame.a);pose(b,frame.b);return true;
     }
     function dispose(detach=true){
@@ -447,7 +478,7 @@
       return true;
     }
     const api=Object.freeze({root:rig,anchors,applyFrame,layoutMatches,dispose:()=>dispose()});
-    donorParts.set(api,{a,b,pv,stud,studIndex,dispose});
+    donorParts.set(api,{a,b,pv,stud,studIndex,get parallelAngle(){return parallelAngle;},dispose});
     return api;
   }
 
@@ -465,9 +496,9 @@
     for(const [c,i,x,y,z] of [[0xfff0cf,2.51,-7,14,9],[0xe7faff,1.21,8,8,-6],[0xedffee,.52,0,-7,4]]){
       const light=new T.DirectionalLight(c,i);light.position.set(x,y,z);scene.add(light);
     }
-    const app=buildApparatus(T,scene,{document:doc,maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1});
+    const app=buildApparatus(T,scene,{document:doc,maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,stableFiniteLayout:true});
     if(!app){renderer.dispose?.();return null;}
-    const {a,b,pv,stud,studIndex,dispose:disposeApp}=donorParts.get(app),{anchors}=app;
+    const donor=donorParts.get(app),{a,b,pv,stud,studIndex,dispose:disposeApp}=donor,{anchors}=app;
     const tracked=new Set();
     let shadow;
     const paper=doc?.createElement?.('canvas');
@@ -491,7 +522,8 @@
     let dead=false,lost=false,drawn=false,sizeCache=null;
     function lens(rect,s){
       const u=phase(finite(s.yaw,FRONT_VIEW.yaw)),v=phase(finite(s.pitch,FRONT_VIEW.pitch));
-      const close=s.angleDetail===true, aim=close?new T.Vector3(b.station.position.x+.77,PIVOT_Y-.002,-.074):target;
+      const close=s.angleDetail===true, station=s.angleStation==='A'?a:b,
+        aim=close?new T.Vector3(station.station.position.x+.77,PIVOT_Y-.002,-.074):target;
       const pos=new T.Vector3(Math.sin(u)*Math.cos(v),Math.sin(v),Math.cos(u)*Math.cos(v));
       camera.position.copy(aim).addScaledVector(pos,53);
       camera.up.set(-Math.sin(u)*Math.sin(v),Math.cos(v),-Math.cos(u)*Math.sin(v));
@@ -509,14 +541,14 @@
     }
     let lastSetup=null;
     const same=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
-    function paintedSetup(solution,frame,prev,r,seq,gl,detail){
+    function paintedSetup(solution,frame,prev,r,seq,gl,detail,angleStation){
       const n=renderer.info?.render,box=canvas.getBoundingClientRect();
       if(frame.t!==0||!same(box,r)||r.width<30||r.height<30||
         !gl||gl.canvas!==canvas||gl!==renderer.getContext?.()||gl.isContextLost?.()!==false||
         !Number.isFinite(seq)||!(n?.frame>seq)||!(n.triangles>0))return;
       const t=prev&&same(prev.box,r)&&prev.gl===gl&&prev.m.equals(camera.matrixWorld)&&prev.p.equals(camera.projectionMatrix)?
         prev:{box:r,gl,m:camera.matrixWorld.clone(),p:camera.projectionMatrix.clone(),eye:camera.clone()};
-      t.solution=solution;t.detail=detail===true;lastSetup=t;
+      t.solution=solution;t.detail=detail===true;t.angleStation=angleStation==='A'?'A':'B';lastSetup=t;
     }
     function openLengthSlide(solution,x,y){
       const t=lastSetup;if(!t||t.solution!==solution||t.detail)return null;
@@ -561,9 +593,9 @@
         return Math.min(1.2,Math.max(.2,Math.round(value*100)/100));
       }};
     }
-    function openBobRelease(solution,x,y,touch=false){
+    function openStationRelease(solution,x,y,touch=false,item=b){
       const t=lastSetup;if(!t||t.solution!==solution||solution.model?.kind!=='ideal-finite-angle')return null;
-      const rc=new T.Raycaster(),v=new T.Vector3(),hinge=b.pivot.getWorldPosition(new T.Vector3()),L=solution.b.length*WORLD_PER_M;
+      const rc=new T.Raycaster(),v=new T.Vector3(),hinge=item.pivot.getWorldPosition(new T.Vector3()),L=solution[item.id.toLowerCase()].length*WORLD_PER_M;
       function aim(x,y){
         const r=canvas.getBoundingClientRect();
         if(dead||lost||lastSetup!==t||!same(r,t.box)||!t.m.equals(camera.matrixWorld)||!t.p.equals(camera.projectionMatrix)||
@@ -583,15 +615,16 @@
       const shown=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;return o.isMesh&&o.material?.visible!==false&&!o.material.transparent;};
       const foremost=()=>rc.intersectObject(scene,true).find(h=>shown(h.object));
       const face=()=>foremost()?.object;
-      const owned=o=>{for(let n=o;n;n=n.parent)if(n===b.bob||n===b.ferrule)return true;return false;};
+      const owned=o=>{for(let n=o;n;n=n.parent)if(n===item.bob||n===item.ferrule)return true;return false;};
       const box=t.box;
       if(!aim(x,y))return null;
-      if(t.detail&&Math.abs(rc.ray.direction.z)>=.52){
+      const gauge=item===b?{pv,stud,studIndex}:donor.parallelAngle;
+      if(gauge&&t.detail&&t.angleStation===item.id&&Math.abs(rc.ray.direction.z)>=.52){
         const hit=foremost(),picked=hit?.object;
         // Actual contact with the moving pointer or its attached thumb stud
         // only. Glass, fixed graduations, the support and empty space remain
         // camera gestures. The hit's axial depth stays fixed as the eye turns.
-        if(picked===pv||picked===stud||picked===studIndex){
+        if(picked===gauge.pv||picked===gauge.stud||picked===gauge.studIndex){
           const dx=hit.point.x-hinge.x,dy=hit.point.y-hinge.y,rr=Math.hypot(dx,dy);
           if(rr>=.48){
             const z=hit.point.z,px0=x,py0=y;
@@ -622,12 +655,12 @@
         // coincide within a pixel. No view direction is banned by name.
         const stepPx=touch?1.25:1; // two touch detents cover the original 2.5 CSS-px activation slop.
         if(cuts.some((p,i)=>p-(i?cuts[i-1]:0)<stepPx*(i?1:.5))||span-cuts[9]<stepPx*.5)return null;
-        const start=solution.b.angleDeg,center=screen(start),atStart=along(center),seen=face();
+        const start=solution[item.id.toLowerCase()].angleDeg,center=screen(start),atStart=along(center),seen=face();
         if(!owned(seen)){
           if(!touch||seen||Math.hypot(x-center[0],y-center[1])>22||
             !aim(center[0],center[1])||!owned(face()))return null;
         }
-        const corridor=Math.max(touch?10:7,1.2*b.bob.scale.x*box.height/(t.eye.top-t.eye.bottom));
+        const corridor=Math.max(touch?10:7,1.2*item.bob.scale.x*box.height/(t.eye.top-t.eye.bottom));
         return {first:start,angleAt:(px,py)=>{
           if(!aim(px,py))return null;
           const sx=px-x,sy=py-y,d=atStart+sx*ux+sy*uy;
@@ -642,7 +675,7 @@
       // corridor. Resolve true mesh ownership first, then preserve the
       // offset from the projected centre throughout a surface grab.
       const hit=owned(face());
-      const c=b.bob.getWorldPosition(new T.Vector3()).project(t.eye),cx=box.left+(1+c.x)*box.width/2,cy=box.top+(1-c.y)*box.height/2;
+      const c=item.bob.getWorldPosition(new T.Vector3()).project(t.eye),cx=box.left+(1+c.x)*box.width/2,cy=box.top+(1-c.y)*box.height/2;
       const dx=cx-x,dy=cy-y;
       if(hit){
         const first=angleAt(cx,cy);
@@ -658,12 +691,26 @@
       if(face())return null; // Empty space only. A ruler, rod, gate or other ball keeps its original camera gesture.
       return {first:atCentre,angleAt:(u,v)=>angleAt(u+dx,v+dy)};
     }
+    function openBobRelease(solution,x,y,touch=false){
+      // A close view grants only the actual A gauge/bob owner. In the
+      // original B and whole scene paths keep B's prior precedence.
+      if(lastSetup?.detail&&lastSetup.angleStation==='A'){
+        const hit=openStationRelease(solution,x,y,touch,a);
+        return hit?{...hit,id:'A'}:null;
+      }
+      const old=openStationRelease(solution,x,y,touch,b);
+      if(old)return old;
+      if(lastSetup?.detail)return null;
+      const hit=openStationRelease(solution,x,y,touch,a);
+      return hit?{...hit,id:'A'}:null;
+    }
     function render(solution,frame,s=FRONT_VIEW){
       const prior=lastSetup;lastSetup=null;
       if(dead||lost||renderer.getContext?.()?.isContextLost?.())return false;
       if(!solution?.ok||!valid(frame?.a)||!valid(frame?.b))return false;
       const rect=canvas.getBoundingClientRect();if(rect.width<30||rect.height<30){drawn=state.ready=false;return null;}
-      app.applyFrame(solution,frame);lens(rect,s);
+      const angleStation=s.angleDetail===true&&s.angleStation==='A'&&solution.model?.kind==='ideal-finite-angle'?'A':'B';
+      app.applyFrame(solution,frame);lens(rect,angleStation==='A'?s:{...s,angleStation:'B'});
       scene.updateMatrixWorld(true);const before=renderer.info?.render?.frame,gl=renderer.getContext?.();renderer.render(scene,camera);
       // A computed bob position is not a newly submitted visible frame.
       // Distinguish a transient absent submission from a permanently lost stage.
@@ -674,7 +721,7 @@
          !Number.isFinite(before)||!(report?.frame>before)||!(report?.triangles>0)){
         drawn=state.ready=false;return null;
       }
-      paintedSetup(solution,frame,prior,rect,before,gl,s.angleDetail);
+      paintedSetup(solution,frame,prior,rect,before,gl,s.angleDetail,angleStation);
       drawn=state.ready=true;state.contextLost=false;state.frameTime=frame.t;
       return true;
     }

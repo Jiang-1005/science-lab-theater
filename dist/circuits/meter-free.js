@@ -22,7 +22,9 @@
   const params=[['volts','volts'],['resistance','load'],['internal','internal']];
   let book=C.initial({params:C.defaults,wires:[]}), wires=[], selected=null,powered=false,volts=3,resistance=10,internal=.2,reveal=false,scene=null,parkedScene=null,contextEpoch=0,view='orbit',camera={...START};
   let solution=book.solution, needsWires=true, lastSummary='',frame=0,pointer=null,dirty=false,records=[];
-  let paintedBoard=null;
+  let paintedBoard=null,meterReturn=null,pageActive=true,dialPresented=false;
+  const meterView=v=>v==='meter-A'||v==='meter-V';
+  const meterName=v=>v==='meter-A'?'电流表':'电压表';
   function number(v,u,digits=4){
     if(!Number.isFinite(v))return '—';
     const unit=10**-digits;
@@ -252,7 +254,7 @@
   // Accept the original tap tolerance only within the same physical
   // projection. A null ray in a resized canvas is not the old socket.
   const sameRect=(a,b,size=4)=>!!(a&&b&&a.slice(0,size).every((n,i)=>Math.abs(n-b[i])<=.25));
-  const drawnOn=rect=>paintedBoard?.owner===scene&&sameRect(paintedBoard.rect,rect,2);
+  const drawnOn=rect=>paintedBoard?.owner===scene&&sameRect(paintedBoard.rect,rect,2)&&(!meterView(view)||(paintedBoard.view===view&&paintedBoard.book===book));
   function currentPointer(input){
     if(!input.owner)return true; // SVG uses the original DOM-target path.
     if(input.owner!==scene)return false;
@@ -263,23 +265,32 @@
     if(pointer&&!currentPointer(pointer))pointerStop();
   }
   function draw(){
-    frame=0;
+    frame=0;dialPresented=false;
     const focus=document.activeElement,actualView=scene?view:'top';
     canvas.hidden=!scene;svg.toggleAttribute('hidden',!!scene);
-    id('orbit').disabled=id('view-reset').disabled=id('knob').disabled=!scene;
+    id('orbit').disabled=id('view-reset').disabled=id('knob').disabled=id('scope').disabled=!scene;
+    say('scope',actualView==='meter-A'?'看电压表':actualView==='meter-V'?'返回原视角':'看电流表');
     id('orbit').setAttribute('aria-pressed',String(actualView==='orbit'));id('top').setAttribute('aria-pressed',String(actualView==='top'));
     id('knob').setAttribute('aria-pressed',String(actualView==='knob'));
-    if(!scene&&(focus===id('orbit')||focus===id('view-reset')||focus===id('knob')))viewport.focus?.({preventScroll:true});
+    if(!scene&&(focus===id('orbit')||focus===id('view-reset')||focus===id('knob')||focus===id('scope')))viewport.focus?.({preventScroll:true});
     id('angle').dataset.notice=String(!scene&&view==='orbit');
-    say('stage-note',scene?(view==='knob'?'断电后转旋钮，顺时针增大电动势；也可输入精确参数。':view==='top'?'点两个接线柱连线':'点两个接线柱连线 · 拖空白转视角'):'设备使用俯视接线板，仍可做实验');
+    say('stage-note',scene?(meterView(view)?meterName(view)+'原实体表盘；再按查看另一表或返回原视角。':view==='knob'?'断电后转旋钮，顺时针增大电动势；也可输入精确参数。':view==='top'?'点两个接线柱连线':'点两个接线柱连线 · 拖空白转视角'):'设备使用俯视接线板，仍可做实验');
     const a=O.angles(camera);
-    say('angle',scene?(view==='knob'?'电源旋钮近看':view==='top'?'固定俯视':Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°'):view==='orbit'?'暂用 2D 俯视':'2D 俯视');
+    say('angle',scene?(meterView(view)?'等待表盘画面':view==='knob'?'电源旋钮近看':view==='top'?'固定俯视':Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°'):view==='orbit'?'暂用 2D 俯视':'2D 俯视');
     retireShiftedPointer();
     if(scene){
       const rect=boardRect();
       try{
-        scene.render({wires,selected,result:solution,camera,view,powered,energized:book.energized,trip:book.trip,state:book,showResults:reveal,volts,resistance,internal});
-        paintedBoard={owner:scene,rect};
+        const shown=scene.render({wires,selected,result:solution,camera,view,powered,energized:book.energized,trip:book.trip,state:book,showResults:reveal,volts,resistance,internal});
+        // The stage itself checks the actual native knob projection/receipt.
+        dialPresented=pageActive&&!document.hidden&&document.hasFocus?.()!==false;
+        if(!meterView(view)||shown===true){
+          paintedBoard={owner:scene,rect,view,book};
+          if(meterView(view)){
+            const k=view==='meter-A'?'A':'V',d=solution.devices?.[k],range=d?.status==='conflict'?null:d?.range;
+            say('angle',meterName(view)+'近看'+(range?' · '+range+' '+k+' 档':''));
+          }
+        }else {paintedBoard=null;pointerStop();}
       }catch(_){try{scene.destroy();}catch(__){}scene=null;paintedBoard=null;pointerStop();queue();}
     }else{paintedBoard=null;fallback();}
   }
@@ -289,47 +300,104 @@
     if(!selected)return;
     selected=null;say('wiring-feedback','已取消选中。');updatePanel();
   }
-  function viewTo(v,reset=false){if(view!==v||reset)cancelHalfLead();else pointerStop();view=v;queue();}
+  function viewTo(v,reset=false){if(view!==v||reset)cancelHalfLead();else pointerStop();if(meterView(v)||meterView(view))paintedBoard=null;if(!meterView(v))meterReturn=null;view=v;queue();}
+  function meterScope(){
+    if(!scene)return;
+    if(view==='meter-V'){
+      const prev=meterReturn;if(!prev)return;
+      camera={...prev.camera};viewTo(prev.view);return;
+    }
+    if(view==='meter-A'){viewTo('meter-V');return;}
+    // An explicit entry stores exactly the original ordinary/top/source view
+    // and camera. No recomputed Home pose when the teacher finishes reading.
+    meterReturn={view,camera:{...camera}};viewTo('meter-A');
+  }
   function pointerStart(e){
-    if(pointer?.dial&&pointer.id!==e.pointerId){pointerStop();return;}
+    if(pointer?.dial||pointer?.control){
+      const d=pointer;
+      // A newly reported second touch or a primary-contact mouse chord
+      // retires this physical control; a foreign/late device cannot hijack it.
+      if(Number.isFinite(e.timeStamp)&&e.timeStamp>=d.stamp&&e.pointerType===d.kind&&
+        (e.pointerId===d.id&&(e.button!==0||e.buttons!==1)||
+         e.pointerId!==d.id&&d.kind==='touch'))pointerStop();
+      return;
+    }
     if(e.button!==0||pointer)return;
     const owner=scene,rect=owner?boardRect():null;
     if(owner&&!drawnOn(rect))return;
     const port=owner?owner.pick?.(e.clientX,e.clientY):e.target.closest?.('[data-board-port]')?.dataset.boardPort;
-    const clean=owner&&!port&&!powered&&!dirty&&!selected&&!document.hidden&&
-      e.isPrimary!==false&&(e.buttons===undefined||e.buttons===1)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+    const physical=owner&&!port&&pageActive&&dialPresented&&!document.hidden&&
+      document.hasFocus?.()!==false&&['mouse','touch','pen'].includes(e.pointerType)&&
+      [e.pointerId,e.timeStamp,e.clientX,e.clientY].every(Number.isFinite)&&
+      e.isPrimary!==false&&e.buttons===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+    const control=physical&&(powered||!dirty)?owner.pickControl?.(book,view,camera,e.clientX,e.clientY):null;
+    const clean=physical&&!control&&!powered&&!dirty&&!selected;
     const dial=clean?owner.gripKnob?.(book,view,camera,e.clientX,e.clientY):null;
-    if(!dial&&!port&&(!owner||view!=='orbit'))return;
+    if(!control&&!dial&&!port&&(!owner||view!=='orbit'))return;
     pointer={id:e.pointerId,port,owner,rect,origin:[e.clientX,e.clientY],last:[e.clientX,e.clientY],moving:false};
     if(dial)Object.assign(pointer,{dial,initialE:C.recordedConditions(book).volts,
       raw:volts,seed:volts,lease:book,stamp:e.timeStamp,kind:e.pointerType});
-    try{viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);}catch(_){if(dial){pointerStop();return;}}
-    // A rotary adjustment belongs to the captured primary contact.
-    if(dial&&viewport.hasPointerCapture?.(e.pointerId)===false){pointerStop();return;}
+    if(control)Object.assign(pointer,{control,lease:book,stamp:e.timeStamp,kind:e.pointerType,travel:0});
+    try{viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);}catch(_){if(dial||control){pointerStop();return;}}
+    // The existing dial and physical I/O press have one captured contact.
+    if((dial||control)&&(!viewport.hasPointerCapture?.(e.pointerId)||document.activeElement!==viewport||!dialPresented||
+       document.hasFocus?.()===false||book!==pointer.lease||scene!==owner)){pointerStop();return;}
     e.preventDefault();
+  }
+  function dialOwner(e,d){
+    return e.pointerId===d.id&&e.pointerType===d.kind&&Number.isFinite(e.timeStamp)&&e.timeStamp>=d.stamp;
+  }
+  function dialPacket(e,d,released=false){
+    return dialOwner(e,d)&&[e.clientX,e.clientY].every(Number.isFinite)&&e.isPrimary!==false&&
+      !e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&
+      (released?e.button===0&&e.buttons===0:(e.button===0||e.button===-1)&&e.buttons===1);
+  }
+  function moveDial(e,d,released=false){
+    if(!dialOwner(e,d))return;
+    let samples=[];
+    try{samples=e.getCoalescedEvents?.()||[];}catch(_){pointerStop();return;}
+    if(!pageActive||!dialPresented||powered||dirty||document.hidden||document.hasFocus?.()===false||
+      document.activeElement!==viewport||book!==d.lease||d.owner!==scene||!currentPointer(d)||
+      !viewport.hasPointerCapture?.(d.id)||!dialPacket(e,d,released)||
+      !samples.filter(v=>!Number.isFinite(v.timeStamp)||v.timeStamp>=d.stamp).every(v=>dialPacket(v,d))){
+      pointerStop();return;
+    }
+    const p=[e.clientX,e.clientY],o=d.origin;
+    // A quiet press must retain even a sub-binary64 exact form setting.
+    if(!d.moving&&Math.hypot(p[0]-o[0],p[1]-o[1])<2.25)return;
+    // Both move and the terminal point use the same real stage arc. No
+    // angular guess, second geometry or new controller is introduced.
+    const step=d.dial.next(...p);if(step===null){pointerStop();return;}
+    d.raw=Math.max(1.5,Math.min(6,d.raw+step));d.moving=true;d.stamp=e.timeStamp;
+    const value=Math.abs(d.raw-d.seed)<1e-8?d.initialE:String(Math.round(d.raw*20)/20);
+    if(value!==C.recordedConditions(book).volts){
+      if(!adopt(C.configure(book,{volts:value}))){pointerStop();return;}
+      d.lease=book;id('volts').value=value;reveal=false;configFeedback('');updatePanel();queue();
+    }
+    e.preventDefault();
+  }
+  function moveControl(e,d,released=false){
+    if(!dialOwner(e,d))return null;
+    let samples=[];
+    try{samples=e.getCoalescedEvents?.()||[];}catch(_){pointerStop();return null;}
+    const current=samples.filter(v=>!Number.isFinite(v.timeStamp)||v.timeStamp>=d.stamp);
+    if(!pageActive||!dialPresented||(!powered&&dirty)||document.hidden||document.hasFocus?.()===false||
+       document.activeElement!==viewport||book!==d.lease||d.owner!==scene||!currentPointer(d)||
+       !viewport.hasPointerCapture?.(d.id)||!dialPacket(e,d,released)||!current.every(v=>dialPacket(v,d))||
+       d.owner.currentControl?.(book,view,camera)!==d.control.receipt){pointerStop();return null;}
+    d.travel=Math.max(d.travel,...[...current,e].map(v=>Math.hypot(v.clientX-d.origin[0],v.clientY-d.origin[1])));
+    if(d.travel>=7){pointerStop();return null;}
+    d.stamp=e.timeStamp;e.preventDefault();
+    if(!released)return null;
+    const hit=d.owner.pickControl?.(book,view,camera,e.clientX,e.clientY);
+    return hit?.receipt===d.control.receipt&&hit.on===d.control.on?hit.on:null;
   }
   function pointerMove(e){
     if(pointer?.id!==e.pointerId)return;
+    if(pointer.dial){moveDial(e,pointer);return;}
+    if(pointer.control){moveControl(e,pointer);return;}
     if(!currentPointer(pointer)){pointerStop();return;}
     const p=[e.clientX,e.clientY],o=pointer.origin;
-    if(pointer.dial){
-      const d=pointer;if(Number.isFinite(d.stamp)&&Number.isFinite(e.timeStamp)&&e.timeStamp<d.stamp)return;
-      if(powered||dirty||document.hidden||book!==d.lease||d.owner!==scene||e.isPrimary===false||
-        e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||
-        (d.kind!==undefined&&e.pointerType!==undefined&&e.pointerType!==d.kind)||
-        (e.buttons!==undefined&&(!Number.isInteger(e.buttons)||!(e.buttons&1)))||
-        viewport.hasPointerCapture?.(d.id)===false){pointerStop();return;}
-      // A quiet press must retain even a sub-binary64 exact form setting.
-      if(!d.moving&&Math.hypot(p[0]-o[0],p[1]-o[1])<2.25)return;
-      const step=d.dial.next(...p);if(step===null){pointerStop();return;}
-      d.raw=Math.max(1.5,Math.min(6,d.raw+step));d.moving=true;d.stamp=e.timeStamp;
-      const value=Math.abs(d.raw-d.seed)<1e-8?d.initialE:String(Math.round(d.raw*20)/20);
-      if(value!==C.recordedConditions(book).volts){
-        if(!adopt(C.configure(book,{volts:value}))){pointerStop();return;}
-        d.lease=book;id('volts').value=value;reveal=false;configFeedback('');updatePanel();queue();
-      }
-      e.preventDefault();return;
-    }
     if(!pointer.moving){if(Math.hypot(p[0]-o[0],p[1]-o[1])<7)return;pointer.moving=true;}
     if(scene&&view==='orbit'){
       viewport.classList.add('active');camera=turn(camera,(p[0]-pointer.last[0])*.5,(pointer.last[1]-p[1])*.35);queue();
@@ -338,23 +406,38 @@
   }
   function pointerStop(e){
     if((e&&pointer?.id!==e.pointerId)||!pointer)return;
-    if(pointer.dial&&e&&Number.isFinite(e.timeStamp)&&Number.isFinite(pointer.stamp)&&e.timeStamp<pointer.stamp)return;
+    let requested=null;
+    if((pointer.dial||pointer.control)&&e){
+      const d=pointer;
+      if(e.pointerType&&e.pointerType!==d.kind||Number.isFinite(e.timeStamp)&&e.timeStamp<d.stamp)return;
+      if(e.type==='lostpointercapture'&&viewport.hasPointerCapture?.(d.id))return;
+      if(e.type==='pointerup'){
+        if(d.dial)moveDial(e,d,true);
+        else requested=moveControl(e,d,true);
+      }
+      if(pointer!==d)return;
+    }
     const input=pointer;pointer=null;viewport.classList.remove('active');
     if(e?.type!=='lostpointercapture')try{if(viewport.hasPointerCapture?.(input.id))viewport.releasePointerCapture(input.id);}catch(_){}
+    if(input.control){
+      if(typeof requested==='boolean')setPower(requested);
+      return;
+    }
     if(e?.type==='pointerup'&&input.port&&!input.moving&&currentPointer(input)&&Math.hypot(e.clientX-input.origin[0],e.clientY-input.origin[1])<7){
       const end=scene?.pick?.(e.clientX,e.clientY);
       if(!end||end===input.port)wire(input.port);
     }
   }
   for(const b of btns)b.addEventListener('click',()=>wire(b.dataset.port));
-  id('switch').addEventListener('click',()=>{
+  function setPower(wanted){
     pointerStop();
-    if(!powered&&dirty)return;
-    const r=C.setPower(book,!powered);
+    if(wanted===powered||!powered&&dirty)return;
+    const r=C.setPower(book,wanted);
     if(!adopt(r)){say('wiring-feedback',r.message??'未改变开关状态。');updatePanel();return;}
     reveal=false;selected=null;needsWires=true;
     say('wiring-feedback',powered?'观察接好的电路。改线前先断开开关。':'开关已断开，可以调整导线。');updatePanel();queue();
-  });
+  }
+  id('switch').addEventListener('click',()=>setPower(!powered));
   id('custom-form').addEventListener('submit',e=>{e.preventDefault();configure(Object.fromEntries(params.map(([k,f])=>[k,id(f).value.trim()])));});
   id('custom-reset').addEventListener('click',()=>configure(C.defaults,true));
   for(const [,f] of params)id(f).addEventListener('input',e=>{pointerStop();e.target.removeAttribute('aria-invalid');dirty=true;configFeedback('改动尚未应用。');updatePanel();});
@@ -365,6 +448,7 @@
   id('clear').addEventListener('click',()=>{pointerStop();if(!powered){wires=[];selected=null;needsWires=true;say('wiring-feedback','接线已清空，重新选择两个接线柱。');commit();}});
   id('reveal').addEventListener('click',()=>{if(!id('reveal').disabled){reveal=!reveal;updatePanel();queue();}});
   id('knob').addEventListener('click',()=>{if(scene)viewTo('knob');});
+  id('scope').addEventListener('click',meterScope);
   id('orbit').addEventListener('click',()=>viewTo('orbit'));id('top').addEventListener('click',()=>viewTo('top'));
   id('view-reset').addEventListener('click',()=>{camera={...START};viewTo('orbit',true);});
   id('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await experiment.requestFullscreen();}catch(_){say('wiring-feedback','当前浏览器不允许页面全屏。');}});
@@ -372,11 +456,15 @@
   document.addEventListener('fullscreenchange',()=>{cancelHalfLead();id('exit-full').hidden=!document.fullscreenElement;queue();});
   viewport.addEventListener('pointerdown',pointerStart);viewport.addEventListener('pointermove',pointerMove);
   for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,pointerStop);
-  window.addEventListener('blur',()=>pointerStop());
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&pointer?.dial)pointerStop();});
+  window.addEventListener('blur',()=>{dialPresented=false;scene?.revokeControl?.();pointerStop();});
+  window.addEventListener('focus',()=>{dialPresented=false;scene?.revokeControl?.();queue();});
+  window.addEventListener('pagehide',()=>{pageActive=false;dialPresented=false;scene?.revokeControl?.();if(pointer?.dial||pointer?.control)pointerStop();});
+  window.addEventListener('pageshow',()=>{pageActive=true;dialPresented=false;scene?.revokeControl?.();if(pointer?.dial||pointer?.control)pointerStop();queue();});
+  document.addEventListener('visibilitychange',()=>{dialPresented=false;scene?.revokeControl?.();if(document.hidden&&(pointer?.dial||pointer?.control))pointerStop();if(!document.hidden)queue();});
   viewport.addEventListener('blur',()=>pointerStop());
   viewport.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&(selected||pointer)){pointerStop();selected=null;say('wiring-feedback','已取消选中。');updatePanel();queue();e.preventDefault();return;}
+    if(e.key==='Escape'&&meterView(view)&&scene&&meterReturn){const prev=meterReturn;camera={...prev.camera};viewTo(prev.view);e.preventDefault();return;}
     if(view!=='orbit'||!scene||e.ctrlKey||e.altKey||e.metaKey)return;
     const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,9],ArrowDown:[0,-9]}[e.key];
     if(d){pointerStop();camera=turn(camera,...d);queue();e.preventDefault();}

@@ -66,20 +66,21 @@
     const ground=state.surface==='sand'?'#d9af87':state.surface==='felt'?'#8bbba2':'#e7c397';
     const line='M'+Array.from({length:33},(_,i)=>[loop+i/32*(start-loop),i===0||i===32?170:170+(i%2===0?-6:6)].join(' ')).join('L');
     const marks=Array.from({length:13},(_,i)=>{const at=xPx(i*.2);return '<path d="M'+at+' 235v9"/><text x="'+at+'" y="262" stroke="none">'+(i*.2).toFixed(1)+'</text>';}).join('');
-    const arrow=(from,y,amount,colour,marker)=>'<path d="M'+from+' '+y+'h'+(Math.sign(amount)*Math.min(118,6+14*Math.abs(amount)))+'" stroke="'+colour+'" stroke-width="5" marker-end="url(#'+marker+')"/>';
     // The timber stops at the same measured index as the two offset
     // 3D pads. In this side elevation their contact faces project as one.
     const stopX=xPx(C.TRACK_END)+23,atStop=state.mode==='end',
       bumper='<g data-track-stop="true"><rect x="'+(stopX+2)+'" y="181" width="10" height="13" rx="2" fill="#bd713a" stroke="#80543a"/>'+
         '<rect data-stop-face="true" x="'+stopX+'" y="184" width="3" height="9" fill="#764f3b"/>'+
         '<path d="M'+(stopX+4)+' 194h11" stroke="#62747c" stroke-width="2"/></g>';
-    function terminalArrow(kind,value,y,colour){
+    // All horizontal forces share one scale, including the arrowhead.
+    // The front face clears both 10 N tips even at the start of the track.
+    function forceArrow(kind,value,y,colour){
       if(Math.abs(value)<=1e-6)return '';
-      // Exact shared N-to-SVG scale; the arrowhead shrinks with tiny forces.
-      const len=Math.abs(value)*11.8,sgn=Math.sign(value),tip=stopX+sgn*len,
-        head=Math.min(6,len*.45),tail=tip-sgn*head,half=Math.min(3,head*.56);
-      return '<g data-terminal-force="'+kind+'" data-signed-n="'+value+'" data-length="'+len+'">'+
-        '<path d="M'+stopX+' '+y+'H'+tail+'" stroke="'+colour+'" stroke-width="'+Math.min(2.7,len*.25)+'"/>'+
+      const anchor=atStop?stopX:x+23,sgn=Math.sign(value),len=Math.abs(value)*11.8,
+        tip=anchor+sgn*len,head=Math.min(atStop?6:10,len*.45),tail=tip-sgn*head,
+        half=Math.min(atStop?3:5.5,head*.56),stroke=Math.min(atStop?2.7:5,len*.25);
+      return '<g '+(atStop?'data-terminal-force':'data-block-force')+'="'+kind+'" data-signed-n="'+value+'" data-length="'+len+'">'+
+        '<path d="M'+anchor+' '+y+'H'+tail+'" stroke="'+colour+'" stroke-width="'+stroke+'"/>'+
         '<path d="M'+tip+' '+y+'L'+tail+' '+(y-half)+'V'+(y+half)+'Z" fill="'+colour+'"/></g>';
     }
     const terminal=atStop&&state.pull>1e-6,
@@ -89,19 +90,19 @@
       // entirely to the left of that real projected footprint.
       reactionLabelX=stopX-46-8,
       wave=!vectors?'':atStop?(terminal?
-        terminalArrow('pull-on-block',state.pull,91,'#ad481e')+
-        terminalArrow('stop-on-block',state.stopReaction,110,'#613981')+
+        forceArrow('pull-on-block',state.pull,91,'#ad481e')+
+        forceArrow('stop-on-block',state.stopReaction,110,'#613981')+
         '<text x="'+(stopX+6)+'" y="77" fill="#923e1e" font-size="'+terminalFont+'">拉力</text>'+
         '<text data-stop-magnitude="true" x="'+reactionLabelX+'" y="132" fill="#593474" text-anchor="end" font-size="'+terminalFont+'">挡板对木块 '+
           force(Math.abs(state.stopReaction))+'</text>':
         '<text x="'+(stopX-15)+'" y="116" fill="#555d6f" text-anchor="end" font-size="'+terminalFont+'">台端挡住</text>'):
-        (state.pull>.001?arrow(x+14,90,state.pull,'#d85215','force-right'):'')+
-        (Math.abs(state.friction)>.001?arrow(x-14,105,state.friction,'#165bcc','force-left'):'');
+        forceArrow('pull-on-block',state.pull,90,'#d85215')+
+        forceArrow('friction-on-block',state.friction,105,'#165bcc');
     const spoken=value=>force(value).slice(0,-2).replace(/^＜/,'小于 ')+' 牛',
       dialForce=force(state.pull).slice(0,-2),
       contact=atStop?(terminal&&vectors?'挡板对木块的力朝起点，'+spoken(Math.abs(state.stopReaction))+'。不测摩擦。':'木块在台端接触挡板，不测摩擦。'):'';
     diagram.setAttribute('aria-label','实验台。测力计 '+spoken(state.pull)+'，木块速度 '+speedText(state.v)+' 米每秒。'+contact);
-    diagram.innerHTML='<defs><marker id="force-right" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#d85215"/></marker><marker id="force-left" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#165bcc"/></marker><pattern id="friction-grain" width="11" height="7" patternUnits="userSpaceOnUse"><path d="M1 1h3M6 5h2" stroke="#876b50" stroke-opacity=".22"/></pattern></defs><rect width="730" height="335" fill="#eaf4f6"/><rect x="44" y="194" width="654" height="39" rx="8" fill="'+ground+'"/><rect x="45" y="195" width="652" height="36" rx="7" fill="url(#friction-grain)"/><g fill="#446670" stroke="#507885" text-anchor="middle" font-size="11">'+marks+'</g><text x="524" y="262" font-size="11" fill="#446670">m</text>'+bumper+'<rect data-fallback-block="true" x="'+(x-23)+'" y="153" width="46" height="40" rx="5" fill="#be793e" stroke="#855733"/><rect x="'+(x-18)+'" y="'+(153-Math.min(30,state.mass*31))+'" width="36" height="'+Math.min(30,state.mass*31)+'" rx="4" fill="#5c8090"/><path d="'+line+'" fill="none" stroke="#2d7483" stroke-width="2.5"/><g data-grip="true" style="cursor:ew-resize"><rect x="'+(end-28)+'" y="150" width="28" height="40" rx="7" fill="#2d8586"/><rect x="'+(end-46)+'" y="120" width="49" height="18" rx="4" fill="#ebf9f5"/><text x="'+(end-22)+'" y="132" fill="#225c62" text-anchor="middle" font-size="11" font-weight="700">'+dialForce+'N</text><rect x="'+(end-6)+'" y="153" width="14" height="32" rx="6" fill="#ea992b"/></g>'+wave;
+    diagram.innerHTML='<defs><pattern id="friction-grain" width="11" height="7" patternUnits="userSpaceOnUse"><path d="M1 1h3M6 5h2" stroke="#876b50" stroke-opacity=".22"/></pattern></defs><rect width="730" height="335" fill="#eaf4f6"/><rect x="44" y="194" width="654" height="39" rx="8" fill="'+ground+'"/><rect x="45" y="195" width="652" height="36" rx="7" fill="url(#friction-grain)"/><g fill="#446670" stroke="#507885" text-anchor="middle" font-size="11">'+marks+'</g><text x="524" y="262" font-size="11" fill="#446670">m</text>'+bumper+'<rect data-fallback-block="true" x="'+(x-23)+'" y="153" width="46" height="40" rx="5" fill="#be793e" stroke="#855733"/><rect x="'+(x-18)+'" y="'+(153-Math.min(30,state.mass*31))+'" width="36" height="'+Math.min(30,state.mass*31)+'" rx="4" fill="#5c8090"/><path d="'+line+'" fill="none" stroke="#2d7483" stroke-width="2.5"/><g data-grip="true" style="cursor:ew-resize"><rect x="'+(end-28)+'" y="150" width="28" height="40" rx="7" fill="#2d8586"/><rect x="'+(end-46)+'" y="120" width="49" height="18" rx="4" fill="#ebf9f5"/><text x="'+(end-22)+'" y="132" fill="#225c62" text-anchor="middle" font-size="11" font-weight="700">'+dialForce+'N</text><rect x="'+(end-6)+'" y="153" width="14" height="32" rx="6" fill="#ea992b"/></g>'+wave;
   }
   function revokePresented(){
     presentedWindow=null;lastPlot=-1;el('record').disabled=true;

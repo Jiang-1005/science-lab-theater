@@ -41,7 +41,10 @@
     <button id="reset" type="button">从零开始</button>
     <button id="wheel-keep" type="button" disabled>保留一圈</button>
   </div>
-  <p id="wheel-reference" hidden aria-live="polite"></p>
+  <div class="wheel-compare-row">
+    <p id="wheel-reference" hidden aria-live="polite"></p>
+    <button id="wheel-compare-view" type="button" aria-label="暂时收起同尺对照蓝夹，保留原记录" aria-pressed="false" hidden>暂收蓝夹</button>
+  </div>
 </section>
 </div>
 <footer><details><summary>模型边界</summary><p>滚动模型不打滑。数值是理想几何，不是实测数据；原地转不能用前进路程量周长。本页只演示圆的周长，不测面积。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=6">小学数学实验目录第 32 项</a></details></footer>

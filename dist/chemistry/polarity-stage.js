@@ -250,11 +250,39 @@
         }
       }
       for(const m of Object.values(meta))if(m.g.visible)bounds(m.position,m.radius*1.05);
+      const fullSweep=view==='front'&&prev?.params.mode==='hypothetical';
+      if(fullSweep){
+        // The direct front-view grip freezes this eye for the entire gesture.
+        // Fit the two actual symmetric end-centre paths for 30°–180°, not
+        // merely the balls at this instant. Keep free orbit's adaptive eye.
+        const lo=Math.sin(PI/12),hi=Math.cos(PI/12);
+        for(const [k,sign] of [['a',1],['b',-1]]){
+          const radius=meta[k].radius*1.05;
+          bounds(v3(sign,0,0),radius);bounds(v3(sign*lo,-hi,0),radius);
+        }
+        // During a grip the result prediction is retired but any visible
+        // chemical bond glyphs remain. Use their original radial length and
+        // the same separation envelope as bondCueOffsets. At any half-angle
+        // h in [15°,90°], the shifted tip lies no farther along the ray than
+        // L+max(tail,need/(2 sin h)). Its horizontal maximum is at 90°,
+        // its downward maximum at 15°. A negative unshifted tail is small
+        // but still included. This changes no actual arrow or angle.
+        const pair=arrows.a.eligible&&arrows.b.eligible;
+        const need=pair?arrowDimensions(arrows.a.length,true).envelope+arrowDimensions(arrows.b.length,true).envelope+.008:0;
+        for(const [k,sign] of [['a',1],['b',-1]]){
+          const g=arrows[k];if(!g.eligible)continue;
+          const L=g.length,tail=(1-L)*.5,r=g.bounds.radius,
+            x=L+Math.max(tail,pair?need*.5:tail),
+            far=L+Math.max(tail,pair?need/(2*lo):tail);
+          bounds(v3(sign*x,0,.312),r);bounds(v3(sign*far*lo,-far*hi,.312),r);
+          if(tail<0)bounds(v3(sign*tail*lo,-tail*hi,.312),r);
+        }
+      }
       // Numerical nonzero remains the same Core record. A vector with less
       // than 2 CSS pixels in the baseline frame does not grow the viewport
       // or receive a deceptive minimum-sized 3D mark.
-      const refNormal=Math.max(((maxX-minX)*.5+.179)/ratio,(maxY-minY)*.5+.173,.75),
-        refSafe=Math.max(((maxX-minX)*.5+.035)/ratio,(maxY-minY)*.5+.042,.54),
+      const refSafe=Math.max(((maxX-minX)*.5+.035)/ratio,(maxY-minY)*.5+.042,.54),
+        refNormal=fullSweep?Math.max(refSafe,.75):Math.max(((maxX-minX)*.5+.179)/ratio,(maxY-minY)*.5+.173,.75),
         px=height/(2*Math.max(refSafe,refNormal/zoom));
       for(const q of Object.values(arrows)){
         if(!q.eligible){q.g.visible=false;continue;}
@@ -267,8 +295,8 @@
       const mx=(minX+maxX)*.5,my=(minY+maxY)*.5;
       center.set(v[0]*mx+v[1]*my,v[4]*mx+v[5]*my,v[8]*mx+v[9]*my);
       cam.position.add(center);cam.updateMatrixWorld(true);
-      const normal=Math.max(((maxX-minX)*.5+.179)/ratio,(maxY-minY)*.5+.173,.75),
-        safety=Math.max(((maxX-minX)*.5+.035)/ratio,(maxY-minY)*.5+.042,.54),fr=Math.max(safety,normal/zoom);
+      const safety=Math.max(((maxX-minX)*.5+.035)/ratio,(maxY-minY)*.5+.042,.54),
+        normal=fullSweep?Math.max(safety,.75):Math.max(((maxX-minX)*.5+.179)/ratio,(maxY-minY)*.5+.173,.75),fr=Math.max(safety,normal/zoom);
       cam.top=fr;cam.bottom=-fr;cam.right=fr*ratio;cam.left=-fr*ratio;cam.updateProjectionMatrix();
       // A larger vector can widen this final frame. Recheck the true CSS
       // span before drawing a direction mark, without changing the framing

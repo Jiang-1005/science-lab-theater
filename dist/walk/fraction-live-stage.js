@@ -4,6 +4,17 @@
 (function(g){'use strict';
 const U=.072,X=-.57,W=1.36,H=1.15,ROW=.054,PIECE_H=.044,PIECE_D=.016,BOARD_D=.03,FRONT=-.105;
 const palette=['#f3c96b','#ed9878','#77cfbc','#97b6e1','#cbb4e2','#cfdb86'];
+// Keep surviving IDs in their own paint wells. The flat board uses this
+// same rule; a seventh strip is the first one that needs to share a dye.
+function syncPaintSlots(pieces,slots){
+ const present=new Set(pieces.map(p=>p.id)),counts=palette.map(()=>0);
+ for(const [id,slot] of slots){if(present.has(id))counts[slot]++;else slots.delete(id);}
+ for(const [index,p] of pieces.entries())if(!slots.has(p.id)){
+   const preferred=index%palette.length;let slot=preferred;
+   for(let d=1;d<palette.length;d++){const next=(preferred+d)%palette.length;if(counts[next]<counts[slot])slot=next;}
+   slots.set(p.id,slot);counts[slot]++;
+ }
+}
 const rails=['a','b'];
 function layout(board){
  if(!board||![board.a,board.b].every(n=>Number.isSafeInteger(n)&&n>=2&&n<=16)||
@@ -42,7 +53,7 @@ function layout(board){
  }
  return Object.freeze({unit:U,width:W,height,boardHeight:H,zones:Object.freeze(zones),pieces:Object.freeze(pieces)});
 }
-function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas')}={}){
+function build(T,tableRoot,{core,paintSlotFor=null,makeCanvas=()=>g.document.createElement('canvas')}={}){
  if(!T?.Box3||!tableRoot?.isObject3D||!core?.move)return null;
  const top=tableRoot.getObjectByName('matte wood stage top');
  if(!top?.isMesh||!top.geometry)return null;
@@ -91,7 +102,7 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
  const hardware=new T.Group();hardware.name='fraction whole rulers and occupancy ribbons';active.add(hardware);
  const bars=new T.Group();bars.name='actual movable colored fraction strips';active.add(bars);
  const preview=new T.Group();preview.name='uncommitted fraction placement';preview.visible=false;active.add(preview);
- let current=null,lastBoard=null,lastLayout=null,lastEpoch=null,ghost=null,previewId=null,nextColor=0;
+ let current=null,lastBoard=null,lastLayout=null,lastEpoch=null,ghost=null,previewId=null;
  function darkInk(text,{maxWidth=238,maxHeight=112,cache=true}={}){
    const key=[text,maxWidth,maxHeight].join('|');
    if(cache&&inkCache.has(key))return inkCache.get(key);
@@ -112,12 +123,15 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
  function disposeGeometry(o){o.traverse?.(p=>{if(p.isMesh){solids.delete(p);if(geometries.has(p.geometry)){p.geometry.dispose();geometries.delete(p.geometry);}}});o.removeFromParent();}
  function clearHardware(){for(const o of [...hardware.children])disposeGeometry(o);}
  function clearPreview(){preview.visible=false;previewId=null;}
- function color(id){
-   if(!colorMap.has(id))colorMap.set(id,palette[nextColor++%palette.length]);return colorMap.get(id);
+ function paintSlot(id){
+   // Standalone may have spent many edits in flat mode; that real board
+   // owns its paint ledger. In the walk-through hall the table owns it.
+   const n=paintSlotFor?.(id);
+   return Number.isInteger(n)&&n>=0&&n<palette.length?n:colorMap.get(id);
  }
- function makePiece(p){
+ function makePiece(p,slot){
    const group=new T.Group();group.name='fraction strip '+p.id;bars.add(group);
-   const paint=m(color(p.id),.55),body=mesh(group,'actual fraction strip body '+p.id,rounded(p.length*U,PIECE_H,PIECE_D,.0036,.0013),paint,0,0,0);
+   const paint=m(palette[slot],.55),body=mesh(group,'actual fraction strip body '+p.id,rounded(p.length*U,PIECE_H,PIECE_D,.0036,.0013),paint,0,0,0);
    body.userData.fractionPiece=p.id;
    // Keep every actual strip identifiable even when the palette repeats.
    // On the one-cell face the unchanged length ink is shifted to the
@@ -126,7 +140,7 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
    const single=p.length===1;
    const ink=print(group,'actual strip length ink '+p.id,String(p.length),Math.min(.064,p.length*U-.007),.041,single?.014:0,0,PIECE_D/2+.00015);
    const idInk=print(group,'actual strip id ink '+p.id,p.id.toUpperCase(),single?.034:.047,.019,single?-.017:-p.length*U/2+.029,single?0:-.003,PIECE_D/2+.00015,{maxWidth:224,maxHeight:102,cache:false});
-   return {group,body,ink,idInk,paint,length:p.length};
+   return {group,body,ink,idInk,paint,slot,length:p.length};
  }
  function disposePiece(entry){
    disposeGeometry(entry.group);entry.paint.dispose();materials.delete(entry.paint);
@@ -173,13 +187,16 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
    if(snapshot?.kind!=='fraction'||!lay||!a?.ok||
       !rails.every(k=>a.tracks?.[k]?.whole===st[k]&&a.tracks[k].occupancy?.length===st[k]))return false;
    if(snapshot!==current)clearPreview();
-   if(lastEpoch!==snapshot.epoch){colorMap.clear();nextColor=0;for(const p of pieceMap.values())disposePiece(p);pieceMap.clear();lastEpoch=snapshot.epoch;}
+   if(lastEpoch!==snapshot.epoch){colorMap.clear();for(const p of pieceMap.values())disposePiece(p);pieceMap.clear();lastEpoch=snapshot.epoch;}
    if(lastBoard!==st){
      clearPreview();
-     for(const [id,p] of pieceMap)if(!st.pieces.some(q=>q.id===id)){disposePiece(p);pieceMap.delete(id);colorMap.delete(id);}
+     for(const [id,p] of pieceMap)if(!st.pieces.some(q=>q.id===id)){disposePiece(p);pieceMap.delete(id);}
+     syncPaintSlots(st.pieces,colorMap);
      for(const p of st.pieces){
        let entry=pieceMap.get(p.id);if(entry&&entry.length!==p.length){disposePiece(entry);pieceMap.delete(p.id);entry=null;}
-       if(!entry){entry=makePiece(p);pieceMap.set(p.id,entry);}
+       const slot=paintSlot(p.id);
+       if(!entry){entry=makePiece(p,slot);pieceMap.set(p.id,entry);}
+       else if(entry.slot!==slot){entry.paint.color.set(palette[slot]);entry.slot=slot;}
        const q=lay.pieces[p.id];entry.group.position.set((q.left+q.right)/2,by+q.y,FRONT+PIECE_D/2);
        entry.body.userData.track=p.track;entry.body.userData.start=p.start;entry.body.userData.length=p.length;
      }
@@ -309,7 +326,10 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
  function beginPlacement(snapshot,frame){
    const h=pick(snapshot,frame),p=h&&snapshot.board.pieces.find(p=>p.id===h.id),q=p&&lastLayout?.pieces[p.id];
    if(!p||!q)return null;
-   return Object.freeze({id:p.id,snapshot,offset:Math.max(0,Math.min(p.length,(h.point.x-q.left)/U)),scene:frame.scene,
+   // Retain the depth of the same genuine picked surface. In an angled
+   // perspective a rod's visible front and the magnetic mounting face
+   // are separated by its actual thickness, not a screen-pixel gain.
+   return Object.freeze({id:p.id,snapshot,offset:Math.max(0,Math.min(p.length,(h.point.x-q.left)/U)),gripDepth:h.point.z,scene:frame.scene,
      world:frame.camera.matrixWorld.clone(),lens:frame.camera.projectionMatrix.clone(),
      rect:{left:frame.rect.left,top:frame.rect.top,width:frame.rect.width,height:frame.rect.height}});
  }
@@ -317,10 +337,14 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
    if(!plan||plan.snapshot!==current||plan.scene!==frame?.scene||!frame.camera?.matrixWorld.equals(plan.world)||!frame.camera?.projectionMatrix.equals(plan.lens)||
       !['left','top','width','height'].every(k=>Math.abs(frame.rect?.[k]-plan.rect[k])<.01))return null;
    const h=rayFor(plan.snapshot,frame);if(!h)return null;
-   // Use the real mounting plane, not a screen-pixel gain. The first hit
-   // already belongs to solid apparatus, so an intervening object cannot
-   // authorize a placement through the front of the hall.
-   const normal=V(0,0,1).transformDirection(active.matrixWorld),plane=new T.Plane().setFromNormalAndCoplanarPoint(normal,active.localToWorld(V(0,0,FRONT))),
+   // Use a plane parallel to the real magnetic backboard at the depth of
+   // the held physical face. Intersecting the lower mounting plane here
+   // would subtract a surface-grab offset from a different perspective
+   // depth and can snap to the neighbouring cell in an oblique view.
+   // The first visible solid hit above remains mandatory: an intervening
+   // object can never authorize placement through the apparatus.
+   if(!Number.isFinite(plan.gripDepth))return null;
+   const normal=V(0,0,1).transformDirection(active.matrixWorld),plane=new T.Plane().setFromNormalAndCoplanarPoint(normal,active.localToWorld(V(0,0,plan.gripDepth))),
      point=ray.ray.intersectPlane(plane,V());
    if(!point)return null;const p=active.worldToLocal(point);
    const z=Object.values(lastLayout.zones).find(z=>p.y-by<=z.top-.075&&p.y-by>=z.bottom+.013&&p.x>=z.left-1e-8&&p.x<=z.right+1e-8);
@@ -336,7 +360,11 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
    if(!ghost||ghost.userData.length!==p.length){if(ghost)disposeGeometry(ghost);ghost=mesh(preview,'uncommitted movable strip preview',rounded(p.length*U,PIECE_H,PIECE_D,.0036,.0013),ghostM,0,0,0,false);ghost.userData.length=p.length;}
    const left=target.track==='bank'?Math.min(X+16*U-p.length*U,Math.max(X,target.local?.x-plan.offset*U)):X+target.start*U;
    if(!Number.isFinite(left))return false;
-   ghost.position.set(left+p.length*U/2,Math.max(by+z.bottom+.035,Math.min(by+z.top-.082,target.local?.y??by+z.firstY)),FRONT+.044);
+   // The captured physical face, not a hovering plane, determines the
+   // exact snapped X. Keep the same translucent 16 mm strip and current
+   // valid lane; lift it just 0.8 mm above its eventual mounting depth so
+   // overlapping strip/print remains visible without a perspective jump.
+   ghost.position.set(left+p.length*U/2,Math.max(by+z.bottom+.035,Math.min(by+z.top-.082,target.local?.y??by+z.firstY)),FRONT+PIECE_D/2+.0008);
    preview.visible=true;previewId=p.id;return true;
  }
  // The teaching eye stays at the original Walker position. A separate
@@ -401,6 +429,6 @@ function build(T,tableRoot,{core,makeCanvas=()=>g.document.createElement('canvas
      feet:feet.slice(),posts:posts.slice(),braces:braces.slice(),pieces:[...pieceMap].map(([id,p])=>({id,body:p.body,group:p.group,ink:p.ink})),
      hardware,preview,previewId,unit:U,front:FRONT,boardCenterY:by,resources:{geometries:geometries.size,materials:materials.size,textures:textures.size,colors:colorMap.size,pieces:pieceMap.size}})};
 }
-const api=Object.freeze({build,layout,UNIT:U});
+const api=Object.freeze({build,layout,syncPaintSlots,UNIT:U});
 if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceLiveFractionStage=api;
 })(globalThis);

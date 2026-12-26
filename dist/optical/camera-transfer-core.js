@@ -120,6 +120,14 @@
     return result;
   }
 
+  // One millimetre of sensor travel or pupil radius. Retain any exact
+  // sub-mark offset the teacher entered, even after many round trips.
+  function nextMark(result,key,direction){
+    const model=live.get(result);
+    if(!model||(key!=='a'&&key!=='s')||(direction!==-1&&direction!==1))return null;
+    const [low,high]=bound[key],n=model.raw[key]+BigInt(direction)*Q/10n;
+    return textOf(ratio(n<low?low:n>high?high:n,Q));
+  }
   function commit(previous,patch){
     if(!live.has(previous))return freeze({...err('params','invalid-previous','当前没有可保留的有效相机参数。'),solution:null});
     if(!object(patch))return freeze({...err('params','invalid-input','请填写一组照相机参数。'),solution:previous});
@@ -156,5 +164,5 @@
   }
 
   return freeze({defaults,limits,uMin,uMax,sMin,sMax,fMin,fMax,aMin,aMax,screenHalf,targetHalf,targetMark,
-    focusTolerance,solve,commit,project});
+    focusTolerance,solve,commit,project,nextMark});
 });

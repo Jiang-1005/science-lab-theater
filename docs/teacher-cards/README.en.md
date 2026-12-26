@@ -8,6 +8,19 @@ Grade and stage labels follow the [existing experiment catalog](../../dist/plaza
 
 ## Physics
 
+- [Which two of four photographs form a fair comparison?](camera-pair-identity.en.md) · Middle school
+
+- [Does a wider spectrum on the screen always mean greater angular dispersion?](prism-screen-angle.en.md) · Middle school
+
+- [Does a heavier block of the same size experience greater buoyancy?](buoyancy-mass-liquid.en.md) · Middle school
+
+- [Does a heavier box slide faster?](incline-double-mass.en.md) · High school
+
+- [Can increasing photon flux always eject electrons?](photoelectric-frequency-flux.en.md) · High school
+
+- [Why does the same light eject electrons from one material but not another?](photoelectric-work-function.en.md) · High school
+
+- [Can friction be nonzero while the block is stationary?](friction-static-sliding.en.md) · Middle school
 - [Focused image, incomplete screen?](imaging-clipped.en.md) · Middle school
 - [Parallel glass: thickness and lateral shift](parallel-glass.en.md) · Middle school / High school
 - [Does a heavier pendulum swing faster?](pendulum-mass.en.md) · High school
@@ -28,7 +41,13 @@ Grade and stage labels follow the [existing experiment catalog](../../dist/plaza
 
 - [Total momentum zero, but both carts are moving?](cart-zero-momentum.en.md) · High school
 
+- [Why don’t the two meters connect to the same place?](meter-wire-rocker.en.md) · Middle school
+
+- [If mass doubles, does density double?](density-same-ratio.en.md) · Middle school
+
 ## Chemistry
+
+- [Does clearer filtrate mean the dissolved salt is gone?](filtration-dissolved-salt.en.md) · Middle school / Primary grades 3–4 (filtration observation only)
 
 - [Does a polar bond make a polar molecule?](molecule-polarity.en.md) · High school
 - [How many atoms belong to one unit cell?](crystal-shares.en.md) · High school
@@ -40,13 +59,18 @@ Grade and stage labels follow the [existing experiment catalog](../../dist/plaza
 
 ## Biology
 
+- [Does different staining prove an effect of light?](leaf-light-control.en.md) · Middle school
 - [Observe, then revise the cell model](cell-hypothesis.en.md) · Middle school
-- [Move the specimen, not the magnification](microscope-traverse-near.en.md) · Middle school / Primary school
+- [Move the specimen, not the magnification](microscope-traverse-near.en.md) · Middle school / Primary grades 5–6 (virtual observation only)
 - [Match the cell key to the structure](cell-color-key.en.md) · Middle school
 
 - [Does a smaller chest always mean outward airflow?](chest-airflow-reversal.en.md) · Middle school
 
+- [One replication, two divisions: why one set per final cell?](meiosis-counting.en.md) · High school
+
 ## Primary science
+
+- [Why are not all loads reading about 2 N safe for the same meter?](force-meter-range.en.md) · Grades 5–6
 
 - [Which cup reaches 9 g first?](stir-first-crossing.en.md) · Grades 3–4 (suggested)
 - [Why does temperature plateau during boiling?](boiling-plateau.en.md) · Grades 3–4 (virtual boiling observation only) / middle school
@@ -55,11 +79,35 @@ Grade and stage labels follow the [existing experiment catalog](../../dist/plaza
 
 - [Double the distance: how long to reach the same temperature?](heat-distance-square.en.md) · Grades 5–6
 
+- [Where do the droplets outside a cold cup come from?](condensation-controlled.en.md) · Primary grades 5–6
+
+- [Why is the same rod’s shadow shorter at noon?](day-shadow-ruler.en.md) · Primary grades 3–4
+- [Why are two half Moons bright on opposite sides?](moon-phase-quarter-pair.en.md) · Primary grades 5–6
+- [If air occupies space, does no water enter a sealed cup?](trapped-air-waterline.en.md) · Primary grades 3–4
+
 ## Mathematics
+
+- [Does bundling ten rods change the total?](place-value-exchange.en.md) · Primary grades 1–2
 
 - [Same half, different whole](fraction-halves.en.md) · Grades 3–4
 - [Same letters, different cube net](cube-net-neighbours.en.md) · Grades 5–6
 
+- [Why doesn’t a corner have a common tangent?](secant-moving-base.en.md) · High school
+
+- [What changes when only slope or intercept changes?](linear-slope-intercept.en.md) · Middle school
+
+- [How does wheel diameter affect one revolution?](circle-roll-ratio.en.md) · Primary grades 5–6 (suggested)
+
 ## Geography
 
+- [Same uplift, different condensation conditions?](cold-front-dew-point.en.md) · High school
 - [Same solar elevation, same local solar time?](earth-symmetric-altitude.en.md) · Middle school
+
+## Information technology
+
+- [Is the last arrival the freshest reading?](sensor-freshness.en.md) · Middle school
+- [Same accuracy, different choice?](ai-reliability-cost.en.md) · High school
+
+## Technology
+
+- [The water level changed. Why is the pump still off?](water-held-sample.en.md) · High school

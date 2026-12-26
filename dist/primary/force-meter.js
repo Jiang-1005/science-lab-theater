@@ -10,6 +10,48 @@
   let state=Core.initial(),q=Core.solve(state),stage=null,view='orbit',camera={...Zoom.DEFAULT,...proto};
   let frame=0,drag=null,show=false,rows=[],parked=null,webglEpoch=0,viewBeforeLoss='orbit',presented=null;
   const pointers=new Map();
+  let massViewBack=null,tagDown=null,tagTap=null,lastTagAction=null;
+  function leaveMassView(){
+    tagDown=tagTap=null;
+    if(!massViewBack)return false;
+    camera=massViewBack;massViewBack=null;presented=null;return true;
+  }
+  function toggleMassView(tag){
+    if(!tag||!pageActive()||!stage||view!=='orbit'||drag||pointers.size)return false;
+    if(!leaveMassView()){
+      massViewBack=camera;
+      camera={azimuth:tag.azimuth,elevation:6,zoom:1,massTag:tag};presented=null;
+    }
+    sync();queue();return true;
+  }
+  const tTime=e=>Number.isFinite(e.timeStamp)?e.timeStamp:performance.now();
+  function beginTag(e){
+    const end=()=>{tagDown=tagTap=null;};
+    if(!pageActive()||view!=='orbit'||!stage||drag||pointers.size||e.isPrimary===false||e.button!==0||
+       (Number.isFinite(e.buttons)&&e.buttons!==1)||e.ctrlKey||e.metaKey||e.altKey){end();return;}
+    const tag=stage.tagAt?.(e.clientX,e.clientY,q,camera,selectedLoad());
+    if(!tag){end();return;}
+    tagDown={tag,owner:e.pointerId,source:e.pointerType||'mouse',x:e.clientX,y:e.clientY,time:tTime(e),
+      q,camera,body:selectedLoad(),rect:zeroRect(),full:ownFullscreen()};
+  }
+  function collectTag(e){
+    const d=tagDown;
+    if(e?.type==='lostpointercapture'&&d?.owner===e.pointerId&&node.hasPointerCapture?.(d.owner))return null;
+    if(!d){if(!e||e.type==='pointercancel')tagTap=null;return null;}
+    if(!e||e.pointerId!==d.owner||e.type!=='pointerup'){tagDown=tagTap=null;return null;}
+    tagDown=null;
+    const end=tTime(e),r=zeroRect();
+    if(e.isPrimary===false||e.button!==0||(Number.isFinite(e.buttons)&&e.buttons!==0)||
+       d.q!==q||d.camera!==camera||d.full!==ownFullscreen()||d.body!==selectedLoad()||
+       !d.rect||!r||d.rect.some((v,i)=>v!==r[i])||!pageActive()||
+       end<d.time||end-d.time>390||Math.hypot(e.clientX-d.x,e.clientY-d.y)>6){tagTap=null;return null;}
+    const a=tagTap;
+    if(a&&a.q===q&&a.camera===camera&&a.body===d.body&&a.tag.side===d.tag.side&&a.source===d.source&&
+       a.full===d.full&&a.rect.every((v,i)=>v===r[i])&&end>=a.end&&end-a.end<=440&&Math.hypot(a.x-d.x,a.y-d.y)<=12){
+      tagTap=null;return {tag:d.tag,q,camera,body:d.body,x:e.clientX,y:e.clientY,time:end};
+    }
+    tagTap={...d,end};return null;
+  }
   let pageAway=false,pageEpoch=0;
   const pageActive=()=>!pageAway&&!document.hidden&&document.visibilityState!=='hidden'&&document.visibilityState!=='prerender';
   try{stage=globalThis.ForceMeterStage?.create(canvas)??null;}catch(_){}
@@ -36,7 +78,7 @@
     if(!valid)presented=null;
     return valid;
   }
-  const canRead=()=>observed()&&presented.risk!=='edge'&&presented.risk!=='cropped';
+  const canRead=()=>observed()&&presented.risk!=='edge'&&presented.risk!=='cropped'&&presented.risk!=='occluded';
   function readout(){
     if(!q.recordable||!Number.isFinite(q.needle)||!Number.isFinite(q.estimate))return '';
     const steps=q.needle/q.division,near=Math.abs(steps-Math.round(steps))<1e-7;
@@ -52,6 +94,7 @@
     if(stage&&view==='orbit'){
       const risk=stage.readingRisk?.(q,camera);
       if(risk==='cropped')return ['零刻度或指针已不在画内。点「正面读针」再数格。','ready'];
+      if(risk==='occluded')return ['台面挡住了刻度和针尖。转回表盘，或点「正面读针」。','caution'];
       if(risk==='edge')return ['这个角度看不清刻度。点「正面读针」再数格。','ready'];
       if(risk==='parallax'||Math.abs(Orbit.angles(camera).elevation)>=32)
         return ['斜看有视差。点「正面读针」再数格。','ready'];
@@ -82,8 +125,8 @@
     reword(id('angle'),stage?(view==='orbit'?Math.round(actual.azimuth)%360+'° · 俯仰 '+Math.round(actual.elevation)+'°':'固定正面'):'2D 正面');
     const physical=!!stage&&view==='orbit';canvas.hidden=!physical;svg.toggleAttribute('hidden',physical);
     const hint=id('hint');
-    if(hint)reword(hint,physical?(Math.abs(actual.elevation)>82?'拖画面环视 · 用按钮操作挂件':'拖画面环视 · 拖台面挂件上钩'):(stage?'固定正面 · 适合读针':'3D 未启用 · 正面可操作'));
-    const label=physical?'弹簧测力计观察台。拖画面或按方向键从上下左右环视；挂件可拖到挂钩。':'弹簧测力计正面。用选表、调零、挂上和取下按钮操作。';
+    if(hint)reword(hint,physical?(massViewBack?'挂件铭牌 · 双击牌或按 Esc 返回':Math.abs(actual.elevation)>82?'拖画面环视 · 用按钮操作挂件':'拖挂件上钩 · 双击铭牌近看'):(stage?'固定正面 · 适合读针':'3D 未启用 · 正面可操作'));
+    const label=physical?(massViewBack?'挂件铭牌近观。方向键环视；再次双击铭牌、按回车或 Esc 返回原机位。':'弹簧测力计观察台。拖画面或用方向键环视；挂件可拖到挂钩。双击可见的铭牌，或按回车近看。'):'弹簧测力计正面。用选表、调零、挂上和取下按钮操作。';
     if(node.getAttribute('aria-label')!==label)node.setAttribute('aria-label',label);
   }
   function emit(){
@@ -126,7 +169,7 @@
   function clearFeedback(){msg.hidden=true;id('read-input').value='';show=false;}
   function step(type,value){
     const next=Core.step(state,{type,value});
-    if(next!==state){state=next;q=Core.solve(state);clearFeedback();}
+    if(next!==state){leaveMassView();state=next;q=Core.solve(state);clearFeedback();}
     sync();queue();
   }
   const zero=(n)=>step('trim',Math.round((q.trim+n*(q.trimStep??q.division))*10)/10);
@@ -148,8 +191,9 @@
     reword(msg,words);msg.hidden=false;
   }
   function rotate(x,y){camera=Orbit.turn(camera,x,y);sync();queue();}
-  function mode(next){release();if(parked)viewBeforeLoss=next;view=stage?next:'side';sync();queue();}
+  function mode(next){leaveMassView();release();if(parked)viewBeforeLoss=next;view=stage?next:'side';sync();queue();}
   function start(e){
+    beginTag(e);
     if(!pageActive()||e.button!==0||drag||pointers.size>=2)return;
     const p=[e.clientX,e.clientY],kind=view==='side'?(!q.loaded&&e.target.closest?.('[data-zero]')?'zero':null):stage&&!pointers.size?stage.pick?.(...p):null;
     if(kind==='pickup'&&(!q.loaded||q.attached)){
@@ -202,6 +246,7 @@
     d.x=p[0];d.y=p[1];return true;
   }
   function move(e){
+    if(tagDown&&e.pointerId===tagDown.owner&&Math.hypot(e.clientX-tagDown.x,e.clientY-tagDown.y)>6)tagDown=tagTap=null;
     const p=[e.clientX,e.clientY];
     if(drag?.id===e.pointerId){
       if(drag.kind==='zero'){
@@ -220,6 +265,7 @@
   }
   function release(e){
     // A view or focus handoff may happen before the browser's implicit pointerup release.
+    const tagResult=collectTag(e);
     const relinquish=e?[]:[...pointers.keys(),...(drag?[drag.id]:[])];
     if(drag&&(!e||drag.id===e.pointerId)){
       const d=drag;
@@ -236,19 +282,20 @@
     if(e)pointers.delete(e.pointerId);else pointers.clear();
     if(!drag&&!pointers.size)node.classList.remove('is-holding');
     for(const id of relinquish){try{if(node.hasPointerCapture?.(id))node.releasePointerCapture(id);}catch(_){}}
+    if(tagResult&&tagResult.q===q&&tagResult.camera===camera&&tagResult.body===selectedLoad()&&toggleMassView(tagResult.tag))lastTagAction=tagResult;
     queue();
   }
-  function yieldGesture(){if(drag||pointers.size)release();}
+  function yieldGesture(){tagDown=tagTap=null;if(drag||pointers.size)release();}
   node.addEventListener('blur',yieldGesture);
   id('meter').addEventListener('change',e=>{yieldGesture();step('meter',e.target.value);});
-  id('load').addEventListener('change',()=>{yieldGesture();if(q.loaded)detach();else queue();});
+  id('load').addEventListener('change',()=>{leaveMassView();yieldGesture();if(q.loaded)detach();else queue();});
   id('attach').addEventListener('click',attach);id('detach').addEventListener('click',detach);
   id('zero-minus').addEventListener('click',()=>zero(-1));id('zero-plus').addEventListener('click',()=>zero(1));
   id('read-form').addEventListener('submit',checkReading);
   id('reveal').addEventListener('change',e=>{show=canRead()&&e.target.checked;sync();queue();});
   id('clear').addEventListener('click',()=>{rows=[];id('log').replaceChildren();id('journal').hidden=true;(canRead()?id('read-input'):q.loaded?id('detach'):id('attach')).focus();});
   id('orbit').addEventListener('click',()=>mode('orbit'));id('side').addEventListener('click',()=>mode('side'));
-  id('view-reset').addEventListener('click',()=>{camera={...Zoom.DEFAULT,...proto};mode('orbit');});
+  id('view-reset').addEventListener('click',()=>{if(leaveMassView()){sync();queue();return;}camera={...Zoom.DEFAULT,...proto};mode('orbit');});
   id('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){reword(note,'当前浏览器不允许全屏。');}});
   id('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
   let inOwnFullscreen=ownFullscreen();
@@ -259,6 +306,15 @@
   });
   node.addEventListener('pointerdown',start);node.addEventListener('pointermove',move);
   for(const k of ['pointerup','pointercancel','lostpointercapture'])node.addEventListener(k,release);
+  // Pointer pairs cover touch and pen even when pointerdown suppressed
+  // native dblclick. An accessibility/native-only double activation also works.
+  node.addEventListener('dblclick',e=>{
+    if(!pageActive()||view!=='orbit'||!stage||drag||pointers.size||e.button!==0||e.ctrlKey||e.altKey||e.metaKey)return;
+    const t=tTime(e),a=lastTagAction;
+    if(a&&t>=a.time&&t-a.time<460&&Math.hypot(e.clientX-a.x,e.clientY-a.y)<=12){e.preventDefault();return;}
+    const tag=stage.tagAt?.(e.clientX,e.clientY,q,camera,selectedLoad());
+    if(tag&&toggleMassView(tag)){lastTagAction={time:t,x:e.clientX,y:e.clientY};e.preventDefault();}
+  });
   window.addEventListener('blur',()=>release());
   function retirePageObservation(){
     pageEpoch++;presented=null;release();
@@ -272,7 +328,7 @@
     else {sync();queue();}
   });
   canvas.addEventListener('webglcontextlost',e=>{
-    e.preventDefault();webglEpoch++;presented=null;
+    e.preventDefault();webglEpoch++;presented=null;leaveMassView();
     if(stage){parked=stage;viewBeforeLoss=view;stage=null;}
     const focused=document.activeElement;
     release();view='side';sync();queue();
@@ -289,6 +345,11 @@
   });
   node.addEventListener('keydown',e=>{
     if(!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.key==='Escape'&&massViewBack&&!e.repeat){if(leaveMassView()){e.preventDefault();sync();queue();}return;}
+    if(e.key==='Enter'&&!e.repeat&&!drag&&!pointers.size){
+      if(massViewBack){leaveMassView();sync();queue();e.preventDefault();return;}
+      const tag=stage.visibleTag?.(q,camera,selectedLoad());if(tag&&toggleMassView(tag))e.preventDefault();return;
+    }
     const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,8],ArrowDown:[0,-8]}[e.key];
     if(d){rotate(...d);e.preventDefault();}
   });

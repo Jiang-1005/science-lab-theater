@@ -17,6 +17,8 @@
   'use strict';
   const BOX=[416,211];
   const IDS=['A','B','C'];
+  const PACKET_TOP=48,PACKET_WIDTH=50,PACKET_HEIGHT=74;
+  const packetX=i=>125+i*55;
   const NUM=Number.isFinite;
   const ESC=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const pickID=x=> IDS.includes(x)?x:null;
@@ -89,12 +91,12 @@
   function diagram(m,prefix='ss-e'){
     if(!m?.ok||!/^[-\w]+$/.test(prefix))return '';
     const {ink,dim,line,accent}=palette, packets=m.packets.map((p,i)=>{
-      const [fill,marker]=palette[p.id], x=125+i*55;
+      const [fill,marker]=palette[p.id], x=packetX(i);
       const label=p.sample?p.id+'，采样 '+time(p.sample.sampledAt)+'，'+temp(p.sample.value,p.sample.unit)+'，'+states[p.status]:p.id+'，待采样';
       const action=m.interactive?' role="button" tabindex="0" aria-pressed="'+p.selected+'"':'';
-      return '<g class="ss-evidence-packet" transform="translate('+x+' 48)" data-sensor-packet="'+p.id+'" data-sensor-status="'+p.status
+      return '<g class="ss-evidence-packet" transform="translate('+x+' '+PACKET_TOP+')" data-sensor-packet="'+p.id+'" data-sensor-status="'+p.status
         +'" aria-label="'+ESC(label)+'"'+action+'>'
-        +'<rect class="ss-evidence-packet-border" width="50" height="74" rx="7" fill="'+(p.sample?fill:'#fffefa')+'" stroke="'
+        +'<rect class="ss-evidence-packet-border" width="'+PACKET_WIDTH+'" height="'+PACKET_HEIGHT+'" rx="7" fill="'+(p.sample?fill:'#fffefa')+'" stroke="'
         +(p.selected?'#1d6757':line)+'" stroke-width="'+(p.selected?'2.6':'1.2')+'"'+(!p.sample?' stroke-dasharray="3 3"':'')+'/>'
         +'<g transform="translate(5 5)">'+glyph(p.id,marker)+'</g>'
         +'<text x="30" y="18" font-size="16" font-weight="800" text-anchor="middle">'+p.id+'</text>'
@@ -105,6 +107,11 @@
     }).join('');
     const t=m.current?m.current.value.toFixed(1):'—';
     const rxText=m.current?m.current.id+' · '+time(m.current.sampledAt):(m.counts.arrivals?'实收记录如下':'待接收');
+    // Display the last completed receipt, not the in-flight packet nor
+    // latest sampledAt. Keep the same 3D instrument rule and existing tally.
+    const receipt=m.summary?m.rows.at(-1):null;
+    const receiptId=receipt?'末到 '+receipt.id+(receipt.duplicate?' · 重到':''):'末到 —';
+    const receiptTime=receipt?time(receipt.receivedAt):'—';
     return '<defs>'
       +'<linearGradient id="'+prefix+'-wall" x2="0" y2="1"><stop stop-color="#fcfff8"/><stop offset="1" stop-color="#eaf2ec"/></linearGradient>'
       +'<linearGradient id="'+prefix+'-enclosure" x2="0" y2="1"><stop stop-color="#f6faf9"/><stop offset="1" stop-color="#cfdfdf"/></linearGradient>'
@@ -126,7 +133,7 @@
       +'<g opacity=".8" stroke="'+line+'" stroke-width="1.7">'+sensorVent(64,6)+'</g>'
       +'<circle cx="42" cy="133" r="6.3" fill="#f6fcf6" stroke="'+dim+'"/><path d="M42 129v4" stroke="'+accent+'" stroke-width="1.4"/>'
       +'<path d="M117 145h194" stroke="#4f7e73" fill="none" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#'+prefix+'-arrow)"/>'
-      +'<g data-sensor-motion="true" visibility="hidden" display="none" transform="translate(122 145)" aria-hidden="true"><circle r="8.5" fill="#f9fffb" stroke="#286759" stroke-width="2"/><path d="M-2 -3 3 0 -2 3" fill="none" stroke="#286759" stroke-width="1.7"/></g>'
+      +'<g data-sensor-motion="true" visibility="hidden" display="none" transform="translate(150 132)" aria-hidden="true"><rect data-sensor-motion-body="true" x="-10" y="-9" width="20" height="18" rx="3.4" fill="#f9fffb" stroke="#286759" stroke-width="1.4"/><text data-sensor-motion-letter="true" x="0" y="4.5" fill="#286759" font-size="13.5" font-weight="800" text-anchor="middle"></text></g>'
       +packets
       +'<rect x="311" y="44" width="100" height="115" rx="11" fill="#adc5c5" stroke="'+line+'" stroke-width="1.4"/>'
       +'<rect x="312" y="40" width="96" height="114" rx="9" fill="url(#'+prefix+'-enclosure)" stroke="'+dim+'" stroke-width="1.6"/>'
@@ -135,8 +142,9 @@
       +'<text x="359" y="88" font-size="17.2" text-anchor="middle" font-weight="780" data-sensor-readout="temperature">'
         +ESC(t)+(m.current?'<tspan dx="3" font-size="9">'+ESC(m.current.unit)+'</tspan>':'')+'</text>'
       +'<text x="360" y="102" font-size="11.5" text-anchor="middle" data-sensor-readout="latest-sample">'+ESC(rxText)+'</text>'
-      +'<text x="360" y="126" font-size="11" text-anchor="middle" data-sensor-readout="arrival-count" data-value="'+m.counts.arrivals+'">到达 '+m.counts.arrivals+' 次</text>'
-      +'<text x="360" y="141" font-size="10.6" text-anchor="middle" data-sensor-readout="received-count" data-value="'+m.counts.received+'">不同包 '+m.counts.received+' 个</text>'
+      +'<text x="360" y="125" font-size="11" font-weight="700" text-anchor="middle" data-sensor-readout="last-arrived" data-id="'+(receipt?receipt.id:'')+'" data-duplicate="'+(receipt?.duplicate===true)+'">'+ESC(receiptId)+'</text>'
+      +'<text x="360" y="137" font-size="11.5" text-anchor="middle" data-sensor-readout="last-receipt-time">'+ESC(receiptTime)+'</text>'
+      +'<text x="360" y="150" font-size="10.4" text-anchor="middle"><tspan data-sensor-readout="received-count" data-value="'+m.counts.received+'">'+m.counts.received+'/3 包</tspan> · <tspan data-sensor-readout="arrival-count" data-value="'+m.counts.arrivals+'">'+m.counts.arrivals+' 次</tspan></text>'
       +'<text x="68" y="190" text-anchor="middle" font-size="14" font-weight="760">采样器</text>'
       +'<text x="209" y="190" text-anchor="middle" font-size="14" font-weight="760">数据包</text>'
       +'<text x="360" y="190" text-anchor="middle" font-size="14" font-weight="760">接收器</text></g>';
@@ -147,16 +155,30 @@
   function patchMotion(svg,m,motion){
     const n=svg.querySelector?.('[data-sensor-motion]');
     if(!n)return;
-    const p=m.ok&&m.packets.find(t=>t.id===motion?.id&&['sent','received'].includes(t.status));
-    if(!p||!NUM(motion?.progress)){
+    const duplicate=motion?.duplicate===true;
+    const p=m.ok&&m.packets.find(t=>t.id===motion?.id&&t.status===(duplicate?'received':'sent'));
+    const body=n.querySelector?.('[data-sensor-motion-body]'),letter=n.querySelector?.('[data-sensor-motion-letter]');
+    if(!p||!NUM(motion?.progress)||!body||!letter){
       set(n,'visibility','hidden');
       set(n,'display','none');
       n.removeAttribute?.('data-sensor-motion-id');
+      n.removeAttribute?.('data-sensor-motion-duplicate');
+      if(letter&&letter.textContent!=='')letter.textContent='';
       return;
     }
     const f=Math.max(0,Math.min(1,motion.progress));
-    set(n,'transform','translate('+(122+178*f).toFixed(3)+' 145)');
+    // A schematic flight, not a measured network trajectory: its token is
+    // the actual selected source packet (or a resend copy), leaving that
+    // named card's own slot. The frozen received record does not move back.
+    const x=packetX(IDS.indexOf(p.id))+PACKET_WIDTH/2,exit=PACKET_TOP+PACKET_HEIGHT+10;
+    const laneY=exit+(145-exit)*Math.min(1,f/.25);
+    set(n,'transform','translate('+(x+(300-x)*f).toFixed(3)+' '+laneY.toFixed(3)+')');
     set(n,'data-sensor-motion-id',p.id);
+    set(n,'data-sensor-motion-duplicate',String(duplicate));
+    const [fill,ink]=palette[p.id];
+    set(body,'fill',fill);set(body,'stroke',ink);set(letter,'fill',ink);
+    if(duplicate)set(body,'stroke-dasharray','3 2');else body.removeAttribute?.('stroke-dasharray');
+    if(letter.textContent!==p.id)letter.textContent=p.id;
     set(n,'visibility','visible');
     set(n,'display','inline');
   }
@@ -167,6 +189,7 @@
     const html=diagram(m,prefix);
     const label=m.ok?'模拟采样到接收：已采样 '+m.counts.sampled+' 个，实收 '+m.counts.arrivals+' 次，涉及 '+m.counts.received+' 个不同数据包。'
       +(m.current?' 当前读数 '+temp(m.current.value,m.current.unit)+'，来自 '+m.current.id+'，采样 '+time(m.current.sampledAt)+'。':'')
+      +(m.summary?' 最后到达 '+m.summary.last.id+'，'+time(m.summary.last.receivedAt)+(m.rows.at(-1)?.duplicate?'，重复到达。':'。'):'')
       +(m.interactive?' 可用 Tab 进入数据包；按回车或空格选择。':''):m.reason;
     set(svg,'viewBox','0 0 '+BOX.join(' '));
     set(svg,'role',m.interactive?'group':'img');

@@ -6,7 +6,7 @@
   const fresh=()=>({azimuth:342,elevation:39});
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let result=C.solve(C.defaults,0), applied=result.params, entered=Object.fromEntries(keys.map(k=>[k,String(C.defaults[k])])), dirty=false, shot=null, bookedKeys=new Set(), sketch=fresh(), z=1, view='orbit', stage=null, drawId=0;
-  let focusBalance=null,parkedStage=null,restoreFrame=0,contextEpoch=0,painted3D=false, pending=null, presented=null, receipt=null;
+  let focusBalance=null,focusApparatus=false,parkedStage=null,restoreFrame=0,contextEpoch=0,painted3D=false, pending=null, presented=null, receipt=null;
   let pairMode=false,pairPose={azimuth:0,elevation:27.5},pairZoom=1,pairDrag=null,ruleFrame=null,returnView='orbit';
   try{stage=globalThis.MassStage?.create(canvas)??null;}catch(_){}
   const tell=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text;};
@@ -139,9 +139,10 @@
   const zeroRect=()=>{const b=frame.getBoundingClientRect();return [b.left,b.top,b.width,b.height].join(',');};
   function zeroDown(e){
     if(zeroPress){stopZero();return false;}
-    if(!stage||touches.size||view!=='orbit'||e.button!==0||e.isPrimary===false||e.ctrlKey||e.altKey||e.metaKey||!canZero())return false;
+    if(!stage||touches.size||view!=='orbit'||e.button!==0||e.isPrimary===false||e.ctrlKey||e.altKey||e.metaKey||!canZero()||
+       e.pointerType==='mouse'&&e.buttons!==1)return false;
     const k=stage.zeroKeyAt?.(e.clientX,e.clientY);if(!k)return false;
-    zeroPress={id:e.pointerId,k,q:result,last:zeroRect(),x:e.clientX,y:e.clientY};
+    zeroPress={id:e.pointerId,k,q:result,last:zeroRect(),x:e.clientX,y:e.clientY,mouse:e.pointerType==='mouse'};
     stage.setZeroKeyPressed?.(k);queue();
     try{frame.focus({preventScroll:true});frame.setPointerCapture(e.pointerId);}catch(_){}
     e.preventDefault();return true;
@@ -150,6 +151,10 @@
     if(zeroPress?.id!==e.pointerId)return false;
     const s=zeroPress;if(!canZero()||s.q!==result||s.last!==zeroRect()||frame.hasPointerCapture?.(s.id)===false){stopZero();return true;}
     const samples=e.getCoalescedEvents?.()||[];
+    // A secondary mouse button joining this physical key retires the
+    // primary press, even if the chord is released before the last up.
+    // The previous reference remains valid; touch and pen keep their path.
+    if(s.mouse&&(e.buttons!==1||samples.some(p=>Number.isFinite(p.buttons)&&p.buttons!==1))){stopZero();return true;}
     if([...samples,e].some(p=>Number.isFinite(p.clientX)&&Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)){
       // A drag is camera manipulation, not a click, even when it returns onto the key.
       zeroPress=null;stage?.setZeroKeyPressed?.(null);queue();touches.set(s.id,{x:s.x,y:s.y});return false;
@@ -157,7 +162,7 @@
   }
   function zeroUp(e,kind){
     if(zeroPress?.id!==e.pointerId)return false;
-    const s=zeroPress,commit=kind==='pointerup'&&e.button===0&&e.isPrimary!==false&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&s.q===result&&s.last===zeroRect()&&canZero()&&
+    const s=zeroPress,commit=kind==='pointerup'&&e.button===0&&(!s.mouse||e.buttons===0)&&e.isPrimary!==false&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&s.q===result&&s.last===zeroRect()&&canZero()&&
       frame.hasPointerCapture?.(s.id)!==false&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<=6&&!(e.getCoalescedEvents?.()||[]).some(p=>Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)&&stage?.zeroKeyAt?.(e.clientX,e.clientY)===s.k;
     stopZero();if(commit)setZero();return true;
   }
@@ -214,7 +219,7 @@
     selectSurface(front);
     if(!front&&canObserve(front)){
       try{
-        const rendered=stage.render({result,camera:pairMode?{...pairPose,zoom:pairZoom}:{...sketch,zoom:z,...(focusBalance?{balance:focusBalance}:{})},view:'orbit',amountRule:pairMode,scaleReference:refFrame(),progress:result.progress});
+        const rendered=stage.render({result,camera:pairMode?{...pairPose,zoom:pairZoom}:{...sketch,zoom:z,...(focusBalance?{balance:focusBalance,fitApparatus:focusApparatus}:{})},view:'orbit',amountRule:pairMode,scaleReference:refFrame(),progress:result.progress});
         if(rendered!==false&&rendered!==null){painted3D=true;markPresented();ruleFrame=pairMode?{q:result,pose:pairPose,zoom:pairZoom}:null;}
         else if(rendered===null){stopZero(false);endPair();touches.clear();}
         else{
@@ -375,7 +380,7 @@
   const zoom=(m,p)=>{stopZero();
     endPair();if(pairMode){pairZoom=clamp(pairZoom*m,.68,2.35);queue();return;}
     const next=clamp(z*m,.8,2.4);
-    if(next<=1)focusBalance=null;
+    if(next<=1){focusBalance=null;focusApparatus=false;}
     else if(z<=1&&p)focusBalance=stage?.balanceAt?.(p.x,p.y)??null;
     z=next;queue();
   };
@@ -423,8 +428,8 @@
     else if(e.key==='ArrowDown')turn(0,-n);
     else if(e.key==='+'||e.key==='=')zoom(1.13);
     else if(e.key==='-')zoom(1/1.13);
-    else if(e.key==='1'||e.key==='2'){if(pairMode)setPair(false,'orbit');focusBalance=e.key==='1'?'retained':'open';z=2.4;queue();}
-    else if(e.key==='Home'){if(pairMode){pairPose={azimuth:0,elevation:27.5};pairZoom=1;}else{sketch=fresh();focusBalance=null;z=1;}queue();}
+    else if(e.key==='1'||e.key==='2'){if(pairMode)setPair(false,'orbit');focusBalance=e.key==='1'?'retained':'open';focusApparatus=true;z=2.4;queue();}
+    else if(e.key==='Home'){if(pairMode){pairPose={azimuth:0,elevation:27.5};pairZoom=1;}else{sketch=fresh();focusBalance=null;focusApparatus=false;z=1;}queue();}
     else return;
     e.preventDefault();
   });
@@ -438,7 +443,7 @@
   function selectView(v){stopZero();setPair(false,v);view=v;lastEvidence='';selectSurface(isFront());queue();}
   $('orbit').addEventListener('click',()=>{if(stage)selectView('orbit');});
   $('front').addEventListener('click',()=>selectView('front'));
-  $('view-reset').addEventListener('click',()=>{stopZero();endPair();if(pairMode){pairPose={azimuth:0,elevation:27.5};pairZoom=1;}else{sketch=fresh();focusBalance=null;z=1;}queue();});
+  $('view-reset').addEventListener('click',()=>{stopZero();endPair();if(pairMode){pairPose={azimuth:0,elevation:27.5};pairZoom=1;}else{sketch=fresh();focusBalance=null;focusApparatus=false;z=1;}queue();});
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();stopZero();endPair();contextEpoch++;
     if(restoreFrame){cancelAnimationFrame(restoreFrame);restoreFrame=0;}

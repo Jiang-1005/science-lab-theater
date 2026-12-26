@@ -7,13 +7,25 @@
 })(globalThis,(root)=>{
   'use strict';
   const PI=Math.PI,TAU=2*PI,H=PI/2,TRACK=7.6,OBS=7,L=.6,RAIL_TOP=.081,WHEEL=.142,
-    WHEEL_Y=RAIL_TOP+WHEEL,VECTOR_GAIN=.435;
+    WHEEL_Y=RAIL_TOP+WHEEL,VECTOR_GAIN=.435,MOMENTUM_GAIN=.22;
   const defaults=Object.freeze({azimuth:348,elevation:22,zoom:1});
   const finite=(x,d)=>Number.isFinite(x)?x:d,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   const look={
-    a:{name:'A',body:'#e77833',guard:'#a84d1d',paper:'#fff1dd',dark:'#89360f',pale:'#f5b57b',arrow:'#b84a16',lane:.49,head:.918},
-    b:{name:'B',body:'#2b9e98',guard:'#156f70',paper:'#e1f7f1',dark:'#075b5a',pale:'#81cebf',arrow:'#066a68',lane:-.48,head:1.181}
+    a:{name:'A',body:'#e77833',guard:'#a84d1d',paper:'#fff1dd',dark:'#89360f',pale:'#f5b57b',arrow:'#b84a16'},
+    b:{name:'B',body:'#2b9e98',guard:'#156f70',paper:'#e1f7f1',dark:'#075b5a',pale:'#81cebf',arrow:'#066a68'}
   };
+  // All arrows remain genuine x-directed meshes. Only move their lanes
+  // across the track, perpendicular to the projected running direction.
+  // A fixed front lane used to cover A's engraved plate even at startup.
+  function vectorLanes(m){
+    const norm=Math.hypot(m[10],m[6]);
+    if(norm<1e-8)return [[1.025,0],[1.295,0]];
+    const ny=Math.abs(m[10])/norm,nz=(m[10]<0?m[6]:-m[6])/norm;
+    // Support bounds include the heaviest mass, outboard tyres, both
+    // index shoes and both rail scales. Reserve the full cone radius.
+    const offset=Math.max(.862*ny+.56*Math.abs(nz),.133*ny+.883*Math.abs(nz))+.154;
+    return [offset,offset+.27].map(d=>[ny*d,nz*d]);
+  }
   function create(canvas){
     const T=root.THREE,Orbit=root.BuoyancyOrbit;
     if(!T||!Orbit||!canvas||!root.document?.createElement)return null;
@@ -387,20 +399,24 @@
         }
         sprite.userData={cart:id,mass:q.mass,velocity:q.v,terminalVectorInterpretation:terminal?'last-observation':'actual',velocityFormatted:state};
       }
-      function apply(u,terminal,show){
+      function apply(u,terminal,show,momentum=false){
         cart.position.x=u.x;setMass(u.mass);const vel=u.v;
         cart.userData={cartId:id,centerMeters:u.x,lengthMeters:L*2,massKg:u.mass,signedVelocity:vel,modelNoWheelInertia:true};
         for(const w of wheelPods)w.rotation.z=-u.x/WHEEL;
-        const len=Math.abs(vel)*VECTOR_GAIN,d=Math.sign(vel),
-          visible=show&&d!==0&&len>0,y=texLook.head;
-        marker.visible=visible;marker.position.set(u.x,y,texLook.lane);
+        const quantity=momentum?u.momentum:vel,
+          len=Math.abs(quantity)*(momentum?MOMENTUM_GAIN:VECTOR_GAIN),d=Math.sign(quantity),
+          visible=show&&d!==0&&len>0;
+        marker.visible=visible;marker.position.x=u.x;
         if(visible){
           const h=Math.min(.158,len*.39),r=Math.min(.093,len*.27),shaftW=Math.min(.027,len*.17);
           shaft.scale.set(shaftW,Math.max(len-h,0),shaftW);shaft.position.x=d*(len-h)*.5;
           point.scale.set(r,h,r);point.position.x=d*(len-h*.5);
           point.rotation.z=-d*H;
         }
-        marker.userData={actualVelocity:vel,direction:d,length:len,drawingShowsSpeedNotMomentum:true,
+        marker.userData=momentum?{actualVelocity:vel,actualMomentum:u.momentum,momentumExact:u.momentumExact,
+          direction:d,length:len,quantity:'momentum',unit:'kg·m/s',commonGain:MOMENTUM_GAIN,
+          drawingShowsSpeedNotMomentum:false,visibleAccordingToCore:visible,falseZeroArrow:false}:
+          {actualVelocity:vel,direction:d,length:len,drawingShowsSpeedNotMomentum:true,
           visibleAccordingToCore:visible,falseZeroArrow:false};
         label(u,terminal);
       }
@@ -434,8 +450,10 @@
         railStart=focus?Math.max(-TRACK-.028,Math.min(a,b)-L-.43):-TRACK-.028,
         railFinish=focus?Math.min(TRACK+.028,Math.max(a,b)+L+.43):TRACK+.028,
         bounds=[[railStart,railFinish,-.578,.133,-.883,.881]];
-      for(const n of Object.values(cars)){
+      const lanes=vectorLanes(m);
+      for(const [i,n] of [cars.a,cars.b].entries()){
         const x=n.cart.position.x;
+        n.marker.position.set(x,...lanes[i]);
         bounds.push([x-L-.013,x+L+.013,RAIL_TOP-.011,.862,-.56,.56]);
         if(n.marker.visible){
           const a=x+n.marker.userData.direction*n.marker.userData.length,y=n.marker.position.y,z=n.marker.position.z;
@@ -493,20 +511,42 @@
       }
       return true;
     }
+    let gapReceipt=null,vectorReceipt=null;
+    const sameGapBox=(a,b)=>a&&b&&['left','top','width','height'].every(k=>Number.isFinite(a[k])&&a[k]===b[k]);
+    function gapBuffer(gl){
+      if(!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false)return null;
+      const a=[canvas.width,canvas.height,gl.drawingBufferWidth,gl.drawingBufferHeight];
+      return a.every(x=>Number.isFinite(x)&&x>1)?a:null;
+    }
     function render(o={}){
+      gapReceipt=vectorReceipt=null;
       const q=o.solution??o.snapshot??o.model;
       if(dead||q?.ok!==true||!q.carts?.a||!q.carts?.b)return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
         d=Math.min(root.devicePixelRatio||1,w>=860?1.46:1.67);
       if(w!==width||h!==height||d!==dpr){width=w;height=h;dpr=d;renderer.setPixelRatio(d);renderer.setSize(w,h,false);}
-      q0=q;for(const [id,obj] of Object.entries(cars))obj.apply(q.carts[id],q.ended===true,o.showVectors!==false);
+      const kind=o.vectorKind==='momentum'?'momentum':'velocity';
+      q0=q;for(const [id,obj] of Object.entries(cars))obj.apply(q.carts[id],q.ended===true,o.showVectors!==false,kind==='momentum');
       indicator.visible=q.touching===true;
       if(indicator.visible)indicator.position.x=(q.carts.a.x+q.carts.b.x)*.5;
       indicator.userData={touching:indicator.visible,observationalOnly:true,noForceEncoded:true};
       scene.userData={virtual:true,physicalPositionsFromCore:true,time:q.time,phase:q.phase,noEndpointBounce:true,
         observedCollision:q.observedCollision===true,independentlyMovingCarts:true};
       if(!stay(o,q))return false;
-      scene.updateMatrixWorld(true);ready=true;renderer.render(scene,cam);return true;
+      scene.updateMatrixWorld(true);ready=true;
+      const gapMode=o.view==='front'&&o.framing==='track'&&q.timeExact==='0',
+        rect=canvas.getBoundingClientRect?.(),gl=renderer.getContext?.(),
+        before=renderer.info?.render?.frame,buffer=gapBuffer(gl);
+      renderer.render(scene,cam);
+      const now=renderer.info?.render,after=gapBuffer(gl);
+      if(rect&&rect.width>1&&rect.height>1&&sameGapBox(rect,canvas.getBoundingClientRect?.())&&
+        !canvas.hidden&&!root.document?.hidden&&gl===renderer.getContext?.()&&buffer&&after&&buffer.every((v,i)=>after[i]===v)&&
+        Number.isFinite(before)&&now?.frame>before&&now.triangles>0){
+        vectorReceipt={q,kind,rect:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},gl,buffer,
+          matrix:cam.matrixWorld.clone(),projection:cam.projectionMatrix.clone()};
+        if(gapMode)gapReceipt=vectorReceipt;
+      }
+      return true;
     }
     function pick(clientX,clientY){
       if(dead||!ready||!Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
@@ -516,6 +556,28 @@
       uv.set(2*x/r.width-1,1-2*y/r.height);ray.setFromCamera(uv,cam);
       const q=ray.intersectObjects(blocker,false)[0];
       return q?.object?.userData?.cartId??null;
+    }
+    function vectorPresented(solution,kind){
+      const z=vectorReceipt,buffer=gapBuffer(z?.gl);
+      return !!z&&z.q===solution&&z.kind===kind&&!dead&&ready&&!canvas.hidden&&!root.document?.hidden&&
+        sameGapBox(z.rect,canvas.getBoundingClientRect?.())&&z.gl===renderer.getContext?.()&&buffer&&
+        buffer.every((v,i)=>v===z.buffer[i])&&cam.matrixWorld.equals(z.matrix)&&cam.projectionMatrix.equals(z.projection);
+    }
+    function gapGrip(solution,x,y){
+      const g=gapReceipt;
+      const valid=next=>{
+        const z=gapReceipt,box=canvas.getBoundingClientRect?.(),buffer=gapBuffer(z?.gl);
+        return !!z&&z.q===next&&next?.timeExact==='0'&&!dead&&ready&&!canvas.hidden&&!root.document?.hidden&&
+          sameGapBox(g?.rect,box)&&sameGapBox(z.rect,box)&&g.kind===z.kind&&g.gl===z.gl&&z.gl===renderer.getContext?.()&&buffer&&
+          buffer.every((v,i)=>v===z.buffer[i])&&z.matrix.equals(g.matrix)&&z.projection.equals(g.projection)&&
+          cam.matrixWorld.equals(z.matrix)&&cam.projectionMatrix.equals(z.projection);
+      };
+      if(!g||!valid(solution))return null;
+      const id=pick(x,y);if(!id||!cars[id])return null;
+      const pos=cars[id].cart.position.x,a0=new T.Vector3(pos,.361,0).project(cam),a1=new T.Vector3(pos+1,.361,0).project(cam),
+        dx=(a1.x-a0.x)*g.rect.width*.5,dy=(a0.y-a1.y)*g.rect.height*.5,norm=Math.hypot(dx,dy);
+      if(!Number.isFinite(norm)||norm<12)return null;
+      return {id,dx,dy,norm,valid};
     }
     function project(id){
       if(dead||!ready)return null;
@@ -528,7 +590,7 @@
     }
     function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';}
-    return Object.freeze({render,pick,project,destroy});
+    return Object.freeze({render,pick,project,gapGrip,vectorPresented,destroy});
   }
-  return Object.freeze({create,defaults,observedEnd:OBS,physicalRailEnd:TRACK,cartLength:L*2});
+  return Object.freeze({create,vectorLanes,defaults,observedEnd:OBS,physicalRailEnd:TRACK,cartLength:L*2});
 });

@@ -29,7 +29,7 @@ function install({T,scene,mount,room,renderer,canvas,root,controlsHost,motion,bo
  function option(value,text){const n=node('option',null,text);n.value=value;return n;}
  function select(id,label,values,fn){const n=node('select',id);n.setAttribute('aria-label',label);for(const [v,t] of values)n.append(option(v,t));n.addEventListener('change',()=>{request(fn,n.value);});return n;}
  const dataset=select('reliability-hall-dataset','图签题组',Object.entries(mount.core.DATASETS).map(([k,v])=>[k,v.label]),'dataset');
- const chosen=select('reliability-hall-case','核对图签',[],'select');
+ const chosen=select('reliability-hall-case','核对图签',[],'select');let overviewChoice=null;
  const reset=button('reliability-hall-reset','重置',()=>request('reset'));
  const front=button('reliability-hall-front','回正',()=>recenter());front.setAttribute('aria-label','回到同一实体图签台的正视角');
  first.append(dataset,chosen,front,reset,back);
@@ -145,7 +145,8 @@ function install({T,scene,mount,room,renderer,canvas,root,controlsHost,motion,bo
    // unseen provisional scores after a command or a stale camera/layout.
    if(painted!==q){
      const changed=painted?.solution.dataset!==s.dataset;
-     if(changed){const blank=option('','选择图签');blank.disabled=true;chosen.replaceChildren(blank,...s.cases.map(c=>option(c.id,c.id+' · '+c.title)));detail.open=false;}
+     if(changed){const blank=option('','选择图签');overviewChoice=blank;blank.disabled=true;chosen.replaceChildren(blank,...s.cases.map(c=>option(c.id,c.id+' · '+c.title)));detail.open=false;}
+     if(overviewChoice){overviewChoice.disabled=!q.revealed;overviewChoice.textContent=q.revealed?'核对总览':'选择图签';}
      dataset.value=s.params.dataset;chosen.value=q.selected??'';miss.value=String(s.params.missCost);block.value=String(s.params.blockCost);
      guessA.setAttribute('aria-pressed',String(q.predicted==='a'));guessB.setAttribute('aria-pressed',String(q.predicted==='b'));
      if(!q.revealed){detail.open=!!q.selected&&detail.open;}

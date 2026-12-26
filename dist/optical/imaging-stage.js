@@ -311,10 +311,40 @@
       if(i%10===0)uc.fillText(String(Math.abs(i/10)),p,59);
     }
     flat(rail,44.5,.76,solid('#ffffff',{map:texture(upper)}),2,topStrip.position.y+.024,0,-PI/2).name='bench-ruler-top';
+    // Two real round ways support and guide each carriage. The original
+    // flat foot remains at the same vertical datum; fit a pair of machined
+    // open-bottom saddles underneath it rather than a decorative bar through
+    // the cylindrical guides. The clearance is model cm, not a manufacturing
+    // tolerance or a load/constraint simulation.
+    const guideClearance=.012,guideRadius=wayRadius+guideClearance,
+      guideHalfWidth=.27,guideLength=1.46,guideBottom=-.011,guideTop=wayRadius+.048;
+    function carriageGuideGeometry(){
+      const p=new T.Shape(),r=guideRadius,b=guideBottom,t=guideTop,w=guideHalfWidth,corner=.018;
+      const rightAngle=Math.asin(b/r),leftAngle=PI-rightAngle,lip=r*Math.cos(rightAngle);
+      p.moveTo(-w,b+corner);p.lineTo(-w+corner,b);p.lineTo(-lip,b);
+      for(let i=1;i<=32;i++){
+        const a=leftAngle+(rightAngle-leftAngle)*i/32;
+        p.lineTo(r*Math.cos(a),r*Math.sin(a));
+      }
+      p.lineTo(w-corner,b);p.lineTo(w,b+corner);p.lineTo(w,t-corner);
+      p.lineTo(w-corner,t);p.lineTo(-w+corner,t);p.lineTo(-w,t-corner);p.closePath();
+      const geo=keep(new T.ExtrudeGeometry(p,{depth:guideLength,steps:1,bevelEnabled:false,curveSegments:1}));
+      geo.translate(0,0,-guideLength/2);geo.rotateY(PI/2);
+      return geo;
+    }
+    const carriageGuide=carriageGuideGeometry();
     function carriage(name, paint, stop) {
       const g=group(bench,name);
       const foot=plate(g,footWidth,2.68,.34,.18,paint,0,footBottom+.17,0,.045);
       foot.rotation.x=-PI/2;foot.name='bench-carriage-foot';
+      for(const side of [-1,1]){
+        // The rail centre lies below the original foot. The upper land
+        // seats inside its existing underside; the lower edge clears the
+        // adjacent rubber strip and both open guide channels stay free.
+        const shoe=mesh(g,carriageGuide,slate,0,footBottom-wayRadius,side*.91);
+        shoe.name=side<0?'carriage-guide-shoe-back':'carriage-guide-shoe-front';
+        shoe.userData={wayRadius,radialClearanceCm:guideClearance,openBottomGuide:true};
+      }
       // Inside height is .17−2×.03=.11 cm: a radius above .055
       // folds both side curves over each other, making an invalid solid.
       plate(g,1.43,.17,2.56,.05,dark,0,-5.885,0,.03).name='bench-carriage-saddle';
@@ -689,6 +719,20 @@
       const trim=solid(tint);
       const lineH=.016,topSeat=topStrip.position.y+topStrip.scale.y/2;
       box(mark,.074,lineH,.86,trim,0,topSeat+lineH/2-.001,0,false);
+      if(i<0){
+        // Keep the object-side letter centred at its original datum, but
+        // mount the same-size enamel tag on the lower rail cheek. The plate
+        // overlaps the fixed lower metal support, clears the numbered side
+        // ruler above and the desk below, and is outside the moving shoe.
+        const lowerY=-7.64;
+        for(const side of [-1,1]){
+          box(mark,1.02,badgeH,.1,trim,0,lowerY,side*1.22,false).name='object-focal-lower-cheek';
+          const print=flat(mark,.961,2*printHalfH,badge,0,lowerY,side*1.271);
+          print.name='object-focal-lower-engraving';
+          if(side<0)print.rotation.y=PI;
+        }
+        return {i,o,mark};
+      }
       for(const side of [-1,1]){
         // Seat the upper badge behind the shoe's entire stroke. Below the
         // shoe keep the original visible lip and its legible lower face.
@@ -906,6 +950,9 @@
     shadow.receiveShadow=true;
     const apparatus=buildApparatus(T,scene,{makeCanvas,maxAnisotropy});
     const {screen,film,lens,rays,contact:occlusion,foci}=apparatus.parts;
+    const heightGauge=apparatus.parts.lamp.getObjectByName('object-height-gauge'),
+      heightFaces=['height-scale-front','height-scale-back'].map(name=>heightGauge.getObjectByName(name)),
+      heightInks=new Map(heightFaces.map(face=>[face,face.material.map]));
     // A detachable, graduated millimetre rule on the actual receiving
     // frame. It has no access to the optical solution or projected height.
     // A lazy standalone observer accessory; native hall geometry is untouched.
@@ -936,21 +983,21 @@
         const geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(marks,3));geom.setIndex(ix);
         resources.add(geom);const etched=new T.Mesh(geom,solid('#264e50',{side:T.DoubleSide}));etched.name='111 real millimetre rule divisions';rule.add(etched);
         const c=blank(144,3072),ctx=c.getContext('2d'),H=11.2;
-        ctx.clearRect(0,0,c.width,c.height);ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 50px sans-serif';
+        ctx.clearRect(0,0,c.width,c.height);ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 80px sans-serif';
         for(let mm=-50;mm<=50;mm+=10){
           ctx.fillStyle=mm===0?'#973127':'#244b50';
           const text=mm===0?'0':(mm<0?'−':'+')+Math.abs(mm);
-          ctx.fillText(text,c.width*.5,(.5-mm/10/H)*c.height,c.width*.94);
+          ctx.fillText(text,c.width*.5,(.5-mm/10/H)*c.height,c.width*.98);
         }
-        ctx.font='bold 35px sans-serif';ctx.fillStyle='#335754';
-        ctx.fillText('mm',c.width*.51,(.5-.24/H)*c.height,c.width*.82);
+        ctx.font='bold 40px sans-serif';ctx.fillStyle='#335754';
+        ctx.fillText('mm',c.width*.51,(.5-.32/H)*c.height,c.width*.82);
         const num=flat(rule,.253,H,solid('#ffffff',{map:texture(c),transparent:true,depthWrite:false}),.325,0,.032);num.name='printed signed millimetres';
       }
       rule.position.x=clamp(Number.isFinite(x)?x:.33,-5.44,4.98);rule.visible=true;
     }
     const emitterSample=apparatus.root.getObjectByName('sampled-object-tip');
     let viewer=null,apertureStop=null,activeCamera=eye,lastObserver=false;
-    let width=1,height=1,ratio=0,disposed=false,submitted=null;
+    let width=1,height=1,ratio=0,disposed=false,submitted=null,heightDraw=null;
     const v3=new T.Vector3();
     function project(x,y=0,z=0) {
       v3.set(x,y,z).project(activeCamera);
@@ -992,7 +1039,107 @@
       if(disposed||!rule?.visible||lastObserver||!(r.width>0&&r.height>0)||![clientX,clientY].every(Number.isFinite))return null;
       const x=(clientX-r.left)/r.width,y=(clientY-r.top)/r.height;if(x<0||x>1||y<0||y>1)return null;
       picker.setFromCamera({x:2*x-1,y:1-2*y},eye);
-      return picker.intersectObjects(ruleParts,false).length?(eye.right-eye.left)/r.width:null;
+      const grip=picker.intersectObjects(ruleParts,false)[0];
+      if(!grip)return null;
+      // The rear jaw is behind the receiving glass and the surrounding
+      // frame. In this close front view it must not steal a pan through
+      // either solid surface. The clear ruler remains a valid grip when
+      // its own physical surface is actually in front of the apparatus.
+      const stock=apparatus.pick(picker);
+      return !stock||grip.distance<stock.distance?(eye.right-eye.left)/r.width:null;
+    }
+    // Only the actual originally printed, visible ruler may start the
+    // projection-only close view; first-solid occlusion is not bypassed.
+    const heightFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
+    function heightFaceState(face){
+      const g=face.geometry,m=face.material;
+      return {g,m,map:m.map,mapVersion:m.map?.version,world:face.matrixWorld.clone(),layers:face.layers.mask,
+        position:g.attributes.position?.version,index:g.index?.version,size:g.index?.count??g.attributes.position?.count??0,
+        start:g.drawRange.start,count:g.drawRange.count,fields:heightFields.map(k=>m[k])};
+    }
+    function sameHeightFace(s,face){
+      const g=face.geometry,m=face.material;
+      return !!(s&&s.g===g&&s.m===m&&s.map===m.map&&m.map===heightInks.get(face)&&s.mapVersion===m.map.version&&
+        s.world.equals(face.matrixWorld)&&s.layers===face.layers.mask&&s.position===g.attributes.position?.version&&
+        s.index===g.index?.version&&s.size===(g.index?.count??g.attributes.position?.count??0)&&
+        s.start===g.drawRange.start&&s.count===g.drawRange.count&&heightFields.every((k,i)=>Object.is(s.fields[i],m[k])));
+    }
+    const heightEye=()=>({world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone(),layers:eye.layers.mask});
+    const sameHeightEye=s=>s.world.equals(eye.matrixWorld)&&s.projection.equals(eye.projectionMatrix)&&s.layers===eye.layers.mask;
+    const heightBox=()=>{
+      const r=canvas.getBoundingClientRect();
+      return r&&[r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight].every(Number.isFinite)&&
+        r.width>30&&r.height>30?{left:r.left,top:r.top,width:r.width,height:r.height,w:canvas.clientWidth,h:canvas.clientHeight}:null;
+    };
+    const sameHeightSize=(a,b)=>a&&b&&a.width===b.width&&a.height===b.height&&a.w===b.w&&a.h===b.h;
+    const heightMain=()=>!renderer.getRenderTarget?.()&&!renderer.getScissorTest?.();
+    function renderHeightGauge(){
+      scene.updateMatrixWorld(true);eye.updateMatrixWorld(true);
+      const f={camera:heightEye(),faces:new Map(heightFaces.map(face=>[face,heightFaceState(face)])),drawn:new Map()};
+      const before=scene.onBeforeRender,after=scene.onAfterRender,previous=new Map();
+      let open=false,done=false,invalid=false;
+      scene.onBeforeRender=function(owner,s,c,target){
+        before?.apply(this,arguments);
+        if(open||done||owner!==renderer||s!==scene||c!==eye||target!==null||!heightMain()||!sameHeightEye(f.camera))invalid=true;
+        open=true;
+      };
+      scene.onAfterRender=function(owner,s,c){
+        done=open&&!invalid&&owner===renderer&&s===scene&&c===eye&&heightMain()&&sameHeightEye(f.camera);open=false;
+        after?.apply(this,arguments);
+      };
+      for(const face of heightFaces){
+        const prior=face.onAfterRender;previous.set(face,prior);
+        face.onAfterRender=function(owner,s,c,g,m,group){
+          prior?.apply(this,arguments);
+          const state=f.faces.get(face);
+          if(this!==face||!open||invalid||owner!==renderer||s!==scene||c!==eye||!heightMain()||
+             !sameHeightEye(f.camera)||!sameHeightFace(state,face)||g!==state.g||m!==state.m||group!==null||
+             !m.visible||!m.colorWrite||!(m.opacity>0)||g.drawRange.start!==0||!(g.drawRange.count>=state.size)||
+             !Number.isInteger(state.size)||state.size<3)return;
+          f.drawn.set(face,state.size);
+        };
+      }
+      try{renderer.render(scene,eye);}finally{
+        scene.onBeforeRender=before;scene.onAfterRender=after;
+        for(const [face,fn] of previous)face.onAfterRender=fn;
+      }
+      return done&&!invalid&&sameHeightEye(f.camera)?f:null;
+    }
+    function gaugeBounds(){
+      heightGauge.updateWorldMatrix(true,true);
+      const box=new T.Box3().setFromObject(heightGauge,true),b={left:Infinity,right:-Infinity,bottom:Infinity,top:-Infinity};
+      for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+        const p=v3.set(x,y,z).applyMatrix4(eye.matrixWorldInverse);
+        b.left=Math.min(b.left,p.x);b.right=Math.max(b.right,p.x);b.bottom=Math.min(b.bottom,p.y);b.top=Math.max(b.top,p.y);
+      }
+      return b;
+    }
+    function gaugeFit(b,r){
+      const ax=1-2*Math.min(12,r.width/8)/r.width,ay=1-2*Math.min(12,r.height/8)/r.height;
+      return {ax,ay,half:Math.max((b.right-b.left)/(2*(width/height)*ax),(b.top-b.bottom)/(2*ay))};
+    }
+    const heightPicker=new T.Raycaster();
+    function heightGaugeFocusAt(q,clientX,clientY){
+      const f=heightDraw,r=heightBox(),gl=renderer.getContext?.();
+      if(!f||f.q!==q||!hasPresented()||f.submitted!==submitted||f.gl!==gl||f.dpr!==(root.devicePixelRatio||1)||
+         !sameHeightSize(f.box,r)||!sameHeightEye(f.draw.camera)||activeCamera!==eye||lastObserver||
+         canvas.hidden||canvas.ownerDocument?.hidden||!heightMain()||![clientX,clientY].every(Number.isFinite))return null;
+      const x=(clientX-r.left)/r.width,y=(clientY-r.top)/r.height;
+      if(x<0||x>1||y<0||y>1)return null;
+      heightPicker.setFromCamera({x:2*x-1,y:1-2*y},eye);heightPicker.near=eye.near;heightPicker.far=eye.far;
+      const solids=[];scene.traverseVisible(o=>{const m=o.material;if(o.isMesh&&m&&!Array.isArray(m)&&
+        !m.transparent&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false)solids.push(o);});
+      const hit=heightPicker.intersectObjects(solids,false)[0],face=hit?.object;
+      const count=f.draw.drawn.get(face),i=hit?.faceIndex;
+      if(!count||!sameHeightFace(f.draw.faces.get(face),face)||!Number.isInteger(i)||i<0||i*3+3>count)return null;
+      // An edge-on plate or a nearly top/bottom view cannot manufacture
+      // readable marks by enlargement; retain the ordinary orbit instead.
+      const dir=eye.getWorldDirection(new T.Vector3()),normal=new T.Vector3(0,0,1).transformDirection(face.matrixWorld);
+      if(dir.dot(normal)>=-.35||Math.abs(dir.y)>.82)return null;
+      const startScale=(eye.top-eye.bottom)/r.height,fit=gaugeFit(gaugeBounds(),r),
+        minScale=Math.max(.012,2*fit.half/r.height);
+      if(!(startScale>minScale*1.04))return null;
+      return {point:heightGauge.worldToLocal(hit.point.clone()).toArray(),startScale,minScale,scale:startScale,anchorX:2*x-1,anchorY:1-2*y};
     }
     // An optical surface inspection, not a second drawing or a refocus.
     // Set the eye between glass and screen, looking into the actual receiving
@@ -1122,7 +1269,21 @@
         // If even Home cannot supply the margin, do not zoom out or pan.
         if(fit>1)zoom=Math.min(zoom,fit);
       }
-      const half=home/zoom;
+      let half=home/zoom;
+      const focus=view==='orbit'?rig?.heightFocus:null,r=focus?heightBox():null;
+      if(focus&&r&&Array.isArray(focus.point)&&focus.point.length===3&&focus.point.every(Number.isFinite)&&
+          Number.isFinite(focus.scale)&&focus.startScale>focus.minScale&&focus.minScale>0){
+        const box=gaugeBounds(),fit=gaugeFit(box,r);
+        half=Math.max(focus.scale*r.height/2,fit.half);
+        const remaining=clamp(Math.log(focus.scale/focus.minScale)/Math.log(focus.startScale/focus.minScale),0,1),
+          p=heightGauge.localToWorld(v3.fromArray(focus.point)).applyMatrix4(eye.matrixWorldInverse);
+        mx=(p.x-focus.anchorX*half*aspect)*remaining+(box.left+box.right)/2*(1-remaining);
+        my=(p.y-focus.anchorY*half)*remaining+(box.bottom+box.top)/2*(1-remaining);
+        // Keep the complete original scale/slider in view as the physical
+        // contact approaches centre, including when the rail is at either stop.
+        mx=clamp(mx,box.right-half*aspect*fit.ax,box.left+half*aspect*fit.ax);
+        my=clamp(my,box.top-half*fit.ay,box.bottom+half*fit.ay);
+      }
       eye.left=mx-half*aspect;eye.right=mx+half*aspect;
       eye.top=my+half;eye.bottom=my-half;eye.updateProjectionMatrix();
       if(fitFirst)return zoom;
@@ -1175,17 +1336,23 @@
       }
       return true;
     }
-    function submit(camera,gl){
+    function submit(camera,gl,q=null){
       if(!contextReady(gl)||renderer.getContext?.()!==gl)return false;
-      const before=renderer.info?.render?.frame;
-      renderer.render(scene,camera);
+      const before=renderer.info?.render?.frame,priorBox=q?heightBox():null,priorBuffer=buffer(gl),dpr=root.devicePixelRatio||1;
+      const draw=q?renderHeightGauge():(renderer.render(scene,camera),null);
       const after=renderer.info?.render?.frame;
       if(renderer.getContext?.()!==gl||!contextReady(gl)||
         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before))return false;
-      submitted={gl,frame:after,buffer:buffer(gl)};return true;
+      submitted={gl,frame:after,buffer:buffer(gl)};
+      const box=q?heightBox():null;
+      if(draw&&Number.isFinite(before)&&Number.isFinite(after)&&after>before&&sameHeightSize(priorBox,box)&&
+          priorBox.left===box.left&&priorBox.top===box.top&&dpr===(root.devicePixelRatio||1)&&
+          priorBuffer.every((v,i)=>Number.isFinite(v)&&v===submitted.buffer[i]))
+        heightDraw={q,gl,dpr,box,draw,submitted};
+      return true;
     }
     function render({camera=defaultCamera,view='orbit',state,solution,screen:reading,evidence=false,guides=false,holdFrame=false,fitFirst=false,fitVirtualHome=false,inspection=null,observer=null}={}){
-      submitted=null;
+      submitted=null;heightDraw=null;
       if(disposed)return;
       const gl=renderer.getContext?.();
       if(!contextLive(gl))return;
@@ -1214,7 +1381,7 @@
       apparatus.parts.rays.visible=!!evidence&&!inspection;
       const fitted=inspection?readFilm(q,inspection):
         (!holdFrame||resized)?frame(q,camera,view,evidence,guides,fitFirst,fitVirtualHome):undefined;
-      if(!submit(eye,gl))return;
+      if(!submit(eye,gl,view==='orbit'&&!inspection?q:null))return;
       return fitted;
     }
     function destroy(){
@@ -1225,7 +1392,7 @@
       key.shadow.dispose?.();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=oldBG;
     }
-    return Object.freeze({render,destroy,project,railAt,pickRail,hitFilm,pickFilmRule,hasPresented});
+    return Object.freeze({render,destroy,project,railAt,pickRail,hitFilm,pickFilmRule,hasPresented,heightGaugeFocusAt});
   }
   const api=Object.freeze({create,buildApparatus});
   if(typeof module==='object'&&module.exports)module.exports=api;

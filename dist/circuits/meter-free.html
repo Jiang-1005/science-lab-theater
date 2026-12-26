@@ -14,7 +14,7 @@
   <section class="exam" id="meter-experiment" aria-label="电表接线实验">
     <div class="bench">
       <section class="board" aria-label="电路接线台">
-        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="meter-orbit" aria-pressed="true">自由 3D</button><button type="button" id="meter-top" aria-pressed="false">俯视接线</button><button type="button" id="meter-knob" aria-pressed="false" title="断开开关后，沿旋钮转动以改变电动势；顺时针增大">近看电源</button><button type="button" id="meter-view-reset">复位视角</button></div><span id="meter-angle" class="angle" aria-label="视角读数"></span><button type="button" id="meter-exit-full" hidden>退出全屏</button></div>
+        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="meter-orbit" aria-pressed="true">自由 3D</button><button type="button" id="meter-top" aria-pressed="false">俯视接线</button><button type="button" id="meter-knob" aria-pressed="false" title="断开开关后，沿旋钮转动以改变电动势；顺时针增大">近看电源</button><button type="button" id="meter-view-reset">复位视角</button></div><button type="button" id="meter-scope" title="依次看真实电流表、电压表，再返回原机位">看电流表</button><span id="meter-angle" class="angle" aria-label="视角读数"></span><button type="button" id="meter-exit-full" hidden>退出全屏</button></div>
         <div class="viewport" id="meter-viewport" tabindex="0" aria-label="接线台。点两个接线柱连线，拖空白转视角。断电时可以转动实体旋钮调电动势，或用精确参数输入。"><canvas id="meter-canvas" aria-hidden="true"></canvas><svg id="meter-topo" viewBox="0 0 830 430" role="img" aria-label="接线俯视板" hidden></svg><span id="meter-stage-note" class="meter-sr" aria-hidden="true"></span></div>
       </section>
       <div class="meter-operating">

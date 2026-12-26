@@ -10,7 +10,7 @@ const home={azimuth:25,elevation:30,zoom:1,allowCrop:false,...S.defaults};
 let state=C.initial(),model=C.model(state),stage=S.create(canvas),parked=null,camera={...home},view=stage?'orbit':'front',mode='orbit',
   selected=null,orbit=null,press=null,showStable=false,lastRejection=null,feedbackRound=null,inspectionZoom=home.zoom,secondInspectionCamera={...home},inspectionScope=null;
 let predictionByRound={i:null,ii:null},checkedByRound={i:false,ii:false};
-let paintedPlaceWidth=0,paintedPlaceHeight=0;
+let paintedPlaceWidth=0,paintedPlaceHeight=0,pageAway=false;
 const safe=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const during=()=>model.phase==='division-i'||model.phase==='division-ii';
 const live=()=>during()&&!showStable;
@@ -23,7 +23,10 @@ const current=()=>model.units.find(u=>u.id===selected);
 function inspectionTarget(){
   const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
   if(w>=480||mode!=='orbit'||model.n!==3)return null;
-  if(model.phase==='division-i')return 'center';
+  if(model.phase==='division-i'){
+    const loc=current()?.location;
+    return loc==='left'||loc==='right'?loc:'center';
+  }
   // Round II's two source trays sit above four separate destinations.
   // A chosen sister needs a nearby view of her actual current tray/cell,
   // not a zoom towards the center of that entire arrangement.
@@ -109,17 +112,17 @@ function refreshScene(){
   viewport.dataset.mode=mode;canvas.hidden=!available;$('fallback').hidden=available;
   retireReflowedPress();
   const rendered=activeCamera();
-  if(available){
+  if(available&&!pageAway&&!document.hidden&&document.visibilityState!=='hidden'){
     const W=canvas.clientWidth,H=canvas.clientHeight;
-    stage.render({state:model,model,camera:rendered,view,selected,showStable,inspection:inspectionScope==='center',inspectionTarget:inspectionScope==='center'?null:inspectionScope});
-    paintedPlaceWidth=W;paintedPlaceHeight=H;
+    const submitted=stage.render({state:model,model,camera:rendered,view,selected,showStable,inspection:inspectionScope==='center',inspectionTarget:inspectionScope==='center'?null:inspectionScope});
+    paintedPlaceWidth=submitted===true?W:0;paintedPlaceHeight=submitted===true?H:0;
   }else{
     paintedPlaceWidth=paintedPlaceHeight=0;
-    $('fallback').textContent='三维画面暂不可用；仍可逐个选择、放置并核对每格计数。';
+    if(!available)$('fallback').textContent='三维画面暂不可用；仍可逐个选择、放置并核对每格计数。';
   }
   const degree=x=>((Math.round(x)%360)+360)%360;
   $('angle').textContent=isOrbit?'横 '+degree(rendered.azimuth)+'° · 竖 '+degree(rendered.elevation)+'°':'';
-  $('view-note').textContent=!available?'用染色体和目标格按钮摆放。':mode==='place'?'拖入目标格；已放置的可拖回原托盘。':inspectionScope&&inspectionScope!=='center'?'近看已选染色体所在'+(inspectionScope==='left'?'左待分配托盘':inspectionScope==='right'?'右待分配托盘':positions[inspectionScope]+' 细胞')+'；切回摆放恢复全局。此模式拖动环视。':'此模式拖动环视。';
+  $('view-note').textContent=!available?'用染色体和目标格按钮摆放。':mode==='place'?'拖入目标格；已放置的可拖回原托盘。':inspectionScope&&inspectionScope!=='center'?'近看已选染色体所在'+(model.phase==='division-i'?positions[inspectionScope]:inspectionScope==='left'?'左待分配托盘':inspectionScope==='right'?'右待分配托盘':positions[inspectionScope]+' 细胞')+'；切回摆放恢复全局。此模式拖动环视。':'此模式拖动环视。';
 }
 function swapList(el,markup,selector,field){
   if(el.getAttribute('data-markup')===markup)return;
@@ -270,8 +273,35 @@ $('save-rejection').addEventListener('click',()=>{
   draw();
 });
 $('clear').addEventListener('click',()=>{notebook.clear();sayEvidence('已清除手动记录。');draw();});
+// Placement owns one concrete input device and its ordered contact. The
+// mouse/stylus primary button alone may preview or commit a chromosome.
+const placementDevices=['mouse','pen','touch'];
+function placementCoordinates(e){return Number.isFinite(e.clientX)&&Number.isFinite(e.clientY);}
+function placementTime(e){return Number.isFinite(e.timeStamp)&&e.timeStamp>=0;}
+function placementEventOwner(e){
+  return !!press&&e.pointerId===press.id&&e.pointerType===press.device&&placementTime(e)&&e.timeStamp>=press.lastTime;
+}
+function placementInput(e,release=false){
+  if(e.isPrimary!==true||!placementCoordinates(e)||
+    (release?e.button!==0||e.buttons!==0:!(e.button===0||e.button===-1)||e.buttons!==1))return false;
+  return !(e.getCoalescedEvents?.()??[]).some(p=>
+    !placementCoordinates(p)||p.isPrimary===false||
+    (p.pointerType&&p.pointerType!==e.pointerType)||
+    (Number.isFinite(p.pointerId)&&p.pointerId!==e.pointerId)||
+    (Number.isInteger(p.button)&&p.button!==-1&&p.button!==0)||
+    (Number.isInteger(p.buttons)&&!(release?[0,1]:[1]).includes(p.buttons)));
+}
 canvas.addEventListener('pointerdown',e=>{
-  if(!stage||!live()||mode!=='place'||press||!e.isPrimary||e.button!==0)return;
+  // A physical placement has one owner. A second contact consumes the
+  // first preview/gesture instead of letting its later release move a piece.
+  // The independent orbit mode keeps its original two-finger camera path.
+  if(press){
+    if(placementTime(e)&&e.timeStamp>=press.lastTime&&e.pointerId!==press.id){cancelPress();}
+    else if(placementEventOwner(e)&&!placementInput(e)){cancelPress();}
+    return;
+  }
+  if(pageAway||!stage?.hasPresentedFrame?.()||!live()||mode!=='place'||
+     !placementDevices.includes(e.pointerType)||!Number.isFinite(e.pointerId)||!placementTime(e)||e.button!==0||!placementInput(e))return;
   const box=placementBox();
   // A resize can precede its observer. Do not pick from an old camera
   // using a freshly resized CSS box, even for a new press.
@@ -279,18 +309,19 @@ canvas.addEventListener('pointerdown',e=>{
   const destinationFor=current()?.target===null?selected:null;
   const hit=stage.pick(e.clientX,e.clientY,{destinationFor});if(!hit)return;
   try{canvas.setPointerCapture(e.pointerId);}catch{return;}
-  press={id:e.pointerId,hit,box,x:e.clientX,y:e.clientY,moved:false,destinationFor};
+  press={id:e.pointerId,device:e.pointerType,lastTime:e.timeStamp,hit,box,x:e.clientX,y:e.clientY,moved:false,destinationFor};
   canvas.focus({preventScroll:true});e.preventDefault();
 });
-function ownsPlacement(e){return e.isPrimary===true&&canvas.hasPointerCapture?.(e.pointerId)===true;}
+function ownsPlacement(e,release=false){return canvas.hasPointerCapture?.(e.pointerId)===true&&placementInput(e,release);}
 function pastSlop(e,start){
   const moved=p=>Math.hypot(p.clientX-start.x,p.clientY-start.y)>=5;
   return moved(e)||(e.getCoalescedEvents?.()??[]).some(moved);
 }
 canvas.addEventListener('pointermove',e=>{
-  if(e.pointerId!==press?.id||!live()||retireReflowedPress())return;
-  // Releasing the tip/left button while another button remains held is a move, not a drop.
-  if(!ownsPlacement(e)||(Number.isInteger(e.buttons)&&(e.buttons&1)===0)){cancelPress();return;}
+  if(!placementEventOwner(e)||!live()||retireReflowedPress())return;
+  // Releasing the tip/left button while another button remains held is not a placement.
+  if(!stage?.hasPresentedFrame?.()||!ownsPlacement(e)){cancelPress();return;}
+  press.lastTime=e.timeStamp;
   // Travel is latched even if the pointer eventually returns to its
   // starting point. A sweep starting on a goal can never become a tap.
   press.moved||=pastSlop(e,press);
@@ -303,7 +334,7 @@ canvas.addEventListener('pointermove',e=>{
   if(!press.preview||press.preview.state!==state||press.preview.target!==target||press.preview.returning!==returning){
     const allowed=returning?u.target!==null&&target===u.source&&C.assign(state,u.id,null).ok:target!==null&&C.assign(state,u.id,target).ok;
     press.preview={state,target,returning,allowed};
-    stage.previewDrop?.(target,allowed,returning);
+    if(stage.previewDrop?.(target,allowed,returning)!==true){cancelPress();return;}
   }
   const {allowed}=press.preview,rejected=target!==null&&!allowed;
   ghost.textContent=itemLabel(u)+(returning?(allowed?' ↩ 原托盘':' × 非原托盘'):target?(allowed?' → ':' × ')+(positions[target]||target):'');
@@ -312,25 +343,31 @@ canvas.addEventListener('pointermove',e=>{
   ghost.style.transform='translate('+x+'px,'+y+'px)';ghost.hidden=false;
 });
 canvas.addEventListener('pointerup',e=>{
-  if(e.pointerId!==press?.id||retireReflowedPress())return;
-  if(!ownsPlacement(e)||e.button!==0){cancelPress();return;}
+  if(!placementEventOwner(e)||retireReflowedPress())return;
+  if(!stage?.hasPresentedFrame?.()||!ownsPlacement(e,true)){cancelPress();return;}
   const start=press,moved=start.moved||pastSlop(e,start);
   const hit=stage?.pick(e.clientX,e.clientY,moved&&start.hit.kind==='token'?{prefer:'slot',returning:start.hit.id}:{destinationFor:start.destinationFor});
   cancelPress();
+  if(!stage?.hasPresentedFrame?.())return;
   if(start.hit.kind==='token'){
     if(moved&&hit?.kind==='slot'){selected=start.hit.id;place(hit.id);}
     else if(moved&&hit?.kind==='return-tray'){
       const u=model.units.find(x=>x.id===start.hit.id);
       if(u?.target!=null&&u.source===hit.id){selected=u.id;place(null);}
-      else if(u?.target!=null)say('只能放回这枚模型的原托盘。',true);
+      else if(u?.target!=null){lastRejection=null;say('只能放回这枚模型的原托盘。',true);draw();}
     }else if(!moved)select(start.hit.id);
   }else if(!moved&&hit?.kind==='slot'&&hit.id===start.hit.id)place(hit.id);
 });
-for(const k of ['pointercancel','lostpointercapture'])canvas.addEventListener(k,e=>{if(e.pointerId===press?.id)cancelPress();});
+for(const k of ['pointercancel','lostpointercapture'])canvas.addEventListener(k,e=>{if(placementEventOwner(e))cancelPress();});
 canvas.addEventListener('keydown',e=>{if(e.key==='Escape'&&press){cancelPress();e.preventDefault();}});
 window.addEventListener('blur',()=>{cancelPress();orbit?.cancel();});
-window.addEventListener('pagehide',()=>{cancelPress();orbit?.cancel();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelPress();orbit?.cancel();}});
+function retirePresentation(){cancelPress();orbit?.cancel();stage?.invalidatePresentation?.();paintedPlaceWidth=paintedPlaceHeight=0;}
+window.addEventListener('pagehide',()=>{pageAway=true;retirePresentation();});
+window.addEventListener('pageshow',()=>{pageAway=false;if(!document.hidden)refreshScene();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||document.visibilityState==='hidden')retirePresentation();
+  else if(!pageAway)refreshScene();
+});
 if(O&&stage)orbit=O.mount(canvas,{getCamera:activeCamera,onCamera:orbitCamera,enabled:()=>!!stage&&view==='orbit'&&mode==='orbit'});
 canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault();

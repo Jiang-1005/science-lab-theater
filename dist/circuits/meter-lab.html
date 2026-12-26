@@ -15,7 +15,7 @@
   <section class="exam" id="meter-experiment" aria-label="电表接线实验">
     <div class="bench">
       <section class="board" aria-label="电路接线台">
-        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="meter-orbit" aria-pressed="true">自由 3D</button><button type="button" id="meter-top" aria-pressed="false">俯视接线</button><button type="button" id="meter-view-reset">复位视角</button></div><span id="meter-angle" class="angle" aria-label="视角读数"></span><button type="button" id="meter-exit-full" hidden>退出全屏</button></div>
+        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="meter-orbit" aria-pressed="true">自由 3D</button><button type="button" id="meter-top" aria-pressed="false">俯视接线</button><button type="button" id="meter-dialA" aria-pressed="false" title="正对实物电流表，再按返回">读电流表</button><button type="button" id="meter-dialV" aria-pressed="false" title="正对实物电压表，再按返回">读电压表</button><button type="button" id="meter-view-reset">复位视角</button></div><span id="meter-angle" class="angle" aria-label="视角读数"></span><button type="button" id="meter-exit-full" hidden>退出全屏</button></div>
         <div class="viewport" id="meter-viewport" tabindex="0" aria-label="接线台。点两个接线柱连线，拖空白转视角。"><canvas id="meter-canvas" aria-hidden="true"></canvas><svg id="meter-topo" viewBox="0 0 830 430" role="img" aria-label="接线俯视板" hidden></svg><span id="meter-stage-note" class="stage-note">点两个接线柱连线 · 拖空白转视角</span></div>
       </section>
       <div class="meter-actions" role="group" aria-label="合闸与核对">

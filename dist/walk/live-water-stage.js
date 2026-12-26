@@ -113,6 +113,95 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
     hold(stream);active.add(stream);
     return {key,model,nozzle,stream,bottom,brim,outlet,initial,height0,minY:box.min.y,ruler};
   });
+  // The original feedback enclosure at x=.356-.119 has its actual flat
+  // front at z=.278+.104/2. The campus's opaque surface can be batched,
+  // so retain the native fixture's authored datum, not a new console.
+  const reader=new T.Group();reader.name='feedback original control box held sample display';reader.position.set(.237,.903,.3300004);active.add(reader);
+  const trim=new T.Mesh(new T.BoxGeometry(.125,.112,.004),new T.MeshStandardMaterial({color:'#263c3b',metalness:.17,roughness:.36}));
+  trim.name='feedback enclosure flush mounted LCD trim';trim.position.z=.002;reader.add(trim);
+  const img=makeCanvas?.(),ctx=img?.getContext?.('2d'),sw=.113,sh=.100;
+  let face=null,ink=null,held=null,heldKey=null,viewKey=null,view=null;
+  if(ctx){
+   img.width=560;img.height=496;
+   ink=new T.CanvasTexture(img);ink.colorSpace=T.SRGBColorSpace;ink.anisotropy=2;
+   face=new T.Mesh(new T.PlaneGeometry(sw,sh),new T.MeshBasicMaterial({map:ink,color:'#ffffff'}));
+   face.name='feedback held sample actual LCD face';face.position.z=.0041;reader.add(face);
+  }
+  function paintHeld(sensor){
+   let sample=null;
+   if(sensor?.status==='connected'&&cm(sensor.height)&&Number.isFinite(sensor.sampledAt)&&sensor.sampledAt>=0)
+    sample=Object.freeze({status:'connected',height:sensor.height,sampledAt:sensor.sampledAt});
+   else if(sensor?.status==='disconnected')sample=Object.freeze({status:'disconnected',height:null,sampledAt:null});
+   const key=sample?JSON.stringify(sample):'unknown';
+   if(key===heldKey)return;
+   heldKey=key;held=sample;
+   if(!ctx)return;
+   ctx.fillStyle='#142a2b';ctx.fillRect(0,0,img.width,img.height);
+   const text=(msg,x,y,size,color,weight=700)=>{
+    ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle=color;
+    ctx.font=weight+' '+size+'px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif';ctx.fillText(msg,x,y,img.width-30);
+   };
+   text('闭环 · 探头采样',280,72,42,'#bcddce');
+   if(sample?.status==='connected'){
+    text(sample.height.toFixed(2)+' cm',280,244,91,'#f0fff2');
+    text('采样时刻',280,326,42,'#bcddce');
+    text(sample.sampledAt.toFixed(2)+' s',280,426,76,'#f0fff2');
+   }else{
+    text(sample?.status==='disconnected'?'探头断线':'暂无采样',280,254,70,'#ffcf93');
+    text('— cm  /  — s',280,394,57,'#dbded2');
+   }
+   ink.needsUpdate=true;
+  }
+  paintHeld(null);
+  function readerView({w,h,zones,inside,opaqueRoot}={}){
+   if(!face||!reader.visible||!inside||!opaqueRoot||!(w>=320&&h>=380)||!zones?.length)return null;
+   root.updateWorldMatrix(true,true);
+   const key=[w,h,...root.matrixWorld.elements,...zones.flatMap(z=>[z.left,z.right,z.top,z.bottom])].join('|');
+   if(key===viewKey)return view;
+   viewKey=key;view=null;
+   const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),world=(x,y,z)=>reader.localToWorld(V(x,y,z)),
+    center=world(0,0,.0041),orientation=reader.getWorldQuaternion(new T.Quaternion()),
+    normal=V(0,0,1).applyQuaternion(orientation),up=V(0,1,0).applyQuaternion(orientation),
+    eye=center.clone().addScaledVector(normal,.46);
+   if(!inside(eye))return null;
+   const testCamera=new T.PerspectiveCamera(40,w/h,.025,30);
+   testCamera.position.copy(eye);testCamera.up.copy(up);testCamera.lookAt(center);testCamera.updateMatrixWorld(true);
+   opaqueRoot.updateWorldMatrix(true,true);
+   const solid=hit=>{const o=hit.object,m=Array.isArray(o.material)?o.material[hit.face?.materialIndex]:o.material;
+    for(let p=o;p;p=p.parent)if(!p.visible)return false;
+    return o.isMesh&&m?.visible!==false&&m?.depthWrite!==false&&m?.depthTest!==false&&m?.colorWrite!==false&&!m?.transparent&&(m?.opacity??0)>=.999;};
+   const ray=new T.Raycaster(),pixels=[];
+   ray.camera=testCamera;
+   for(const x of [-sw*.48,0,sw*.48])for(const y of [-sh*.48,0,sh*.48]){
+    const p=world(x,y,.0041);pixels.push(p);ray.set(eye,p.clone().sub(eye).normalize());ray.far=eye.distanceTo(p)+.001;
+    if(ray.intersectObject(opaqueRoot,true).find(solid)?.object!==face)return null;
+   }
+   // Screen front and the actual original enclosure must fit wholly in an
+   // exposed zone. No independent canvas or billboarding/scale is used.
+   const chassis=[];
+   for(const x of [-.0685,.0685])for(const y of [-.0735,.0735])for(const z of [-.104,.0041])chassis.push(world(x,y,z));
+   function bounds(cam,ps){
+    const b={left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity};
+    for(const p of ps){const a=p.clone().project(cam);if(Math.abs(a.z)>=1)return null;
+     const px=(a.x+1)*w/2,py=(1-a.y)*h/2;
+     b.left=Math.min(b.left,px);b.right=Math.max(b.right,px);b.top=Math.min(b.top,py);b.bottom=Math.max(b.bottom,py);
+    }return b;
+   }
+   for(const z of zones){
+    const ww=z.right-z.left,hh=z.bottom-z.top;
+    if(ww<175||hh<165)continue;
+    const mx=(z.left+z.right)/2,my=(z.top+z.bottom)/2;
+    for(let fov=16;fov<=68;fov+=1){
+     const c=new T.PerspectiveCamera(fov,w/h,.025,30);c.position.copy(eye);c.up.copy(up);c.lookAt(center);c.updateMatrixWorld(true);
+     c.setViewOffset(w,h,w/2-mx,h/2-my,w,h);
+     const body=bounds(c,chassis),p=bounds(c,pixels);
+     if(!body||body.left<z.left+4||body.right>z.right-4||body.top<z.top+4||body.bottom>z.bottom-4)continue;
+     if(!p||p.right-p.left<127||p.bottom-p.top<110)break;
+     return view=c;
+    }
+   }
+   return null;
+  }
   let last=null;
   // Only the real spring clip and its open jaws are handles. The
   // graduated metal strip, glass and room never become enlarged proxies.
@@ -151,7 +240,7 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
   }
   const cm=(x)=>Number.isFinite(x)&&x>=0&&x<=80;
   const optFlow=x=>x===undefined||Number.isFinite(x)&&x>=0&&x<=300;
-  function update({timerHeight,feedbackHeight,timerPump,feedbackPump,flow:sharedFlow,timerFlow=timerPump?sharedFlow:sharedFlow===undefined?undefined:0,feedbackFlow=feedbackPump?sharedFlow:sharedFlow===undefined?undefined:0,target}={}){
+  function update({timerHeight,feedbackHeight,timerPump,feedbackPump,flow:sharedFlow,timerFlow=timerPump?sharedFlow:sharedFlow===undefined?undefined:0,feedbackFlow=feedbackPump?sharedFlow:sharedFlow===undefined?undefined:0,target,feedbackSensor}={}){
     if(!cm(timerHeight)||!cm(feedbackHeight)||typeof timerPump!=='boolean'||typeof feedbackPump!=='boolean'||!optFlow(sharedFlow)||!optFlow(timerFlow)||!optFlow(feedbackFlow))return false;
     const h=[timerHeight,feedbackHeight],pump=[timerPump,feedbackPump],flow=[timerFlow,feedbackFlow];
     const readouts={};
@@ -186,6 +275,7 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
       }
       readouts[e.key]=Object.freeze({heightCm:h[i],liquidY,brimY:e.brim,bottomY:e.bottom,inflowOn,inflowRate:Number.isFinite(flow[i])?flow[i]:null});
     });
+    paintHeld(feedbackSensor);
     last=Object.freeze(readouts);
     return true;
   }
@@ -193,7 +283,7 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
     if(!solved?.ok||!solved.groups?.open||!solved.groups?.feedback)return false;
     const {open,feedback}=solved.groups;
     return update({timerHeight:open.height,feedbackHeight:feedback.height,timerPump:open.pumpOn,feedbackPump:feedback.pumpOn,
-      timerFlow:open.inflowRate,feedbackFlow:feedback.inflowRate,target:solved.params?.target});
+      timerFlow:open.inflowRate,feedbackFlow:feedback.inflowRate,target:solved.params?.target,feedbackSensor:feedback.sensor});
   }
   function deactivate(){
     for(const e of exhibits){
@@ -201,9 +291,9 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
       e.stream.visible=false;
       if(e.ruler.target){e.ruler.target.visible=false;delete e.ruler.target.userData.targetCm;}
     }
-    last=null;
+    paintHeld(null);last=null;
   }
-  return {root,anchor,pickables:Object.freeze(pickables),update,updateFromCore,deactivate,planTarget,snapshot:()=>last,getWorldAnchor:(out)=>anchor.getWorldPosition(out??new T.Vector3())};
+  return {root,anchor,pickables:Object.freeze(pickables),update,updateFromCore,deactivate,planTarget,readerView,readerFace:face,sampleReaderSnapshot:()=>held,snapshot:()=>last,getWorldAnchor:(out)=>anchor.getWorldPosition(out??new T.Vector3())};
 }
 global.ScienceLiveWaterStage=Object.freeze({build});
 })(typeof window==='object'?window:globalThis);

@@ -17,6 +17,11 @@
   const W=344,H=270;
   const theta=34*Math.PI/180,phi=25*Math.PI/180;
   const sr=Math.sin(theta),cr=Math.cos(theta),sp=Math.sin(phi),cp=Math.cos(phi);
+  // Keep the original full 27-position diagram. A separate fixed orthographic
+  // direction for the three abstract structures separates their counting marks
+  // without moving a model point, changing scale ratios, or reducing glyphs.
+  const xTheta=25*Math.PI/180,xPhi=10*Math.PI/180;
+  const xsr=Math.sin(xTheta),xcr=Math.cos(xTheta),xsp=Math.sin(xPhi),xcp=Math.cos(xPhi);
   const origin=[0,0,0];
   const blockCells=[origin,[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,1,1]];
   const neighborCells=[origin,[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]];
@@ -62,15 +67,18 @@
     const phase=Number.isInteger(state.revealThrough)?state.revealThrough:Number.isInteger(state.phase)?state.phase:0;
     const all=state.revealed===true||phase>=5;
     const focus=parts.includes(highlight)?highlight:null;
-    return {ok:true,kind,a,volume,ledger,sites,total,neighbors,offsets,mode,frame:fit(offsets,a),highlight:focus,
+    return {ok:true,kind,a,volume,ledger,sites,total,neighbors,offsets,mode,frame:fit(offsets,a,kind),highlight:focus,
       hasFocus:!!focus&&sites.some(s=>s.k===focus),all,upto:all?4:Math.max(0,Math.min(4,phase)),sliced:!!state.slice,formulaUnits:q.formulaUnits};
   }
 
   const orth=([x,y,z])=>[cr*x-sr*z, -sr*sp*x+cp*y-cr*sp*z,sr*cp*x+sp*y+cr*cp*z];
-  function fit(offsets,a){
+  const abstractOrth=([x,y,z])=>[xcr*x-xsr*z,-xsr*xsp*x+xcp*y-xcr*xsp*z,xsr*xcp*x+xsp*y+xcr*xcp*z];
+  const axesFor=kind=>kind==='nacl'?orth:abstractOrth;
+  function fit(offsets,a,kind){
+    const axes=axesFor(kind);
     let xl=Infinity,xh=-Infinity,yl=Infinity,yh=-Infinity;
     for(const [i,j,k] of offsets)for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [-.5,.5]){
-      const [u,v]=orth([i+x,j+y,k+z]);
+      const [u,v]=axes([i+x,j+y,k+z]);
       xl=Math.min(xl,u);xh=Math.max(xh,u);yl=Math.min(yl,v);yh=Math.max(yh,v);
     }
     return {x:(xl+xh)/2,y:(yl+yh)/2,s:Math.min(236/(xh-xl),156/(yh-yl))*a/.8};
@@ -78,7 +86,7 @@
   function project(p,m){
     // Use the same px/nm within a view mode. Neighbor mode enlarges the
     // composition with a documented zoom-out; counts never use projection.
-    const [u,v,d]=orth(p),f=m.frame;
+    const [u,v,d]=axesFor(m.kind)(p),f=m.frame;
     return [172+f.s*(u-f.x),135-f.s*(v-f.y),d];
   }
   const point=(p,m)=>project(p,m).slice(0,2).map(x=>fmt(x,4)).join(' ');

@@ -94,7 +94,8 @@
       const z=originAt(side,ring);
       if(!markerBounds.some(b=>overlap(b,z.box))){origin=z;break originPosition;}
     }
-    svg+=label(origin.x,origin.y,'O',{size:originFont,weight:710,color:C.quiet,anchor:origin.anchor});
+    const originAtInk=svg.length,originInk=label(origin.x,origin.y,'O',{size:originFont,weight:710,color:C.quiet,anchor:origin.anchor});
+    svg+=originInk;
     const pts=c.curve(kind);
     if(Array.isArray(pts)&&pts.length>=2){
       let path;
@@ -120,7 +121,7 @@
     const theory=th?.exists?segment('tangent',th.tangent?.segment):'';
     svg+=observed+theory;
     const entries=[['A',p,C.a],['B',b,C.b]],markers=entries.filter(([,p])=>inside(p)).map(([,p])=>[x(p.x),y(p.y)]),off=[];
-    const drawnLabels=[],fs=small?16.8:20,half=fs*.52,asc=fs*.83,desc=fs*.22;
+    const drawnLabels=[],grips=[],fs=small?16.8:20,half=fs*.52,asc=fs*.83,desc=fs*.22;
     // Leave the real curve and currently visible line strokes clear of the
     // letter ink, without moving the points or changing their graph data.
     const traces=[observed?q.secant.segment:null,theory?th.tangent.segment:null].filter(Boolean)
@@ -177,9 +178,49 @@
       if(i===0)svg+=`<circle cx="${n(X)}" cy="${n(Y)}" r="${s}" fill="#fffbe6" stroke="${hue}" stroke-width="2.35"/><circle cx="${n(X)}" cy="${n(Y)}" r="${s*.37}" fill="${hue}"/>`;
       else svg+=`<path d="M${n(X)} ${n(Y-s-1.9)}l${n(s+1.9)} ${n(s+1.9)}l${n(-s-1.9)} ${n(s+1.9)}l${n(-s-1.9)} ${n(-s-1.9)}Z" fill="none" stroke="${hue}" stroke-width="2.04"/>`;
       svg+=label(U,V,k,{size:fs,weight:800,color:hue,data:at('data-point-label',k)});
-      if(i===1)svg+=`<circle data-b-grip="${degenerate?'coincident':'true'}" cx="${n(X)}" cy="${n(Y)}" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all" aria-hidden="true"/>`;
+      if(i===1)svg+=`<circle data-b-grip="${degenerate?'coincident':'true'}"${o.interactiveBase===true?' data-grip-kind="marker"':''} cx="${n(X)}" cy="${n(Y)}" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all" aria-hidden="true"/>`;
+      if(o.interactiveBase===true){
+        if(i===0)svg+=`<circle data-a-grip="true" data-grip-kind="marker" cx="${n(X)}" cy="${n(Y)}" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all" aria-hidden="true"/>`;
+        grips.push({k,U,V});
+      }
       svg+='</g>';
       parts.push(`${k} 点 (${z.x.exact??v(z.x)}, ${z.y.exact??v(z.y)})在图窗中。`);
+    }
+    // Keep the original A/B label placement and hit targets. The O
+    // notation is still painted in its old layer, but when a later line
+    // crosses it choose another existing lower-side origin candidate
+    // that avoids the actual drawn paths *and* the placed A/B labels.
+    function originLineCrosses(box){
+      const pad=2.2,l=box.left-pad,r=box.right+pad,t=box.top-pad,b=box.bottom+pad;
+      return traces.some(([[ax,ay],[bx,by]])=>{
+        let start=0,end=1;
+        for(const [p,q,lower,upper] of [[ax,bx,l,r],[ay,by,t,b]]){
+          const d=q-p;
+          if(!d){if(p<lower||p>upper)return false;continue;}
+          const s=(lower-p)/d,e=(upper-p)/d;
+          start=Math.max(start,Math.min(s,e));end=Math.min(end,Math.max(s,e));
+          if(start>end)return false;
+        }
+        return true;
+      });
+    }
+    if(originLineCrosses(origin.box)){
+      const letterBoxes=drawnLabels.map(([a,b])=>({left:a-fs*.45,right:a+fs*.45,top:b-asc,bottom:b+desc}));
+      clearOrigin:for(const ring of [1,1.5,2,3])for(const side of [-1,1]){
+        const z=originAt(side,ring);
+        if(markerBounds.some(b=>overlap(b,z.box))||letterBoxes.some(b=>overlap(b,z.box))||crossesTrace(z.box))continue;
+        const ink=label(z.x,z.y,'O',{size:originFont,weight:710,color:C.quiet,anchor:z.anchor});
+        svg=svg.slice(0,originAtInk)+ink+svg.slice(originAtInk+originInk.length);
+        break clearOrigin;
+      }
+    }
+    // The existing A/B visible marks stay exactly where the mathematical
+    // coordinates put them. Separate transparent label handles let A and
+    // B be selected individually even at h=0 without inventing a gap.
+    if(grips.length){
+      svg+='<g data-secant-letter-grips="true" aria-hidden="true">';
+      for(const {k,U,V} of grips)svg+=`<circle data-${k.toLowerCase()}-grip="label" data-grip-kind="label" cx="${n(U)}" cy="${n(V-(asc-desc)/2)}" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all"/>`;
+      svg+='</g>';
     }
     const pointsInView=!degenerate&&inside(p)&&inside(b),
       spacing=pointsInView?Math.hypot(x(p.x)-x(b.x),y(p.y)-y(b.y)):Infinity,

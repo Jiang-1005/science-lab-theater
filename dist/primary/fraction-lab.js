@@ -5,6 +5,7 @@
   const svg=$('board'), select=$('piece-select');
   const label=t=>t==='a'?'甲':t==='b'?'乙':'材料盒';
   const keys=['a','b'];
+  let spatial=null;
   let state=C.initial(), paintedState=null, edit=false, selected=null, ghost=null, gesture=null, checked=false, previous=null, lastSelect='', q=0;
   const what=id=>state.pieces.find(p=>p.id===id);
   const say=(id,s)=>{if($(id).textContent!==s)$(id).textContent=s;};
@@ -14,7 +15,7 @@
   function sync(){for(const k of keys)$(k).value=String(state[k]);}
   function render(){
     q=0;const analysis=C.analyse(state),p=what(selected), active=!!p;
-    B.render(svg,{state,analysis,selection:selected,ghost});paintedState=state;
+    B.render(svg,{state,analysis,selection:selected,ghost});paintedState=state;spatial?.update();
     let pick=selected?{pieceId:selected,previous:previous?.id===selected?previous:null}:null;
     // Compare the actual halves only after the teacher has checked both
     // rails on this unchanged board. Keep the selection and both strips put.
@@ -33,7 +34,7 @@
     }
     select.value=selected??'';
     $('apply').disabled=!edit;$('revert').disabled=!edit;
-    $('check').disabled=$('check-b').disabled=edit||!!ghost||!!gesture;
+    $('check').disabled=$('check-b').disabled=edit||!!ghost||!!gesture||!!spatial?.owns();
     $('to-a').disabled=!active||edit;
     $('to-b').disabled=!active||edit;
     $('to-bank').disabled=!active||edit||p?.track==='bank';
@@ -73,6 +74,7 @@
     return applyResult(answer,track==='bank'?'已放回材料盒。':('已将 '+p.length+' 格的条放到'+label(track)+'，左端在第 '+start+' 格线。'));
   }
   function focus(id,fallback){
+    if(spatial?.active()&&document.activeElement===$('spatial'))return;
     const origin=document.activeElement,originPiece=svg.contains(origin)?origin?.getAttribute('data-piece'):null;
     requestAnimationFrame(()=>{
       // Board.render may replace a focused SVG piece, but a newer focus
@@ -157,7 +159,16 @@
   const changedGrip=e=>Number.isInteger(e.buttons)&&e.buttons!==1||Number.isInteger(e.button)&&e.button>0;
   function abortButtonGrip(){abortDrag();say('board-status','拖动按键已变化，色条留在原位。');repaint();}
   svg.addEventListener('pointerdown',e=>{
-    if(gesture||edit||document.hidden||e.isPrimary===false||(buttonPointer(e)&&(e.button!==0||changedGrip(e))))return;
+    // A second touch on this flat board is not a continuation of the
+    // original single-strip grab. Retire its preview and capture even if
+    // the second touch leaves first; a fresh primary press may drag again.
+    if(gesture){
+      if(gesture.kind==='touch'&&e.pointerType==='touch'&&e.pointerId!==gesture.pointer){
+        abortDrag();say('board-status','已取消拖动，色条留在原位。');repaint();
+      }
+      return;
+    }
+    if(edit||document.hidden||e.isPrimary===false||(buttonPointer(e)&&(e.button!==0||changedGrip(e))))return;
     const face=e.target.closest?.('[data-piece]'),hit=face?.getAttribute('data-piece');
     if(!hit||!svg.contains(face))return;
     // An explicit move or a new whole can already be committed while
@@ -207,7 +218,8 @@
   svg.addEventListener('pointerup',e=>release(e,true));
   for(const e of ['pointercancel','lostpointercapture'])svg.addEventListener(e,event=>release(event,false));
   function abortDrag(){
-    if(!gesture)return false;
+    const stopped3d=spatial?.cancel()||false;
+    if(!gesture)return stopped3d;
     const pointerId=gesture.pointer;
     release({pointerId},false);
     // Escape/blur do not themselves end a captured pointer. Retire it
@@ -274,9 +286,9 @@
     say('board-status','课堂默认已恢复：甲 8 格，乙 12 格。');repaint();
   });
   for(const [id,track] of [['check','a'],['check-b','b']])$(id).addEventListener('click',()=>{
-    if(edit||ghost||gesture)return;
+    if(edit||ghost||gesture||spatial?.owns())return;
     const both=checked?.state===state&&(checked.track!==track||!!checked.both);
-    checked={track,state,both};say('board-status','检查'+label(track)+'：是不是铺满了，且每一份一样长？');repaint();
+    checked={track,state,both};if(both)spatial?.compare();say('board-status','检查'+label(track)+'：是不是铺满了，且每一份一样长？');repaint();
   });
   $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('lab').requestFullscreen();}catch(_){say('board-status','当前浏览器不允许投屏全屏。');}});
   $('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
@@ -284,5 +296,12 @@
   const resizeBoard=()=>{guardGrab();repaint();};
   if(typeof ResizeObserver==='function')new ResizeObserver(resizeBoard).observe(svg);
   else window.addEventListener('resize',resizeBoard);
+  spatial=globalThis.FractionSpatial?.mount({T:globalThis.THREE,core:C,donor:globalThis.ScienceLiveFractionStage,
+    canvas:$('spatial'),svg,area:$('board-area'),home:$('front'),toggle:$('view'),help:$('board-help'),picker:select,
+    read:()=>({board:state,selected,ghost,editing:edit}),select:choose,
+    commit:(id,track,start)=>selected===id&&place(track,start,what(id)),
+    onKey:key=>boardKeys.has(key)&&keyboard(key),
+    cycle:direction=>{if(edit||!state.pieces.length)return false;const at=state.pieces.findIndex(p=>p.id===selected),n=state.pieces.length;return choose(state.pieces[(at<0?(direction>0?0:n-1):(at+direction+n)%n)].id);},
+    notify:message=>say('board-status',message),repaint});
   sync();render();
 })();

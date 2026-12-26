@@ -317,8 +317,16 @@
       voltage: q.devices.V.value, current: q.devices.A.value,
       displayVoltage: q.devices.V.displayValue, displayCurrent: q.devices.A.displayValue,
       voltageExact: fraction(prior.q.vI), currentExact: fraction(prior.q.aI), voltagePort: q.devices.V.port, currentPort: q.devices.A.port });
-    recorded.set(row, { U: prior.q.vI, I: prior.q.aI });
+    recorded.set(row, { U: prior.q.vI, I: prior.q.aI, wires: state.wires });
     return accept(makeState(prior.s, freeze([...state.records, row])), { record: row });
+  }
+  // Restore the actual topology, including unused leads and range jacks.
+  // Observations stay immutable. No recorded number drives a fresh needle.
+  function restore(state, row) {
+    if (!configs.has(state)) return invalidState();
+    if (!state.records.includes(row) || !recorded.has(row))
+      return reject(state, 'records', 'unknown-reading', '只能复接当前样品已保存的一组。');
+    return configure(state, { volts: row.voltsExact, limiterOhms: row.limiterOhms, wires: recorded.get(row).wires });
   }
   function verify(state) {
     if (!configs.has(state)) return invalidState();
@@ -360,5 +368,5 @@
     return freeze({ ...verified, approximate });
   }
   return freeze({ defaults, limits, PORTS, ranges, samples, referenceResistance, limiterChoices, readoutDigits,
-    presets, solve, initial, configure, power, record, verify, verifyEstimate });
+    presets, solve, initial, configure, power, record, restore, verify, verifyEstimate });
 });

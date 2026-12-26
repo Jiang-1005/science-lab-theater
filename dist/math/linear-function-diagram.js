@@ -157,11 +157,43 @@
       return {x,y,anchor,box:{left:x-(side<0?zeroFont*.72:0)-1,
         right:x+(side>0?zeroFont*.72:0)+1,top:y-zeroFont*.87-1,bottom:y+zeroFont*.22+1}};
     };
-    let origin=originAt(-1,true,1);
+    // The numeral is drawn before the function lines. Keep the same
+    // existing candidate positions, but avoid a later opaque curve through
+    // its ink when one of those positions is clear. Use the exact same
+    // clipped endpoints and stroke widths as the actual function artwork.
+    const originLines=[];
+    function avoidLine(q,width){
+      if(!q?.ok||!C?.clip)return;
+      const p=C.clip(q,bounds);
+      if(!p?.visible||p.points?.length!==2)return;
+      const [a,b]=p.points;
+      if(![a.x,a.y,b.x,b.y].every(v=>Number.isFinite(numerical(v))))return;
+      originLines.push({x1:xy.x(a.x),y1:xy.y(a.y),x2:xy.x(b.x),y2:xy.y(b.y),pad:width/2+.6});
+    }
+    if(mode==='coefficients'){avoidLine(state.ref,4.5);avoidLine(state.q,3.1);}
+    else if(shown&&state.q?.kind!=='coincident')avoidLine(state.q,3.1);
+    // A conservative segment vs expanded label rectangle test. Continuous
+    // strokes also bound dashed reference/vertical strokes, and rounded caps.
+    function lineTouches(box,line){
+      let low=0,high=1;
+      for(const [start,delta,min,max] of [
+        [line.x1,line.x2-line.x1,box.left-line.pad,box.right+line.pad],
+        [line.y1,line.y2-line.y1,box.top-line.pad,box.bottom+line.pad]]){
+        if(Math.abs(delta)<1e-12){if(start<min||start>max)return false;continue;}
+        const a=(min-start)/delta,b=(max-start)/delta;
+        low=Math.max(low,Math.min(a,b));high=Math.min(high,Math.max(a,b));
+        if(low>high)return false;
+      }
+      return true;
+    }
+    let origin=originAt(-1,true,1),markerOnly=null;
     outer:for(const ring of [1,1.5,2,3])for(const [side,lower] of [[-1,true],[1,true],[-1,false],[1,false]]){
       const p=originAt(side,lower,ring);
-      if(!markerBounds.some(b=>overlaps(b,p.box))){origin=p;break outer;}
+      if(markerBounds.some(b=>overlaps(b,p.box)))continue;
+      if(!markerOnly)markerOnly=p;
+      if(!originLines.some(line=>lineTouches(p.box,line))){origin=p;markerOnly=null;break outer;}
     }
+    if(markerOnly)origin=markerOnly;
     html+=svgText(origin.x,origin.y,'0',{size:zeroFont,color:palette.ink,anchor:origin.anchor});
     function drawLine(q,id){
       if(!q?.ok||!C?.clip)return '';
@@ -209,11 +241,18 @@
           pointNote.caption=native.caption;
           // A zero rise has no triangle. A positive, subpixel projected leg
           // still contributes to k, but cannot justify a drawn right angle.
-          if(!horizontal)html+=`<path data-two-point-helper="right-angle" visibility="${native.helper?'visible':'hidden'}" d="M${P[0]} ${P[1]}H${Q[0]}V${Q[1]}" fill="none" stroke="#628988" stroke-width="1.5" opacity=".64" stroke-dasharray="4 4"/>`;
+          if(!horizontal){
+            html+=`<path data-two-point-helper="right-angle" visibility="${native.helper?'visible':'hidden'}" d="M${P[0]} ${P[1]}H${Q[0]}V${Q[1]}" fill="none" stroke="#628988" stroke-width="1.5" opacity=".64" stroke-dasharray="4 4"/>`;
+            // The two signed displacements travel from A to the elbow and
+            // then to B. Add a small direction marker only where real screen
+            // extent and the existing point/letter positions allow it.
+            pointNote.directions={P,Q,axes:[x0,y0],plot:{left:L,right:R,top:T,bottom:B},blockers:[]};
+            for(const axis of ['x','y'])html+=`<path data-two-point-direction="${axis}" d="" visibility="hidden" fill="#557c78" stroke="#557c78" stroke-width="1" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".88" pointer-events="none" aria-hidden="true"/>`;
+          }
         }
       }
       const near=state.points.length>1&&Math.hypot(xy.x(state.points[0].x)-xy.x(state.points[1].x),xy.y(state.points[0].y)-xy.y(state.points[1].y))<(small?30:42);
-      const outside=[],labels=[],fs=small?18:22,half=fs*.49,ceil=fs*.81,floor=fs*.24;
+      const outside=[],labels=[],grips=[],fs=small?18:22,half=fs*.49,ceil=fs*.81,floor=fs*.24;
       const legal=(v,l,r)=>Math.min(r,Math.max(l,v));
       function placeLetter(x,y,j){
         const lr=x>R-26||near&&j===0?-1:1,ud=y<T+20?1:-1,pad=small?13:17;
@@ -245,6 +284,19 @@
         const [tx,ty]=placeLetter(x,y,j);
         html+=svgText(tx,ty,name,{size:fs,color,weight:790,data:attr('data-point-label',k)});
         html+='</g>';
+        if(o.interactivePoints===true)grips.push({k,x,y,tx,ty,half,ceil,floor});
+      }
+      if(pointNote?.directions)pointNote.directions.blockers=[...markerBounds,origin.box,
+        ...labels.map(z=>({left:z.x-half,right:z.x+half,top:z.y-ceil,bottom:z.y+floor}))];
+      // The visible mathematical points stay unchanged. Invisible, real
+      // pointer hit areas use CSS pixels, and the separated A/B letter
+      // handles allow the two points to be pulled apart even at coincidence.
+      if(grips.length){
+        html+='<g aria-hidden="true" data-point-handles="true">';
+        const target=(k,kind,x,y)=>'<circle data-point-grip="'+k+'" data-grip-kind="'+kind+'" cx="'+n(x)+'" cy="'+n(y)+'" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all"/>';
+        for(const p of grips)html+=target(p.k,'marker',p.x,p.y);
+        for(const p of grips)html+=target(p.k,'label',p.tx,p.ty-(p.ceil-p.floor)/2);
+        html+='</g>';
       }
       const ordinary=state.q?.kind==='constant'?'水平直线：常函数':'同一条线通过 A、B';
       const msg=outside.length?`${outside.join(' / ')} 点在图窗外`:!shown?'先观察 A、B 两点':
@@ -270,6 +322,38 @@
     html+=svgText(R,28,'每小格 1',{size:small?15:18,anchor:'end',color:palette.muted});
     return{html,title:titleParts.join(''),mode,shown,unit,pointNote,distinctLines};
   }
+  function paintPointDirections(root,note,scaleX,scaleY,helper){
+    const info=note.directions;if(!info)return;
+    const {P,Q,axes,plot,blockers}=info,scales=[scaleX,scaleY],lo=[plot.left,plot.top],hi=[plot.right,plot.bottom];
+    const overlap=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+    for(const [axis,j] of [['x',0],['y',1]]){
+      const path=root.querySelector?.('[data-two-point-direction="'+axis+'"]');if(!path)continue;
+      path.setAttribute('visibility','hidden');path.setAttribute('d','');
+      const start=j===0?P:[Q[0],P[1]],end=j===0?[Q[0],P[1]]:Q,k=1-j,
+        delta=end[j]-start[j],sign=Math.sign(delta),length=Math.abs(delta)*scales[j];
+      if(!helper||!sign||length<24)continue;
+      // A marker is always on its own leg. Keep the complete arrow within
+      // the plot even on the extreme ticks; move just along this same leg
+      // if a real A/B grip, letter or the origin's ink occupies the middle.
+      for(const t of [.5,.4,.6,.3,.7,.23,.77]){
+        if(length*t<11||length*(1-t)<11)continue;
+        const mid=[...start];mid[j]+=delta*t;
+        // Avoid the perpendicular coordinate-axis crossing, not the leg
+        // itself when a displacement happens to run along an axis.
+        if(Math.abs(mid[j]-axes[j])*scales[j]<7.2)continue;
+        const tip=mid.slice(),left=mid.slice(),right=mid.slice();
+        tip[j]+=4*sign/scales[j];left[j]-=4*sign/scales[j];right[j]=left[j];
+        left[k]=Math.max(lo[k],mid[k]-3.8/scales[k]);
+        right[k]=Math.min(hi[k],mid[k]+3.8/scales[k]);
+        const points=[tip,left,right],padX=1.3/scaleX,padY=1.3/scaleY,
+          box={left:Math.min(...points.map(p=>p[0]))-padX,right:Math.max(...points.map(p=>p[0]))+padX,
+            top:Math.min(...points.map(p=>p[1]))-padY,bottom:Math.max(...points.map(p=>p[1]))+padY};
+        if(blockers.some(b=>overlap(b,box)))continue;
+        path.setAttribute('d',`M${n(tip[0])} ${n(tip[1])}L${n(left[0])} ${n(left[1])}L${n(right[0])} ${n(right[1])}Z`);
+        path.setAttribute('visibility','visible');break;
+      }
+    }
+  }
   function measurePointDrawing(root,layout,note){
     if(!root||!note)return;
     let scaleX,scaleY;
@@ -284,6 +368,7 @@
     if(![scaleX,scaleY].every(v=>Number.isFinite(v)&&v>0))return;
     const {caption,helper}=pointResolution(note,scaleX,scaleY);
     root.querySelector?.('[data-two-point-helper]')?.setAttribute?.('visibility',helper?'visible':'hidden');
+    paintPointDirections(root,note,scaleX,scaleY,helper);
     if(caption===note.caption)return;
     const mark=root.querySelector?.('[data-revealed-kind]');
     if(!mark)return;

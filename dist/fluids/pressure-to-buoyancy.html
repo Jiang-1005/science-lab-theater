@@ -1,13 +1,26 @@
 <!doctype html><html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>从压强到浮力 · 科学实验剧场</title>
 <link rel="stylesheet" href="pressure-to-buoyancy.css">
-<script defer src="pressure-bridge-core.js"></script><script defer src="pressure-bridge-diagram.js"></script><script defer src="pressure-bridge-handoff.js"></script><script defer src="pressure-to-buoyancy.js"></script></head>
+<script defer src="../exhibits/vendor/three.min.js"></script>
+<script defer src="pressure-bridge-core.js"></script><script defer src="pressure-bridge-stage.js"></script><script defer src="pressure-bridge-diagram.js"></script><script defer src="pressure-bridge-handoff.js"></script><script defer src="pressure-to-buoyancy.js"></script></head>
 <body><a class="skip" href="#hydro">跳到教具</a>
 <header class="mast"><a href="../learning/routes.html?route=motion&amp;node=pressure-to-buoyancy#route-workbench">知识与实验</a><a href="../index.html">科学实验剧场</a></header>
 <main id="hydro">
 <h1>物块再放深一点，浮力会变吗？</h1>
 <div class="lab">
-<section class="diagram" aria-labelledby="hydro-diagram-title"><h2 id="hydro-diagram-title">下移前后</h2><div id="hydro-diagram"></div><p id="hydro-model-note">两边的物块都完全浸没，不接触槽底。</p></section>
+<section class="diagram" aria-labelledby="hydro-diagram-title"><h2 id="hydro-diagram-title">下移前后</h2><div class="hydro-tools" id="hydro-tools" hidden>
+<button id="hydro-orbit" type="button">立体液槽</button>
+<button id="hydro-front" type="button">平视读深度</button>
+<button id="hydro-area-view" type="button">俯看面积</button>
+<button id="hydro-section" type="button">剖面图</button>
+</div>
+<div id="hydro-bench" hidden>
+<div class="hydro-pair"><strong>下移前</strong><strong>下移后</strong></div>
+<canvas id="hydro-canvas" tabindex="0" aria-label="两次全浸没对照。拖下移后的物块、橙柄或按上下方向键调深度，拖空白环视。左右键水平转动，Shift 加上下键俯仰。按 Esc 取消拖动。" aria-describedby="hydro-depths"></canvas>
+<div id="hydro-depths" class="hydro-pair"><output id="hydro-first"></output><output id="hydro-last"></output></div>
+<p id="hydro-guide"></p>
+</div>
+<div id="hydro-diagram"></div><p id="hydro-model-note">两边的物块都完全浸没，不接触槽底。</p></section>
 <section class="setup" aria-labelledby="hydro-settings-title"><h2 id="hydro-settings-title">自己设条件</h2>
 <form id="hydro-form" novalidate>
 <div class="quick">
@@ -30,7 +43,7 @@
 </section>
 <section class="result" id="hydro-result" hidden aria-label="两次读数">
 <h2>比较证据</h2><p id="hydro-result-line"></p>
-<div class="table-wrap"><table><thead><tr><th scope="col">时刻</th><th scope="col">顶面表压</th><th scope="col">底面表压</th><th scope="col">表压差</th><th scope="col">净向上力</th></tr></thead>
+<div class="table-wrap"><table><thead><tr><th scope="col">时刻</th><th scope="col">顶面表压</th><th scope="col">底面表压</th><th scope="col">表压差</th><th scope="col">顶面压力 ↓</th><th scope="col">底面压力 ↑</th><th scope="col">净向上力</th></tr></thead>
 <tbody id="hydro-table"></tbody></table></div><p class="status">压强用 Pa，压力和浮力用 N。两面压力要分别乘同一个面积，再相减。</p>
 </section>
 <section class="handoff"><h2>用默认算例去液槽核对</h2><div id="hydro-handoff"></div></section>

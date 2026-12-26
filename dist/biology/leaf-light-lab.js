@@ -182,6 +182,17 @@
     if(!presentedForInput()){endDrag();return false;}
     return true;
   }
+  // The revealed paper may be lifted by a short tap, not a drag whose
+  // coalesced path happened to return near its first screen point. Retire
+  // only that tap permission; the original drag and orbit still use the
+  // actual terminal position (and keep their own existing state).
+  function retireLiftAcross(e){
+    const held=drag;
+    if(!held?.liftMask)return;
+    const samples=[...(e.getCoalescedEvents?.()??[]),e];
+    if(samples.some(p=>!Number.isFinite(p.clientX)||!Number.isFinite(p.clientY)||
+      Math.hypot(p.clientX-held.x,p.clientY-held.y)>=4))held.liftMask=null;
+  }
   // Free touch zoom is separate from the physical paper grip. No second
   // contact can turn an authored mask drag or tap into a camera gesture.
   function touchBox(){
@@ -289,6 +300,7 @@
   canvas.addEventListener('pointermove',e=>{
     if(pinch){movePinch(e);return;}
     if(!stillHeld(e))return;
+    retireLiftAcross(e);
     if(drag.maskOffset){moveMask(e);return;}
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if(!drag.moved&&Math.hypot(dx,dy)<4)return;
@@ -298,6 +310,7 @@
   canvas.addEventListener('pointerup',e=>{
     if(pinch){const p=pinch.points.get(e.pointerId);if(p&&!(Number.isFinite(e.timeStamp)&&e.timeStamp<p.time))endDrag();return;}
     if(!stillHeld(e,true))return;
+    retireLiftAcross(e);
     // A real release can be the first sample beyond the shade boundary.
     // Only its captured mask uses that sample; cancelling or orbiting does not.
     const held=drag;

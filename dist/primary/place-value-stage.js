@@ -6,7 +6,11 @@
   else root.PlaceValueStage=api;
 })(globalThis,(root)=>{
   'use strict';
-  const PI=Math.PI,TAU=PI*2,HALF=PI*.5,L=6.80,R=.238,spacing=.52;
+  const PI=Math.PI,TAU=PI*2,HALF=PI*.5,L=6.80,R=.238;
+  // A tied ten is two supported rows of five. Adjacent straight barrels
+  // touch at their actual mesh diameter; the chamfered ends and diagonal
+  // gaps remain visible for counting. The loose tray keeps its own pitch.
+  const spacing=2*Math.fround(R);
   const defaults=Object.freeze({azimuth:344,elevation:49,zoom:1});
   const finite=(x,f)=>Number.isFinite(x)?x:f,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   function arrangement(b,r){
@@ -130,7 +134,10 @@
     const fullStick=woodGeometry();
     // Keep the woven strand surfaces outside the real rod bodies, without
     // moving the rods or shifting either tie along its wooden bundle.
-    const wrapStandOff=.022;
+    // Check the faces between braid vertices too: corner chords cut inward
+    // slightly farther than their vertices. Keep the outside braid against
+    // the wooden silhouette without slicing into the four corner shafts.
+    const wrapStandOff=.0245;
     function ropeGeometry(strands){
       const temp=[],idx=[],normal=[];
       for(const [shift,height] of strands){

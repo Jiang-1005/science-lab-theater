@@ -276,7 +276,7 @@
     const q=model(opts);
     const content=q.ok?'<section data-photoelectric-evidence><div class="pe-e-layout"><div class="pe-e-graph">'+chart(q)+
       '<div class="pe-e-key"><span>● 本次阴极模型点</span><span>◇ 已存同材料点</span>'+
-      (q.currentLine?'<span>虚线 · 本材理论</span>':'')+(q.referenceLine?'<span>点虚线 · 对照材料理论</span>':'')+'</div></div>'+values(q)+
+      (q.currentLine?'<span>虚线 · 本材理论</span>':'')+(q.referenceLine?(q.referenceLine.phi?'<span data-photoelectric-reference-label="true" style="overflow-wrap:anywhere;min-width:0;max-width:100%">点虚线 · 对照材料理论（φ='+esc(q.referenceLine.phi.exact.text)+' eV）</span>':'<span>点虚线 · 对照材料理论</span>'):'')+'</div></div>'+values(q)+
       '</div>'+feedback(q)+theory(q)+history(q)+'</section>':
       '<section data-photoelectric-evidence data-photoelectric-invalid="true"><p>还没有有效的光电模型读数。</p></section>';
     if(seen.get(host)!==content){host.innerHTML=css+content;seen.set(host,content);}

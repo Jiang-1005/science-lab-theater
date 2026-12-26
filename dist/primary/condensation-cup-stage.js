@@ -513,7 +513,7 @@
     const target=V(0,1.545,0), corners=[];
     for(const x of [-2.99,2.99])for(const y of [-.215,3.33])for(const z of [-1.352,1.352])corners.push(V(x,y,z).sub(target));
     const ray=new T.Raycaster(),ndc=new T.Vector2(), macroTarget=V();
-    let inspected=null,sectionId=null, meterView=false, overviewPose=null, focusY=2.21, focusPoint=null, presented=false;
+    let inspected=null,sectionId=null, meterView=false, overviewPose=null, focusY=2.21, focusPoint=null, presented=false,presentation=null;
     const windowView=doc?.defaultView||root;
     const cancelPointers=()=>retire();
     const whenHidden=()=>{if(doc?.hidden)retire();};
@@ -530,22 +530,36 @@
       if(suspended)return true;
       try{return renderer.getContext?.()?.isContextLost?.()===true;}catch(_){return false;}
     }
-    const bufferReady=()=>{const gl=renderer.getContext?.();return [gl?.drawingBufferWidth,gl?.drawingBufferHeight].every(x=>x===undefined||(Number.isFinite(x)&&x>1));};
+    // An advanced renderer frame counter alone is not a visible cup. Bind
+    // interaction to this exact default, non-scissored canvas submission.
+    function surface(){
+      const gl=renderer.getContext?.(),rect=canvas.getBoundingClientRect(),
+        sw=Math.floor(W*dpr),sh=Math.floor(H*dpr);
+      if(dead||suspended||canvas.hidden||renderer.domElement!==canvas||!gl||gl.canvas!==canvas||
+         gl.isContextLost?.()!==false||renderer.getRenderTarget?.()!==null||
+         renderer.getScissorTest?.()!==false||sw<3||sh<3||canvas.width!==sw||canvas.height!==sh||
+         gl.drawingBufferWidth!==sw||gl.drawingBufferHeight!==sh||rect.width!==W||rect.height!==H||
+         ![rect.left,rect.top,rect.width,rect.height].every(Number.isFinite))return null;
+      return {gl,sw,sh};
+    }
+    const sameSurface=(a,b)=>!!(a&&b&&a.gl===b.gl&&a.sw===b.sw&&a.sh===b.sh);
+    const hasTriangles=()=>Number.isFinite(renderer.info?.render?.triangles)&&renderer.info.render.triangles>0;
     function invalidFrame(transient,notify=true){
-      presented=false;W=H=0;retire();
+      presented=false;presentation=null;W=H=0;retire();
       if(notify&&!dead)options.onFrameInvalid?.(transient);
       return transient?null:false;
     }
     function hasPresented(){
-      if(!presented||dead||hasLostContext()||!bufferReady()){invalidFrame(!hasLostContext(),false);return false;}
-      const b=canvas.getBoundingClientRect();
-      if(b.width<3||b.height<3||b.width!==W||b.height!==H){invalidFrame(true,false);return false;}
+      if(!presented||dead||hasLostContext()||!sameSurface(presentation?.surface,surface())||
+         presentation.serial!==renderer.info?.render?.frame||!hasTriangles()){
+        invalidFrame(!hasLostContext(),false);return false;
+      }
       return true;
     }
     function paint(){
       if(dead)return false;
       if(hasLostContext())return invalidFrame(false);
-      presented=false;
+      presented=false;presentation=null;
       const box=canvas.getBoundingClientRect();
       if(box.width<3||box.height<3)return invalidFrame(true);
       const requested=Math.min(1.55,Math.max(1,Number.isFinite(root.devicePixelRatio)?root.devicePixelRatio:1));
@@ -554,7 +568,8 @@
         W=box.width;H=box.height;dpr=requested;renderer.setPixelRatio?.(dpr);renderer.setSize(W,H,false);
       }
       if(hasLostContext())return invalidFrame(false);
-      if(!bufferReady())return invalidFrame(true);
+      const before=surface(),frame=renderer.info?.render?.frame;
+      if(!before||!Number.isSafeInteger(frame))return invalidFrame(true);
       const p=current.pitch*D2R,y=current.yaw*D2R,cy=Math.cos(y),sy=Math.sin(y),
         cp=Math.cos(p),sp=Math.sin(p);
       const direction=V(sy*cp,sp,cy*cp), up=V(-sy*sp,cp,-cy*sp),right=V().crossVectors(up,direction);
@@ -571,12 +586,11 @@
       const aspect=W/H,half=sectionId?(sectionClose?Math.max(.91,.86/aspect):Math.max(Math.hypot(up.x,up.z)*1.28+Math.abs(up.y)*1.67,(Math.hypot(right.x,right.z)*1.28+Math.abs(right.y)*1.67)/aspect)+.11):inspected?Math.max(.64,.90/aspect):Math.max(h+.13,(x+.115)/aspect)*1.026;
       camera.left=-half*aspect;camera.right=-camera.left;camera.bottom=-half;camera.top=half;
       camera.updateProjectionMatrix();camera.updateMatrixWorld(true);scene.updateMatrixWorld(true);
-      const frame=renderer.info?.render?.frame;renderer.render(scene,camera);
+      renderer.render(scene,camera);
       if(hasLostContext())return invalidFrame(false);
-      const after=canvas.getBoundingClientRect();
-      if(after.width!==box.width||after.height!==box.height||!bufferReady()||
-         Number.isFinite(frame)&&!(renderer.info?.render?.frame>frame))return invalidFrame(true);
-      presented=true;return true;
+      const after=surface(),serial=renderer.info?.render?.frame;
+      if(!sameSurface(before,after)||serial!==frame+1||!hasTriangles())return invalidFrame(true);
+      presentation={surface:after,serial};presented=true;return true;
     }
     let lastReveal;
     function update(q,{revealed=true}={}){
@@ -688,6 +702,15 @@
         (!held.captured||canvas.hasPointerCapture?.(held.id));
     }
     function sample(held,e){
+      // Retain the original endpoint-based orbit. A merged contact may have
+      // visited a distant point and returned; that is not a short tap.
+      if(!held.dragged&&!held.tapRevoked){
+        try{
+          const path=e.getCoalescedEvents?.()??[];
+          if(path.some(p=>!Number.isFinite(p.clientX)||!Number.isFinite(p.clientY)||Math.hypot(p.clientX-held.x,p.clientY-held.y)>=DRAG))
+            held.tapRevoked=true;
+        }catch(_){held.tapRevoked=true;}
+      }
       if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
       if(!held.dragged&&Math.hypot(e.clientX-held.x,e.clientY-held.y)<DRAG)return;
       const dx=e.clientX-held.lastX,dy=e.clientY-held.lastY;
@@ -698,26 +721,29 @@
     function finish(e,cancel=false){
       if(!session||session.id!==e.pointerId)return;
       const valid=owns(session),held=retire();
-      if(cancel||!valid||Number.isFinite(e.button)&&e.button!==0||Number.isFinite(e.buttons)&&e.buttons!==0)return;
+      if(cancel||!valid||e.isPrimary===false||Number.isFinite(e.button)&&e.button!==0||Number.isFinite(e.buttons)&&e.buttons!==0)return;
       // A fast last segment can arrive only on the legitimate pointerup.
       sample(held,e);
-      if(held.dragged)return;
+      if(held.dragged||held.tapRevoked)return;
       const hit=surfaceHit(e.clientX,e.clientY);if(hit){
         if(sectionId)sizeSection(!sectionClose,hit.point);
         else options.onPick?.(hit.object.userData.cupId,hit);
       }
     }
     listen('pointerdown',e=>{
+      // A second contact retires the old one-finger operation. The
+      // remaining finger must begin a new gesture; never turn it into a pick.
+      if(session&&e.pointerId!==session.id){retire();return;}
       // A tablet barrel/eraser or mouse chord does not own a cup tap.
       if(dead||suspended||doc?.hidden||!presented||session||e.isPrimary===false||e.button!==0||
         Number.isFinite(e.buttons)&&e.buttons!==1)return;
       if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
       const box=inputRect();if(!box)return;
-      session={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false,box,captured:false};
+      session={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false,tapRevoked:false,box,captured:false};
       try{canvas.setPointerCapture?.(e.pointerId);session.captured=!!canvas.hasPointerCapture?.(e.pointerId);}catch{}
     });
     listen('pointermove',e=>{if(session?.id===e.pointerId){
-      if(!owns(session)||Number.isFinite(e.buttons)&&e.buttons!==1)retire();else sample(session,e);
+      if(!owns(session)||e.isPrimary===false||Number.isFinite(e.buttons)&&e.buttons!==1)retire();else sample(session,e);
     }});
     listen('pointerup',e=>finish(e));listen('pointercancel',e=>finish(e,true));
     listen('lostpointercapture',e=>finish(e,true));

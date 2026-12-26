@@ -72,7 +72,7 @@ function frameResized(){
 }
 function renderScene(){
   controlState();
-  const opts={solution,camera,view,inspect,showForces:$('gravity').checked,compact:fit()};
+  const opts={solution,camera,view,inspect,stableOverview:mode==='move',showForces:$('gravity').checked,compact:fit()};
   if(view==='orbit'&&stage){
     const target=stage;
     try{
@@ -246,7 +246,7 @@ function applyBTrial(mode){
 }
 $('b-try')?.addEventListener('click',()=>applyBTrial('mass'));
 $('b-pos-try')?.addEventListener('click',()=>applyBTrial('position'));
-$('gravity').addEventListener('change',()=>renderScene());
+$('gravity').addEventListener('change',()=>{if(mode==='move')interaction?.cancel(false);renderScene();});
 $('orbit').addEventListener('click',()=>setView('orbit'));
 $('front').addEventListener('click',()=>setView('front'));
 $('op-orbit').addEventListener('click',()=>setMode('orbit'));

@@ -14,6 +14,19 @@
   let q=Core.solve(state),shownOcular=null,camera={...START},view='orbit',stage=null,instrumentUnavailable=false,labels=false,labelSession=0,frame=0,key='',records=[],guide='';
   const pointers=new Map();let slideDrag=null,focusDrag=null,lensPress=null,parked=null,lossEpoch=0,shownMarks=[],instrumentPicture=null,instrumentAway=false;
   const lensSlop=4; // CSS pixels of tap tolerance; blank and slide drags remain immediate.
+  let lastMouseLensTap=null;
+  // A turret selection physically moves another barrel underneath the
+  // just-used screen point. Treat only a rapid repeat at that old point
+  // as the same mouse action, not as a second choice of a different lens.
+  function repeatedMouseLensTap(e){
+    const r=lastMouseLensTap,b=canvas.getBoundingClientRect?.();
+    if(!r||e.pointerType!=='mouse'||e.pointerId!==r.pointer||r.stage!==stage||r.solution!==q||
+        r.camera!==camera||r.view!==view||!b||!Number.isFinite(e.timeStamp)||
+        b.left!==r.box.left||b.top!==r.box.top||b.width!==r.box.width||b.height!==r.box.height)return false;
+    const dt=e.timeStamp-r.stamp,dist=Math.hypot(e.clientX-r.x,e.clientY-r.y),
+      multi=Number.isInteger(e.detail)&&e.detail>1;
+    return dt>=0&&dt<=(multi?500:250)&&dist<=(multi?lensSlop:2);
+  }
   try{stage=globalThis.MicroscopeStage?.create(canvas)??null;}catch(_){}
   if(!stage)view='side';else instrumentUnavailable=!!stage.hasPresented;
 
@@ -54,7 +67,9 @@
     const [kind,label,tip]=mood();
     put('quality',label);id('quality').dataset.status=kind;
     const waitingMarks=labels&&q.light<GLARE_LIGHT&&(!q.sharp||q.light<MIN_READ_LIGHT);
-    put('status',waitingMarks?'标注已开启；把视野调亮并调清后才会显示结构。'+(guide===ROLLED_GUIDE?' '+guide:''):guide||tip);put('objective-value',q.objective+'×');put('magnification',q.magnification+'×');put('field',field(q.fovUm));
+    const savedGuide=guide===SAVED_GUIDE||guide===ROLLED_GUIDE,
+      correctiveSave=savedGuide&&kind!=='sharp'?(guide===ROLLED_GUIDE?ROLLED_GUIDE:'记录了这一刻。')+' '+tip:null;
+    put('status',waitingMarks?'标注已开启；把视野调亮并调清后才会显示结构。'+(correctiveSave?' '+correctiveSave:guide===ROLLED_GUIDE?' '+guide:''):correctiveSave??(guide||tip));put('objective-value',q.objective+'×');put('magnification',q.magnification+'×');put('field',field(q.fovUm));
     for(const k of axes){
       id(k).value=String(q[k]);
       const s=k==='light'?q[k]+'%':signed(q[k]);
@@ -75,6 +90,7 @@
     ocular.setAttribute('aria-label','洋葱表皮模拟目镜。总放大 '+q.magnification+' 倍；视野直径 '+field(q.fovUm)+'；'+label+'。');
   }
   function update(next,tip='',sameWheel=false,sameSlide=false){
+    lastMouseLensTap=null;
     if(slideDrag&&!sameSlide)stop({pointerId:slideDrag.pointer});
     if(focusDrag&&!sameWheel)stop({pointerId:focusDrag.pointer});
     Object.assign(state,next);q=Core.solve(state);
@@ -161,11 +177,13 @@
     schema.setAttribute('aria-label','显微镜示意。'+q.objective+' 倍物镜、调焦位置 '+signed(q.z)+'、载物台 '+signed(q.x)+' 与 '+signed(q.y)+'。');
   }
   function draw(){
-    frame=0;renderSlide();renderMeasure();
+    frame=0;renderSlide();renderMeasure();drawInstrument();
+  }
+  function drawInstrument(){
     if(!stage){instrumentPicture=null;fallback();return;}
     try{
       // Record the exact ordinary instrument state that actually rendered.
-      const picture={stage,solution:q,camera,view};
+      const picture={stage,solution:q,camera,view,rect:canvas.getBoundingClientRect?.()};
       if(stage.render({solution:picture.solution,camera:picture.camera,view:picture.view})===false){
         instrumentPicture=null;instrumentUnavailable=true;leaveInstrument();refresh();fallback();return;
       }
@@ -178,7 +196,7 @@
   function orbit(dx,dy){
     camera=O.turn(camera,dx,dy);refresh();queue();
   }
-  function viewMode(next){view=stage?next:'side';stop();refresh();queue();}
+  function viewMode(next){lastMouseLensTap=null;view=stage?next:'side';stop();refresh();queue();}
   // The live ruler already requires four CSS pixels between ticks. Its
   // faithful scaled thumbnail can be too small to distinguish them: never
   // turn two exact measurement endpoints into a single apparent tick.
@@ -312,17 +330,32 @@
     if(!pointers.size&&(!instrumentPicture||instrumentPicture.stage!==stage||
       instrumentPicture.solution!==q||instrumentPicture.camera!==camera||instrumentPicture.view!==view)){queue();return;}
     if(focusDrag?.wheel.kind==='light'){stop();return;}
-    const first=!pointers.size,free=view==='orbit',map=first&&free&&stage.beginSlide?.(e.clientX,e.clientY),
-      wheel=first&&!map&&(stage.beginIllumination?.(e.clientX,e.clientY,q,camera,view)||
-        stage.beginFocus?.(e.clientX,e.clientY)||stage.beginTraverse?.(e.clientX,e.clientY));
+    const first=!pointers.size,free=view==='orbit',map=first&&free&&stage.beginSlide?.(e.clientX,e.clientY);
+    const lamp=first&&!map?stage.beginIllumination?.(e.clientX,e.clientY,q,camera,view):null;
+    if(lamp===false)return; // An unpainted dial cannot start a grip or a redraw.
+    let wheel=first&&!map&&(lamp||stage.beginFocus?.(e.clientX,e.clientY)||stage.beginTraverse?.(e.clientX,e.clientY));
+    // Only the picture visible before this press can authorize a lens.
+    const power=first&&free&&!map&&!wheel&&stage.pickObjective?.(e.clientX,e.clientY);
+    const prior=first&&instrumentPicture.rect;
+    if(prior&&!map&&!wheel&&!power&&stage.beginIllumination){
+      const box=canvas.getBoundingClientRect();
+      if(box.left!==prior.left||box.top!==prior.top){
+        // Scrolling moved the lamp's painted bounds. Retry only its grip.
+        drawInstrument();
+        if(!instrumentPicture||!instrumentReady())return;
+        wheel=stage.beginIllumination(e.clientX,e.clientY,q,camera,view);
+        if(wheel===false)return;
+      }
+    }
     if(!free&&!wheel||wheel?.kind==='coarse'&&q.objective===40)return;
     slideDrag=map?{pointer:e.pointerId,map,x:q.x,y:q.y,box:canvas.getBoundingClientRect()}:null;
     focusDrag=wheel?{pointer:e.pointerId,wheel,x:e.clientX,y:e.clientY,z:q.z,
       startXY:q[wheel.kind],stage,camera,solution:q,moved:false,kind:e.pointerType,stamp:e.timeStamp}:null;
-    const power=first&&free&&!map&&!wheel&&stage.pickObjective?.(e.clientX,e.clientY);
-    const buttonOnly=e.pointerType==='mouse'||e.pointerType==='pen';
-    lensPress=power&&power!==q.objective&&e.isPrimary!==false&&(!buttonOnly||!Number.isInteger(e.buttons)||e.buttons===1)?
-      {pointer:e.pointerId,power,x:e.clientX,y:e.clientY,stage,camera,solution:q,buttonOnly}:null;
+    const buttonOnly=e.pointerType==='mouse'||e.pointerType==='pen',
+      repeat=power&&power!==q.objective&&repeatedMouseLensTap(e);
+    if(!repeat)lastMouseLensTap=null;
+    lensPress=power&&power!==q.objective&&!repeat&&e.isPrimary!==false&&(!buttonOnly||!Number.isInteger(e.buttons)||e.buttons===1)?
+      {pointer:e.pointerId,power,x:e.clientX,y:e.clientY,stage,camera,solution:q,buttonOnly,kind:e.pointerType}:null;
     pointers.set(e.pointerId,[e.clientX,e.clientY]);try{vp.focus({preventScroll:true});vp.setPointerCapture(e.pointerId);}catch(_){}
     if(wheel?.kind==='light'&&!vp.hasPointerCapture?.(e.pointerId)){stop(e);return;}
     vp.classList.add('active');e.preventDefault();
@@ -415,16 +448,24 @@
     if(!press||e.button!==0||e.isPrimary===false||(press.buttonOnly&&Number.isInteger(e.buttons)&&e.buttons!==0)||
         stage!==press.stage||view!=='orbit'||camera!==press.camera||q!==press.solution||
         Math.hypot(e.clientX-press.x,e.clientY-press.y)>lensSlop)return;
-    if(stage.pickObjective(e.clientX,e.clientY)===press.power)selectObjective(press.power);
+    if(stage.pickObjective(e.clientX,e.clientY)===press.power){
+      selectObjective(press.power);
+      const b=canvas.getBoundingClientRect?.();
+      if(press.kind==='mouse'&&e.pointerType==='mouse'&&Number.isFinite(e.timeStamp)&&b&&q.objective===press.power)
+        lastMouseLensTap={pointer:e.pointerId,x:e.clientX,y:e.clientY,stamp:e.timeStamp,box:{left:b.left,top:b.top,width:b.width,height:b.height},
+          stage,solution:q,camera,view};
+    }
   });
   for(const k of ['pointercancel','lostpointercapture'])vp.addEventListener(k,e=>{
     if(staleLamp(e)||k==='lostpointercapture'&&focusDrag?.wheel.kind==='light'&&vp.hasPointerCapture?.(e.pointerId))return;
+    if(pointers.has(e.pointerId))lastMouseLensTap=null;
     stop(e);
   });
-  window.addEventListener('blur',()=>stop());
+  window.addEventListener('blur',()=>{lastMouseLensTap=null;stop();});
   // A page transition ends every physical instrument contact, including
   // a coarse/fine focus rim or objective waiting for its release sample.
   const leaveInstrument=()=>{
+    lastMouseLensTap=null;
     const owned=[...pointers.keys()];
     stop();
     for(const id of owned)try{

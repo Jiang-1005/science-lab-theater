@@ -97,6 +97,21 @@
       const seat=B('circle-roll-ruler-back-seat',ruleSeats,.554,d.length(),.136,.056,satin,...middle.toArray());
       seat.rotation.x=Math.atan2(d.z,d.y);
     }
+    // The original cm register and its pointer stay put. Each tenth of a
+    // centimetre is now a short, world-space engraving on that same face.
+    // The native printed map and the physical marks share one calibration.
+    const artW=3450,artH=68,precisionEnd=33.5;
+    // A narrow precision edge at the ends of the existing graduations:
+    // at the pointer's unchanged close-view scale a tenth-centimetre
+    // mark beside a broad 5-cm head would otherwise merge with its ink.
+    // Hairline tails at whole cm register the two parts of the same scale.
+    function eachStamp(visit){
+      for(let mm=0;mm<=10*RULER_END;mm++){
+        const cm=mm/10,whole=mm%10===0,half=!whole&&mm%5===0;
+        const start=whole?(cm%5===0?30:cm%2===0?20:14):half?22.5:27;
+        visit(cm,whole?1.38:half?1.40:1.10,start,whole,half);
+      }
+    }
     const rulerCard=doc?.createElement?.('canvas');let ruleTex;
     if(rulerCard){
       rulerCard.width=3450;rulerCard.height=68;const c=rulerCard.getContext('2d');
@@ -115,6 +130,17 @@
             c.fillText(i===RULER_END?'115 cm':String(i),x+(i===0?1:0),60,112);
           }
         }
+        eachStamp((cm,w,top,whole,half)=>{
+          const x=xx(cm),left=x-w*.5,right=x+w*.5;
+          c.fillStyle=whole?'#405d50':half?'#456456':'#587568';
+          if(whole){c.fillRect(left,top,w,precisionEnd-top);return;}
+          // Existing broad cm heads retain their exact antialiased
+          // footprint. Beyond y=30 all of the original face is unprinted.
+          const k=Math.floor(cm),lo=Math.max(left,Math.ceil(xx(k)+(k%5===0?2.25:1.4))),
+            hi=Math.min(right,Math.floor(xx(k+1)-((k+1)%5===0?2.25:1.4)));
+          if(hi>lo&&top<30)c.fillRect(lo,top,hi-lo,30-top);
+          c.fillRect(left,30,w,precisionEnd-30);
+        });
         ruleTex=new T.CanvasTexture(rulerCard); ruleTex.colorSpace=T.SRGBColorSpace;
         ruleTex.anisotropy=Math.min(6,getMaxAnisotropy()||1);bag.add(ruleTex);
       }
@@ -130,6 +156,21 @@
     const ticks=new T.BufferGeometry();ticks.setAttribute('position',new T.Float32BufferAttribute(tickPositions,3));bag.add(ticks);
     const tm=new T.LineBasicMaterial({color:0x638579,transparent:true,opacity:.35,toneMapped:false});bag.add(tm);
     const tickLines=new T.LineSegments(ticks,tm);tickLines.name='circle-roll-physical-ticks';rule.add(tickLines);
+    // A single small batch, not 1,035 line primitives of a constant
+    // screen width. Real fractional-width strokes shrink with the ruler;
+    // the original full centimetre hairlines and their source stay intact.
+    const finePos=[],fineIdx=[],toY=pixel=>RULE_HEIGHT*(.5-pixel/artH);
+    eachStamp((cm,w,start)=>{
+      const x=cm-rule.position.x,hw=w*ruleWidth/artW*.5,top=toY(start),bottom=toY(precisionEnd),
+        n=finePos.length/3,z=.003;
+      finePos.push(x-hw,top,z,x-hw,bottom,z,x+hw,bottom,z,x+hw,top,z);
+      fineIdx.push(n,n+1,n+2,n,n+2,n+3);
+    });
+    const fineGeometry=new T.BufferGeometry();
+    fineGeometry.setAttribute('position',new T.Float32BufferAttribute(finePos,3));fineGeometry.setIndex(fineIdx);
+    const fineMaterial=new T.MeshBasicMaterial({color:0x577165,transparent:true,opacity:.70,depthWrite:false,toneMapped:false});bag.add(fineMaterial);
+    const fine=mesh('circle-roll-millimetre-engraving',rule,fineGeometry,fineMaterial);
+    fine.userData={unit:'mm',minorEveryCm:.1,halfEveryCm:.5,alignedWholeCmTails:116,stamp:'same-fixed-centimetre-face'};
     const gauge=G('circle-roll-travel-scale-register',bench,[0,.006,2.15]);
     const registerBase=B('circle-roll-travel-baseline',gauge,115,.083,.237,.040,mid,57.5,-.22,0);
     const registerSeats=G('circle-roll-travel-register-mounts',track);
@@ -459,7 +500,41 @@
         return h.object.material?.visible!==false;
       });return block;
     }
+    // Spin retains a physical grip, not an unlimited screen-space dial. Compute the
+    // rubber's silhouette from the submitted mesh once per stationary grip. The
+    // rounded shoulders, camera angle and CSS size all matter, especially on touch.
+    function rimEnvelope(cam,box){
+      const tire=wheel.getObjectByName('circle-roll-tire'),v=new T.Vector3(),points=[];
+      const map=new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse).multiply(tire.matrixWorld);
+      const pos=tire.geometry.attributes.position;
+      for(let i=0;i<pos.count;i++){
+        v.fromBufferAttribute(pos,i).applyMatrix4(map);
+        points.push([box[0]+(v.x+1)*box[2]/2,box[1]+(1-v.y)*box[3]/2]);
+      }
+      points.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+      function chain(start,end,step){
+        const h=[];for(let i=start;i!==end;i+=step){
+          const p=points[i];while(h.length>1){
+            const a=h[h.length-2],b=h[h.length-1];
+            if((b[0]-a[0])*(p[1]-a[1])>(b[1]-a[1])*(p[0]-a[0]))break;
+            h.pop();
+          }h.push(p);
+        }h.pop();return h;
+      }
+      const hull=chain(0,points.length,1).concat(chain(points.length-1,-1,-1));
+      return hull.map((p,i)=>{
+        const q=hull[(i+1)%hull.length],dx=q[0]-p[0],dy=q[1]-p[1],len=Math.hypot(dx,dy),nx=dy/len,ny=-dx/len;
+        return [nx,ny,nx*p[0]+ny*p[1]];
+      });
+    }
     function planeSector(x,y,g){
+      if(g.rimEdges){
+        // Hysteresis in CSS pixels: a finger can drift, yet an empty-air stroke
+        // cannot spin the wheel. First contact after a miss only re-anchors.
+        const margin=g.away?g.reentry:g.grace;
+        g.away=g.rimEdges.some(e=>e[0]*x+e[1]*y-e[2]>margin);
+        if(g.away)return null;
+      }
       ray.setFromCamera(new T.Vector2((x-g.bounds[0])*2/g.bounds[2]-1,1-(y-g.bounds[1])*2/g.bounds[3]),g.cam);
       const d=ray.ray.direction;if(Math.abs(d.z)<.22)return null;
       const p=ray.ray.at((g.z-ray.ray.origin.z)/d.z,new T.Vector3());
@@ -480,7 +555,10 @@
       if(!allowed.has(hit?.object.name))return null;
       const cam=camera.clone();cam.updateMatrixWorld(true);
       const g={bounds:b.slice(),cam,spin,x,y,cx:q.centerCm.x,r:q.radiusCm,z:hit.point.z,base:q.angleDeg,deg:q.angleDeg,trackDeg:0};
-      if(spin){g.sector=planeSector(x,y,g);if(g.sector===null)return null;}
+      if(spin){
+        g.sector=planeSector(x,y,g);if(g.sector===null)return null;
+        g.rimEdges=rimEnvelope(cam,b);g.grace=touch?12:6;g.reentry=touch?7:3;g.away=false;
+      }
       else{
         const u=new T.Vector3(0,0,0).project(cam),v=new T.Vector3(1,0,0).project(cam);
         g.dx=(v.x-u.x)*b[2]/2;g.dy=(u.y-v.y)*b[3]/2;g.d2=g.dx*g.dx+g.dy*g.dy;

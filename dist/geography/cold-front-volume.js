@@ -21,12 +21,25 @@
   // A low, sculpted demonstration base. The transect datum and all air volumes
   // are flat in Y=0.18; the rear relief is wholly outside their −1.64…+1.64 Z.
   // It never changes the parcel rise or the condensation-height calculation.
-  function terrainY(s, t) {
+  function originalTerrainY(s, t) {
     const r = smooth((-t - 1.70) / .88);
     const hill = (cx, w) => Math.exp(-Math.pow((s - cx) / w, 2));
     const shoulders = .13 + .59 * hill(-2.65, 1.26) + .43 * hill(1.55, 1.40) +
       .19 * hill(3.67, .68) - .046 * hill(-.23, .53);
     return frame.y0 + shoulders * r * (.76 + .24 * Math.sin(Math.PI * r * .70));
+  }
+  function terrainY(s, t) {
+    const relief = originalTerrainY(s,t)-frame.y0;
+    // Sculpt only the miniature's narrow back landscape, outside the
+    // transect. Keep its old outer contour and never raise an obstruction.
+    // A few shallow branching valleys break the former constant ridge
+    // into natural shoulders. This is scenery, not orographic forcing.
+    const d = clamp01((-t - 1.70) / .99), interior = Math.sin(Math.PI * d) ** 2 *
+      smooth((5.05 - Math.abs(s)) / .62);
+    const gulley = (cx, width, bend) => Math.exp(-Math.pow((s - cx - bend * (d - .5)) / width, 2));
+    const incised = .31 * gulley(-2.53, .30, .43) + .21 * gulley(1.46, .32, -.48) +
+      .12 * gulley(2.55, .24, .35);
+    return frame.y0 + relief * (1 - interior * incised);
   }
 
   function create(THREE) {
@@ -61,7 +74,55 @@
       parcelStart: anchor('warm-parcel-start'), parcelEnd: anchor('warm-parcel-end')
     };
 
-    const strata = own(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+    // One small reusable neutral grain atlas for the actual ground and
+    // exposed display cross-section. Seamless, deterministic procedural
+    // material, offline and not a geological/weather dataset. World height
+    // and all science geometry remain controlled solely by the model.
+    function terrainGrain() {
+      const W=512,H=256,data=new Uint8Array(W*H*4);
+      // Same four deterministic periodic fields and interpolation as the
+      // authored texture. Compute shared lattice values and sample axes once,
+      // not four hash neighborhoods for each individual texel. The scratch
+      // tables are local to construction; only the RGBA atlas survives.
+      function periodicField(cols,rows,seed){
+        const lattice=new Float64Array(cols*rows);
+        for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+          let n=Math.imul(i+seed,0x45d9f3b)^Math.imul(j+seed,0x9e3779b1);
+          n=Math.imul(n^(n>>>15),0x119de1f3);
+          lattice[j*cols+i]=((n^(n>>>16))>>>0)/4294967296;
+        }
+        function axis(size,period,stride){
+          const lo=new Uint32Array(size),hi=new Uint32Array(size),f=new Float64Array(size);
+          for(let i=0;i<size;i++){
+            const a=((i+.5)/size)*period,x=Math.floor(a);
+            lo[i]=(x%period)*stride;hi[i]=((x+1)%period)*stride;f[i]=smooth(a-x);
+          }
+          return {lo,hi,f};
+        }
+        const X=axis(W,cols,1),Y=axis(H,rows,cols);
+        return (i,j)=>{
+          const x=X.lo[i],xx=X.hi[i],y=Y.lo[j],yy=Y.hi[j],f=X.f[i],g=Y.f[j],
+            l=lattice[y+x],r=lattice[y+xx],m=lattice[yy+x],n=lattice[yy+xx];
+          return (l+(r-l)*f)*(1-g)+(m+(n-m)*f)*g;
+        };
+      }
+      const broadAt=periodicField(7,4,71),patchAt=periodicField(23,12,179),
+        grainAt=periodicField(108,58,293),fineAt=periodicField(241,119,397);
+      for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+        const broad=broadAt(i,j),patch=patchAt(i,j),grain=grainAt(i,j),fine=fineAt(i,j),
+          mottled=243+16*(broad-.5)+13*(patch-.5)+14*(grain-.5)+6*(fine-.5),
+          warm=patch-.5,k=4*(j*W+i);
+        data[k]=Math.max(0,Math.min(255,Math.round(mottled+3*warm)));
+        data[k+1]=Math.max(0,Math.min(255,Math.round(mottled)));
+        data[k+2]=Math.max(0,Math.min(255,Math.round(mottled-4*warm)));
+        data[k+3]=255;
+      }
+      const map=own(new THREE.DataTexture(data,W,H,THREE.RGBAFormat,THREE.UnsignedByteType));
+      map.colorSpace=THREE.SRGBColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;
+      map.magFilter=THREE.LinearFilter;map.minFilter=THREE.LinearMipmapLinearFilter;
+      map.generateMipmaps=true;map.needsUpdate=true;return map;
+    }
+    const strata = own(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, map:terrainGrain() }));
     const tray = own(new MeshLambertMaterial({ color: '#b2a797' }));
     const frontTint = own(new MeshBasicMaterial({
       color: '#377d9d', transparent: true, opacity: .22, depthWrite: false, side: DoubleSide
@@ -81,57 +142,132 @@
     const warm = ['#d98d4a', '#fbe3a8'].map(v => new Color(v));
     const pigment = ['#b6c69c', '#719366', '#ccbea6', '#a78e74', '#c5a88a', '#8e7865'].map(v => new Color(v));
 
-    function plainGeo(points, colors, index) {
+    function plainGeo(points, colors, index, uv) {
       const geo = own(new BufferGeometry());
       geo.setAttribute('position', new Float32BufferAttribute(points, 3));
       if (colors) geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
+      if (uv) geo.setAttribute('uv', new Float32BufferAttribute(uv,2));
       if (index) geo.setIndex(index);
       geo.computeVertexNormals(); geo.computeBoundingSphere();
       return geo;
     }
-    function rockTexture(s, t) {
-      return .5 + .20 * Math.sin(4.52 * s + 3.3 * t) + .14 * Math.cos(7.31 * t - 2.6 * s);
+    function terrainNoise(a, b, seed) {
+      const x = Math.floor(a), z = Math.floor(b), u = smooth(a-x), v = smooth(b-z);
+      const at = (i,j) => {
+        let n = Math.imul(i+seed,0x45d9f3b) ^ Math.imul(j+seed,0x9e3779b1);
+        n=Math.imul(n^(n>>>15),0x119de1f3);
+        return ((n^(n>>>16))>>>0)/4294967296;
+      };
+      const l=at(x,z), r=at(x+1,z), p=at(x,z+1), q=at(x+1,z+1);
+      return (l+(r-l)*u)*(1-v)+(p+(q-p)*u)*v;
+    }
+    function rockTexture(s,t) {
+      return .52*terrainNoise(s*.84,t*.91,79)+.31*terrainNoise(s*2.37,t*2.18,173)+
+        .17*terrainNoise(s*5.17,t*4.87,293);
+    }
+    // A closed, machined presentation plinth. Keep the old support plane
+    // and exact outer dimensions; the recessed top still contains the
+    // entire terrain rectangle. Chamfers are true faces, not dark paint.
+    function plinth() {
+      const hx=5.09,hz=2.37,hy=.07,bevel=.025;
+      const ring=(y,s,corner)=>{
+        const a=hx-s,b=hz-s;
+        return [[-a+corner,y,-b],[a-corner,y,-b],[a,y,-b+corner],[a,y,b-corner],
+          [a-corner,y,b],[-a+corner,y,b],[-a,y,b-corner],[-a,y,-b+corner]];
+      };
+      const rings=[ring(-hy,bevel,.012),ring(-hy+bevel,0,.024),
+        ring(hy-bevel,0,.024),ring(hy,bevel,.012)];
+      const points=[];
+      const add=(a,b,c)=>points.push(...a,...b,...c);
+      for(let j=0;j<rings.length-1;j++)for(let i=0;i<8;i++){
+        const k=(i+1)%8,a=rings[j],b=rings[j+1];
+        add(a[i],b[i],b[k]);add(a[i],b[k],a[k]);
+      }
+      for(let i=0;i<8;i++){const k=(i+1)%8;
+        add([0,-hy,0],rings[0][i],rings[0][k]);
+        add([0,hy,0],rings[3][k],rings[3][i]);
+      }
+      return plainGeo(points,null,null);
     }
     function land() {
-      const NX = 58, NZ = 32, x0 = -5.05, x1 = 5.05, z0 = -2.69, z1 = 1.96;
-      const points = [], colors = [], index = [], at = (i, j) => j * (NX + 1) + i;
-      const plane = (i, j) => {
-        const s = x0 + (x1 - x0) * i / NX, t = z0 + (z1 - z0) * j / NZ;
-        return [s, terrainY(s, t), t];
+      // Subdivide the earlier *rendered triangles*, not a fresh height
+      // field that might be higher between old vertices. Every new rear
+      // triangle stays inside one of its old parent triangles; carve only
+      // downward from that old piecewise plane. The extra x divisions on
+      // the flat portion remain coplanar, with the same shared row edges.
+      const oldNX=58, oldNZ=32, x0=-5.05, x1=5.05, z0=-2.69, z1=1.96;
+      const oldX=Array.from({length:oldNX+1},(_,i)=>Math.fround(x0+(x1-x0)*i/oldNX));
+      const oldZ=Array.from({length:oldNZ+1},(_,j)=>Math.fround(z0+(z1-z0)*j/oldNZ));
+      const oldY=Array.from({length:oldNZ+1},(_,j)=>Array.from({length:oldNX+1},(_,i)=>
+        Math.fround(originalTerrainY(x0+(x1-x0)*i/oldNX,z0+(z1-z0)*j/oldNZ))));
+      const subdiv=(v,test)=>v.flatMap((x,i)=>{
+        if(i===v.length-1)return [{v:x,cell:i-1,f:1}];
+        if(!test(x))return [{v:x,cell:i,f:0}];
+        return [{v:x,cell:i,f:0},{v:Math.fround((x+v[i+1])*.5),cell:i,f:.5}];
+      });
+      const xs=subdiv(oldX,()=>true), zs=subdiv(oldZ,t=>t<-1.70),NX=xs.length-1,NZ=zs.length-1;
+      const points = [], colors = [], index = [], uv=[], at = (i, j) => j * (NX + 1) + i;
+      const plane = (i,j)=>{
+        const xx=xs[i],zz=zs[j],s=xx.v,t=zz.v,a=oldY[zz.cell][xx.cell],b=oldY[zz.cell][xx.cell+1],
+          c=oldY[zz.cell+1][xx.cell],d=oldY[zz.cell+1][xx.cell+1];
+        const u=(s-oldX[xx.cell])/(oldX[xx.cell+1]-oldX[xx.cell]),
+          v=(t-oldZ[zz.cell])/(oldZ[zz.cell+1]-oldZ[zz.cell]);
+        const original=u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v),
+          datum=Math.fround(frame.y0),cut=Math.max(0,originalTerrainY(s,t)-terrainY(s,t));
+        // A submicron numerical margin on the rear subdivided interior
+        // (never the exact datum) covers Float32 diagonal rounding.
+        const margin=(xx.f===0||xx.f===1)&&(zz.f===0||zz.f===1)?0:5e-7;
+        return [s,Math.max(datum,original-cut-margin),t];
       };
-      const color = new Color();
+      const color = new Color(), scree = new Color('#b5ad94'), dryGrass = new Color('#c6c9a0');
       for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
-        const q = plane(i, j), rise = (q[1] - frame.y0) / .84;
-        points.push(...q);
+        const q = plane(i, j), [s,height,t]=q, rise = (height - frame.y0) / .84,
+          fleck=rockTexture(s,t), rear=smooth((-t-1.70)/.32),
+          sx=(terrainY(s+.018,t)-terrainY(s-.018,t))/.036,
+          sz=(terrainY(s,t+.018)-terrainY(s,t-.018))/.036,
+          exposed=rear*clamp01((Math.hypot(sx,sz)-.29)*.72+(.50-fleck)*.22)*.31;
+        points.push(...q);uv.push((s-x0)/(x1-x0),(t-z0)/(z1-z0));
         color.copy(pigment[0]).lerp(pigment[1], clamp01(.05 + rise * .93))
-          .multiplyScalar(.96 + .08 * rockTexture(q[0], q[2]));
+          .lerp(dryGrass,clamp01((fleck-.43)*.35)).lerp(scree,exposed)
+          .multiplyScalar(.92 + .16*fleck);
         colors.push(color.r, color.g, color.b);
         if (i < NX && j < NZ) {
           const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
           index.push(a, c, b, b, c, d);
         }
       }
-      surface('terrain-relief', plainGeo(points, colors, index), strata, solidBase);
+      surface('terrain-relief', plainGeo(points, colors, index,uv), strata, solidBase);
       const boundary = [];
       for (let i = 0; i < NX; i++) boundary.push(plane(i, 0));
       for (let j = 0; j < NZ; j++) boundary.push(plane(NX, j));
       for (let i = NX; i > 0; i--) boundary.push(plane(i, NZ));
       for (let j = NZ; j > 0; j--) boundary.push(plane(0, j));
-      const wall = [], hues = [];
-      const strataAt = (q, band) => q[1] - (q[1] + .55) * band;
+      const wall = [], hues = [], wallUV=[],perimeter=2*((x1-x0)+(z1-z0));
+      // The miniature's decorative strata are gently irregular continuous
+      // bands. Exact terrain top and plinth bottom remain joined; adjacent
+      // bands share the identical sampled boundary vertex.
+      const strataAt = (q, band) => band===0?q[1]:band===1?-.55:
+        q[1] - (q[1] + .55) * band + Math.sin(Math.PI*band)*
+          (.037*(terrainNoise(q[0]*1.37,q[2]*1.19,215)-.5)+.019*Math.sin(2.14*q[0]+1.19*q[2]+band*4.1));
+      let walk=0;
       for (let i = 0; i < boundary.length; i++) {
-        const a = boundary[i], b = boundary[(i + 1) % boundary.length];
+        const a = boundary[i], b = boundary[(i + 1) % boundary.length], edge=Math.hypot(a[0]-b[0],a[2]-b[2]);
         const top = [0, .29, .56, .79], bottom = [.29, .56, .79, 1];
         for (let k = 0; k < top.length; k++) {
           for (const [q, at] of [[a, top[k]], [a, bottom[k]], [b, bottom[k]], [a, top[k]], [b, bottom[k]], [b, top[k]]]) {
-            wall.push(q[0], strataAt(q, at), q[2]);
-            color.copy(pigment[2 + k]).multiplyScalar(.93 + .14 * rockTexture(q[0] + k * .63, q[2]));
+            const yy=strataAt(q,at);
+            wall.push(q[0], yy, q[2]);
+            // Three exact periodic repeats close the perimeter seam; map
+            // density on the exposed face approximates the ground density.
+            wallUV.push((walk+(q===b?edge:0))*3/perimeter,(yy+.55)/(z1-z0));
+            color.copy(pigment[2 + k]).multiplyScalar(.93 + .14 * rockTexture(q[0] + k * .63, q[2]+at*.88));
             hues.push(color.r, color.g, color.b);
           }
         }
+        walk+=edge;
       }
-      surface('terrain-cut-strata', plainGeo(wall, hues), strata, solidBase);
-      const pad = surface('terrain-foot', own(new BoxGeometry(10.18, .14, 4.74)), tray, solidBase);
+      surface('terrain-cut-strata', plainGeo(wall, hues,null,wallUV), strata, solidBase);
+      const pad = surface('terrain-foot', plinth(), tray, solidBase);
       pad.position.set(0, -.62, -.365);
     }
     land();

@@ -17,6 +17,21 @@
   // Only the straight rod travels through the bore; the hook-to-pointer
   // distance grows by the clearance, not the calibrated pointer stroke.
   const shellRadius=2.31, shellLo=11.86, shellHi=31.53, rodDrop=18.60, anchorY=29.94;
+  const hookPath=Object.freeze([[0,1.54,0],[-.231,.923,0],[-.438,.422,0],[-.444,.01,0],[-.274,-.35,0],
+    [.041,-.411,0],[.377,-.255,0],[.505,.11,0],[.389,.382,0]].map(Object.freeze));
+  const weightParts=Object.freeze([
+    Object.freeze({y:-1.87,r:1.522,h:2.221}),Object.freeze({y:-2.978,r:1.426,h:.233}),
+    Object.freeze({y:-.72,r:1.265,h:.192}),Object.freeze({y:-.645,r:.498,h:.100})
+  ]);
+  const eye=Object.freeze({y:-.2380661,r:.425,t:.111}),joint=Object.freeze({y:-.672,r:.155,h:.158}),
+    hookSocket=Object.freeze({y:1.43,r:.256,h:.405}), hookRadius=.144;
+  // This virtual weight is hung on the upper *inner* rim of its eye, not
+  // suspended above the hook by the lower rim. The small model-space drop
+  // is the contact of the existing upward hook/downward eye triangles.
+  // It moves only the displayed hanging weight, never the reading or the hook.
+  const loadSeatDrop=.348807;
+  const frontMechanism=Object.freeze({stroke,rodDrop,shellLo,hookPath,hookRadius,hookSocket,weightParts,eye,joint,loadSeatDrop});
+
   const CLAMP=(x,a,b)=>Math.max(a,Math.min(x,b));
   const value=(n,f)=>Number.isFinite(n)?n:f;
   function yForReading(needle,max){return Number.isFinite(needle)&&(max===2||max===5)?zeroY-stroke*needle/max:null;}
@@ -140,7 +155,7 @@
     ds.visible=false;
     box(deck,.48,deckY-1.15,0,24.53,.43,15.88,dark,.208);
     box(deck,.48,deckY-.944,0,24.58,.137,16.07,teal,.064);
-    box(deck,.48,deckY-.461,0,24.72,.93,16.15,ivory,.364);
+    const worktop=box(deck,.48,deckY-.461,0,24.72,.93,16.15,ivory,.364);
     const workSurface=texture(768,512,(c,w,h)=>{
       gradient(c,w,h,[[0,'#f3f9f8'],[1,'#eaf2f1']]);let seed=115;
       const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -341,7 +356,7 @@
           mark(17,major?139:83,y,major?8:6,col);
           if(major){
             const label=max===2?(i*division).toFixed(i%10===0?0:1):String(i/5);
-            para(c,label,px(239),y,119,col,202);
+            para(c,label,px(246),y,145,col,190);
           }
         }
         const col=max===2?'#e0f5ed':'#e3eef8';
@@ -349,7 +364,7 @@
         para(c,max===2?'0–2':'0–5',px(w/2),py(29.06),136,color,302);
         para(c,'N',px(w/2),py(28.02),123,color,189);
         // The graduations describe the instrument, not the answer.
-        para(c,division.toFixed(1)+' N',px(w/2),py(13.25),94,color,305);
+        para(c,division.toFixed(1)+' N',px(w/2),py(13.25),124,color,305);
       }));
     }
     const ruleByMeter={two:{},five:{}};
@@ -424,9 +439,8 @@
       attr.needsUpdate=true;coil.geometry.computeVertexNormals();
     }
     const hook=group(instrument,'hook');
-    path(hook,[[0,1.54,0],[-.231,.923,0],[-.438,.422,0],[-.444,.01,0],[-.274,-.35,0],
-      [.041,-.411,0],[.377,-.255,0],[.505,.11,0],[.389,.382,0]],.144,bright);
-    rod(hook,0,1.43,0,.256,.405,gunmetal);
+    path(hook,hookPath,hookRadius,bright);
+    rod(hook,0,hookSocket.y,0,hookSocket.r,hookSocket.h,gunmetal);
     const stem=rod(instrument,0,0,0,.147,1,silver);stem.name='draw-rod';
     const tray=group(apparatus,'tray',trayX,deckY, trayZ);
     shadow(tray,0,.027,0,8.5,8.85,.46);
@@ -441,14 +455,11 @@
     const loadShadow=shadow(tray,0,.705,0,4.5,4.5,.52);
     const load=group(apparatus,'load'),stash=group(apparatus,'pickup');
     const payload=group(stash,'knurled-weight'); // pivot at the support eye
-    const bodies=[rod(payload,0,-1.87,0,1.522,2.221,blue),
-      rod(payload,0,-2.978,0,1.426,.233,cobalt),
-      rod(payload,0,-.72,0,1.265,.192,bright),
-      rod(payload,0,-.645,0,.498,.100,dark)];
-    // The eye's inner lower rim meets the rounded hook at this seating
-    // datum. The sleeve and stud join below the opening, never in it.
-    torus(payload,0,-.2380661,0,.425,.111,bright,'x');
-    rod(payload,0,-.672,0,.155,.158,gunmetal);
+    const bodies=weightParts.map((p,i)=>rod(payload,0,p.y,0,p.r,p.h,[blue,cobalt,bright,dark][i]));
+    // The sleeve and stud join below the eye's opening, never in it. The
+    // hung placement below seats its upper inner rim on the rounded hook.
+    torus(payload,0,eye.y,0,eye.r,eye.t,bright,'x');
+    rod(payload,0,joint.y,0,joint.r,joint.h,gunmetal);
     const knurlMap=texture(512,144,(c,w,h)=>{
       gradient(c,w,h,[[0,'#ffffff26'],[.42,'#18273545'],[1,'#ffffff32']]);
       c.lineWidth=2.4;
@@ -564,7 +575,7 @@
       const anchor=attached&&!carried?load:stash;
       if(payload.parent!==anchor)anchor.add(payload);
       load.visible=attached&&!carried;stash.visible=!load.visible;
-      load.position.set(0,hook.position.y,0);load.rotation.y=0;
+      load.position.set(0,hook.position.y-loadSeatDrop,0);load.rotation.y=0;
       stash.position.set(trayX,deckY+.705+3.0945,trayZ);stash.rotation.y=-.15;
       loadShadow.visible=!attached&&!carried;
       return true;
@@ -588,7 +599,7 @@
       const a=load.visible?load.position:stash.position;
       return [a.x,a.y-1.79,a.z];
     }
-    function readingRisk(q,sight,inFrame){
+    function readingRisk(q,sight,inFrame,underSolid){
       if(dead||!Number.isFinite(q?.readStep)||q.readStep<=0||
          ![sight?.[0],sight?.[1],sight?.[2]].every(Number.isFinite))return null;
       // Absolute projection area of the real engraved plane relative to
@@ -596,11 +607,6 @@
       if(Math.abs(sight[2])<1/8)return 'edge';
       const side=Math.sign(sight[2]),face=scaleFaces.find(([,sign])=>sign===side)[0],
         tip=needleTips.find(([,sign])=>sign===side)[0];
-      // Both parts use one physical y scale, but the actual tip stands in
-      // front of its engraved face. Project that offset to the face along
-      // the sight line and compare in N, not an angle guessed from elevation.
-      const du=(side*face.position.z-tip.position.z)*sight[1]/sight[2];
-      if(Math.abs(du*q.max/stroke)>=q.readStep*.5)return 'parallax';
       if(inFrame){
         // The visible zero stroke and the real index apex must be in the
         // painted camera before asking a pupil to count from zero.
@@ -612,7 +618,15 @@
         const p=tip.geometry.attributes.position,apex=new T.Vector3();
         let at=0;for(let i=1;i<p.count;i++)if(p.getX(i)>p.getX(at))at=i;
         if(!inFrame(tip.localToWorld(apex.fromBufferAttribute(p,at))))return 'cropped';
+        if(sight[1]<0&&underSolid&&underSolid(worktop,face,tip))return 'occluded';
       }
+      // A cropped reading is not an observation. Only a complete scale and
+      // pointer can receive the existing (non-blocking) parallax warning.
+      // Both parts use one physical y scale, but the actual tip stands in
+      // front of its engraved face. Project that offset to the face along
+      // the sight line and compare in N, not an angle guessed from elevation.
+      const du=(side*face.position.z-tip.position.z)*sight[1]/sight[2];
+      if(Math.abs(du*q.max/stroke)>=q.readStep*.5)return 'parallax';
       return null;
     }
     function setBackdropHalo(show){if(!dead)ds.visible=show===true;}
@@ -643,6 +657,10 @@
     }
     scene.add(kit.root);
     const {zero,hook,tray,payload,scale}=kit.anchors,{stand,deck,load,stash}=kit.parts;
+    // Inspect only an existing front/reverse printed plaque of this single specimen.
+    // The casting, eye, hook, tray and both decals remain the original meshes.
+    const printedTags=[0,1].map(i=>payload.getObjectByName('badge-'+i)?.children.find(o=>
+      o.isMesh&&o.geometry.type==='PlaneGeometry'&&o.material?.map));
     const handlePosition=kit.handlePosition;
     const cursor=new T.Vector2(),ray=new T.Raycaster(),tmp=new T.Vector3(),dragPt=new T.Vector3();
     const dragPlane=new T.Plane(),viewDir=new T.Vector3();
@@ -753,6 +771,46 @@
       }
       return answer;
     }
+    function tagAt(x,y,q,rig,requestedLoad){
+      if(!frameReady||kit.placement.carried||!printedTags.every(Boolean)||
+        !presented(q,rig)||![x,y].every(Number.isFinite))return null;
+      // An unladen meter keeps the same scientific state while the selected
+      // specimen changes. Do not magnify a newly selected weight from a still
+      // submitted image of the previous plaque; wait for that actual frame.
+      if(requestedLoad!==undefined&&load.userData.id!==(q.loaded?q.load:requestedLoad))return null;
+      const r=rect();if(!toNdc(x,y,r))return null;
+      ray.setFromCamera(cursor,camera);
+      const hit=ray.intersectObjects(printedTags,false).find(h=>{
+        const n=new T.Vector3(0,0,1).transformDirection(h.object.matrixWorld);
+        return n.dot(ray.ray.direction)<-.20;
+      });
+      if(!hit)return null;
+      // Only accept the actual print. The back of the weight, the tabletop and
+      // the solid stand cannot be clicked through from another side of the scene.
+      const far=ray.far;let blocked;
+      try{
+        ray.far=Math.min(far,hit.distance-1e-4);
+        blocked=ray.intersectObject(kit.root,true).some(h=>{
+          const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;
+          if(!m||!m.visible||m.transparent||m.opacity!==1||m.colorWrite===false||m.depthWrite===false)return false;
+          for(let t=o;t;t=t.parent)if(!t.visible)return false;
+          return true;
+        });
+      }finally{ray.far=far;}
+      if(blocked)return null;
+      const n=new T.Vector3(0,0,1).transformDirection(hit.object.matrixWorld);
+      const center=payload.localToWorld(new T.Vector3(0,-.79,0));
+      return {side:printedTags.indexOf(hit.object),azimuth:Math.atan2(n.x,n.z)*180/PI,center:center.toArray()};
+    }
+    function visibleTag(q,rig,requestedLoad){
+      if(!printedTags.every(Boolean)||!presented(q,rig))return null;
+      const r=rect(),p=new T.Vector3();
+      for(const f of printedTags){
+        f.getWorldPosition(p).project(camera);const v=tagAt(r.left+(1+p.x)*r.width*.5,r.top+(1-p.y)*r.height*.5,q,rig,requestedLoad);
+        if(v)return v;
+      }
+      return null;
+    }
     function zeroDelta(x0,y0,x1,y1){
       if(!frameReady||dead||Math.abs(verticalDot)<.12||![x0,y0,x1,y1].every(Number.isFinite))return null;
       // A similarity transfer maps a steady finger distance to detents.
@@ -763,11 +821,19 @@
     function frame(rig,view){
       const side=['side','front'].includes(view),azimuth=side?0:value(rig?.azimuth,329),
         elevation=side?0:value(rig?.elevation,14),zoom=side?1:CLAMP(value(rig?.zoom,1),.72,3.2);
-      const target=[.74,12.0,.29],ratio=width/height;
+      const center=!side&&rig?.massTag?.center,study=Array.isArray(center)&&center.length===3&&center.every(Number.isFinite);
+      const target=study?center:[.74,12.0,.29],ratio=width/height;
       const pose=orbit.pose({azimuth,elevation},target,96);
       camera.position.set(...pose.position);camera.up.set(...pose.up);
       camera.lookAt(...target);camera.updateMatrixWorld(true);
       verticalDot=pose.up[1];
+      if(study){
+        // The actual eye is at 0, the bottom of the load at -3.095 and
+        // the upper bend of the seated hook at +1.54. Keep them in context.
+        const half=Math.max(3.45,2.55/ratio)/zoom;
+        camera.left=-ratio*half;camera.right=ratio*half;camera.top=half;camera.bottom=-half;
+        camera.updateProjectionMatrix();kit.setBackdropHalo(camera.position.y>=target[1]);frameReady=true;return;
+      }
       const m=camera.matrixWorldInverse.elements;
       let left=Infinity,right=-Infinity,bottom=Infinity,top= -Infinity;
       function bound(x0,x1,y0,y1,z0,z1){
@@ -922,18 +988,84 @@
       paintedQ=q;paintedRig=rig;shownFrame={q,rig,surface,buffer:after,eye,lens};
       return true;
     }
+    const toDeck=new T.Matrix4(),sightLocal=new T.Vector3(),rulerPoint=new T.Vector3();
+    let slabGeometry=null,slabPlanes=null;
+    function readSlabPlanes(g){
+      // The bevel is a real triangle shell, not its larger bounding box or convex hull.
+      // Its kernel (the intersection of all inward half-spaces) is INSIDE this closed
+      // original solid. For a parallel sightline, the shadow of that kernel is convex.
+      // Thus covering every corner covers both whole triangles of the scale and the
+      // entire triangular needle head, even beside a rounded table edge.
+      if(slabGeometry===g)return slabPlanes;
+      slabGeometry=g;slabPlanes=null;
+      const v=g.attributes.position,idx=g.index,planes=[],a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+      if(!v||!idx)return null;
+      for(let i=0;i<idx.count;i+=3){
+        a.fromBufferAttribute(v,idx.getX(i));b.fromBufferAttribute(v,idx.getX(i+1)).sub(a);
+        c.fromBufferAttribute(v,idx.getX(i+2)).sub(a);b.cross(c);
+        if(b.lengthSq()<1e-16)continue;
+        b.normalize();const d=-b.dot(a);
+        if(d>=0)return null; // the known local centre must be strictly inside every face
+        planes.push([b.x,b.y,b.z,d]);
+      }
+      return slabPlanes=planes.length?planes:null;
+    }
+    function throughBevel(planes,p,d){
+      if(!planes)return false;
+      let near=0,far=Infinity;
+      for(const [x,y,z,h] of planes){
+        const gap=-(x*p.x+y*p.y+z*p.z+h+1e-5),slope=x*d.x+y*d.y+z*d.z;
+        if(Math.abs(slope)<1e-10){if(gap<=0)return false;continue;}
+        const t=gap/slope;
+        if(slope<0)near=Math.max(near,t);else far=Math.min(far,t);
+        if(far<=near)return false;
+      }
+      return far>near+1e-5;
+    }
+    function behindWorktop(slab,face,tip){
+      // A conservative witness for this original OPAQUE convex slab only. No angle
+      // cutoff: looking up past its edge remains a legitimate observation.
+      const m=slab.material,g=slab.geometry.parameters;
+      if(!camera.isOrthographicCamera||!m.visible||m.transparent||m.opacity!==1||
+         m.colorWrite===false||m.depthWrite===false)return false;
+      for(let o=slab;o;o=o.parent)if(!o.visible)return false;
+      toDeck.copy(slab.matrixWorld).invert();
+      camera.getWorldDirection(sightLocal).negate().transformDirection(toDeck);
+      if(sightLocal.y>=-1e-7)return false;
+      // box() limits the bevel to less than half the slab's thickness. Every
+      // point inside THIS inset rectangle at local y=0 is inside actual solid,
+      // even at its rounded corners. The camera lies below the table and the
+      // marks above. Parallel projection and a convex interior prove coverage
+      // of each *entire* triangle, not only its centre or its screen bounds.
+      const hx=(g.width-g.height)*.5-1e-4,hz=(g.depth-g.height)*.5-1e-4;
+      for(const o of [face,tip]){
+        const p=o.geometry.attributes.position;
+        for(let i=0;i<p.count;i++){
+          rulerPoint.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld).applyMatrix4(toDeck);
+          const travel=-rulerPoint.y/sightLocal.y;
+          if(travel<=0)return false;
+          const x=Math.abs(rulerPoint.x+travel*sightLocal.x),z=Math.abs(rulerPoint.z+travel*sightLocal.z);
+          if(x<=hx&&z<=hz)continue;
+          // A ray outside even the full cross section need not scan the bevel triangles.
+          if(x>g.width*.5+g.height*.5*Math.abs(sightLocal.x/sightLocal.y)||
+             z>g.depth*.5+g.height*.5*Math.abs(sightLocal.z/sightLocal.y)||
+             !throughBevel(readSlabPlanes(slab.geometry),rulerPoint,sightLocal))return false;
+        }
+      }
+      return true;
+    }
     function readingRisk(q,rig){
       if(!Number.isFinite(q?.readStep)||q.readStep<=0)return null;
       const inFrame=frameReady&&paintedQ===q&&paintedRig===rig?p=>{
         p.project(camera);return [p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=1);
       }:null;
-      return kit.readingRisk(q,orbit.pose(rig,[0,0,0],1).position,inFrame);
+      return kit.readingRisk(q,orbit.pose(rig,[0,0,0],1).position,inFrame,behindWorktop);
     }
     function destroy(){
       if(dead)return;dead=true;kit.dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=oldBg;
     }
-    return Object.freeze({render,presented,project,pick,handlePosition,zeroDelta,readingRisk,destroy});
+    return Object.freeze({render,presented,project,pick,tagAt,visibleTag,handlePosition,zeroDelta,readingRisk,destroy});
   }
-  return Object.freeze({create,buildApparatus,yForReading});
+  return Object.freeze({create,buildApparatus,yForReading,frontMechanism});
 });

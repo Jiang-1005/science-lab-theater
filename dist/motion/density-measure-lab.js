@@ -18,9 +18,16 @@
   let state=C?.initial(),q=state?C.model(state):null;
   let dirty=false, volumeVerified=false, rejection=null, answer=null, transferChecked=false;
   let stage=null,camera={...starter},view='orbit',pending=0,fullFrom=null,lastFallback=null;
+  const consumedSampleMove=new WeakSet();
+  const gripFrame=(bench,owner)=>view==='front'?bench?.frontShown?.(owner):bench?.orbitGripShown?.(owner);
   let hold=null,restAir=null,pageActive=true,pageEpoch=0;
   let lastDrawn3D=null,lastDrawnSurface=null,finalRetryFor=null,earlyRetry=null,orbit=null,manualScale=false;
   const notebook=E?.create?.();
+  let lcdSide=0,lcdDraw=null,tapStart=null,tapEnd=null,lastLcdTap=null;
+  const touchIds=new Set(),lcdHelp='称量前可双击秤屏，或在画面上按回车近看；Esc 返回。';
+  const canvasText=canvas.getAttribute('aria-label')||'';
+  function clearTaps(){tapStart=tapEnd=lastLcdTap=null;touchIds.clear();}
+  function leaveLcd(){const was=lcdSide;lcdSide=0;lcdDraw=null;clearTaps();return !!was;}
 
   const observationActive=()=>pageActive&&!document.hidden;
   const earlySteps=[
@@ -49,7 +56,7 @@
     return size.every(n=>Number.isFinite(n)&&n>=30)?size:null;
   }
   function sameDrawSurface(a,b){return !!a&&!!b&&a.every((n,i)=>n===b[i]);}
-  function forgetVisibleDraw(){lastDrawn3D=null;lastDrawnSurface=null;}
+  function forgetVisibleDraw(){lastDrawn3D=null;lastDrawnSurface=null;lcdDraw=null;}
   function currentVisibleDraw(){
     const epoch=pageEpoch,bench=stage,shown=lastDrawn3D,receipt=lastDrawnSurface,
       valid=!!(sameDrawSurface(receipt,visibleDrawSurface())&&bench?.presented?.(shown));
@@ -92,7 +99,7 @@
     return note;
   }
   function fallback(reason){
-    releaseSample(false);
+    leaveLcd();releaseSample(false);
     const from=document.activeElement;
     // A renderer failure is permanent for this visit, unlike a teacher's view choice.
     orbit?.destroy();orbit=null;
@@ -163,7 +170,7 @@
     try{
       if(hold&&!validHold(hold))releaseSample(false);
       if(!current())return;
-      if(hold&&!bench.frontShown?.(q)){releaseSample(false);if(current()){forgetVisibleDraw();repaint();}return;}
+      if(hold&&!gripFrame(bench,q)){releaseSample(false);if(current()){forgetVisibleDraw();repaint();}return;}
       const h=hold;
       const op=hold?.next;let rendered=q,result=null;const owner=q;
       if(op&&String(op.percent)!==q.immersionExact){
@@ -172,7 +179,7 @@
       }
       if(!current())return;
       if(hold)hold.next=null;
-      const deliveredDraw=bench.render({model:rendered,camera,view,airBottom:hold?hold.air:(restAir?.owner===q?restAir.y:null)});
+      const deliveredDraw=bench.render({model:rendered,camera,view:lcdSide?'balance':view,lcdSide,airBottom:hold?hold.air:(restAir?.owner===q?restAir.y:null)});
       // A renderer callback can retire the page and reopen it before returning.
       // The old render transaction cannot name the newly active page.
       if(!current())return;
@@ -183,14 +190,21 @@
         releaseSample(false);if(current()){forgetVisibleDraw();syncFinalGate();}return;
       }
       if(h){
-        const gripReady=hold===h&&validHold(h)&&!!bench.frontShown?.(rendered)&&q===owner;
+        const gripReady=hold===h&&validHold(h)&&!!gripFrame(bench,rendered)&&q===owner;
         if(!current())return;
         if(!gripReady){releaseSample(false);if(current()){forgetVisibleDraw();repaint();}return;}
       }
       if(result&&h&&hold===h){if(!act(result,false,true,rendered)||!current())return;h.owner=q;}
       if(h&&hold===h)restAir=q.immersion===0&&h.air!==null?{owner:q,y:h.air}:null;
       lastDrawn3D=q;lastDrawnSurface=delivered;syncFinalGate();
-      const deg=n=>Math.round((n+360)%360)%360;get('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
+      lcdDraw=q.phase==='awaiting-mass'?{model:q,bench,eye:camera,view,side:lcdSide,epoch:pageEpoch}:null;
+      if(lcdSide||view!=='meniscus'||!canvas.dataset?.meniscusWindow){
+        const help=lcdSide?'原秤屏近观。再双击秤屏、按回车或 Esc 返回。':canvasText+(q.phase==='awaiting-mass'?' '+lcdHelp:'');
+        if(canvas.getAttribute('aria-label')!==help)canvas.setAttribute('aria-label',help);
+      }
+      if(q.phase==='awaiting-mass'){if(canvas.getAttribute('title')!==lcdHelp)canvas.setAttribute('title',lcdHelp);}
+      else if(canvas.getAttribute('title')===lcdHelp)canvas.removeAttribute('title');
+      const deg=n=>Math.round((n+360)%360)%360;get('angle').textContent=lcdSide?'秤屏近观 · Esc 返回':view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
     }catch(err){console.warn('Density measure stage render failed.',err);if(current())fallback();}
   }
   function repaint(){if(observationActive()&&showingStage()&&!pending)pending=requestAnimationFrame(()=>{pending=0;paint();});}
@@ -199,7 +213,7 @@
     if(showingStage())repaint();else{drawFallback();syncFinalGate();}
   }
   function suspendObservations(){
-    const epoch=++pageEpoch;clearFinalKey();
+    leaveLcd();const epoch=++pageEpoch;clearFinalKey();
     if(pending){cancelAnimationFrame(pending);pending=0;}
     forgetVisibleDraw();lastFallback=null;
     releaseSample(false);if(epoch!==pageEpoch)return;
@@ -261,7 +275,7 @@
       }else{rejection=result;report(get('action-error'),result.message);draw();}
       return false;
     }
-    const prev=q.trial;
+    const prev=q.trial;leaveLcd();
     state=result.state;q=presented??C.model(state);
     if(finalRetryFor!==q)finalRetryFor=null;
     if(earlyRetry?.model!==q)earlyRetry=null;
@@ -282,7 +296,7 @@
   }
   for(const key of fields){
     get(key).addEventListener(key==='capacity'?'change':'input',()=>{
-      releaseSample();dirty=true;fields.forEach(k=>get(k).removeAttribute('aria-invalid'));report(get('config-error'),'');
+      if(leaveLcd())repaint();releaseSample();dirty=true;fields.forEach(k=>get(k).removeAttribute('aria-invalid'));report(get('config-error'),'');
       get('config-status').textContent='设置还没应用，仍保留上一轮的读数。';locks();
     });
   }
@@ -396,13 +410,13 @@
     evidence();
   });
 
-  function releaseSample(redraw=true){
+  function releaseSample(redraw=true,keepCapture=false){
     const h=hold;if(!h)return;hold=null;
-    if(canvas.hasPointerCapture?.(h.id))try{canvas.releasePointerCapture(h.id);}catch(_){}
+    if(!keepCapture&&canvas.hasPointerCapture?.(h.id))try{canvas.releasePointerCapture(h.id);}catch(_){}
     if(redraw&&h.air!==null)repaint();
   }
   function usableSample(){
-    return observationActive()&&view==='front'&&showingStage()&&!canvas.hidden&&!dirty&&q.canImmerse;
+    return observationActive()&&(view==='front'||view==='orbit')&&showingStage()&&!canvas.hidden&&!dirty&&q.canImmerse;
   }
   function validHold(h){
     if(!usableSample()||h.owner!==q||h.epoch!==pageEpoch||h.bench!==stage||h.eye!==camera||!canvas.hasPointerCapture?.(h.id))return false;
@@ -410,15 +424,24 @@
     return b.width>0&&b.height>0&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
   }
   canvas.addEventListener('pointerdown',e=>{
-    if(hold){if(e.pointerId!==hold.id)releaseSample();return;}
+    if(hold){
+      if(e.pointerId!==hold.id){
+        if(view!=='orbit')releaseSample();
+        // Pointer types have independent primary pointers. Only a second
+        // real touch joins this first contact to start a pinch.
+        else if(hold.type==='touch'&&e.pointerType==='touch')releaseSample(true,true);
+      }
+      return;
+    }
+    if(view==='orbit'&&orbit?.hasActiveContacts())return;
     if(!usableSample()||lastDrawn3D!==q||e.isPrimary!==true||e.button!==0||e.buttons!==1||
        !Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||e.ctrlKey||e.metaKey||e.altKey)return;
-    const epoch=pageEpoch,bench=stage,owner=q,eye=camera,frame=bench.frontShown?.(owner);
+    const epoch=pageEpoch,bench=stage,owner=q,eye=camera,frame=gripFrame(bench,owner);
     const ownsScope=()=>!hold&&epoch===pageEpoch&&bench===stage&&owner===q&&eye===camera&&
       usableSample()&&lastDrawn3D===owner;
     const stillOwns=()=>{
       if(!ownsScope()||!currentVisibleDraw())return false;
-      const now=bench.frontShown?.(owner);
+      const now=gripFrame(bench,owner);
       return !!(ownsScope()&&frame&&now&&now.gl===frame.gl&&now.frame===frame.frame&&
         now.bufferWidth===frame.bufferWidth&&now.bufferHeight===frame.bufferHeight&&
         ['left','top','width','height'].every(k=>now.rect[k]===frame.rect[k]));
@@ -431,19 +454,51 @@
       if(hold?.id!==e.pointerId&&canvas.hasPointerCapture?.(e.pointerId))try{canvas.releasePointerCapture(e.pointerId);}catch(_){}
       return;
     }
-    hold={id:e.pointerId,type:e.pointerType,t:e.timeStamp,y:e.clientY,owner,epoch,bench,eye,cal,moved:false,air:restAir?.owner===owner?restAir.y:null,next:null};
+    hold={id:e.pointerId,type:e.pointerType,t:e.timeStamp,x:e.clientX,y:e.clientY,owner,epoch,bench,eye,cal,moved:false,air:restAir?.owner===owner?restAir.y:null,next:null};
     canvas.focus({preventScroll:true});e.preventDefault();
   });
+  function ownsCombinedSample(e,h,end){
+    if(typeof e.getCoalescedEvents!=='function')return true;
+    let batch;try{batch=e.getCoalescedEvents();}catch(_){return false;}
+    if(!Array.isArray(batch))return false;
+    let previous=h.t;
+    for(const sample of batch){
+      if(!sample||sample.pointerId!==h.id||sample.pointerType!==h.type||sample.isPrimary!==true||
+         !Number.isFinite(sample.timeStamp)||sample.timeStamp<previous||sample.timeStamp>e.timeStamp||
+         !Number.isFinite(sample.clientX)||!Number.isFinite(sample.clientY)||
+         sample.ctrlKey||sample.metaKey||sample.altKey)return false;
+      // A browser normally coalesces only moves. If a terminal sample is
+      // present, it must describe this exact final primary release.
+      const final=end&&sample.timeStamp===e.timeStamp&&sample.clientX===e.clientX&&sample.clientY===e.clientY&&sample.button===0&&sample.buttons===0;
+      if(!final&&(sample.buttons!==1||(sample.button!==-1&&sample.button!==0)))return false;
+      previous=sample.timeStamp;
+    }
+    return true;
+  }
   function moveSample(e,end=false){
     const h=hold;if(!h||e.pointerId!==h.id)return;
+    if(h.cal.axis)consumedSampleMove.add(e);
     if(!Number.isFinite(e.timeStamp)||e.timeStamp<h.t)return;
     if(!validHold(h)||e.pointerType!==h.type||e.isPrimary!==true||e.buttons!==(end?0:1)||
       e.ctrlKey||e.metaKey||e.altKey||(end?e.button!==0:e.button>0)||
-      !Number.isFinite(e.clientY)){releaseSample();return;}
+      !Number.isFinite(e.clientY)||!ownsCombinedSample(e,h,end)){releaseSample();return;}
     h.t=e.timeStamp;
-    if(!h.moved&&Math.abs(e.clientY-h.y)<1){if(end)releaseSample(false);return;}
+    const a=h.cal;let verticalDelta=-(e.clientY-h.y)*a.dy;
+    if(a.axis){
+      const {x,y,s}=a.axis,dx=e.clientX-h.x,dy=e.clientY-h.y;if(!Number.isFinite(dx)){releaseSample();return;}
+      const along=(dx*x+dy*y)/s,across=(dx*y-dy*x)/s;
+      if(!h.moved){
+        if(Math.hypot(along,across)<(h.type==='touch'?5:3)){if(end)releaseSample(false);return;}
+        // The same press can still orbit: a transverse or uncertain drag is
+        // handed to the existing camera, from its original point and pose.
+        if(Math.abs(along)<1.15*Math.abs(across)){
+          consumedSampleMove.delete(e);releaseSample(false,true);return;
+        }
+      }
+      verticalDelta=along/s;
+    }else if(!h.moved&&Math.abs(e.clientY-h.y)<1){if(end)releaseSample(false);return;}
     h.moved=true;
-    const a=h.cal,y=Math.max(a.water-a.travel,Math.min(a.park,a.bottom-(e.clientY-h.y)*a.dy)),
+    const y=Math.max(a.water-a.travel,Math.min(a.park,a.bottom+verticalDelta)),
       percent=y>=a.water?0:Math.min(100,Math.max(1,Math.round(100*(a.water-y)/a.travel)));
     h.air=percent===0?y:null;h.next={percent};e.preventDefault();
     if(end){paint();releaseSample();}else repaint();
@@ -457,7 +512,7 @@
   canvas.addEventListener('keydown',e=>{
     if(e.key==='Escape'){releaseSample();return;}
     const epoch=pageEpoch,owner=q,bench=stage;
-    if(!usableSample()||document.activeElement!==canvas||lastDrawn3D!==owner||
+    if(view!=='front'||!usableSample()||document.activeElement!==canvas||lastDrawn3D!==owner||
        e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!['ArrowUp','ArrowDown'].includes(e.key)||
        !currentVisibleDraw()||!bench.frontShown?.(owner))return;
     if(epoch!==pageEpoch||owner!==q||bench!==stage||!usableSample()||document.activeElement!==canvas)return;
@@ -476,7 +531,7 @@
   display2D?.addEventListener('click',()=>{
     releaseSample();
     if(!stage||!observationActive())return;
-    clearFinalKey();orbit?.cancel();manualScale=!manualScale;
+    leaveLcd();clearFinalKey();orbit?.cancel();manualScale=!manualScale;
     if(manualScale){showScale();syncCameraControls();return;}
     canvas.hidden=false;get('fallback').hidden=true;
     theater?.setAttribute('aria-label','三维固体密度实验台');
@@ -484,15 +539,79 @@
     // Draw the current trial synchronously before the browser can show the old canvas.
     paint();
   });
-  orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,onCamera(n){camera=n;repaint();},enabled:()=>observationActive()&&showingStage()&&view==='orbit'});
+  function freshLcd(){
+    const a=lcdDraw;
+    return !!(a&&!dirty&&!hold&&q.phase==='awaiting-mass'&&observationActive()&&showingStage()&&a.model===q&&a.bench===stage&&
+      a.eye===camera&&a.view===view&&a.side===lcdSide&&a.epoch===pageEpoch&&lastDrawn3D===q&&currentVisibleDraw());
+  }
+  function gestureFrame(){const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height,document.fullscreenElement];}
+  function sameRect(a,b){return !!(a&&b&&a.every((x,i)=>x===b[i]));}
+  function plain(e){return !e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey;}
+  function activeFace(e){return freshLcd()?stage.balanceFaceAt?.(q,e.clientX,e.clientY)||0:0;}
+  function switchLcd(side){
+    if(!side||!freshLcd()||hold||orbit?.hasActiveContacts?.())return false;
+    lcdSide=lcdSide?0:side;lcdDraw=null;forgetVisibleDraw();syncFinalGate();repaint();return true;
+  }
+  const timeOf=e=>Number.isFinite(e.timeStamp)?e.timeStamp:performance.now();
+  function downLcd(e){
+    if(!Number.isFinite(e.pointerId))return;
+    touchIds.add(e.pointerId);
+    if(touchIds.size!==1||e.isPrimary===false||e.button!==0||e.buttons!==1||!plain(e)){
+      tapStart=tapEnd=null;return;
+    }
+    if(e.pointerType!=='touch'&&e.pointerType!=='pen'){tapStart=tapEnd=null;return;}
+    const side=activeFace(e);
+    if(!side){tapStart=tapEnd=null;return;}
+    tapStart={id:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,t:timeOf(e),side,epoch:pageEpoch,q,eye:camera,view,study:lcdSide,rect:gestureFrame()};
+  }
+  function upLcd(e){
+    const isOnly=touchIds.size===1&&touchIds.has(e.pointerId);touchIds.delete(e.pointerId);
+    const a=tapStart;tapStart=null;if(!a)return;
+    const t=timeOf(e),same=a.id===e.pointerId&&a.kind===e.pointerType&&isOnly&&e.isPrimary!==false&&plain(e)&&e.button===0&&e.buttons===0&&
+      t>=a.t&&t-a.t<=400&&Math.hypot(e.clientX-a.x,e.clientY-a.y)<=7&&a.q===q&&a.view===view&&a.eye===camera&&a.study===lcdSide&&
+      a.epoch===pageEpoch&&sameRect(a.rect,gestureFrame())&&activeFace(e)===a.side;
+    if(!same){tapEnd=null;return;}
+    const b=tapEnd;
+    if(b&&t>=b.end&&t-b.end<=425&&a.side===b.side&&a.kind===b.kind&&a.q===b.q&&a.eye===b.eye&&a.view===b.view&&a.study===b.study&&
+       a.epoch===b.epoch&&sameRect(a.rect,b.rect)&&Math.hypot(a.x-b.x,a.y-b.y)<=12){
+      tapEnd=null;if(switchLcd(a.side))lastLcdTap={t,x:a.x,y:a.y};return;
+    }tapEnd={...a,end:t};
+  }
+  // Orbit sees the actual release first. Two taps on the LCD never take
+  // over a one-finger orbit, a pinch, or a drag of the real sample.
+  orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,consumeSingleDrag:e=>consumedSampleMove.has(e),onCamera(n){camera=n;repaint();},enabled:()=>observationActive()&&showingStage()&&view==='orbit'&&!lcdSide});
+  canvas.addEventListener('pointerdown',downLcd);
+  canvas.addEventListener('pointermove',e=>{
+    if(tapStart?.id===e.pointerId&&(!plain(e)||e.buttons!==1||Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)>7))tapStart=tapEnd=null;
+  });
+  canvas.addEventListener('pointerup',upLcd);
+  canvas.addEventListener('pointercancel',e=>{touchIds.delete(e.pointerId);tapStart=tapEnd=null;});
+  canvas.addEventListener('lostpointercapture',e=>{if(tapStart?.id===e.pointerId&&!canvas.hasPointerCapture?.(e.pointerId)){touchIds.delete(e.pointerId);tapStart=tapEnd=null;}});
+  canvas.addEventListener('dblclick',e=>{
+    const d=lastLcdTap,t=timeOf(e);if(!plain(e)||e.button!==0||(e.buttons??0)!==0||touchIds.size||
+      (d&&t>=d.t&&t-d.t<650&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<=14))return;
+    if(switchLcd(activeFace(e)))e.preventDefault();
+  });
+  canvas.addEventListener('keydown',e=>{
+    if(e.repeat||!plain(e)||document.activeElement!==canvas||touchIds.size||orbit?.hasActiveContacts?.())return;
+    if(e.key==='Escape'&&lcdSide){leaveLcd();forgetVisibleDraw();syncFinalGate();repaint();e.preventDefault();return;}
+    if(e.key==='Enter'&&freshLcd()&&switchLcd(lcdSide||stage.visibleBalanceFace?.(q)))e.preventDefault();
+  });
+  // Fixed views do not capture an ordinary mouse press. Its real release
+  // can be outside the canvas; do not leave an invisible pointer blocking
+  // the next keyboard/pen/touch close-up.
+  for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{
+    if(touchIds.delete(e.pointerId)){tapStart=tapEnd=null;}
+  });
+  canvas.addEventListener('blur',clearTaps);window.addEventListener('blur',clearTaps);
   for(const name of views)get(name).addEventListener('click',()=>{
     if(!showingStage())return;
-    releaseSample();orbit?.cancel();view=name;for(const next of views)get(next).setAttribute('aria-pressed',String(next===view));
+    leaveLcd();releaseSample();orbit?.cancel();view=name;for(const next of views)get(next).setAttribute('aria-pressed',String(next===view));
     syncCameraControls();repaint();
   });
-  get('pitch').addEventListener('click',()=>orbit?.turn(0,30));
-  get('yaw').addEventListener('click',()=>orbit?.turn(30,0));
-  get('view-reset').addEventListener('click',()=>{if(!showingStage())return;orbit?.cancel();camera={...starter};repaint();});
+  get('pitch').addEventListener('click',()=>{leaveLcd();orbit?.turn(0,30);});
+  get('yaw').addEventListener('click',()=>{leaveLcd();orbit?.turn(30,0);});
+  get('view-reset').addEventListener('click',()=>{if(!showingStage())return;leaveLcd();orbit?.cancel();camera={...starter};repaint();});
   canvas.addEventListener('webglcontextlost',()=>fallback(),{once:true});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)suspendObservations();
@@ -505,7 +624,7 @@
     catch(_){get('full-status').textContent='当前窗口未能全屏，仍可直接投屏使用。';}});
   get('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});
   document.addEventListener('fullscreenchange',()=>{
-    const active=document.fullscreenElement===lab;get('exit').hidden=!active;
+    clearTaps();const active=document.fullscreenElement===lab;get('exit').hidden=!active;
     if(active)(showingStage()?canvas:get('exit')).focus();else{fullFrom?.focus();fullFrom=null;}repaint();
   });
   setConfig();locks();draw();

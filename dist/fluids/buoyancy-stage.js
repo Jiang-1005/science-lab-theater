@@ -564,13 +564,16 @@
     // never crosses a strut; the internal take-up is idealised.
     const meter=group(lift,'spring-meter');
     const panelX=-6.586,panelWidth=8.12;
+    // Recess the fixed casing end by 0.07 cm. Both wheel flanges stay
+    // outside the solid meter shell; its left seat and dial stay fixed.
+    const shellX=panelX-.035,shellWidth=panelWidth-.07;
     // The moving scale hub sweeps the centre of this window. Relieve
     // the centre of the fixed lower casing, not the calibrated pointer.
     // Retain both higher lips on the exterior faces of the same housing.
-    box(meter,panelX,-.038,0,panelWidth,1.658,1.707,teal,.198);
+    box(meter,shellX,-.038,0,shellWidth,1.658,1.707,teal,.198);
     for(const side of [-1,1])
-      box(meter,panelX,.821,side*.758,panelWidth-.09,.148,.191,teal,.038);
-    box(meter,panelX,2.719,0,panelWidth,1.575,1.707,teal,.185);
+      box(meter,shellX,.821,side*.758,shellWidth-.09,.148,.191,teal,.038);
+    box(meter,shellX,2.719,0,shellWidth,1.575,1.707,teal,.185);
     box(meter,-10.38,1.448,0,.56,2.962,1.687,teal,.164);
     // The exit plate wraps around the live cable instead of being solid
     // across it. The through-bore stays concentric with the sheave tangent.
@@ -582,12 +585,12 @@
     exitFace.quadraticCurveTo(-ew,-eh,-ew+er,-eh);
     port.absarc(0,pulleyRadius-ey,.151,0,TAU,true);
     exitFace.holes.push(port);
-    const exit=mesh(meter,new T.ExtrudeGeometry(exitFace,{depth:.536,bevelEnabled:false,curveSegments:16}),teal,-3.06,ey,0);
+    const exit=mesh(meter,new T.ExtrudeGeometry(exitFace,{depth:.536,bevelEnabled:false,curveSegments:16}),teal,-3.13,ey,0);
     exit.name='meter-cable-exit';exit.rotation.y=HALF;
     // Preserve the helix window at the top of the readout.
     for(const side of [-1,1])
-      box(meter,panelX,.753,side*.758,panelWidth-.29,.18,.213,ice,.061);
-    box(meter,panelX,1.934,0,panelWidth-.29,.124,1.729,ice,.046);
+      box(meter,shellX,.753,side*.758,shellWidth-.29,.18,.213,ice,.061);
+    box(meter,shellX,1.934,0,shellWidth-.29,.124,1.729,ice,.046);
     const digits=texture(624,160),lcd=surface(digits);
     const readout=group(meter,'reading');
     function updateReading(value){
@@ -908,11 +911,31 @@
       }))return null;
       return 'lift';
     }
+    function pickInstrument(x,y){
+      if(dead||!framed||![x,y].every(Number.isFinite))return null;
+      const r=rect();if(!saneRect(r))return null;
+      cursor.set(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height);
+      if(Math.abs(cursor.x)>1||Math.abs(cursor.y)>1)return null;
+      cast.setFromCamera(cursor,camera);
+      const scene=sceneOf(parent),solids=[];
+      if(!scene)return null;
+      scene.traverseVisible(o=>{if(o.isMesh&&[].concat(o.material||[]).some(opaque))solids.push(o);});
+      // No invisible hitbox, projected rectangle or new gauge. Reuse
+      // the original real meter/sheave triangle attribution after batch.
+      const hit=cast.intersectObjects(solids,false).find(h=>shown(h.object)&&opaque(hitMaterial(h)));
+      if(!hit||Math.abs(hit.point.clone().project(camera).z)>1||!instrumentSolids.has(hit.object))return null;
+      const ranges=solidInstrumentFaces.get(hit.object);
+      if(ranges&&!ranges.some(([a,b])=>a<=hit.faceIndex&&hit.faceIndex<b))return null;
+      return camera.position.z<0?'rear':'front';
+    }
     function frameLegacy(activeCamera,rig,view,w,h){
       camera=activeCamera;viewSpace=null;width=w;height=h;
       const side=view==='side',azimuth=side?0:finite(rig?.azimuth,331),
-        elevation=side?0:finite(rig?.elevation,25),zoom=side?1:clamp(finite(rig?.zoom,1),.72,3.2);
-      const target=[-3.54,11.66,0],ratio=width/height;
+        elevation=side?0:finite(rig?.elevation,25),zoom=side?1:clamp(finite(rig?.zoom,1),.72,3.2),
+        close=!side&&rig?.focusMeter===true;
+      // Only the explicit close view follows the same moving meter.
+      // The original whole-sweep framing below is left unchanged.
+      const target=close?[-5.31,lift.position.y+1.06,0]:[-3.54,11.66,0],ratio=width/height;
       const shot=orbit.pose({azimuth,elevation},target,72),look=orbit.angles({azimuth,elevation});
       camera.position.set(...shot.position);camera.up.set(...shot.up);camera.lookAt(...target);
       camera.updateMatrixWorld(true);
@@ -926,9 +949,12 @@
           left=Math.min(left,px);right=Math.max(right,px);bottom=Math.min(bottom,py);top=Math.max(top,py);
         }
       }
-      bound(-15.12,8.04,-1.54,.87,-7.37,7.37);bound(-6.28,6.28,0,12.15,-6.28,6.28);
-      bound(-14.04,-10.2,0,25.6,-1.84,1.84);bound(-10.72,.1,12.34,26.38,-.96,.96);
-      bound(-2,2,3,17,-2.5,2.5);
+      if(close)bound(-10.72,.1,lift.position.y-1.46,lift.position.y+3.58,-.96,.96);
+      else{
+        bound(-15.12,8.04,-1.54,.87,-7.37,7.37);bound(-6.28,6.28,0,12.15,-6.28,6.28);
+        bound(-14.04,-10.2,0,25.6,-1.84,1.84);bound(-10.72,.1,12.34,26.38,-.96,.96);
+        bound(-2,2,3,17,-2.5,2.5);
+      }
       const span=Math.max((right-left+1.92)/ratio,top-bottom+1.82)*.5/zoom;
       const u=(left+right)*.5,v=(bottom+top)*.5;
       camera.left=u-span*ratio;camera.right=u+span*ratio;camera.top=v+span;camera.bottom=v-span;
@@ -1165,7 +1191,7 @@
     }
     const shared=Object.freeze({root:apparatus,forceOverlay:forces,applySolution:applySharedSolution,
       prepareShared,projectShared,pickShared,beginSharedGrip,sharedGripDelta,endSharedGrip,retireSharedView,dispose});
-    return {shared,applyPhysical,frameLegacy,paintForces,pick,project,handlePosition,verticalDelta,
+    return {shared,applyPhysical,frameLegacy,paintForces,pick,pickInstrument,project,handlePosition,verticalDelta,
       beginDrag(){locked=rail();},endDrag(){locked=null;},matches(q){return block.userData.bottom===q.bottom&&readout.userData.tension===q.tension&&level.position.y===q.waterline;},dispose};
     }catch(_){
       for(const object of attached)object.removeFromParent();
@@ -1264,7 +1290,7 @@
       if(dead)return;dead=true;presented=null;kit.dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=originalBackground;
     }
-    return Object.freeze({render,drawRestored,hasPresented,canSubmit,retirePresented(){presented=null;},pick:kit.pick,project:kit.project,handlePosition:kit.handlePosition,verticalDelta:kit.verticalDelta,destroy,
+    return Object.freeze({render,drawRestored,hasPresented,canSubmit,retirePresented(){presented=null;},pick:kit.pick,pickInstrument(x,y,model){return hasPresented(model)?kit.pickInstrument(x,y):null;},project:kit.project,handlePosition:kit.handlePosition,verticalDelta:kit.verticalDelta,destroy,
       beginDrag:kit.beginDrag,endDrag:kit.endDrag});
   }
   return Object.freeze({create,buildApparatus});

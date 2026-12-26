@@ -130,13 +130,13 @@
   // Read the actual receiving plane selected by the original physical
   // camera proposal, not a screen-space colour chart or the opposite side.
   const V=(a=0,b=0,z=0)=>new T.Vector3(a,b,z),shown=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;return !!o;},
-   norm=o=>V().fromBufferAttribute(o.geometry.attributes.normal,0).applyNormalMatrix(new T.Matrix3().getNormalMatrix(o.matrixWorld)).normalize(),
+   norm=o=>stage.receiverSurfaceNormal(o),
    centre=o=>{if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();return o.localToWorld(o.geometry.boundingBox.getCenter(V()));};
   function faceAt(id,p){const r=stage.receiver(id);if(!r||!p?.position)return null;parent.updateWorldMatrix(true,true);const eye=V(...p.position);
-   const faces=r.faces.filter(f=>shown(f)&&eye.clone().sub(centre(f)).dot(norm(f))>0);return faces.length===1?faces[0]:null;}
+   const faces=r.faces.filter(f=>{const n=norm(f);return shown(f)&&n&&eye.clone().sub(centre(f)).dot(n)>0;});return faces.length===1?faces[0]:null;}
   function faceParts(id,name){const r=stage.receiver(id);if(!r)return null;const face=r.faces.find(f=>f.name===name&&shown(f));if(!face)return null;
-   const n=norm(face),c=centre(face),marks=r.spots.filter(m=>shown(m)&&norm(m).dot(n)>.90&&centre(m).sub(c).dot(n)>-1e-5);
-   const ruler=stage.shapes.get(id)?.g.children.find(o=>o.receiverRulerTexture&&shown(o)&&norm(o).dot(n)>.90);return {face,marks,ruler};}
+   const n=norm(face),c=centre(face);if(!n)return null;const marks=r.spots.filter(m=>shown(m)&&norm(m)?.dot(n)>.90&&centre(m).sub(c).dot(n)>-1e-5);
+   const ruler=stage.shapes.get(id)?.g.children.find(o=>o.receiverRulerTexture&&shown(o)&&norm(o)?.dot(n)>.90);return {face,marks,ruler};}
   function otherNearFace(){const r=stage.receiver(nearId);if(!r)return null;const other=r.faces.find(f=>f.name!==nearFace),parts=other&&faceParts(nearId,other.name);return parts?.marks.length?other.name:null;}
   function retireReadCapture(){const a=nearCapture;nearCapture=null;if(!a)return;for(const x of a.hooks)if(x.o.onAfterRender===x.hook)x.o.onAfterRender=x.old;}
   const posStamp=o=>[o,o.parent,o.geometry,o.geometry?.attributes?.position?.version,o.geometry?.attributes?.normal?.version,o.geometry?.index?.version,o.material,o.material?.map,o.material?.map?.version,...o.matrixWorld.elements];
@@ -174,7 +174,7 @@
    const screen=model.objects.find(o=>o.id===nearId&&o.type==='screen');if(!screen)return null;
    const {u}=stage.directions(screen),tolerance=32*Number.EPSILON*Math.max(1,...Object.values(E.bounds).map(Math.abs)),native=stage.root();
    const painted=stage.receiverSurfaceMarks(result).filter(v=>v.h.id===nearId);
-   const faceDirection=norm(parts.face),used=new Set(),rows=[];
+   const faceDirection=norm(parts.face),used=new Set(),rows=[];if(!faceDirection)return null;
    // Retain all original wavelength samples of a coincident mark. Never
    // infer brightness, multiply a ray, or combine opposite incident faces.
    const candidates=(result.rays||[]).flatMap((r,index)=>{
@@ -186,7 +186,7 @@
      // The original flare layer is an untransformed child of the model.
      // Use the exact solver-authored anchor for coincidence (avoid world
      // coordinate cancellation); the actual world transform must agree.
-     if(mark.parent?.parent!==native||mark.parent.position.lengthSq()!==0||mark.parent.quaternion.x!==0||mark.parent.quaternion.y!==0||mark.parent.quaternion.z!==0||mark.parent.quaternion.w!==1||mark.parent.scale.x!==1||mark.parent.scale.y!==1||mark.parent.scale.z!==1||worldLocal.distanceTo(pos)>1e-8||meta.screen!==nearId||norm(mark).dot(faceDirection)<.90)return null;
+     if(mark.parent?.parent!==native||mark.parent.position.lengthSq()!==0||mark.parent.quaternion.x!==0||mark.parent.quaternion.y!==0||mark.parent.quaternion.z!==0||mark.parent.quaternion.w!==1||mark.parent.scale.x!==1||mark.parent.scale.y!==1||mark.parent.scale.z!==1||worldLocal.distanceTo(pos)>1e-8||meta.screen!==nearId||!(norm(mark)?.dot(faceDirection)>=.90))return null;
      const matches=painted.filter(v=>Math.abs(pos.x-v.h.b[0])<=tolerance*4&&Math.abs(pos.z+v.h.b[1])<=tolerance*4&&
        (v.mixed?meta.source===null&&equal(meta.mixed,v.mixed):meta.source===v.r.source&&(v.white?meta.nm===null&&equal(meta.wavelengths,v.waves):meta.nm===v.r.nm))&&
        V(u[0],0,-u[1]).multiplyScalar(v.facing).transformDirection(native.matrixWorld).dot(faceDirection)>.90);

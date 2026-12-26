@@ -12,7 +12,7 @@
 <div class="bench">
 <section class="model" aria-label="同温同量的双杯装置">
   <div class="viewport" id="stir-viewport" data-render-mode="2d">
-    <canvas hidden tabindex="-1" id="stir-canvas" aria-label="三维双杯。点 A、B 档台近看，点数字换档，两杯从头重做。键盘 A、B 看档台，0 至 3 换档，Esc 返回；也可用下拉框。拖动或方向键旋转，Home 回正。"></canvas>
+    <canvas hidden tabindex="-1" id="stir-canvas" title="双击质量表看读数，Esc 或「返回原视角」返回。" aria-keyshortcuts="Shift+A Shift+B Escape" aria-label="三维双杯。双击质量表或用 Shift+A、Shift+B 近看杯上读数，Esc 返回原视角。点 A、B 档台近看，点数字换档，两杯从头重做。键盘 A、B 看档台，0 至 3 换档，Esc 返回；也可用下拉框。拖动或方向键旋转，Home 回正。"></canvas>
     <div id="stir-diagram" aria-label="二维双杯与剩余固体"></div>
     <div id="view-tools" class="views" hidden>
       <button id="view-front" type="button" aria-pressed="true">回正</button><button id="view-top" type="button" aria-pressed="false">俯视</button>
@@ -40,7 +40,7 @@
   <div class="timeline"><label for="stir-time">模拟 <output id="time-value" aria-live="off">0.0 秒</output></label><input id="stir-time" type="range" min="0" max="60" step=".1" value="0"></div>
 </section>
 </div>
-<footer><details><summary>模型边界</summary><p>两杯水量、水温、食盐总量都相同。演示用的速率是假设，不是实验测值；搅拌改变快慢，不改变这组条件下最终可溶的量。9 g 是比较用的门槛，不代表全部溶解。三维杯里的粗盐放大显示，只比较剩余固体；晶块的数量和位置是示意，溶入水中的盐不再画成可见颗粒。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=11">小学科学实验目录第 23 项</a></details></footer>
+<footer><details><summary>模型边界</summary><p>两杯水量、水温、食盐总量都相同。演示用的速率是假设，不是实验测值；搅拌改变快慢，不改变这组条件下最终可溶的量。三维水面的浅凹示意搅动，不是实测流场；两杯水量始终相同。9 g 是比较用的门槛，不代表全部溶解。三维杯里的粗盐放大显示，只比较剩余固体；晶块的数量和位置是示意，溶入水中的盐不再画成可见颗粒。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=11">小学科学实验目录第 23 项</a></details></footer>
 <noscript>启用 JavaScript 后可操作。</noscript>
 </main>
 <script src="../exhibits/vendor/three.min.js"></script>

@@ -4,6 +4,8 @@
 Ask students to predict what happens when an already fully submerged block, hanging from a scale without touching the tank, is lowered.
 
 1. Open `http://localhost:8000/fluids/pressure-to-buoyancy.html`. Enter a 2.5 cm lowering distance; under **其他实验条件** (other conditions), set density 1120 kg/m³, gravity 8.7 m/s², horizontal face area (水平面面积) 72 cm², block thickness 3 cm and initial top depth 1.75 cm. Click 应用条件 above the details and choose **不变** (unchanged); check the prediction.
+**Optional 3D observation:** Choose **俯看面积** (top view of area). Try 4 cm² to see a 2×2 array of 1 cm² squares, then return to 72 cm². The approximately 8.49 cm edge produces fractional cells; do not count them as whole squares. Choose **平视读深度** (front depth view), drag the lowered block or orange grip and check the model reading. Restore the 2.5 cm lowering before the cross-apparatus comparison below.
+
 2. Open `http://localhost:8000/fluids/pressure-lab.html`. Under **精确参数** (exact parameters), use the same density and gravity and a liquid level 12.5 cm above the floor. Apply each pair of probe heights and select **记录当前读数** (record current readings):
 
 | State | A / B heights above floor | Top / bottom gauge pressure |

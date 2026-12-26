@@ -21,6 +21,9 @@ main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}
 .theater{padding:7px;overflow:hidden}.panel{padding:var(--pad)}
 .viewport{position:relative;overflow:hidden;background:#eff7fc;border-radius:.66rem}
 .viewport canvas{display:block;width:100%;height:clamp(320px,43vw,525px);touch-action:none;cursor:grab}
+#bw-viewport[data-thermometer-read] #bw-canvas{min-height:500px;cursor:zoom-out}
+#bw-viewport[data-mass-read] #bw-canvas{cursor:zoom-out}
+.view-tools #bw-angle{flex:1 0 100%;font-size:.79rem;color:#415e67}
 .viewport canvas:active{cursor:grabbing}.viewport:has(canvas[hidden]){min-height:124px}
 .view-tools{padding:6px 2px 0;gap:5px}
 .view-tools>.buttons{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}

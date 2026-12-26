@@ -1,12 +1,16 @@
 /* The dissolved and residual masses, threshold and timing come only from StirDissolveCore. */
 (function(root,make){
   'use strict';
-  const api=make();
+  const api=make(root);
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.StirDissolveEvidence=api;
-})(typeof globalThis==='object'?globalThis:this,function(){
+})(typeof globalThis==='object'?globalThis:this,function(root){
   'use strict';
-  const W=360,H=247,INK='#274748',FLOOR=190,LAYER=28,TRACE=1.25;
+  // The mass bar is linear in residual grams, not a count of grains.
+  // Sixteen diagram pixels at 10 g register the full-size bed's measured
+  // top near the original physical floor: the real paddle stays above it.
+  // Keep the old trace mass threshold, not its former display height.
+  const W=360,H=247,INK='#274748',FLOOR=190,LAYER=16,TRACE=1.25*LAYER/28;
   const NUM=Number.isFinite,inRange=(v,min,max)=>NUM(v)&&v>=min&&v<=max;
   const n=x=>Number(x.toFixed(6));
   const ESC=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -46,7 +50,24 @@
     return '<linearGradient id="'+id+'" x1="0%" y1="0%" x2="'+(h?'100%':'0%')+'" y2="'+(h?'0%':'100%')+'">'
       +'<stop stop-color="'+c1+'"/><stop offset=".50" stop-color="'+c2+'"/><stop offset="1" stop-color="'+c3+'"/></linearGradient>';
   }
-  function cup(v,side,cx,p){
+  function observedTool(v,side,time){
+    // The teaching diagram follows the real motor-driven assembly's pose:
+    // gear alters only the rotation, never the rod's tilt or immersion.
+    // CommonJS/headless rendering uses the same independent Stage helper.
+    const stage=root.StirDissolveStage||(typeof module==='object'&&module.exports&&typeof require==='function'
+      ?require('./stir-dissolve-stage.js'):null);
+    const pose=stage?.frontToolProjection?.(v.stir,time);
+    const frame='<g data-stir-wand="'+side+'" data-gear="'+v.stir+'">';
+    if(!pose)return frame+'<line data-stir-shaft="true" x1="0" y1="48" x2="0" y2="158" stroke="#5c8582" stroke-width="4.5" stroke-linecap="round"/></g>';
+    const px=(FLOOR-104)/(pose.waterLevel-pose.floor),Y=y=>n(FLOOR-(y-pose.floor)*px),X=x=>n(x*px),
+      shaft=pose.shaft,paddle=pose.paddle,journal=pose.journal,w=pose.paddleWidth;
+    return frame+
+      '<line data-stir-shaft="true" x1="0" y1="'+Y(shaft.y+shaft.height/2)+'" x2="0" y2="'+Y(shaft.y-shaft.height/2)+'" stroke="#5c8582" stroke-width="'+X(2*shaft.radius)+'"/>'+
+      '<line x1="-1" y1="'+Y(shaft.y+shaft.height/2)+'" x2="-1" y2="'+Y(shaft.y-shaft.height/2)+'" stroke="#edf9ef" stroke-width="1.05" opacity=".88"/>'+
+      '<rect data-stir-paddle="true" data-width-world="'+n(w)+'" x="'+X(-w/2)+'" y="'+Y(paddle.y+paddle.height/2)+'" width="'+X(w)+'" height="'+X(paddle.height)+'" rx="'+X(Math.min(paddle.round,w/3))+'" fill="#739a88" stroke="#486f66" stroke-width=".8"/>'+
+      '<rect x="'+X(-journal.radius)+'" y="'+Y(journal.y+journal.height/2)+'" width="'+X(journal.radius*2)+'" height="'+X(journal.height)+'" rx="1.3" fill="#b99b62" stroke="#826844" stroke-width=".75"/></g>';
+  }
+  function cup(v,side,cx,p,time){
     const a=side==='a',y=n(FLOOR-v.height),clip=p+'-cup-'+side;
     const badge=a?'<circle cx="0" cy="25" r="10.2" fill="#fbfff4" stroke="#476b68" stroke-width="1.3"/>':
       '<rect x="-9.2" y="15.8" width="18.4" height="18.4" rx="2.6" fill="#fbfff4" stroke="#476b68" stroke-width="1.3"/>';
@@ -54,11 +75,7 @@
       ?'<g data-stir-trace="'+side+'" data-ignore-as-quantity="true"><path d="M0 193v20" stroke="#75593b" stroke-width="1.25" stroke-dasharray="1.7 2.2"/>'
         +'<path d="M0 211l5 5-5 5-5-5Z" fill="#fff1cc" stroke="#725337" stroke-width="1.2"/>'
         +'<text x="10" y="220.5" font-size="11.6" font-weight="710" fill="#634933">微量</text></g>':'';
-    const k=v.stir>0?4+v.stir*1.7:0;
-    const cap='<g data-stir-wand="'+side+'" data-gear="'+v.stir+'">'
-      +'<path d="M'+n(-k*.6)+' 48L'+k+' 158" stroke="#5c8582" stroke-width="4.5" stroke-linecap="round"/>'
-      +'<path d="M'+n(-k*.6-1)+' 50L'+n(k-1)+' 155" stroke="#edfcf4" stroke-width="1.04" opacity=".83" stroke-linecap="round"/>'
-      +'<path d="M'+n(-k*.6-1)+' 46l2.1 13" stroke="#3c6364" stroke-width="5" stroke-linecap="round"/></g>';
+    const cap=observedTool(v,side,time);
     return '<g data-stir-beaker="'+side+'" data-stir-state="'+v.stir+'" transform="translate('+cx+' 0)">'
       +'<defs><clipPath id="'+clip+'"><path d="'+INNER+'"/></clipPath></defs>'
       +'<ellipse cx="0" cy="203.8" rx="57" ry="4.2" fill="#416567" opacity=".18"/>'
@@ -99,7 +116,7 @@
       +'<path d="M30 194h300l12 14H19Z" fill="url(#'+p+'-stand)" stroke="#a1b8a7" stroke-width="1.04"/>'
       +'<path d="M19 208h323v7H19Z" fill="#a8c0ad" stroke="#9cb5a3" stroke-width="1"/>'
       +'<path d="M27 210H333" stroke="#f0f7e6" stroke-width="1.2"/>'
-      +cup(m.a,'a',96,p)+cup(m.b,'b',267,p)+'</g></svg>';
+      +cup(m.a,'a',96,p,m.time)+cup(m.b,'b',267,p,m.time)+'</g></svg>';
   }
   return Object.freeze({renderDiagram,reading});
 });

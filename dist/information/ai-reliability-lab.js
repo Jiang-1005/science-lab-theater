@@ -7,7 +7,7 @@
   const canvas=e['reliability-canvas'], svg=e['reliability-diagram'], box=e['reliability-viewport'];
   const front={azimuth:0,elevation:28,zoom:1}, top={azimuth:0,elevation:90,zoom:1};
   let camera={...front}, view='front', stage=null, retained=null, pointer=null, cacheKey='', deferredFrame=false;
-  let solution=null, selected=null, predicted=null, revealed=false, drawn=false, drawnSize=null,pageAway=false;
+  let solution=null, selected=null, predicted=null, revealed=false, drawn=false, drawnSize=null,pageAway=false,overviewChoice=null;
   const weightBase={missCost:3,blockCost:1};
   const labels={a:'甲',b:'乙',return:'退回复核',exhibit:'可以展出',clarify:'请补齐资料',unknown:'资料不足'};
   const say=(id,t)=>{const v=String(t??'');if(e[id].textContent!==v)e[id].textContent=v;};
@@ -31,7 +31,7 @@
   function modelInput(){return {solution,camera,view,selected,revealed,checked:revealed,motion:null,interactive:true};}
   function paintFlat(){
     if(!solution)return;
-    const key=[solution.params.dataset,selected,revealed].join(':');
+    const key=[solution.params.dataset,selected,revealed,...(revealed&&selected===null?[solution.params.missCost,solution.params.blockCost]:[])].join(':');
     if(cacheKey===key)return;
     try{if(E?.renderDiagram){E.renderDiagram(svg,modelInput());cacheKey=key;}}catch(_){}
   }
@@ -109,7 +109,7 @@
       const o=document.createElement('option');o.value=c.id;
       o.textContent=c.id+' · '+(c.title??'展馆图签');return o;
     });
-    const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='选择图签';placeholder.disabled=true;
+    const placeholder=document.createElement('option');placeholder.value='';overviewChoice=placeholder;placeholder.textContent='选择图签';placeholder.disabled=true;
     e['case-select'].replaceChildren(placeholder,...choices);e['case-select'].value=selected??'';
   }
   function paintCase(){
@@ -134,6 +134,7 @@
       }
     }
     e['case-set'].value=solution.params.dataset;
+    if(overviewChoice){overviewChoice.disabled=!revealed;overviewChoice.textContent=revealed?'核对总览':'选择图签';}
     if(e['case-select'].value!==selected)e['case-select'].value=selected??'';
     for(const kind of ['miss','block']){
       const weight=solution.params[kind+'Cost'];
@@ -159,6 +160,13 @@
     paintPanel();paintScene();return true;
   }
   function setCase(id){
+    // The existing selector returns to the already-revealed comparison
+    // without resetting a chosen dataset, prediction or current weights.
+    // It cannot open scores before the original reveal action.
+    if(id===''){
+      if(!revealed||selected===null)return;
+      stopPress();selected=null;paintPanel();paintScene();return;
+    }
     if(id===selected||!allCases().some(c=>c.id===id))return;
     stopPress();selected=id;paintPanel();paintScene();
   }

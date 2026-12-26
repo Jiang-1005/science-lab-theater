@@ -16,3 +16,20 @@ main,.mast{width:min(1410px,calc(100% - 42px));margin:auto}.mast,.row,footer{dis
   .guess{margin:.4rem 0 .45rem;padding:.16rem .45rem .22rem}.guess legend{font-size:.9rem}
   .quick button{padding-inline:.42rem}.confirm .status{font-size:.86rem}
 }
+.hydro-tools{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;margin:.35rem 0 .65rem}
+.hydro-tools button{font-size:.92rem;padding:.34rem .6rem;font-weight:650}
+.hydro-tools [aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}
+.hydro-pair{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;text-align:center;font-variant-numeric:tabular-nums}
+#hydro-bench[data-reversed=true] .hydro-pair>:last-child{order:-1}
+.hydro-pair output{background:#edf8f7;color:#195860;padding:.35rem .12rem;border-radius:.45rem;font-size:clamp(.87rem,1.4vw,1.15rem);font-weight:650}
+#hydro-canvas{display:block;aspect-ratio:1.76;width:100%;touch-action:none;cursor:grab;background:linear-gradient(#e4f3f8,#f6fbfa 71%,#d5eae8);border-radius:.65rem;margin:.18rem 0 .45rem}
+#hydro-guide{margin:.45rem 0 .2rem;color:#1c535f;font-weight:600}
+#hydro-result td{white-space:nowrap}
+@media(max-width:540px){
+  .hydro-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:.19rem;margin:0 0 .25rem}
+  .hydro-tools button{font-size:.82rem;padding:.18rem .04rem}
+  #hydro-canvas{aspect-ratio:1.58}
+  .hydro-pair output{font-size:.8rem}
+  .hydro-pair{gap:.22rem}
+  #hydro-guide{font-size:.84rem}
+}

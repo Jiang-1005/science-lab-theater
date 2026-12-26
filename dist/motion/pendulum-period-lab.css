@@ -16,6 +16,10 @@ canvas{touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
 #pendulum-diagram svg{width:100%;height:100%;display:block}
 .views{position:absolute;z-index:1;right:8px;bottom:8px;display:flex;gap:4px}
+/* The extra necessary A instrument view belongs to the finite comparison;
+   the same toolbar wraps outside the canvas, never over the apparatus. */
+.views[data-finite="true"]{position:static;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}
+.views[data-finite="true"] button{min-height:44px}
 button{font:inherit;min-height:42px;border:1px solid var(--line);border-radius:10px;background:#fcfef9;color:#295454;cursor:pointer;padding:6px 12px}
 button:hover{background:#e9f4ee}
 .views button{min-width:42px;font-size:.82rem;padding:3px 8px;background:#fffff7ed}

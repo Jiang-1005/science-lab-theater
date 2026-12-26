@@ -8,7 +8,8 @@ const home=()=>({azimuth:331,elevation:25,zoom:1}),copy=x=>JSON.parse(JSON.strin
 let active={a:copy(C.defaults.a),b:copy(C.defaults.b),recA:[],recB:[],source:'manual',label:null,day:0},previous=null;
 let camera=home(),orbit=true,stage=null,retainedStage=null,lossEpoch=0,restoredEpoch=-1,paint=0,ourFull=false,dirty=false,rows=[],assessment;
 const pointers=new Map(), trayTapSlop=4;
-let trayPress=null;
+let trayPress=null,pageAway=false;
+const visibleForInput=()=>!pageAway&&!document.hidden&&document.visibilityState!=='hidden'&&document.visibilityState!=='prerender';
 // Pending numeric input belongs to one particular round, day and tray.
 // It is not an observation and never travels with the stored rounds.
 const blankCountDrafts=()=>({a:new Map(),b:new Map()});
@@ -113,7 +114,7 @@ function drawFlat(r){
  const host=$('flat'),wrap=node('div');wrap.className='flat-grid';
  for(const k of opts){
    const tile=node('div');tile.className='flat-tile';
-   tile.append(node('strong',k.toUpperCase()+' 盒 · '+boxes.water.values[active[k].water]+' · '+(active[k].air===null?'通气未记':boxes.air.values[active[k].air])));
+   tile.append(node('strong',k.toUpperCase()+' 盒 · '+boxes.water.values[active[k].water]+' · '+(active[k].air===null?'通气未记':boxes.air.values[active[k].air])+' · '+(boxes.light.values[active[k].light]??'光照未记')));
    if(!r[k]){const u=node('p','未记录');u.className='unknown';tile.append(u);}
    else{
      tile.append(node('p',rowValue(r[k])));
@@ -130,25 +131,47 @@ function releaseViewPointers(){
  for(const id of ids)try{if(view.hasPointerCapture?.(id))view.releasePointerCapture(id);}catch{}
 }
 function looseContext(){try{stage?.destroy();}catch{}stage=null;releaseViewPointers();}
-function draw(){
- paint=0;
- // Restored events run before the next draw; the renderer's own native
- // listener has then finished rebuilding its context resources.
- if(retainedStage&&restoredEpoch===lossEpoch){stage=retainedStage;retainedStage=null;restoredEpoch=-1;}
- const r=nth();let shown=false;
- if(stage){
-   try{shown=stage.render({a:active.a,b:active.b,row:r,source:active.source,camera:orbit?camera:{azimuth:0,elevation:11,zoom:1},view:orbit?'orbit':'front'})!==false;}
-   catch{looseContext();}
- }
- if(!shown)drawFlat(r);
+let retry=0,misses=0;
+const resume3D=node('button','重试 3D');
+resume3D.id='seed-retry-3d';resume3D.type='button';resume3D.hidden=true;
+$('full').before(resume3D);
+const canRetry=()=>visibleForInput()&&!!stage&&!stage.hasLostContext?.();
+function cancelRetry(){if(retry){clearTimeout(retry);retry=0;}}
+function display(shown){
  canvas.hidden=!shown;$('flat').hidden=shown;view.tabIndex=shown&&orbit?0:-1;view.dataset.orbit=String(shown&&orbit);
  set('view','aria-label',shown&&orbit?'拖动或用方向键环视，按加减键缩放':shown?'正视种子盒':'平面降级，无 3D 环视');
  for(const id of ['orbit','front','reset-view'])$(id).disabled=!shown;
+ if(shown&&document.activeElement===resume3D)(orbit?view:$('front')).focus({preventScroll:true});
+ resume3D.hidden=shown||!canRetry()||!!retry;
  set('orbit','aria-pressed',shown&&orbit);set('front','aria-pressed',shown&&!orbit);
  const a=O?.angles(camera)??camera;
- write('angle',!shown?'平面布局 · 不支持 3D':orbit?'横向 '+Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°':'正视两组');
+ write('angle',!shown?(stage||retainedStage?'平面布局 · 三维待恢复':'平面布局 · 不支持 3D'):orbit?'横向 '+Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°':'正视两组');
 }
-function queue(){if(!paint)paint=requestAnimationFrame(draw);}
+function parkDraw(){
+ cancelRetry();if(paint){cancelAnimationFrame(paint);paint=0;}
+ stage?.retirePresentation?.();retainedStage?.retirePresentation?.();releaseViewPointers();
+ drawFlat(nth());display(false);
+}
+function draw(){
+ paint=0;cancelRetry();
+ if(!visibleForInput()){parkDraw();return;}
+ // A genuine restore still reuses the original renderer, never a substitute.
+ if(retainedStage&&restoredEpoch===lossEpoch){stage=retainedStage;retainedStage=null;restoredEpoch=-1;}
+ const r=nth();let shown=false;
+ if(stage){
+   canvas.hidden=false;$('flat').hidden=true;
+   try{shown=stage.render({a:active.a,b:active.b,row:r,source:active.source,camera:orbit?camera:{azimuth:0,elevation:11,zoom:1},view:orbit?'orbit':'front'})===true;}
+   catch{looseContext();}
+ }
+ if(shown&&visibleForInput())misses=0;
+ else{
+   shown=false;stage?.retirePresentation?.();releaseViewPointers();drawFlat(r);
+   if(canRetry()&&misses<4)retry=setTimeout(queue,90*++misses);
+ }
+ display(shown);
+}
+function queue(){if(visibleForInput()&&!paint)paint=requestAnimationFrame(draw);}
+resume3D.addEventListener('click',()=>{if(canRetry()&&canvas.hidden&&!retry&&!resume3D.hidden)queue();});
 // Compare only actual entries from two matching manual recipes.
 function previousContrast(row){
  if(dirty||active.source!=='manual'||previous?.source!=='manual'||
@@ -317,18 +340,24 @@ function visibleEditor(key){
  return editor;
 }
 function trayAt(x,y){
+ if(paint||canvas.hidden||!visibleForInput())return null;
  const badge=$('angle').getBoundingClientRect();
  if(badge.width&&badge.height&&x>=badge.left&&x<=badge.left+badge.width&&y>=badge.top&&y<=badge.top+badge.height)return null;
  return stage?.pickVisibleTray?.(x,y)??null;
 }
 view.addEventListener('pointerdown',e=>{
- if(!orbit||!stage||pointers.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
+ if(!visibleForInput()||!orbit||!stage||canvas.hidden||!stage.frameToken||(!pointers.size&&paint)||pointers.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
  const key=!pointers.size&&e.pointerType==='mouse'&&!dirty&&active.source==='manual'?trayAt(e.clientX,e.clientY):null;
- trayPress=visibleEditor(key)?{id:e.pointerId,key,x:e.clientX,y:e.clientY,stage,camera,round:active}:null;
- pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{}e.preventDefault();
+ trayPress=visibleEditor(key)?{id:e.pointerId,key,x:e.clientX,y:e.clientY,stage,frame:stage.frameToken,camera,round:active}:null;
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{}
+ if(!view.hasPointerCapture?.(e.pointerId)){pointers.delete(e.pointerId);trayPress=null;return;}e.preventDefault();
 });
 view.addEventListener('pointermove',e=>{
- const p=pointers.get(e.pointerId);if(!p)return;const d=spread();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ const p=pointers.get(e.pointerId);if(!p)return;
+ // A held mouse may resume without a terminal event after leaving the page.
+ // Its stale motion must not change the pose or be mistaken for a tray tap.
+ if(!visibleForInput()||canvas.hidden||!stage||!view.hasPointerCapture?.(e.pointerId)||(e.pointerType==='mouse'&&typeof e.buttons==='number'&&!(e.buttons&1))){releaseViewPointers();return;}
+ const d=spread();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(pointers.size===2){if(d>5)scale(spread()/d);return;}
  if(trayPress?.id===e.pointerId){
    const dx=trayPress.x-e.clientX,dy=trayPress.y-e.clientY;
@@ -344,27 +373,31 @@ function finishTrayPress(e){
  return press;
 }
 view.addEventListener('pointerup',e=>{
- const press=finishTrayPress(e);
- if(!press||e.button!==0||stage!==press.stage||camera!==press.camera||active!==press.round||!orbit||
+ const held=view.hasPointerCapture?.(e.pointerId),press=finishTrayPress(e);
+ if(!held||!press||!visibleForInput()||e.button!==0||stage!==press.stage||stage.frameToken!==press.frame||camera!==press.camera||active!==press.round||!orbit||
     Math.hypot(e.clientX-press.x,e.clientY-press.y)>trayTapSlop||trayAt(e.clientX,e.clientY)!==press.key)return;
  visibleEditor(press.key)?.focus({preventScroll:true});
 });
 for(const event of ['pointercancel','lostpointercapture'])view.addEventListener(event,finishTrayPress);
-view.addEventListener('blur',()=>{pointers.clear();trayPress=null;});
-view.addEventListener('wheel',e=>{if(orbit&&stage&&document.activeElement===view&&!e.ctrlKey&&!e.metaKey&&!pointers.size){e.preventDefault();scale(Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.0018));}},{passive:false});
+view.addEventListener('blur',releaseViewPointers);
+window.addEventListener('blur',releaseViewPointers);
+window.addEventListener('pagehide',()=>{pageAway=true;parkDraw();});
+window.addEventListener('pageshow',()=>{pageAway=false;queue();});
+document.addEventListener('visibilitychange',()=>{if(!visibleForInput())parkDraw();else queue();});
+view.addEventListener('wheel',e=>{if(visibleForInput()&&orbit&&stage&&!canvas.hidden&&stage.frameToken&&document.activeElement===view&&!e.ctrlKey&&!e.metaKey&&!pointers.size){e.preventDefault();scale(Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.0018));}},{passive:false});
 view.addEventListener('keydown',e=>{
- if(!stage||!orbit||e.altKey||e.ctrlKey||e.metaKey)return;const n=e.shiftKey?30:15;
+ if(!visibleForInput()||!stage||canvas.hidden||!stage.frameToken||!orbit||e.altKey||e.ctrlKey||e.metaKey)return;const n=e.shiftKey?30:15;
  if(e.key==='ArrowLeft')turn(n,0);else if(e.key==='ArrowRight')turn(-n,0);else if(e.key==='ArrowUp')turn(0,n);else if(e.key==='ArrowDown')turn(0,-n);
  else if(e.key==='+'||e.key==='=')scale(1.12);else if(e.key==='-')scale(1/1.12);else if(e.key==='Home'){camera=home();queue();}else return;e.preventDefault();
 });
-$('orbit').addEventListener('click',()=>{orbit=true;queue();});$('front').addEventListener('click',()=>{orbit=false;pointers.clear();trayPress=null;queue();});$('reset-view').addEventListener('click',()=>{camera=home();orbit=true;queue();});
+$('orbit').addEventListener('click',()=>{releaseViewPointers();orbit=true;queue();});$('front').addEventListener('click',()=>{releaseViewPointers();orbit=false;queue();});$('reset-view').addEventListener('click',()=>{releaseViewPointers();camera=home();orbit=true;queue();});
 canvas.addEventListener('webglcontextlost',e=>{
  e.preventDefault();lossEpoch++;
  // Preserve the renderer that previously painted this canvas. Three rebuilds
  // its GPU allocations on the genuine restored event, while normal controls
  // and the observation ledger keep working in the flat view.
  if(stage)retainedStage=stage;
- stage=null;releaseViewPointers();queue();
+ stage=null;parkDraw();
 });
 canvas.addEventListener('webglcontextrestored',()=>{
  if(!retainedStage)return;

@@ -88,7 +88,9 @@
     const limiterOhms=r.limiterOhms??10;
     if(![5,10,30].includes(limiterOhms))return null;
     return {sampleId:r.sampleId,volts:r.volts,stimulus:safeExact(r.volts,r.voltsExact),limiterOhms,voltage:r.voltage,current:r.current,
-      displayVoltage:r.displayVoltage,displayCurrent:r.displayCurrent};
+      displayVoltage:r.displayVoltage,displayCurrent:r.displayCurrent,
+      rangeV:r.voltagePort==='V15'?15:r.voltagePort==='V3'?3:null,
+      rangeA:r.currentPort==='A06'?.6:r.currentPort==='A3'?3:null};
   }
   const key=r=>r.sampleId+'@'+r.stimulus+'/'+r.limiterOhms;
 
@@ -120,7 +122,8 @@
     const notice=typeof args.notice==='string'?args.notice.slice(0,180):null;
     const voltsLabel=s===null?null:display(s,3)==='6'&&stimulus!=='6'?'略低于 6':
       display(s,3)==='1.5'&&stimulus!=='1.5'?'略高于 1.5':display(s,3);
-    return {kind,title,caption,sample,volts:s,voltsLabel,stimulus,limiterOhms:q?.limiter?.resistance??10,current,archived,canVerify,answer,values,displayValues,notice,
+    const focus=Number.isInteger(args.focus)&&current[args.focus]?args.focus:null;
+    return {focus,canRestore:q?.closed===false&&!args.dirty,kind,title,caption,sample,volts:s,voltsLabel,stimulus,limiterOhms:q?.limiter?.resistance??10,current,archived,canVerify,answer,values,displayValues,notice,
       attempted:v!=null,showGraph:args.showGraph===true,showMethod:args.showMethod===true};
   }
 
@@ -135,6 +138,7 @@
     '.rme table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:.84rem;line-height:1.35}.rme th,.rme td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}.rme th{color:var(--mute);font-size:.76rem}.rme tr:last-child td{border-bottom:0}.rme th:first-child,.rme td:first-child{width:37%}.rme th:not(:first-child),.rme td:not(:first-child){text-align:right}.rme-letter{display:inline-grid;place-items:center;width:1.15rem;height:1.15rem;border:1px solid #7e9a9b;border-radius:50%;font-size:.72rem;color:var(--ink);margin-right:4px;font-weight:720}'+
     '.rme-condition{display:block;margin-left:1.4rem;color:var(--mute)}.rme-old{margin-top:8px;font-size:.79rem;color:var(--mute)}.rme-old summary{cursor:pointer;text-underline-offset:.15em}.rme-old summary:focus-visible,.rme a:focus-visible{outline:2px solid var(--a);outline-offset:3px;border-radius:3px}.rme-old ol{padding-inline-start:1.45em;margin:.3em 0 0}.rme-old li{padding:2px 0;overflow-wrap:anywhere}'+
     '.rme-chart{margin-top:10px;border:1px solid var(--line);border-radius:14px;padding:6px 6px 8px;background:#fcfefd}.rme-chart svg{display:block;width:100%;height:auto;max-height:285px}.rme-chart p{text-align:center}.rme-answer{margin-top:10px;background:#e9f7ef;border:1px solid #b8e0ce;border-radius:13px;padding:9px 12px}.rme-answer strong{display:block;font-size:1.35rem;color:#164d40}.rme-answer p,.rme-method p{font-size:.83rem}.rme-method{margin-top:8px;font-size:.79rem;color:var(--mute)}.rme-method a{color:#14595e;overflow-wrap:anywhere}.rme-method p+p{margin-top:4px}.rme-notice{margin-top:8px!important;color:#77411b;font-size:.83rem}'+
+    '.rme-log button{font-size:.84rem;padding:.2rem .4rem;min-height:36px;min-width:36px;margin:2px 0}.rme-log button[aria-pressed=true]{background:#8b4617;color:#fff}.rme-log td{vertical-align:middle}.rme-log tr:has(button[aria-pressed=true]){background:#fff3dd}'+
     '@container (max-width:345px){.rme-top{padding:9px 9px;gap:8px}.rme-title{gap:.15rem .6rem}.rme-log{padding:8px 8px}.rme th,.rme td{padding-inline:3px}.rme-live strong{font-size:1.1rem}}</style>';
 
   function pointsCrowd(rows){
@@ -152,7 +156,7 @@
     return false;
   }
 
-  function graphMarkup(input){
+  function graphMarkup(input,focus=null){
     const rows=Array.isArray(input)?input.filter(r=>finite(r?.current)&&r.current>0&&r.current<=.6&&finite(r.voltage)&&r.voltage>0&&r.voltage<=6):[];
     const W=338,H=205,left=54,right=315,top=25,bottom=161;
     const maxI=.6,maxU=6;
@@ -181,24 +185,35 @@
     }
     svg+=line(left,top,left,bottom,'stroke="#537377" stroke-width="1.35" data-resistance-y-axis="voltage"')+
       line(left,bottom,right,bottom,'stroke="#537377" stroke-width="1.35" data-resistance-x-axis="current"')+plot.join('');
+    const pick=rows[focus];
+    if(pick){
+      const x=num(X(pick.current)),y=num(Y(pick.voltage));
+      const dash='stroke="#9a4d13" stroke-width="1.5" stroke-dasharray="4 3"';
+      svg+='<g data-resistance-focus="'+(focus+1)+'" pointer-events="none">'+
+        line(left,y,x,y,dash)+line(x,y,x,bottom,dash)+
+        '<circle cx="'+x+'" cy="'+y+'" r="7.4" fill="none" stroke="#9a4d13" stroke-width="2"/></g>';
+    }
     if(!rows.length)svg+=text((left+right)/2,(top+bottom)/2,'手留读数后，点才会出现','middle',680);
     return svg+'</svg>';
   }
 
   function logMarkup(m){
+    const scale=(v,unit)=>v?'<small style="display:block;color:#395d65">'+v+' '+unit+' 档</small>':'';
     const active=m.current.map((r,i)=>{
       const sameDisplayed=m.current.some(other=>other!==r&&display(r.volts,3)===display(other.volts,3)&&r.stimulus!==other.stimulus);
       const visible=sameDisplayed?r.stimulus:display(r.volts,3);
       return '<tr data-resistance-record="'+esc(r.sampleId)+'" data-stimulus="'+esc(r.stimulus)+'" data-limiter-ohms="'+r.limiterOhms+'" data-voltage="'+r.voltage+'" data-current="'+r.current+'">'+
-        '<td><span class="rme-letter" aria-label="第 '+(i+1)+' 笔">'+(i+1)+'</span><span title="'+esc(r.stimulus)+' V">'+esc(visible)+'</span>'+
-        (m.current.some(x=>x.limiterOhms!==10)?'<small class="rme-condition">串联 '+r.limiterOhms+' Ω</small>':'')+'</td>'+
-        '<td>'+esc(display(r.displayVoltage??r.voltage,4))+'</td><td>'+esc(display(r.displayCurrent??r.current,4))+'</td></tr>';
+        '<td><button type="button" data-rm-locate="'+i+'" aria-label="定位第 '+(i+1)+' 组 U–I 点" aria-pressed="'+(m.showGraph&&m.focus===i)+'">'+(i+1)+'</button> <span title="'+esc(r.stimulus)+' V">'+esc(visible)+'</span>'+
+        (m.current.some(x=>x.limiterOhms!==10)?'<small class="rme-condition">串联 '+r.limiterOhms+' Ω</small>':'')+
+        '<button type="button" data-rm-restore="'+i+'" aria-label="断电复接第 '+(i+1)+' 组" '+(m.canRestore?'':'disabled')+'>复接</button></td>'+
+        '<td>'+esc(display(r.displayVoltage??r.voltage,4))+scale(r.rangeV,'V')+'</td>'+
+        '<td>'+esc(display(r.displayCurrent??r.current,4))+scale(r.rangeA,'A')+'</td></tr>';
     }).join('');
     const other=m.archived.length===0?'':'<details class="rme-old"><summary>其他样品 '+m.archived.length+' 笔，不参与本次核查</summary><ol>'+
       m.archived.map(r=>'<li data-resistance-archived="'+esc(r.sampleId)+'">'+esc(sampleName(r.sampleId))+' · '+esc(r.stimulus)+' V 激励'+(r.limiterOhms!==10?' · 串联 '+r.limiterOhms+' Ω':'')+' · '+esc(display(r.displayVoltage??r.voltage,4))+' V / '+esc(display(r.displayCurrent??r.current,4))+' A</li>').join('')+
       '</ol></details>';
     return '<section class="rme-log" aria-label="手动留存的有效读数"><div class="rme-head"><h3>手留读数</h3><small>'+m.current.length+' 笔 · 同一样品</small></div>'+
-      (active?'<table aria-label="当前样品的实际留存读数"><thead><tr><th scope="col">激励 / V</th><th scope="col">样品 U / V</th><th scope="col">样品 I / A</th></tr></thead>'+
+      (active?'<p class="rme-zero">点序号定位图上的读数。断电后可复接该组导线和设置。</p><table aria-label="当前样品的实际留存读数"><thead><tr><th scope="col">激励 / V</th><th scope="col">样品 U / V</th><th scope="col">样品 I / A</th></tr></thead>'+
        '<tbody>'+active+'</tbody></table>':'<p class="rme-zero">还没有记录。两表量对同一个样品后，手动留一组。</p>')+other+'</section>';
   }
 
@@ -212,7 +227,11 @@
       '<strong data-resistance-live="voltage">'+(m.values.V===null?open:esc(display(m.displayValues?.V??m.values.V,4))+' V')+'</strong></div><div><span>'+
       (ok?'通过样品 · 安培表':'电流表 · 本轮不合格')+'</span><strong data-resistance-live="current">'+(m.values.A===null?open:esc(display(m.displayValues?.A??m.values.A,4))+' A')+'</strong></div></section>':'')+
       (m.notice?'<p class="rme-notice" role="status">'+esc(m.notice)+'</p>':'')+
-      logMarkup(m)+(m.showGraph?'<section class="rme-chart" aria-label="当前样品 U 与 I 的手留点">'+graphMarkup(m.current)+'<p class="rme-zero">'+(pointsCrowd(m.current)?'有两个点在图上很近，以表格读数为准。':'只画本样品的手留点。模型读数，不是仪表精度。')+'</p></section>':'')+
+      logMarkup(m)+(m.showGraph?'<section class="rme-chart" aria-label="当前样品 U 与 I 的手留点">'+graphMarkup(m.current,m.focus)+
+        (m.focus===null?'':'<p aria-live="polite"><strong>第 '+(m.focus+1)+' 组　'+
+          display(m.current[m.focus].displayCurrent??m.current[m.focus].current,4)+' A　'+
+          display(m.current[m.focus].displayVoltage??m.current[m.focus].voltage,4)+' V</strong></p>')+
+        '<p class="rme-zero">'+(pointsCrowd(m.current)?'有两个点在图上很近，以表格读数为准。':'只画本样品的手留点。模型读数，不是仪表精度。')+'</p></section>':'')+
       (m.answer!==null?'<section class="rme-answer" data-resistance-answer="'+m.answer+'" role="status"><strong>'+esc(display(m.answer,4))+' Ω</strong><p>本虚拟样品的模型电阻。核查至少两组不同激励下同一样品的读数；表格中的 U、I 已舍入。</p></section>':
       m.attempted?'<p class="rme-notice" role="status">'+(m.canVerify?'这两次记录尚未得到核查结果。':'还不能核查：先为同一样品留两组不同激励的有效读数。')+'</p>':'')+
       (m.showMethod?'<section class="rme-method" aria-label="核查方法"><p>每一轮都用同一对象的 U 和非零 I，不能跨轮搭配。即便两个商一样，也先核对表到底量了什么。</p><p>理想恒温教材模型。<a href="'+source+'" target="_blank" rel="noopener noreferrer">实验目录第 64 项</a> · <a href="'+ohm+'" target="_blank" rel="noopener noreferrer">欧姆定律</a></p></section>':'')+

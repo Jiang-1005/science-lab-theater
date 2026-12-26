@@ -45,3 +45,7 @@ svg [data-node-reference="true"] .node-tag:not(.node-voltage){font-size:24px}
 
 .svg-knife-hit{fill:none;stroke:transparent;stroke-width:14px;vector-effect:non-scaling-stroke;pointer-events:stroke;cursor:pointer}
 .svg-knife-blade{pointer-events:none}.svg-knife-hit:hover+.svg-knife-blade{stroke:#ffd292}
+.junction{display:grid;gap:4px;font-variant-numeric:tabular-nums}
+.junction output{color:#075c4d;font-weight:750;line-height:1.6}
+.junction button{display:grid;grid-template-columns:2.4em 1fr auto;align-items:center;text-align:left;font-size:15px;min-height:40px}
+.junction button strong,[data-branch-flow]{color:#075c4d}

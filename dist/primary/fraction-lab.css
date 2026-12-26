@@ -9,3 +9,16 @@ footer{margin:14px 0 27px;display:flex;justify-content:space-between;gap:18px;fo
 button.primary:hover:not([disabled]){background:#034a53;color:#fff}.board-footer .buttons{margin:0;flex:none}
 
 .board [data-piece],.board [data-piece] *{touch-action:none}
+
+/* One board at a time. The original SVG remains available, including without WebGL. */
+.board-area{position:relative}.board-area[data-fraction-surface="model"]{height:clamp(278px,min(62vw,62vh),575px);background:#eef3eb}
+.board-area canvas{display:block;width:100%;height:100%;touch-action:none;outline-offset:-3px}
+.board-area canvas[hidden],.board-area svg[hidden],.view-actions button[hidden]{display:none!important}
+.view-actions{display:flex;gap:4px;margin-left:auto;flex-shrink:0}.view-actions button{min-height:34px;padding:.18rem .48rem;font-size:.81rem}
+@media(max-width:650px){.board-area[data-fraction-surface="model"]{height:clamp(266px,min(91vw,68vh),470px)}.board-bar{gap:4px}.view-actions button{min-height:38px}}
+/* Let the teacher see the lesson and controls together. The full apparatus and detail
+   use the taller original stage, only on an explicit camera choice, never mid-gesture. */
+.board-area[data-fraction-surface="model"][data-fraction-framing="lesson"]{height:clamp(245px,min(54vw,53vh),480px)}
+@media(max-width:650px){.board-area[data-fraction-surface="model"][data-fraction-framing="lesson"]{height:clamp(195px,min(70vw,52vh),365px)}}
+@media print{.board-area[data-fraction-surface="model"][data-fraction-framing="lesson"]{height:auto}}
+@media print{.board-area canvas,.view-actions{display:none!important}.board-area svg[hidden]{display:block!important}.board-area[data-fraction-surface="model"]{height:auto}}

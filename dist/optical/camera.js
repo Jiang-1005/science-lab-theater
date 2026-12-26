@@ -11,7 +11,7 @@
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   let scene=null, parked=null, view='orbit', camera={...START}, q=C.solve(C.defaults),dirty=false,rays=false, theory=false, magnify=false;
   let projectionKey='', viewerKey='', projectionRevision=0, frame=0, captured=[], drag=null, fingers=new Map();
-  let cameraPending=true,dial=null,shutter=null,presented=null;
+  let cameraPending=true,dial=null,shutter=null,presented=null,pageAway=false;
   const quickValue=(n)=>Math.round(n*10)/10, degree=x=>((Math.round(x)%360)+360)%360;
   const text=(id,value)=>{const n=el(id);if(n.textContent!==value)n.textContent=value;};
   P.drawTarget(target);
@@ -48,7 +48,8 @@
     const a=appearance(q);
     for(const k of fields){text(k+'-value',distance(k));el(k+'-value').title=q.paramsExact[k]+' cm';}
     text('quality',a.badge);text('status',a.description);
-    text('blur-value',q.exactFocus?'0 cm':q.blurRadius<.001?'<0.001 cm':q.blurRadius<.01?(q.blurRadius*10000).toFixed(1)+' µm':Number(q.blurRadius.toFixed(3))+' cm');
+    text('blur-value',E.blurReading(q,true));
+    el('blur-value').title=q.blurRadiusExact+' cm';
     el('quality').dataset.kind=a.kind;
     el('u').value=String(q.u);el('s').value=String(q.s);
     el('u').setAttribute('aria-valuetext',distance('u'));el('s').setAttribute('aria-valuetext',distance('s'));
@@ -58,14 +59,15 @@
     el('s-minus').disabled=dirty||q.paramsExact.s===String(C.limits.s[0]);el('s-plus').disabled=dirty||q.paramsExact.s===String(C.limits.s[1]);
     el('theory').setAttribute('aria-expanded',String(theory));el('claim').hidden=!theory;
     if(theory)text('claim',theoretical(q));
-    for(const k of ['orbit','side','rear'])el(k).setAttribute('aria-pressed',String(view===k));
-    el('orbit').disabled=el('rear').disabled=el('reset').disabled=!scene;
+    for(const k of ['orbit','side','pupil','rear'])el(k).setAttribute('aria-pressed',String(view===k));
+    el('orbit').disabled=el('pupil').disabled=el('rear').disabled=el('reset').disabled=!scene;
     el('yaw').disabled=el('pitch').disabled=!scene||view!=='orbit';
-    text('angle',!scene?'':view==='side'?'正侧':view==='rear'?'相机后侧':`${degree(camera.azimuth)}° · 竖转 ${degree(camera.elevation)}°`);
+    text('angle',!scene?'':view==='side'?'正侧':view==='pupil'?'入瞳半径 · mm':view==='rear'?'相机后侧':`${degree(camera.azimuth)}° · 竖转 ${degree(camera.elevation)}°`);
     el('fallback').hidden=!!scene;el('gesture').hidden=!scene;
-    text('gesture',shutter?'松手记全幅':view==='rear'?'滑杆调焦':view==='side'?'拖器材调位':dial?'松手定光圈':'拖器材 · 按快门');
+    text('gesture',shutter?'松手记全幅':view==='pupil'?'转铜耳 · 每格 1 mm':view==='rear'?'滑杆调焦':view==='side'?'拖器材调位':dial?'松手定光圈':'拖器材 · 按快门');
     viewport.dataset.view=view;
     viewport.setAttribute('aria-label',!scene?'二维示意，拖器材调整位置，也可用两个滑杆。':
+      view==='pupil'?'正看光圈。转动铜耳，或用方向键调整入瞳半径，每格一毫米。按 Esc 返回自由观察。':
       view==='rear'?'从相机背面看感光面，可用滑杆调焦。':
       view==='side'?'相机正侧，拖物标或感光面。':'可拖物标和感光面，转镜头铜耳调入瞳，按机顶橙色快门记全幅；拖空白或按方向键转视角。');
     canvas.hidden=!scene;diagram.toggleAttribute('hidden',!!scene);
@@ -91,6 +93,7 @@
   }
   function paint(){
     frame=0;presented=null;
+    if(pageAway||document.hidden){cameraPending=!!scene;return;}
     if(shutter&&!shutter.hit.valid())endShutter(false,false);
     if(dial){
       if(!dial.pick.valid()||dirty||cameraPending)endDial(false,false);
@@ -103,9 +106,10 @@
     renderProjection();
     if(!scene){drawDiagram();return;}
     try{
-      if(scene.render({solution:q,camera,view,rays,showFoci:theory,projectionRevision,shutterDown:!!shutter})===true){
+      if(scene.render({solution:q,camera,view,rays,showFoci:theory,projectionRevision,shutterDown:!!shutter})===true&&
+         scene.hasPresented?.(q,projectionRevision,view)===true){
         cameraPending=false;markPresented();
-      }
+      }else cameraPending=true;
       if(drag?.rail&&!railValid(drag))stop();
       if(shutter&&!shutter.hit.valid())endShutter(false,true);
       // A post-render dial cancellation may roll the parameters and texture
@@ -135,25 +139,32 @@
     if(q.paramsExact[key]===String(n))return;
     apply({[key]:String(n)});
   }
-  function stepScreen(dir){
+  function stepByTenth(key,dir){
     if(dirty)return;
-    if(dial||drag?.key==='s')stop();
-    const [whole,frac='']=q.paramsExact.s.split('.'),places=Math.max(frac.length,1),scale=10n**BigInt(places);
-    const lower=BigInt(C.limits.s[0])*scale,upper=BigInt(C.limits.s[1])*scale,
-      base=BigInt(whole)*scale+BigInt(frac.padEnd(places,'0')),after=base+BigInt(dir)*scale/10n,
-      exact=after<lower?lower:after>upper?upper:after;
-    const digits=String(exact).padStart(places+1,'0');
-    apply({s:digits.slice(0,-places)+'.'+digits.slice(-places)});
+    if(dial||drag?.key===key)stop();
+    const value=C.nextMark(q,key,dir);
+    if(value!==null&&value!==q.paramsExact[key])apply({[key]:value});
   }
   function presetSubject(value){
     if(dial||drag?.key==='u')stop();
     update('u',value);
   }
   function look(next){
-    stop();view=scene?next:'side';sync();presentCamera();
+    stop();if(camera.railFocus){const {railFocus,...base}=camera;camera=base;}
+    view=scene?next:'side';sync();presentCamera();
   }
   function rotate(dx,dy){if(drag||dial||shutter)stop();camera=B.turn(camera,dx,dy);sync();presentCamera();}
-  function zoom(k){if(drag||dial||shutter)stop();camera=O.magnify(camera,k);presentCamera();}
+  function zoom(k){
+    if(drag||dial||shutter)stop();
+    const focus=camera.railFocus;
+    if(focus){
+      if(pageAway||document.hidden||!scene||view!=='orbit'||!Number.isFinite(k)||k<=0)return;
+      const scale=clamp(focus.scale/k,focus.minScale,focus.startScale);
+      if(scale>=focus.startScale){const {railFocus,...base}=camera;camera=base;}
+      else camera={...camera,railFocus:{...focus,scale}};
+    }else camera=O.magnify(camera,k);
+    presentCamera();
+  }
   function point(e){return {x:e.clientX,y:e.clientY};}
   function svgDelta(a,b){
     const mat=diagram.getScreenCTM?.();
@@ -193,7 +204,7 @@
     sync();if(repaint)queue();
   }
   function beginDial(e,p){
-    if(!scene||view!=='orbit'||dirty||cameraPending||fingers.size||!e.isPrimary||e.buttons!==1||e.ctrlKey||e.metaKey||e.altKey||
+    if(!scene||(view!=='orbit'&&view!=='pupil')||dirty||cameraPending||fingers.size||!e.isPrimary||e.buttons!==1||e.ctrlKey||e.metaKey||e.altKey||
       !Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp))return false;
     const pick=scene.apertureGrip?.(q,p.x,p.y);if(!pick)return false;
     try{viewport.setPointerCapture(e.pointerId);if(!viewport.hasPointerCapture(e.pointerId))return false;}catch(_){return false;}
@@ -217,7 +228,7 @@
   function endShutter(save=false,repaint=true){
     const h=shutter;if(!h)return;shutter=null;delete lab.dataset.grip;
     try{if(viewport.hasPointerCapture(h.id))viewport.releasePointerCapture(h.id);}catch(_){}
-    viewport.classList.remove('active');sync();if(save){snapshot();text('gesture','已记录全幅');}if(repaint)queue();
+    viewport.classList.remove('active');sync();if(save&&snapshot())text('gesture','已记录全幅');if(repaint)queue();
   }
   function pressShutter(e,p){
     if(!scene||dirty||dial||drag||fingers.size||cameraPending||document.hidden||!e.isPrimary||e.buttons!==1||e.ctrlKey||e.altKey||e.metaKey||
@@ -241,13 +252,14 @@
     if(shutter===h)endShutter(h.hit.valid()&&(d<1||h.hit.over(e.clientX,e.clientY)));
   }
   function start(e){
+    if(pageAway||document.hidden)return;
     if(shutter){if(e.pointerId!==shutter.id)endShutter();return;}
     if(dial){if(e.pointerId!==dial.id)endDial();return;}
     if(e.button!==0||drag||fingers.size>=2)return;
     if(pressShutter(e,point(e))||beginDial(e,point(e)))return;
     // An old rendered camera must not grant a new physical rail grab after
     // a view change. A second contact can still join an ongoing orbit.
-    if(scene&&cameraPending&&!fingers.size)return;
+    if(scene&&cameraPending&&!fingers.size){queue();return;}
     const p=point(e),rail=scene&&!dirty&&!fingers.size?scene.railGrip?.(q,p.x,p.y):null,
       key=dirty?null:scene?rail?.key:e.target.closest?.('[data-drag]')?.dataset.drag;
     if(key==='u'||key==='s'){
@@ -304,16 +316,29 @@
     if(!drag&&!fingers.size)viewport.classList.remove('active');
   }
   function redrawNotes(){
-    E.render?.(el('aperture-evidence'),{solution:q,records:captured,showTheory:theory});
+    const evidence=el('aperture-evidence');
+    E.render?.(evidence,{solution:q,records:captured,showTheory:theory});
+    // The comparison is tied to the exact two stored photographs, not
+    // whichever pictures happen to be last or share rounded captions.
+    const pair=evidence.querySelector('[data-camera-aperture-comparison]');
+    const small=pair?Number(pair.dataset.cameraCompareSmall):-1,large=pair?Number(pair.dataset.cameraCompareLarge):-1;
+    captured.forEach((record,index)=>{
+      const mark=index===small?'① ':index===large?'② ':'',caption=record.node.querySelector('figcaption');
+      if(mark)record.node.setAttribute('data-camera-aperture-pair',index===small?'small':'large');
+      else record.node.removeAttribute('data-camera-aperture-pair');
+      const text=mark+E.caption(record.solution);
+      if(caption&&caption.textContent!==text)caption.textContent=text;
+    });
   }
   function captureReady(){
     const visible=scene?canvas:diagram,box=visible.getBoundingClientRect?.();
-    return !document.hidden&&!visible.hidden&&box?.width>0&&box?.height>0&&
+    return !pageAway&&!document.hidden&&!visible.hidden&&box?.width>0&&box?.height>0&&
       presented?.solution===q&&presented.revision===projectionRevision&&
-      presented.mode===view&&presented.stage===scene&&(!scene||!cameraPending);
+      presented.mode===view&&presented.stage===scene&&
+      (!scene||!cameraPending&&scene.hasPresented?.(q,projectionRevision,view)===true);
   }
   function snapshot(){
-    if(dirty||dial||shutter||drag||document.hidden)return;
+    if(dirty||dial||shutter||drag||pageAway||document.hidden)return;
     // The button must sign the same actual receiver as the physical shutter.
     // Numeric controls can commit a new solution between rendered frames.
     // Flush that frame (including the fallback diagram) before copying its
@@ -332,9 +357,11 @@
     const cap=document.createElement('figcaption');cap.textContent=E.caption(q);
     cap.title=fields.map(k=>k+'='+q.paramsExact[k]+' cm').join('；');
     container.append(pic,cap);captured.push({node:container,solution:q});if(captured.length>6)captured.shift();
-    el('snapshots').replaceChildren(...captured.map(r=>r.node));el('log').hidden=false;redrawNotes();text('capture-status',magnify?'已记录全幅。':'已记录这一组调焦画面。');
+    el('snapshots').replaceChildren(...captured.map(r=>r.node));el('log').hidden=false;redrawNotes();text('capture-status',magnify?'已记录全幅。':'已记录这一组调焦画面。');return true;
   }
-  for(const k of ['orbit','side','rear'])el(k).addEventListener('click',()=>look(k));
+  for(const k of ['orbit','side','pupil','rear'])el(k).addEventListener('click',()=>{
+    look(k);if(k==='pupil')viewport.focus({preventScroll:true});
+  });
   el('reset').addEventListener('click',()=>{camera={...START};look('orbit');});
   el('yaw').addEventListener('click',()=>rotate(15,0));el('pitch').addEventListener('click',()=>rotate(0,15));
   for(const k of fields)el(k+'-exact').addEventListener('input',()=>{
@@ -346,7 +373,7 @@
   el('classroom').addEventListener('click',()=>{stop();apply(C.defaults,true);text('params-note','已恢复课堂起点；手记保留。');});
   for(const k of ['u','s'])el(k).addEventListener('input',e=>{if(drag||dial)stop();update(k,e.target.valueAsNumber);});
   el('far').addEventListener('click',()=>presetSubject(30));el('near').addEventListener('click',()=>presetSubject(12));
-  el('s-minus').addEventListener('click',()=>stepScreen(-1));el('s-plus').addEventListener('click',()=>stepScreen(1));
+  el('s-minus').addEventListener('click',()=>stepByTenth('s',-1));el('s-plus').addEventListener('click',()=>stepByTenth('s',1));
   el('rays').addEventListener('change',e=>{rays=e.target.checked;queue();});
   el('theory').addEventListener('click',()=>{theory=!theory;sync();queue();});
   el('capture').addEventListener('click',snapshot);
@@ -368,13 +395,30 @@
     // Side-view carriages also own a real grip. Escape cancels its pending
     // travel without turning the orbit or undoing an already shown position.
     if(drag?.rail&&e.key==='Escape'&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey){stop();e.preventDefault();return;}
+    if(view==='pupil'&&scene&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing){
+      if(e.key==='Escape'){
+        if(dial)endDial();else look('orbit');
+        e.preventDefault();return;
+      }
+      const dir={ArrowDown:-1,ArrowLeft:-1,ArrowRight:1,ArrowUp:1}[e.key];
+      if(dir&&!dirty&&!dial&&!shutter){stepByTenth('a',dir);e.preventDefault();}
+      return;
+    }
     if(view!=='orbit'||!scene||e.altKey||e.ctrlKey||e.metaKey)return;
     if(dial&&e.key==='Escape'){endDial();e.preventDefault();return;}
     if(drag||dial)stop();
     const direction={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];
     if(direction)rotate(...direction);else if(e.key==='Home'){camera={...START};sync();presentCamera();}else if(e.key==='+')zoom(1.18);else if(e.key==='-')zoom(1/1.18);else return;e.preventDefault();
   });
-  viewport.addEventListener('wheel',e=>{if(document.activeElement!==viewport||!scene||view!=='orbit'||e.ctrlKey||drag)return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-180,180)*.002));},{passive:false});
+  viewport.addEventListener('wheel',e=>{
+    if(document.activeElement!==viewport||!scene||view!=='orbit'||e.ctrlKey||drag)return;
+    e.preventDefault();const k=Math.exp(-clamp(e.deltaY,-180,180)*.002);
+    if(k>1&&!camera.railFocus&&!pageAway&&!document.hidden&&!cameraPending&&!dial&&!shutter&&!fingers.size){
+      const focus=scene.railFocusAt?.(q,projectionRevision,e.clientX,e.clientY);
+      if(focus)camera={...camera,railFocus:focus};
+    }
+    zoom(k);
+  },{passive:false});
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();stop();if(scene)parked={scene,view};scene=null;view='side';sync();queue();
   });
@@ -382,7 +426,9 @@
     if(!parked)return;
     stop();({scene,view}=parked);parked=null;projectionRevision++;sync();presentCamera();
   }));
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(drag?.rail)stop();if(dial)endDial();if(shutter)endShutter();}});
-  window.addEventListener('pagehide',()=>{if(drag?.rail)stop();if(dial)endDial();if(shutter)endShutter();});
+  function parkObservation(){presented=null;cameraPending=!!scene;if(drag?.rail)stop();if(dial)endDial();if(shutter)endShutter();}
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)parkObservation();else if(!pageAway)presentCamera();});
+  window.addEventListener('pagehide',()=>{pageAway=true;parkObservation();});
+  window.addEventListener('pageshow',()=>{pageAway=false;if(!document.hidden)presentCamera();});
   new ResizeObserver(()=>{if(drag||dial||shutter)stop();presentCamera();}).observe(viewport);setFields();sync();queue();
 })();

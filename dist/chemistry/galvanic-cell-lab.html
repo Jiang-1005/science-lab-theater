@@ -3,6 +3,7 @@
 <title>锌铜双液原电池 · 科学实验剧场</title><link rel="stylesheet" href="galvanic-cell-lab.css">
 <script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
 <script defer src="reaction-rate-orbit.js"></script><script defer src="galvanic-cell-core.js"></script>
+<script defer src="chemistry-presentation.js"></script><script defer src="galvanic-charge-stage.js"></script><script defer src="galvanic-charge.js"></script>
 <script defer src="galvanic-cell-stage.js"></script><script defer src="galvanic-cell-evidence.js"></script><script defer src="galvanic-cell-lab.js"></script>
 </head><body>
 <a class="skip" href="#gc-lab">跳到教具</a>
@@ -62,6 +63,30 @@
   <button id="gc-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button>
 </div></details>
 </aside>
+<details class="charge" id="gc-charge">
+  <summary>电荷换算尺 <span>调负载和时长，比较两极反应量</span></summary>
+  <div class="charge-bench">
+    <div>
+      <canvas id="gc-charge-canvas" hidden aria-label="三维电荷换算尺，可拖动下方外载和时长滑块。也可用旁边的滑条调节。"></canvas>
+      <p id="gc-charge-hint" class="hint"></p>
+    </div>
+    <div class="charge-controls">
+      <div class="charge-set">
+        <label for="gc-charge-load">外载</label><input id="gc-charge-load" type="range" min="1" max="30" step="1" value="10"><output id="gc-charge-r" for="gc-charge-load"></output>
+        <label for="gc-charge-time">时长</label><input id="gc-charge-time" type="range" min="0" max="60" step="1" value="30"><output id="gc-charge-t" for="gc-charge-time"></output>
+      </div>
+      <p id="gc-charge-state" role="status"></p>
+      <table aria-label="按电路稳态折算，均为近似值">
+        <thead><tr><th scope="col">稳态折算</th><th scope="col">本次</th><th scope="col">定格</th></tr></thead>
+        <tbody id="gc-charge-rows"></tbody>
+      </table>
+      <div class="buttons"><button id="gc-charge-pin" type="button" class="primary">定格本次</button><button id="gc-charge-clear" type="button" disabled>撤下定格</button><button id="gc-charge-angle" type="button" aria-pressed="false">侧看尺身</button></div>
+      <p class="hint" id="gc-charge-source"></p>
+    </div>
+  </div>
+  <p class="charge-law">Zn → Zn²⁺ + 2e⁻　 ·　 Cu²⁺ + 2e⁻ → Cu　 ·　 Q = It，电子转移量为 Q/F，两极各反应 Q/(2F)。</p>
+  <p class="hint">按理想稳态和 100% 电流效率折算，F ≈ 96 485 C/mol。时长仅用于比较，不累计、不改变浓度。外载快调步长 1 Ω，精确值在“浓度与电阻”中输入。</p>
+</details>
 <details class="evidence" aria-label="双通路证据"><summary>接线图与记录</summary>
 <div class="tools"><div class="buttons"><button id="gc-store" type="button">存本次接法</button><button id="gc-clear" type="button" disabled>清空手记</button></div></div>
 <fieldset class="guess"><legend>只接外导线、不接盐桥，能保持电流吗？</legend>

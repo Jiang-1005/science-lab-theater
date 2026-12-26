@@ -279,7 +279,7 @@
       }else c.fillText(s,x,y);
       c.restore();
     }
-    function paintScreen(latest,last,received,receipt) {
+    function paintScreen(latest,last,received,receipt,arrivalCount) {
       const m=screen.mesh;
       m.userData.latestId=known(latest)?latest.id:null;
       m.userData.lastArrivedId=known(last)?last.id:null;
@@ -288,26 +288,36 @@
       m.userData.latestValue=known(latest)?latest.value:null;
       m.userData.latestUnit=known(latest)?unit(latest):null;
       m.userData.receivedCount=received;
-      const sig=[m.userData.latestId,m.userData.latest?.sampledAt,m.userData.latestValue,m.userData.lastArrivedId,m.userData.lastArrivedDuplicate,received].join('/');
+      // A repeated packet ID is not a repeated receipt: sample time, last
+      // delivery time and total receipts are separate Core values. Include
+      // the latter two in the physical LCD stamp so each committed receipt
+      // changes the visible instrument even when the source reading is held.
+      const lastTime=known(last)&&receipt?.id===last.id&&Number.isFinite(receipt.receivedAt)?receipt.receivedAt:null;
+      const receipts=Number.isInteger(arrivalCount)&&arrivalCount>=0?arrivalCount:null;
+      const sig=[m.userData.latestId,m.userData.latest?.sampledAt,m.userData.latestValue,m.userData.lastArrivedId,m.userData.lastArrivedDuplicate,received,lastTime,receipts].join('/');
       if (screen.last===sig) return;
       screen.last=sig;
       screenLamp.material=received?lampOn:lampOff;
       const c=screen.ctx;if(!c)return;
       c.fillStyle='#142e2b';c.fillRect(0,0,736,338);
       c.fillStyle='#173a34';c.fillRect(9,9,718,320);
-      c.fillStyle='#28574b';c.fillRect(32,31,672,4);
-      text(c,'最新采样',45,83,37,'#bad9d0',700);
+      c.fillStyle='#28574b';c.fillRect(32,20,672,4);
+      // Align the two clocks. The existing tally fits beside the temperature,
+      // leaving both times full height even on the oblique receiver view.
+      text(c,'最新采样',32,83,50,'#bad9d0',700);
+      text(c,known(latest)?latest.sampledAt+' ms':'—',704,83,62,'#d1eadd',700,'right',250);
       if (known(latest)) {
         const col=COLORS[IDS.indexOf(latest.id)];
-        c.fillStyle=col.rgb;c.fillRect(45,111,78,90);
-        text(c,latest.id,84,177,64,'#ffffff',800,'center');
-        text(c,format(latest),150,183,94,'#f0fff5',750,'left',510);
+        c.fillStyle=col.rgb;c.fillRect(32,111,78,90);
+        text(c,latest.id,71,177,64,'#ffffff',800,'center');
+        text(c,format(latest),126,183,94,'#f0fff5',750,'left',336);
       } else {
-        text(c,'—',45,187,91,'#e8f8ef',750);
+        text(c,'—',32,187,91,'#e8f8ef',750);
       }
       c.fillStyle='#32735f';c.fillRect(34,226,668,3);
-      text(c,'最后到达  '+(known(last)?last.id+(m.userData.lastArrivedDuplicate?' · 重到':''):'—'),45,290,36,'#d1eadd',700,'left',360);
-      text(c,'已收 '+received+'/3',686,291,34,'#cce88b',800,'right');
+      text(c,'最后到达  '+(known(last)?last.id+(m.userData.lastArrivedDuplicate?' · 重到':''):'—'),32,294,48,'#d1eadd',700,'left',402);
+      text(c,lastTime===null?'—':lastTime+' ms',704,296,62,'#d1eadd',700,'right',250);
+      text(c,received+'/3 包 · '+(receipts===null?'—':receipts)+' 次',704,170,43,'#cce88b',800,'right',225);
       screen.texture.needsUpdate=true;
     }
 
@@ -356,9 +366,9 @@
       if(p.i===1){c.moveTo(230,66);c.lineTo(255,89);c.lineTo(230,114);c.lineTo(205,89);c.closePath();}
       if(p.i===2){c.moveTo(230,66);c.lineTo(254,108);c.lineTo(206,108);c.closePath();}
       c.stroke();
-      c.fillStyle='#d5dfd3';c.fillRect(32,164,229,4);
-      text(c,sampled&&known(rec)?format(rec):'—',31,233,58,p.col.ink,850,'left',231);
-      if(sampled&&known(rec))text(c,rec.sampledAt+' ms',34,287,34,p.col.ink,690);
+      c.fillStyle='#d5dfd3';c.fillRect(32,145,229,4);
+      text(c,sampled&&known(rec)?format(rec):'—',27,220,80,p.col.ink,850,'left',238);
+      if(sampled&&known(rec))text(c,rec.sampledAt+' ms',27,296,80,p.col.ink,690,'left',238);
       p.title.texture.needsUpdate=true;
     }
 
@@ -381,24 +391,41 @@
     const bounds=new T.Box3().setFromObject(station);
     bounds.expandByPoint(new T.Vector3(8.66,1.08,2.42)); // both receive rack extremes also fit
     const center=bounds.getCenter(new T.Vector3());
+    const sourceBounds=new T.Box3().setFromObject(tray);
+    for(const p of packets)sourceBounds.expandByObject(p.node);
+    const sourceCenter=sourceBounds.getCenter(new T.Vector3()),sourceCorners=[];
+    for(const x of [sourceBounds.min.x,sourceBounds.max.x])for(const y of [sourceBounds.min.y,sourceBounds.max.y])for(const z of [sourceBounds.min.z,sourceBounds.max.z])sourceCorners.push(new T.Vector3(x,y,z));
     const corners=[];
     for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z])corners.push(new T.Vector3(x,y,z));
-    let alive=true,ready=false,dimensions=null,presentedSize=null;
+    let alive=true,ready=false,dimensions=null,presentedSize=null,presentedFrame=null;
 
     function fit(rect,o) {
       const w=rect.width,h=rect.height,requested=o.camera||{};
-      const view=o.view;
+      // Maintain the real transport path while a packet is moving. The
+      // signed receipt is drawn on the same physical LCD at both scales.
+      const view=(o.view==='receiver'||o.view==='source')&&o.motion?'front':o.view;
+      const close=view==='receiver',sourceClose=view==='source';
       const poseState=view==='front'?{azimuth:0,elevation:17}:
         view==='top'?{azimuth:0,elevation:90}:
           {azimuth:finite(requested.azimuth,DEFAULT.azimuth),elevation:finite(requested.elevation,DEFAULT.elevation)};
-      const posed=orbit.pose(poseState,center.toArray(),57);
-      cam.position.set(...posed.position);cam.up.set(...posed.up);cam.lookAt(center);cam.updateMatrixWorld(true);
+      const aim=close?receiverHead.getWorldPosition(new T.Vector3()):sourceClose?sourceCenter:center;
+      const posed=orbit.pose(poseState,aim.toArray(),57);
+      cam.position.set(...posed.position);cam.up.set(...posed.up);cam.lookAt(aim);cam.updateMatrixWorld(true);
       if(shadow)shadow.visible=cam.position.y>center.y-.25;
       let mx=0,my=0;
-      for(const v of corners) {const p=v.clone().applyMatrix4(cam.matrixWorldInverse);mx=Math.max(mx,Math.abs(p.x));my=Math.max(my,Math.abs(p.y));}
+      // The rotated enclosure includes its gasket, rear and side knob.
+      // Measure its actual corners in the current camera frame, with room
+      // for a slight orbit. The whole bench keeps its original framing.
+      let bounds=sourceClose?sourceCorners:corners;
+      if(close){
+        bounds=[];
+        for(const x of [-2.25,2.34])for(const y of [-1.35,1.35])for(const z of [-.52,.49])
+          bounds.push(new T.Vector3(x,y,z).applyMatrix4(receiverHead.matrixWorld));
+      }
+      for(const v of bounds) {const p=v.clone().applyMatrix4(cam.matrixWorldInverse);mx=Math.max(mx,Math.abs(p.x));my=Math.max(my,Math.abs(p.y));}
       const aspect=w/h;
       const zoom=bound(finite(requested.zoom,1),.71,requested.allowCrop===true?2.55:1);
-      const sy=Math.max(my+.28,(mx+.39)/aspect)*1.039/zoom;
+      const sy=(close||sourceClose)?Math.max(my+.08,(mx+.08)/aspect):Math.max(my+.28,(mx+.39)/aspect)*1.039/zoom;
       cam.left=-sy*aspect;cam.right=sy*aspect;cam.top=sy;cam.bottom=-sy;cam.updateProjectionMatrix();
       cam.updateMatrixWorld(true);
       const ratio=bound(finite(root.devicePixelRatio,1),1,1.75);
@@ -451,12 +478,78 @@
     }
     const paths=new Map();
 
+    function bufferReady(){
+      const gl=renderer.getContext?.();
+      return (!renderer.getContext||!!gl)&&(!gl?.canvas||gl.canvas===canvas)&&
+        (!renderer.domElement||renderer.domElement===canvas)&&
+        [gl?.drawingBufferWidth,gl?.drawingBufferHeight].every(v=>v===undefined||(Number.isFinite(v)&&v>1));
+    }
+    function trianglesReady(){
+      const n=renderer.info?.render?.triangles;
+      return Number.isFinite(n)&&n>0;
+    }
+    function waitForFrame(){ready=false;presentedSize=null;presentedFrame=null;dimensions=null;return null;}
+    function contextLost(){return lost||renderer.getContext?.()?.isContextLost?.()===true;}
+    // Keep the complete printed plane as the reference, independent of a
+    // temporary drawRange or material change during a render.
+    const lcdGeometry=screen.mesh.geometry,lcdMaterial=screen.mesh.material;
+    const lcdIndices=lcdGeometry.index.count;
+    function fullDisplay(g,m) {
+      return g===lcdGeometry&&g.index.count===lcdIndices&&g.drawRange.start===0&&g.drawRange.count>=lcdIndices&&
+        m===lcdMaterial&&m.colorWrite===true&&!m.transparent&&m.opacity===1&&
+        screen.texture&&m.map===screen.texture&&m.map.image===screen.ctx.canvas&&
+        screen.ctx.canvas.width===screen.px&&screen.ctx.canvas.height===screen.py;
+    }
+    function fullSurface(gl) {
+      if(gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isEnabled(gl.BLEND))return false;
+      if(!gl.isEnabled(gl.SCISSOR_TEST))return true;
+      // A full-buffer scissor is harmless. Check the live box in device pixels.
+      const [x,y,w,h]=gl.getParameter(gl.SCISSOR_BOX);
+      return x<=0&&y<=0&&x+w>=gl.drawingBufferWidth&&y+h>=gl.drawingBufferHeight;
+    }
+    // A nonempty frame can still be another scene or camera. Witness the
+    // actual draw, including the receiver LCD only during its close-up.
+    function submitFrame(close) {
+      const panel=screen.mesh,view=cam.matrixWorldInverse.clone(),projection=cam.projectionMatrix.clone();
+      const matches=(r,s,c)=>r===renderer&&s===scene&&c===cam&&r.getRenderTarget()===null&&
+        view.equals(c.matrixWorldInverse)&&projection.equals(c.projectionMatrix);
+      const finish=scene.onAfterRender,before=panel.onBeforeRender,after=panel.onAfterRender;
+      let sceneFrame=null,screenFrame=null,start=null;
+      scene.onAfterRender=function(r,s,c,...args){
+        finish.call(this,r,s,c,...args);
+        if(this===scene&&matches(r,s,c))sceneFrame=r.info.render.frame;
+      };
+      if(close){
+        panel.onBeforeRender=function(r,s,c,g,m,...args){
+          before.call(this,r,s,c,g,m,...args);
+          start=matches(r,s,c)&&fullDisplay(g,m)?r.info.render.triangles:null;
+        };
+        panel.onAfterRender=function(r,s,c,g,m,...args){
+          if(this===panel&&start!==null&&matches(r,s,c)&&fullDisplay(g,m)&&
+             (r.info.render.triangles-start)*3===lcdIndices){
+            // Inspect the actual GL write mask before the next object changes it.
+            const gl=r.getContext(),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+            if(mask?.length===4&&mask.every(Boolean)&&fullSurface(gl))screenFrame=r.info.render.frame;
+          }
+          after.call(this,r,s,c,g,m,...args);
+        };
+      }
+      try{renderer.render(scene,cam);}
+      finally{
+        scene.onAfterRender=finish;
+        if(close){panel.onBeforeRender=before;panel.onAfterRender=after;}
+      }
+      return sceneFrame!==null&&sceneFrame===renderer.info.render.frame&&(!close||screenFrame===sceneFrame);
+    }
     function render(o={}) {
-      if(!alive||lost||renderer.getContext?.().isContextLost?.()) return false;
+      if(!alive||contextLost()){waitForFrame();return false;}
       const q=o.model || o.solution;
-      if(!q||q.ok===false)return false;
+      if(!q||q.ok===false){waitForFrame();return false;}
       const rect=canvas.getBoundingClientRect();
-      if(canvas.hidden||rect.width<30||rect.height<30){ready=false;presentedSize=null;return true;}
+      ready=false;presentedSize=null;presentedFrame=null;
+      if(canvas.hidden||!(rect.width>=30&&rect.height>=30))return waitForFrame();
+      fit(rect,o);
+      if(!bufferReady())return waitForFrame();
       const sampled=idSet(q.sampled), sent=idSet(q.sent), received=idSet(q.received);
       const data=sampleMap(core?.SAMPLES || q.samples);
       for (const row of Array.isArray(q.deliveries)?q.deliveries:[]) if(known(row)) data.set(row.id,row);
@@ -465,7 +558,7 @@
       const motionId=kind(motion?.id);
       source.userData.sampledIds=Array.from(sampled);source.userData.sentIds=Array.from(sent);
       receive.userData.receivedIds=Array.from(received);
-      paintScreen(q.latest,q.lastArrived,received.size,q.lastReceipt);
+      paintScreen(q.latest,q.lastArrived,received.size,q.lastReceipt,Array.isArray(q.deliveries)?q.deliveries.length:null);
       for(const p of packets) {
         const have=received.has(p.id);
         const moving=motionId===p.id&&sampled.has(p.id)&&sent.has(p.id)&&(motion.duplicate!==true||have);
@@ -474,19 +567,27 @@
         if(moving) animatePacket(p,motion);
         else {p.node.position.set((have?DOCK:START)[p.i],HOME_Y,HOME_Z);p.node.rotation.set(0,0,0);}
       }
-      fit(rect,o);
       scene.updateMatrixWorld(true);
-      renderer.render(scene,cam);
-      ready=true;presentedSize=[rect.width,rect.height];
+      const submitted=renderer.info?.render?.frame;
+      const shown=submitFrame(o.view==='receiver'&&!motion);
+      const after=canvas.getBoundingClientRect();
+      if(contextLost()){waitForFrame();return false;}
+      const frame=renderer.info?.render?.frame;
+      if(canvas.hidden||!(after.width>=30&&after.height>=30)||
+         Math.abs(after.width-rect.width)>=.5||Math.abs(after.height-rect.height)>=.5||
+         !shown||!bufferReady()||!trianglesReady()||!Number.isFinite(submitted)||frame!==submitted+1)return waitForFrame();
+      ready=true;presentedSize=[rect.width,rect.height];presentedFrame=frame;
       return true;
     }
     const ray=new T.Raycaster();
     function interactionReady(){
-      if(!alive||!ready||lost||canvas.hidden||!presentedSize||renderer.getContext?.()?.isContextLost?.())return false;
+      if(!alive||!ready||contextLost()||canvas.hidden||!presentedSize||!bufferReady()||!trianglesReady()||
+        !Number.isFinite(presentedFrame)||renderer.info?.render?.frame!==presentedFrame){waitForFrame();return false;}
       const r=canvas.getBoundingClientRect();
       // Translating the whole canvas changes its CSS origin, not the
       // rendered camera. Old presses separately own their original layout.
-      return r.width>=30&&r.height>=30&&Math.abs(r.width-presentedSize[0])<.5&&Math.abs(r.height-presentedSize[1])<.5;
+      if(!(r.width>=30&&r.height>=30&&Math.abs(r.width-presentedSize[0])<.5&&Math.abs(r.height-presentedSize[1])<.5)){waitForFrame();return false;}
+      return true;
     }
     function packetHits(x,y) {
       if(!interactionReady()||!Number.isFinite(x)||!Number.isFinite(y))return [];
@@ -510,13 +611,13 @@
       return { x,y, visible:v.z>=-1&&v.z<=1&&Math.max(Math.abs(v.x),Math.abs(v.y))<=1&&pickPacket(x,y)===id };
     }
     let lost=false;
-    function onLoss(e){e.preventDefault?.();lost=true;ready=false;presentedSize=null;}
+    function onLoss(e){e.preventDefault?.();lost=true;waitForFrame();}
     function onRestore(){lost=false;dimensions=null;}
     canvas.addEventListener?.('webglcontextlost',onLoss,false);
     canvas.addEventListener?.('webglcontextrestored',onRestore,false);
     function destroy(){
       if(!alive)return;
-      alive=false;ready=false;dimensions=null;presentedSize=null;
+      alive=false;waitForFrame();
       canvas.removeEventListener?.('webglcontextlost',onLoss,false);
       canvas.removeEventListener?.('webglcontextrestored',onRestore,false);
       for(const resource of disposable)resource.dispose?.();

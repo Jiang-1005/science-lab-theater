@@ -8,7 +8,7 @@
   const freeze=Object.freeze,own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
   const defaults=freeze({n1:1.5,n2:1,angle:35,mode:'manual'});
   const limits=freeze({n1:freeze([1,2.5]),n2:freeze([1,2.5]),angle:freeze([0,89.9])});
-  const modes=freeze(['manual','critical','below','above']);
+  const modes=freeze(['manual','critical','below','above','brewster']);
   const polarizations=freeze(['mixed','s','p']);
   const visualPowerFloor=5e-5;
   const names={n1:'介质1折射率',n2:'介质2折射率',angle:'距法线的入射角'};
@@ -98,7 +98,7 @@
       exactInput[k]=v;params[k]=num(v);paramsExact[k]=exact(v);
     }
     const mode=own(input,'mode')?input.mode:defaults.mode;
-    if(!modes.includes(mode))return bad('mode','invalid-mode','请选择手动、精确临界、临界前1°或临界后1°。');
+    if(!modes.includes(mode))return bad('mode','invalid-mode','请选择手动、精确临界、临界前1°、临界后1°或布儒斯特角。');
     const polarization=own(input,'polarization')?input.polarization:'mixed';
     if(!polarizations.includes(polarization))return bad('polarization','invalid-polarization','请选择非偏振光、s 或 p 偏振光。');
     params.mode=mode;paramsExact.mode=mode;
@@ -139,9 +139,10 @@
       criticalSin=num(ratio);criticalCos=Math.sqrt(k*(2-k));
       criticalAngle=Math.atan2(criticalSin,criticalCos)*DEG;
     }
-    const available=freeze({critical:ratio!==null&&compareSnell(n1,n2,maxSin)>0,
+    const available=freeze({brewster:relation!==0n,critical:ratio!==null&&compareSnell(n1,n2,maxSin)>0,
       below:ratio!==null,above:ratio!==null&&compareSnell(n1,n2,nearMaxSin)>0});
     if(mode!=='manual'&&!available[mode]){
+      if(mode==='brewster')return bad('mode','matched-index','两侧折射率相同，所有角度都没有反射，无法单独选出布儒斯特角。');
       const out=bad('mode',ratio===null?'no-critical-angle':'mode-out-of-range',ratio===null?
         '仅从折射率较大的介质入射，才有可用的临界角。':'这个参考角超出本模型 0 至 89.9° 的范围，不改成边界角。');
       return freeze({...out,criticalAngle,available});
@@ -155,6 +156,14 @@
       snellArgument=num(wave);margin=num(sub(ONE,wave));
       const side=relation<=0n?-1:compareSnell(n1,n2,sn);
       regime=relation===0n?'matched-index':side<0?'refraction':side>0?'total-reflection':'threshold-unresolved';
+    }else if(mode==='brewster'){
+      // tan(i) = n2/n1. Use the complementary unit directions directly,
+      // never re-enter through the rounded value displayed on the dial.
+      const norm=Math.hypot(params.n1,params.n2);
+      s1=params.n2/norm;c1=params.n1/norm;
+      angle=Math.atan2(s1,c1)*DEG;
+      snellArgument=c1;margin=1-c1;regime='refraction';
+      nearBrewster=()=>0;
     }else if(mode==='critical'){
       angle=criticalAngle;s1=criticalSin;c1=criticalCos;margin=0;snellArgument=1;regime='critical';
     }else{
@@ -175,20 +184,45 @@
       energy=dark;
       if(regime==='critical'){transmittedCos=0;transmittedAngle=90;theta2GapTo90=0;}
     }else if(regime==='refraction'){
-      transmittedCos=Math.sqrt(margin*(2-margin));
+      transmittedCos=mode==='brewster'?s1:Math.sqrt(margin*(2-margin));
       const s2=snellArgument;
       transmittedAngle=Math.atan2(s2,transmittedCos)*DEG;
       theta2GapTo90=Math.atan2(transmittedCos,s2)*DEG;
       transmitted=direction(s2,transmittedCos);
       energy=fresnel(params.n1,params.n2,s1,c1,transmittedCos,num(sub(mul(n1,n1),mul(n2,n2))),polarization,nearBrewster);
     }
-    const rays=freeze({incident:direction(s1,c1),reflected:regime==='matched-index'?null:direction(s1,-c1),
+    const rays=freeze({incident:direction(s1,c1),reflected:regime==='matched-index'||(mode==='brewster'&&polarization==='p')?null:direction(s1,-c1),
       transmitted,tangent:regime==='critical'?tangent:null});
     const result=freeze({ok:true,params,paramsExact,mode,polarization,angle,reflectionAngle:angle,criticalAngle,transmittedAngle,
       transmittedCos,theta2GapTo90,regime,nearThreshold,indexRelation,available,normal,rays,energy,snellArgument,
       snellMargin:regime==='threshold-unresolved'?null:margin,
       thresholdMessage:regime==='threshold-unresolved'?'这个手动角与临界过于接近，不能用舍入值判定。可用“精确临界”对照。':null});
     solved.add(result);return result;
+  }
+  // A grid point is above Brewster incidence iff n1 sin(g) > n2 cos(g).
+  // Evaluate both sides with the input decimals and the existing bounded
+  // sine, even when the two indices have become the same JS Number.
+  function compareBrewsterGrid(q,grid){
+    if(!solved.has(q)||q.mode!=='brewster'||!Number.isInteger(grid)||grid<0||grid>8990)return 0;
+    const n1=parse(q.paramsExact.n1),n2=parse(q.paramsExact.n2);
+    const a=n1.n*n2.d,b=n2.n*n1.d;
+    const s=sinOf(r(BigInt(grid),100n)),c=sinOf(r(BigInt(9000-grid),100n));
+    if(a*s.low>b*c.high)return 1;
+    if(a*s.high<b*c.low)return -1;
+    // Two 60-place inputs can give a ratio closer than the sine bounds.
+    // Multiply both angles by m so the grid maps to a multiple of pi.
+    // In this tiny interval m <= 18000 cannot wrap the difference. The
+    // sign of tan(m * Brewster) follows from (a + ib)^m in integers.
+    let u=18000,v=grid;
+    while(v)[u,v]=[v,u%v];
+    const product=([x,y],[w,z])=>[x*w-y*z,x*z+y*w];
+    const power=m=>{
+      if(m===1)return [a,b];
+      const h=power(Math.floor(m/2)),sq=product(h,h);
+      return m%2?product(sq,[a,b]):sq;
+    };
+    const [x,y]=power(18000/u);
+    return y===0n?0:(x<0n)===(y<0n)?-1:1;
   }
   function sameIndexRatio(a,b){
     if(!solved.has(a)||!solved.has(b))return false;
@@ -200,5 +234,5 @@
     if(!q.ok)return q;
     return solve({n1:q.paramsExact.n2,n2:q.paramsExact.n1,angle:q.mode==='manual'?q.paramsExact.angle:q.angle,mode:'manual',polarization:q.polarization});
   }
-  return freeze({defaults,limits,modes,polarizations,visualPowerFloor,normal,solve,swap,sameIndexRatio});
+  return freeze({defaults,limits,modes,polarizations,visualPowerFloor,normal,solve,swap,sameIndexRatio,compareBrewsterGrid});
 });

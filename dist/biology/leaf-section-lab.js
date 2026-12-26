@@ -9,6 +9,7 @@
   let q=C?.solve(),stage=null,orbit=null,view='orbit',sectionMode='sample',camera={...homeCamera};
   let motion=!opt?.matches,inView=true,raf=0,motionTimer=0,startTime=null,dirty=false,fullFrom=null;
   let checked=false,prediction=null,records=[],presented=null,waiting=false,pendingRetries=0;
+  let tissueHit=null,press=null,away=false;
   const currentViewPresented=()=>!!(stage&&presented&&presented.q===q&&presented.mode===sectionMode&&presented.view===view&&presented.camera===camera&&presented.motion===motion&&inView&&!document.hidden&&stage.hasPresented?.()===true);
   function waitingForFrame(on){
     waiting=on;
@@ -21,7 +22,7 @@
     // Snapshot before hiding the canvas or disabling controls that can currently own focus.
     const active=document.activeElement;
     const retiresFocus=stage&&(active===canvas||stageOnlyControls.some(id=>active===g(id)));
-    stage?.destroy?.();stage=null;orbit?.cancel?.();presented=null;pendingRetries=0;waitingForFrame(false);
+    press=null;stage?.destroy?.();stage=null;orbit?.cancel?.();presented=null;pendingRetries=0;waitingForFrame(false);
     canvas.hidden=true;g('fallback').hidden=false;note('angle','');setSectionMode('sample');
     if(q?.ok)paintViewReadout();
     for(const id of stageOnlyControls)g(id).disabled=true;
@@ -58,7 +59,7 @@
     },58);
   }
   function deferUnpresented(){
-    presented=null;waitingForFrame(true);paintViewReadout();
+    press=null;presented=null;waitingForFrame(true);paintViewReadout();
     const box=canvas.getBoundingClientRect?.();
     if(pendingRetries++<8)continueMotion();
     else if(inView&&!document.hidden&&Number.isFinite(box?.width)&&Number.isFinite(box?.height)&&
@@ -70,7 +71,7 @@
     const animate=motion&&q.flux.positive&&(sectionMode==='whole'||q.flux.visibleAtWindow);
     try{
       const owner=stage,receipt={q,mode:sectionMode,view,camera,motion},
-        passed=owner.render({solution:q,camera,view,sectionMode,showVapor:animate,elapsedMs:animate?now-startTime:0});
+        passed=owner.render({solution:q,camera,view,sectionMode,tissueHit,showVapor:animate,elapsedMs:animate?now-startTime:0});
       if(stage!==owner)return;
       if(passed===false){fallback();return;}
       if(passed!==true||receipt.q!==q||receipt.mode!==sectionMode||receipt.view!==view||receipt.camera!==camera||receipt.motion!==motion||
@@ -118,9 +119,11 @@
   function selectionText(){
     const sel=q.highlight;
     const covered=stage?.selectionOccluded?.(q,sectionMode)===true,
+      outside=stage?.selectionOutsideFrame?.(q,sectionMode)===true,
       unresolved=stage?.selectionUnresolved?.(q,sectionMode)===true;
     const loc=sectionMode!=='sample'||!sel.selected?'':!sel.visible?'这个部位不在当前剖面视野。':
-      unresolved?'当前切片太薄，三维无法指示保卫细胞。':covered?sel.label+'被遮挡。':'已高亮'+sel.label+'。';
+      unresolved?'当前切片太薄，三维无法指示保卫细胞。':outside?sel.label+'标记在当前画面外，缩小或复位视角。':
+      covered?sel.label+'被遮挡。':'已高亮'+sel.label+'。';
     return loc;
   }
   function paintSelection(){note('location-note',selectionText());}
@@ -165,7 +168,7 @@
   }
   function fill(){g('aperture').value=q.paramsExact.aperture;g('humidity').value=q.paramsExact.humidity;}
   const key=r=>[r.paramsExact.section,r.paramsExact.aperture,r.paramsExact.humidity].join('|');
-  function apply(p,msg){
+  function apply(p,msg,hit=null){
     const next=C.solve(p);
     if(!next.ok){
       g('error').hidden=false;note('error',next.message||'请输入 0 到 100 的数值。');
@@ -173,7 +176,7 @@
       return false;
     }
     if(key(next)!==key(q)){checked=false;startTime=null;note('evidence-status','');}
-    q=next;dirty=false;clearError();fill();note('params-status',msg||'');paint();return true;
+    tissueHit=hit;q=next;dirty=false;clearError();fill();note('params-status',msg||'');paint();return true;
   }
   for(const [short,which] of [['ap','aperture'],['rh','humidity']])g(short+'-slider').addEventListener('input',e=>{
     if(!dirty)apply({...q.paramsExact,[which]:e.target.value},'');
@@ -186,6 +189,56 @@
   g('blade').addEventListener('click',()=>chooseSection('32'));
   g('midrib').addEventListener('click',()=>chooseSection('100'));
   g('highlight').addEventListener('change',e=>{if(!dirty&&sectionMode==='sample')apply({...q.paramsExact,highlight:e.target.value},'');});
+  // Observe the orbit controller's contact without taking its capture or
+  // routing any of its drag/pinch events. A stationary tap must hit the
+  // same visible tissue twice on a still-current frame.
+  const plain=e=>e.isPrimary!==false&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey;
+  const canPoint=()=>!away&&!dirty&&sectionMode==='sample'&&currentViewPresented();
+  const retire=()=>{press=null;};
+  canvas.addEventListener('pointerdown',e=>{
+    retire();
+    if(!plain(e)||e.button!==0||e.buttons!==1||!Number.isFinite(e.timeStamp)||!canPoint())return;
+    const hit=stage.pickTissue?.(e.clientX,e.clientY);
+    if(hit)press={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,tissue:hit.id,
+      q,view,camera,started:e.timeStamp,last:e.timeStamp,received:performance.now()};
+  });
+  // A late release or a detour hidden in a batch must not become a tap.
+  // Check both the event clock and elapsed time on the main thread.
+  function moved(e){
+    if(!press||performance.now()-press.received>750)return true;
+    function invalid(p){
+      if(p.pointerId!==press.id||p.pointerType!==press.type||!plain(p)||
+         !Number.isFinite(p.timeStamp)||p.timeStamp<press.last||p.timeStamp-press.started>750||
+         !(Math.hypot(p.clientX-press.x,p.clientY-press.y)<(press.type==='touch'?5:3)))return true;
+      press.last=p.timeStamp;
+      return false;
+    }
+    try{
+      for(const p of e.getCoalescedEvents?.()||[])if(p.buttons!==1||invalid(p))return true;
+    }catch{return true;}
+    return invalid(e);
+  }
+  canvas.addEventListener('pointermove',e=>{if(e.buttons!==1||moved(e))retire();});
+  canvas.addEventListener('pointerup',e=>{
+    const saved=press,dragged=moved(e);retire();
+    if(!saved||dragged||e.button!==0||e.buttons!==0||
+       saved.q!==q||saved.camera!==camera||saved.view!==view||!canPoint())return;
+    const hit=stage.pickTissue?.(e.clientX,e.clientY);
+    if(hit&&hit.id===saved.tissue)apply({...q.paramsExact,highlight:hit.id},'',hit);
+  });
+  for(const name of ['pointercancel','lostpointercapture','pointerleave','contextmenu','wheel','blur'])
+    canvas.addEventListener(name,retire);
+  window.addEventListener('blur',retire);
+  window.addEventListener('pagehide',()=>{away=true;retire();orbit?.cancel?.();});
+  window.addEventListener('pageshow',()=>{if(away){away=false;schedule();}});
+  // A paused cut can move relative to the pointer when the page scrolls.
+  // Refresh its presentation before accepting another direct selection.
+  document.addEventListener('scroll',()=>{
+    retire();
+    if(stage&&inView&&!raf&&!currentViewPresented())schedule();
+  },{capture:true,passive:true});
+  document.addEventListener('visibilitychange',retire);
+
   for(const id of ['aperture','humidity'])g(id).addEventListener('input',()=>{
     dirty=true;clearError();note('params-status','参数尚未应用。');locks();
   });
@@ -240,7 +293,7 @@
     startTime=null;if(!document.hidden)schedule();else{note('phase',phaseText());suppressUnseenSelection();}
   });
   if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{
-    inView=e.some(x=>x.isIntersecting);
+    inView=e.some(x=>x.isIntersecting);if(!inView)retire();
     if(inView){startTime=null;schedule();}else{note('phase',phaseText());suppressUnseenSelection();}
   }).observe(viewport);
   if(typeof ResizeObserver==='function')new ResizeObserver(schedule).observe(viewport);else window.addEventListener('resize',schedule);

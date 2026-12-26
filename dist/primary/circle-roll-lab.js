@@ -1,13 +1,13 @@
 (() => {
   'use strict';
   const {CircleRollCore:C,CircleRollStage:G,CircleRollEvidence:E}=globalThis;
-  const ids='wheel-viewport wheel-canvas wheel-diagram wheel-note view-tools diameter diameter-value angle angle-value mode run reset wheel-keep wheel-reference travel report ratio view-front view-top view-read-scale zoom-in zoom-out'.split(' ');
+  const ids='wheel-viewport wheel-canvas wheel-diagram wheel-note view-tools diameter diameter-value angle angle-value mode run reset wheel-keep wheel-reference wheel-compare-view travel report ratio view-front view-top view-read-scale zoom-in zoom-out'.split(' ');
   const e=Object.fromEntries(ids.map(k=>[k,document.getElementById(k)]));
   const canvas=e['wheel-canvas'],viewport=e['wheel-viewport'],diag=e['wheel-diagram'],tools=e['view-tools'],note=e['wheel-note'];
   if(!C||!E||!canvas||!viewport||!e.run){if(note)note.textContent='教具未完整加载，请刷新。';return;}
   const tau=2*Math.PI,wrap=r=>((r%tau)+tau)%tau,inc=Math.PI/12;
   const front={yaw:-.12,pitch:.22,zoom:1,...G?.FRONT_VIEW};
-  let camera={...front},stage=null,retained=null,presented=false,drag=null,view='front',readRule=null,q=C.solve(C.DEFAULTS),active=null,raf=null,reference=null,observed=null,pageAway=false;
+  let camera={...front},stage=null,retained=null,presented=false,drag=null,view='front',readRule=null,q=C.solve(C.DEFAULTS),active=null,raf=null,reference=null,observed=null,pageAway=false,compareParked=false;
   const canPresent=()=>{
     const surface=stage?canvas:diag,box=surface.getBoundingClientRect();
     return !pageAway&&!document.hidden&&!surface.hidden&&box.width>=30&&box.height>=30;
@@ -26,10 +26,25 @@
   const set=(el,x)=>{const s=String(x??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,x)=>{const s=String(x??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
   const modelValue=(key,val)=>C.solve({...q.params,[key]:val});
+  // Separate the immutable recorded circle from its optional ruler clip.
+  // Both renderers use the same display choice; equations and saved data
+  // never read it as a different reference or another trial.
+  const displayReference=()=>compareParked?null:reference;
+  function canToggleComparison(){return !!reference&&!active&&!drag&&!pageAway&&!document.hidden&&observed===q&&
+    (nativePending||!stage?diagramVisible():surfaceVisible(canvas)&&stage.observation?.(q)===true);}
+  function compareButton(){
+    const button=e['wheel-compare-view'];if(!button)return;
+    const hide=!reference,disabled=!canToggleComparison(),pressed=String(!!reference&&compareParked),
+      message=compareParked?'恢复蓝夹':'暂收蓝夹',label=compareParked?'恢复同尺对照蓝夹，不改变已保留记录':'暂时收起同尺对照蓝夹，保留原记录';
+    if(button.hidden!==hide)button.hidden=hide;if(button.disabled!==disabled)button.disabled=disabled;set(button,message);
+    if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
+    if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+    if(e['wheel-reference'])attr(e['wheel-reference'],'clipVisible',!!displayReference());
+  }
   function keepButton(){
     const k=e['wheel-keep'];if(!k)return;
     k.disabled=!!drag?.grip||!reference&&!canKeep();
-    set(k,reference?'清除对照':'保留一圈');
+    set(k,reference?'清除对照':'保留一圈');compareButton();
   }
   function missedSurface(){
     if(active)active.waiting=true;
@@ -63,7 +78,7 @@
   }
   function flatten(){
     if(!diagramVisible()){missedSurface();return false;}
-    const html=E.renderDiagram(q,reference);diag.innerHTML=html;
+    const html=E.renderDiagram(q,displayReference());diag.innerHTML=html;
     if(!html.includes('data-circle-roll-evidence="ready"')||!diagramVisible()){
       missedSurface();return false;
     }
@@ -125,7 +140,7 @@
     try{
       const a=stage,pose={...camera,allowCrop:camera.zoom>1,wheelGesture:drag?.grip};
       if(readRule)pose.readRule=readRule;
-      const ok=a.render(q,pose,reference);
+      const ok=a.render(q,pose,displayReference());
       if(stage!==a)return !stage&&observed===q&&diagramVisible();
       if(ok===false)return fallback();
       if(ok!==true)return pendingDiagram();
@@ -189,7 +204,7 @@
   e.reset.addEventListener('click',()=>mutate('angleDeg',0));
   e['wheel-keep']?.addEventListener('click',()=>{
     if(drag?.grip||!reference&&!canKeep()){keepButton();return;}
-    reference=reference?null:E.reference(q);
+    reference=reference?null:E.reference(q);compareParked=false;
     const out=e['wheel-reference'];
     if(out){
       out.hidden=!reference;
@@ -208,6 +223,13 @@
       }
     }
     labels();draw();
+  });
+  e['wheel-compare-view']?.addEventListener('click',()=>{
+    if(!canToggleComparison()){compareButton();return;}
+    const prior=compareParked,rule=readRule;
+    finish(false,false);readRule=null;compareParked=!prior;
+    if(!draw()){compareParked=prior;readRule=rule;labels();return;}
+    labels();
   });
   for(const id of ['diameter','angle','mode'])e[id].addEventListener(id==='mode'?'change':'input',()=>{
     mutate(id==='diameter'?'diameterCm':id==='angle'?'angleDeg':'mode',e[id].value);
@@ -233,8 +255,10 @@
   e['view-read-scale']?.addEventListener('click',()=>{
     if(!canReadRule())return;
     finish(false,false);
+    const prior=compareParked,rule=readRule;
     readRule=!readRule?'live':readRule==='live'&&distinctReference()?'saved':null;
-    draw();
+    if(readRule==='saved')compareParked=false;
+    if(!draw()&&prior&&!compareParked){compareParked=prior;readRule=rule;labels();}
   });
   // A teacher may push the real axle from one contact to the next without
   // lifting a finger. Beyond the visible runway the camera follows the hand;
@@ -281,15 +305,22 @@
   function finish(commit=false,paint=true){
     const d=drag;if(!d)return;drag=null;stopCarry();if(canvas.style)canvas.style.cursor='';
     try{if(canvas.hasPointerCapture(d.id))canvas.releasePointerCapture(d.id);}catch(_){}
-    if(d.grip){if(!commit)q=d.base;labels();if(paint)draw();}
+    if(d.grip){if(!commit)q=d.base;labels();if(paint)draw();}else compareButton();
   }
   canvas.addEventListener('pointerdown',p=>{
+    // A held wheel is a single-hand measurement, not a two-finger
+    // gesture. A second touch retires that preview and its edge advance.
+    // A pre-existing empty-space camera gesture still owns its own hand.
+    if(drag?.grip&&drag.kind==='touch'&&p.pointerType==='touch'&&p.pointerId!==drag.id){
+      finish(false);return;
+    }
     if(!stage||readRule||!presented||drag||!canPresent()||!p.isPrimary||p.button!==0)return;
     const grip=!active&&observed===q?stage.beginWheel?.(p.clientX,p.clientY,q,p.pointerType==='touch'):null;
     if(grip&&(!['mouse','touch','pen'].includes(p.pointerType)||p.buttons!==1))return;
     drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,grip,base:q};
     try{canvas.setPointerCapture(p.pointerId);}catch(_){}
     if(!canvas.hasPointerCapture?.(p.pointerId)){finish(false);return;}
+    compareButton();
     if(grip){
       if(!gripOwned(drag)){finish(false);return;}
       if(canvas.style)canvas.style.cursor='grabbing';

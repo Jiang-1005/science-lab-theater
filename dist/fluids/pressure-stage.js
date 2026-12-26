@@ -372,7 +372,7 @@
         grad(c,w,h,[[0,'#153941'],[.54,'#1b4b50'],[1,'#15343f']]);
         c.fillStyle='#78b4b444';c.fillRect(14,15,w-28,2);
         text(c,key.toUpperCase(),w*.103,h*.31,66,key==='a'?'#ffd1a5':'#c2e0ff',w*.16);
-        text(c,label,w*.187,h*.724,38,kind==='overrange'?'#ffcfaa':'#a4ccd0',w*.30,'700',chineseFace);
+        text(c,label,w*.187,h*.724,72,kind==='overrange'?'#ffcfaa':'#a4ccd0',w*.30,'700',chineseFace);
         text(c,reading,w*.604,h*.545,133,kind==='overrange'?'#ffc99d':'#e4fff0',w*.51,'700','monospace');
         if(has)text(c,'Pa',w*.915,h*.64,52,'#d6d1b2',w*.142);
         m.needsUpdate=true;

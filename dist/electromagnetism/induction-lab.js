@@ -15,18 +15,26 @@ const exactText=(n)=>n!==0&&Number(decimals.format(n))===0?n.toExponential(5):de
 const say=(id,t)=>{const e=$(id);if(e.textContent!==t)e.textContent=t;};
 const configuration=()=>Object.fromEntries(keys.map(k=>[k,String(C.defaults[k])]));
 let raw=configuration(),live=C.solve({...raw,speed:'0'}),dirty=false,play=null,history=[],rows=[];
-let stage=null,view='orbit',focusCoil=false,focusRuler=false,rulerReturn=null,camera=home(),zoom=1,drawId=0,anim=0,graphKey='',diagramKey='';
-let gpuPaused=false,disposed=false;
+let heldTick=null;
+let stage=null,view='orbit',focusCoil=false,focusRuler=false,rulerReturn=null,meterReturn=null,meterSide=1,camera=home(),zoom=1,drawId=0,anim=0,graphKey='',diagramKey='';
+let gpuPaused=false,disposed=false,pageAway=false;
 const owns3D=()=>Boolean(stage)&&!gpuPaused&&!disposed;
 const pointers=new Map(),HOLD_MS=85;
-let hand=null,handFrame=0,painted=null;
+let hand=null,handFrame=0,painted=null,meterTap=null,meterEpoch=0;
 try{stage=globalThis.InductionStage?.create(canvas)??null;}catch(_){}
 function sync(){for(const k of keys)$(k).value=String(raw[k]);}
 function panel(){
   const busy=!!play||!!hand;
   for(const k of keys)$(k).disabled=busy;
   $('apply').disabled=busy||!dirty;$('reset').disabled=busy;
-  $('start').disabled=dirty||busy;$('stop').disabled=!busy;
+  $('start').disabled=dirty||busy;$('stop').disabled=!busy&&(heldTick===null||live.status!=='moving');
+  $('freeze').disabled=dirty||busy;
+  $('step').disabled=dirty||busy||heldTick===null||live.status!=='moving'||heldTick>=25;
+  const held=heldTick!==null;
+  $('sample-note').hidden=!held;
+  if(held)say('sample-note',live.status==='blocked'?'到达边界，实际速度与感应读数已归零。':
+    live.status==='still'?'设定速度为零，磁铁保持静止。':'定格保留该时刻的速度和偏转。按「停住」再看同一位置的零读数。');
+  say('reading-title',held?'相对感应 · 定格 '+exactText(live.motion.elapsed)+' s':'相对感应');
   $('near').disabled=dirty||!!hand||play?.direction===-1;$('far').disabled=dirty||!!hand||play?.direction===1;
   $('clear-history').disabled=busy||!history.length;$('save').disabled=dirty;
   $('near').setAttribute('aria-pressed',String(play?.direction===-1));
@@ -90,28 +98,37 @@ function closeWindingNote(turns){
   return '绕组示意：'+full+' 组 × '+perGroup+' 匝'+(remainder?'，末组 '+remainder+' 匝':'');
 }
 function draw(){
-  drawId=0;if(disposed)return;
+  drawId=0;painted=null;if(disposed||pageAway||document.hidden)return;
   if(owns3D()&&stage.contextAvailable?.()===false)pause3D();
-  const available=owns3D(),fallback=!available||view==='front', close=!fallback&&focusCoil, ruler=!fallback&&focusRuler, a=O.angles(camera);
-  canvas.hidden=fallback;flat.hidden=!fallback;stageBox.dataset.view=fallback?'data':ruler?'ruler':'orbit';
+  const available=owns3D(),fallback=!available||view==='front', meter=!fallback&&!!meterReturn, close=!fallback&&!meter&&focusCoil, ruler=!fallback&&!meter&&focusRuler, a=O.angles(camera);
+  canvas.hidden=fallback;flat.hidden=!fallback;stageBox.dataset.view=fallback?'data':meter?'meter':ruler?'ruler':'orbit';
   $('orbit').disabled=!available;$('view-reset').disabled=!available;$('field').disabled=fallback;
-  $('coil-close').disabled=$('ruler-close').disabled=!available||!!hand;
-  $('orbit').setAttribute('aria-pressed',String(!fallback&&!close&&!ruler));$('front').setAttribute('aria-pressed',String(fallback));
-  $('coil-close').setAttribute('aria-pressed',String(close));$('ruler-close').setAttribute('aria-pressed',String(ruler));
+  $('coil-close').disabled=$('ruler-close').disabled=$('meter-close').disabled=!available||!!hand;
+  $('orbit').setAttribute('aria-pressed',String(!fallback&&!close&&!ruler&&!meter));$('front').setAttribute('aria-pressed',String(fallback));
+  $('coil-close').setAttribute('aria-pressed',String(close));$('ruler-close').setAttribute('aria-pressed',String(ruler));$('meter-close').setAttribute('aria-pressed',String(meter));
   if(ruler)stageBox.setAttribute('aria-label','刻尺近看。拖动实际滑座沿轴移动，Esc 返回原视角。');
+  else if(meter)stageBox.setAttribute('aria-label','表针近看。用靠近、远离观察，点表盘或按 Esc 返回原视角。');
   else if(stageBox.getAttribute('aria-label')!==baseViewLabel)stageBox.setAttribute('aria-label',baseViewLabel);
-  say('angle',fallback?'正面读数':ruler?'正面刻尺近看':Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°');
-  const fieldKey=!fallback&&!ruler&&$('field').checked?'孔中心箭头是磁场方向，不是表针方向。':'';
-  say('view-note',fieldKey+(!available?'3D 不可用，仍可改参数和记录。':fallback?'用「靠近」「远离」移动磁铁。':ruler?'拖滑座移动，松手后刻尺重新居中。':close?closeWindingNote(live.params.turns)+' · 半径标记 '+exactText(live.params.radius)+' cm':'拖动侧面的握柄或磁铁，拖空处转视角。'));
-  if(fallback)renderFlat();
+  say('angle',fallback?'正面读数':meter?'表针近看':ruler?'正面刻尺近看':Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°');
+  const fieldKey=!fallback&&!ruler&&!meter&&$('field').checked?'孔中心箭头是磁场方向，不是表针方向。':'';
+  say('view-note',fieldKey+(!available?'3D 不可用，仍可改参数和记录。':fallback?'用「靠近」「远离」移动磁铁。':meter?'用靠近、远离观察表针；点表盘或 Esc 返回。':ruler?'拖滑座移动，松手后刻尺重新居中。':close?closeWindingNote(live.params.turns)+' · 半径标记 '+exactText(live.params.radius)+' cm':'拖动侧面的握柄或磁铁，拖空处转视角。'));
+  if(fallback){canvas.style.visibility='';renderFlat();}
   else try{
-    const ok=stage.render({result:live,camera:{...camera,zoom,...(ruler?{rulerAnchor:hand?.rulerAnchor??live.params.distance}:{})},view:ruler?'ruler':close?'coil':'orbit',showField:$('field').checked});
+    const ok=stage.render({result:live,camera:{...camera,zoom,...(meter?{meterSide}:ruler?{rulerAnchor:hand?.rulerAnchor??live.params.distance}:{})},view:meter?'meter':ruler?'ruler':close?'coil':'orbit',showField:$('field').checked});
     if(ok===false)renderFailed();
-    else painted={live,camera,zoom,focusRuler,field:$('field').checked};
+    else if(stage.hasPresented?.(live)===true){
+      canvas.style.visibility='';
+      painted={live,camera,zoom,view,focusCoil,focusRuler,meterReturn,field:$('field').checked,rect:meterRect()};
+    }else{
+      // Hide only the previous apparatus image, not the live calculation
+      // or its layout. A later actual frame reveals the same renderer.
+      canvas.style.visibility='hidden';
+      if(pointers.size||hand||meterTap)cancelPointers();
+    }
   }catch(_){renderFailed();}
-  const key=JSON.stringify([live.params,live.effectiveSpeed,history.length,history.at(-1)?.time,history.at(-1)?.result?.reading,$('theory').checked,$('graph').clientWidth]);
+  const key=JSON.stringify([live.params,live.effectiveSpeed,heldTick,history.length,history.at(-1)?.time,history.at(-1)?.result?.reading,$('theory').checked,$('graph').clientWidth]);
   if(key!==graphKey){graphKey=key;E?.render($('graph'),{result:live,history,showTheory:$('theory').checked});}
-  return fallback?$('flat-svg'):painted?.live===live?canvas:null;
+  return fallback?$('flat-svg'):painted?.live===live&&stage?.hasPresented?.(live)===true?canvas:null;
 }
 function apply(next,reset=false){
   const q=C.solve(next);
@@ -133,7 +150,11 @@ function apply(next,reset=false){
   const reposition=reset||!previous.ok||!C.sameSettings(previous.params,q.params,'distance');
   const stationary=C.solve({...next,distance:reposition?next.distance:live.params.distance,speed:'0'});
   if(!stationary.ok)return false;
-  raw={...next};dirty=false;live=stationary;history=[];
+  // Geometry/placement is newly committed, but the old visible face is
+  // not authority for a new direct observation. A pending tap cannot carry
+  // across this boundary even if a later real frame is delivered before up.
+  if(meterTap)cancelPointers();painted=null;
+  raw={...next};dirty=false;live=stationary;history=[];heldTick=null;
   if(reset)sync();
   tell(reposition?'已放在设定轴距，尚未运动。':'新设置已应用，磁铁留在当前轴距，实际速度为 0。');
   panel();queue();return true;
@@ -155,9 +176,14 @@ function preContactEstimate(input,stop,time){
   if(midTime>=0&&midTime<time&&mid.ok&&mid.status==='moving')return {time:midTime,result:mid};
 }
 function finish(t,message,q=live,boundaryEstimate){
+  // A queued replay may have a different origin (including t=0).
+  // Until it presents, stop the held sample on its own time axis.
+  const stopHeld=play?.start===null&&heldTick!==null&&q.status==='moving';
+  if(stopHeld)t=q.motion.elapsed;
+  heldTick=null;
   const sawMotionFrame=!play||play.start!==null;
   cancelAnimationFrame(anim);anim=0;play=null;
-  if(sawMotionFrame){
+  if(sawMotionFrame||stopHeld){
     if(q.status==='blocked')live=q;
     else{
       const stationary=C.solve({...q.params,speed:0});
@@ -180,7 +206,7 @@ function tick(now){
   const next=C.advance(play.input,t);
   if(!next.ok){finish(play.at,'运动未能继续，保留到这一步。');drawPlaybackFrame();return;}
   if(first){
-    play.start=start;
+    play.start=start;heldTick=null;
     // Replace only when the first valid new observation commits. A Stop
     // or window blur before this callback leaves the observed run intact.
     if(play.replace)history=[];
@@ -205,7 +231,7 @@ function run(input,{replace=false,direction=0}={}){
   const base=replace?0:(history.at(-1)?.time??0);
   if(start.status==='blocked'||start.status==='still'){
     if(replace)history=[];
-    live=start;
+    live=start;heldTick=null;
     append(base,start);
     tell(start.status==='blocked'?'磁铁到达轴距边界，请反向移动。':'设定速度是 0；磁铁未移动。');
     panel();queue();return;
@@ -231,6 +257,21 @@ function run(input,{replace=false,direction=0}={}){
   play={start:null,at:base,base,input,direction,replace};
   tell(start.effectiveSpeed<0?'磁铁正在靠近。':'磁铁正在远离。');panel();queue();anim=requestAnimationFrame(tick);
 }
+// Use the same validated trajectory as continuous playback. Re-evaluate
+// at integer tenths from the configured origin, never from a rounded display.
+function freezeAt(tick){
+  if(dirty||play||hand||pageAway||document.hidden||disposed||tick>25)return;
+  if(tick!==0&&(heldTick===null||tick!==heldTick+1||live.status!=='moving'))return;
+  const sample=C.advance(raw,tick/10);
+  if(!sample.ok)return;
+  cancelPointers();
+  if(tick===0)history=[];
+  heldTick=tick;live=sample;
+  append(sample.motion.elapsed,sample);
+  panel();drawPlaybackFrame();
+}
+$('freeze').addEventListener('click',()=>freezeAt(0));
+$('step').addEventListener('click',()=>{if(heldTick!==null)freezeAt(heldTick+1);});
 $('start').addEventListener('click',()=>{if(!play)run(raw,{replace:true});});
 for(const [id,direction] of [['near',-1],['far',1]])$(id).addEventListener('click',()=>{
    if(!hand&&play?.direction!==direction)run({...raw,distance:live.params.distance,speed:direction*5},{direction});
@@ -238,13 +279,14 @@ for(const [id,direction] of [['near',-1],['far',1]])$(id).addEventListener('clic
 $('stop').addEventListener('click',()=>{
   if(hand)cancelPointers();
   else if(play)finish(play.at,'磁铁停在当前位置。磁通链可以非零，感应读数回到 0。');
+  else if(heldTick!==null)finish(live.motion.elapsed,'停止运动，感应读数回到 0。');
 });
 $('clear-history').addEventListener('click',()=>{if(!play&&!hand){history=[];tell('已清空本次曲线；保存的观察记录仍在。');panel();queue();}});
 function journal(){
  const body=$('records');body.replaceChildren();for(const record of rows){const tr=document.createElement('tr');for(const col of record){const td=document.createElement('td');td.textContent=col;tr.append(td);}body.append(tr);}
 }
 function measurable(el){
- if(!el||el.hidden)return false;
+ if(!el||el.hidden||el.style?.visibility==='hidden')return false;
  const rect=el.getBoundingClientRect();
  return rect.width>0&&rect.height>0;
 }
@@ -252,7 +294,7 @@ $('save').addEventListener('click',()=>{
  if(dirty)return;
  // A Stop/Apply event can commit a sample before the scheduled paint. Draw
  // that same sample now, without ticking transport, before archiving it.
- if(disposed||document.hidden||!measurable(stageBox)||!measurable(drawPlaybackFrame())){
+ if(disposed||pageAway||document.hidden||!measurable(stageBox)||!measurable(drawPlaybackFrame())){
    say('save-note','未记录：请先显示实验画面，再记录这一刻。'+(rows.length===NOTEBOOK_LIMIT?FULL_NOTEBOOK:''));return;
  }
  const p=live.params;rows.unshift([p.polarity===1?'N 极':'S 极',exactText(p.distance)+' cm',exactText(live.effectiveSpeed)+' cm/s',String(p.turns),exactText(p.radius)+' cm',exactText(live.linkedFlux),exactText(live.reading)]);
@@ -285,7 +327,7 @@ function release(id){
   catch(_){}
 }
 function cancelPointers(){
-  discardHand();
+  meterTap=null;meterEpoch++;discardHand();
   const ids=[...pointers.keys()];pointers.clear();delete stageBox.dataset.gesture;
   ids.forEach(release);
 }
@@ -333,15 +375,43 @@ function sampleHand(now){
   }
 }
 function handOwns(h,e,up=false){
-  return h&&e.pointerType===h.pointerType&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&
-    e.timeStamp>=h.time&&stageBox.hasPointerCapture?.(h.id)===true&&
+  return h&&e.pointerId===h.id&&e.pointerType===h.pointerType&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&
+    !e.ctrlKey&&!e.metaKey&&!e.altKey&&e.timeStamp>=h.time&&stageBox.hasPointerCapture?.(h.id)===true&&
     (up?e.button===0&&e.buttons===0:e.buttons===1&&[-1,0].includes(e.button));
 }
+function handBatchOwns(h,e,up=false){
+  if(typeof e.getCoalescedEvents!=='function')return true;
+  let batch;try{batch=e.getCoalescedEvents();}catch(_){return false;}
+  if(!Array.isArray(batch))return false;
+  let previous=h.time;
+  for(const sample of batch){
+    if(!sample||sample.pointerId!==h.id||sample.pointerType!==h.pointerType||sample.isPrimary!==true||
+      !Number.isFinite(sample.timeStamp)||sample.timeStamp<previous||sample.timeStamp>e.timeStamp||
+      !point(sample)||sample.ctrlKey||sample.metaKey||sample.altKey)return false;
+    // Coalesced moves precede the current event. An optional terminal
+    // sample must describe this exact primary release, never a new move.
+    const final=up&&sample.timeStamp===e.timeStamp&&sample.clientX===e.clientX&&sample.clientY===e.clientY&&sample.button===0&&sample.buttons===0;
+    if(!final&&(sample.buttons!==1||![-1,0].includes(sample.button)))return false;
+    previous=sample.timeStamp;
+  }
+  return true;
+}
+function meterRect(){const r=canvas.getBoundingClientRect?.();return r&&[r.left,r.top,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0?[r.left,r.top,r.width,r.height]:null;}
+function meterFrame(){
+ const r=meterRect(),b=painted?.rect;
+ if(pageAway||canvas.hidden||canvas.style.visibility==='hidden'||document.hidden||!r||!b||!r.every((x,i)=>Math.abs(x-b[i])<.5)){painted=null;return false;}
+ return painted.camera===camera&&painted.zoom===zoom&&painted.view===view&&painted.focusCoil===focusCoil&&painted.focusRuler===focusRuler&&painted.meterReturn===meterReturn&&owns3D();
+}
+function meterTapOwns(t,e,up=false){return t&&e.pointerType===t.kind&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&e.timeStamp>=t.time&&stageBox.hasPointerCapture?.(e.pointerId)===true&&
+  (up?e.buttons===0&&e.button===0:e.buttons===1&&[-1,0].includes(e.button));}
 stageBox.addEventListener('pointerdown',e=>{
-  if(view!=='orbit'||!owns3D()||!point(e)||!Number.isFinite(e.pointerId)||
+  if(pageAway||document.hidden||view!=='orbit'||!owns3D()||!point(e)||!Number.isFinite(e.pointerId)||
     pointers.has(e.pointerId)||pointers.size>=2||e.button!==0||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(painted&&painted.focusRuler!==focusRuler)return;
-  if(focusRuler&&pointers.size){cancelPointers();return;}
+  // Do not give an unseen contact the first new physical carriage lease.
+  // A fresh frame after a dropped submission can restore later contacts.
+  if(!painted||painted.live!==live||stage.hasPresented?.(live)!==true||canvas.style.visibility==='hidden'){queue();return;}
+  if(painted.focusRuler!==focusRuler||painted.meterReturn!==meterReturn)return;
+  if((focusRuler||meterReturn)&&pointers.size){cancelPointers();return;}
   if(pointers.size&&e.pointerType!=='touch')return;
   try{
     stageBox.setPointerCapture(e.pointerId);
@@ -350,15 +420,24 @@ stageBox.addEventListener('pointerdown',e=>{
   stageBox.focus({preventScroll:true});
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2){
-    discardHand();stageBox.dataset.gesture='pinch';e.preventDefault();return;
+    meterTap=null;discardHand();stageBox.dataset.gesture='pinch';e.preventDefault();return;
   }
   const valid=painted?.live===live&&painted.camera===camera&&painted.zoom===zoom&&painted.focusRuler===focusRuler&&painted.field===$('field').checked;
-  const grip=!dirty&&valid?stage.grip?.(e.clientX,e.clientY):null;
+  const grip=!meterReturn&&!dirty&&valid?stage.grip?.(e.clientX,e.clientY):null;
+  // Short deliberate contact with the real dial; a drag starting there
+  // still orbits the normal bench. No interaction is granted by a rectangle.
+  const face=!grip&&!focusRuler&&meterFrame()?stage.meterFace?.(e.clientX,e.clientY):null;
+  if((face===1||face===-1)&&e.isPrimary===true&&e.buttons===1&&Number.isFinite(e.timeStamp)&&stageBox.hasPointerCapture?.(e.pointerId)===true){
+    meterTap={id:e.pointerId,kind:e.pointerType,time:e.timeStamp,x:e.clientX,y:e.clientY,face,epoch:meterEpoch,close:meterReturn,cam:camera};
+    if(!meterReturn)stageBox.dataset.gesture='orbit';e.preventDefault();return;
+  }
+  if(meterReturn){pointers.delete(e.pointerId);release(e.pointerId);return;}
   if(focusRuler&&!grip){pointers.delete(e.pointerId);release(e.pointerId);return;}
   if(grip){
     if(e.isPrimary!==true||e.buttons!==1||!Number.isFinite(e.timeStamp)||stageBox.hasPointerCapture?.(e.pointerId)!==true){cancelPointers();return;}
     const rulerAnchor=focusRuler?painted.live.params.distance:null;
     if(play)finish(play.at,'磁铁停住，改为手动。');
+    if(heldTick!==null)finish(live.motion.elapsed,'从定格位置开始手动移动。');
     const m=performance.now();
     hand={...grip,rulerAnchor,id:e.pointerId,pointerType:e.pointerType,time:e.timeStamp,prevX:e.clientX,prevY:e.clientY,delta:0,
       origin:m,sample:m,lastChanged:m,base:history.at(-1)?.time??0,started:false,
@@ -370,11 +449,16 @@ stageBox.addEventListener('pointerdown',e=>{
 });
 stageBox.addEventListener('pointermove',e=>{
   const prev=pointers.get(e.pointerId);if(!prev||!point(e))return;
+  if(meterTap?.id===e.pointerId){
+    const m=meterTap;if(!meterTapOwns(m,e)||!meterFrame()){cancelPointers();return;}
+    if(Math.hypot(e.clientX-m.x,e.clientY-m.y)<(m.kind==='touch'?6:4))return;
+    meterTap=null;if(meterReturn){cancelPointers();return;}
+  }
   const d=distance();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2){if(d>5)scale(distance()/d);return;}
   if(hand?.id===e.pointerId){
     const h=hand;
-    if(!handOwns(h,e)||e.getCoalescedEvents?.().some(p=>p.buttons!==1||![-1,0].includes(p.button))){cancelPointers();return;}
+    if(!handOwns(h,e)||!handBatchOwns(h,e)){cancelPointers();return;}
     h.time=e.timeStamp;
     const mag=h.ax*h.ax+h.ay*h.ay,
       along=((e.clientX-h.prevX)*h.ax+(e.clientY-h.prevY)*h.ay)/mag;
@@ -390,9 +474,16 @@ stageBox.addEventListener('pointermove',e=>{
 for(const t of ['pointerup','pointercancel','lostpointercapture'])stageBox.addEventListener(t,e=>{
   if(!pointers.has(e.pointerId))return;
   if(t!=='pointerup'){cancelPointers();return;}
+  if(meterTap?.id===e.pointerId){
+    const m=meterTap;meterTap=null;
+    const accepted=meterTapOwns(m,e,true)&&point(e)&&Math.hypot(e.clientX-m.x,e.clientY-m.y)<(m.kind==='touch'?6:4)&&meterFrame()&&stage.meterFace?.(e.clientX,e.clientY)===m.face;
+    pointers.delete(e.pointerId);delete stageBox.dataset.gesture;release(e.pointerId);
+    if(accepted&&m.epoch===meterEpoch&&meterReturn===m.close&&camera===m.cam&&meterFrame())toggleMeter(m.face);
+    return;
+  }
   pointers.delete(e.pointerId);
   if(hand?.id===e.pointerId){
-    if(!handOwns(hand,e,true)){cancelPointers();release(e.pointerId);return;}
+    if(!handOwns(hand,e,true)||!handBatchOwns(hand,e,true)){cancelPointers();release(e.pointerId);return;}
     // A captured move immediately followed by release may precede the RAF;
     // consume the observed position, never the release event's coordinates.
     const changed=takeHandSample(hand,performance.now(),true);
@@ -410,13 +501,14 @@ stageBox.addEventListener('blur',cancelPointers);
 window.addEventListener('blur',suspend);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();else queue();});
 stageBox.addEventListener('wheel',e=>{
-  if(view==='orbit'&&!focusRuler&&owns3D()&&!pointers.size&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+  if(view==='orbit'&&!focusRuler&&!meterReturn&&owns3D()&&!pointers.size&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     e.preventDefault();scale(Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.0018));
   }
 },{passive:false});
 stageBox.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&hand&&!e.ctrlKey&&!e.metaKey&&!e.altKey){cancelPointers();e.preventDefault();return;}
  if(!owns3D()||view!=='orbit'||pointers.size||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(meterReturn){if(e.key==='Escape'||e.key==='Home'){leaveMeter();queue();e.preventDefault();}return;}
  if(focusRuler){if(e.key==='Escape'||e.key==='Home'){leaveRuler();queue();e.preventDefault();}return;}
  const n=e.shiftKey?30:15;
  if(e.key==='ArrowUp')turn(0,n);else if(e.key==='ArrowDown')turn(0,-n);else if(e.key==='ArrowLeft')turn(n,0);else if(e.key==='ArrowRight')turn(-n,0);else if(e.key==='+'||e.key==='=')scale(1.12);else if(e.key==='-')scale(1/1.12);else if(e.key==='Home'){restoreBench();queue();}else return;e.preventDefault();
@@ -426,20 +518,36 @@ function leaveRuler(){
  focusRuler=false;
  if(rulerReturn){({view,focusCoil,camera,zoom}=rulerReturn);rulerReturn=null;}
 }
-function restoreBench(){leaveRuler();focusCoil=false;camera=home();zoom=1;}
-$('orbit').addEventListener('click',()=>{if(owns3D()){cancelPointers();leaveRuler();if(focusCoil)restoreBench();view='orbit';queue();}});
+function leaveMeter(){
+ if(!meterReturn)return;
+ ({view,focusCoil,focusRuler,rulerReturn,camera,zoom}=meterReturn);meterReturn=null;
+}
+function toggleMeter(side){
+ if(!owns3D()||hand||pointers.size)return;
+ if(meterReturn)leaveMeter();else{
+   meterReturn={view,focusCoil,focusRuler,rulerReturn,camera,zoom};meterSide=side===-1?-1:1;
+   view='orbit';focusCoil=false;focusRuler=false;
+ }
+ queue();
+}
+$('meter-close').addEventListener('click',()=>{
+ if(!owns3D()||hand||pointers.size)return;
+ toggleMeter(focusRuler?1:Math.cos(O.angles(camera).azimuth*Math.PI/180)>=0?1:-1);
+});
+function restoreBench(){leaveMeter();leaveRuler();focusCoil=false;camera=home();zoom=1;}
+$('orbit').addEventListener('click',()=>{if(owns3D()){cancelPointers();leaveMeter();leaveRuler();if(focusCoil)restoreBench();view='orbit';queue();}});
 $('coil-close').addEventListener('click',()=>{
  if(!owns3D()||hand||pointers.size)return;
- leaveRuler();
+ leaveMeter();leaveRuler();
  if(focusCoil&&view==='orbit')restoreBench();else{focusCoil=true;camera=coilView();zoom=1;}
  view='orbit';queue();
 });
 $('ruler-close').addEventListener('click',()=>{
  if(!owns3D()||hand||pointers.size)return;
- if(focusRuler)leaveRuler();else{rulerReturn={view,focusCoil,camera,zoom};focusRuler=true;focusCoil=false;view='orbit';}
+ leaveMeter();if(focusRuler)leaveRuler();else{rulerReturn={view,focusCoil,camera,zoom};focusRuler=true;focusCoil=false;view='orbit';}
  queue();
 });
-$('front').addEventListener('click',()=>{cancelPointers();leaveRuler();view='front';queue();});
+$('front').addEventListener('click',()=>{cancelPointers();leaveMeter();leaveRuler();view='front';queue();});
 $('view-reset').addEventListener('click',()=>{if(owns3D()){cancelPointers();restoreBench();queue();}});
 canvas.addEventListener('webglcontextlost',e=>{
   if(!stage||disposed||e.isTrusted===false&&stage.contextAvailable?.()!==false)return;
@@ -452,13 +560,14 @@ canvas.addEventListener('webglcontextrestored',e=>{
   gpuPaused=false;queue();
 });
 window.addEventListener('pagehide',e=>{
+  pageAway=true;painted=null;
   if(e.persisted){suspend();return;}
   disposed=true;
   if(drawId)cancelAnimationFrame(drawId);drawId=0;
   if(anim)cancelAnimationFrame(anim);anim=0;play=null;
   drop3D();
 });
-window.addEventListener('pageshow',e=>{if(e.persisted)queue();});
+window.addEventListener('pageshow',e=>{if(e.persisted){pageAway=false;queue();}});
 $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('lab').requestFullscreen();}catch(_){tell('当前浏览器不允许页面全屏。',true);}});
 $('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
 document.addEventListener('fullscreenchange',()=>{cancelPointers();$('exit-full').hidden=!document.fullscreenElement;queue();});

@@ -255,8 +255,9 @@
       box(face,0,0,0,4.87,.075,2.062,steel,.036);
       box(face,0,.046,0,4.76,.066,1.99,navy,.031);
       const map=paint(1320,552,(c,w,h)=>drawScale(c,w,h,kind,null));
-      panel(face,0,.081,0,4.64,1.94,flat('#ffffff',{map}));
-      scales[kind]={map,range:null};
+      const surface=panel(face,0,.081,0,4.64,1.94,flat('#ffffff',{map}));
+      surface.name=kind+'-printed-scale';
+      scales[kind]={map,range:null,surface};
       const pivot=.395*1.94, r=1.94*.656;
       const hand=group(scene,kind+'-needle-mount',x,.9575,z);
       hand.rotation.x=face.rotation.x;
@@ -322,9 +323,8 @@
       const port=group(terminals,'terminal-'+id,x,0,z),metal=accent[collar],base=z<0?DECK:.67;
       bar(port,0,base+.014,0,.311,.037,navy);
       bar(port,0,base+.044,0,.282,.039,steel);
-      // The first plug stops on a real recessed metal seat at y=.882.
-      // Keep its existing tip (y=.8805) below the rim, not inside a fake
-      // solid lid. A little exposed rim remains a real point of selection.
+      // The first plug stops on a recessed metal seat at y=.8805.
+      // A little exposed rim remains a real point of selection.
       bar(port,0,.775,0,.238,.182,metal);
       sleeve(port,0,.883,0,.238,.104,.034,metal);
       round(port,0,.75,0,.231,.018,metal);
@@ -332,7 +332,7 @@
       round(port,0,.905,0,.18,.029,metal);
       sleeve(port,0,.902,0,.154,.104,.015,gold);
       round(port,0,.915,0,.121,.019,gold);
-      bar(port,0,.874,0,.095,.016,gold);
+      bar(port,0,.87325,0,.104,.0145,gold);
     }
     fuse(terminals);
     const halo=group(scene,'selected-terminal');
@@ -555,10 +555,10 @@
         const y=TOP+.118+n*.166;
         // The upper pin enters an actual blind well and bears on a metal
         // floor, rather than filling the entire jacket of the lower plug.
-        [bar(leads,x,y-.091,z,.092,.153,gold),bar(leads,x,y-.0425,z,.134,.073,jacket),
-          sleeve(leads,x,y+.0395,z,.134,.102,.079,jacket),
+        [bar(leads,x,y-.091,z,.092,.153,gold),sleeve(leads,x,y-.04675,z,.134,.093,.0645,jacket),
+          sleeve(leads,x,y+.03225,z,.134,.102,.0935,jacket),
           sleeve(leads,x,y+.084,z,.111,.102,.020,steel),
-          bar(leads,x,y-.003,z,.102,.006,gold)].forEach(o=>o.userData.terminal=id);
+          bar(leads,x,y-.008,z,.102,.013,gold)].forEach(o=>o.userData.terminal=id);
         return new T.Vector3(x,y,z);
       }
       const routed=[];
@@ -615,6 +615,7 @@
       }
       hand.visible=!!(data.status==='reading'&&limit&&Number.isFinite(data.value)&&
         data.connected!==false&&!data.floating&&!data.overload&&!data.reversed&&data.value>=-1e-9&&data.value<=limit+1e-9);
+      hand.userData={range:limit,value:hand.visible?data.value:null,status:data.status||'unwired'};
       if(hand.visible)hand.rotation.y=(1-2*clamp(data.value/limit,0,1))*PI/3;
     }
     const tmp=new T.Vector3();
@@ -627,11 +628,12 @@
       return [(1+tmp.x)*width/2,(1-tmp.y)*height/2];
     }
     const touchRay=new T.Raycaster(),tap=new T.Vector2();
+    let switchReceipt=null;
     function drawn(o) {
       for(let p=o;p;p=p.parent)if(!p.visible)return false;
       return o.material.visible!==false&&o.material.opacity>0;
     }
-    function pick(clientX,clientY) {
+    function firstHit(clientX,clientY) {
       if(dead||!ready||!Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
       const r=canvas.getBoundingClientRect?.()||{left:0,top:0,width,height};
       const x=clientX-r.left,y=clientY-r.top;
@@ -639,7 +641,10 @@
       // A hidden projection must never win a click over a visible solid.
       // Socket rims, plug caps and the actual printed port labels are targets.
       tap.set(2*x/r.width-1,1-2*y/r.height);touchRay.setFromCamera(tap,camera);
-      const hit=touchRay.intersectObjects([...fixedPick,...leadPick].filter(drawn),false)[0];
+      return touchRay.intersectObjects([...fixedPick,...leadPick].filter(drawn),false)[0]||null;
+    }
+    function pick(clientX,clientY) {
+      const hit=firstHit(clientX,clientY);
       if(!hit)return null;
       const {object,point:p}=hit,meta=object.userData;
       if(object.parent===halo)return halo.userData.terminal||null;
@@ -655,9 +660,52 @@
       }
       return meta.portLabels?.find(l=>Math.abs(p.x-l.x)<l.half)?.id||null;
     }
+    // A direct physical rocker press belongs only to the latest actually
+    // submitted image. A model pose calculated but not drawn is not hittable.
+    function switchSurface(){
+      if(dead||canvas.hidden||root.document?.hidden||root.document?.hasFocus?.()===false)return null;
+      const r=canvas.getBoundingClientRect?.(),gl=renderer.getContext?.();
+      if(!r||![r.left,r.top,r.width,r.height].every(Number.isFinite)||r.width<=1||r.height<=1||
+        !gl||gl.canvas!==canvas||gl.isContextLost?.()||!(gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1))return null;
+      return {gl,rect:[r.left,r.top,r.width,r.height],buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight]};
+    }
+    const sameArray=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+    function currentSwitch(){
+      const p=switchReceipt,s=switchSurface(),info=renderer.info?.render;
+      return p&&s&&p.gl===s.gl&&sameArray(p.rect,s.rect)&&sameArray(p.buffer,s.buffer)&&p.frame===info?.frame&&
+        info.triangles>0&&p.angle===rocker.rotation.x&&sameArray(p.world,camera.matrixWorld.elements)&&
+        sameArray(p.projection,camera.projectionMatrix.elements)?p:null;
+    }
+    function pickControl(clientX,clientY){
+      const p=currentSwitch();if(!p)return null;
+      const h=firstHit(clientX,clientY);
+      if(!h||h.object.parent!==rocker||h.object.name==='guided-rocker-axle'||!h.face)return null;
+      const local=rocker.worldToLocal(h.point.clone());
+      const normal=h.face.normal.clone().transformDirection(h.object.matrixWorld);
+      const up=new T.Vector3(0,1,0).transformDirection(rocker.matrixWorld);
+      // I and O are the two physical marked faces. Axle, support, rear,
+      // edge and the fulcrum are not invisible controls.
+      if(local.y<.05||Math.abs(local.z)<.07||normal.dot(up)<.65)return null;
+      return {receipt:p,on:local.z<0};
+    }
+    function revokeControl(){switchReceipt=null;}
     const framedBounds=new T.Box3();
-    function frame(rig,top) {
+    function frame(rig,top,focus) {
       const aspect=width/height;
+      if(focus){
+        // Look straight down the normal of the printed face. Its bezel,
+        // real moving needle and range strip share the original world transform.
+        const plane=scales[focus].surface;
+        plane.updateWorldMatrix(true,false);
+        const aim=plane.localToWorld(new T.Vector3(0,-.17,0));
+        const normal=new T.Vector3(0,0,1).transformDirection(plane.matrixWorld);
+        camera.position.copy(aim).addScaledVector(normal,26);
+        camera.up.set(0,1,0).transformDirection(plane.matrixWorld);
+        camera.lookAt(aim);camera.updateMatrixWorld(true);
+        const span=Math.max(2.54/aspect,1.36);
+        camera.top=span;camera.bottom=-span;camera.right=span*aspect;camera.left=-camera.right;
+        camera.updateProjectionMatrix();ready=true;return;
+      }
       const azimuth=normal(rig?.azimuth,STANDARD.azimuth);
       const elevation=normal(rig?.elevation,STANDARD.elevation);
       const zoom=top?1:clamp(normal(rig?.zoom,1),.72,3.2);
@@ -681,7 +729,55 @@
       camera.top=span;camera.bottom=-span;camera.right=span*aspect;camera.left=-camera.right;
       camera.updateProjectionMatrix();ready=true;
     }
+    // Both printed faces can be drawn in a single landscape frame. Record
+    // each actual draw against the requested pose, not the last callback.
+    let exposure=null;
+    function sameView(p){
+      return p.eye.equals(camera.matrixWorld)&&p.view.equals(camera.matrixWorldInverse)&&
+        p.lens.equals(camera.projectionMatrix)&&p.inverse.equals(camera.projectionMatrixInverse);
+    }
+    const towardsEye=new T.Vector3(),faceNormal=new T.Vector3();
+    function facesCamera(surface){
+      towardsEye.set(0,0,1).transformDirection(camera.matrixWorld);
+      return faceNormal.set(0,0,1).transformDirection(surface.matrixWorld).dot(towardsEye)>0;
+    }
+    for(const {surface} of Object.values(scales)){
+      let begin=null;
+      const valid=(r,s,c,g,m)=>exposure&&r===renderer&&s===scene&&c===camera&&
+        g===surface.geometry&&m===surface.material&&r.info.render.frame===exposure.frame&&
+        !r.getRenderTarget()&&!r.getScissorTest()&&sameView(exposure)&&facesCamera(surface);
+      surface.onBeforeRender=(...args)=>{
+        begin=valid(...args)?{shot:exposure,world:surface.matrixWorld.clone(),calls:renderer.info.render.calls}:null;
+      };
+      surface.onAfterRender=(...args)=>{
+        if(begin&&begin.shot===exposure&&valid(...args)&&begin.world.equals(surface.matrixWorld)&&
+           renderer.info.render.calls>begin.calls&&surface.modelViewMatrix.equals(
+             new T.Matrix4().multiplyMatrices(exposure.view,begin.world))){
+          exposure.faces.set(surface,begin.world);
+        }
+        begin=null;
+      };
+    }
+    function readableFace(shot,kind){
+      const plane=scales[kind].surface;
+      if(!shot.faces.get(plane)?.equals(plane.matrixWorld)||!sameView(shot)||!facesCamera(plane)||!drawn(plane))return false;
+      // Project the seven actual major graduations. The gauge's own hand
+      // may cover a graduation, but a nearer solid is an obstruction.
+      const solids=[];
+      scene.traverseVisible(o=>{if(opaque(o)&&o.material.visible&&o.layers.test(camera.layers))solids.push(o);});
+      const pt=new T.Vector3(),ray=new T.Raycaster(),r=.656*.96;
+      for(let i=-3;i<=3;i++){
+        const angle=i*PI/9;
+        pt.set(r*1.94/4.64*Math.sin(angle),r*Math.cos(angle)-.395,0).applyMatrix4(plane.matrixWorld).project(camera);
+        if(Math.max(Math.abs(pt.x),Math.abs(pt.y),Math.abs(pt.z))>1)return false;
+        ray.setFromCamera(pt,camera);
+        const hit=ray.intersectObjects(solids,false)[0]?.object;
+        if(hit!==plane&&hit?.parent!==heads[kind])return false;
+      }
+      return true;
+    }
     function render(options={}) {
+      revokeControl();
       if(dead)return;
       const o=options||{},result=o.result||{};
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
@@ -704,14 +800,29 @@
       if(halo.visible) {
         const [x,z]=sockets[o.selected];halo.position.set(x,TOP+.046,z);
       }
-      frame(o.camera,o.view==='top'||o.view==='overhead');
-      renderer.render(scene,camera);
+      const face=o.view==='dialA'?'A':o.view==='dialV'?'V':null;
+      frame(o.camera,o.view==='top'||o.view==='overhead',face);
+      const before=renderer.info?.render?.frame,host=switchSurface();
+      const shot=face&&host?{frame:before+1,faces:new Map(),eye:camera.matrixWorld.clone(),
+        view:camera.matrixWorldInverse.clone(),lens:camera.projectionMatrix.clone(),
+        inverse:camera.projectionMatrixInverse.clone()}:null;
+      exposure=shot;
+      try{renderer.render(scene,camera);}finally{exposure=null;}
+      const actual=switchSurface(),info=renderer.info?.render;
+      if(host&&actual&&host.gl===actual.gl&&sameArray(host.rect,actual.rect)&&sameArray(host.buffer,actual.buffer)&&
+        Number.isFinite(before)&&Number.isFinite(info?.frame)&&info.frame>before&&info.triangles>0){
+        switchReceipt={...actual,frame:info.frame,angle:rocker.rotation.x,world:camera.matrixWorld.elements.slice(),projection:camera.projectionMatrix.elements.slice()};
+      }
+      // Preparing the closer camera alone is not a submitted scale.
+      if(face)return !!(switchReceipt&&shot&&readableFace(shot,face)&&
+        info.frame===before+1&&actual.buffer[0]>=width&&actual.buffer[1]>=height&&
+        canvas.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})!==false);
     }
     function destroy() {
       if(dead)return;
       dead=true;resources.forEach(r=>r.dispose());resources.clear();scene.clear();renderer.dispose();
     }
-    return Object.freeze({render,projectPort,pick,destroy});
+    return Object.freeze({render,projectPort,pick,pickControl,revokeControl,destroy});
   }
   return Object.freeze({create});
 });

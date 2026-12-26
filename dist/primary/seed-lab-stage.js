@@ -146,6 +146,33 @@
       beanShape.computeVertexNormals();beanShape.computeBoundingBox();
     }
     const bulb=keep(new T.SphereGeometry(1,15,10)),rootsGeo=[];
+    // Keep the solid scar ridge and the buried pale mark in their
+    // original places. Give the standalone exhibit the visible patch of
+    // its existing mark on the *actual ridge exterior*, with no raised
+    // mesh, decal, gap or change to the donor mounted in a teaching hall.
+    // Rays project the existing pale ellipsoid along its original offset.
+    let hilumSurface=null;
+    function exposeHilum(ridge,mark){
+      if(!standalone)return;
+      if(!hilumSurface){
+        ridge.updateMatrix();mark.updateMatrix();
+        const target=new T.Mesh(bulb,paleScar);
+        target.matrixAutoUpdate=false;target.matrix.copy(mark.matrix);target.updateMatrixWorld(true);
+        const inward=ridge.position.clone().sub(mark.position).normalize(),ray=new T.Raycaster(),
+          geo=keep(bulb.clone()),pos=geo.attributes.position,colors=new Float32Array(pos.count*3),point=new T.Vector3();
+        for(let i=0;i<pos.count;i++){
+          point.fromBufferAttribute(pos,i).applyMatrix4(ridge.matrix);
+          ray.set(point,inward);
+          const c=ray.intersectObject(target,false).length?paleScar.color:scarEdge.color;
+          c.toArray(colors,i*3);
+        }
+        geo.setAttribute('color',new T.BufferAttribute(colors,3));
+        const surface=keep(scarEdge.clone());
+        surface.color.setRGB(1,1,1);surface.vertexColors=true;
+        hilumSurface={geo,surface};
+      }
+      ridge.geometry=hilumSurface.geo;ridge.material=hilumSurface.surface;
+    }
     for(const s of [-1,1]){
       // Open the emerging root into the viewing gap, not under its bean.
       // Both variants have an identical reading length and length never uses day/k.
@@ -219,14 +246,44 @@
         flange=flatPart(cover,lidRim,edge,Y0+HH+.151);
       pane.name='clear-vent-cover-'+key;pane.renderOrder=9;flange.renderOrder=10;
       for(const x of [-1,1])box(cover,.32,.091,1.22,dark,x*5.22,Y0+HH+.135,0,.03);
-      const enamel=alloy(spec.ink,.20),badge=tex(240,176,(c,w,h)=>{
-        c.fillStyle=spec.ink;c.fillRect(0,0,w,h);c.strokeStyle='#fff2d399';c.lineWidth=5;c.strokeRect(6,6,w-12,h-12);
-        text(c,spec.id,w*.50,h*.52,122,'#ffffdf',w*.75,num);
-      }),badgeFace=flat('#fff',{map:badge});
+      // Re-use the existing two exterior A/B plates as physical protocol
+      // tags. Light is a setup condition, not a measured illumination or a
+      // reason to darken, hide, grow or otherwise alter an observed seed.
+      const enamel=alloy(spec.ink,.20),badge=tex(240,176),
+        badgeFace=flat('#fff',{map:badge}),idLabels=[];
+      let shownLight;
+      function setLight(light){
+        if(shownLight===light)return;
+        shownLight=light;
+        const im=badge.image,c=im.getContext('2d'),w=im.width,h=im.height;
+        c.save();c.fillStyle=spec.ink;c.fillRect(0,0,w,h);c.strokeStyle='#fff2d399';c.lineWidth=5;c.strokeRect(6,6,w-12,h-12);
+        if(light===null){
+          text(c,spec.id,w*.50,h*.52,122,'#ffffdf',w*.75,num);
+        }else{
+          text(c,spec.id,65,h*.51,120,'#ffffdf',105,num);
+          c.strokeStyle='#fff2d399';c.lineWidth=2;c.beginPath();c.moveTo(116,19);c.lineTo(116,157);c.stroke();
+          c.strokeStyle='#fff8df';c.fillStyle='#fff8df';c.lineWidth=5;c.lineCap='round';
+          if(light==='shade'){
+            // A solid shade symbol above a small seed: protocol only.
+            c.beginPath();c.moveTo(135,48);c.lineTo(173,28);c.lineTo(211,48);c.closePath();c.fill();
+            c.beginPath();c.moveTo(145,52);c.lineTo(145,88);c.moveTo(201,52);c.lineTo(201,88);c.stroke();
+            c.beginPath();c.ellipse(173,86,12,6,-.18,0,TAU);c.fill();
+          }else{
+            // Three separated soft-light directions, not a light intensity.
+            c.beginPath();c.arc(173,44,10,Math.PI,TAU);c.stroke();
+            for(const x of [143,173,203]){c.beginPath();c.moveTo(x,60);c.lineTo(x+(x-173)*.23,76);c.stroke();}
+            c.beginPath();c.ellipse(173,89,12,6,-.18,0,TAU);c.fill();
+          }
+          text(c,light==='shade'?'遮光':'散射光',173,126,light==='shade'?39:33,'#ffffdf',102,font);
+        }
+        c.restore();badge.needsUpdate=true;
+        for(const label of idLabels)label.userData={box:spec.id,lightSetting:light,protocolOnly:true};
+      }
       for(const s of [-1,1]){
         // The opaque wall badge belongs at the floor edge, under the view of the radicles.
         const y=.49,housing=box(tb,.88,.54,.194,enamel,s*4.04,y,s*(OUTD*.5+.009),.073);
         const label=plane(tb,.73,.49,badgeFace,s*4.04,y,s*(OUTD*.5+.12));label.rotation.y=s>0?0:Math.PI;
+        label.name='tray-id-protocol-'+key+'-'+(s>0?'front':'back');idLabels.push(label);
         housing.name='tray-id-'+key;
       }
       // Keep the bottom ID on the right edge, opposite the extending roots.
@@ -239,6 +296,89 @@
       const bottomId=plane(tb,.98,1.92,flat('#fff',{map:bottomInk}),4.65,Y0-.002,0);
       bottomId.rotation.x=HALF;bottomId.name='tray-underside-id-'+key;
       bottomId.userData={box:spec.id,ink:spec.ink,printedOutsideFloor:true};
+      // This is the teacher's temperature SETTING, not a live thermometer.
+      // Identical looking trays can represent a controlled or a confounded trial.
+      // Fit the reusable marker card to the outside of the existing low glass wall.
+      const pw=7.00,ph=.59,mapW=1016,mapH=140,left=465,right=969,inkZ=.052;
+      const heatTicket=tex(mapW,mapH);
+      heatTicket.minFilter=T.LinearMipmapLinearFilter;heatTicket.generateMipmaps=true;
+      const plateMat=flat('#fff',{map:heatTicket}),clipMat=mat('#b24123',{shininess:29});
+      const cursorShape=new T.Shape();
+      cursorShape.moveTo(-.063,.269);cursorShape.lineTo(.063,.269);
+      cursorShape.lineTo(0,ph*(.5-25/mapH));cursorShape.closePath();
+      const cursorGeo=keep(new T.ExtrudeGeometry(cursorShape,{depth:.018,bevelEnabled:false}));
+      const holders=[];
+      for(const sign of [-1,1]){
+        const holder=group(tb,'temperature-protocol-'+key+'-'+(sign>0?'front':'back'),0,.70,sign*OUTD*.5);
+        holder.rotation.y=sign>0?0:Math.PI;holder.scale.y=1.5;holder.visible=false;
+        const body=box(holder,pw+.09,ph+.09,.051,enamel,0,0,.0255,.012);body.name='setup-card-back';
+        const face=plane(holder,pw,ph,plateMat,0,0,inkZ);face.name='setting-not-measurement';
+        const runner=group(holder,'temperature-index');
+        // A flush triangular tongue held captive between two narrow guide lips.
+        mesh(runner,cursorGeo,clipMat,0,0,inkZ+.0005).name='temperature-tip';
+        box(runner,.16,.062,.035,clipMat,0,.280,inkZ+.018,.008).name='slider-shoe';
+        for(const yy of [.244,.316])
+          box(holder,pw*((right-left)/mapW)+.18,.010,.054,enamel,pw*((right+left)/(2*mapW)-.5),yy,.078,.003).name='captive-guide-lip';
+        holders.push({holder,runner});
+      }
+      // Lot is the provenance of the same kind of mung beans, not a physical
+      // colour, trait, or inferred result. One handwritten lot mark on a clear
+      // adhesive strip on each outer side of the original box. The lower margin
+      // is free, above the desk, to leave the actual seeds/radicles unobstructed.
+      // No floating label, caption or new operator panel.
+      // Do not invent a batch ID for missing/illegal legacy values.
+      const lotW=3.15,lotH=1.28,lotMap=tex(360,144),lotFaces=[];
+      lotMap.minFilter=T.LinearMipmapLinearFilter;lotMap.generateMipmaps=true;
+      const lotInk=flat('#fff',{map:lotMap,transparent:true,depthWrite:false,toneMapped:false});
+      for(const sign of [-1,1]){
+        // Bond to the flat wall. Both prints read from the outside; they turn
+        // with the genuine box and never face the camera automatically.
+        const mark=plane(tb,lotW,lotH,lotInk,sign*(OUTW/2+.003),.55,sign*(-.70));
+        mark.rotation.y=sign*Math.PI*.5;
+        mark.name='seed-lot-glass-ink-'+key+'-'+(sign>0?'right':'left');
+        mark.renderOrder=9;mark.visible=false;lotFaces.push(mark);
+      }
+      let shownLot;
+      function setLot(batch){
+        const legend=batch==='A'?'甲':batch==='B'?'乙':batch==='C'?'丙':null;
+        if(shownLot===legend)return;shownLot=legend;
+        for(const m of lotFaces){m.visible=!!legend;m.userData={box:spec.id,lot:legend,provenanceOnly:true};}
+        if(!legend)return;
+        const im=lotMap.image,c=im.getContext('2d'),w=im.width,h=im.height;c.clearRect(0,0,w,h);
+        // Faint clear-film edge makes the short free margin supported, not an
+        // inscription in mid-air. The upper .82 units are adhered to true glass.
+        c.save();c.strokeStyle='rgba(109,131,123,.17)';c.lineWidth=2.4;c.strokeRect(3,3,w-6,h-6);
+        c.font='700 125px '+font;c.textBaseline='middle';c.textAlign='center';c.lineJoin='round';
+        // Enamel pen keyline follows actual letter strokes, with no opaque panel.
+        c.strokeStyle='#fff5db';c.lineWidth=7;c.strokeText('批'+legend,w/2,h*.52,w*.97);
+        c.fillStyle='#304a43';c.fillText('批'+legend,w/2,h*.52,w*.97);c.restore();lotMap.needsUpdate=true;
+      }
+      let shownTemp;
+      function setTemperature(temp){
+        if(shownTemp===temp)return;
+        shownTemp=temp;
+        for(const {holder,runner} of holders){
+          holder.visible=temp!==null;
+          if(temp!==null)runner.position.x=pw*((left+(right-left)*(temp-5)/35)/mapW-.5);
+        }
+        if(temp===null)return;
+        const im=heatTicket.image,c=im.getContext('2d');
+        c.fillStyle='#fcf5d9';c.fillRect(0,0,mapW,mapH);
+        c.fillStyle=spec.ink;c.fillRect(433,12,4,116);
+        // At narrow classroom projection the number uses the full plate height, not a tiny second line.
+        text(c,'设定',63,70,84,'#455750',111,font);
+        text(c,String(temp),235,70,128,'#263f37',211,num);
+        text(c,'°C',390,70,80,'#455750',65,font);
+        c.strokeStyle='#463c32';c.lineWidth=2;
+        c.beginPath();c.moveTo(left,54);c.lineTo(right,54);c.stroke();
+        for(let i=0;i<=70;i++){
+          const x=left+(right-left)*i/70,major=i%10===0;
+          c.lineWidth=major?4:i%2===0?2.5:1.5;
+          c.beginPath();c.moveTo(x,major?25:i%2===0?34:42);c.lineTo(x,55);c.stroke();
+          if(major)text(c,String(5+i*.5),x,95,38,'#34453b',61,num);
+        }
+        heatTicket.needsUpdate=true;
+      }
       const cells=[];
       function dul(p,m,x,y,z,sx,sy,sz){const o=mesh(p,bulb,m,x,y,z);o.scale.set(sx,sy,sz);return o;}
       for(let i=0;i<LIMIT;i++){
@@ -252,6 +392,7 @@
         const skin=mesh(seed,beanShape,beans[(i*7)%beans.length]);skin.name='mung-bean';
         const ridge=dul(seed,scarEdge,-.260,.134,.143,.109,.033,.071);ridge.rotation.y=-.36;
         const mark=dul(seed,paleScar,-.264,.142,.152,.087,.020,.049);mark.rotation.y=-.37;
+        exposeHilum(ridge,mark);
         const sprout=group(seed,'root-'+key+'-'+(i+1));
         const fx=rootsGeo[i%2],stem=mesh(sprout,fx.shape,roots[i%2]);stem.name='radicle';
         const tip=mesh(sprout,fx.cap,paleScar,...fx.tip);tip.name='radicle-tip';
@@ -271,11 +412,25 @@
         const n=Number.isInteger(set?.count)&&set.count>0&&set.count<=LIMIT?set.count:0,
           observed=!!seen&&seen.total===n&&Number.isInteger(seen.germinated)&&seen.germinated>=0&&seen.germinated<=n&&n>0,
           k=observed?seen.germinated:null,wet=set?.water==='moist',isExample=source==='example'||source==='sample',
-          air=set?.air==='open'||set?.air==='limited'?set.air:null;
-        const log=[w,h,n,observed?'seen':'unknown',k,wet,air,day,isExample].join(':');if(log===last)return;last=log;
+          air=set?.air==='open'||set?.air==='limited'?set.air:null,
+          light=set?.light==='shade'||set?.light==='diffuse'?set.light:null,
+          // Missing historic setup data is not a reading of 0 or 22 °C.
+          temp=typeof set?.temp==='number'&&Number.isInteger(set.temp*2)&&set.temp>=5&&set.temp<=40?set.temp:null;
+        setTemperature(temp);setLight(light);setLot(set?.batch);
+        const log=[w,h,n,observed?'seen':'unknown',k,wet,air,light,day,isExample].join(':');if(log===last)return;last=log;
         cover.visible=air==='limited';
+        // Center the occupied grid, not the full capacity of the tray.
+        // Otherwise a ten-bean sample is pressed against the temperature
+        // ticket, which hides emerging roots from the normal viewing angle.
+        // Move each seated assembly intact. The layout depends only on n,
+        // never on day, k or treatment. Full trays retain their layout.
+        const rowCenter=(Math.ceil(n/5)-1)*.5,colCenter=(Math.min(n,5)-1)*.5;
         for(const [i,r] of cells.entries()){
           r.seed.visible=observed&&i<n;r.sprout.visible=observed&&i<k;
+          if(i<n){
+            r.seed.position.x=(i%5-colCenter)*1.745;
+            r.seed.position.z=(rowCenter-Math.floor(i/5))*1.177;
+          }
         }
         matte.color.set(wet?'#aaa984':'#efdfab');matte.shininess=wet?55:9;
         tb.userData={box:spec.id,day,total:n,germinated:k,observed,water:wet?'moist':'dry',air,example:isExample,observationOnly:true};
@@ -283,25 +438,43 @@
         if(!card)return; // the mounted apparatus never contains a caption sprite
         // Lay out in projected CSS pixels so the count and condition
         // stay legible and undistorted when the viewer changes shape.
-        const im=tMap.image,c=im.getContext('2d'),compact=w<260||h<48,
-          idW=Math.min(h-8,w*.205),left=idW+8,cellW=w-left-4,
-          hint=(wet?'湿':'干')+' · '+(air==='open'?'通气':air==='limited'?'限制通气':'通气未记'),
+        const im=tMap.image,c=im.getContext('2d'),compact=h<36,
+          idW=compact?Math.min(30,Math.max(22,w*.16)):Math.min(h-8,w*.205),left=idW+8,cellW=w-left-4,
+          firstHint=(wet?'湿':'干')+' · '+(air==='open'?'通气':air==='limited'?'限制通气':'通气未记'),
+          lastHint=light==='shade'?'遮光':light==='diffuse'?'散射光':'光照未记',
+          hint=firstHint+' · '+lastHint,
           line=observed?(isExample?'示例 ':'')+k+' / '+n:'第 '+day+' 天 · 未记录';
         c.save();c.scale(im.width/w,im.height/h);
         c.fillStyle=observed?'#f5f8e9':'#f7f5e9';c.fillRect(0,0,w,h);
         c.strokeStyle=spec.ink;c.lineWidth=1.2;c.strokeRect(.6,.6,w-1.2,h-1.2);
         c.fillStyle=spec.ink;c.fillRect(4,4,idW,h-8);
-        text(c,spec.id,4+idW*.5,h*.52,Math.min(idW*.82,h*.51),'#fff',idW-2,num);
+        text(c,spec.id,4+idW*.5,h*.52,Math.min(idW*.82,h*(compact?.75:.51)),'#fff',idW-2,num);
         if(compact){
+          // A narrow vertical card keeps the original information but
+          // uses its underused horizontal space. Do not compress the
+          // already painted two-row texture: the identity and count must
+          // remain useful when the cards are stacked below the trays.
+          const resultW=Math.min(cellW*.43,Math.max(43,h*1.58)),conditionW=cellW-resultW-3,
+            conditionX=left+conditionW/2,resultX=left+cellW-resultW/2;
+          text(c,firstHint,conditionX,h*.27,h*.44,'#244744',conditionW);
+          text(c,lastHint,conditionX,h*.73,h*.44,'#244744',conditionW);
+          if(observed&&!isExample)text(c,k+' / '+n,resultX,h*.52,h*.72,'#14302e',resultW,num);
+          else if(observed){
+            text(c,'示例',resultX,h*.23,h*.38,'#14302e',resultW);
+            text(c,k+' / '+n,resultX,h*.73,h*.58,'#14302e',resultW,num);
+          }else{
+            text(c,'第 '+day+' 天',resultX,h*.27,h*.43,'#14302e',resultW);
+            text(c,'未记录',resultX,h*.73,h*.43,'#14302e',resultW);
+          }
+        }else{
+          // The three protocol cues use the full existing row. At the wide
+          // projection, squeezing them into the old 37% column would hide
+          // characters. Keep the count as the more prominent second row.
           text(c,hint,left+cellW*.5,h*.27,h*.32,'#244744',cellW);
           text(c,line,left+cellW*.5,h*.73,h*(observed ? .40 : .32),'#14302e',cellW);
-        }else{
-          text(c,hint,left+cellW*.19,h*.51,h*.28,'#244744',cellW*.37);
-          c.fillStyle='#b9c7b6';c.fillRect(left+cellW*.39,h*.2,1,h*.6);
-          text(c,line,left+cellW*.70,h*.52,h*(observed ? .43 : .30),'#14302e',cellW*.58);
         }
         c.restore();
-        card.userData={text:line,observed,counter:observed?[k,n]:null};tMap.needsUpdate=true;
+        card.userData={text:line,observed,counter:observed?[k,n]:null,lightSetting:light,protocolOnly:true};tMap.needsUpdate=true;
       }
       return{tb,sample,cover,card,bloom,matte,floor,surface,feet,activate};
     }
@@ -382,7 +555,7 @@
     if(canvas.style)canvas.style.background='radial-gradient(ellipse at 44% 37%,#fffdf4 0%,#f1f7ee 60%,#e0eee7 100%)';
     const {trays,arch,out,apply,setSight,dispose}=kit;
     scene.add(arch,out);
-    let width=1,height=1,dpr=0,dead=false,aLeft=true;
+    let width=1,height=1,dpr=0,dead=false;
     const aim=[0,1.0,0],forward=new T.Vector3(),mount=new T.Vector3(),center=new T.Vector3();
     function fit(cfg,view,labelW,labelH){
       const ratio=width/height;
@@ -404,26 +577,170 @@
       center.set(m[0]*x+m[1]*y,m[4]*x+m[5]*y,m[8]*x+m[9]*y);camera.position.add(center);camera.updateMatrixWorld(true);
       camera.top=fr;camera.bottom=-fr;camera.left=-fr*ratio;camera.right=fr*ratio;camera.updateProjectionMatrix();
       camera.getWorldDirection(forward);
-      // Associate captions with the actual left/right order modulo the orbit.
-      // Hold the last order only in the brief genuine end-on overlap.
-      const projectedSeparation=2*TRAY_X*camera.matrixWorldInverse.elements[0]/(fr*ratio);
-      if(Math.abs(projectedSeparation)>.055)aLeft=projectedSeparation>0;
-      setSight(forward.y);
-      for(const [i,n] of Object.values(trays).entries()){
-        const s=2*fr/height;n.card.scale.set(labelW*s,labelH*s,1);
-        mount.set(fr*ratio*((i===0)===aLeft?-.474:.474),-fr+(labelH*.5+14)*s,-9).applyMatrix4(camera.matrixWorld);
-        n.card.position.copy(mount);
+      // The same actual pose must give the same associations, regardless
+      // of which direction the teacher turned. Compare the two physically
+      // projected tray centres in CSS pixels, not the last horizontal order.
+      // Near a side or top view their dominant separation can be vertical.
+      const u=2*fr/height,at=v=>mount.set(v,1.255,0).project(camera),
+        left=at(-TRAY_X).clone(),right=at(TRAY_X).clone(),
+        ax=(left.x+1)*width/2,ay=(1-left.y)*height/2,
+        bx=(right.x+1)*width/2,by=(1-right.y)*height/2,
+        // Neither screen axis distinguishes the trays below half a CSS
+        // pixel. Use the fixed A/B order there, not a flickering sign or
+        // any order inherited from the previous camera.
+        separated=Math.max(Math.abs(ax-bx),Math.abs(ay-by))>=.5,
+        vertical=separated&&Math.abs(ay-by)>Math.abs(ax-bx)+1e-7,aUpper=ay<=by;
+      const boxLeft=width/2+(l-x)/u,boxRight=width/2+(r-x)/u,
+        boxBottom=height/2-(b-y)/u,pad=4,gap=4,
+        leftRoom=boxLeft,rightRoom=width-boxRight;
+      let cardH=labelH,slots=null;
+      if(vertical){
+        // Keep both existing cards outside the authored apparatus. When
+        // the actual projected side gutter can fit them, align each card's
+        // row with its own tray. The camera's original framing is unchanged.
+        if(Math.max(leftRoom,rightRoom)>=labelW+2*pad&&height>=2*labelH+2*pad+gap){
+          const onLeft=leftRoom>=rightRoom-1e-7,cx=onLeft?boxLeft-pad-labelW/2:boxRight+pad+labelW/2,
+            span=clamp(Math.abs(ay-by),labelH+gap,height-2*pad-labelH),
+            upper=clamp((ay+by-span)/2,pad+labelH/2,height-pad-labelH/2-span);
+          slots=[{x:cx,y:aUpper?upper:upper+span},{x:cx,y:aUpper?upper+span:upper}];
+        }else{
+          // Narrow windows already reserve a strip below both trays. Reflow
+          // the original card art into that strip in true top/bottom order,
+          // never shrink the science model or obscure its observed seeds.
+          const available=(height-boxBottom-2*pad-gap)/2;
+          if(available>=24){
+            cardH=Math.min(labelH,available);
+            const lower=height-pad-cardH/2,upper=lower-cardH-gap;
+            slots=[{x:width/2,y:aUpper?upper:lower},{x:width/2,y:aUpper?lower:upper}];
+          }
+        }
       }
+      setSight(forward.y);
+      const aLeft=!separated|| (vertical?aUpper:ax<=bx);
+      for(const [i,n] of Object.values(trays).entries()){
+        n.card.scale.set(labelW*u,cardH*u,1);
+        if(slots){
+          const slot=slots[i];
+          mount.set((slot.x-width/2)*u,(height/2-slot.y)*u,-9);
+        }else{
+          // Ordinary horizontal views keep their original card dimensions
+          // and positions. If the screen cannot fit an honest vertical pair,
+          // preserve the old readable cards with deterministic current order.
+          mount.set(fr*ratio*((i===0)===aLeft?-.474:.474),-fr+(labelH*.5+14)*u,-9);
+        }
+        n.card.position.copy(mount.applyMatrix4(camera.matrixWorld));
+      }
+      return cardH;
+    }
+    // Only the independent renderer can certify this visible observation.
+    // A frame counter or an object callback alone is not a positive draw.
+    let presented=null,pending=null;
+    const retire=()=>{presented=null;};
+    const lost=()=>{try{return renderer.getContext()?.isContextLost?.()!==false;}catch(_){return true;}};
+    const sameRect=(a,b)=>!!a&&!!b&&['left','top','width','height'].every(k=>a[k]===b[k]);
+    function surface(){
+      const r=canvas.getBoundingClientRect?.(),gl=renderer.getContext?.();
+      if(dead||canvas.hidden||root.document?.hidden||!r||r.width<2||r.height<2||
+         canvas.clientWidth!==width||canvas.clientHeight!==height||renderer.getRenderTarget?.()!==null||
+         renderer.getScissorTest?.()!==false||!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||
+         dpr!==Math.min(root.devicePixelRatio||1,width>=880?1.40:1.62))return null;
+      const w=Math.floor(width*dpr),h=Math.floor(height*dpr);
+      return w>=2&&h>=2&&canvas.width===w&&canvas.height===h&&
+        gl.drawingBufferWidth===w&&gl.drawingBufferHeight===h?{gl,rect:r}:null;
+    }
+    function sameEye(f){return camera.matrixWorld.equals(f.eye.matrixWorld)&&
+      camera.matrixWorldInverse.equals(f.eye.matrixWorldInverse)&&camera.layers.mask===f.eye.layers.mask&&
+      camera.projectionMatrix.equals(f.eye.projectionMatrix)&&camera.projectionMatrixInverse.equals(f.eye.projectionMatrixInverse);}
+    const materialKey=m=>m?[m.version,m.visible,m.opacity,m.transparent,m.side,m.depthWrite,m.colorWrite,m.map?.version].join('|'):'';
+    function materials(o){return Array.isArray(o.material)?o.material:[o.material];}
+    function eligible(o){return (o.isMesh||o.isSprite)&&o.geometry&&camera.layers.test(o.layers)&&materials(o).some(m=>m&&m.visible!==false);}
+    function groups(o){return Array.isArray(o.material)?o.geometry.groups.filter(g=>o.material[g.materialIndex]?.visible!==false&&o.material[g.materialIndex]):[null];}
+    function nonempty(o,g,group){
+      const count=g.index?.count??g.attributes.position?.count??0,range=g.drawRange,
+        lo=Math.max(0,range.start,group?.start??0),hi=Math.min(count,range.start+range.count,group?group.start+group.count:count);
+      return hi-lo>=3&&(!o.isInstancedMesh||o.count>0);
+    }
+    function part(o){
+      const g=o.geometry;
+      return {geometry:g,material:o.material,ink:materials(o).map(materialKey).join(';'),world:o.matrixWorld.clone(),
+        position:g.attributes.position?.version,index:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,
+        instances:o.instanceMatrix?.version,instanceCount:o.count};
+    }
+    function samePart(m,o){
+      if(!m)return false;const g=o.geometry;
+      return m.geometry===g&&m.material===o.material&&m.ink===materials(o).map(materialKey).join(';')&&m.world.equals(o.matrixWorld)&&
+        m.position===g.attributes.position?.version&&m.index===g.index?.version&&m.start===g.drawRange.start&&m.count===g.drawRange.count&&
+        m.instances===o.instanceMatrix?.version&&m.instanceCount===o.count;
+    }
+    function sameModel(f){
+      if(!sameEye(f))return false;
+      let count=0,ok=true;
+      scene.traverseVisible(o=>{if(eligible(o)){count++;if(!samePart(f.parts.get(o),o))ok=false;}});
+      return ok&&count===f.parts.size;
+    }
+    function note(owner,s,c,g,m,group){
+      const f=pending;if(!f)return;
+      const required=f.required.get(this);
+      if(!f.open||owner!==renderer||s!==scene||c!==camera||!sameEye(f)||!samePart(f.parts.get(this),this)||
+         g!==this.geometry||m!==(Array.isArray(this.material)?this.material[group?.materialIndex]:this.material)||
+         !nonempty(this,g,group)){f.invalid=true;return;}
+      if(required?.has(group))required.delete(group);
+      f.drawn.add(this);
+    }
+    scene.onBeforeRender=(owner,s,c,target)=>{
+      const f=pending;if(!f)return;
+      if(f.open||f.done||owner!==renderer||s!==scene||c!==camera||target!==null||!sameModel(f))f.invalid=true;
+      f.open=true;
+    };
+    scene.onAfterRender=(owner,s,c)=>{
+      const f=pending;if(!f)return;
+      f.done=f.open&&owner===renderer&&s===scene&&c===camera&&sameModel(f);f.open=false;
+    };
+    function drawCurrent(){
+      scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)),
+        f={eye:camera.clone(),parts:new Map(),required:new Map(),drawn:new Set(),invalid:false};
+      scene.traverseVisible(o=>{
+        if(!eligible(o))return;
+        f.parts.set(o,part(o));o.onAfterRender=note;
+        // Natural clipping is allowed. Every actually eligible original
+        // mesh/sprite intersecting the current view must submit a nonempty
+        // draw for its visible material groups, including both observations.
+        if(!o.frustumCulled||(o.isSprite?frustum.intersectsSprite(o):frustum.intersectsObject(o))){
+          const g=groups(o);if(!g.length||g.some(x=>!nonempty(o,o.geometry,x)))f.invalid=true;
+          f.required.set(o,new Set(g));
+        }
+      });
+      if(f.invalid)return null;
+      pending=f;try{renderer.render(scene,camera);}finally{pending=null;}
+      return f.done&&!f.invalid&&sameModel(f)&&[...f.required.values()].every(g=>g.size===0)&&
+        f.drawn.has(trays.a.surface)&&f.drawn.has(trays.b.surface)&&f.drawn.has(trays.a.card)&&f.drawn.has(trays.b.card)?f:null;
     }
     function render(o={}){
-      if(dead)return;
-      const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
+      retire();
+      const w=canvas.clientWidth,h=canvas.clientHeight;
+      if(dead||lost()||w<2||h<2)return false;
       const pw=Math.min(root.devicePixelRatio||1,w>=880?1.40:1.62);
       if(w!==width||h!==height||pw!==dpr){width=w;height=h;dpr=pw;renderer.setPixelRatio(pw);renderer.setSize(w,h,false);}
       const row=o.row??{},d=Number.isInteger(row.day)?row.day:Number.isInteger(o.day)?o.day:0;
       const labelW=Math.min(width*.440,width<550?215:296),labelH=Math.min(55,Math.max(42,labelW*.234),height*.16);
-      scene.userData=apply({a:o.a,b:o.b,row,day:d,source:o.source},labelW,labelH);
-      fit(o.camera,o.view,labelW,labelH);renderer.render(scene,camera);
+      const cardH=fit(o.camera,o.view,labelW,labelH);
+      scene.userData=apply({a:o.a,b:o.b,row,day:d,source:o.source},labelW,cardH);
+      const before=surface(),frame=renderer.info?.render?.frame;
+      if(!before||!Number.isSafeInteger(frame))return false;
+      const model=drawCurrent(),after=surface(),info=renderer.info?.render;
+      if(!model||!after||before.gl!==after.gl||!sameRect(before.rect,after.rect)||
+         info?.frame!==frame+1||!(info.triangles>0))return false;
+      presented={model,gl:after.gl,rect:after.rect,frame:info.frame,token:Object.freeze({})};return true;
+    }
+    function current(){
+      if(!presented)return null;
+      const now=surface(),f=presented;
+      scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      if(!now||now.gl!==f.gl||!sameRect(now.rect,f.rect)||renderer.info?.render?.frame!==f.frame||!sameModel(f.model)){
+        retire();return null;
+      }
+      return f;
     }
     const contactRay=new T.Raycaster(),hitUV=new T.Vector2();
     function trayOf(o){
@@ -431,28 +748,22 @@
       return null;
     }
     function pickVisibleTray(x,y){
-      const r=canvas.getBoundingClientRect?.();
-      if(dead||!r?.width||!r.height||x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
+      const f=current(),r=f?.rect;if(!r||!Number.isFinite(x)||!Number.isFinite(y)||x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
       hitUV.set(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height);
-      contactRay.setFromCamera(hitUV,camera);
-      contactRay.far=camera.far;
-      // The two reading boards are above the 3D scene in the paint order,
-      // even where their world-space anchors are behind a transparent tray.
+      contactRay.setFromCamera(hitUV,f.model.eye);contactRay.far=f.model.eye.far;
       if(contactRay.intersectObjects([trays.a.card,trays.b.card],false).length)return null;
       const instruments=[];
       scene.traverseVisible(o=>{
-        if(o.isMesh&&o.material.visible&&o!==trays.a.bloom&&o!==trays.b.bloom)instruments.push(o);
+        if(o.isMesh&&f.model.drawn.has(o)&&o.material.visible&&o!==trays.a.bloom&&o!==trays.b.bloom)instruments.push(o);
       });
       const hits=contactRay.intersectObjects(instruments,false),key=trayOf(hits[0]?.object);
-      // End-on, light can show both trays through glass. Refuse that ambiguous
-      // ray rather than guessing from a floating card or screen-left order.
       return key&&!hits.some(h=>{const other=trayOf(h.object);return other&&other!==key;})?key:null;
     }
     function destroy(){
       if(dead)return;dead=true;dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';
     }
-    return Object.freeze({render,pickVisibleTray,destroy});
+    return Object.freeze({render,pickVisibleTray,destroy,retirePresentation:retire,hasLostContext:lost,get frameToken(){return current()?.token;}});
   }
   return Object.freeze({create,buildApparatus});
 });

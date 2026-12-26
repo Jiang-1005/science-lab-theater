@@ -10,7 +10,7 @@
 <div class="headline"><h1>双杯沸腾</h1><button id="bw-full" type="button">全屏</button></div>
 <div id="bw-lab" class="lab" aria-label="两杯水沸腾对照">
 <section class="theater" aria-label="三维双杯实验台">
-<div class="viewport" id="bw-viewport"><canvas id="bw-canvas" tabindex="0" aria-label="拖动或用方向键环视两杯水；双击气压表可读数"></canvas><div id="bw-fallback" hidden>
+<div class="viewport" id="bw-viewport"><canvas id="bw-canvas" tabindex="0" aria-label="拖动或用方向键环视两杯水；双击气压表、温度计或水量尺可近看读数" title="双击气压表、温度计或水量尺近看；Esc 返回"></canvas><div id="bw-fallback" hidden>
 <svg class="cup-section" viewBox="0 0 380 172" aria-hidden="true">
 <g id="bw-section-a" stroke-linejoin="round">
 <rect x="48" y="136" width="100" height="12" rx="4" class="section-heater"/>
@@ -34,8 +34,8 @@
 </div><button id="bw-exit" type="button" hidden>退出全屏</button>
 <details class="camera"><summary>视角微调</summary>
 <div class="tools"><div class="buttons"><button type="button" id="bw-yaw" aria-label="水平转 30 度">横转 30°</button><button type="button" id="bw-pitch" aria-label="竖直转 30 度">竖转 30°</button><button id="bw-view-reset" type="button">复位视角</button><button id="bw-barometers" type="button" aria-pressed="false">读气压表</button></div>
-<label><input id="bw-bubbles" type="checkbox" checked>气泡示意</label><span id="bw-angle" hidden></span></div>
-</details>
+<label><input id="bw-bubbles" type="checkbox" checked>气泡示意</label></div>
+</details><span id="bw-angle" role="status" hidden></span>
 </div>
 </section>
 <section class="panel" aria-label="加热控制与水温">

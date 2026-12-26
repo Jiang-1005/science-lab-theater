@@ -58,7 +58,7 @@ table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:t
 .scope-tools button{min-height:36px;padding:.22rem .58rem;font-size:inherit}
 .phase-tools .scope-tools output{display:block;min-height:0;white-space:normal;font-size:.84rem}
 .model-tray canvas:focus-visible{outline:3px solid #086475;outline-offset:-4px}
-.model-science-note{position:absolute;left:.7rem;bottom:.55rem;pointer-events:none;background:#f7fbf7e0;border-radius:.3rem;padding:.24rem .39rem;font-size:.75rem;color:#264b4c}
+.model-science-note{grid-column:1/-1;display:block;min-width:0;pointer-events:none;overflow-wrap:anywhere;font-size:.75rem;line-height:1.4;color:#264b4c}
 @media(max-width:825px){.model-tray{margin-inline:.25rem;height:clamp(180px,32dvh,255px)}.model-tabs{gap:.24rem}}
 
 /* The optional comparison leaves the ordinary sine controls and scale alone. */

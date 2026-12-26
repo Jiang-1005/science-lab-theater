@@ -14,6 +14,9 @@
   const number=n=>Number.isFinite(n)&&Math.abs(n)<=1e12;
   const shown=(n,d=2)=>Math.abs(n)>=1e4?n.toExponential(1):
     (n>0&&n<10**-d?'＜'+(10**-d).toFixed(d):(Math.round(n*10**d+1e-10)/10**d).toFixed(d));
+  // Keep the current force values consistent with the original main readout:
+  // rounding a sub-limit sample to 10.00 N must not imply full scale.
+  const forceReading=n=>n>9.99&&n<meterMax&&shown(n)===shown(meterMax)?'＜10':shown(n);
   const close=(x,y)=>Math.abs(x-y)<2e-8;
   const stableKeys=['surface','mass','muS','muK','g','K','speed'];
   const get=(s,k)=>s[k]??s.params?.[k];
@@ -144,8 +147,8 @@
     const speed=scale(rows,['v'],[],.2,speedTop,speedBase,2);
     const label=last?.mode==='end'?'台端挡住':last?.mode==='rest'?(last.blocked?'静止 · 量程不足':'静止'):
       last?.mode==='sliding'?(last.taut?'滑动':'滑动 · 松簧'):'';
-    const detail=last?'力和速度。共用最近 8 秒时间窗。测力计 '+shown(last.pull)+' 牛，木块速度 '+shown(last.v)+' 米每秒。'+
-      (label?label+'。':'')+(show&&last.friction!==null?'本帧模型摩擦力大小 '+shown(last.friction)+' 牛。':'')+
+    const detail=last?'力和速度。共用最近 8 秒时间窗。测力计 '+forceReading(last.pull)+' 牛，木块速度 '+shown(last.v)+' 米每秒。'+
+      (label?label+'。':'')+(show&&last.friction!==null?'本帧模型摩擦力大小 '+forceReading(last.friction)+' 牛。':'')+
       (staticLimit!==null?'模型静摩擦上限 '+limitText+' 牛。':'')+
       (kineticTarget!==null?'模型滑动参考 '+shown(kineticTarget)+' 牛。':'')+
       (window?window.tag+'，符合条件 '+shown(window.duration)+' 秒。':'')+
@@ -167,7 +170,7 @@
     function legend(x,y,name,k,unit,color,pattern=''){
       line(x,y-4.7,x+20,y-4.7,color,k==='pull'?4:2.45,pattern);
       const value=k==='staticLimit'?staticLimit:k==='kineticTarget'?kineticTarget:last?.[k];
-      text(x+25,y,name+' '+(value===null||value===undefined?'—':(k==='staticLimit'?limitText:shown(value))+' '+unit),
+      text(x+25,y,name+' '+(value===null||value===undefined?'—':(k==='staticLimit'?limitText:k==='pull'||k==='friction'?forceReading(value):shown(value))+' '+unit),
         narrow?12.6:14,ink,'start',700,'data-legend="'+k+'"');
     }
     legend(8,20,'测力计','pull','N',c.pull);

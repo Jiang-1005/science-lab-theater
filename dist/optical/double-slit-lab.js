@@ -63,7 +63,12 @@
     }
     if(!presented||document.hidden||document.visibilityState==='hidden'||canvas.hidden||paintedSolution!==solution||!sameScale(paintedBasis,basis())||stage.hasPresented?.(solution)===false)
       return view==='screen'?'读屏尚未呈现，请对正屏面后再记录。':'当前仪器尚未呈现，请恢复画面后再记录。';
-    if(view!=='screen')return '';
+    if(view==='aperture')return '缝片近景不能核对屏上两端，请点「读屏」后再记录。';
+    if(view!=='screen'){
+      const facing=stage.receiverFacing?.(solution);
+      if(facing==null)return '当前仪器尚未呈现，请恢复画面后再记录。';
+      return facing===false?'当前视角看不到屏面。请点「读屏」后再记录。':'';
+    }
     const visible=stage.measurementSight?.();
     if(visible==='shown')return '';
     if(visible==='selected-obscured')return 'A、B 之间的所选条纹被遮挡或不可辨。请点「对正」看清两端和全部间隔。';
@@ -119,7 +124,7 @@
   function draw(retrying=false){
     if(retrying!==true){retireRetry();retryBudget=6;}
     if(!solution?.ok)return;
-    if(!stage){flattened();return;}
+    if(!stage){flattened();refreshMeasurement();return;}
     const frame=basis();
     if(drag?.target&&!heldAt(drag.basis,frame))stopDrag(false);
     try{
@@ -262,7 +267,9 @@
     if(!stage||!presented||invalidEdit||document.hidden||canvas.hidden||!canvas.hasPointerCapture?.(d.id)||
       !heldAt(d.basis,basis())||!heldAt(paintedBasis,d.basis)||view!==d.view||solution!==d.solution||
       ![w.clientX,w.clientY].every(Number.isFinite)||Math.hypot(w.clientX-d.x,w.clientY-d.y)>6||
-      (!released&&!(w.buttons&1))||!stage.pickSource(w.clientX,w.clientY,true)){stopDrag();return false;}
+      // A real key press is exclusively the current primary contact. A
+      // secondary chord observed before release has already retired it.
+      (!released&&(w.buttons!==1||w.button!==-1&&w.button!==0))||!stage.pickSource(w.clientX,w.clientY,true)){stopDrag();return false;}
     d.at=w.timeStamp;return true;
   }
   function slideCarriage(d,w){
@@ -289,10 +296,11 @@
     if(idx!==d.index){d.index=idx;d.moved=true;adjust('screenDistanceM',C.limits.screenDistanceM[idx]);}
   }
   function shutterContact(d,w,released){
-    if(!w.isPrimary||w.pointerType!==d.pointerType||!Number.isFinite(w.timeStamp)||w.timeStamp<d.at)return false;
+    if(w.pointerId!==d.id||!w.isPrimary||w.pointerType!==d.pointerType||!Number.isFinite(w.timeStamp)||w.timeStamp<d.at)return false;
     if(!stage||!presented||invalidEdit||document.hidden||canvas.hidden||!canvas.hasPointerCapture?.(d.id)||
        view!==d.view||solution!==d.solution||!heldAt(d.basis,basis())||!heldAt(paintedBasis,d.basis)||
-       ![w.clientX,w.clientY].every(Number.isFinite)||(!released&&!(w.buttons&1))){stopDrag();return false;}
+       ![w.clientX,w.clientY].every(Number.isFinite)||
+       (!released&&(w.buttons!==1||(w.button!==-1&&w.button!==0)))){stopDrag();return false;}
     const x=w.clientX-d.x,y=w.clientY-d.y,z=d.target,n=Math.hypot(z.dx,z.dy),b=d.basis;
     if(w.clientX<b.left||w.clientX>b.left+b.width||w.clientY<b.top||w.clientY>b.top+b.height){stopDrag();return false;}
     d.at=w.timeStamp;
@@ -361,6 +369,9 @@
         Number.isFinite(w.timeStamp)&&stage.pickSource?.(w.clientX,w.clientY),
       target=view==='screen'?stage.pickCursor?.(w.clientX,w.clientY):cart||shutter||(source?{part:'wavelengthNm'}:null),
       tick=target?Math.round(solution.params[target.part]*20):null;
+    // Neither the key nor the real shutter thumb can acquire a mixed-button
+    // contact or turn it into an orbit or a deferred optical transaction.
+    if((source||shutter)&&w.buttons!==1){w.preventDefault();return;}
     drag={id:w.pointerId,x:w.clientX,y:w.clientY,moved:false,target,basis:target?basis():null,startTick:tick,lastTick:tick,pointerType:w.pointerType,at:w.timeStamp};
     if(target){canvas.focus({preventScroll:true});w.preventDefault();}
     try{canvas.setPointerCapture?.(w.pointerId);}catch(_){}
@@ -376,7 +387,19 @@
   });
   canvas.addEventListener('pointermove',w=>{
     if(drag?.id!==w.pointerId)return;
-    if(drag.shutter){shutterContact(drag,w,false);w.preventDefault();return;}
+    if(drag.shutter){
+      const owner=drag;
+      // A real secondary chord or forbidden excursion remains a disqualifying
+      // contact even if its sample has been coalesced under a later primary move.
+      let samples=[];
+      try{samples=w.getCoalescedEvents?.()??[];}catch(_){}
+      for(const sample of samples){
+        if(drag!==owner)break;
+        shutterContact(owner,sample,false);
+      }
+      if(drag===owner)shutterContact(owner,w,false);
+      w.preventDefault();return;
+    }
     if(drag.source){sourceContact(drag,w,false);w.preventDefault();return;}
     if(drag.carriage){if(!w.isPrimary||w.pointerType!==drag.pointerType||!Number.isFinite(w.timeStamp)||w.timeStamp<drag.at)return;
       if(Number.isFinite(w.buttons)&&!(w.buttons&1)){stopDrag();return;}slideCarriage(drag,w);w.preventDefault();return;}

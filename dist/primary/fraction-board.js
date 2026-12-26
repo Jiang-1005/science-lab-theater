@@ -285,6 +285,9 @@
   // The paint belongs to an individual strip, not its current tray slot.
   // Deleting an unrelated strip must not repaint the teacher's other pieces.
   function identityColors(g,colors){
+    const sync=globalThis.ScienceLiveFractionStage?.syncPaintSlots;
+    if(sync){sync(g.pieces,colors);return;}
+    // Standalone fallback when the optional 3D donor is unavailable.
     const present=new Set(g.pieces.map(t=>t.id));
     for(const id of colors.keys())if(!present.has(id))colors.delete(id);
     const counts=scheme.map(()=>0);
@@ -359,5 +362,7 @@
       live.ghostKey=next;
     }
   }
-  return Object.freeze({render,locate,grabOffset,clientPoint,visiblePieceAt,geometry});
+  // Read only this board's assigned slot; never expose/change its live map.
+  const paintSlot=(svg,id)=>prefixMap.get(svg)?.colors.get(id);
+  return Object.freeze({render,locate,grabOffset,clientPoint,visiblePieceAt,geometry,paintSlot});
 });

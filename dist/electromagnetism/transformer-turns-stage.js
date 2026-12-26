@@ -224,7 +224,7 @@
           const n=100+50*j,yy=708*(.5-(windingPath(0).getPointAt((n/TURNS_PER_GROUP)/MAX_GROUPS).y-centreY)/plH),
             major=j%2===0,tip=toward===1?142:146,len=major?38:21;
           c.fillRect(toward===1?tip:tip-len,yy-2.4,len,4.8);
-          if(major)text(c,String(n),toward===1?271:17,yy+11,33,'#274b42',800,toward===1?'right':'left',87);
+          if(major)text(c,String(n),toward===1?281:7,yy+26,56,'#274b42',800,toward===1?'right':'left',65);
         }
         scaleFace.tex.needsUpdate=true;
       }
@@ -281,6 +281,50 @@
       disposed.add(m);
       return {node:mesh(name,p,new T.PlaneGeometry(w,h),m,pos),ctx,tex,last:null};
     }
+    // Recess the seven existing rear grille marks into the real tilted
+    // enclosure. Preserve every original shell triangle except its flat
+    // rear cap; a blind dark seat models depth, not simulated ventilation.
+    const ventXs=[-1.22,-.81,-.40,.01,.42,.83,1.24],ventY=-.26,ventDepth=.086;
+    const ventShape=contour(T.Shape,.197,.056,.025);
+    const ventOutline=ventShape.getPoints(7);
+    if(ventOutline[0].equals(ventOutline.at(-1)))ventOutline.pop();
+    const ventFloorGeometry=new T.ShapeGeometry(ventShape,7);
+    ventFloorGeometry.rotateY(Math.PI);
+    let rearGrille=null;
+    function recessRear(plain){
+      if(rearGrille)return rearGrille;
+      plain.computeBoundingBox();
+      const back=plain.boundingBox.min.z,base=plain.parameters.shapes.clone(),
+        pp=plain.attributes.position,nn=plain.attributes.normal,tt=plain.attributes.uv,pos=[],norm=[],uv=[];
+      function vertex(x,y,z,nx,ny,nz,u=x,v=y){
+        pos.push(x,y,z);norm.push(nx,ny,nz);uv.push(u,v);
+      }
+      for(let i=0;i<pp.count;i+=3){
+        if([0,1,2].every(j=>Math.abs(pp.getZ(i+j)-back)<1e-7&&nn.getZ(i+j)<-.999))continue;
+        for(let j=0;j<3;j++){
+          const k=i+j;vertex(pp.getX(k),pp.getY(k),pp.getZ(k),nn.getX(k),nn.getY(k),nn.getZ(k),tt.getX(k),tt.getY(k));
+        }
+      }
+      for(const x of ventXs)base.holes.push(new T.Path(ventOutline.map(p=>new T.Vector2(p.x+x,p.y+ventY))));
+      const cap=new T.ShapeGeometry(base,7),capPos=cap.attributes.position,capIndex=cap.index;
+      for(let i=0;i<capIndex.count;i+=3)for(const k of [i,i+2,i+1]){
+        const j=capIndex.getX(k);vertex(capPos.getX(j),capPos.getY(j),back,0,0,-1);
+      }
+      cap.dispose();
+      for(const x of ventXs)for(let i=0;i<ventOutline.length;i++){
+        const a=ventOutline[i],b=ventOutline[(i+1)%ventOutline.length],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+        if(d<1e-9)continue;
+        const p=[a.x+x,a.y+ventY,back],q=[b.x+x,b.y+ventY,back],
+          r=[b.x+x,b.y+ventY,back+ventDepth],s=[a.x+x,a.y+ventY,back+ventDepth];
+        for(const v of [p,r,q,p,s,r])vertex(...v,-dy/d,dx/d,0);
+      }
+      const geo=new T.BufferGeometry();
+      geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      geo.setAttribute('normal',new T.Float32BufferAttribute(norm,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      geo.computeBoundingBox();geo.computeBoundingSphere();
+      disposed.add(geo);rearGrille=geo;return geo;
+    }
     function meter(side,x,shell,accent,caption){
       const g=group('transformer-'+side+'-meter',model,[x,0,.31]);
       g.userData.side=side;
@@ -298,7 +342,9 @@
       }
       const head=group('transformer-meter-tilted-housing',g,[0,1.96,-.11]);
       head.rotation.x=-.175;
-      box('transformer-meter-rear',head,3.36,2.00,.66,.233,shell,0,0,-.192);
+      const rear=box('transformer-meter-rear',head,3.36,2.00,.66,.233,shell,0,0,-.192);
+      const plainRear=rear.geometry;
+      rear.geometry=recessRear(plainRear);
       box('transformer-meter-lacquered-face',head,3.36,2.00,.265,.222,porcelain,0,0,.251);
       box('transformer-meter-black-bezel',head,2.94,1.49,.087,.15,graphite,0,.079,.421);
       box('transformer-meter-display-seat',head,2.77,1.33,.041,.113,shell,0,.079,.473);
@@ -306,8 +352,9 @@
       const indicator=pin('transformer-meter-indicator',head,.051,.027,lampOff,[1.116,-.762,.395],22);
       indicator.rotation.x=Math.PI/2;
       box('transformer-meter-contact-free-label',head,1.06,.08,.027,.039,accent,-.588,-.757,.398);
-      for(const x of [-1.22,-.81,-.40,.01,.42,.83,1.24])
-        box('transformer-meter-rear-vent',head,.197,.056,.043,.026,rubber,x,-.26,-.544);
+      for(const x of ventXs)
+        mesh('transformer-meter-rear-vent',head,ventFloorGeometry,rubber,
+          [x,ventY,rear.position.z+plainRear.boundingBox.min.z+ventDepth]);
       return{g,head,glass,indicator,side,caption};
     }
     const left=meter('primary',-5.72,insetPrimary,amber,'原线圈');
@@ -479,6 +526,7 @@
       text(c,'V',603,211,82,'#d3edbd',800,'right');
       c.fillStyle='#527e69';c.fillRect(28,238,592,3);
       text(c,n+' 匝',41,276,34,'#cce2cf',700);
+      text(c,powered?'交流空载':'已断电',603,276,34,'#cce2cf',700,'right');
       d.tex.needsUpdate=true;
     }
 
@@ -523,6 +571,31 @@
       node.handle.position.y=oldY;node.track.parent.updateMatrixWorld(true);
       closeFramePoints.set(node,points);
     }
+    // Sample the two actual glass planes in apparatus space before the
+    // optional hall parent applies its transform. Include the bezel margin.
+    const glassCenters=new Map();
+    for(const meter of [left,right]){
+      const frame=meter.glass.node.matrixWorld,points=[];
+      glassCenters.set(meter,new T.Vector3().setFromMatrixPosition(frame));
+      for(const x of [-1.58,1.58])for(const y of [-.86,.86])
+        points.push(new T.Vector3(x,y,0).applyMatrix4(frame));
+      closeFramePoints.set(meter,points);
+    }
+    // Only the independent page offers this close view. Bound the existing
+    // physical dial and its actual rotor at all three legal detents, without
+    // duplicating geometry or changing any apparatus part.
+    let selectorCentre=null,selectorFramePoints=null;
+    if(standalone){
+      const b=new T.Box3(),angle=rotor.rotation.y;
+      for(const t of selectorAngles){
+        rotor.rotation.y=-t;dial.updateWorldMatrix(true,true);
+        b.union(new T.Box3().setFromObject(dial));
+      }
+      rotor.rotation.y=angle;dial.updateWorldMatrix(true,true);
+      selectorCentre=b.getCenter(new T.Vector3());selectorFramePoints=[];
+      for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z])
+        selectorFramePoints.push(new T.Vector3(x,y,z));
+    }
     const closePoint=new T.Vector3(),identity=new T.Matrix4(),modelMatrix=new T.Matrix4(),
       modelPosition=new T.Vector3(),modelQuaternion=new T.Quaternion(),modelScale=new T.Vector3(),
       sharedEye=new T.OrthographicCamera();
@@ -558,14 +631,35 @@
     }
     function fit(rect,o){
       const req=o.camera||DEFAULT;
-      const closeSide=o.view==='coil-primary'?primary:o.view==='coil-secondary'?secondary:null;
+      if(standalone&&o.view==='selector'){
+        const aim=selectorCentre,pose=orbit.pose({azimuth:finite(req.azimuth,0),
+          elevation:finite(req.elevation,90)},aim.toArray(),54);
+        camera.position.set(...pose.position);camera.up.set(...pose.up);camera.lookAt(aim);
+        camera.updateMatrixWorld(true);
+        if(shadow)shadow.visible=camera.position.y>aim.y-.18;
+        const ar=rect.width/rect.height,z=clamp(finite(req.zoom,1),.75,1.5);
+        let base=.50;
+        for(const p of selectorFramePoints){
+          closePoint.copy(p).applyMatrix4(camera.matrixWorldInverse);
+          base=Math.max(base,(Math.abs(closePoint.x)+.11)/ar,Math.abs(closePoint.y)+.11);
+        }
+        // Keep the dial and its surrounding real panel in frame even at the
+        // strongest original zoom; the other instruments remain in the scene.
+        const span=base*1.5/z;
+        camera.left=-span*ar;camera.right=span*ar;camera.bottom=-span;camera.top=span;
+        camera.updateProjectionMatrix();return;
+      }
+      const meter=o.view==='meter-primary'?left:o.view==='meter-secondary'?right:null;
+      const closeSide=meter||(o.view==='coil-primary'?primary:o.view==='coil-secondary'?secondary:null);
       if(closeSide){
-        const sign=closeSide===primary?1:-1,aim=new T.Vector3(closeSide.g.position.x+sign*.39,2.72,.05),
-          pos=orbit.pose({azimuth:finite(req.azimuth,sign*9),elevation:finite(req.elevation,6)},aim.toArray(),54);
+        const sign=closeSide===primary?1:-1;
+        const aim=meter?glassCenters.get(meter):new T.Vector3(closeSide.g.position.x+sign*.39,2.72,.05),
+          pos=orbit.pose({azimuth:finite(req.azimuth,meter?0:sign*9),
+            elevation:finite(req.elevation,meter?-meter.head.rotation.x*180/Math.PI:6)},aim.toArray(),54);
         camera.position.set(...pos.position);camera.up.set(...pos.up);camera.lookAt(aim);camera.updateMatrixWorld(true);
         if(shadow)shadow.visible=camera.position.y>aim.y-.18;
         const ar=rect.width/rect.height,z=clamp(finite(req.zoom,1),.75,1.5);
-        let base=Math.max(1.735,1.72/ar);
+        let base=meter?Math.max(.96,1.72/ar):Math.max(1.735,1.72/ar);
         for(const p of closeFramePoints.get(closeSide)){
           closePoint.copy(p).applyMatrix4(camera.matrixWorldInverse);
           base=Math.max(base,(Math.abs(closePoint.x)+.065)/ar,Math.abs(closePoint.y)+.065);
@@ -695,7 +789,19 @@
     if(!apparatus){renderer.dispose?.();return null;}
     let alive=true,lost=false,ready=false,oldSize,certified=null,lastPrepared=null;
     const selectorRay=new T.Raycaster();
+    const sameRect=(a,b)=>!!a&&!!b&&['left','top','width','height'].every(k=>a[k]===b[k]);
+    const hasPresented=q=>{
+      const p=certified,gl=renderer.getContext?.(),info=renderer.info?.render,rect=canvas.getBoundingClientRect();
+      return !!(alive&&!lost&&ready&&p&&p.solution===q&&p.frame===lastPrepared&&p.gl===gl&&gl?.canvas===canvas&&
+        gl.isContextLost?.()===false&&gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&info?.frame===p.sequence&&
+        !canvas.hidden&&!doc.hidden&&rect.width>=30&&rect.height>=30&&sameRect(rect,p)&&
+        p.dpi===clamp(finite(root.devicePixelRatio,1),1,1.75)&&
+        p.world.equals(p.frame.camera.matrixWorld)&&p.lens.equals(p.frame.camera.projectionMatrix));
+    };
     function render(o={}){
+      // Preparing geometry or labels is not itself a submitted observation.
+      // Revoke the previous pick/record ticket before any new attempt.
+      ready=false;certified=null;
       if(!alive||lost||renderer.getContext?.()?.isContextLost?.())return false;
       const q=o.solution;if(!validSolution(q))return false;
       const r=canvas.getBoundingClientRect();if(r.width<30||r.height<30){certified=null;return true;}
@@ -703,13 +809,25 @@
       const dpi=clamp(finite(root.devicePixelRatio,1),1,1.75);
       if(!oldSize||oldSize[0]!==r.width||oldSize[1]!==r.height||oldSize[2]!==dpi){
         renderer.setPixelRatio(dpi);renderer.setSize(r.width,r.height,false);oldSize=[r.width,r.height,dpi];}
-      scene.updateMatrixWorld(true);renderer.render(scene,frame.camera);ready=true;lastPrepared=frame;
-      certified={left:r.left,top:r.top,width:r.width,height:r.height,setpoint:q.params.u1,solution:q,frame};
+      const gl=renderer.getContext?.(),info=renderer.info?.render,before=info?.frame;
+      scene.updateMatrixWorld(true);renderer.render(scene,frame.camera);
+      const after=renderer.info?.render;
+      if(gl&&gl===renderer.getContext?.()&&gl.canvas===canvas&&gl.isContextLost?.()===false&&
+        gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&Number.isFinite(before)&&
+        Number.isFinite(after?.frame)&&after.frame>before&&after.triangles>0&&
+        !canvas.hidden&&!doc.hidden&&sameRect(r,canvas.getBoundingClientRect())&&
+        dpi===clamp(finite(root.devicePixelRatio,1),1,1.75)){
+        ready=true;lastPrepared=frame;
+        certified={left:r.left,top:r.top,width:r.width,height:r.height,setpoint:q.params.u1,solution:q,frame,
+          gl,sequence:after.frame,dpi,world:frame.camera.matrixWorld.clone(),lens:frame.camera.projectionMatrix.clone()};
+      }
+      // An ordinary omitted frame must not tear down the genuine 3D apparatus.
+      // It simply cannot certify any physical contact or recording until a new frame.
       return true;
     }
     const cameraNow=()=>lastPrepared?.camera;
     function coords(x,y,setpoint){
-      if(!alive||!ready||lost||renderer.getContext?.()?.isContextLost?.()||!certified||certified.setpoint!==setpoint||
+      if(!certified||!hasPresented(certified.solution)||certified.setpoint!==setpoint||
         !Number.isFinite(x)||!Number.isFinite(y))return null;
       const r=canvas.getBoundingClientRect();
       if(!['left','top','width','height'].every(k=>r[k]===certified[k])||r.width<30||r.height<30||
@@ -723,8 +841,7 @@
       return coords(x,y,setpoint)?apparatus.pickSelector(selectorRay,certified.frame):null;
     }
     function pointerRect(x,y,q){
-      if(!alive||lost||!ready||!certified||certified.solution!==q||canvas.hidden||
-        renderer.getContext?.()?.isContextLost?.()||![x,y].every(Number.isFinite))return null;
+      if(!hasPresented(q)||![x,y].every(Number.isFinite))return null;
       const r=canvas.getBoundingClientRect();
       if(!['left','top','width','height'].every(k=>r[k]===certified[k])||r.width<30||r.height<30||
         x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
@@ -743,15 +860,14 @@
       return {key:grip.key,locked:grip.locked,delta(cx,cy,state){
         // A legitimate continuous drag may have drawn a new turn-count
         // solution at the same-size, same-camera physical grip.
-        if(!alive||!ready||lost||!same()||!Number.isFinite(cx)||!Number.isFinite(cy)||canvas.hidden||
-          renderer.getContext?.()?.isContextLost?.()||certified.solution!==state||state.params.powered||
+        if(!hasPresented(state)||!same()||!Number.isFinite(cx)||!Number.isFinite(cy)||state.params.powered||
           !eye.equals(camera.matrixWorld)||!lens.equals(camera.projectionMatrix)||
           cx<r.left||cx>r.left+r.width||cy<r.top||cy>r.top+r.height)return null;
         return grip.deltaPixels(cx-x,cy-y);
       }};
     }
     function project(label){
-      if(!ready||lost||!alive)return null;
+      if(!certified||!hasPresented(certified.solution))return null;
       const r=canvas.getBoundingClientRect();return apparatus.project(label,lastPrepared,cameraNow(),r);
     }
     const lose=e=>{e.preventDefault?.();lost=true;ready=false;certified=null;};
@@ -762,7 +878,6 @@
       canvas.removeEventListener?.('webglcontextlost',lose);canvas.removeEventListener?.('webglcontextrestored',recover);
       apparatus.destroy();renderer.dispose?.();
     }
-    const hasPresented=q=>alive&&!lost&&ready&&!!certified&&certified.solution===q;
     return Object.freeze({render,hasPresented,project,pickSelector,selectorCoords,pickTurnsGrip,pickPower,destroy});
   }
   return Object.freeze({create,buildApparatus,FRONT,DEFAULT});

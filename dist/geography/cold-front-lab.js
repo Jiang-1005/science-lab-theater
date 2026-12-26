@@ -7,11 +7,14 @@ const set=(id,k,v)=>$(id).setAttribute(k,String(v));
 const initial=()=>Object.fromEntries(Object.entries(C.defaults).map(([k,v])=>[k,String(v)]));
 let committed=initial(),live=C.solve(committed),dirty=false,guess='',checked=false,direct=false,frame=0,full=false;
 let model=null,view=null,requested='solid',available=false,mode='flat',prepared=null,frontGrip=null,levelPins=null;
+let pageAway=false;
+const visiblePage=()=>!pageAway&&!document.hidden&&document.visibilityState!=='hidden';
 const peek=()=>Object.fromEntries(fields.map(k=>[k,$(k).value]));
 const checkedGuess=()=>checked&&!dirty&&!!guess;
 const shown=()=>direct||checkedGuess();
 const answer=()=>{const a=live.groups.a.status!=='below',b=live.groups.b.status!=='below';return a&&b?'both':a?'a':b?'b':'none';};
 const queue=()=>{
+ if(!visiblePage())return;
  frontGrip?.checkSize();
  if(mode!=='flat'){view?.schedule();return;}
  if(!frame)frame=requestAnimationFrame(draw);
@@ -19,7 +22,7 @@ const queue=()=>{
 function draw(){
  frame=0;
  const h=$('diagram');
- if(mode==='flat')D?.render?.(h,{solution:live,result:live,revealed:shown(),compact:h.clientWidth<530});
+ if(visiblePage()&&mode==='flat')D?.render?.(h,{solution:live,result:live,revealed:shown(),compact:h.clientWidth<530});
 }
 /* The blue ground-front teeth have a real position measured in km. Move that
  * very object, not its screen picture. The original slider remains the source
@@ -29,6 +32,7 @@ function installFrontGrip(canvas,volume){
    parcel=root.getObjectByName('warm-parcel-witness'),head=root.getObjectByName('warm-lift-head'),
    foot=root.getObjectByName('front-ground'),crown=root.getObjectByName('front-top'),
    metal=rib.parent,ray=new T.Raycaster(),tracks=[],ordinary=new Set(),f=volume.group.userData.frame,
+   dewMarkers={a:root.getObjectByName('review-round-a'),b:root.getObjectByName('review-diamond-b')},
    kmPerUnit=(f.xMaxKm-f.xMinKm)/(f.xMax-f.xMin),[minKm,maxKm]=C.limits.front;
  root.traverse(o=>{if(o.isMesh)tracks.push(o);});
  let seen=null,active=null;
@@ -37,7 +41,7 @@ function installFrontGrip(canvas,volume){
  const eq=(a,b)=>!!a&&!!b&&a.every((v,i)=>v===b[i]);
  const inside=(p,b)=>p.clientX>=b[0]&&p.clientX<=b[0]+b[2]&&p.clientY>=b[1]&&p.clientY<=b[1]+b[3];
  const fits=b=>availableCanvas()&&b[2]>2&&b[3]>2&&eq(b,box());
- const availableCanvas=()=>available&&mode!=='flat'&&!canvas.hidden&&!document.hidden&&
+ const availableCanvas=()=>available&&mode!=='flat'&&!canvas.hidden&&visiblePage()&&
    !seen?.renderer?.getContext?.()?.isContextLost?.();
  const stopEvent=e=>{e.preventDefault();e.stopImmediatePropagation();};
  // This hook belongs only to this independent exhibit. It is called on a
@@ -45,12 +49,12 @@ function installFrontGrip(canvas,volume){
  const prior=rib.onAfterRender;
  rib.onAfterRender=function(renderer,scene,camera,...rest){
    prior?.call(this,renderer,scene,camera,...rest);
-   if(!camera?.isCamera||renderer?.getContext?.()?.isContextLost?.())return;
+   if(!visiblePage()||!camera?.isCamera||renderer?.getContext?.()?.isContextLost?.())return;
    // The viewport reuses one mutable camera even when a scheduled render
    // cannot present a new frame. Keep the actually presented pose and the
    // context that presented it: delayed loss events cannot authorize a grip.
    const presentedCamera=camera.clone();presentedCamera.updateMatrixWorld(true);
-   seen={camera:presentedCamera,renderer,box:box(),front:root.userData.frontKm,lift:root.userData.liftM,section:root.userData.section};
+   seen={camera:presentedCamera,renderer,box:box(),front:root.userData.frontKm,lift:root.userData.liftM,section:root.userData.section,solution:live,revealed:shown()};
  };
  function aim(p,b,camera){
    ray.setFromCamera(new T.Vector2((p.clientX-b[0])*2/b[2]-1,1-(p.clientY-b[1])*2/b[3]),camera);
@@ -91,6 +95,54 @@ function installFrontGrip(canvas,volume){
    return dot*along-r.direction.dot(v)>0?along:null;
  }
  const isParcel=o=>o===parcel||o===head;
+ const dewId=o=>o===dewMarkers.a?'a':o===dewMarkers.b?'b':null;
+ // The lower *visible* dew point is exactly T−16°C (or zero): a
+ // direct grip cannot drag a reference marker out of its chamber. Preserve
+ // the applied decimal string at this endpoint, even very close to 16°C.
+ // This is an input bound, not a second condensation-height calculator.
+ function dewDecimal(raw){
+   const m=/^([+-]?)((?:\d+)(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?$/.exec(String(raw).trim());
+   if(!m)return null;
+   const [integer='',fraction='']=m[2].split('.'),places=fraction.length-Number(m[3]??0),scale=Math.max(0,places);
+   return {n:(m[1]==='-'?-1n:1n)*BigInt((integer||'0')+fraction)*10n**BigInt(scale-places),scale};
+ }
+ function sameDew(a,b){
+   const x=dewDecimal(a),y=dewDecimal(b);if(!x||!y)return a===b;
+   const scale=Math.max(x.scale,y.scale);
+   return x.n*10n**BigInt(scale-x.scale)===y.n*10n**BigInt(scale-y.scale);
+ }
+ function lowerDew(raw){
+   const x=dewDecimal(raw);if(!x)return '0';const {n,scale}=x,
+
+     maxDep=BigInt((f.heightMaxM-f.heightMinM)/C.lclPerDegree),lower=n-maxDep*10n**BigInt(scale);
+   if(lower<=0n)return '0';if(!scale)return String(lower);
+   const chars=String(lower).padStart(scale+1,'0');return (chars.slice(0,-scale)+'.'+chars.slice(-scale)).replace(/0+$/,'').replace(/\.$/,'');
+ }
+ function dewReturn(g){
+   g.applied=g.base;g.appliedRaw=g.saved.input;g.edited=false;live=g.saved.solution;$(g.field).value=g.saved.input;
+   guess=g.saved.guess;checked=g.saved.checked;direct=g.saved.direct;
+   $('method').checked=g.saved.method;write('input-note',g.saved.note);refresh();
+ }
+ function dewSet(g,delta){
+   // Move the real tilted reference marker; convert the signed height
+   // change into the manipulated INPUT (dew point in °C). The Core is the
+   // sole authority for the new LCL and its relation to the warm lift.
+   // A physical drag uses 0.1°C detents; a return/cancel preserves every
+   // character of the teacher's previous exact answer and input.
+   if(Math.abs(delta)<C.lclPerDegree*.05){if(g.edited)dewReturn(g);return;}
+   const wanted=g.base-delta/C.lclPerDegree,rounded=Math.round(wanted*10)/10,
+     lo=Number(g.lower),hi=Number(g.saved.condition.temperature);
+   const raw=rounded<=lo?g.lower:rounded>=hi?g.saved.condition.temperature:String(rounded);
+   if(sameDew(raw,g.appliedRaw))return;
+   if(sameDew(raw,g.saved.input)){dewReturn(g);return;}
+   const next=C.solve({...g.saved.condition,[g.field]:raw});
+   if(!next.ok||!next.groups[g.site].lclInView)return;
+   g.applied=next.params[g.field];g.appliedRaw=raw;g.edited=true;live=next;$(g.field).value=raw;
+   // A former predicted answer belongs to its former conditions. A
+   // successful direct manipulation moves to the existing direct-read mode,
+   // not a hidden stale prediction. Keep the marker and method observable.
+   direct=true;clearGuess();write('input-note','');refresh();
+ }
  function liftSet(g,value){
    if(g.applied===value)return;
    if(value===g.base){liftReturn(g);return;}
@@ -107,12 +159,13 @@ function installFrontGrip(canvas,volume){
  function finish(undo){
    const g=active;if(!g)return;
    active=null;canvas.style.cursor=g.cursor;
-   if(g.kind==='lift'){
+   if(g.kind==='lift'||g.kind==='dew'){
      // If the direction was still undecided, drop the viewport's pending
      // ordinary contact too. Late motion can no longer acquire either path.
      if(g.nativePending&&available)view?.setActive(true);
      if(g.edited&&g.saved.condition===committed){
-       if(undo)liftReturn(g);
+       if(g.kind==='dew'){if(undo)dewReturn(g);else committed={...committed,[g.field]:g.appliedRaw};}
+       else if(undo)liftReturn(g);
        else committed={...committed,lift:String(g.applied)};
      }
    }else if(undo&&live.params.front===g.applied&&g.base!==g.applied)applyFront(g.base);
@@ -129,9 +182,10 @@ function installFrontGrip(canvas,volume){
  function move(e){
    const g=active;
    if(!g||e.pointerId!==g.id)return;
-   if(!canvas.hasPointerCapture?.(g.id)||!fits(g.box)||!inside(e,g.box)||(g.kind==='lift'?
-      (g.saved.condition!==committed||dirty||live.params.lift!==g.applied):live.params.front!==g.applied)){finish(true);return;}
-   if(g.kind==='lift'){
+   const pathGrip=g.kind==='lift'||g.kind==='dew';
+   if(!canvas.hasPointerCapture?.(g.id)||!fits(g.box)||!inside(e,g.box)||(pathGrip?
+      (g.saved.condition!==committed||dirty||live.params[g.field??'lift']!==g.applied||g.kind==='dew'&&!shown()):live.params.front!==g.applied)){finish(true);return;}
+   if(pathGrip){
      const dx=e.clientX-g.px,dy=e.clientY-g.py;
      if(!g.moved){
        if(Math.hypot(dx,dy)<3)return;
@@ -144,7 +198,9 @@ function installFrontGrip(canvas,volume){
      }
      aim({clientX:e.clientX+g.ox,clientY:e.clientY+g.oy},g.box,g.camera);
      const a=pathCoordinate(ray.ray,g);if(a===null){finish(true);return;}
-     g.moved=true;const delta=(a-g.at)*g.metresPerUnit,lo=C.limits.lift[0],hi=C.limits.lift[1];
+     g.moved=true;const delta=(a-g.at)*g.metresPerUnit;
+     if(g.kind==='dew'){dewSet(g,delta);return;}
+     const lo=C.limits.lift[0],hi=C.limits.lift[1];
      // Exact starting digits are returned on cancellation or when moved back
      // to the original contact. Typed values retain the original precision.
      const n=Math.abs(delta)<.50?g.base:Math.max(lo,Math.min(hi,Math.round(g.base+delta)));
@@ -220,6 +276,43 @@ function installFrontGrip(canvas,volume){
      try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId)){ordinary.add(e.pointerId);return;}}catch{ordinary.add(e.pointerId);return;}
      g.nativePending=true;active=g;canvas.style.cursor='grabbing';canvas.focus({preventScroll:true});return;
    }
+   // Only a genuinely presented comparison marker can adjust its own dew
+   // point. The other group, the warm tracer, and the front teeth keep
+   // their original identities even when projected onto nearby pixels.
+   if(!dirty&&shown()&&seen.solution===live&&seen.revealed){
+     let id=h?dewId(h.object):null,assistedDew=false;
+     if(!id&&e.pointerType==='touch'&&(!h||h.object.name==='terrain-relief'||h.object.name==='warm-lift-shaft')){
+       const contenders=new Map();let conflict=false;
+       if(Object.values(dewMarkers).some(o=>o&&o.parent.visible&&nearGrip(e,bounds,seen.camera,o,9))){
+         for(const d of [3,6,9])for(let i=0;i<8;i++){
+           const t=i*Math.PI/4,p={clientX:e.clientX+d*Math.cos(t),clientY:e.clientY+d*Math.sin(t)};
+           if(!inside(p,bounds))continue;aim(p,bounds,seen.camera);const hit=hits(),k=hit?dewId(hit.object):null;
+           if(k&&!contenders.has(k))contenders.set(k,hit);
+           if(hit&&(isParcel(hit.object)||hit.object.parent===metal))conflict=true;
+         }
+         if(!conflict&&contenders.size===1){[id,h]=contenders.entries().next().value;assistedDew=true;}
+         aim(e,bounds,seen.camera);
+       }
+     }
+     if(id&&h){
+       const field=id==='a'?'dewA':'dewB',here=seen.camera.clone();here.updateMatrixWorld(true);
+       const axis=crown.getWorldPosition(new T.Vector3()).sub(foot.getWorldPosition(new T.Vector3())),length=axis.length(),
+         g={kind:'dew',site:id,field,id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,camera:here,box:bounds,
+           base:live.params[field],applied:live.params[field],appliedRaw:$(field).value,lower:lowerDew(committed.temperature),
+           axis:axis.normalize(),metresPerUnit:(f.heightMaxM-f.heightMinM)/length,point:h.point.clone(),tmp:new T.Vector3(),
+           px:e.clientX,py:e.clientY,cursor:canvas.style.cursor,moved:false,edited:false,
+           saved:{condition:committed,solution:live,input:$(field).value,guess,checked,direct,
+             method:$('method').checked,note:$('input-note').textContent}};
+       const a=g.point.clone().project(here),b=g.point.clone().add(g.axis).project(here),sx=(b.x-a.x)*bounds[2],sy=(a.y-b.y)*bounds[3],span=Math.hypot(sx,sy);
+       g.ux=sx/span;g.uy=sy/span;
+       g.ox=assistedDew?bounds[0]+(1+a.x)*bounds[2]/2-e.clientX:0;
+       g.oy=assistedDew?bounds[1]+(1-a.y)*bounds[3]/2-e.clientY:0;
+       aim({clientX:e.clientX+g.ox,clientY:e.clientY+g.oy},bounds,here);g.at=pathCoordinate(ray.ray,g);
+       if(g.at===null||span<1e-8){ordinary.add(e.pointerId);return;}
+       try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId)){ordinary.add(e.pointerId);return;}}catch{ordinary.add(e.pointerId);return;}
+       g.nativePending=true;active=g;canvas.style.cursor='grabbing';canvas.focus({preventScroll:true});return;
+     }
+   }
    if(!h||h.object.parent!==metal){ordinary.add(e.pointerId);return;}
    const g={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,camera:seen.camera.clone(),box:bounds,base:live.params.front,applied:live.params.front,
      y:h.point.y,z:h.point.z,px:e.clientX,py:e.clientY,cursor:canvas.style.cursor,moved:false};
@@ -259,7 +352,7 @@ function installFrontGrip(canvas,volume){
  },true);
  canvas.addEventListener('wheel',()=>{if(active)finish(true);},{capture:true,passive:true});
  canvas.addEventListener('blur',cancel);window.addEventListener('blur',cancel);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)forget();else if(mode!=='flat')view?.schedule();});
+
  return {cancel,forget,checkSize(){if(active&&!fits(active.box))finish(true);if(seen&&!sameSize(seen.box,box()))seen=null;}};
 }
 
@@ -281,7 +374,15 @@ function comparisonPins(volume){
      arm=new T.Line(path,own(new T.LineBasicMaterial({color})));
    group.name='review-height-'+id;shape.name='review-'+(A?'round':'diamond')+'-'+id;arm.name='review-height-rule-'+id;
    shape.position.set(dx,0,dz);group.add(shape,arm);rack.add(group);
-   return {id,group,shape,pos,initial,lo:NaN,hi:NaN};
+   // A fixed vertical measuring rod spans only the difference between the
+   // condensation level and actual lift. Its horizontal cap follows the parcel.
+   const measure=own(new T.MeshBasicMaterial({color}));
+   const gauge=new T.Mesh(own(new T.CylinderGeometry(.02,.02,1,12)),measure);
+   const cap=new T.Mesh(own(new T.BoxGeometry(.24,.035,.06)),measure);
+   gauge.name='height-gap-'+id;cap.name='parcel-level-'+id;
+   gauge.position.set(dx+.22,0,dz);cap.position.set(dx+.22,0,dz);
+   group.add(gauge,cap);
+   return {id,group,shape,pos,initial,gauge,cap,lo:NaN,hi:NaN};
  });
  return {set(solution,show){
    rack.visible=!!show;
@@ -296,6 +397,11 @@ function comparisonPins(volume){
        level,section==='half'?-0.18:-0.10);
      // At the two physical edges keep the gauge in the chamber; the pointer
      // and its exact datum never move. A room-temperature saturation can be at 0 m.
+     const gap=th.margin*(crown.position.y-foot.position.y)/limits;
+     pin.gauge.visible=Math.abs(gap)>1e-7;
+     pin.gauge.position.y=gap/2;
+     pin.gauge.scale.y=Math.abs(gap);
+     pin.cap.position.y=gap;
      const lo=Math.max(-.16,f.y0-level),hi=Math.min(.16,f.yTop-level);
      if(lo!==pin.lo||hi!==pin.hi){
        for(let i=0;i<pin.pos.count;i++)pin.pos.setY(i,Math.max(lo,Math.min(hi,pin.initial[3*i+1])));
@@ -303,7 +409,7 @@ function comparisonPins(volume){
        pin.lo=lo;pin.hi=hi;
      }
    }
-   const text='拖示踪点调抬升 · 竖向放大 10 倍 · 圆 A、菱 B：近似凝结高度'+(outside.length?'（'+outside.join('、')+' 在图外）':'');
+   const text='拖示踪点调抬升 · 拖圆 A / 菱 B 调露点 · 短横线指当前抬升，竖线量到凝结高度的差 · 竖向放大 10 倍'+(outside.length?'（'+outside.join('、')+' 在图外）':'');
    if(note.textContent!==text)note.textContent=text;
  },dispose(){rack.removeFromParent();assets.forEach(o=>o.dispose());}};
 }
@@ -317,7 +423,48 @@ function prepareVolume(){
  }
  levelPins?.set(live,shown());
 }
+function restoreConditions(data){
+ if(dirty)return;
+ frontGrip?.cancel();
+ const next=C.solve(data);if(!next.ok)return;
+ committed={...data};live=next;direct=true;clearGuess();fill();
+ write('input-note','已按记录或所选高度更新两组读数。');refresh();
+}
+for(const id of ['a','b'])$('to-'+id).addEventListener('click',()=>{
+ if(dirty||!shown())return;
+ // End the physical preview before reading its threshold. The restored
+ // temperature, dew points and target lift now belong to the same trial.
+ frontGrip?.cancel();
+ if(dirty||!shown())return;
+ const lift=C.threshold(live.params,id);if(lift===null)return;
+ restoreConditions({...committed,lift});
+});
+$('save').addEventListener('click',()=>{
+ if(dirty||!shown())return;
+ frontGrip?.cancel();
+ const data={...committed},li=document.createElement('li'),button=document.createElement('button');
+ const line=(tag,s)=>{const text=document.createElement(tag);text.textContent=s;button.append(text)};
+ button.type='button';
+ line('b','抬升 '+data.lift+' m · 锋线 '+data.front+' km');
+ line('span','气温 '+data.temperature+' °C · 露点 A '+data.dewA+' / B '+data.dewB+' °C');
+ for(const id of ['a','b']){
+   const g=live.groups[id],label={below:'未达到',at:'刚好达到',above:'超过','initially-saturated':'起初已饱和'}[g.status];
+   line('span',id.toUpperCase()+'　'+(C.threshold(live.params,id)??(g.lcl+'（图外）'))+' m · '+label);
+ }
+ button.addEventListener('click',()=>restoreConditions(data));li.append(button);$('log').prepend(li);
+ if($('log').children.length>6)$('log').lastElementChild.remove();
+ $('notes').hidden=false;write('note','已保存温度、露点、锋线与抬升。保留最近六次。');
+});
+$('erase').addEventListener('click',()=>{$('log').replaceChildren();$('notes').hidden=true;write('note','已清空记录。')});
 function refresh(){
+ $('observe').hidden=!shown();$('save').disabled=dirty;
+ for(const id of ['a','b']){
+  const lift=C.threshold(live.params,id),label=id.toUpperCase();
+  $('to-'+id).disabled=dirty||lift===null;
+  if(shown())write('to-'+id,lift===null?label+' 凝结高度在图外':'移到 '+label+' 的凝结高度 '+lift+' m');
+  else write('to-'+id,'移到 '+label+' 的凝结高度');
+ }
+ for(const b of $('log').querySelectorAll('button'))b.disabled=dirty;
  $('apply').disabled=!dirty;$('check').disabled=dirty;$('method-toggle').hidden=!shown();
  write('check',guess?(checkedGuess()?'收起核对':'核对我的判断'):direct?'收起读数':'看两组读数');
  set('check','aria-expanded',shown());
@@ -368,8 +515,23 @@ function choose(next){
  $('model').hidden=mode==='flat';$('diagram').hidden=mode!=='flat';
  $('diagram-note').hidden=mode!=='flat';$('views').hidden=!available;
  for(const k of ['solid','cutaway','flat'])set(k,'aria-pressed',k===mode);
- view?.setActive(mode!=='flat');queue();
+ view?.setActive(mode!=='flat'&&visiblePage());queue();
 }
+// Page history can depart before the visibility callback. End the old
+// physical grip and retire its frame before a reusable pointer ID arrives.
+function suspendPageView(){
+ frontGrip?.forget();view?.setActive(false);
+ if(frame){cancelAnimationFrame(frame);frame=0;}
+}
+document.addEventListener('visibilitychange',()=>{
+ if(!visiblePage())suspendPageView();
+ else{view?.setActive(available&&mode!=='flat');queue();}
+});
+window.addEventListener('pagehide',()=>{pageAway=true;suspendPageView();});
+window.addEventListener('pageshow',()=>{
+ if(!pageAway)return;
+ pageAway=false;frontGrip?.forget();view?.setActive(available&&mode!=='flat'&&visiblePage());queue();
+});
 if($('canvas')&&globalThis.ColdFrontVolume&&globalThis.ApparatusViewport){
  try{
   model=globalThis.ColdFrontVolume.create(globalThis.THREE);

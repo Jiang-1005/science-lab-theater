@@ -373,12 +373,29 @@
     const rodSolids=rig.root.getObjectByName('day-shadow-gnomon').children.filter(o=>o.isMesh),
       cast=rig.root.getObjectByName('day-shadow-cast'),caster=new T.Raycaster(),v=new T.Vector3(),pos=new T.Vector3(),
       ortho=new T.Vector2(),surfaceHits=[];
-    let drawn=null,evidence=null;
-    function bufferLive(){
-      const gl=renderer.getContext?.();
-      return !gl?.isContextLost?.()&&gl?.drawingBufferWidth!==0&&gl?.drawingBufferHeight!==0;
+    let drawn=null,evidence=null,submitted=null;
+    const backing=gl=>[gl?.drawingBufferWidth,gl?.drawingBufferHeight];
+    function bufferLive(gl=renderer.getContext?.()){
+      return (!renderer.getContext||!!gl)&&(!gl?.canvas||gl.canvas===canvas)&&!gl?.isContextLost?.()&&
+        backing(gl).every(n=>n===undefined||Number.isFinite(n)&&n>0);
     }
     function usable(r){return !doc?.hidden&&!canvas.hidden&&r.width>=30&&r.height>=30;}
+    function withdraw(){
+      drawn=null;evidence=null;submitted=null;ready=state.ready=false;
+    }
+    // Only the scene frame actually submitted to this canvas gives a
+    // teacher authority to pick the apparatus or save an observation.
+    function hasPresented(q=drawn){
+      const r=canvas.getBoundingClientRect(),gl=renderer.getContext?.(),frame=renderer.info?.render?.frame;
+      if(dead||lost||!ready||!submitted||drawn!==q||!usable(r)||!bufferLive(gl)||gl!==submitted.gl||
+         r.width!==submitted.width||r.height!==submitted.height||
+         backing(gl).some((n,i)=>n!==submitted.buffer[i])||
+         Number.isFinite(submitted.frame)&&frame!==submitted.frame){
+        if(submitted&&(!bufferLive(gl)||backing(gl).some((n,i)=>n!==submitted.buffer[i])))sized=null;
+        withdraw();return false;
+      }
+      return true;
+    }
     function fit(rect,c,q,p){
       const ang=bounds(finite(c.yaw,FRONT_VIEW.yaw)),dep=bounds(finite(c.pitch,FRONT_VIEW.pitch));
       const x0=Math.min(-11.40,p[0]-.82),x1=Math.max(11.40,p[0]+.82),
@@ -471,8 +488,8 @@
       if(dead||lost||renderer.getContext?.()?.isContextLost?.())return false;
       if(!drawable(q))return false;
       const rect=canvas.getBoundingClientRect();
-      drawn=null;evidence=null;
-      if(!usable(rect)){ready=state.ready=false;return null;}
+      withdraw();
+      if(!usable(rect))return null;
       rig.update(q);
       const sx=q.sun.east*48,sy=q.sun.up*48,sz=-q.sun.north*48;
       if(sun.position.x!==sx||sun.position.y!==sy||sun.position.z!==sz)sun.position.set(sx,sy,sz);
@@ -491,17 +508,22 @@
       }
       framing=nextFrame===null?null:{key:nextFrame,zoom};
       sizeFrame(rect);
-      if(!bufferLive()){ready=state.ready=false;return null;}
+      const gl=renderer.getContext?.(),buffer=backing(gl),before=renderer.info?.render?.frame;
+      if(!bufferLive(gl)){sized=null;return null;}
       scene.updateMatrixWorld(true);renderer.render(scene,camera);
-      const after=canvas.getBoundingClientRect();
-      if(!usable(after)||rect.width!==after.width||rect.height!==after.height||!bufferLive()){
-        ready=state.ready=false;return null;
+      const after=canvas.getBoundingClientRect(),n=renderer.info?.render;
+      if(!usable(after)||rect.width!==after.width||rect.height!==after.height||
+         renderer.getContext?.()!==gl||!bufferLive(gl)||backing(gl).some((v,i)=>v!==buffer[i])||
+         Number.isFinite(before)&&(!Number.isFinite(n?.frame)||n.frame<=before)||
+         Number.isFinite(n?.triangles)&&!(n.triangles>0)){
+        sized=null;return null;
       }
+      submitted={gl,buffer,frame:n?.frame,width:after.width,height:after.height};
       drawn=q;ready=state.ready=true;state.contextLost=false;
       return true;
     }
     function project(key){
-      if(!ready||dead||lost||!Object.hasOwn(anchors,key))return null;
+      if(!hasPresented()||!Object.hasOwn(anchors,key))return null;
       const r=canvas.getBoundingClientRect();if(r.width<30||r.height<30)return null;
       const p=anchors[key].localToWorld(new T.Vector3()).project(camera);
       return{x:r.left+r.width*(1+p.x)*.5,y:r.top+r.height*(1-p.y)*.5,visible:Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=1};
@@ -510,9 +532,7 @@
     // board. Only the independent student journal uses this test; free orbit,
     // shared geometry, unit scale and theoretical readouts stay untouched.
     function observation(q){
-      const rect=canvas.getBoundingClientRect();
-      if(dead||lost||!ready||drawn!==q||!sized||!usable(rect)||!bufferLive()||
-         rect.width!==sized[0]||rect.height!==sized[1])return 'pending';
+      if(!hasPresented(q))return 'pending';
       if(evidence!==null)return evidence;
       if(camera.getWorldDirection(v).y>=-1e-6)return evidence='back';
       if(!project('tip')?.visible)return evidence='cropped';
@@ -534,15 +554,15 @@
       }
       return evidence=onInk?'rod':'cropped';
     }
-    const lose=e=>{e.preventDefault?.();lost=true;ready=state.ready=false;state.contextLost=true;};
-    const restore=()=>{lost=false;state.contextLost=false;sized=null;};
+    const lose=e=>{e.preventDefault?.();lost=true;withdraw();state.contextLost=true;};
+    const restore=()=>{lost=false;withdraw();state.contextLost=false;sized=null;};
     canvas.addEventListener?.('webglcontextlost',lose);canvas.addEventListener?.('webglcontextrestored',restore);
     function dispose(){
-      if(dead)return;dead=true;ready=state.ready=false;
+      if(dead)return;dead=true;withdraw();
       canvas.removeEventListener?.('webglcontextlost',lose);canvas.removeEventListener?.('webglcontextrestored',restore);
       rig.dispose();renderer.dispose?.();
     }
-    return Object.freeze({render,project,observation,dispose,get stageState(){return Object.freeze({...state});}});
+    return Object.freeze({render,project,observation,hasPresented,dispose,get stageState(){return Object.freeze({...state});}});
   }
   return Object.freeze({createStage,buildApparatus,FRONT_VIEW,TOP_VIEW,CM_PER_WORLD:1});
 });

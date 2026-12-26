@@ -19,7 +19,9 @@
     VC:[552,148],V3:[619,148],V15:[684,148]
   };
   let wires=[], selected=null,powered=false,volts=3,resistance=10,reveal=false,scene=null,view='orbit',camera={...START};
-  let solution=C.solve({wires,closed:powered,volts,resistance}), needsWires=true, lastSummary='',frame=0,pointer=null;
+  let returnView='orbit';
+  const readingFace=()=>view==='dialA'||view==='dialV';
+  let solution=C.solve({wires,closed:powered,volts,resistance}), needsWires=true, lastSummary='',frame=0,pointer=null,pageActive=true;
   try{if(O&&Z)scene=globalThis.MeterStage?.create(canvas)??null;}catch(_){}
   if(!scene)view='top';
   const isPort=k=>typeof k==='string'&&Object.hasOwn(ports,k);
@@ -36,6 +38,7 @@
     if(solution.valid)return '接线通过。先按所用量程读两只表，再点「核对读数」。';
     if(!solution.load?.connected){
       const zero=[['电流表',a],['电压表',v]].filter(([,d])=>d.status==='reading'&&d.value===0).map(([name])=>name);
+      if(solution.source?.current>1e-10)return '电阻未通电，表支路仍有微小电流。'+(zero.length?zero.join('、')+'为零。':'');
       if(zero.length)return '主回路断开。'+zero.join('、')+'接线完整且有电源参考，零是有效读数；松线或悬浮仍无读数。';
     }
     if(!wires.length||!solution.load?.connected)
@@ -76,7 +79,9 @@
       if(!solution.valid)return why+'先检查接线。';
       return why+(d.range>(k==='A'?.6:3)?'断开开关后，可换到合适的小量程。':'这只表的最小量程也不足以细读。');
     }
-    return '就近读 '+rounded.toFixed(digits)+' '+k+' · 每小格 '+step.toFixed(digits)+' '+k;
+    const model=d.value>0&&d.value<.001?'＜0.001':d.value.toFixed(3);
+    return '就近读 '+rounded.toFixed(digits)+' '+k+' · 每小格 '+step.toFixed(digits)+' '+k+
+      (solution.valid?' · 模型值 '+model+' '+k:'');
   }
   function updatePanel(){
     const canReveal=powered&&!hazard()&&['A','V'].some(k=>load(k).status==='reading');
@@ -127,19 +132,32 @@
     svg.innerHTML='<defs><pattern id="meter-grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M0 30V0h30" fill="none" stroke="#d5e8ec"/></pattern></defs><rect width="830" height="430" fill="#eaf5f6"/><rect width="830" height="430" fill="url(#meter-grid)"/>'+cards+lines+buttons;
     svg.setAttribute('aria-label','俯视接线板。'+wires.length+' 根导线。'+(selected?'已选 '+ports[selected]+'。':''));
   }
+  function dialFeedback(shown){
+    for(const v of ['dialA','dialV']){
+      id(v).disabled=!scene;id(v).setAttribute('aria-pressed',String(shown&&view===v));
+    }
+    if(!readingFace())return;
+    say('angle',shown?'正对表盘':'等待表盘画面');
+    say('stage-note',shown?'再次点读表或按 Esc 返回':'按 Esc 返回原视角');
+  }
   function draw(){
     frame=0;
     canvas.hidden=!scene;svg.toggleAttribute('hidden',!!scene);
     id('orbit').disabled=id('view-reset').disabled=!scene;
+
     id('orbit').setAttribute('aria-pressed',String(view==='orbit'));id('top').setAttribute('aria-pressed',String(view==='top'));
-    say('stage-note',scene?(view==='top'?'点两个接线柱连线':'点两个接线柱连线 · 拖空白转视角'):'设备使用俯视接线板，仍可做实验');
-    const sight=O?.angles(camera);
-    say('angle',scene?(view==='top'?'俯视':Math.round(sight.azimuth)%360+'° · 俯仰 '+Math.round(sight.elevation)+'°'):'');
-    if(scene){try{scene.render({wires,selected,result:solution,camera,view,powered,volts,resistance});}
+    if(!readingFace()){
+      say('stage-note',scene?(view==='top'?'点两个接线柱连线':'点两个接线柱连线 · 拖空白转视角'):'设备使用俯视接线板，仍可做实验');
+      const sight=O?.angles(camera);
+      say('angle',scene?(view==='top'?'俯视':Math.round(sight.azimuth)%360+'° · 俯仰 '+Math.round(sight.elevation)+'°'):'');
+    }
+    let shown=false;
+    if(scene){try{shown=scene.render({wires,selected,result:solution,camera,view,powered,volts,resistance})===true;}
       catch(_){cancelPointer();try{scene.destroy();}catch(__){}scene=null;view='top';queue();}}
     else fallback();
+    dialFeedback(pageActive&&!document.hidden&&shown);
   }
-  function queue(){if(!frame)frame=requestAnimationFrame(draw);}
+  function queue(){scene?.revokeControl?.();if(readingFace())dialFeedback(false);if(!frame)frame=requestAnimationFrame(draw);}
   function viewTo(v){cancelPointer();view=scene?v:'top';queue();}
   function pointerSize(){
     const r=viewport.getBoundingClientRect?.();
@@ -158,8 +176,34 @@
     pointerStop();
     try{if(viewport.hasPointerCapture?.(pid))viewport.releasePointerCapture?.(pid);}catch(_){}
   }
+  function controlLive(){return pageActive&&!frame&&!document.hidden&&document.hasFocus?.()!==false;}
+  function ownsControl(e,input){
+    return e.pointerId===input.id&&e.pointerType===input.kind&&e.isPrimary!==false;
+  }
+  function pressedControl(e,input){
+    return ownsControl(e,input)&&e.buttons===1&&(e.button===0||e.button===-1)&&
+      Number.isFinite(e.clientX)&&Number.isFinite(e.clientY);
+  }
+  function controlSamples(e){
+    try{return [...(e.getCoalescedEvents?.()||[]),e];}catch(_){return [e];}
+  }
   function pointerStart(e){
-    if(e.button!==0||pointer)return;
+    if(readingFace())return;
+    if(pointer){
+      if(pointer.control&&((e.pointerId===pointer.id&&e.pointerType===pointer.kind&&(e.button!==0||e.buttons!==1))||
+        (pointer.kind==='touch'&&e.pointerType==='touch'&&e.pointerId!==pointer.id)))cancelPointer();
+      return;
+    }
+    if(e.button!==0)return;
+    const control=controlLive()?scene?.pickControl?.(e.clientX,e.clientY):null;
+    if(control){
+      if(!['mouse','touch','pen'].includes(e.pointerType)||e.isPrimary===false||e.buttons!==1)return;
+      const input={id:e.pointerId,kind:e.pointerType,port:null,control,origin:[e.clientX,e.clientY],last:[e.clientX,e.clientY],size:pointerSize(),moving:false};
+      pointer=input;
+      try{viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);if(!viewport.hasPointerCapture?.(e.pointerId))cancelPointer();}
+      catch(_){cancelPointer();}
+      e.preventDefault();return;
+    }
     const port=scene?scene.pick?.(e.clientX,e.clientY):e.target.closest?.('[data-board-port]')?.dataset.boardPort;
     if(!port&&view!=='orbit')return;
     pointer={id:e.pointerId,port,origin:[e.clientX,e.clientY],last:[e.clientX,e.clientY],size:pointerSize(),moving:false};
@@ -169,6 +213,17 @@
   function pointerMove(e){
     if(pointer?.id!==e.pointerId||cancelResizedPointer())return;
     const p=[e.clientX,e.clientY],o=pointer.origin;
+    if(pointer.control){
+      if(!ownsControl(e,pointer))return;
+      const samples=controlSamples(e);
+      if(!controlLive()||document.activeElement!==viewport||!viewport.hasPointerCapture?.(e.pointerId)||!samples.every(s=>pressedControl(s,pointer))){
+        cancelPointer();return;
+      }
+      if(samples.every(s=>Math.hypot(s.clientX-o[0],s.clientY-o[1])<7)){e.preventDefault();return;}
+      // A clean real drag from the rocker remains an orbit gesture, never
+      // a tap on either half when that gesture comes back to its start.
+      pointer.control=null;pointer.moving=true;
+    }
     if(!pointer.moving){if(Math.hypot(p[0]-o[0],p[1]-o[1])<7)return;pointer.moving=true;}
     if(!pointer.port&&view==='orbit'){
       viewport.classList.add('active');camera=O.turn(camera,(p[0]-pointer.last[0])*.5,(pointer.last[1]-p[1])*.35);queue();
@@ -177,26 +232,53 @@
   }
   function pointerStop(e){
     if((e&&pointer?.id!==e.pointerId)||!pointer||(e?.type==='pointerup'&&cancelResizedPointer()))return;
+    if(e&&pointer.control&&e.pointerType&&e.pointerType!==pointer.kind)return;
     const input=pointer;pointer=null;viewport.classList.remove('active');
+    if(input.control){
+      if(e?.type==='pointerup'&&ownsControl(e,input)&&e.button===0&&e.buttons===0&&controlLive()&&
+        document.activeElement===viewport&&viewport.hasPointerCapture?.(e.pointerId)&&Math.hypot(e.clientX-input.origin[0],e.clientY-input.origin[1])<7){
+        const next=scene?.pickControl?.(e.clientX,e.clientY);
+        if(next&&next.receipt===input.control.receipt&&next.on===input.control.on)setPower(next.on);
+      }
+      return;
+    }
     if(e?.type==='pointerup'&&input.port&&!input.moving&&Math.hypot(e.clientX-input.origin[0],e.clientY-input.origin[1])<7
       &&(!scene||scene.pick?.(e.clientX,e.clientY)===input.port))wire(input.port);
   }
   for(const b of btns)b.addEventListener('click',()=>wire(b.dataset.port));
-  id('switch').addEventListener('click',()=>{cancelPointer();powered=!powered;reveal=false;selected=null;needsWires=true;say('wiring-feedback',powered?'观察接好的电路。改线前先断开开关。':'开关已断开，可以调整导线。');commit();});
+  function setPower(next){
+    if(next===powered)return;
+    cancelPointer();powered=next;reveal=false;selected=null;needsWires=true;
+    say('wiring-feedback',powered?'观察接好的电路。改线前先断开开关。':'开关已断开，可以调整导线。');commit();
+  }
+  id('switch').addEventListener('click',()=>setPower(!powered));
   for(const [key,set] of [['volts',n=>volts=n],['load',n=>resistance=n]])id(key).addEventListener('change',e=>{if(!powered){const n=Number(e.target.value);if(Number.isFinite(n)){cancelPointer();set(n);commit();}}});
   id('unselect').addEventListener('click',()=>{cancelPointer();selected=null;say('wiring-feedback','已取消选中。');updatePanel();queue();});
   id('undo').addEventListener('click',()=>{if(!powered&&wires.length){cancelPointer();wires.pop();selected=null;needsWires=true;say('wiring-feedback','已撤销最后一根导线。');commit();}});
   id('clear').addEventListener('click',()=>{if(!powered){cancelPointer();wires=[];selected=null;needsWires=true;say('wiring-feedback','接线已清空，重新选择两个接线柱。');commit();}});
   id('reveal').addEventListener('click',()=>{if(!id('reveal').disabled){reveal=!reveal;updatePanel();}});
   id('orbit').addEventListener('click',()=>viewTo('orbit'));id('top').addEventListener('click',()=>viewTo('top'));
+  for(const v of ['dialA','dialV'])id(v).addEventListener('click',()=>{
+    if(!scene)return;
+    if(!readingFace())returnView=view;
+    viewTo(view===v?returnView:v);
+  });
+  experiment.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&readingFace()&&!e.defaultPrevented){viewTo(returnView);e.preventDefault();}
+  },true);
   id('view-reset').addEventListener('click',()=>{camera={...START};viewTo('orbit');});
   id('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await experiment.requestFullscreen();}catch(_){say('wiring-feedback','当前浏览器不允许页面全屏。');}});
   id('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
   document.addEventListener('fullscreenchange',()=>{id('exit-full').hidden=!document.fullscreenElement;queue();});
   viewport.addEventListener('pointerdown',pointerStart);viewport.addEventListener('pointermove',pointerMove);
   for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,pointerStop);
-  window.addEventListener('blur',cancelPointer);
+  window.addEventListener('blur',()=>{cancelPointer();scene?.revokeControl?.();dialFeedback(false);});
+  window.addEventListener('focus',queue);
+  window.addEventListener('pagehide',()=>{pageActive=false;cancelPointer();scene?.revokeControl?.();dialFeedback(false);});
+  window.addEventListener('pageshow',()=>{pageActive=true;cancelPointer();queue();});
+  document.addEventListener('visibilitychange',()=>{cancelPointer();scene?.revokeControl?.();dialFeedback(false);if(!document.hidden)queue();});
   viewport.addEventListener('keydown',e=>{
+    if(e.defaultPrevented)return;
     if(e.key==='Escape'&&selected){cancelPointer();selected=null;say('wiring-feedback','已取消选中。');updatePanel();queue();return;}
     if(view!=='orbit'||!scene||e.ctrlKey||e.altKey||e.metaKey)return;
     const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,9],ArrowDown:[0,-9]}[e.key];

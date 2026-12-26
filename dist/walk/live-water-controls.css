@@ -102,3 +102,11 @@
 .live-water-record-pair output{display:block;white-space:pre-line;overflow-wrap:anywhere;font-size:.72rem;line-height:1.36}
 .live-water-record-history>small{display:block;margin-top:4px;color:#35584a}
 .live-water-review:focus-visible,.live-water-history-heading button:focus-visible,.live-water-record-pair select:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+
+/* The one existing held-reading slot opens the actual box, not a new
+   window or panel. Ordinary layout stays the same. */
+.live-water-probe-reader{min-width:0;min-block-size:44px;flex:1;appearance:none;border:0;padding:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;touch-action:manipulation}
+.live-water-probe-reader:not(:disabled){text-decoration:underline;text-underline-offset:.15em}
+.live-water-probe-reader:focus-visible{outline:2px solid #1d5eac;outline-offset:2px}
+.live-water-probe-reader:disabled{cursor:default}
+main[data-water-probe-reader]>.statusWidget,main[data-water-probe-reader]>.keys,main[data-water-probe-reader]>.touch-controls{display:none}

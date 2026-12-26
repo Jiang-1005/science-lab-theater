@@ -61,3 +61,7 @@ footer p{margin:2px 0 7px}
   .mast a,.commands,.view-strip,.demo,footer{display:none!important}
   main{padding:0}.bench{display:block}
 }
+
+.view-strip{flex-wrap:wrap}
+#view-receiver[aria-pressed=true]{background:#174f4c;color:#fff}
+@media(max-width:480px){.view-strip{padding-inline:5px;gap:4px}.view-strip button{padding-inline:7px}#sensor-orientation{font-size:.82rem}}

@@ -71,7 +71,12 @@ function install({T,scene,room,stage,core,source,renderer,canvas,document,scope,
          Math.abs(c.position.y-((gray?.549:.551)+(yes?.094:0)))<1e-9;
      }))return false;
      return readers.every((m,i)=>{const tool=i?'b':'a',expected=q.revealed&&selected?selected.outputs[tool]:null;
-       return !!m&&belongs(m,r)&&shown(m)&&m.userData.caseId===q.selected&&m.userData.visibleDecision===expected&&m.userData.revealed===q.revealed;});
+       if(!m||!belongs(m,r)||!shown(m)||m.userData.caseId!==q.selected||m.userData.visibleDecision!==expected||m.userData.revealed!==q.revealed)return false;
+       // A whole-deck reader must belong to this exact submitted scoring
+       // configuration, not the previous weight or a fictitious card.
+       const ov=m.userData.overview,t=s.tools[tool];
+       return q.revealed&&!selected?!!ov&&ov.correct===t.correct&&ov.total===t.total&&ov.loss===t.loss&&
+         ov.missCost===s.params.missCost&&ov.blockCost===s.params.blockCost:ov===undefined;});
    }
    if(!consistent()){cleanup();return null;}
    hall.add(holder);hall.updateWorldMatrix(true,true);
@@ -116,7 +121,13 @@ function install({T,scene,room,stage,core,source,renderer,canvas,document,scope,
      }else if(action==='reset'){
        const v=core.solve({dataset:params.dataset,missCost:3,blockCost:1});if(v?.ok)next=state(v);
      }else if(action==='select'){
-       if(q.selected===value||!q.solution.cases.some(c=>c.id===value))return false;next=state(q.solution,value,q.predicted,q.revealed);
+       if(value===''){
+         if(!q.revealed||q.selected===null)return false;
+         next=state(q.solution,null,q.predicted,true);
+       }else{
+         if(q.selected===value||!q.solution.cases.some(c=>c.id===value))return false;
+         next=state(q.solution,value,q.predicted,q.revealed);
+       }
      }else if(action==='predict'){
        if(q.revealed||!['a','b'].includes(value)||q.predicted===value)return false;next=state(q.solution,q.selected,value,false);
      }else if(action==='reveal'){

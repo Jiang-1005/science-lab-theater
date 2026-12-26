@@ -48,8 +48,26 @@
       for(let x=0;x<w;x++,i+=4){
         const u=x/w;
         if(kind==='solar'){
-          const broad=noise(u,v,10,8,153),small=noise(u+(.025*broad),v,38,15,85),
-            grain=noise(u,v,136,85,240),flow=.5+.5*Math.sin((broad*.72+small*.20+grain*.06)*24+v*23);
+          let broad=noise(u,v,10,8,153),small=noise(u+(.025*broad),v,38,15,85),
+            grain=noise(u,v,136,85,240);
+          const poleDistance=Math.min(v,1-v);
+          if(poleDistance<.13){
+            // Longitude collapses to a single point at the two poles. Sample
+            // this illustrative granulation in a local spherical cap, not
+            // in the pinched longitude strip. Blend before colouring; the
+            // original mid-latitude and equatorial texture are unchanged.
+            const radius=Math.sin(PI*poleDistance),angle=TAU*u,
+              // Use the original warm palette at both cap anchors. The
+              // southern anchor is a neutral patch rather than a bright
+              // disc when viewed from underneath the orbital plane.
+              pu=(v<.5?.5:.325)+radius*Math.cos(angle)/TAU,
+              pv=(v<.5?.18:.345)+radius*Math.sin(angle)/PI,
+              mix=1-smoother(clamp((poleDistance-.06)/.07,0,1));
+            const capBroad=noise(pu,pv,10,8,153),capSmall=noise(pu+(.025*capBroad),pv,38,15,85),
+              capGrain=noise(pu,pv,136,85,240);
+            broad+=(capBroad-broad)*mix;small+=(capSmall-small)*mix;grain+=(capGrain-grain)*mix;
+          }
+          const flow=.5+.5*Math.sin((broad*.72+small*.20+grain*.06)*24+v*23);
           d[i]=245+grain*9;d[i+1]=128+64*broad+23*flow+26*grain;d[i+2]=42+42*broad+31*flow+25*grain;
         }else{
           const cloud=noise(u,v,8,5,31)*.52+noise(u,v,19,13,549)*.31+noise(u,v,54,32,99)*.11+noise(u,v,176,89,198)*.06;
@@ -78,40 +96,261 @@
         c.fillStyle=g;c.beginPath();c.ellipse(x0,y,r,r*.89,0,0,TAU);c.fill();
       }
     }
-  }
-  function earthPaint(c,w,h){
-    const ocean=c.createLinearGradient(0,0,0,h);
-    ocean.addColorStop(0,'#c4dfd9');ocean.addColorStop(.14,'#498da0');ocean.addColorStop(.50,'#286c84');
-    ocean.addColorStop(.82,'#498ca0');ocean.addColorStop(1,'#c6e2d9');c.fillStyle=ocean;c.fillRect(0,0,w,h);
-    const lines=[
-      [[-168,65],[-146,69],[-130,54],[-122,49],[-120,38],[-106,22],[-92,18],[-86,12],[-82,8],[-79,11],[-89,22],[-93,28],[-81,25],[-76,35],[-69,46],[-61,53],[-59,63],[-74,67],[-85,60],[-103,63],[-118,72],[-131,70],[-146,72]],
-      [[-81,7],[-77,1],[-82,-7],[-77,-16],[-73,-21],[-70,-40],[-74,-49],[-66,-55],[-58,-50],[-55,-33],[-45,-24],[-35,-7],[-51,4],[-61,9],[-70,11]],
-      [[-60,59],[-52,60],[-41,67],[-31,73],[-24,81],[-42,84],[-57,79],[-67,72]],
-      [[-9,38],[-3,46],[7,50],[16,62],[26,70],[53,67],[71,76],[91,73],[116,77],[145,70],[165,65],[179,64],[177,54],[151,53],[140,47],[132,43],[127,34],[121,21],[108,16],[108,8],[100,8],[101,18],[86,23],[76,13],[70,21],[64,24],[58,23],[49,29],[43,36],[36,31],[31,33],[27,40],[18,41],[8,45],[2,37]],
-      [[-16,34],[-9,37],[2,36],[13,37],[29,32],[35,25],[39,10],[51,11],[45,-2],[40,-13],[33,-21],[26,-33],[18,-35],[11,-24],[12,-13],[3,0],[-7,2],[-16,11],[-17,21]],
-      [[45,-13],[49,-13],[50,-20],[46,-25],[43,-22]],
-      [[94,4],[100,7],[106,1],[112,-7],[120,-8],[132,-4],[140,-6],[144,-9],[136,-10],[127,-9],[120,-10],[110,-8],[105,-4],[101,-5]],
-      [[112,-23],[114,-15],[125,-13],[135,-12],[142,-15],[150,-22],[153,-29],[148,-36],[140,-38],[130,-31],[119,-35],[115,-28]],
-      [[165,-47],[166,-42],[175,-36],[178,-37],[174,-43],[168,-46]],
-      [[-178,-76],[-150,-71],[-125,-75],[-90,-72],[-67,-63],[-55,-69],[-18,-76],[11,-70],[49,-68],[78,-65],[107,-67],[143,-68],[179,-70],[179,-90],[-178,-90]]
-    ];
-    const xy=(x,y)=>[(x+180)/360*w,(90-y)/180*h];
-    const life=c.createLinearGradient(0,0,0,h);
-    life.addColorStop(0,'#edf2df');life.addColorStop(.26,'#ccdcb0');life.addColorStop(.47,'#8bbb9e');
-    life.addColorStop(.565,'#8ebba0');life.addColorStop(.69,'#c2c594');life.addColorStop(.92,'#f0efda');
-    for(const coast of lines){
-      c.beginPath();c.moveTo(...xy(...coast[0]));for(let i=1;i<coast.length;i++)c.lineTo(...xy(...coast[i]));c.closePath();
-      c.strokeStyle='#72c1b5';c.lineWidth=w*.008;c.lineJoin='round';c.stroke();
-      c.strokeStyle='#8dbfb4';c.lineWidth=w*.004;c.stroke();c.fillStyle=life;c.fill();
-    }
-    for(let i=0;i<51;i++){
-      const x=w*localNoise(i,1,98),y=h*(.11+.78*localNoise(i,2,98)),span=w*(.015+.10*localNoise(i,3,98));
-      c.strokeStyle=i%3===0?'rgba(234,251,239,.20)':'rgba(222,250,239,.12)';c.lineCap='round';c.lineWidth=1+4*localNoise(i,4,98);
-      for(const m of [-w,0,w]){
-        c.beginPath();c.moveTo(x+m,y);c.bezierCurveTo(x+span*.34+m,y-12,x+span*.64+m,y+4,x+m+span,y-3);
-        c.stroke();
+    // The original illustrative equirectangular crater paint is regular
+    // away from the poles. Longitude collapses there: directly wrapping
+    // circles and pixel grain made them stretch into radial spokes.
+    // Re-use the existing finished albedo in a tangent-plane cap, keeping
+    // its original crater/rim palette and the non-polar pixels untouched.
+    // This remains illustrative lunar art, not a lunar elevation dataset.
+    const cap=c.getImageData(0,0,w,h),old=cap.data.slice();
+    const sample=(x,y,k)=>{
+      const i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,
+        row=n=>Math.max(0,Math.min(h-1,n))*w,wrap=n=>(n%w+w)%w,
+        l=old[(row(j)+wrap(i))*4+k],r=old[(row(j)+wrap(i+1))*4+k],
+        p=old[(row(j+1)+wrap(i))*4+k],q=old[(row(j+1)+wrap(i+1))*4+k];
+      return (l+(r-l)*a)*(1-b)+(p+(q-p)*a)*b;
+    };
+    for(let y=0;y<h;y++){
+      const v=y/(h-1),d=Math.min(v,1-v);if(d>=.145)continue;
+      const pu=v<.5?.35:.45,pv=v<.5?.26:.74,
+        radius=Math.sin(PI*d),mix=1-smoother(clamp((d-.07)/.075,0,1));
+      for(let x=0;x<w;x++){
+        const a=TAU*x/w,u=pu+radius*Math.cos(a)/(TAU*Math.sin(PI*pv)),
+          t=pv+radius*Math.sin(a)/PI,i=4*(y*w+x);
+        for(let k=0;k<3;k++){
+          const value=sample(u*w,t*(h-1),k);
+          cap.data[i+k]=old[i+k]+(value-old[i+k])*mix;
+        }
       }
     }
+    c.putImageData(cap,0,0);
+  }
+  // Same project Natural Earth 1:110m physical land v4.1.0 minus lakes v5.0.0 (public domain).
+  // https://www.naturalearthdata.com/downloads/110m-physical-vectors/
+  // Copy the existing offline WGS84 4×4 coverage mask exactly, not political borders.
+  // Local copy keeps the original standalone page synchronous/offline and its POT texture size.
+  const COAST_W=768,COAST_H=384,coastRuns=
+    'b29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29v'+
+    'b1xyc3Nzc3R3d3d3d3d1c3Nzc3Nzc3Nzc3NzcW9vb29vW3Jzc3Nzc3d3d3d1c3NzdXd3d3d3d3d3d3Nzc3Nzc3NzcSxzdXd3d3d3d3d3eX6afXt5d3VzcW9v'+
+    'b29vSHBzc3NxAXR7pX57end0H3N3en2vfXp1b29vb288cnNzc3V3eHyEfXuofnt3dQRwc3Nzc3Nzc3Nzc3NwAnN3ent7d3ZzcAF7nnx3d3d3eHt7e3h3d3d3'+
+    'd3d0c3N0cW9vb29vOnF7sX57d3d3c3NwAXJ3e3t+jnx8i357fH5+pX17end3e32AfnYEcXNzdHd3eHt7e3h3d3dzb29vb28gc3Nzc3NxAHF1ea5+e3h4dHAB'+
+    'cXN0eNN5dnd7fI98dm9vA3Bzc3Fvb28UcXZ7fYR5dHAAcXd7fqd9e3d1cQBxdHd7fuZ9e3d1cm8NcHNzc3NzcHF2d3d1clZydnp+hH15dXBvb28Pd4x8e3h3'+
+    'd3N1d3d3d3EAcnN3en6XeXECcnl+4357e3t7eHVwRnR3d3p7e4B7eXd5foB+e3t5d3RxKXaCfnh3d3NzcFNwdXyLfnhxb29vDHB4kXlxfJ1+e3lxBHJzd3d7'+
+    'feJ+dzxwc3R3eXYCcnt7e3p2dXp7e32MfngpcHNyXXJ+jHpzb29ochJxdXp7e3yMfXl1dn6Re3t7eHd3cg1zdH7he3E8dY99enZ0c3N3d3d3d3d3d3d3c28d'+
+    'cnp9i3gBcHNzcW9vVHBzcAp7foF8e3d3c3IDcXNzcgV1i355dHR0d36RfHIKcnN2d3t75Xg/dX6Sd3JvKnF0d3d7e32BfXt7cnB6g316dnNvb093e3t7dnIJ'+
+    'cnl7e32De3EBcoN8dgN1eod8dXF7l3gDcHZ3ent+7EFwdX2MeXNwAnJzc28zcn2Id29vTHF2d3p7eXdyDnBzd3h7enABdHl9e3l1CXIDcHNzcHN3fo5+end0'+
+    'cARxenzvRHR5fIh7A3F8gnp3c3FvLnN7eHd3d3Nzc3Fvb0Jyc3NzdXd3BXR3e3t5d3Mccnd3e3t2C3yBfnt6fot+enIMc3V3d3d5e3t7fOR1RXF4hXhyBHF3'+
+    'eHt6d3RxbzZzdXh7eHZzb287dHl9hX4odHd3d3d0cAdwc3V3e5B1c3NyDXV3eXt953x7eXBEc3h8gn1rcEV1fYR+e3dzc3BvbzVxd36Fe3t5cQBwCXF4e3t0'+
+    'D3N3d3d4cwF2eoR7e3t7e3ZwAXyTfnt3cg1wdXrmeXJMcXNzcWNwc3d6fYJ+dUN7i3p1eXt7e3t7e3d0cW9vKXV9gnt6dnMDdHyCfHt4d3ICcXuCcwBwcgd4'+
+    'e3uGdgVwc3d+g3QHc3NzcARwc3N3dnIUcHV5e3t7eXd3d3d3d3d3d3d5e37Tfnp0bzhwc3d6e3t7foV+e3l3dTNwc3Nzc3d2cQBzd3t+nH16czJzdHd3d3Rz'+
+    'c3Nwb2RweYl9eHNyAHZ+gX6CdAV4e3t8hXYDcnRwAXCFenVzc3NzAXFzdnd3d3p7eXd3dCpxdHh70X5vM3B0d3t9h3t5d3RzMnF0d3d3d3h9q3QvcX6Ke3l3'+
+    'dHFvXnZ7fYB7e3t7e3t7fYt7cAhzhH1wAHB6g3gBeph+dCx+z3p3cG8ucHV5fId6dnNxMnBzc3R4fLB+enYwdX2NfHAAcHyAfXt7eHd2c3FvWnZ7foF+e3h2'+
+    'c3Nzc3AOcXNxA3F1eHt7e3hwAHB3d3p7fpJ8eXMtc3jNfXNvL3B+hX55dHA1dn6xfHh1cjVyeHt6d3Vzc3Nzc3N0dgVzdnd3eXhyb0Nwd3d5e3t7e3t3d3Nz'+
+    'c3NzcgZyc3NzcCNyc3AHcHNzc3Nzc3NzcgRxcTN1fsl9d3d3cW8scnh+hHpzOHJ8r352b28qcXyNfXhxH3V2c3Bzc3NxAXB5foV9e3QFcHNzcwVzcgFxc3Nz'+
+    'c3NxLHJ+yXxwbyxyeYV9dC5wc3N3d3d3d3d3d3d5e7J9e3d3enUBcnNzc3NzcgtzcyFwdXd3dnJvVHV+jX16d3R0cg1zcHh+gXkFcn6FfXQBeod9cwJxeH2C'+
+    'fHAAcXd7fYJ6cXV+hHx2cSpyfMJ+eHd3d3Zyby11fIR4cC9zxH55iXkHcId6dXEXcXh7e3t7e3lxb1F5jHt3d3h7gnxzc3Z3d3EBcnd0AHB9gX56fHgEcnNz'+
+    'dn2EeXMBeoR7d3UDc4V9cnJ+hn53cHd7e3d4eHd3cipwesJ+dm8vd36EfHMZc3l7e3h3dnMDdXMJcNR8e3t7e3yKeBZwdXRzc3JvU3WKfnVwd36MfHuCfHBz'+
+    'hHcEdHp+iH4AcX6BfXMFcn6Gfn6IfgFxc3l+gH15dXIqcn6+e3N1eXx3by6FdxpwfoZxAnZ+cgJyc3Nzc3EAeeR+cRR5iHx7e3l3d3dzc3Nxb0Ryfol3cHB7'+
+    'lHlyfYRxBnR5foV7AXV4d3IGc5J+fIl9d3EmdcJ9d3BvLHF7hnYZcXyGeQFwdXuAcXd6foV8dnzjdgZxDXWUeXA+ent4dXIrcHJBcnV5foR7AXN3enyaegl2'+
+    'e359eXVycHiDe3QFfp98c3V3eHMhdHl3d3m6foV4byx4e32EfHMWcXmHeQF3foF9AHjvenADeYB9eHR3eHt7end0dHl7e3d+lH14czpwdXx7e3h1JnJzcXV6'+
+    'gn14cHFzc3I8cHp3dHIFcXd5fJl1cA57hnkFcXl+onpzcCNwdXu3fnJ3foNzYHF3d3d3d3d7e3t3dHAxfIR9dXASd4p4AHB4g37vgH56dnJ1qX56dXNzc3Nz'+
+    'dXd3d3d2c3NwKHaBJnJzd3t+jnl3dHN0d3RyKnFzcBJ2d3d3d3d3d3d3e3uSe3ZyC3uHfHADc3l8pX57eHUcdYJ+e3x+tH11AXB3eHd1cV5wd36LfHlxMHBz'+
+    'c3Nzc3ISdotxAXfvw353TnF3fpx9e3t7eXd1dnd4d3NwFXJ0d3p3cHF7gH11AnF0DXB1d3l7e3t7e32WfnpzA3B3dXEAdn6GfnMIcnN2d3t7e4h9dnuUfXIa'+
+    'e4Z+s3t7e3t7e3p1WHBzd3p8e3t7fo16TXuKcgBy78V8FXR3dXNzcTJ9rHt7d3dzcQZwdXd3dHR5fYp9dXmAe3Fzd4J6dnIFc32ce3t3cwFyeH6CfHQAdHyE'+
+    'end2cgl3gnt7eXRzc3IFcXV+kX5yGXZ8gnp2cXq2fnl0WHN7l313fIB8dXA3doB9e3t3d3VxBX2KAX3vxX54dHNzd3d3d3d3d3Vzc3Nzd3MCcH6Le3l3c3Ej'+
+    'cXZ9s3x3c3AAdXuhe3l3dHMAcHVzc3d6fop+e3d3d3d6e4N9cANwdXp8e3yBeAF2hnsAcXlzBXeGfnYIcn6QfHcbcHECcLR9eHRZdX2ge3t5d3d1cTBwd36F'+
+    'fnp1cAN1foZ9AXZ7fO/We3MBcX6PfXl0fnl1cBdyful+gH13cXJ7e3t5d3d3dnNzcnd3d3p7d3ECcnNyB3BzcXBzAnWGe3d+gXtwA3uHeAhxc3d5fIt8dCBy'+
+    'dnyxenZxWXB3fal9eHMKcxBxdXl9dQVxdXp8dQBweYp6dnEBcHyGfXMBee/YeXuYenVwFHJ2en7pfnl0Cnd+hXlyc3NxB3KCfXoAcnN9i30DeYd4CXZ4eHIA'+
+    'cXZ8in56dnIadH6qfnt7e3d3c3NwW3F4fq5+eXVwBnWBfHt5cAZxdXl9gnt1c3mIfX6OfHZ4iH0BfO/vhX55cxVwdn3ne3t3d3d3d3d3e3x+dgBxeYp8eHR2'+
+    'd3l7eXeEdI58cgBweoh+dAd4gnsDeY5+enIVcn6pfHRicHi1eHAEcn6BfHt2AnN2en6vfnIBdO/viH12FXB574N9mn6QeH2Kdgd0e3t5cQNzkXdwE32peXBi'+
+    'cXy3eQR1gnMDd7J7cAF57++Ke3KCe3t6cw9wdXvVfHp3dXd+zH13cRB1fpJ9e3t6EHB9pn51Y3N+p357eHuMdwV0gX11c3d4frF3AXJ37++MeoZ7cwdzdnp9'+
+    'gHsCd819e3h3c3EDcHNzAXHCe3F2eHd2chJ5in53d3d9h3cQc6R9eHMWc3d3enUDcXRxAXR5fn57ejl2qn11AXFzd3l7g3t5cQBzent7dXB8uHpzdH7v74N7'+
+    'c3aQenECcXZ62Xt7e3t2BHFzc3N6wXxxchZ0i3sDd4R+dhFwep57eXZzchh1hH13dXqCfn6EezdweZN8eHZzdXqTfnIFcXABcHZ97+/HfgF2dXN0d36GdHNz'+
+    'cQRwdX3ceHAAdHYAcXfEenB3gHl1cQtwc3Nzc3d3d3eMeXECcXl+gHtxFHR+mHtzcR9zc3Z6j3xzNHJ8kn51BXB+knUJe+/vyXAGc3p+hAt5iXx80HuBenzF'+
+    'fHAAfYN8dnEHcHyWenVwAnMXd5d4InJ3e3yPfXQzdX6TdQV1epN3And9enZxAXJ+7+/GfXgKcXl9gHoMcHN2d3ZzdXp0cHJ976p3cABwh314BXJ6gXt7e3t0'+
+    'dXqPfnUac5dzJHF1fYx9d3AycXqVdQN1fZV6cgFzfoJ9e37v78N+d3NyKXHvpXt2c3NxAniEfXZ8gXd5cw1wdXyOcxp7lX1wJHB5e36HfHh0cDNwd36UeXEB'+
+    'cHZ9mX56dX7v78t3E3V7d3t2c3EMdXd2fO+keAZ1c3N+gHx1AXBzd3l5dBB7hX15eoR8GnB7k31yKnFzdHd3c3A1cXd+lHlxAnJ87+/scxVxdXh0B3N7e3p7'+
+    '7Xt3eHykfXt0CXNxAnJzc3ATcHV8hXlxdXp+gHkcdpB9dWZyd3yUfndwA3Tv7+5+dh9yfeZ9dHd7hHtycXN2eX6hfHIQeoF5cAd0dHIEcQVwdHl9gn52AXFx'+
+    'HXJ8jX1md32WfQZ9m3p67++vfHt5mX16e32Aeh516X5zAHB1d3RwdX2ldxJzdXADcn56AXeDfXt7fYB9dnAGcHN1d3t2IXF+jXNjcHyYdQZ3mndzcXjv7617'+
+    'AXmVfnp1cSNx5H17gX55cwRze6Z1G3ZxAXSKfndwLXWNc2NzmH0HcZF9dXd9hH5zAHB97++ffnt6d3ZzfoR7cABzkn54dHIoc36ce3bDfnp2cwRzdHuneCBx'+
+    'jHt3c3NxKnN9inlkcZh8cAZ0kH5yAnN7g310cXrv7553BXSBfnlxAXF8kH11LXuafHN6hH52c3J5fr19e3ureyJ9j3csc3Nzc3R9hHFlmXxxBXN8kXICcH7v'+
+    '76N8cgd4dnABc3qLfYN6dCt2e3t2cHV9l3xwd4ZwA3J2en6Be+VzInWPdwhydSd1fn17d2Z8mX53BnJ+gnx5dnIDc3mCfnFzd3vv76N3DHN7hnyBfnl0cAB1'+
+    'fX5xLnN3cgJ1c3Fxe5B9dQF+gnl3c3EMcnV4e+Ajco97B3WBdG8iepp4B3FzcAJwcQNze4N8fu/vmnx7h3ULcHmDe3R3d3MAc3IGcTl5j3xwAnh4dXAVdX27'+
+    'fnlzAHJ3d3uZInWRBnOCfnJvIXWHfnd3hHp6h3oJcHZ5fYN7e33v75R8e3t3d3d3d3d7e3t4cQJzhX5zCXZ+hHNIdnt4cXl3gHx9enmGeh51fbd+d3d8n3t4'+
+    'd3EdcpJ8d3ICc36DfnJvIHCGeXEBd4F8cnF6hH54dXAJcO/vm3hwEXF3d3dzc3AJcHuEfnNPcgFwfoV4IXR4e3t7e9h5HnJ7kn52d32GfnNvCHKCfnIRcXh9'+
+    'gHx6cwR9gH19hnsNc3jv75d7ciN0foR9cVN0g314cXF3eXYme8F7c36RcB95nX5ybwZyfoF+ch51iXcKcHABcO/vlX51IXN3enuGfHNSdX2BenIBeoJ5cSVy'+
+    'wHwAdJJ6AXFxG3B8nX5ybwV5gn2CeRd0fHcBfIhzCHB5fnxwAHTv75R4cCJ5jHBOc3qBfnlwAnZ9eHIoc32+fnV+k3yCfXl2cRh2nn1vBX6GcxRyfIJwAXF+'+
+    'hn5wCHuCfHp97++Se3IicHuNTXR7gXx0NHe8fXudenMWdp51bwV1hXUVeoN6cAF0hnUJ7++XfnYkeY5JcXN2eIJ6cDZ93XlzcBJyfp95cm8EhHxzchR7gnxz'+
+    'cHN3dn2BfnJzcwrv75Z5cCV+i3tzckdweIF7dnR2cTh2ft99dnAOd36ienBvAnlzhH5yE3qBfXAAeIF+eHt7dA1878l+cnu2fXMmdIxzRnB2e4B7dXA/dn7i'+
+    'fXt7dQVxdn2lfnp3dHFpdXt6cwF5hXxwEnB+gH5wAXV9cw5wdHd+78l6AH20fncoc4x1RXV6eHZxQ3flcwNwfK14ZnJ7g3gAcHN1eoN6dBJ7gXhyAnEGcnZ6'+
+    'gH15cgB978t8cHG1fXt3dieJfnp1cG8YcXVzdgFxe71+eYF6dHufcwRwfa1xY3B5hXMEeYR3EXaDdnZ5gH54cQBzeH3v035wAHi5dQFze3t2A3N3GnuHfm8c'+
+    'cYF6A3R+u3pzgHoBdp94BXatfXhyYXeFfQV2hH5wCnBycHd6dn6Jfn3v1XxycHh+u3uDfHEBdX0ad4d6bx1zfnYEert9d3d3AXB+nn1wBHGvfmJ9hQJ+iHgI'+
+    'dXrv5n53AXTDfnN6gXQZc4V7eXNvHnJ7cANzfL51AXafeAV8r3Fhe4R1AXB8iXx6cwR27+d8cQBwd8V3e4F3Gn6DcG8icXcFcXy9dQF7n3IDcH6vcmB4g312'+
+    'AnF3i3UDcH7v5XxzcXl7x3Z+gXcaeYJ7byy/eXByoHdwAXeueXJgcHd6e3hyA3B9i3cEee/jdnNyAHZ+yHxwe4F4GnWBfXJvLHe/ewB5oH11eat9enZyeYB1'+
+    'a3B5foh8AXF1e+/lfXt+ynIAcoF+G313by1zcHl9vnF1zXtyAXJ+gHlrdH6Fe3t7e3dwdn7v78V+AnuBdW9KfIB8eHl4e7t9fr58e3t7e3t7fYR8dgN8gHtq'+
+    'cHh+ent5cHJxBn7v78Z7AnuBfW9KcHd5gnl0fe+JeQNxd3RxAXIGd4F6fXNpdHAJcXZ87+/HegJ7gndvTHR7gXpxdX3vhXt0BXF5fXx1BnF+g3l0eHdybXx2'+
+    'dnzv78p1An2AfoB+cG9NdYJ6AHXIfHt+pnlxAHJ5e4F9dAJxc3AEcnyIemhwc3NwAHnv781xAXKBcXBzcm9PdHl7cgB5xX13cAJyfqJ5cHV8hXYJcX2Je3lm'+
+    'e4R97+/MfAJzgHtvVHx+enNzxHpwBXR7fJ92cn6GdAp0fYtxZXd+7+/QfHACcIB0b1R0gX1wwX51cANwBHKdfnV1iHUKc3d3d3d3d3d7gHp2gXhnc3h+7+/M'+
+    'fHAEgHlvVX2BfcB4cAJyeX1wBXubfXR4iXoAcAVwCHF7dgB2gXNpcXzSfXl3dXuXfXvvyHxwBHOBeW9UecJ+fIB7d3yDeXJ1d3t4dH2odH50cAJwfAxxdnZr'+
+    'cHzDe3d6hn13d3UAcnyWfHl0AnEAeqt7c3R4dXR3d3l3du+NcwVygHd+c29Td9B8gXhzdnd3eXyienV2fHtyAHmAd3BvCnB8wX5wAHBzd3l+gXoFe5V1B3eq'+
+    'eXF3hXt77414B3cAcXFvU3XNd3NwAHN3dAVwfKJ9eHt7fIB+d3BvC3iceXd9oH5yA3B1fYF8cAN5k3x3dAh6qXwAeu+VdQdwb1d2zHZxAXF9gXtxAnEAcHyZ'+
+    'fnl3d3d5hXx3cG8Ne5t1AXt5fJ50BHN5fYN+d3N8k3xwBnN7e3p9qnh875N+cwh1eW9Wd8t6egF5foNzAnd0AHaZenAAcXmCfnh0cG8Qe5t0AXEAcX6beHIH'+
+    'e4B9dXACdH2RfXAFcQB378N9cgl7gHpwb1R6zHIAc4R+cQFwfYh8fo59eHEBcIJ8dW8UfpJ+d3h+hHgEdZtzCHByB3J4j35yBXd+78N8cAqCfXdxAHVwb098'+
+    'y30Bd4Rye3oAdIN9eHVzcXMAeIt8d3IFgXdvB3FzcAp1kX56cQJ1hHtyA3mZfhVyfI5+cgVz78J5cApyhX2Ac29Occx4AXOHAHiCfnR0d3d3c3h+inxwbxBx'+
+    'eYZ7eXp7e3t7fol+end3enuAeXAFfYVyA3R5fpV9chd4jncGe++6fn2CfncKdXd6hn11b053zHoCh36Cfnp3e5BwbxF7mHcLdnAAdYV7BXF5lHUZcHZ+i3cH'+
+    'dHjvt3lwcHl7dQtzhn50cG9Qdcx7AXCIeXBwcHB5kW8Sc5h2CnmAcwF1foR8cQVwdn6Rcxt1jHUIe++0fHMRe4F9cXh+gHNvU8x+cHB6hXZzcQBwdXmTd3Zv'+
+    'EHOYdgp4gHICcXyEfnh3cgRyfJB7CHJ1eXt7e3dxCnGNdQd+dnXvsXUTd4F1AXByb1SXenyzfX6GfHd3eX6SfXp3d3JvEHGWfnQLcHcFdn6FdnAEd5F5cgRz'+
+    'e4d6dAdxeY51BnYBee+vexRxc3Ryb1iXfHfRfXh4cW8Ve5J9dXMMcXR7cAd5hH54cQJ7iXt7fIJ8d3d0fXx7e3yMenZ3eHt3eZFyBXFwAXnvnXyPehRwfYB9'+
+    'b1dz6X10c3FvF32RfnIOc4F8CHF5g3yAd3AAe4V9gH5xAnSAd3Nzc3eqfHdwA3SAfH3vm353cAB6jXYVdoJ0b1ZwfOlvGXKSchCBewp2gXcBeXQAcnyEdXV7'+
+    'dwNxea57c3EDdHzvnHtxAXR+gn5+hX13cRZ2gnpvV3PoeG8ZeZF7EYF7C3iAenEEcoR9cAV7r3cGdu+beQN9gHx1cgBwd3yDcBhzgntvWOR9gHN4bxlzknoR'+
+    'fHZ0C3B9gHcFdoR2BXR+rX5xBnN675d5c3MDcXl2BXuCfnQYd4J4b1h14nt7gHtvGnKSfXAfcYBzB3mDe3AEc65zCHHvln5wDXGFeRZwfoF5b1p14X11fnhv'+
+    'G3J8j35wGXBzc3NzdXd3eQl9g35xA3mudQhz75d5cAx7hnYUcHqBfW9ceOFzd28de45+dxp1hHkLeYJ5dnEEeK18cAdz75l5AXB5d3AFcHZyfIRyEnJ9gntv'+
+    'XHF+4HRxbx18gX6KeQ9yc3IBcHV4dQRxdnyBdgtygXxzB3yufHUG75l+eXV+g3EGcH6DfA5zcAB3hHtvXXfgfG8ec3JzAHB7gn17e3t7eAZxc3R3d3d4eHZ8'+
+    'gnx7gn16dAVwd3QMd36AcAdze3t9gnx7fIR9eX1+nnt3dnN3eXzvnnx4dXAGdXyEcQxwfn58hXVvXn3gc28icn6AdglxeH2SeBdxc3ALdnx6AnZ+fnt6cAF3'+
+    '78N7CnmFcwx3iG9fcn7fdG8jdHZwBnJ1eH6UfHAZcBhw78F9dQtxhXMIcXIAcYlyb19yft1+cm8icH6AfHd3d3MAcXqZcxl3eXd3d3INdnd1cQF078B9cAxy'+
+    'hHwFcnp8g32IeW9hd9x+dG8jeaJ+cBtyd3dzC3B+gHxzAnPvwHcNdIF+eHRxBHR+jXl0b2Jwd3p913pybyRzon1yLnIEd+/Be3ILcnd3cQVxe4J6eXdzfIF+'+
+    'dnNvanB0fdN8eG8ldX6ifTRy78N8FHN+e3t2eHd+gHV6gH1yb25wdtF3byV1fKZ3MnnvxHMRcnZ+gHcAdoB9eXxwcHZwb28BdM94byRwfKl6dXFwLXLvxXsR'+
+    'eYN2dYBxb28Ifcx8cm8le698eHIKcXqBfHpwF3jvxnYQcHqCcQBwb28Jd8t5byZws3sIc4V9eXNxFH3vx3QRfIB7b28McH6BfnV7fcN8byd3tHMHeYl5c3N1'+
+    'cQVyc3NwBHTvyH4QcYF1b28NdoF+AnnCdW8nfbR+e3dyBHWOfHhzAHJ6gn11dnNwc37vyRF4dG9vD32BcwF1wnNvJ3u4fXlxAHB87+Z9cm9vI3OBdAJ9r351'+
+    'c3NzdXNzdn6BfoR2byd3u3p+vXZ9fO+ncm9vJHuAfnIBc6V+end4fXx8g3MGcnp0AHKDe28mcHzYe594cQJ576d0b28kdX5+cgF5o3cGdXt8eXQLdYNxbyRw'+
+    'fNl5g3qaewNx76dzb28lcn5+cgByfqB+dRl5gntvI3R92nt7gXt7m3ADd++mcG9vJneAfXAAcn6dfnUbdoNybyF13XZ+gHZ+m3cEfO+keG9vJXF0foF1AXJ3'+
+    'm31wHHqDdW8edX3ffXJ7cHN7mn0EcnrvoX5xb28mcHyDcwJ6mnUddIN7bx104nUCcX6afXIEcHjvn3Vvbyl1fIF+cgFxfJlzHnuBe4BxAHFzc3NvFnB94n0D'+
+    'dJt9cwV0fYJ5dHN575V7b28rcHN9gXABcHeYcx5xg3MAc3d1cHlvFHJ75HUDeZwHcnZxAXFx75R+cW9vLXB6gHUCdZh5H3eCcAR0bxNx5n1wAnB+mwBxdwh2'+
+    'dQB875N3b28vdIB8AnF7l3cgd4B8bxp353gDcpt1eYAHdoBwAHBzc3d7fot9fO98b28wc4F3A3J+lXAgcHVyA3lvFXnocgN7mn58fgZ5gXMGcHN1d3Vzc3Nz'+
+    'cwN57X5wAnV7b28rcHmAfQR0lHsncYB1bxNy6X1wAnabfnsFeYJ7FXvrfnMCdYB+b28tc317cgNyfZJ3KHV3bxJ163wDdX2bd3Z3d3d6hHlwE3Tqe3ECcH6A'+
+    'eW9vLnB8fnEDcHyRdylybxFxfut8BHB9pn57eHERcXfmfnYEeYFyb28vcYB2BHB+kHcec3Z2c3Nxbxd57HwFdal8cBJzfeN5cAV6gH1vbzFxBnKQdBtzeoB4'+
+    'e36Ce3JvFXvte3AEfal6cRJwfKt1d32vfXd3cwd1gHZvN3RvAXiPdBpyfntzAXl7foF+fYB4cG8Qc+99cgN7qnYScXyrcQByrH5ydXALem84cQFxbnGPexp3'+
+    'cwZyeX2CfHJvDnLvgXwDeql9cBJwe6V8e3hwcXICfKF7foV6dW9Mc3JxcWx4j3MOcnd7e3t8ehB6gX52c28Mc++CcQJ2qH5yFXmDeZ14CXifenABcX2AdnNv'+
+    'UnB6a36PeA17hXoQcnp9gnpzcG8Jcn3vgXADfKdzF3Z6dnAAfJx5CXGdfnQEgH5vVnBpdJB+cgyFfHATfIN+dG8JcX7vgARyfKR5dB17m35wCnWbfnIFd3dv'+
+    'Vnp9cmdwfpB+cApxhXQTcnd3d3d3dnEAcnd0cnZ3cW8Ce++AcgV5o3Eee5l+d3AMeHyZcgRxdnt8dm9Ve4B2aHJ+kHcKd4V0HHF3hH5zcG9974B1BnqicR57'+
+    'mHZwD3SYegRxfoJ1b1V1cWpweY9+cgdxeIZxHXF+hXlzbnrvgHoGdKB9d3Eed5d1EXB9l3gEc4J5b29VcpB9eXBwc3d5fYZ+eRN2d3NwA3h6d3Z7gX5+fXt8'+
+    'fnAAcnd3c2h374F0BnyefHAgdJZ4E3OYcwNxfIB5cRRzd3Fxb289cHV6fI59i34Ud4F7cQJxdnNzc3WAc3EFc3t7eGh374J6BXOcfnt0IXCVdRV6l35wBHAW'+
+    'fIF8b29BeJp7FnEKcm8EeO+DdQVzfppwJH2SfXMWd5h6G3KCfW9vQnF5fpd7byh874N9BniXfHt3JXmReXAXdpl2GnODc29vQ3B1eH6UeG8nc++FdAZ+k3x3'+
+    'cyh2kXIYeoN3dZN+dBlzg3Bvb0ZwdnyDe3d5fol6cANwbyJz74V5BnuSeCtzjn13cRl+gXxyAX2UeRdyeYF+dm9vSnB1d3MDd4h7eXp7ent+gX13bx5374V+'+
+    'dQV7knIse4xyHHB0dQN6lXgWc4J3b29UdZJ8cm8bcu+IeAR9j3x3cC1xfop8JHeWcxVwgnNvb1V1fpF2bxpzfu+JfHICeIx8dXExdop8JHWWeBZ2fIB2b29W'+
+    'cn2Qdm8bd++LcwFyi3k1iyRxlnwXdYB8dXdzb29Vc3R5jH5vHX3vin5yAXyHenNyNnuKciR8lnAWdXx7fIF8c29vVnJ0eoB7fIZ7bx1874t+cgB7g3p3dnE5'+
+    'd4pzJHOCe3d8kHMVcHt4AXd3gHRvb1t4hnxvHXzvjH50d4F+dT11inElfYF3AHuQcxZ3gHECd3xvb1twe4V8F3J2bwN47450AHBAfYh7JoJ2AnR9jRh3BHB1'+
+    'e3Rvb1p7fXmCdxZzfn5wAHhwb3B974B0inxxDXJ6MnWIdCZ9gXEEfYwacQNwfH1vb1pwe3J2gXUUcHqAfHUBfHp3cW5yeO+LfHIJc3N4e4EzeodzJnaAegV1'+
+    'i3cae3t4AXV6gHFvb1pwgHuBdhByen2DfnN6foJ+cg1yYHN974p+cARwdnt9hTNxh3MmeYB1BnyIfXMVdnEDe353cXR2enFwb29bfYJ9cA5wfoZ2hXt3d3h6'+
+    'cgFye3t7dnB3gGF074t8c3V5fIl7NHyGcyZ+fgdwdnmEfncWcH1yA3ZxfHp3AHtxb29cfH1+gXkOc4Z4cH2Jfnp4foJ6c3d3YnnvmXQ0doR+cCd7eQp0foF+'+
+    'chd5cgV0gH5yAHFvb150dX2BfHADcHd1BXeGdwB6k3djde+YcDRxhHYAcXglfngKcYF+chd5dAZ5gHUCdXNvb196gXtxAHB4fX5+gHhwAHB7h352lXRjee+W'+
+    'fDZ8gnx1AHaAeSN0gH57cQhzgHxxFnB6dAdwdwJxd4B0b29edYN7foB9cHB6gHx3fKB5c2Jy75Z1NnJ+gHsCeoF0IneCeQl2GHRxCXBzAHCCd29vX3N0dXuB'+
+    'eHABcqZ9c2F+75R+OHJ8cgKCfCJ3doF+LnV9gHuDem9vYnB4fX1wAXCodWB275R3Pn2CcyN1gXIsdYF6fIN7b29kdHQDdKhyYHd+75F+cD57gnYkeoB5LHx3'+
+    'cQBygnx+b29rdqd5cmBxeO+Qdz95gnMkcn6AenYecntyCHECd4F4cnlvb2txqH5zYXWafHt7e3t83X1AcH6AeHAldYJ5cBx8gH4McYF9AHFvb2twqnp3dnt7'+
+    'eXVwWnJ8lH55dAVwfNx0QXIocIN8cBlweYJ5cQtxeX1vb210snx0WnmRfXVwCHDbe2J3eHd1cwRyhHwYcXyFfHFvb28KcLR3WnZ+g3x1cwJzc3h9enUMeIV+'+
+    '0n5wYnSDeQR6hHYWdX6FfXNwb29vCnC1d1pwd3t4chl7gHx3dXB60nNkdYN3A3WEeRV3h3tvb28McXy1e28OcHzQdWZ4g3gCcoR4FHOHc29vbw1xfrZxbw96'+
+    'znlodH6CenABdYN4E3J+hnpvb28Oe7d2bw9zzXlqdIN8cAF8gnsQcXR3fod4b29vDHV8uHxvD3PMeWx7g3xwAHN9gnUOdox1b29vC3u6cW8OeMp+dW53g3p3'+
+    'd3F4gX4KcHABeox6E3Jvb2V0frp+dW8NfMl7cW8Ad4V9cnV+gHUJe355fI18cQxzBH12cG9vYnN7vHZvDX7HfnZvAnB+hX5wcnNwCHWSfnICdXhzBHh7A3GB'+
+    'd29vYXm9fG8OfsZ+cm8EeYZ6C3eRdXNwAXmEfoF9cANwgXdvb2F9vXFvDXKxeXZ+kXxwbwVzh3xyCXeQewNzeXNzc3AAc3Z0cAV8dnNvb2B2vn17endxbwl4'+
+    'r3gCdJB+cG8HdYdxCXSQewN5cw55cAdxb29YfMJzdXl0cG8EcX6ufgNzj35ybwl1hXxwCXB+j3oDfnUCc3V4CHB4BHJ1eYB+enZvb1R3w3qDenRvAnGwA3mP'+
+    'dm8Le4V+eAl1jnhwAnSBdXWBeXEOcn6Fcm9vU3bKfnVvAXiufgJ4j3twbwtzhn4KdYx7BHeDfndwEHBzfIN0BHBzc3Jvb0p2gH7KcW8AcH6teQJ5jnNvDnqG'+
+    'dwqMeQR8g3gUcXt7e353AnB3foJ8dW9vSHB3dMp2enx5dHBscq19dXt6fox9dG8PcH6GfncIjHcDdIJ9gXMUdHl7fnsCeoZ9endyEnJ1b28xe9B8e3t7dmh1'+
+    'vnpvEXJ+h3IHcnd3eoF7hXQDdYF8AIF+cAVwc3MBfYF9eXIBcHiDenF3i3x1cBB0eXNvby551n10Z3WmfpVybxJ0h3IKcHQBcnZ8gX5wBHeAewB+gQd7gHMA'+
+    'c3Nzc3d5A3uAe4F+jn56dXAOcHl1b28rcHzZeWd1pXaUem8Ud4YRcXlycQZ+ewByfYB5FHZ2AHV+k3pwDHBxeXRvbyp123lneKRze5J+cm8Vdn6Dexx7ewF6'+
+    'gHx1F3B3eX2RfnILeYByeW9vKnfcfHVwZXujcnmSdm8XcXqCextwgH4BcXB7ext0e5B+cQdwAHJ8fQNwb28ncH7feWN0o3V3knBvGXmBextyfn0CcHt2FnBw'+
+    'BHJ8j3cDcnNxdnl0fnt0A3J1b28mcH3gcGN+onZzkXtvG3Z3dXZ0c3A3eXYFcpB+eHIAcnuCfngGfnNvbyVweOB0Y3uieXSRfG8ddoJ+eHEDcDB8cwZ6knMB'+
+    'cXd2cAdzfnRvbyZyft54Y3F+onJzfpB7cW8benyDfHd3d3SAfXl1cCxzB3aQe3NwDnV2cHdvbyVy3nxkeaJ+cnuQfnBvHHB7i3k1dZB+cBJydwBxcG9vInnd'+
+    'emR0o3h3kHtvIHN2dnV4fYV7eXdzMHiLenV4fYJ8chRweHdwb28gcH3cd2Wkcn6Pe28mcnZ5e3t7e36Be3MDd3NyAXJ1cABwdnAGcnEUc4F5dnl+hH1xA3SC'+
+    'fnEVdHoAcXBvbx513HNkcH2jenqPfG8udXh0AneBfXoAcnyAfnx7dwNxen6AeXAacn6DfAV6gnsXcHF5b28ffdp8ZXe3dW8zcnMMcXl+fHZwHXJ3d3p7dQVw'+
+    'fIJ4dBRwcAB5cm9vHnXZfnFlcat5fol8bzdwd4B5cARwfoB1LXB7gnx2E3OAegB0b28ffdd+cmd7qnl0inRvOHN7dgR3fXgwd3t+gH13cRVwb28fddZ+cmhy'+
+    'fqpzi3Jvbwdze3QVdnpwb28efdR+cmp7qnaLc29RcHITeHdvb0h11HZre6pzeIpzb1Fxen1yEX57b29Je9J9bH2pfQB7inQQcG9Ac4F6dXUAc3V1CXSAfnJv'+
+    'b0hz0X5ya3eqfACLdxB5eG87cnt9fYlwCHmBeW9vSXjPfXRrdaxyfIp3EHuAc285cH2LeAl5gnJvb0hwfc5za3GtdHuKdw9zgXlvOXOLdgqDc29vSX3ObHit'+
+    'e3OKdw54foF9bzFwdXMDcoxxCoN1b29Jd85sfa1+fH2Jeg59g28wd4J4AnuLeAt+gntzd29vR3B7zWtwu30McHqEcW8tcX2EeXNzeYsMfYV4LHRyb28ZeIp9'+
+    'wGt2u3cLcn2FeG8scHyVenAKfYYsd3lvbxpye4d+cHm/a3y6fnAJcXR+hXR2byx6l353cQdyh3ArcXMac29vAHZ+hn1xfb19a7t1B3F3eohzbytwdn2ZfnUG'+
+    'd4d0LHJ1F3B3cG9vAXB3foV9vnpqcbl+dQh1inNvKXB4dJ15cgR9h3ktcxZ5fXdvbwRwd37Dd2u3fHUKfIl6byp8gHV+nnsCdIl1RHFvbwh1w3RrtXxzC3OK'+
+    'd28qo3x2dX2JekF1fH1xb28JdX3AfHBrerN8cAxwinVvKXOxe0F3gHxvbwtwwHdscX6xeQ9+iXBvKHJ8sX1vb1F+v3RtcrB1EHmIem8pe7N4cG9vT3u/c258'+
+    'rX51EXOIdW8oeLV+d29vTnu+eW91rXMSc4hwbyNwdnd5frh8cm9vTHm9fHBvcH6sE3uHeW8icnh9vnMfe3pwb28od71ybwF3rHcRc4h0bx5xeX59wXkfcHx+'+
+    'cm9vJ3e8fW8CcH2scQ9yfId+bx51fsV3H3B8fnVvbyZ6vHpvA3J+q3YPeIh6bxtwc3zHfSBweIB5b28le7p+dW8FeKt6D3qIdW8acXp+yXh1IHJ5cW9vJLt5'+
+    'bwZzq3sPd4hwbxpzzXpvb0e1fnl1cW8Jc6t6D3GHfG8bc818b29Gc7N+eHBvDHOrexB7hndvG3rOdW9vRXWxenJvD3GreBB7hnFvG9B5b29Ed69+dG8Sfqh7'+
+    'dBF3hXtvHHvQeW9vQ3qufnBvE3qmeXETcHh+gX13cW8cc9F5b29CfK1+cm8UdqR8cRdwdnRvH3F60XRvb0Gud28VcaR6bzpweXfReW9vQa5zbxZ8pHFvOnzS'+
+    'e29vQHGudm8WeaN9bztz0ntvb0BzrndvFnGjeG88etF7b29Ad65zbxd4onVvPHfSdW9vPnB+rX5wbxh5oXFvPHB80Xdvbz52rX51bxp9n3ZvPnXRd29vPnet'+
+    'cm8bc51+c29Ae9Bzb28+c6x3bx17nHJvQXnPfm9vP3WrfG8ecZt3b0J4z3lvbz96q3NvH3iZfHBvQnLPd29vP3uqdW8hfJd+cW9Ees52b28/eqh+dW8icpZ8'+
+    'cG9Fcpp9eXZzc3N1fatxb28/d6d8cW8klXxwb0eUfnt7e3ZyB3Nzead5b29Ad6dxbyR2lHlwb0dwkn53cA9xfKR9cm9vQHyme28ldJJ9dG9Jc5B+chN2foR5'+
+    'nHpwb29AcKZ6cG8mj3x5dG9KcnqQdxV0g3oAfptxb29BdZt5iHxvKHuFfXdzc3Jzd3N0cG9Md4h6d3RzdHd2c3MXeIB+dgB1m3hvb0J8m3Z0d3mEe3JvKXd+'+
+    'gHx1cm9XdX2Ee3YgdYB4AXx8mnAsc3JvbxJznXpwAHFzc3dzbyxwc29bcHd7e3t0I3FxAHV9cHyYei1zfnNvbxF5nnxvb29NcABwfpd+ci54gH1vbw9wn3tv'+
+    'b29QcHN8lXgweYB0b28OdqB6b29vUXCVczF5e29vDnygfW9vb1J6lDJxfnZ8cG9vCnuhc29vb1J2lDN3gXNvbwp+oHdvb29UeYh+hXt5d3Ezc4F9dnFweXhv'+
+    'bwV7nn53b29vVnN4e36CfHF8g3dwN3SGeG9vBXiWfYJ7e3l0b29vXHJ4eHAAcHV9fnQ5eIZyb28FdJZzb29vanBwOHB7hH53dm9vBnqWdW9vb281cHh9g3hv'+
+    'bwdyl3Bvb29vOHqCdW9vB3aXc29vb2dwOnUDdYF5b28IeJF0dHl7eXRvb29oc4B9d3R4fH50MXyAc3VzcH6AfXBvbwh7kXNvb29ufIV3MHSBfoB7cHd5cW9v'+
+    'CZJ1AHBvb29scoV2L3OEdW9vDHKAc3WQfH52b29vbH2DfC9wfIN5b28NdoAAdZB6cm9vb212gn14LnB8g3lvbw5xdAB5j3Vvb29vAHuAfHAudn6De29vEn6O'+
+    'fG9vb28ydX2EeXdvbw94eHWPe29vb28wdoV7cG9vEX6RdW9vb28ucHmGdG9vEXGPd29vb28xfIZ7b28SdI50b29vbzF4h3NvbxF1j29vb28ydHt7foJ7c29v'+
+    'EXB6fY57cG9vb28zcHd3dW9vFXB5jn53dG9vb29vb0pyfJF6b29vb29vSnqRfnNvb29vb29JcZB+d3Bvbz9wb29vbwlzkHVvb0Byfnl3cW9vb28Gc498b29B'+
+    'dYJzb29vbweOe3Jvb0Fwc29vb28Kfot+cm9vb29vb1Bzi3lvb29vb29Rc4t9EXV4c3h7c29vb29vbzl1jHUOcn1+fIF9dW9vb29vbzp5iXt3d3EOdnAAc3Bv'+
+    'b29vb289cnmEfnl2e315b29vb29vUnV7eHuCe3GDeG9vb29vb1Jyfn16en13eoRzb29vb29vUnB3gX19hnlxb29vb29vUnF4fol8eXZvb29vb29RcHZ4e4R8'+
+    'dXt7dm9vb29vb1Vwdnd4dG9vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29v'+
+    'b29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vUHB3fIB2b29vb29vVnBzd3l+gHp2cG9vb29vb1Nzc3h5dHAAc3Fvb29vb29TcXmA'+
+    'fnVvb29vb29ZdYJ3b29vD3BDdnFvb28BdXyDem9vFHFzd3d3d3dzcV9weYB9eHIRcnZyKnGAem9vb3Z+g3t7eHBvbw9wdXp+iHxAdnIZcHd+hHlxCnF4foR7'+
+    'cg9xcAxwc3Nzdnd3d3d7fYF1b29sdH2De3JvbxJxeox5cz11gH5zF3eJenRzc3Nzc3V3eXyJfHt7eXMHdXuCfnt7e36Ce3t4e36NeHRzc3Nzc3N2d3d3d3d3'+
+    'd3d1c3Jvb1d0g350b28PcHZ7e3yQfXdzcwdxJHF1d3d3d3h7e3t7fYN+e3p4e3t7e3t6e3t7dnN2d3d3ent7d32lfHt3d3d6fbN5b29WcoNxb28KcHR4e3l5'+
+    'mX54cgJzeYF7end2c3NwGnJ775h8dG9vVn6CdW9vBnBzdnuydRNxdnp+7518eHRxb29QdoR6dG9fdnt6dgtwdHl7uHIRd++mfHt4d3RzAnV5dG9vO3J7gHxw'+
+    'AXeHfnlxb1t5g3t2c3V1BHd7vHoQeO+zfnhzb284foJ7AHKKfnBvVXBzc3d9iX12c3V6vX11CHBzc3N1d3l877h+e3t5dm9vMoR5cYt6byNze3h2d3YEcXZ6'+
+    'e3t2AHV6e3uDfHt6d3dwDXJ0eX3PeXEIcHzvxX13c3Bvby1whXZ1i3hwbxxzdnd7foV9cwBxdn6Efox+d3N2d3d5e3t7e3t7ftN9c3NwB3zvyX54c3IAcHJv'+
+    'byRyc3N4hX4AeYt4bwJwend2BnFzcARyc3d3e3vvmH5xBXd+79h7e3d0cW9vFXR5i3EAe4p+anR7gXtzAXuCe3h3ent+g350dnzvnnxwBHB8799+enVvR3B8'+
+    'gHx7e3h3d3RzdnYtfYR9hXgBdItwaHbvuHhxA3R97+J+cG9HcHV4e3d3d3d3d3d3dQ1wHnNzcgBxent6d3NzAnB6i3plcXZ977x9fu/kfHFvRX17e3t7e3t7'+
+    'eHZyEXJ+e3RwJXBzdXh+jH5xYHN2eX3v7++1fHBvE3B4eXVxBHJ3dHMDcR91iX1yA3Nzdnd7e317d3d3eH6DfoJ5c3NzcQRxfHp0c3NzcwdxdXd5e3t+k3Zd'+
+    'cnrv7++5fHBvFnFzdnVxAnF4fYJ7dnAHdHl3cBR4qX57eHmIeXNzdHd6fZl7cF16fu/v77V+d3NzcG8CcXN3d3Nzc3R3dnNxcHNzc3R3dXNzcwxwdXl8gX17'+
+    'enyDfHEBchFwc3N50Xx2YHLv7++yend0cG8Bc3V3e36ye36Afnl3c3NwD3N9zHZhcHZ77+/vsX51ZXN1d3MBcnR3e3t7e37CfXl7e3t9hXt7eHd5yn15cV9z'+
+    'd3rv7++yfXdwZXSDfu+xfXt4d3RxXXN2eXzv7++1fHBofO+wfXd1c1lxc3Nzc3Z3d3t97+/vunFkcnZ7e3t+76F9e3t7eXd3d3d3d3d3d3VWcHZ3e3vv7+/F'+
+    'e1B5eXRwc3NzdXd3dQRwc3Z6fe+nfHdzc3BdcXV57+/vyn1xT3aJfXt7e++yfHdwVXBzdXl97+/vzn5xTnF777p9e3t7e3t4czNxd3d6fIB7endyEnN3eXvv'+
+    '7+/VfXRxQHB6gnt5dHAEcnZ6fu+0fHA6dn6IfXUPde/v7958cD1weIR+dwZweXt7e3zvr3g5cXyLfnEOd+/v79R8e3t7e3h3dHNyQXF2enx7e3twDnNzc3Nz'+
+    'dXh776V8eHA1dH6Ndg5xd3d3d3d2c3Nzc3IAc+/v78V+c2tzdn7vo3p0HnV+fHQNc3R4fY5+dRx47+/vxHFtcXrvpnt7eHd3dHIMd3t7e3t7eHd3e4J3CnSP'+
+    'fHp3dHEdcnR57+/vwnZicXIFcXV4fO+wfXp2cwhxdXh3d3d3d3d7e3oLcHR4e3t7e3t7e3p3d3RzcBdyc3V3d3d7e3t+7+/vxnZbc3Z5fnyFe3d5e++6fXt3'+
+    'd3Zzc3NxMXF0d3d3d3d3eHt77+/v0356cFtwdnl778x9e3p3dHIVcXN3eHt7e3t7e3h3d3d1c3IBdn7v7+/gfnZwXn3v0Xx6d3MJcXR3eXt97+/v74h+enZy'+
+    'WnXv1n11AnN2eHvv7+/vk357d3NwVHJ+79h6en7v7+/vnH17eHd0cU5zeXt7fe/v7+/v74p+dBZydnNwAHB0d3VwAXF2e3t7fYJ8eHRwI3J5fe/v7+/v74t8'+
+    'e3p1AXBzc3V3c3MFd4N9hHx8jHx5d3dzc3Iic3Nzc3Nzc3d3d3fv7+/v7++Lfnt5d3Sie3p3dXNzc3EFcXNzd3d2c3Nzc3MNc3N0d3nv7+/v7+/PfHt4d3Z3'+
+    'eXt87+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+c=';
+  let coast;
+  function landCoverage(){
+    if(coast)return coast;
+    const a=new Uint8Array(COAST_W*COAST_H),digits='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let at=0,bits=0,value=0;
+    for(const char of coastRuns){
+      if(char==='=')break;
+      value=(value<<6)|digits.indexOf(char);bits+=6;
+      if(bits<8)continue;
+      bits-=8;const op=(value>>>bits)&255;
+      if(op<112){at+=op+1;}else if(op<127){a[at++]=op-111;}else{
+        const end=at+(op-128)+1;a.fill(16,at,end);at=end;
+      }
+    }
+    return (coast=a);
+  }
+  function earthPaint(c,w,h){
+    const img=c.createImageData(w,h),d=img.data,coverage=landCoverage();
+    const spanX=COAST_W/w,spanY=COAST_H/h;
+    for(let y=0,i=0;y<h;y++){
+      const v=y/(h-1),y0=y*spanY,y1=(y+1)*spanY,
+        pole=Math.min(y,h-1-y),p=clamp((pole-1)/5,0,1),detail=p*p*(3-2*p);
+      for(let x=0;x<w;x++,i+=4){
+        const u=x/w,x0=x*spanX,x1=(x+1)*spanX;
+        // Area-average fractional land cover, including lakes, into the
+        // original 512×256 power-of-two texture. No nearest-neighbour coast
+        // relocation or synthetic polygon boundaries at the seam.
+        let area=0;
+        for(let j=Math.floor(y0);j<Math.ceil(y1)&&j<COAST_H;j++){
+          const dy=Math.min(y1,j+1)-Math.max(y0,j);
+          for(let k=Math.floor(x0);k<Math.ceil(x1)&&k<COAST_W;k++){
+            const dx=Math.min(x1,k+1)-Math.max(x0,k);
+            area+=coverage[j*COAST_W+k]*dx*dy;
+          }
+        }
+        const shore=area/(16*spanX*spanY),
+          n=.5+detail*(noise(u,v,12,9,67)-.5),
+          m=.5+detail*(noise(u,v,27,17,81)-.5),
+          z=.5+detail*(noise(u,v,93,55,201)-.5);
+        // Match the geography globe's restrained atlas art. Relief colour,
+        // polar land tint and haze are decorative, never a weather/ice model.
+        const ice=shore*clamp((Math.abs(.5-v)-.400-.026*(n-.5))*27,0,.88),
+          clouds=detail*clamp((noise(u+n*.034,v,31,73,575)-.725)*.60,0,.14),
+          ocean=[50+29*n+8*z,118+33*n+13*m,141+36*n+9*z],
+          green=[146+24*n+12*z,170+22*n+13*m,109+19*n+8*z];
+        for(let channel=0;channel<3;channel++){
+          const paint=ocean[channel]+(green[channel]-ocean[channel])*shore;
+          d[i+channel]=(paint+([245,241,224][channel]-paint)*ice)*(1-clouds)+242*clouds;
+        }
+        d[i+3]=255;
+      }
+    }
+    c.putImageData(img,0,0);
   }
   function create(canvas){
     const T=root.THREE,O=root.BuoyancyOrbit;
@@ -214,8 +453,70 @@
       const knot=mesh(orbit,pegGeometry,markerMat,x,0,z);if(i%4===0)knot.scale.setScalar(1.85);
     }
     orbit.userData.radius=R;orbit.userData.worldPlane='XZ';
+    // The angle is travel from the fixed sunward +X direction, not the
+    // undirected angle between two rays. A restrained inner arc alongside
+    // the unchanged orbital ring distinguishes a quarter, three quarters
+    // and a full turn, including the coincident 0° and 360° positions.
+    // Its tube and zero mark clear the actual lunar sphere at every phase.
+    const angleGuide=group(rig,'orbital-angular-sweep'),sweepRadius=R-RADII.moon-.38,tubeRadius=.132,
+      sweepInk=keep(new T.MeshBasicMaterial({color:'#477d81',depthWrite:false})),
+      zeroMark=mesh(angleGuide,keep(new T.CylinderGeometry(.095,.095,.56,12)),sweepInk,sweepRadius-.25,0,0);
+    zeroMark.rotation.z=HALF;zeroMark.name='orbital-angle-zero';
+    // This is a measuring annotation, not matter that can eclipse the
+    // celestial bodies. Draw it before their opaque surfaces, without
+    // writing depth. Their real geometry and original labels always win.
+    angleGuide.renderOrder=-2;
+    const count=144,sides=8,capA=(count+1)*sides,capB=capA+1,
+      sweepPos=new Float32Array((capB+1)*3),sweepIndex=new Uint16Array(count*sides*6+sides*6),
+      strip=new Uint16Array(count*sides*6),sweepGeometry=keep(new T.BufferGeometry()),
+      tubeRing=Array.from({length:sides},(_,k)=>[tubeRadius*Math.cos(k*TAU/sides),tubeRadius*Math.sin(k*TAU/sides)]);
+    let si=0;
+    for(let i=0;i<count;i++)for(let k=0;k<sides;k++){
+      const a=i*sides+k,b=i*sides+(k+1)%sides,c=b+sides,d=a+sides;
+      strip[si++]=a;strip[si++]=c;strip[si++]=b;strip[si++]=a;strip[si++]=d;strip[si++]=c;
+    }
+    sweepGeometry.setAttribute('position',new T.BufferAttribute(sweepPos,3).setUsage(T.DynamicDrawUsage));
+    sweepGeometry.setIndex(new T.BufferAttribute(sweepIndex,1).setUsage(T.DynamicDrawUsage));
+    sweepGeometry.boundingSphere=new T.Sphere(new T.Vector3(),sweepRadius+tubeRadius+.01);
+    sweepGeometry.setDrawRange(0,0);
+    const sweep=mesh(angleGuide,sweepGeometry,sweepInk);sweep.name='orbital-angle-current-arc';
+    // Precompute the entire two-and-a-half-degree mesh once; each update
+    // restores at most the last cropped ring and writes only the new exact
+    // endpoint. Neither orbiting nor playing allocates a new geometry.
+    const vertex=(i,x,y,z)=>{sweepPos[i*3]=x;sweepPos[i*3+1]=y;sweepPos[i*3+2]=z;};
+    function writeRing(i,c,s){
+      for(let k=0;k<sides;k++){
+        const [x,y]=tubeRing[k],r=sweepRadius+x;
+        vertex(i*sides+k,r*c,y,-r*s);
+      }
+    }
+    function fullRing(i){const t=i*TAU/count;writeRing(i,Math.cos(t),Math.sin(t));}
+    for(let i=0;i<=count;i++)fullRing(i);
+    vertex(capA,sweepRadius,0,0);
+    let sweepKey=null,lastCropped=0;
+    function updateSweep(q){
+      if(sweepKey===q.angleExact)return;
+      sweepKey=q.angleExact;
+      const theta=q.params.angle*PI/180,segments=Math.min(count,Math.max(1,Math.ceil(theta/TAU*count)));
+      sweep.visible=q.angleExact!=='0';
+      if(!sweep.visible){sweepGeometry.setDrawRange(0,0);return;}
+      // The closing ring uses the same stable Core direction as the Moon,
+      // even when the precise decimal angle is very close to a quadrant.
+      if(lastCropped&&lastCropped!==segments)fullRing(lastCropped);
+      const end=q.geometry.earthToMoon;
+      writeRing(segments,end[0],-end[2]);lastCropped=segments;
+      vertex(capB,sweepRadius*end[0],0,sweepRadius*end[2]);
+      const bodyCount=segments*sides*6;sweepIndex.set(strip.subarray(0,bodyCount));
+      let i=bodyCount;
+      if(q.angleExact!=='360')for(let k=0;k<sides;k++){
+        const next=(k+1)%sides,a=segments*sides+k,b=segments*sides+next;
+        sweepIndex[i++]=capA;sweepIndex[i++]=k;sweepIndex[i++]=next;
+        sweepIndex[i++]=capB;sweepIndex[i++]=b;sweepIndex[i++]=a;
+      }
+      sweepGeometry.setDrawRange(0,i);sweepGeometry.attributes.position.needsUpdate=true;sweepGeometry.index.needsUpdate=true;
+    }
     const illumination=keep(new T.MeshBasicMaterial({color:'#d8a54f',transparent:true,opacity:.41,depthWrite:false})),
-      point=keep(new T.MeshBasicMaterial({color:'#c18c32',transparent:true,opacity:.70,depthWrite:false}));
+      point=keep(new T.MeshBasicMaterial({color:'#8a6224',transparent:true,opacity:.94,depthWrite:false}));
     const shaft=keep(new T.CylinderGeometry(.044,.044,1,10)),tip=keep(new T.ConeGeometry(.174,.68,15));
     const beamStart=18.95,framingWest=-13.05;
     // Direction symbols only: keep them outside the full lunar sweep.
@@ -460,7 +761,7 @@
       };
       const angle=map(x,y);if(angle===null)return null;
       const painted=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;
-        return o.material?.visible!==false&&(o.isSprite&&o.material.depthTest===false||o.isMesh&&!o.material.transparent);};
+        return o.parent!==angleGuide&&o.material?.visible!==false&&(o.isSprite&&o.material.depthTest===false||o.isMesh&&!o.material.transparent);};
       const hit=pick.intersectObject(scene,true).find(h=>painted(h.object));
       return hit?.object===moonBody?{angle,map}:null;
     }
@@ -473,6 +774,7 @@
       if(w!==width||h!==height||dpr!==dpr0){width=w;height=h;dpr0=dpr;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);}
       if(last!==q){
         last=q;moon.position.fromArray(g.earthToMoon).multiplyScalar(R);
+        updateSweep(q);
         // Ideal synchronous rotation: keep the same physical face toward
         // Earth, retaining the opening 90° albedo alignment (local +Z).
         // The shader still tests world-space normals against parallel Sun.
@@ -485,7 +787,7 @@
           ordinaryMoonPhases:true,noOcclusionSimulation:true,rayDirection:raysVector.toArray()};
       }
       earth.visible=labels.earth.visible=o.showEarth!==false;
-      orbit.visible=o.showOrbit!==false;rays.visible=o.showRays!==false;
+      angleGuide.visible=orbit.visible=o.showOrbit!==false;rays.visible=o.showRays!==false;
       fit(o);const before=renderer.info?.render?.frame,gl=renderer.getContext?.();renderer.render(scene,cam);capture(q,o.view,prior,before,gl);
     }
     function destroy(){

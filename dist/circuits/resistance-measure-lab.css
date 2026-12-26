@@ -32,7 +32,7 @@ main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}.skip{position:absolu
   .viewport canvas{height:clamp(180px,32.5svh,285px)}
   .theater>.primary-tools{display:grid;grid-template-columns:minmax(0,1fr);padding:.36rem .47rem;gap:.32rem}
   .primary-tools .buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.32rem}
-  .primary-tools .buttons:not(.quick-compare){grid-template-columns:repeat(4,minmax(0,1fr))}
+  .primary-tools .buttons:not(.quick-compare){grid-template-columns:repeat(3,minmax(0,1fr))}
   .primary-tools .buttons button{font-size:.81rem;padding-inline:.20rem;line-height:1.14}
   .theater .readouts{padding:0 .47rem .31rem;margin-top:.34rem}
   .readouts article{padding:.32rem .41rem}.readouts .local-time{font-size:1.04rem}

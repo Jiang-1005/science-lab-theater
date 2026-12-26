@@ -242,7 +242,51 @@
         }
       }
     }
-    const blank=new T.BufferGeometry();bag.add(blank);
+    // Mask and assay faces are generated only by this authored apparatus.
+    // A new render is not permission to adopt an externally shortened,
+    // transparent or replaced target as the next legitimate sample.
+    const geometryProofs=new WeakMap();
+    function attributeProof(a){
+      return a?{attr:a,array:a.array,values:a.array.slice(),size:a.itemSize,count:a.count,
+        normalized:a.normalized,version:a.version}:null;
+    }
+    function sameAttribute(a,p){
+      if(!p)return a==null;
+      if(a!==p.attr||a.array!==p.array||a.itemSize!==p.size||a.count!==p.count||
+        a.normalized!==p.normalized||a.version!==p.version||a.array.length!==p.values.length)return false;
+      for(let i=0;i<p.values.length;i++)if(a.array[i]!==p.values[i])return false;
+      return true;
+    }
+    function sealGeometry(g){
+      // These bounds are the native bounds calculated from the actual
+      // authored vertices, including a genuinely empty finite sleeve.
+      g.computeBoundingBox();g.computeBoundingSphere();
+      geometryProofs.set(g,{attributes:Object.entries(g.attributes).map(([k,a])=>[k,attributeProof(a)]),
+        index:attributeProof(g.index),start:g.drawRange.start,count:g.drawRange.count,
+        sphere:g.boundingSphere?.clone(),box:g.boundingBox?.clone()});
+      return g;
+    }
+    function sameGeometry(g){
+      const p=geometryProofs.get(g);
+      return !!p&&g.drawRange.start===p.start&&g.drawRange.count===p.count&&
+        !g.groups.length&&!Object.keys(g.morphAttributes).length&&
+        Object.keys(g.attributes).length===p.attributes.length&&sameAttribute(g.index,p.index)&&
+        p.attributes.every(([k,a])=>sameAttribute(g.attributes[k],a))&&
+        g.boundingSphere?.equals(p.sphere)===true&&g.boundingBox?.equals(p.box)===true;
+    }
+    function materialProof(m){
+      const keys=[...new Set([...Object.keys(m).filter(k=>k==='map'||k.endsWith('Map')),
+        'visible','opacity','transparent','colorWrite','depthWrite','depthTest','alphaTest','alphaHash','alphaToCoverage',
+        'blending','premultipliedAlpha','side','wireframe','vertexColors','toneMapped','onBeforeCompile','customProgramCacheKey'])];
+      return {material:m,values:keys.map(k=>[k,m[k]]),color:m.color,channels:m.color.toArray()};
+    }
+    function sameMaterial(m,p){
+      return m===p.material&&m.visible===true&&m.opacity===1&&m.transparent===false&&m.colorWrite===true&&
+        m.color===p.color&&p.channels.every((v,i)=>m.color.toArray()[i]===v)&&
+        p.values.every(([k,v])=>m[k]===v);
+    }
+    const originalMaskMaterial=materialProof(darkCloth),originalDyeMaterial=materialProof(dyeMaterial);
+    const blank=sealGeometry(new T.BufferGeometry());bag.add(blank);
     function petioleJaw(parent,path){
       // A soft collar grips around the real petiole, not through its centre.
       const face=new T.Shape(),bore=new T.Path(),halfWidth=.22,halfHeight=.109,r=.045;
@@ -446,7 +490,7 @@
       const key=[m.normal.x,m.normal.y,m.offset,m.halfWidth].join('|');
       if(key!==maskKey){
         if(maskGeom!==blank)maskGeom.dispose();
-        maskGeom=maskSolid(m);maskKey=key;
+        maskGeom=sealGeometry(maskSolid(m));maskKey=key;
         first.mask.geometry=second.mask.geometry=maskGeom;
       }
       for(const s of [first,second]){
@@ -486,7 +530,7 @@
       const dye=group('light-sample-dye-'+id,first.g);
       const faces=[mesh('light-specimen-dye-upper-'+id,dye,blank,dyeMaterial),mesh('light-specimen-dye-lower-'+id,dye,blank,dyeMaterial)];
       dye.visible=false;
-      return {g,id,back,upperPlate,lowerPlate,upPost,downPost,dye,faces,dyeTriangles:null,dyeKey:null};
+      return {g,id,back,upperPlate,lowerPlate,upPost,downPost,dye,faces,authoredFaces:[blank,blank],dyeTriangles:null,dyeKey:null};
     }
     const markers={A:marker('A'),B:marker('B')};
     function clipDye(poly,nx,ny,k){
@@ -562,8 +606,8 @@
       m.dyeKey=key;
       if(!m.dyeTriangles)m.dyeTriangles=[false,true].map(under=>sampleDyeTriangles(sample,under));
       for(let i=0;i<2;i++){
-        const face=m.faces[i];if(face.geometry!==blank)face.geometry.dispose();
-        face.geometry=dyeGeometry(m.dyeTriangles[i],i===1,masked,mask,sample,negative);
+        const face=m.faces[i],old=m.authoredFaces[i];if(old!==blank)old.dispose();
+        face.geometry=m.authoredFaces[i]=sealGeometry(dyeGeometry(m.dyeTriangles[i],i===1,masked,mask,sample,negative));
       }
     }
     const footRay=new T.Ray(),footHit=new T.Vector3(),fa=new T.Vector3(),fb=new T.Vector3(),fc=new T.Vector3();
@@ -720,10 +764,10 @@
         leaf=blade(sample.x,sample.y),under=leaf-thickness(sample.x,sample.y);
       let y=leaf+.092+raised,lowerY=under-.074-raised;
       // These are small diagram tags, not fasteners driven into the leaf.
-      // Seat an unequivocally bare or covered tag on its actual host faces.
-      // Keep the original bridged edge shape, with a smooth lead-in/out
-      // before its support would straddle tissue and sleeve.
-      const fit=inspection?1:bound((Math.abs(d-n.halfWidth)-radius)/.041,0,1);
+      // A tag centred on the sleeve has no edge post. Seat it against
+      // the true sleeve/leaf envelope even when its rim straddles the edge.
+      // The outside tag keeps its existing supported bridge and smooth blend.
+      const fit=inspection||(overlaps&&nominal)?1:bound((Math.abs(d-n.halfWidth)-radius)/.041,0,1);
       const upper=fit>0?platePlane(sample,false):[0,0],lower=fit>0?platePlane(sample,true):[0,0],
         blend=fit*fit*(3-2*fit);
       if(fit>0){
@@ -795,6 +839,29 @@
       solution=result;inspecting=inspection;
       return true;
     }
+    function targetIntact(o){
+      if(o===first.mask||o===second.mask)
+        return o.geometry===maskGeom&&sameGeometry(maskGeom)&&sameMaterial(o.material,originalMaskMaterial);
+      for(const m of Object.values(markers)){
+        const i=m.faces.indexOf(o);
+        if(i>=0)return o.geometry===m.authoredFaces[i]&&sameGeometry(o.geometry)&&sameMaterial(o.material,originalDyeMaterial);
+      }
+      return true;
+    }
+    function targetsIntact(){
+      if(retired||!solution||!first.g.visible||second.g.visible!==(solution.state.mode==='different'))return false;
+      for(const spec of [first,second]){
+        if(spec.mask.parent!==spec.g||spec.mask.visible===inspecting||!targetIntact(spec.mask))return false;
+      }
+      for(const sample of solution.samples){
+        const m=markers[sample.id],spec=solution.state.mode==='different'&&sample.id==='B'?second:first,
+          intended=solution.state.revealed&&(sample.signal==='detected'||inspecting&&sample.signal==='not-detected');
+        if(m.dye.parent!==spec.g||m.g.parent!==spec.g||m.g.userData.specimenId!==sample.specimenId||
+          m.g.userData.signal!==sample.signal||m.dye.visible!==intended||
+          m.faces.some(o=>o.parent!==m.dye||!o.visible||!targetIntact(o)))return false;
+      }
+      return true;
+    }
     function markerWorld(id){
       if(retired||!solution||!Object.hasOwn(markers,id))return null;
       return markers[id].g.localToWorld(new T.Vector3(0,.025,0));
@@ -819,11 +886,11 @@
       if(retired)return;retired=true;solution=null;
       if(maskGeom!==blank)maskGeom.dispose();
       gridPanels=gridPanelsReady=null;
-      for(const m of Object.values(markers))for(const face of m.faces)if(face.geometry!==blank)face.geometry.dispose();
+      for(const m of Object.values(markers))for(const g of m.authoredFaces)if(g!==blank)g.dispose();
       for(const asset of bag)asset.dispose?.();bag.clear();boxes.clear();
       rig.removeFromParent();
     }
-    return Object.freeze({root:rig,applySolution,markerWorld,pickShadeRay,dispose,
+    return Object.freeze({root:rig,applySolution,markerWorld,pickShadeRay,targetIntact,targetsIntact,dispose,
       get solution(){return solution;},get inspection(){return inspecting;},get disposed(){return retired;}});
   }
 
@@ -864,7 +931,7 @@
       corners[pose].push(new T.Vector3(x,y,z));
     }
     const target=new T.Vector3(0,.92,0);
-    let sizes=null,dead=false,lost=false,ready=false;
+    let sizes=null,dead=false,lost=false,ready=false,presented=null;
     const state={ready:false,contextLost:false,draws:0,mode:'same'};
     function fit(r,obj,different){
       const a=phase(fin(obj.yaw,FRONT_VIEW.yaw)),e=phase(fin(obj.pitch,FRONT_VIEW.pitch)),radial=Math.cos(e);
@@ -887,35 +954,120 @@
       }
     }
     const measurable=r=>r.width>=30&&r.height>=30;
-    function bufferReady(gl){
-      return [gl?.drawingBufferWidth,gl?.drawingBufferHeight].every(v=>v===undefined||(Number.isFinite(v)&&v>1));
+    const sameRect=(a,b)=>a&&b&&['left','top','width','height'].every(k=>a[k]===b[k]);
+    function surface(){
+      const r=canvas.getBoundingClientRect(),gl=renderer.getContext?.();
+      if(dead||canvas.hidden||doc?.hidden||!sizes||!r||!measurable(r)||
+        !['left','top','width','height'].every(k=>Number.isFinite(r[k]))||
+        sizes[0]!==r.width||sizes[1]!==r.height||sizes[2]!==bound(fin(root.devicePixelRatio,1),1,1.75)||
+        renderer.domElement!==canvas||!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||
+        renderer.getRenderTarget?.()!==null||renderer.getScissorTest?.()!==false)return null;
+      const w=Math.floor(r.width*sizes[2]),h=Math.floor(r.height*sizes[2]);
+      return gl.drawingBufferWidth===w&&gl.drawingBufferHeight===h&&canvas.width===w&&canvas.height===h?{gl,rect:r}:null;
     }
-    function waitForFrame(){ready=false;state.ready=false;sizes=null;return null;}
+    function waitForFrame(){ready=false;state.ready=false;presented=null;sizes=null;return null;}
     function hasLostContext(){return lost||renderer.getContext?.()?.isContextLost?.()===true;}
+    const inkKey=m=>[m.version,m.visible,m.colorWrite,m.depthWrite,m.depthTest,m.transparent,m.opacity,m.side,
+      m.wireframe,m.alphaTest,m.map?.version].join('|');
+    const triangles=g=>g.index?.count??g.attributes.position?.count??0;
+    function part(o){
+      const g=o.geometry,m=o.material,n=triangles(g),range=g.drawRange;
+      return {geometry:g,material:m,materialKey:inkKey(m),world:o.matrixWorld.clone(),total:n,start:range.start,count:range.count,
+        vertices:g.attributes.position?.version,indices:g.index?.version,colors:g.attributes.color?.version};
+    }
+    function samePart(p,o){
+      const g=o.geometry,m=o.material;
+      return p&&g===p.geometry&&m===p.material&&inkKey(m)===p.materialKey&&p.world.equals(o.matrixWorld)&&
+        p.total===triangles(g)&&p.start===g.drawRange.start&&p.count===g.drawRange.count&&
+        p.vertices===g.attributes.position?.version&&p.indices===g.index?.version&&p.colors===g.attributes.color?.version;
+    }
+    function sameCamera(f){
+      return cam.matrixWorld.equals(f.eye.matrixWorld)&&cam.matrixWorldInverse.equals(f.eye.matrixWorldInverse)&&
+        cam.projectionMatrix.equals(f.eye.projectionMatrix)&&cam.layers.mask===f.eye.layers.mask;
+    }
+    function sameModel(f){
+      if(!sameCamera(f)||apparatus.solution!==f.solution||apparatus.inspection!==f.inspection||!apparatus.targetsIntact())return false;
+      let n=0,ok=true;
+      scene.traverseVisible(o=>{
+        if(!o.isMesh||!cam.layers.test(o.layers))return;
+        n++;if(!samePart(f.parts.get(o),o))ok=false;
+      });
+      return ok&&n===f.parts.size;
+    }
+    function drawModel(frame){
+      const direct=renderer.renderBufferDirect;
+      if(typeof direct!=='function'||!apparatus.targetsIntact())return null;
+      const f={eye:cam.clone(),solution:apparatus.solution,inspection:apparatus.inspection,
+        parts:new Map(),required:new Set(),shown:false,open:false,invalid:false},
+        frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+      scene.traverseVisible(o=>{
+        if(!o.isMesh||!cam.layers.test(o.layers))return;
+        const p=part(o),m=p.material;
+        f.parts.set(o,p);
+        // An entirely out-of-leaf shade can legitimately have no geometry.
+        // Cropping and front/back occlusion are also ordinary camera states.
+        // Only nonempty, in-frame original meshes owe a complete color draw.
+        if(p.total===0||o.frustumCulled&&!frustum.intersectsObject(o))return;
+        if(!Number.isSafeInteger(p.total)||p.total%3||p.start!==0||p.count<p.total||
+          Array.isArray(m)||m.visible!==true||m.colorWrite!==true||!(m.opacity>0)||m.wireframe)f.invalid=true;
+        f.required.add(o);
+      });
+      if(f.invalid)return null;
+      const priorBefore=scene.onBeforeRender,priorAfter=scene.onAfterRender;
+      scene.onBeforeRender=function(r,s,c,target){
+        if(f.open||f.shown||r!==renderer||s!==scene||c!==cam||target!==null||!sameModel(f))f.invalid=true;
+        f.open=true;priorBefore?.call(this,r,s,c,target);
+      };
+      scene.onAfterRender=function(r,s,c,...rest){
+        f.shown=f.open&&r===renderer&&s===scene&&c===cam&&sameModel(f);f.open=false;
+        priorAfter?.call(this,r,s,c,...rest);
+      };
+      renderer.renderBufferDirect=function(eye,actual,g,m,o,group){
+        const p=f.parts.get(o),before=renderer.info?.render?.triangles;
+        // An actual draw of the original whole mask, leaf face or stain is
+        // different from a callback, a positive unrelated draw, a partial
+        // range, or a depth-only color mask. The pinned scene uses one
+        // material and its complete triangle geometry for each mesh.
+        const valid=f.open&&this===renderer&&eye===cam&&actual===scene&&p&&sameCamera(f)&&
+          renderer.getRenderTarget?.()===null&&g===p.geometry&&m===p.material&&samePart(p,o)&&apparatus.targetIntact(o)&&group===null&&
+          (p.total===0||p.start===0&&p.count>=p.total&&m.visible===true&&m.colorWrite===true&&m.opacity>0&&!m.wireframe)&&
+          renderer.info?.render?.frame===frame+1&&Number.isSafeInteger(before);
+        const value=direct.apply(this,arguments);
+        if(!valid||renderer.info?.render?.triangles-before!==p.total/3)f.invalid=true;
+        else f.required.delete(o);
+        return value;
+      };
+      try{renderer.render(scene,cam);}finally{
+        scene.onBeforeRender=priorBefore;scene.onAfterRender=priorAfter;renderer.renderBufferDirect=direct;
+      }
+      return f.shown&&!f.invalid&&!f.required.size&&sameModel(f)?f:null;
+    }
     function hasPresented(){
-      if(!ready||dead||hasLostContext()||!sizes){waitForFrame();return false;}
-      const r=canvas.getBoundingClientRect();
-      if(!measurable(r)||r.width!==sizes[0]||r.height!==sizes[1]||!bufferReady(renderer.getContext?.()))
-        {waitForFrame();return false;}
+      if(!ready||dead||hasLostContext()||!presented){waitForFrame();return false;}
+      const now=surface(),p=presented,info=renderer.info?.render;
+      scene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
+      if(!now||now.gl!==p.gl||!sameRect(now.rect,p.rect)||info?.frame!==p.frame||
+        !(info.triangles>0)||!sameModel(p.model)){waitForFrame();return false;}
       return true;
     }
     function render(result,camera={}){
       if(dead||hasLostContext()){waitForFrame();return false;}
-      const gl=renderer.getContext?.();
-      ready=false;state.ready=false;
+      ready=false;state.ready=false;presented=null;
       if(!result?.ok||!result.state||!result.mask||!Array.isArray(result.samples)||result.samples.length!==2)return false;
       const r=canvas.getBoundingClientRect();if(!measurable(r))return waitForFrame();
       const different=result.state.mode==='different';
       fit(r,camera,different);
-      if(!bufferReady(gl))return waitForFrame();
+      const before=surface();
+      if(!before)return waitForFrame();
       if(!apparatus.applySolution(result,camera.inspectAssay===true))return false;
-      scene.updateMatrixWorld(true);
+      scene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
       const submitted=renderer.info?.render?.frame;
-      renderer.render(scene,cam);
-      const after=canvas.getBoundingClientRect();
+      if(!Number.isSafeInteger(submitted)||submitted<0||submitted===Number.MAX_SAFE_INTEGER)return waitForFrame();
+      const model=drawModel(submitted),after=surface(),info=renderer.info?.render;
       if(hasLostContext()){waitForFrame();return false;}
-      if(!measurable(after)||after.width!==r.width||after.height!==r.height||!bufferReady(gl)||
-        Number.isFinite(submitted)&&!(renderer.info?.render?.frame>submitted))return waitForFrame();
+      if(!model||!after||after.gl!==before.gl||!sameRect(after.rect,before.rect)||
+        info?.frame!==submitted+1||!(info.triangles>0))return waitForFrame();
+      presented={...after,frame:info.frame,model};
       ready=true;state.contextLost=false;state.ready=true;state.draws++;state.mode=result.state.mode;
       return true;
     }
@@ -952,11 +1104,11 @@
       const move=(clientX,clientY)=>k+(clientX-x)*sx+(clientY-y)*sy;
       move.specimenId=cover.parent.userData.specimenId;return move;
     }
-    const onLost=e=>{e.preventDefault?.();ready=false;lost=true;state.ready=false;state.contextLost=true;};
-    const onRestored=()=>{lost=false;state.contextLost=false;sizes=null;};
+    const onLost=e=>{e.preventDefault?.();waitForFrame();lost=true;state.contextLost=true;};
+    const onRestored=()=>{waitForFrame();lost=false;state.contextLost=false;};
     canvas.addEventListener?.('webglcontextlost',onLost);canvas.addEventListener?.('webglcontextrestored',onRestored);
     function dispose(){
-      if(dead)return;dead=true;ready=false;state.ready=false;sizes=null;
+      if(dead)return;dead=true;waitForFrame();
       canvas.removeEventListener?.('webglcontextlost',onLost);canvas.removeEventListener?.('webglcontextrestored',onRestored);
       apparatus.dispose();for(const asset of shadowAssets)asset.dispose?.();shadowAssets.clear();renderer.dispose?.();
     }

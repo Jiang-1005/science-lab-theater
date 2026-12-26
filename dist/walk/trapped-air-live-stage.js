@@ -465,15 +465,25 @@
     const apparatus=O('scaled original glass, gas and water rig',0,WORLD_Y,0,group);
     apparatus.scale.setScalar(K);models[mode]=model(T,apparatus,makeCanvas,mode);
     const name=O('fixed ceramic label on stationary support',0,2.168,-.173,group);
-    box('actual label support reaches the existing rear rail',name,.274,.034,.041,frame,-.116,-.025,-.010);
-    box('solid ceramic apparatus identity plate',name,.313,.079,.017,dark,0,0,0);
-    const c=makeCanvas();c.width=384;c.height=96;
+    // Clamp to the stationary post. Keep the arm entirely behind the backing.
+    const post=models[mode].rig.getObjectByName('rail-and-calibrator-column');
+    const px=post.position.x*K,pz=post.position.z*K-name.position.z,bore=post.scale.x*K+.0002;
+    const sleeve=new T.LatheGeometry([[bore,-.016],[.013,-.016],[.013,.016],[bore,.016],[bore,-.016]]
+      .map(([r,y])=>new T.Vector2(r,y)),24);
+    const clamp=new T.Mesh(sleeve,frame);clamp.name='ceramic label post collar';
+    clamp.position.set(px,0,pz);owned.add(sleeve);name.add(clamp);
+    const arm=-px-.008;
+    box('actual label support reaches the existing rear rail',name,arm,.024,.014,frame,-arm/2,0,-.0155);
+    box('solid ceramic apparatus identity plate',name,.400,.134,.017,dark,0,0,0);
+    const c=makeCanvas();c.width=384;c.height=118;
     const a=c.getContext('2d');a.fillStyle='#dfe3ce';a.fillRect(0,0,c.width,c.height);a.fillStyle='#26423e';
-    a.font='700 58px system-ui,sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillText(labels[mode],192,49);
+    a.font='700 86px system-ui,sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillText(labels[mode],192,60);
     const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;owned.add(texture);
     const mat=new T.MeshBasicMaterial({map:texture});owned.add(mat);
-    const geometry=new T.PlaneGeometry(.301,.068),label=new T.Mesh(geometry,mat);
-    label.name='visible actual identity '+mode;label.position.z=.00855;owned.add(geometry);name.add(label);
+    // An 8 mm enamel insert sits on the backing. Only its front bears ink.
+    const label=box('visible actual identity '+mode,name,.384,.118,.008,mat,0,0,.0125);
+    const {normal,uv}=label.geometry.attributes;
+    for(let i=0;i<uv.count;i++)if(normal.getZ(i)!==1)uv.setXY(i,.02,.02);
    }
    stage.traverse(o=>{if(o.isMesh)o.userData.keepInstanceTransform=true;});
    let q=null,key=null;

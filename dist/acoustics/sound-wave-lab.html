@@ -5,12 +5,13 @@
 <div class="lab" id="sw-lab">
 <section class="stage" aria-label="两轨共享刻度的波形">
 <div class="toolbar stage-tools"><h2>音调和振幅</h2><div id="sw-view-tools" class="row model-tabs" role="group" aria-label="展示" hidden><button type="button" id="sw-physical" aria-pressed="false">器材</button><button type="button" id="sw-coil" aria-pressed="false" title="放大原音圈、引线与磁极；可转动，也可拖动相位观察">音圈特写</button><button type="button" id="sw-wave" aria-pressed="true">波形</button></div><div class="row presets"><button type="button" id="sw-frequency-case">只改频率</button><button type="button" id="sw-amplitude-case">只改振幅</button><button type="button" id="sw-timbre-case" aria-pressed="false">比音色</button></div><div class="row observation"><label for="sw-windowMs">观察窗</label><select id="sw-windowMs"><option value="5">5 ms</option><option value="10" selected>10 ms</option><option value="20">20 ms</option></select><button id="sw-exit-full" type="button" hidden>退出全屏</button></div></div>
-<div id="sw-model" class="model-tray" hidden><canvas id="sw-canvas" tabindex="0" aria-label="扬声器和模型麦克风。可拖动环视，或用方向键旋转。"></canvas><span id="sw-visual-note" class="model-science-note">膜片慢动作示意 · 未录音</span></div>
+<div id="sw-model" class="model-tray" hidden><canvas id="sw-canvas" tabindex="0" aria-label="扬声器和模型麦克风。可拖动环视，或用方向键旋转。"></canvas></div>
 <div id="sw-phase-tools" class="phase-tools" hidden>
   <select id="sw-phase-track" aria-label="手动看膜片的轨道"><option value="a" selected>A 轨</option><option value="b">B 轨</option></select>
   <input id="sw-phase" type="range" min="0" max="360" step="1" value="0" aria-label="膜片相位，无声手动观察" aria-valuetext="0 度，平衡位">
   <output id="sw-phase-read" for="sw-phase sw-phase-track" aria-live="off" title="无声观察；数值是相对位移，不是毫米"><span id="sw-phase-angle">相位 0°</span><span id="sw-phase-offset">平衡位</span></output>
   <div class="scope-tools"><button id="sw-scope-run" type="button" title="用原膜片无声慢放当前观察窗；暂停后可切换 A、B 对照同一时刻">慢放此窗</button><output id="sw-scope-read" aria-live="off"></output></div>
+  <span id="sw-visual-note" class="model-science-note">膜片慢动作示意 · 未录音</span>
 </div>
 <div id="sw-diagram"></div></section>
 <aside class="panel" aria-label="对照参数">

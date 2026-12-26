@@ -161,3 +161,6 @@ html:not(.lesson-embedded) body.optics-workbench.has-mirror-quick .bench:not(:fu
  .optics-workbench.has-mirror-quick #mirror-quick .param-head label{font-size:.8rem;white-space:nowrap}
  .optics-workbench.has-mirror-quick #mirror-quick .param-head .unit{font-size:.65rem}
 }
+
+/* Match the receiver planner’s real minimum on a short observation viewport. */
+#optical-bench #viewport[data-receiver-read]{min-height:300px}

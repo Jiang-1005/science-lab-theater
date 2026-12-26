@@ -13,19 +13,21 @@
 <section class="theater" aria-label="轨道双车三维碰撞">
 <div class="tools cameras">
 <div class="buttons" role="group" aria-label="观察机位">
-<button id="cc-orbit" type="button" aria-pressed="true">自由 3D</button><button id="cc-front" type="button" aria-pressed="false">正侧</button><button id="cc-top" type="button" aria-pressed="false">俯视</button>
+<button id="cc-orbit" type="button" aria-pressed="true">自由 3D</button><button id="cc-front" type="button" aria-pressed="false" title="正侧全轨、未发车时可沿轨拖车，对称调整两车初距">正侧</button><button id="cc-top" type="button" aria-pressed="false">俯视</button>
 <button id="cc-framing" type="button" aria-pressed="false">全轨</button><button id="cc-view-reset" type="button">复位视角</button>
 </div><div class="buttons screen"><button id="cc-full-tools" aria-pressed="false" type="button" hidden>显示参数</button><button id="cc-exit" type="button" hidden>退出全屏</button></div></div>
-<div class="viewport" id="cc-viewport"><canvas id="cc-canvas" tabindex="0" aria-label="拖动或用方向键观察两辆小车；轻点车身调质量或初速度"></canvas>
+<div class="viewport" id="cc-viewport"><canvas id="cc-canvas" tabindex="0" aria-label="拖动或用方向键观察两辆小车；轻点车身调质量或初速度；正侧全轨未运行时沿轨拖动车身，对称调整两车初距"></canvas>
 <div id="cc-fallback" hidden><p>3D 不可用 · 轨道示意</p><svg role="img" id="cc-fallback-track" viewBox="0 0 640 142" preserveAspectRatio="xMidYMid meet"><line x1="16" y1="105" x2="624" y2="105" stroke="#789ca0" stroke-width="5"></line><path d="M40 95V114M320 95V114M600 95V114" stroke="#456875" stroke-width="2"></path><g id="cc-svg-a"><rect x="-24" y="64" width="48" height="33" rx="7" fill="#993f19"></rect><g fill="#344e48" aria-hidden="true"><circle cx="-15.32" cy="96.82" r="5.68"></circle><circle cx="15.32" cy="96.82" r="5.68"></circle><g fill="#b7cbc5"><circle cx="-15.32" cy="96.82" r="1.8"></circle><circle cx="15.32" cy="96.82" r="1.8"></circle></g></g><text x="0" y="86" fill="white" text-anchor="middle" font-size="19">A</text></g><g id="cc-svg-b"><rect x="-24" y="64" width="48" height="33" rx="7" fill="#126760"></rect><g fill="#344e48" aria-hidden="true"><circle cx="-15.32" cy="96.82" r="5.68"></circle><circle cx="15.32" cy="96.82" r="5.68"></circle><g fill="#b7cbc5"><circle cx="-15.32" cy="96.82" r="1.8"></circle><circle cx="15.32" cy="96.82" r="1.8"></circle></g></g><text x="0" y="86" fill="white" text-anchor="middle" font-size="19">B</text></g></svg></div></div>
 
 <div class="timeline">
 <div id="cc-overview" class="readouts" role="group" aria-label="两车速度、系统总动量和总动能">
 <article class="read-a"><div class="quantity"><b>A</b><span id="cc-ma">1 kg</span><small>m/s</small></div>
 <div class="value"><span id="cc-va-before" hidden></span><output id="cc-va" aria-live="off">0</output></div>
+<div class="centre-reading"><span>中心 x</span><span class="centre-position"><output id="cc-xa" aria-live="off">—</output> m</span></div>
 <button class="edit-cart" id="cc-edit-a" type="button" aria-controls="cc-tune" aria-expanded="false" aria-label="调整 A 车质量与初速度" title="调整 A 车质量与初速度"></button></article>
 <article class="read-b"><div class="quantity"><b>B</b><span id="cc-mb">1 kg</span><small>m/s</small></div>
 <div class="value"><span id="cc-vb-before" hidden></span><output id="cc-vb" aria-live="off">0</output></div>
+<div class="centre-reading"><span>中心 x</span><span class="centre-position"><output id="cc-xb" aria-live="off">—</output> m</span></div>
 <button class="edit-cart" id="cc-edit-b" type="button" aria-controls="cc-tune" aria-expanded="false" aria-label="调整 B 车质量与初速度" title="调整 B 车质量与初速度"></button></article>
 <article><div class="quantity">总动量<small>kg·m/s</small></div>
 <div class="value"><span id="cc-p-before" hidden></span><output id="cc-p" aria-live="off">0</output></div></article>
@@ -44,7 +46,7 @@
 <button id="cc-e0" type="button" aria-pressed="false" title="完全非弹性碰撞">e = 0</button>
 <button id="cc-e1" type="button" aria-pressed="true" title="弹性碰撞">e = 1</button></div>
 <span id="cc-custom-e" hidden></span>
-<output id="cc-now" aria-live="off">0 s</output><span id="cc-phase" role="status"></span><span id="cc-live-gap">缓冲端间隙 2 m</span>
+<output id="cc-now" aria-live="off">0 s</output><span id="cc-phase" role="status"></span><span id="cc-live-gap">缓冲端间隙 2 m</span><button id="cc-vector-kind" type="button" hidden disabled aria-pressed="false" title="箭长表示所选量的大小，A、B 使用同一固定尺度；点击切换速度与动量">速度箭 m/s</button>
 </div></div>
 <p id="cc-transport-status" class="hint" role="status"></p>
 <div id="cc-tune" class="tuning" role="group" aria-label="快调发车条件" hidden>

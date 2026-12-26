@@ -198,8 +198,8 @@
         c.fillStyle=major?ink:guide;
         c.fillRect(w*(major?.653:.787),y-(major?3:2),w*(major?.315:.181),major?6:4);
         if(major){
-          c.textAlign='right';c.textBaseline=g===0?'bottom':'middle';c.font='700 55px '+digit;
-          c.fillText(String(g),w*.615,g===0?y+3:y,w*.61);
+          c.textAlign='right';c.textBaseline=g===0?'bottom':'middle';c.font='700 72px '+digit;
+          c.fillText(String(g),w*.615,g===0?y+3:g===CAP?y+6:y,w*.61);
         }
       }
     });
@@ -923,7 +923,7 @@
         const c=map.image;paint(c.getContext('2d'),c.width,c.height,trace);map.needsUpdate=true;
       };
     }
-    let w=1,h=1,dpr=0,dead=false,last=null,oldShow=true;
+    let w=1,h=1,dpr=0,dead=false,last=null,oldShow=true,receipt=null,parked=false,lost=false;
     let order=['feed','filter','filtrate'];
     const aim=[-.5,4.91,0],shift=new T.Vector3(),point=new T.Vector3(),look=new T.Vector3(),anchor=new T.Vector3();
     function fit(o){
@@ -1012,12 +1012,54 @@
         anchor.set(slots[i]*px,f-row*px,-9).applyMatrix4(cam.matrixWorld);n.position.copy(anchor);n.scale.set(labelW*px,labelH*px,1);
       }
     }
+    // Hardware picks belong to the last real frame on this canvas. Model
+    // updates alone (including a new camera and moved receiver) do not make
+    // an invisible handle tappable.
+    const doc=canvas.ownerDocument||root.document;
+    function retire(){receipt=null;}
+    function surface(gl){
+      const r=canvas.getBoundingClientRect?.();
+      // The actual target must be the backing configured for this canvas.
+      // Two self-consistent tiny positive buffer sizes are not its full view.
+      const backingW=Math.floor(w*dpr),backingH=Math.floor(h*dpr);
+      if(dead||parked||lost||canvas.hidden===true||doc?.hidden===true||
+         !gl||gl.isContextLost?.()||renderer.domElement!==canvas||gl.canvas!==canvas||renderer.getRenderTarget?.()||
+         !Number.isFinite(dpr)||dpr<=0||backingW<=0||backingH<=0||
+         canvas.width!==backingW||canvas.height!==backingH||
+         gl.drawingBufferWidth!==backingW||gl.drawingBufferHeight!==backingH||
+         ![r?.left,r?.top,r?.width,r?.height,gl.drawingBufferWidth,gl.drawingBufferHeight].every(Number.isFinite)||
+         Math.round(r.width)!==w||Math.round(r.height)!==h||
+         w!==canvas.clientWidth||h!==canvas.clientHeight||w<=0||h<=0||
+         gl.drawingBufferWidth<=0||gl.drawingBufferHeight<=0)return null;
+      return [w,h,gl.drawingBufferWidth,gl.drawingBufferHeight].join('/');
+    }
+    function presented(){
+      const current=receipt,gl=renderer.getContext?.();
+      if(!current||current.gl!==gl||surface(gl)!==current.surface||
+         renderer.info?.render?.frame!==current.frame||!(renderer.info?.render?.triangles>0)||
+         !cam.matrixWorld.equals(current.world)||!cam.projectionMatrix.equals(current.lens)){
+        retire();return false;
+      }
+      return true;
+    }
+    function onHidden(){if(doc?.hidden===true)retire();}
+    function onPageHide(){parked=true;retire();}
+    function onPageShow(){parked=false;retire();}
+    function onLoss(){lost=true;retire();}
+    function onRestore(){lost=false;w=h=dpr=0;retire();}
+    doc?.addEventListener?.('visibilitychange',onHidden);
+    root.addEventListener?.('pagehide',onPageHide);root.addEventListener?.('pageshow',onPageShow);
+    canvas.addEventListener?.('webglcontextlost',onLoss);canvas.addEventListener?.('webglcontextrestored',onRestore);
     function render(o={}){
+      retire();
       const q=o.solution??o.snapshot;
-      if(dead||q?.ok!==true||!q.feed||!q.filter||!q.filtrate||!Array.isArray(q.batches))return;
+      if(dead||parked||lost||canvas.hidden===true||doc?.hidden===true||
+         q?.ok!==true||!q.feed||!q.filter||!q.filtrate||!Array.isArray(q.batches))return;
       const W=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,H=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
         px=Math.min(root.devicePixelRatio||1,W>=850?1.43:1.63);
       if(W!==w||H!==h||px!==dpr){w=W;h=H;dpr=px;renderer.setPixelRatio(px);renderer.setSize(w,h,false);}
+      const gl=renderer.getContext?.(),surfaceKey=surface(gl);
+      if(!surfaceKey){w=h=dpr=0;return;}
       const show=o.showParticles!==false,p0=q.params.progress;
       downstream.g.position.z=o.receiverOut===true&&o.showTransfer!==true&&q.filtrate.containsLiquid?drawerTravel:0;
       poreComparator(q,show,o.compareBatch);
@@ -1038,7 +1080,13 @@
       drip.userData={illustrationOnly:true,notAFlowRate:true,active,positionBasedOnProgress:p0,phase};
       scene.userData={progress:p0,solidShownOnly:show,hasDissolvedSaltParticles:false,clarityIsNotPurity:true,
         noCloggingSimulation:true,noFlowRateSimulation:true,relativeLiquidCapacityG:CAP};
-      fit(o);renderer.render(scene,cam);
+      fit(o);
+      const before=renderer.info?.render?.frame;
+      renderer.render(scene,cam);
+      const frame=renderer.info?.render?.frame;
+      if(!Number.isSafeInteger(before)||!Number.isSafeInteger(frame)||frame<=before||
+         !(renderer.info?.render?.triangles>0)||renderer.getContext?.()!==gl||surface(gl)!==surfaceKey)return;
+      receipt={gl,surface:surfaceKey,frame,world:cam.matrixWorld.clone(),lens:cam.projectionMatrix.clone()};
       // Relay the existing trace qualification only when it moved out of
       // the scene, and only after the same apparatus submitted the trace.
       if(!ledger.visible&&(feedTrace||filterTrace.visible||filtrateTrace))
@@ -1047,7 +1095,7 @@
     const pumpRay=new T.Raycaster(),pointerNdc=new T.Vector2(),hits=[];
     function hitPart(clientX,clientY,part){
       const rect=canvas.getBoundingClientRect?.();
-      if(dead||!last||!rect||!(rect.width>0&&rect.height>0)||
+      if(!presented()||!last||!rect||!(rect.width>0&&rect.height>0)||
           w!==canvas.clientWidth||h!==canvas.clientHeight||
           !Number.isFinite(clientX)||!Number.isFinite(clientY))return false;
       pointerNdc.set(2*(clientX-rect.left)/rect.width-1,1-2*(clientY-rect.top)/rect.height);
@@ -1069,7 +1117,11 @@
       return !blocked;
     }
     function destroy(){
-      if(dead)return;dead=true;saved.forEach(a=>a.dispose());saved.clear();scene.clear();renderer.dispose();
+      if(dead)return;dead=true;retire();
+      doc?.removeEventListener?.('visibilitychange',onHidden);
+      root.removeEventListener?.('pagehide',onPageHide);root.removeEventListener?.('pageshow',onPageShow);
+      canvas.removeEventListener?.('webglcontextlost',onLoss);canvas.removeEventListener?.('webglcontextrestored',onRestore);
+      saved.forEach(a=>a.dispose());saved.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';
     }
     return Object.freeze({render,destroy,hitGauge:(x,y)=>gaugePlate.parent.visible&&hitPart(x,y,gaugePlate),hitPump:(x,y)=>hitPart(x,y,head),hitReceiver:(x,y)=>hitPart(x,y,grip)});

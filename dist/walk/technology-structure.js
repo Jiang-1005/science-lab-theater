@@ -13,27 +13,90 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  }
  const roofY=x=>x<ridgeX?eave+(ridge-eave)*(x+X)/(ridgeX+X):ridge-(ridge-eave)*(x-ridgeX)/(X-ridgeX);
  const face=(a,b,lo0,hi0,m,n)=>box(b-a,hi0-lo0,wallT,(a+b)/2,(lo0+hi0)/2,Z-wallT/2,m,n);
+ // The timber exterior is a real layered wall within the former 250mm
+ // solid envelope. The old smooth interior face stays on its exact plane.
+ // Recess the structural infill, seat a separate thin dark sheathing skin,
+ // then mount boards with open vertical joints and real chamfered edges.
+ const layer=.066,skin=.006,boardDepth=.061,joint=.018,edge=.006,edgeDepth=.008;
+ const backing=M(0x785f48,.86,.02),mapDoc=g.document;
+ // Slight vertical fibre variation accompanies the real joints; it is not
+ // the joint itself or a fake relief. Three maps are shared by all boards.
+ if(mapDoc?.createElement)for(const [i,m] of panel.entries()){
+  const canvas=mapDoc.createElement('canvas');canvas.width=128;canvas.height=512;const c=canvas.getContext('2d');
+  if(!c)continue;
+  c.fillStyle='#fbf8f3';c.fillRect(0,0,128,512);
+  let seed=192837+i*9059;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  for(let j=0;j<88;j++){
+   const u=random()*128,phase=random()*Math.PI*2,drift=.45+random()*1.6;
+   c.strokeStyle='rgba(116,80,51,'+(.014+random()*.042)+')';c.lineWidth=.32+random()*.66;
+   c.beginPath();for(let y=0;y<=512;y+=8){
+    const x=u+drift*Math.sin(y*.018+phase)+.37*Math.sin(y*.038+phase*.7);
+    if(y===0)c.moveTo(x,y);else c.lineTo(x,y);
+   }c.stroke();
+  }
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;m.map=tex;m.needsUpdate=true;
+ }
+ const boardShapes=new Map();
+ function boardGeometry(width,height){
+  const key=width+'|'+height;if(boardShapes.has(key))return boardShapes.get(key).clone();
+  const x=width*.5,e=Math.min(edge,width*.16),outline=new T.Shape([
+   [-x,boardDepth],[x,boardDepth],[x,edgeDepth],[x-e,0],[-x+e,0],[-x,edgeDepth]
+  ].map(([u,v])=>new T.Vector2(u,v)));
+  const geom=new T.ExtrudeGeometry(outline,{depth:height,bevelEnabled:false,steps:1});
+  geom.rotateX(-Math.PI/2);geom.translate(0,-height*.5,0);
+  const p=geom.getAttribute('position'),n=geom.getAttribute('normal'),uv=geom.getAttribute('uv');
+  for(let j=0;j<p.count;j++){
+   const u=Math.abs(n.getX(j))>.97?(p.getZ(j)+boardDepth)/boardDepth:.5+p.getX(j)/width,
+     v=Math.abs(n.getY(j))>.97?(p.getZ(j)+boardDepth)/boardDepth:.5+p.getY(j)/height;
+   uv.setXY(j,u,v);
+  }
+  boardShapes.set(key,geom);return geom.clone();
+ }
+ function clad(a,b,low,high,yaw,outer,n,baseFinish){
+  const width=b-a,h=high-low,mid=(a+b)*.5,cy=(low+high)*.5,c=Math.cos(yaw),s=Math.sin(yaw),
+    point=(u,y,depth)=>[c*u+s*(outer-depth),y,-s*u+c*(outer-depth)],
+    block=(u0,u1,y0,y1,deep,near,mat,label)=>{
+     if(u1<=u0||y1<=y0)return;
+     const p=point((u0+u1)*.5,(y0+y1)*.5,(deep+near)*.5);
+     const o=box(u1-u0,y1-y0,deep-near,...p,mat,label);o.rotation.y=yaw;return o;
+    };
+  block(a,b,low,high,wallT,layer,wall,n);
+  block(a,b,low,high,layer,layer-skin,backing,'timber exterior continuous seated sheathing');
+  // The two existing stone side pads and eaves already close these joints.
+  // On the end walls the matching visible sill and top fascia complete the
+  // layer without altering any aperture or its original jamb/beam.
+  const side=Math.abs(s)>.5,bottom=low===0?Math.min(high,.35):low,top=high===3.34?Math.max(bottom,3.24):high;
+  if(baseFinish&&bottom>low)block(a,b,low,bottom,boardDepth,0,stone,'solid matching timber facade masonry plinth');
+  if(!side&&top<high)block(a,b,top,high,boardDepth,0,beamWood,'solid timber facade upper closure rail');
+  if(top<=bottom)return;
+  const count=Math.max(1,Math.round(width/.245)),pitch=width/count,actualJoint=Math.min(joint,pitch*.18),each=pitch-actualJoint;
+  for(let i=0;i<count;i++){
+   const u=a+(i+.5)*pitch,p=point(u,(bottom+top)*.5,0),
+     variation=((i*7+Math.round(outer*10)+Math.round(a*23))%3+3)%3,
+     o=put(boardGeometry(each,top-bottom),panel[variation],
+       'seated vertical timber weather board with chamfered arris',...p);
+   o.rotation.y=yaw;
+  }
+ }
  box(w,.10,d,0,-.059,0,stone,'timber workshop buried floor datum');
  for(const s of [-1,1]){
-  box(wallT,3.34,d-wallT*2,s*(X-wallT/2),1.67,0,wall,'infill side wall seated inside end frames');
+  clad(-Z+wallT,Z-wallT,0,3.34,s*Math.PI/2,X,'infill side wall seated inside end frames',false);
   box(.27,.35,d-.06,s*(X-.114),.175,0,stone,'mechanical foundation side pad');
  }
- box(w,3.34,wallT,0,1.67,-Z+wallT/2,wall,'solid rear workshop wall');
- face(-X,-doorHalf,0,3.34,wall,'left wood wall continuous substrate');
- face(doorHalf,L,0,3.34,wall,'pier between door and controls window');
+ clad(-X,X,0,3.34,Math.PI,Z,'solid rear workshop wall',true);
+ clad(-X,-doorHalf,0,3.34,0,Z,'left wood wall continuous substrate',true);
+ clad(doorHalf,L,0,3.34,0,Z,'pier between door and controls window',true);
  face(L,R,0,lo,stone,'solid wall below demonstration window');
- face(L,R,hi,3.34,wall,'solid wall above demonstration window');
- face(R,X,0,3.34,wall,'front right wall return');
+ clad(L,R,hi,3.34,0,Z,'solid wall above demonstration window',false);
+ clad(R,X,0,3.34,0,Z,'front right wall return',true);
  face(-doorHalf,doorHalf,doorTop,3.34,beamWood,'real header above original portal');
+ // The temporary unsubmitted profile templates are not owned by the scene.
+ for(const geom of boardShapes.values())geom.dispose();boardShapes.clear();
  for(const s of [-1,1]){
   box(.151,doorTop,.31,s*(doorHalf+.082),doorTop/2,Z-.043,oak,'actual timber entrance jamb outside clearance');
   box(.19,.23,.31,s*(doorHalf+.112),.115,Z-.050,stone,'entrance jamb stone socket');
  }
  box(2.2,.024,.29,0,-.004,Z-.035,stone,'8mm near-flush threshold');
- for(let i=0;i<13;i++){
-  const x=-4.27+i*.221;
-  box(.197,2.57,.061,x,1.74,Z-.029,panel[i%3],'real wood board with physical face joint');
- }
  const ww=R-L,hh=hi-lo,mx=(L+R)/2,my=(lo+hi)/2;
  box(ww+.10,.081,.28,mx,lo-.035,Z-.083,oak,'full timber window sill');
  box(ww+.10,.09,.29,mx,hi+.041,Z-.074,oak,'full timber window head');

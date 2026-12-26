@@ -1068,14 +1068,21 @@
       cam.top=y+span;cam.bottom=y-span;cam.right=x+span*ratio;cam.left=x-span*ratio;
       cam.updateProjectionMatrix();
     }
+    const display=root.ChemistryPresentation.create(renderer,canvas);
+    let ionView=null;
     function render(options={}){
       if(disposed)return;
       const o=options||{};
       const cw=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const ch=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
       const pr=Math.min(cw>1080?1.5:2,root.devicePixelRatio||1);
-      if(w!==cw||h!==ch||dpr!==pr){
+      if(w!==cw||h!==ch||dpr!==pr||canvas.width!==Math.floor(cw*pr)||canvas.height!==Math.floor(ch*pr)){
         w=cw;h=ch;dpr=pr;renderer.setPixelRatio(pr);renderer.setSize(w,h,false);
+      }
+      if(o.samples&&root.SaltSamples&&o.showResults&&!o.motion){
+        pickFrame=null;
+        ionView??=root.SaltSamples.create(T);
+        return ionView.render(display,o.samples,o.camera,w,h,pr);
       }
       arrange(o);
       const armed=o.armedVessel||null,charge=o.armedWater||null;
@@ -1083,8 +1090,10 @@
         rest('supply',charge); // the measured off-scale input, never alter A/B or the cumulative ledger
       frame(o.camera,o.view);
       for(const k of ['a','b','waste','supply'])cups[k].mark(!o.motion&&k===armed);
-      pickFrame=null;renderer.render(scene,cam);
+      pickFrame=null;
+      if(!display.submit(scene,cam,w,h,pr))return false;
       if(!o.motion&&o.view==='orbit'&&canvas.clientWidth>0&&canvas.clientHeight>0)pickFrame={rig:o.camera,state:o.state,armed,charge};
+      return true;
     }
     // Raycast the visible, presented geometry, not a projected bounding
     // circle: a rear vessel behind a larger cup or the bench is not chosen.
@@ -1096,7 +1105,7 @@
     function visible(o){for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;}
     function vesselAt(x,y,rig,state,armed,charge){
       const r=canvas.getBoundingClientRect?.();
-      if(disposed||!pickFrame||pickFrame.rig!==rig||pickFrame.state!==state||pickFrame.armed!==armed||pickFrame.charge!==charge||!r||
+      if(disposed||!pickFrame||!display.current()||pickFrame.rig!==rig||pickFrame.state!==state||pickFrame.armed!==armed||pickFrame.charge!==charge||!r||
          !Number.isFinite(x+y)||!(r.width>0&&r.height>0)||Math.abs(w-canvas.clientWidth)>.51||Math.abs(h-canvas.clientHeight)>.51||
          Math.abs(r.width-w)>.51||Math.abs(r.height-h)>.51)return undefined;
       const sx=(x-r.left)/r.width,sy=(y-r.top)/r.height;
@@ -1114,7 +1123,7 @@
     }
     function destroy(){
       if(disposed)return;disposed=true;
-      fx?.dispose();resources.forEach(a=>a.dispose());resources.clear();scene.clear();renderer.dispose();
+      display.destroy();ionView?.dispose();fx?.dispose();resources.forEach(a=>a.dispose());resources.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=oldBG;
     }
     return Object.freeze({render,destroy,waterPose,vesselAt});

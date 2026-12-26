@@ -13,9 +13,10 @@
   let state=C.initial(settings), target=state.hand, chartSamples=[state], rows=[], measurement=null,presentedWindow=null,recordedWindow=null;
   let nextSample=0,lastPlot=-1,frame=0,lastTs=null,sim=false,auto=false,vectors=false,drag=null,idleSince=null,lastPaint=-Infinity;
   let camera={...START}, scene=null, view='orbit';const orbitPointers=new Map();
+  let handPageActive=true,handPresentation=null;
   try{scene=O?(globalThis.FrictionStage?.create(canvas)??null):null;}catch(_){}
   if(!scene)view='side';
-  let weightPointer=null;
+  let weightPointer=null,weightGrip=null;
   const canLoad=()=>!!scene&&view==='orbit'&&!sim&&!auto&&state.t===0&&state.mode==='rest'&&!document.hidden;
   const surfaces=k=>C.profiles[k]?.name??k;
   const bands={
@@ -81,10 +82,22 @@
   function retireWindow(){
     measurement=null;presentedWindow=null;lastPlot=-1;el('record').disabled=true;
   }
+  function surfaceRect(){
+    const surface=scene?canvas:diagram,r=surface.getBoundingClientRect?.();
+    return !surface.hidden&&!surface.hasAttribute?.('hidden')&&r&&[r.left,r.top,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0?
+      [r.left,r.top,r.width,r.height]:null;
+  }
+  const sameSurface=(a,b)=>!!a&&!!b&&a.every((v,i)=>v===b[i]);
+  const handDpr=()=>globalThis.devicePixelRatio||1;
+  function rememberHand(){
+    const r=surfaceRect();handPresentation=handPageActive&&!document.hidden&&r?
+      {stage:scene,view,camera,rect:r,dpr:handDpr(),hand:state.hand,mass:state.mass,surface:state.surface,x:state.x}:null;
+  }
   function render(){
-    drawPlot();sync();
-    if(scene){try{scene.render({state,camera,view,vectors});}catch(_){stop();try{scene.destroy();}catch(__){}scene=null;view='side';sync();fallback();}}
-    else fallback();
+    drawPlot();sync();handPresentation=null;
+    if(scene){try{scene.render({state,camera,view,vectors});rememberHand();}
+      catch(_){stop();try{scene.destroy();}catch(__){}scene=null;view='side';sync();fallback();rememberHand();}}
+    else{fallback();rememberHand();}
   }
   function sample(){
     if(state.t+1e-8>=nextSample||state.mode==='end'){
@@ -119,7 +132,7 @@
   function queue(){if(!frame)frame=requestAnimationFrame(tick);}
   function begin(){sim=true;idleSince=null;queue();}
   function reinitialize(){
-    stop();
+    stop();handPresentation=null;
     auto=false;sim=false;
     lastTs=null;idleSince=null;nextSample=0;lastPlot=-1;
     state=C.initial(settings);target=state.hand;chartSamples=[state];retireWindow();recordedWindow=null;text('live','');lastPaint=-Infinity;queue();
@@ -131,31 +144,79 @@
   }
   function viewTo(v){stop();view=scene?v:'side';queue();}
   function point(e){return {x:e.clientX,y:e.clientY};}
+  function ownsHand(id){try{return viewport.hasPointerCapture?.(id)===true;}catch(_){return false;}}
+  function currentHand(d){
+    return handPageActive&&!document.hidden&&d.stage===scene&&d.view===view&&d.camera===camera&&d.dpr===handDpr()&&
+      sameSurface(d.rect,surfaceRect())&&state.mode!=='end';
+  }
+  function sameHandEvent(d,e){
+    return d.id===e.pointerId&&e.pointerType===d.type&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&e.timeStamp>=d.stamp;
+  }
+  // A lifted 250 g puck is only a preview. It changes the physical load when
+  // the same primary grip releases onto the original visible supporting face.
+  function currentWeight(d){
+    return !!d&&canLoad()&&document.visibilityState!=='hidden'&&currentHand(d)&&
+      d.mass===state.mass&&d.surface===state.surface&&d.x===state.x&&d.hand===state.hand;
+  }
+  const modifiedWeight=e=>e.ctrlKey||e.altKey||e.metaKey;
   function pointerStart(e){
     if(weightPointer!==null){if(e.pointerId!==weightPointer)stop();return;}
-    if(e.button!==0||drag||orbitPointers.size>=2||document.hidden||
+    if(drag){if(e.pointerId!==drag.id&&e.pointerType==='touch'&&drag.type==='touch')stop();return;}
+    if(e.button!==0||orbitPointers.size>=2||document.hidden||
       !Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
     const p=point(e), hit=scene?(!orbitPointers.size&&scene.pick?.(p.x,p.y)):e.target.closest?.('[data-grip]');
     if(!orbitPointers.size&&canLoad()&&scene.holdPuck?.(p.x,p.y)){
-      weightPointer=e.pointerId;queue();
+      const shown=handPresentation,id=e.pointerId;
+      // holdPuck found the actual top piece. If capture or the presented scene
+      // cannot be verified, restore THIS piece before any frame or mass change.
+      let good=currentWeight(shown)&&e.isPrimary===true&&e.buttons===1&&!modifiedWeight(e)&&
+        Number.isFinite(id)&&Number.isFinite(e.timeStamp)&&['mouse','touch','pen'].includes(e.pointerType);
+      if(good)try{viewport.setPointerCapture(id);good=ownsHand(id);if(good)viewport.focus({preventScroll:true});}
+      catch(_){good=false;}
+      if(!good||!ownsHand(id)||!currentWeight(shown)){
+        try{if(ownsHand(id))viewport.releasePointerCapture(id);}catch(_){}
+        scene?.cancelPuck?.();queue();return;
+      }
+      weightPointer=id;weightGrip={...shown,id,type:e.pointerType,stamp:e.timeStamp};queue();
     }else if(hit&&state.mode!=='end'){
-      drag={id:e.pointerId,p,target:state.hand};auto=false;syncAuto();scene?.beginDrag?.();
+      const shown=handPresentation;
+      if(!shown||!currentHand(shown)||shown.hand!==state.hand||e.isPrimary!==true||e.buttons!==1||
+        !Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||!['mouse','touch','pen'].includes(e.pointerType)||e.ctrlKey||e.altKey||e.metaKey)return;
+      try{viewport.setPointerCapture(e.pointerId);if(!ownsHand(e.pointerId))return;viewport.focus({preventScroll:true});}
+      catch(_){try{if(ownsHand(e.pointerId))viewport.releasePointerCapture(e.pointerId);}catch(__){}return;}
+      if(!ownsHand(e.pointerId)||!currentHand(shown)){try{if(ownsHand(e.pointerId))viewport.releasePointerCapture(e.pointerId);}catch(_){}return;}
+      drag={...shown,id:e.pointerId,p,target:shown.hand,type:e.pointerType,stamp:e.timeStamp,moved:false};
+      auto=false;syncAuto();scene?.beginDrag?.();
     }else if(scene&&view==='orbit')orbitPointers.set(e.pointerId,p);
     else return;
-    try{viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);}catch(_){}
+    if(!drag&&weightPointer===null)try{viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);}catch(_){}
     viewport.classList.add('active');e.preventDefault();
+  }
+  function dragTo(p){
+    const o=drag.p,denom=diagram.getScreenCTM?.()?.a;
+    const meters=scene?scene.railDelta?.(o.x,o.y,p.x,p.y):denom>0?(p.x-o.x)/(185*denom):null;
+    if(!Number.isFinite(meters)||(!drag.moved&&Math.abs(meters)<1e-10))return;
+    drag.moved=true;const next=clamp(drag.target+meters,config.handMin,config.handMax);
+    if(Math.abs(next-target)>1e-10)manual(next);
   }
   function pointerMove(e){
     const p=point(e);
-    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
-    if(weightPointer===e.pointerId){scene?.movePuck?.(p.x,p.y);queue();e.preventDefault();return;}
-    if(drag?.id===e.pointerId){
-      const o=drag.p,denom=diagram.getScreenCTM?.()?.a;
-      const meters=scene?scene.railDelta?.(o.x,o.y,p.x,p.y):denom>0?(p.x-o.x)/(185*denom):null;
-      const next=clamp(drag.target+meters,config.handMin,config.handMax);
-      if(Number.isFinite(meters)&&Math.abs(next-target)>1e-10)manual(next);
-      e.preventDefault();return;
+    if(weightPointer!==null&&weightPointer===e.pointerId){
+      const g=weightGrip;
+      if(!currentWeight(g)||!ownsHand(g.id)){stop();return;}
+      if(!sameHandEvent(g,e))return;
+      const ended=s=>s.buttons!==1||![-1,0].includes(s.button)||modifiedWeight(s);
+      if(ended(e)||e.getCoalescedEvents?.().some(s=>sameHandEvent(g,s)&&ended(s))||
+         !Number.isFinite(p.x)||!Number.isFinite(p.y)){stop();return;}
+      g.stamp=e.timeStamp;scene.movePuck(p.x,p.y);queue();e.preventDefault();return;
     }
+    if(drag?.id===e.pointerId){
+      if(!currentHand(drag)||!ownsHand(drag.id)){stop();return;}
+      if(!sameHandEvent(drag,e))return;
+      if(e.buttons!==1||![-1,0].includes(e.button)||e.ctrlKey||e.altKey||e.metaKey||!Number.isFinite(p.x)||!Number.isFinite(p.y)){stop();return;}
+      drag.stamp=e.timeStamp;dragTo(p);e.preventDefault();return;
+    }
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
     if(!orbitPointers.has(e.pointerId))return;
     const prior=orbitPointers.get(e.pointerId), second=[...orbitPointers].find(([id])=>id!==e.pointerId)?.[1];
     const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -167,10 +228,25 @@
     const release=[], id=e?.pointerId;
     let mass=null;
     if(weightPointer!==null&&(id===undefined||weightPointer===id)){
-      if(commit&&canLoad())mass=scene.dropPuck?.(e.clientX,e.clientY);
-      release.push(weightPointer);weightPointer=null;scene?.cancelPuck?.();queue();
+      if(e?.type==='lostpointercapture'&&ownsHand(weightPointer))return;
+      if(commit&&currentWeight(weightGrip)&&ownsHand(weightPointer)){
+        if(!sameHandEvent(weightGrip,e))return;
+        if(e.button===0&&e.buttons===0&&!modifiedWeight(e)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY))
+          mass=scene.dropPuck?.(e.clientX,e.clientY);
+      }
+      release.push(weightPointer);weightPointer=null;weightGrip=null;scene?.cancelPuck?.();queue();
     }
-    if(drag&&(id===undefined||drag.id===id)){release.push(drag.id);drag=null;scene?.endDrag?.();queue();}
+    if(drag&&(id===undefined||drag.id===id)){
+      // Only the actual current pull lease can submit the final position.
+      // Use the same normal manual command/solver before unlocking the real
+      // fixed projection; do not fabricate a step or advance the clock.
+      if(e?.type==='lostpointercapture'&&ownsHand(drag.id))return;
+      if(commit&&currentHand(drag)&&ownsHand(drag.id)){
+        if(!sameHandEvent(drag,e))return;
+        const p=point(e);if(e.button===0&&e.buttons===0&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&Number.isFinite(p.x)&&Number.isFinite(p.y))dragTo(p);
+      }
+      release.push(drag.id);drag=null;scene?.endDrag?.();queue();
+    }
     for(const pid of orbitPointers.keys())if(id===undefined||id===pid){orbitPointers.delete(pid);release.push(pid);}
     if(!drag&&weightPointer===null&&!orbitPointers.size)viewport.classList.remove('active');
     for(const pid of release)try{if(viewport.hasPointerCapture?.(pid))viewport.releasePointerCapture(pid);}catch(_){}
@@ -202,8 +278,8 @@
   }
   for(const b of surfaceButtons)b.addEventListener('click',()=>{const k=b.dataset.frictionSurface;if(k!==settings.surface&&C.profiles[k]){settings.surface=k;reinitialize();}});
   for(const b of massButtons)b.addEventListener('click',()=>{const m=+b.dataset.frictionMass;if(m!==settings.mass){settings.mass=m;reinitialize();}});
-  el('hand').addEventListener('input',e=>manual(e.target.valueAsNumber));
-  el('auto').addEventListener('click',()=>{if(state.mode==='end')return;if(weightPointer!==null)stop();auto=!auto;syncAuto();retireWindow();begin();});
+  el('hand').addEventListener('input',e=>{if(drag)stop();manual(e.target.valueAsNumber);});
+  el('auto').addEventListener('click',()=>{if(state.mode==='end')return;if(weightPointer!==null||drag)stop();auto=!auto;syncAuto();retireWindow();begin();});
   el('reset').addEventListener('click',reinitialize);
   el('vectors').addEventListener('change',e=>{vectors=e.target.checked;lastPlot=-1;queue();});
   el('record').addEventListener('click',record);
@@ -220,11 +296,14 @@
   el('view-reset').addEventListener('click',()=>{camera={...START};viewTo('orbit');});
   el('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){text('live','此浏览器不支持页面内全屏。');}});
   el('exit-fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
-  document.addEventListener('fullscreenchange',()=>{el('exit-fullscreen').hidden=!document.fullscreenElement;queue();if(!document.fullscreenElement)el('fullscreen').focus({preventScroll:true});});
+  document.addEventListener('fullscreenchange',()=>{if(drag||weightPointer!==null)stop();handPresentation=null;el('exit-fullscreen').hidden=!document.fullscreenElement;queue();if(!document.fullscreenElement)el('fullscreen').focus({preventScroll:true});});
   viewport.addEventListener('pointerdown',pointerStart);viewport.addEventListener('pointermove',pointerMove);
   viewport.addEventListener('pointerup',e=>stop(e,true));
   for(const k of ['lostpointercapture','pointercancel'])viewport.addEventListener(k,stop);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&weightPointer!==null)stop();});
+  document.addEventListener('visibilitychange',()=>{handPresentation=null;if(document.hidden){if(drag||weightPointer!==null)stop();}else queue();});
+  window.addEventListener('pagehide',()=>{handPageActive=false;handPresentation=null;if(drag||weightPointer!==null)stop();});
+  window.addEventListener('pageshow',()=>{handPresentation=null;handPageActive=true;queue();});
+  window.addEventListener('scroll',()=>{if(drag||(weightPointer!==null&&!sameSurface(weightGrip?.rect,surfaceRect())))stop();handPresentation=null;queue();},true);
   window.addEventListener('blur',()=>stop());
   viewport.addEventListener('keydown',e=>{
     if(weightPointer!==null){if(e.key==='Escape'){stop();e.preventDefault();}return;}
@@ -238,6 +317,6 @@
     e.preventDefault();if(drag||weightPointer!==null)return;
     camera=Z.magnify(camera,Math.exp(-clamp(e.deltaY,-210,210)*.002));queue();
   },{passive:false});
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();scene=null;view='side';queue();});
-  new ResizeObserver(()=>{stop();lastPlot=-1;queue();}).observe(viewport);sync();queue();
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();handPresentation=null;stop();scene=null;view='side';queue();});
+  new ResizeObserver(()=>{handPresentation=null;stop();lastPlot=-1;queue();}).observe(viewport);sync();queue();
 })();

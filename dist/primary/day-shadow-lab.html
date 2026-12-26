@@ -12,12 +12,13 @@
 <div class="bench">
 <section class="model" aria-label="带方位和直尺的杆影台">
   <div class="viewport" id="shadow-viewport" data-render-mode="2d">
-    <canvas id="shadow-canvas" hidden tabindex="-1" title="拨台面时刻盘调地方太阳时，提拉铜杆调杆高，拖空白处转动视角。" aria-label="三维杆影，拨动台面时刻盘调地方太阳时，或用时间滑条；沿铜杆上段提拉调杆高；拖空白处或用方向键转视角，加减键缩放，Home 回正。杆高也可用滑条调整。"></canvas>
+    <canvas id="shadow-canvas" hidden tabindex="-1" title="拨台面时刻盘调地方太阳时，提拉铜杆调杆高，拖空白处转动视角。展开量影尺后拖动尺端的橙色尺壳，自己对齐影尖。" aria-label="三维杆影，拨动台面时刻盘调地方太阳时，或用时间滑条；沿铜杆上段提拉调杆高；拖空白处或用方向键转视角，加减键缩放，Home 回正。杆高也可用滑条调整。量影尺展开时可直接拖动尺端；将焦点放在量影尺按钮，用左右键转向，上下键伸缩，按住 Shift 微调。双击尺端可近看，再双击返回。"></canvas>
     <div id="shadow-diagram" aria-label="二维杆影正投影"></div>
   </div>
     <div class="views" id="view-tools" hidden>
       <button id="view-front" type="button" aria-pressed="true">回正</button><button id="view-top" type="button" aria-pressed="false">北向俯视</button>
       <button id="view-light" type="button" aria-pressed="false" title="斜视时显示太阳光线与高度角示意">光线</button>
+      <button id="view-ruler" type="button" aria-pressed="false" title="0–60 cm。拖橙色尺端自己对齐影尖；焦点在按钮时，左右键摆尺，上下键伸缩，Shift 微调。按 R 或双击尺端近看，再按一次返回。">量影尺</button>
       <button id="zoom-out" type="button" aria-label="缩小模型">−</button><button id="zoom-in" type="button" aria-label="放大模型">＋</button>
     </div>
 </section>
@@ -51,6 +52,7 @@
 <script src="day-shadow-core.js"></script>
 <script src="day-shadow-evidence.js"></script>
 <script src="day-shadow-stage.js"></script>
+<script src="day-shadow-ruler.js"></script>
 <script src="day-shadow-lab.js"></script>
 <script src="../learning/map-return.js"></script>
 </body>

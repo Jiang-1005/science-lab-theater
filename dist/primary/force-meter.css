@@ -39,3 +39,18 @@
   max-height:max(300px,calc(100svh - 185px));
  }
 }
+
+
+/* Read the full exterior hook and its scale at a stable pixel ratio;
+   only the fixed SVG view is taller. On a phone let the teacher scroll
+   past the apparatus, except when actually holding the zero knob. */
+#fm-experiment:not(:fullscreen) .fm-view:has(> #fm-diagram:not([hidden])){
+ min-height:0;max-height:none;height:clamp(520px,calc(100svh - 100px),710px);
+ aspect-ratio:auto;flex:none;touch-action:pan-y;cursor:default;
+}
+.fm-view:has(> #fm-diagram:not([hidden])) [data-zero]{touch-action:none}
+@media(max-width:850px){
+ #fm-experiment:not(:fullscreen) .fm-view:has(> #fm-diagram:not([hidden])){
+  height:clamp(520px,155vw,650px);
+ }
+}

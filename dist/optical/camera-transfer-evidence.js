@@ -21,7 +21,9 @@
   const keys = ['u','s','f','a'];
 
   function ratio(v) {
-    if (typeof v !== 'string' || v.length > 300) return null;
+    // A radius derived from three 60-place factors can exceed 360
+    // characters when written as a reduced numerator/denominator.
+    if (typeof v !== 'string' || v.length > 400) return null;
     if (/^-?\d+\/\d+$/.test(v)) {
       const [a,b] = v.split('/').map(BigInt);
       return b > 0n ? [a,b] : null;
@@ -48,6 +50,30 @@
     return n.toFixed(digits).replace(/\.?0+$/, '');
   }
   const cm = (n,digits=3) => valueText(n,digits) + ' cm';
+  // Display the measured radius from the same rational used for the image.
+  // The binary approximation of 0.4875 falls just below the half-division.
+  function blurReading(q,compact=false) {
+    const pair=ratio(q.blurRadiusExact);
+    if (!pair || pair[0]<0n) return cm(q.blurRadius);
+    const [n,d]=pair;
+    if (!n) return '0 cm';
+    if (n*100n<d) {
+      if (compact && n*1000n<d) return '<0.001 cm';
+      if (!compact && q.blurRadius===0) return '很小但非零';
+      // At 10–100 µm the panel's 0.1 µm division is the journal's third
+      // significant digit. Round the exact ratio once, including ties.
+      let scaled=100000n*n, power=3;
+      while (scaled<100n*d) { scaled*=10n; power++; }
+      const units=(2n*scaled+d)/(2n*d);
+      if (compact) return String(units/10n)+'.'+String(units%10n)+' µm';
+      const carry=units===1000n;
+      const mantissa=carry?'1':String(Number(units)/100);
+      const exponent=String(carry?power-1:power).replace(/[0-9]/g, digit=>POW[digit]);
+      return mantissa+' × 10⁻'+exponent+' cm';
+    }
+    const divisions=(2000n*n+d)/(2n*d);
+    return String(Number(divisions)/1000)+' cm';
+  }
   function trueNonzero(n, exactVal) {
     const q = ratio(exactVal);
     return q ? q[0] !== 0n : n !== 0;
@@ -85,7 +111,7 @@
       near:['近似对准','倒立实像在镜头后 '+vText+'；刻度上近似对准，几何弥散不一定为零'],
       blur:['尚未对焦','倒立实像在镜头后 '+vText+'；感光面与像面不同位']
     };
-    const blurLabel = q.blurRadius === 0 && exactBlur ? '很小但非零' : cm(q.blurRadius);
+    const blurLabel = blurReading(q);
     const clippedPoint = Math.min(upper,lower) < -SENSOR_HALF || Math.max(upper,lower) > SENSOR_HALF;
     return {
       ok:true,u:q.u,s:q.s,f:q.f,a:q.a,v:q.v,kind:q.kind,state,rail,projectionScale:q.projectionScale,
@@ -106,7 +132,8 @@
   function caption(q) {
     const m = model(q);
     if (!m.ok) return '没有可保存的模型读数';
-    return '物距 '+cm(m.u)+' · 感光面 '+cm(m.s)+'\n焦距 '+cm(m.f)+' · 入瞳半径 '+cm(m.a)+'\n'+m.badge;
+    return '物距 '+cm(m.u)+' · 感光面 '+cm(m.s)+'\n焦距 '+cm(m.f)+' · 入瞳半径 '+cm(m.a)+'\n'+m.badge+
+      (m.frameStatus==='clipped'&&(m.state==='aligned'||m.state==='near')?' · 感光面接不全':'');
   }
 
   // Same x and y cm scales. Keyboard/table alternatives remain in the root controller.
@@ -191,11 +218,11 @@
   function sameField(a,b,k) {
     return order(a.exact[k],b.exact[k],a[k],b[k])===0;
   }
-  function aperturePair(records) {
+  function aperturePair(records,withIdentity=false) {
     if (!Array.isArray(records)) return null;
-    const list=records.map(q=>model(q?.solution??q)).filter(x=>x.ok);
+    const list=records.map((q,index)=>({reading:model(q?.solution??q),index})).filter(x=>x.reading.ok);
     for (let b=list.length-1;b>0;b--) for(let a=b-1;a>=0;a--) {
-      const x=list[a], y=list[b];
+      const x=list[a].reading, y=list[b].reading;
       if (!['u','s','f'].every(k=>sameField(x,y,k)) || sameField(x,y,'a')) continue;
       const pupilOrder=order(x.exact.a,y.exact.a,x.a,y.a);
       const [small,large]=pupilOrder<0?[x,y]:[y,x];
@@ -204,7 +231,10 @@
           (small.kind!=='parallel' && order(small.vExact,large.vExact,small.v,large.v)!==0)) continue;
       const blurOrder=order(small.blurExact,large.blurExact,small.blurRadius,large.blurRadius);
       if (blurOrder>0 || (small.exactBlur && large.exactBlur && blurOrder===0)) continue;
-      return {small,large,blurOrder};
+      // Retain the exact selected record identities, including duplicates
+      // and eviction. An optional receipt leaves the original pair API intact.
+      return withIdentity?{small,large,blurOrder,smallIndex:list[pupilOrder<0?a:b].index,
+        largeIndex:list[pupilOrder<0?b:a].index}:{small,large,blurOrder};
     }
     return null;
   }
@@ -214,19 +244,19 @@
     if (!host) return false;
     const m=model(solution);
     if (!m.ok) { host.innerHTML=''; return false; }
-    const pair=aperturePair(records);
+    const pair=aperturePair(records,true);
     const helper='<p style="margin:.4em 0;color:#345862">固定物距、感光面和焦距，只改入瞳。各留一张全幅，比较细条和像面。</p>';
     let panel='';
     if (pair) {
-      const {small,large,blurOrder}=pair;
-      const cols=r=>'<div style="padding:.56em .68em;background:#f4faf9;border:1px solid #c2d9d9;border-radius:.68em"><strong>'+e(cm(r.a))+'</strong><br>'+e(r.blurLabel)+'</div>';
+      const {small,large,blurOrder,smallIndex,largeIndex}=pair;
+      const cols=(r,mark)=>'<div style="padding:.56em .68em;background:#f4faf9;border:1px solid #c2d9d9;border-radius:.68em"><strong>'+mark+' '+e(cm(r.a))+'</strong><br>'+e(r.blurLabel)+'</div>';
       const blurNote=blurOrder<0?'小入瞳让单点弥散更小。':'此处两张都在理论像面上，单点几何弥散都是零。';
       const rounding=cm(small.a)===cm(large.a)||(blurOrder<0&&small.blurLabel===large.blurLabel)?
         '两组存在细小差异；按面板精度取值后可能显示相同。':'';
       const vNote=!showTheory?'想核对像位，打开「看理论像位」。':small.kind==='parallel'?'两张都没有有限的理论像位。':
         '两张的'+(small.kind==='virtual'?'虚像位置':'实像位置')+'相同，'+small.theory.split('；')[0]+'。';
-      panel='<div data-camera-aperture-comparison="true" style="line-height:1.45"><p style="margin:.45em 0;color:#345862">同物距、感光面、焦距 · 上：入瞳半径，下面：弥散半径</p>'+
-        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em">'+cols(small)+cols(large)+'</div>'+
+      panel='<div data-camera-aperture-comparison="true" data-camera-compare-small="'+smallIndex+'" data-camera-compare-large="'+largeIndex+'" style="line-height:1.45"><p style="margin:.45em 0;color:#345862">同物距、感光面、焦距 · 上：入瞳半径，下面：弥散半径</p>'+
+        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em">'+cols(small,'①')+cols(large,'②')+'</div>'+
         '<p style="margin:.6em 0 .28em">'+e(blurNote)+' '+e(rounding)+' '+e(vNote)+'</p></div>';
     }
     const html='<div style="font:inherit;color:#244956"><strong>两张画面对照</strong>'+ (panel||helper) +
@@ -234,5 +264,5 @@
     if (host.innerHTML!==html) host.innerHTML=html;
     return true;
   }
-  return Object.freeze({model,projectionKey,caption,diagramMarkup,renderDiagram,aperturePair,render,geometry:Object.freeze({LENS,AXIS,SCALE,SENSOR_HALF})});
+  return Object.freeze({model,blurReading,projectionKey,caption,diagramMarkup,renderDiagram,aperturePair,render,geometry:Object.freeze({LENS,AXIS,SCALE,SENSOR_HALF})});
 });

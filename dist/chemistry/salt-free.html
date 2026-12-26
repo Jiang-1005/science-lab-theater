@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#eef6f8"><title>盐水自由实验 · 科学实验剧场</title>
 <link rel="stylesheet" href="salt-lab.css"><link rel="stylesheet" href="salt-free.css">
 <script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
-<script defer src="salt-core.js"></script><script defer src="salt-custom.js"></script><script defer src="salt-custom-evidence.js"></script><script defer src="salt-fx.js"></script><script defer src="salt-custom-stage.js"></script><script defer src="salt-free.js"></script>
+<script defer src="chemistry-presentation.js"></script><script defer src="salt-samples.js"></script><script defer src="salt-core.js"></script><script defer src="salt-custom.js"></script><script defer src="salt-custom-evidence.js"></script><script defer src="salt-fx.js"></script><script defer src="salt-custom-stage.js"></script><script defer src="salt-free.js"></script>
 </head>
 <body>
 <a class="skip" href="#sf-experiment">跳到教具</a>
@@ -14,8 +14,17 @@
  <section class="experiment" id="sf-experiment" aria-label="可自定分杯与转移的盐水实验">
   <div class="workbench sf-bench">
    <section class="board" aria-label="A、B 两杯及操作台">
-    <div class="bar"><div class="tools" role="group" aria-label="视角"><button type="button" id="sf-orbit" aria-pressed="true">自由 3D</button><button type="button" id="sf-side" aria-pressed="false">正侧观察</button><button type="button" id="sf-view-reset">复位视角</button></div><span id="sf-angle" class="sf-angle" aria-label="视角读数"></span><span id="sf-hint" class="sf-pour-hint" aria-hidden="true">先点来源，再点接收杯</span><button type="button" id="sf-exit" hidden>退出全屏</button></div>
+    <div class="bar"><div class="tools" role="group" aria-label="视角"><button type="button" id="sf-orbit" aria-pressed="true">自由 3D</button><button type="button" id="sf-side" aria-pressed="false">正侧观察</button><button type="button" id="sf-view-reset">复位视角</button><button type="button" data-ions aria-pressed="false" hidden>比较离子</button></div><span id="sf-angle" class="sf-angle" aria-label="视角读数"></span><span id="sf-hint" class="sf-pour-hint" aria-hidden="true">先点来源，再点接收杯</span><button type="button" id="sf-exit" hidden>退出全屏</button></div>
     <div class="viewport" id="sf-viewport" tabindex="0" aria-label="盐水实验台"><canvas id="sf-canvas" aria-hidden="true"></canvas><svg id="sf-svg" role="img" aria-label="A、B 两杯质量对照" hidden></svg></div>
+        <div class="ion-card" hidden>
+          <div class="ion-readings"><strong data-a></strong><strong data-b></strong></div>
+          <div class="tools" role="group" aria-label="换算基准">
+            <button type="button" data-basis="equal" aria-pressed="true">折合每 10 g</button>
+            <button type="button" data-basis="whole" aria-pressed="false">整杯</button>
+            <span class="ion-na">Na⁺</span><span class="ion-cl">Cl⁻</span>
+          </div>
+          <p data-key></p>
+        </div>
    </section>
    <aside class="console" aria-label="操作、配制与分杯">
     <form class="sf-form sf-action-form" id="sf-operation-form" novalidate aria-label="操作烧杯">

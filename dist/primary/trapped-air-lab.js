@@ -9,11 +9,28 @@
     top:'倒扣杯和水箱，固定俯视。选择「自由 3D」后可环视。'};
   const starter=Object.freeze({azimuth:346,elevation:23,zoom:1,allowCrop:false});
   const nf=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,useGrouping:false}), format=x=>x>0&&x<.001?'<0.001':nf.format(x);
-  let q=C?.solve({...C.defaults,depth:0}), stage=null,camera={...starter},view='orbit',mode='sealed',raf=0,fullFrom=null;
+  let q=C?.solve({...C.defaults,depth:0}), stage=null,camera={...starter},view='orbit',mode='sealed',raf=0,fullFrom=null,paperFocus=false,waterFocus=false;
   let parkedStage=null,lossEpoch=0,restoredEpoch=-1,orbit=null;
-  let dirty=false,checked=false,prediction=null,records=[];
+  let dirty=false,checked=false,prediction=null,records=[],depthGrip=null,suppressDepthOrbit=false;
   const seen=new Set();
 
+  function syncTopTool(){
+    const top=g('top'),front=g('front'),available=view==='top'&&stage?.canPaperFocus?.()===true,
+      nearWater=view==='front'&&stage?.canWaterFocus?.()===true;
+    if(!available)paperFocus=false;
+    if(!nearWater)waterFocus=false;
+    const text=paperFocus?'回俯视':available?'看纸片':'俯视',
+      label=paperFocus?'返回原整箱俯视':available?'近看真实杯顶纸片':'从上面看',
+      frontText=waterFocus?'回平视':nearWater?'看杯口':'平视',
+      frontLabel=waterFocus?'返回原整器具平视':nearWater?'近看杯口附近水线':'平视水线',
+      sceneLabel=paperFocus?'同一倒扣杯的杯顶纸片近看，甲乙共用尺度；回俯视返回原视图。':
+        waterFocus?'同一杯口局部，甲乙共用尺度；通气时杯内水线可能在窗外。回平视或 Esc 返回，深度仍可用滑条调节。':canvasNames[view];
+    if(top.textContent!==text)top.textContent=text;
+    if(top.getAttribute('aria-label')!==label)top.setAttribute('aria-label',label);
+    if(front.textContent!==frontText)front.textContent=frontText;
+    if(front.getAttribute('aria-label')!==frontLabel)front.setAttribute('aria-label',frontLabel);
+    if(canvas.getAttribute('aria-label')!==sceneLabel)canvas.setAttribute('aria-label',sceneLabel);
+  }
   function showCurrentSection(){
     if(stage||!q?.ok)return;
     const source=g('evidence').querySelector('[data-tae-slot="diagram"]'), front=g('fallback-diagram');
@@ -22,6 +39,7 @@
   }
   function fallback(reason='平面剖面；仍可改变杯口深度。',keep=false){
     const focus=document.activeElement;
+    stopDepthGrip(false);
     if(raf){cancelAnimationFrame(raf);raf=0;}
     orbit?.cancel();
     if(keep){if(stage)parkedStage=stage;}
@@ -69,20 +87,23 @@
     const rect=canvas.getBoundingClientRect();
     if(!(rect.width>1&&rect.height>1&&canvas.clientWidth>1&&canvas.clientHeight>1)){canvas.hidden=true;return;}
     let valid=false;
-    try{valid=held.render({solution:q,camera,view,mode,showRelease:false})!==false;}catch(_){}
+    try{valid=held.render({solution:q,camera,view,mode,showRelease:false,paperFocus,waterFocus})!==false;}catch(_){}
     if(epoch!==lossEpoch||gl.isContextLost()){canvas.hidden=true;return;}
     if(!valid){fallback();return;}
     if([canvas.width,canvas.height,gl.drawingBufferWidth,gl.drawingBufferHeight].some(x=>Number.isFinite(x)&&x<=1)){canvas.hidden=true;return;}
-    stage=held;parkedStage=null;restoredEpoch=-1;g('fallback').hidden=true;viewport.dataset.renderMode='3d';
+    stage=held;parkedStage=null;restoredEpoch=-1;g('fallback').hidden=true;viewport.dataset.renderMode='3d';syncTopTool();
     [...views.map(g),g('mode')].forEach(n=>{n.disabled=false;});turns.forEach(n=>{n.disabled=view!=='orbit';});
     const deg=n=>Math.round((n+360)%360)%360;
     g('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
   }
   function paintStage(){
-    if(document.hidden)return;
+    if(document.hidden){stopDepthGrip(false);return;}
     if(!stage){resumeStage();return;}
     try{
-      if(stage.render({solution:q,camera,view,mode,showRelease:false})===false){fallback();return;}
+      if(depthGrip&&!sameDepthSurface())stopDepthGrip(false);
+      if(stage.render({solution:q,camera,view,mode,showRelease:false,holdDepthFrame:!!depthGrip,paperFocus,waterFocus})===false){fallback();return;}
+      syncTopTool();
+      if(depthGrip&&!stage.depthPresented?.(q)){fallback('3D 暂时中断；平面剖面仍可观察。');return;}
       const deg=n=>Math.round((n+360)%360)%360;
       g('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
     }catch(err){console.warn('Trapped-air stage render failed.',err);fallback();}
@@ -91,9 +112,9 @@
   function canJudge(){return E?.canCheck?.(q)??(q.open.topContact&&!q.sealed.topContact);}
   function evidence(){E?.render?.(g('evidence'),{solution:q,records,prediction,checked,showMethod:false});showCurrentSection();}
   function locks(){
-    for(const id of ['depth','outside','shallow','deep'])g(id).disabled=dirty;
-    g('check').disabled=dirty||!prediction;
-    g('store').disabled=dirty||records.length>=24;g('clear').disabled=!records.length;
+    for(const id of ['depth','outside','shallow','deep'])g(id).disabled=dirty||!!depthGrip;
+    g('check').disabled=dirty||!!depthGrip||!prediction;
+    g('store').disabled=dirty||!!depthGrip||records.length>=24;g('clear').disabled=!records.length;
   }
   function render(){
     for(const x of cards){
@@ -113,7 +134,8 @@
     evidence();sceneSoon();
   }
   const key=s=>Object.values(s.paramsExact).join('|');
-  function apply(next,entry){
+  function apply(next,entry,fromGrip=false){
+    if(!fromGrip)stopDepthGrip();
     const candidate=C.solve(next);
     if(!candidate.ok){
       const id=Object.keys(fields).find(k=>fields[k]===candidate.field);
@@ -127,7 +149,7 @@
     locks();render();return true;
   }
   for(const id of Object.keys(fields))g(id).addEventListener('input',()=>{
-    dirty=true;clear();g('params-status').textContent='条件还没应用，画面保留上一组。';locks();
+    stopDepthGrip();dirty=true;clear();g('params-status').textContent='条件还没应用，画面保留上一组。';locks();
   });
   g('form').addEventListener('submit',e=>{
     e.preventDefault();apply(Object.fromEntries(Object.entries(fields).map(([id,n])=>[n,g(id).value])),true);
@@ -157,31 +179,138 @@
     apply({...q.paramsExact,depth:String(Number(whole)+4)+(fraction?'.'+fraction:'')},false);
   });
   g('home').addEventListener('click',()=>apply({...C.defaults,depth:0},true));
-  g('mode').addEventListener('change',e=>{mode=e.target.value;sceneSoon();});
+  g('mode').addEventListener('change',e=>{stopDepthGrip();mode=e.target.value;sceneSoon();});
   for(const el of document.querySelectorAll('[name=ta-prediction]'))el.addEventListener('change',()=>{
     prediction=el.value;checked=false;noteStatus('');locks();evidence();
   });
   g('check').addEventListener('click',()=>{
-    if(!prediction||dirty)return;
+    if(!prediction||dirty||depthGrip)return;
     checked=canJudge();
     noteStatus(checked?'已核对。看两组杯顶的纸片和杯内还剩的空气。':'杯口再下压，直到杯顶至少到外水面，再核对这个题。');
     evidence();
   });
   g('store').addEventListener('click',()=>{
+    if(dirty||depthGrip)return;
     const k=key(q);
     if(seen.has(k)||records.length>=24){noteStatus('这组条件已经存过，或手记已满。');return;}
     seen.add(k);records=[...records,q];noteStatus('已存同一杯尺寸和深度下的两组读数。');locks();evidence();
   });
   g('clear').addEventListener('click',()=>{seen.clear();records=[];noteStatus('已清空手记。');locks();evidence();});
 
-  orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,onCamera(n){camera=n;sceneSoon();},enabled:()=>!!stage&&view==='orbit'});
+  function stopDepthGrip(refit=true){
+    if(!depthGrip)return;
+    const id=depthGrip.id;depthGrip=null;
+    try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture?.(id);}catch(_){}
+    if(canvas.style)canvas.style.cursor='';
+    locks();if(refit)sceneSoon();
+  }
+  function sameDepthSurface(){
+    if(!depthGrip||!stage||stage!==depthGrip.stage||document.hidden||canvas.hidden||dirty||
+      view!==depthGrip.view||mode!==depthGrip.mode||camera!==depthGrip.camera||
+      canvas.clientWidth!==depthGrip.clientWidth||canvas.clientHeight!==depthGrip.clientHeight)return false;
+    const rect=canvas.getBoundingClientRect();
+    return ['left','top','width','height'].every(k=>Math.abs(rect[k]-depthGrip.rect[k])<.1);
+  }
+  const buttonDevice=kind=>kind==='mouse'||kind==='pen';
+  const depthOwner=(d,e)=>!!d&&d.id===e.pointerId&&
+    (!e.pointerType||d.kind===e.pointerType)&&
+    !(Number.isFinite(d.stamp)&&Number.isFinite(e.timeStamp)&&e.timeStamp<d.stamp);
+  // Place these handlers before the shared orbit controller. A verified
+  // hardware grip leases the pointer/scale; everywhere else still orbits.
+  canvas.addEventListener('pointerdown',e=>{
+    if(depthGrip?.kind==='touch'&&e.pointerType==='touch'&&Number.isFinite(e.pointerId)&&
+      e.pointerId!==depthGrip.id&&e.button===0){
+      // The second contact retires the depth tool, retaining only the already
+      // committed depth. Do not reinterpret this very contact as a fresh
+      // single-finger orbit; ordinary new free-view gestures still work.
+      suppressDepthOrbit=true;
+      queueMicrotask(()=>{suppressDepthOrbit=false;});
+      stopDepthGrip();
+      e.preventDefault?.();
+      return;
+    }
+    if(depthGrip||dirty||!stage||raf||document.hidden||view==='top'||waterFocus||
+      e.isPrimary!==true||e.button!==0||e.ctrlKey||!Number.isFinite(e.pointerId))return;
+    const basis=stage.depthGrip?.(q,e.clientX,e.clientY);
+    if(!basis)return;
+    if(buttonDevice(e.pointerType)&&e.buttons!==1){
+      // This contact reached the actual instrument, not the empty orbit.
+      // A rejected mixed start must not become a different camera gesture.
+      suppressDepthOrbit=true;
+      queueMicrotask(()=>{suppressDepthOrbit=false;});
+      e.preventDefault?.();
+      return;
+    }
+    orbit?.cancel();
+    try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId))return;}catch(_){return;}
+    const rect=canvas.getBoundingClientRect();
+    depthGrip={id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,stage,view,mode,camera,rect,
+      clientWidth:canvas.clientWidth,clientHeight:canvas.clientHeight,
+      start:q.params.depth,x:e.clientX,y:e.clientY,basis,moved:false};
+    if(canvas.style)canvas.style.cursor='ns-resize';
+    locks();e.preventDefault?.();
+  });
+  function moveDepthGrip(e,endpoint=false){
+    if(!depthGrip){
+      if(!endpoint&&e.pointerType==='mouse'&&!e.buttons&&canvas.style)
+        canvas.style.cursor=(!dirty&&!raf&&view!=='top'&&!waterFocus&&stage?.depthGrip?.(q,e.clientX,e.clientY))?'ns-resize':'';
+      return;
+    }
+    const d=depthGrip;if(!depthOwner(d,e))return;
+    // A mixed or non-primary button contact is not a new depth sample.
+    // Retire the grip without rolling back its earlier valid movements.
+    const wrongButtons=buttonDevice(d.kind)&&(endpoint?
+      e.button!==0||e.buttons!==0:
+      e.buttons!==1||(Number.isFinite(e.button)&&e.button!==-1&&e.button!==0));
+    if(e.isPrimary!==true||e.pointerType!==d.kind||wrongButtons||!sameDepthSurface()||
+      !stage.depthPresented?.(q)||!canvas.hasPointerCapture?.(d.id)||
+      !Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)){stopDepthGrip();return;}
+    const x=e.clientX-d.x,y=e.clientY-d.y,{dx,dy,norm}=d.basis,
+      axial=(x*dx+y*dy)/norm,across=(x*dy-y*dx)/norm;
+    if(!d.moved){
+      if(Math.hypot(x,y)<(d.kind==='touch'?6:3))return;
+      if(Math.abs(axial)<Math.abs(across)){stopDepthGrip();return;}
+      d.moved=true;
+    }
+    const depth=Math.max(0,Math.min(45,Math.round((d.start+axial/norm)*10)/10));
+    if(depth!==q.params.depth&&apply({...q.paramsExact,depth:String(depth)},false,true)){
+      // Keep named readouts and the measured geometry in the same frame.
+      if(raf){cancelAnimationFrame(raf);raf=0;}paintStage();
+    }
+    e.preventDefault?.();
+  }
+  canvas.addEventListener('pointermove',e=>moveDepthGrip(e));
+  canvas.addEventListener('pointerup',e=>{if(depthOwner(depthGrip,e)){moveDepthGrip(e,true);stopDepthGrip();}});
+  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
+    if(depthOwner(depthGrip,e))stopDepthGrip();
+  });
+  canvas.addEventListener('pointerleave',()=>{if(!depthGrip&&canvas.style)canvas.style.cursor='';});
+  window.addEventListener('blur',()=>stopDepthGrip());
+  orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,onCamera(n){camera=n;sceneSoon();},enabled:()=>!!stage&&view==='orbit'&&!depthGrip&&!suppressDepthOrbit});
   for(const name of views)g(name).addEventListener('click',()=>{
-    orbit?.cancel();view=name;
-    if(canvas.getAttribute('aria-label')!==canvasNames[view])canvas.setAttribute('aria-label',canvasNames[view]);
+    stopDepthGrip();orbit?.cancel();
+    if(name==='top'&&view==='top'){
+      if(paperFocus)paperFocus=false;
+      else if(g('top').textContent==='看纸片'&&stage?.canPaperFocus?.()===true)paperFocus=true;
+    }else if(name==='front'&&view==='front'){
+      if(waterFocus)waterFocus=false;
+      else if(!raf&&g('front').textContent==='看杯口'&&stage?.canWaterFocus?.()===true)waterFocus=true;
+    }else{view=name;paperFocus=false;waterFocus=false;}
+    // Paint the original complete view before offering its explicit close view.
+    if(view==='orbit')syncTopTool();
+    else if(view==='front'&&g('top').textContent!=='俯视'){
+      g('top').textContent='俯视';g('top').setAttribute('aria-label','从上面看');
+    }else if(view==='top'&&g('front').textContent!=='平视'){
+      g('front').textContent='平视';g('front').setAttribute('aria-label','平视水线');
+    }
+    if(!paperFocus&&!waterFocus&&canvas.getAttribute('aria-label')!==canvasNames[view])canvas.setAttribute('aria-label',canvasNames[view]);
     views.forEach(v=>g(v).setAttribute('aria-pressed',String(view===v)));turns.forEach(b=>{b.disabled=view!=='orbit';});sceneSoon();
   });
+  for(const n of [canvas,g('front')])n.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&waterFocus){e.preventDefault?.();waterFocus=false;sceneSoon();}
+  });
   g('yaw').addEventListener('click',()=>orbit?.turn(30,0));g('pitch').addEventListener('click',()=>orbit?.turn(0,30));
-  g('view-reset').addEventListener('click',()=>{orbit?.cancel();camera={...starter};sceneSoon();});
+  g('view-reset').addEventListener('click',()=>{stopDepthGrip();orbit?.cancel();camera={...starter};sceneSoon();});
   canvas.addEventListener('webglcontextlost',e=>{
     if(!stage&&!parkedStage)return;
     e.preventDefault();lossEpoch++;restoredEpoch=-1;fallback('3D 暂时中断；平面剖面仍可观察。',true);
@@ -189,13 +318,13 @@
   canvas.addEventListener('webglcontextrestored',()=>{
     if(!parkedStage)return;restoredEpoch=lossEpoch;sceneSoon();
   });
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sceneSoon();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopDepthGrip(false);orbit?.cancel();}else sceneSoon();});
   if(typeof ResizeObserver==='function')new ResizeObserver(sceneSoon).observe(viewport);else window.addEventListener('resize',sceneSoon);
   g('full').addEventListener('click',async()=>{try{fullFrom=g('full');await lab.requestFullscreen();}
     catch(_){g('full-status').textContent='当前窗口不能全屏，仍可直接投屏。';}});
   g('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});
   document.addEventListener('fullscreenchange',()=>{
-    const here=document.fullscreenElement===lab;g('exit').hidden=!here;
+    stopDepthGrip();const here=document.fullscreenElement===lab;g('exit').hidden=!here;
     if(here)(stage?canvas:g('exit')).focus();else{fullFrom?.focus();fullFrom=null;}sceneSoon();
   });
   fill();locks();render();

@@ -79,11 +79,20 @@
         return true;
       }catch(_){return false;}
     }
+    // A physical carriage has one primary contact. A chord (including a
+    // barrel-button release that leaves the tip down) retires that lease;
+    // an apparently clean final sample cannot move the original mass.
+    const primaryPressedAlone=e=>(!Number.isInteger(e.button)||e.button<=0)&&
+      (!Number.isInteger(e.buttons)||e.buttons===1);
     function slideOwned(e,p,ending=false){
       if(canvas.hasPointerCapture?.(p.id)===false||e.isPrimary===false||e.pointerType&&e.pointerType!==p.kind)return false;
       if(p.kind!=='mouse'&&p.kind!=='pen')return true;
       if(ending)return (!Number.isInteger(e.button)||e.button===0)&&(!Number.isInteger(e.buttons)||e.buttons===0);
-      return !Number.isInteger(e.buttons)||Boolean(e.buttons&1);
+      if(!primaryPressedAlone(e))return false;
+      // Pointer coalescing may hide a chord from the dispatched event.
+      // Inspect those actual transported samples before changing the torque.
+      const samples=e.getCoalescedEvents?.();
+      return !samples?.some(v=>!primaryPressedAlone(v));
     }
     function release(id){
       try{
@@ -113,6 +122,19 @@
       // location and angle, rather than jumping back to its old drag anchor.
       gesture={mode:'orbit',kind:'rotate',id:p.id,x:p.x,y:p.y,camera:read(),started:true};
     }
+    // The centimetre tangent was measured against this physical screen
+    // rectangle. A drawer/scroll can move it without changing clientWidth.
+    function footprint(){
+      const r=canvas.getBoundingClientRect?.();return r?[r.left,r.top,r.width,r.height]:null;
+    }
+    function displaced(g){
+      if(g?.kind!=='slide'||!g.footprint)return false;
+      const now=footprint();
+      return !now||now[2]<=0||now[3]<=0||now.some((v,i)=>!Number.isFinite(v)||Math.abs(v-g.footprint[i])>.5);
+    }
+    // Observe scrolls of any ancestor, but scrolls elsewhere are irrelevant.
+    // Also check on move/release for reflows without a scroll/resize event.
+    function layoutChange(){if(displaced(gesture))cancel(false);}
     function down(e){
       if(dead||!eventPoint(e)||pointers.has(e.pointerId)||pointers.size>1||
         (e.pointerType!=='touch'&&e.button!==0))return;
@@ -128,8 +150,8 @@
         return;
       }
       if(mode==='move'){
-        if(e.isPrimary===false||(p.kind==='mouse'||p.kind==='pen')&&Number.isInteger(e.buttons)&&!(e.buttons&1))return;
-        const id=stage.pick(p.x,p.y);
+        if(e.isPrimary===false||(p.kind==='mouse'||p.kind==='pen')&&!primaryPressedAlone(e))return;
+        const surface=footprint(),id=stage.pick(p.x,p.y);
         if(!isLoad(id))return; // Blank space never secretly rotates or slides anything in this mode.
         const start=getPosition(id);
         if(!Number.isFinite(start)||!capture(p.id)||canvas.hasPointerCapture?.(p.id)===false)return;
@@ -140,7 +162,7 @@
           iy=stage.horizontalDelta(p.x,p.y,p.x,p.y+1),
           usable=Number.isFinite(ix)&&Number.isFinite(iy)&&Math.hypot(ix,iy)>1e-9;
         pointers.set(p.id,p);
-        gesture={mode,kind:'slide',id:p.id,load:id,x:p.x,y:p.y,start,last:start,startExact:getExactPosition?.(id),atStart:true,ix,iy,usable,started:false};
+        gesture={mode,kind:'slide',id:p.id,load:id,x:p.x,y:p.y,footprint:surface,start,last:start,startExact:getExactPosition?.(id),atStart:true,ix,iy,usable,started:false};
         if(getSelected?.()!==id)onSelect?.(id);
       }else{
         if(e.isPrimary===false&&p.kind!=='touch'||!capture(p.id))return;
@@ -161,6 +183,7 @@
     function update(e,ending=false){
       const p=pointers.get(e.pointerId),g=gesture;
       if(dead||!p||!g)return;
+      if(displaced(g)){cancel(false);return;}
       if(currentMode()!==g.mode||g.kind==='slide'&&!slideOwned(e,p,ending)){cancel();return;}
       if(!eventPoint(e))return;
       p.x=e.clientX;p.y=e.clientY;
@@ -243,7 +266,11 @@
     const events=[['pointerdown',down],['pointermove',update],['pointerup',up],['pointercancel',lost],
       ['lostpointercapture',lost],['wheel',wheel,wheelOptions],['keydown',key]];
     for(const [type,listener,opt] of events)canvas.addEventListener(type,listener,opt);
+    root.addEventListener?.('scroll',layoutChange,true);
+    root.addEventListener?.('resize',layoutChange);
     function destroy(){
+      root.removeEventListener?.('scroll',layoutChange,true);
+      root.removeEventListener?.('resize',layoutChange);
       if(dead)return;
       dead=true;cancel();
       for(const [type,listener,opt] of events)canvas.removeEventListener(type,listener,opt);

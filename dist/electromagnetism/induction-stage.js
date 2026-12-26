@@ -748,15 +748,42 @@
     function fit(rig,view){
       const ratio=width/height,inspect=view==='coil',target=inspect?[0,AXIS,0]:aim;
       const zoom=clamp(finite(rig?.zoom,1),.76,2.6);
+      if(view==='meter'){
+        // Observe the original two-faced instrument at a real face-on eye.
+        // Frame the engraved card and controls, not a duplicate or enlarged
+        // instrument mesh. The surrounding apparatus and all model state stay put.
+        const side=rig?.meterSide===-1?-1:1,y=2.87;
+        const fr=Math.max(2.885/ratio,2.32);
+        camera.position.set(METER_X,y,side*82);camera.up.set(0,1,0);
+        camera.lookAt(METER_X,y,0);camera.updateMatrixWorld(true);
+        camera.top=fr;camera.bottom=-fr;camera.left=-fr*ratio;camera.right=fr*ratio;camera.updateProjectionMatrix();
+        shadow.visible=false;return;
+      }
       if(view==='ruler'){
         // The same physical shoe stays on screen with its pointer and scale.
         // During a hand gesture the controller holds this camera anchor.
         const d=finite(rig?.rulerAnchor,finite(prior?.params.distance,9)),y=1.10;
-        const fr=Math.max(1.40,2.90/ratio),half=fr*ratio,ideal=d+2.08;
+        let fr=Math.max(1.40,2.90/ratio),half=fr*ratio;
+        const ideal=d+2.08;
         // Keep at least one whole neighbouring numbered mark beside the real pointer.
         const lower=Math.floor(d/5)*5,upper=Math.ceil(d/5)*5;
         const a=clamp(ideal,lower+1-half,lower-1+half),b=clamp(ideal,upper+1-half,upper-1+half);
-        const x=Math.abs(a-ideal)<=Math.abs(b-ideal)?a:b;
+        const useLower=Math.abs(a-ideal)<=Math.abs(b-ideal);
+        let x=useLower?a:b;
+        // A fractional read requires both bracketing centimetre strokes, not
+        // just the numbered mark further to the right. Retain the existing
+        // numeral and the real guide shoe; expand only when that existing
+        // close-up would otherwise clip an adjacent stroke. The captured
+        // ruler anchor still fixes this projection throughout a hand drag.
+        const lo=Math.floor(d)-.06,hi=Math.ceil(d)+.06;
+        if(lo<x-half||hi>x+half){
+          const mark=useLower?lower:upper;
+          const left=Math.min(lo,mark-1,d+SHOE_CENTRE-SHOE_LENGTH*.5-.04);
+          const right=Math.max(hi,mark+1,d+SHOE_CENTRE+SHOE_LENGTH*.5+.04);
+          half=Math.max(half,(right-left)*.5+.025);
+          x=clamp(x,right-half,left+half);
+          fr=half/ratio;
+        }
         camera.position.set(x,y,82);camera.up.set(0,1,0);camera.lookAt(x,y,0);camera.updateMatrixWorld(true);
         camera.top=fr;camera.bottom=-fr;camera.left=-fr*ratio;camera.right=fr*ratio;camera.updateProjectionMatrix();
         shadow.visible=false;return;
@@ -854,6 +881,23 @@
       const hit=ray.intersectObjects(surfaces,false)[0]?.object;
       return isGripTarget(hit,lastView)?{ax,ay}:null;
     }
+    // Standalone direct observation: only a first-hit opaque part of an
+    // original meter face counts (glass is optically transparent). Do not
+    // treat the housing's unrelated base, wires or a projected rectangle as a button.
+    function meterFace(x,y,b){
+      if(dead||!prior||!Number.isFinite(x)||!Number.isFinite(y)||!b||b.width<=0||b.height<=0)return null;
+      cursor.set(2*(x-b.left)/b.width-1,1-2*(y-b.top)/b.height);
+      if(Math.abs(cursor.x)>1||Math.abs(cursor.y)>1)return null;
+      ray.setFromCamera(cursor,camera);
+      const surfaces=[];sceneObjects.traverseVisible(n=>{if(n.isMesh&&!n.material.transparent&&n.renderOrder>=0)surfaces.push(n);});
+      const hit=ray.intersectObjects(surfaces,false)[0]?.object;
+      for(let n=hit;n&&n!==sceneObjects;n=n.parent)if(n.name==='meter-face'){
+        const normal=new T.Vector3(0,0,1).transformDirection(n.matrixWorld);
+        if(normal.dot(camera.getWorldDirection(new T.Vector3()).negate())>.12)return n.position.z<0?-1:1;
+        return null;
+      }
+      return null;
+    }
     // Shared host must first raycast its complete scene; these are the same
     // original physical grip surfaces, never a replacement hit region.
     function isGripTarget(hit,view=lastView){
@@ -871,7 +915,7 @@
       if(dead)return;dead=true;own.forEach(o=>o.dispose());own.clear();through.removeFromParent();sceneObjects.removeFromParent();
     }
     if(!standalone)parent.add(sceneObjects);
-    return Object.freeze({root:sceneObjects,camera,prepare,presentView,grip,isGripTarget,
+    return Object.freeze({root:sceneObjects,camera,prepare,presentView,grip,meterFace,isGripTarget,
       axis:Object.freeze([[0,AXIS,0],[1,AXIS,0]].map(Object.freeze)),get metadata(){return metadata;},destroy});
   }
   function create(canvas){
@@ -886,22 +930,61 @@
     const scene=new T.Scene(),model=buildApparatus(T,{parent:scene,document:root.document,orbit,
       maxAnisotropy:()=>renderer.capabilities?.getMaxAnisotropy?.()||1,standalone:true});
     if(!model){renderer.dispose();if(canvas.style)canvas.style.background=original||'';return null;}
-    let dead=false,width=1,height=1,pixelRatio=0;
+    let dead=false,width=1,height=1,pixelRatio=0,meterReceipt=null,observationReceipt=null;
     function contextAvailable(){return !dead&&!renderer.getContext?.()?.isContextLost?.();}
+    // This receipt is only the physical dial-click authority. Continuous
+    // live readings do not invalidate its static instrument, but an old or
+    // offscreen submission may not authorise a new direct view.
+    function meterSurface(){
+      if(!contextAvailable()||canvas.hidden||root.document?.hidden||renderer.getRenderTarget?.()||renderer.getScissorTest?.())return null;
+      const gl=renderer.getContext?.();
+      if((typeof renderer.getContext==='function'&&!gl)||(gl?.canvas&&gl.canvas!==canvas)||[gl?.drawingBufferWidth,gl?.drawingBufferHeight].some(n=>n!==undefined&&!(Number.isFinite(n)&&n>1)))return null;
+      const b=canvas.getBoundingClientRect?.();return b&&[b.left,b.top,b.width,b.height].every(Number.isFinite)&&b.width>0&&b.height>0?{b,rect:[b.left,b.top,b.width,b.height]}:null;
+    }
+    function hasPresented(result){
+      const p=observationReceipt,current=meterSurface(),gl=renderer.getContext?.(),info=renderer.info?.render;
+      return !!(p&&p.result===result&&current&&p.gl===gl&&gl?.canvas===canvas&&gl.isContextLost?.()===false&&
+        gl.drawingBufferWidth===p.buffer[0]&&gl.drawingBufferHeight===p.buffer[1]&&
+        current.rect.every((x,i)=>x===p.rect[i])&&info?.frame===p.sequence&&info.triangles>0&&
+        p.dpr===Math.min(root.devicePixelRatio||1,width>=880?1.35:1.6)&&
+        p.world.equals(model.camera.matrixWorld)&&p.projection.equals(model.camera.projectionMatrix));
+    }
     function render(o={}){
+      meterReceipt=null;observationReceipt=null;
       if(!contextAvailable()||!o.result?.ok)return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
       const dpr=Math.min(root.devicePixelRatio||1,w>=880?1.35:1.6);
       if(w!==width||h!==height||pixelRatio!==dpr){width=w;height=h;pixelRatio=dpr;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);}
       if(!model.prepare(o,{width,height}))return false;
-      scene.userData=model.metadata;renderer.render(scene,model.camera);model.presentView(o.view);return contextAvailable();
+      scene.userData=model.metadata;const before=renderer.info?.render?.frame,gl=renderer.getContext?.(),host=meterSurface();
+      renderer.render(scene,model.camera);model.presentView(o.view);
+      const after=renderer.info?.render?.frame,actual=meterSurface();
+      // Standard Three exposes a monotonically advancing render counter.
+      // Older embedders without that optional counter retain their normal
+      // submission contract; the production WebGL renderer has it.
+      if(actual&&(!Number.isFinite(before)||(Number.isFinite(after)&&after>before)))meterReceipt=actual.rect;
+      // A live induction sample can advance even if the drawing buffer
+      // receives nothing. Preserve its scientific clock and graph, but grant
+      // a record/grip only to the exact physically submitted sample.
+      if(host&&actual&&actual.rect.every((x,i)=>x===host.rect[i])&&gl&&gl===renderer.getContext?.()&&
+        gl.canvas===canvas&&gl.isContextLost?.()===false&&gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&
+        Number.isFinite(before)&&Number.isFinite(after)&&after>before&&renderer.info.render.triangles>0){
+        observationReceipt={result:o.result,sequence:after,gl,rect:actual.rect,dpr,
+          buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],world:model.camera.matrixWorld.clone(),projection:model.camera.projectionMatrix.clone()};
+      }
+      return contextAvailable();
     }
-    function grip(x,y){return contextAvailable()?model.grip(x,y,canvas.getBoundingClientRect?.()):null;}
+    function grip(x,y){return hasPresented(observationReceipt?.result)&&canvas.style?.visibility!=='hidden'?model.grip(x,y,canvas.getBoundingClientRect?.()):null;}
+    function meterFace(x,y){
+      const current=meterSurface();
+      if(!meterReceipt||!current||!current.rect.every((x,i)=>Math.abs(x-meterReceipt[i])<.5)){meterReceipt=null;return null;}
+      return model.meterFace(x,y,current.b);
+    }
     function destroy(){
       if(dead)return;dead=true;model.destroy();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original||'';
     }
-    return Object.freeze({render,grip,destroy,contextAvailable});
+    return Object.freeze({render,grip,meterFace,destroy,contextAvailable,hasPresented});
   }
   return Object.freeze({create,buildApparatus,windingGrouping});
 });

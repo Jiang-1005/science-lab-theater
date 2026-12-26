@@ -222,7 +222,54 @@
     // band, where the extruded stock has the same vertical profile across Z.
     // Follow the actual end shoulders, not a flat strip over the empty bevel.
     // Added geometry breaks must not become new thermal sampling stations.
-    const stock=rounded(LENGTH,RAIL_H,RAIL_D,.139),stockX=stock.getAttribute('position'),
+    // Machine only the heated terminal. Keep the original cold shoulder
+    // and the native rounded transverse profile. Clip at an already
+    // straight section; extend that exact contour to x=0 with a sealed
+    // plane. A real joint against the isothermal block now represents
+    // the ideal full cross-section boundary (no contact-resistance model).
+    function hotEndStock(original) {
+      const pos=original.attributes.position,norm=original.attributes.normal,uv=original.attributes.uv,
+        index=original.index,join=-LENGTH/2+.18,end=-LENGTH/2;
+      const points=[],normals=[],tex=[],rim=new Map();
+      const vertex=i=>({p:new T.Vector3().fromBufferAttribute(pos,i),
+        n:new T.Vector3().fromBufferAttribute(norm,i),uv:new T.Vector2().fromBufferAttribute(uv,i)});
+      const cross=(a,b)=>{const t=(join-a.p.x)/(b.p.x-a.p.x),
+        p=a.p.clone().lerp(b.p,t);p.x=join;
+        const key=[p.y,p.z].map(n=>Math.round(n*1e7)).join(',');
+        if(!rim.has(key))rim.set(key,p.clone());
+        return {p,n:a.n.clone().lerp(b.n,t).normalize(),uv:a.uv.clone().lerp(b.uv,t)};
+      };
+      const triangle=(a,b,c)=>{
+        const u=b.p.clone().sub(a.p),v=c.p.clone().sub(a.p);
+        if(u.cross(v).lengthSq()<1e-22)return;
+        for(const s of [a,b,c]){points.push(s.p.x,s.p.y,s.p.z);normals.push(s.n.x,s.n.y,s.n.z);tex.push(s.uv.x,s.uv.y);}
+      };
+      for(let i=0;i<(index?.count??pos.count);i+=3){
+        const src=Array.from({length:3},(_,j)=>vertex(index?index.getX(i+j):i+j)),out=[];
+        for(let j=0;j<3;j++){const a=src[j],b=src[(j+1)%3],yes=a.p.x>=join,next=b.p.x>=join;
+          if(yes)out.push(a);if(yes!==next)out.push(cross(a,b));
+        }
+        for(let j=1;j+1<out.length;j++)triangle(out[0],out[j],out[j+1]);
+      }
+      const contour=[...rim.values()].sort((a,b)=>Math.atan2(a.z,a.y)-Math.atan2(b.z,b.y));
+      const part=(p,n)=>({p,n,uv:new T.Vector2(p.x/LENGTH+.5,p.y/RAIL_H+.5)}),
+        center=part(new T.Vector3(end,0,0),new T.Vector3(-1,0,0)),capN=center.n;
+      for(let i=0;i<contour.length;i++){
+        const a=contour[i],b=contour[(i+1)%contour.length],
+          hA=new T.Vector3(end,a.y,a.z),hB=new T.Vector3(end,b.y,b.z),
+          n=new T.Vector3(0,b.z-a.z,a.y-b.y).normalize();
+        triangle(part(hA,n),part(hB,n),part(b,n));
+        triangle(part(hA,n),part(b,n),part(a,n));
+        triangle(center,part(hB,capN),part(hA,capN));
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+      g.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+      g.setAttribute('uv',new T.Float32BufferAttribute(tex,2));
+      g.computeBoundingSphere();g.computeBoundingBox();bag.add(g);bag.add(original);
+      return g;
+    }
+    const stock=hotEndStock(rounded(LENGTH,RAIL_H,RAIL_D,.139)),stockX=stock.getAttribute('position'),
       stations=positions.map(x=>x*SCALE-LENGTH/2),ends=new Set(stations);
     for(let j=0;j<stockX.count;j++){
       const x=stockX.getX(j);
@@ -259,7 +306,7 @@
     }
     function lane(id,z,laneTone,inkTone){
       const n=G('heat-rail-lane-'+id,lanes,[0,0,z]);
-      const bar=B('heat-rail-metal-'+id,n,LENGTH,RAIL_H,RAIL_D,.139,metals.steel,LENGTH*.5,RAIL_Y,0);
+      const bar=mesh('heat-rail-metal-'+id,n,stock,metals.steel,[LENGTH*.5,RAIL_Y,0]);
       bar.userData.domainM=[0,WINDOW_M];
       for(const x of [1.26,9.49]){
         B('heat-rail-lane-ceramic-saddle',n,.371,.944,.701,.155,ivory,x,1.064,0);
@@ -321,6 +368,30 @@
         label.ctx.fillStyle=inkTone;label.ctx.fillRect(0,0,220,172);
         write(label.ctx,id,110,124,123,'#f8f5df',890,'center',160);label.tex.needsUpdate=true;
       }
+      // A real two-sided lane identity, printed onto the already mounted
+      // plate's flat rear cap. The original front plane, ink and physical
+      // mount remain exact. The back is a true outward face, not a mirrored
+      // translucent sign or a camera-facing label. Draft the two letters at
+      // the full safe cap height so a narrow rear orbit can tell A and B.
+      // Only the exposed portion of the same rear cap. The lower edge
+      // stays above the real stock's top at 1.899 model units; the
+      // existing bearing/inscription front need not move.
+      const backLabel=print('heat-rail-letter-rear-'+id,tag,.695,.465,220,148,[0,.044,-.1555],[0,Math.PI,0]);
+      if(backLabel.ctx){
+        const c=backLabel.ctx;c.fillStyle=inkTone;c.fillRect(0,0,220,148);
+        c.strokeStyle='#f8f5df';c.lineWidth=17;c.lineCap='round';c.lineJoin='round';c.beginPath();
+        if(id==='A'){
+          c.moveTo(47,132);c.lineTo(110,16);c.lineTo(173,132);
+          c.moveTo(70,88);c.lineTo(150,88);
+        }else{
+          c.moveTo(65,132);c.lineTo(65,16);c.lineTo(121,16);
+          c.quadraticCurveTo(165,16,165,45);c.quadraticCurveTo(165,74,121,74);
+          c.lineTo(65,74);c.moveTo(121,74);c.quadraticCurveTo(174,74,174,103);
+          c.quadraticCurveTo(174,132,125,132);c.lineTo(65,132);
+        }
+        c.stroke();backLabel.tex.needsUpdate=true;
+      }
+      Object.assign(backLabel.node.userData,{physicalBackLabel:true,railId:id});
       return {id,n,bar,p,pin,gauge,top,body,swivel,inkTone,lastPixels:null,lastProfile:null,lastColor:null,lastColdStart:null};
     }
     const a=lane('A', BAY_Z,teal,'#27584f');
@@ -350,7 +421,16 @@
       g.stamp=value;const c=g.ctx;c.fillStyle='#203b35';c.fillRect(0,0,370,172);
       c.fillStyle=side.inkTone;c.fillRect(5,5,85,162);
       write(c,side.id,47,124,105,'#f7f3db',890,'center',70);
-      write(c,value,106,118,82,'#f0f8e9',870,'left',207);
+      if(value.startsWith('＜')){
+        // Some offline/native Canvas fallback fonts allocate an advance for
+        // U+FF1C yet draw no glyph. Preserve the original verified threshold
+        // string in the model/DOM; paint its exact less-than sign on this
+        // existing LCD without relying on a CJK glyph. Reserve disjoint ink
+        // bands for the sign, digits and the unchanged °C unit.
+        c.save();c.strokeStyle='#f0f8e9';c.lineWidth=6;c.lineJoin='round';c.lineCap='round';
+        c.beginPath();c.moveTo(125,72);c.lineTo(108,89);c.lineTo(125,106);c.stroke();c.restore();
+        write(c,value.slice(1),132,118,82,'#f0f8e9',870,'left',168);
+      }else write(c,value,106,118,82,'#f0f8e9',870,'left',207);
       write(c,'°C',351,116,41,'#d0e6cf',750,'right',47);
       g.tex.needsUpdate=true;
     }

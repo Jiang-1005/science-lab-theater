@@ -1,6 +1,6 @@
 /* Pure shared donor extracted from exact original exhibits/molecules.html
  * source SHA256 35fc7df3ab9f386c5896ad949d0a183546d9fb83591f5afa41143cf8d584ffe6.
- * The original page remains byte-identical. Schematic VSEPR models only;
+ * Keep the angle-reference geometry synchronized with the standalone page. Schematic VSEPR models only;
  * electron-domain regions, sizes and dipole arrows are not measured densities.
  * No renderer, scene, UI, clock, external resource or laboratory procedure.
  */
@@ -54,14 +54,19 @@ function angleReference(ds,filled){
   const u=ds[0],v=ds[1],dot=clamp(u.reduce((n,x,i)=>n+x*v[i],0),-1,1),theta=Math.acos(dot);
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const n=cross(u,v),len=Math.hypot(...n),normal=len>1e-8?n.map(x=>x/len):[0,0,1],
-    tangent=cross(normal,u),R=filled?1.21:1.07;
-  const at=(dir,r)=>dir.map((x,i)=>r*x+.045*normal[i]);
+    tangent=cross(normal,u),R=filled?1.865:1.07;
+  // Space-filled terminal spheres previously swallowed both radial marks.
+  // Seat the same centre-angle arc and its short end marks outside their
+  // silhouettes, just beside the existing domain vertices. All remain within
+  // the original paired 1.92601-radius envelope; no screen-space override.
+  const lift=filled?.075:.045,markIn=filled?.025:.115,markOut=filled?.042:.12;
+  const at=(dir,r)=>dir.map((x,i)=>r*x+lift*normal[i]);
   const line=[];
   for(let j=0;j<=32;j++){
     const a=theta*j/32;
     line.push(at(u.map((x,i)=>x*Math.cos(a)+tangent[i]*Math.sin(a)),R));
   }
-  return [{id:'arc',r:.024,p:line},...[u,v].map((dir,i)=>({id:i?'end':'start',r:.017,p:[at(dir,R-.115),at(dir,R+.12)]}))];
+  return [{id:'arc',r:.024,p:line},...[u,v].map((dir,i)=>({id:i?'end':'start',r:.017,p:[at(dir,R-markIn),at(dir,R+markOut)]}))];
 }
 
 for(const d of Object.values(DATA))Object.freeze(d);Object.freeze(DATA);

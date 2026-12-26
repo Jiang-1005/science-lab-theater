@@ -81,9 +81,27 @@
         const half=.5-Math.abs(r.z);
         p.setXYZ(i,clamp(r.x,-half,half),clamp(r.y,-half,half),r.z);
       }
-      panel.computeVertexNormals();panel.computeBoundingBox();
+      panel.computeVertexNormals();panel.computeBoundingBox();panel.computeBoundingSphere();
     }
     const faceWidth=1-2*FACE_Z,faceSheet=keep(new T.PlaneGeometry(faceWidth,faceWidth));
+    // Short, thin crease inlays on the actual paper-faced panels. Unlike
+    // two cut edges that merely meet at 90°, the original grid neighbours
+    // carry matching fold marks on both sides. No hinge hardware, offset,
+    // extra folding rule or enlarged pick surface is implied.
+    const foldShapes=[];
+    for(let i=-2;i<=2;i++){
+      const x=i*.142,w=.109*.5,h=.052*.5,r=.012;
+      const path=new T.Shape();
+      path.moveTo(x-w+r,-h);path.lineTo(x+w-r,-h);
+      path.lineTo(x+w,-h+r);path.lineTo(x+w,h-r);
+      path.lineTo(x+w-r,h);path.lineTo(x-w+r,h);
+      path.lineTo(x-w,h-r);path.lineTo(x-w,-h+r);path.closePath();
+      foldShapes.push(path);
+    }
+    const foldInk=flat('#52736b'),foldMark=keep(new T.ExtrudeGeometry(foldShapes,{
+      depth:.00024,bevelEnabled:false,curveSegments:1,steps:1
+    }).translate(0,0,-.00012));
+    const foldSlot=(dx,dy)=>dx>0?'right':dx<0?'left':dy>0?'bottom':'top';
     const inkMats={};
     function drawFace(map,id,k,selected,conflict){
       const [card,highlight,shadow,ink]=style[id],im=map.image,w=im.width,h=im.height,c=im.getContext('2d');
@@ -125,19 +143,34 @@
       const g=add(scaffold,new T.Group());g.name='face-'+id;
       const body=add(g,new T.Group());body.name='body-'+id;
       const cardboard=add(body,new T.Mesh(panel,mat(style[id][2])));cardboard.name='slab-'+id;cardboard.userData.faceId=id;
-      const maps=[];
+      const maps=[],folds={};
       for(const s of [1,-1]){
         const map=tex(512,512);maps.push(map);
         const o=add(body,new T.Mesh(faceSheet,flat('#fff',{map,transparent:true,alphaTest:.62,depthWrite:true})),0,0,s*FACE_Z);
         o.name=(s>0?'inside-':'outside-')+id;o.rotation.y=s>0?0:PI;o.userData.faceId=id;
+        for(const [side,dx,dy] of [['right',1,0],['left',-1,0],['top',0,1],['bottom',0,-1]]){
+          // Keep the inlay entirely on the flat face beyond the printed
+          // border, and well away from the true bevel/contact line.
+          const mark=add(body,new T.Mesh(foldMark,foldInk),.420*dx,.420*dy,s*(FACE_Z+.00021));
+          mark.rotation.z=dx?HALF:0;
+          // The tiny inlay is wholly inside its owner's existing panel
+          // sphere. Use that same sphere in mark-local coordinates so
+          // separate conservative bounds cannot extend the original
+          // visible panel frustum or its legal empty-view contract.
+          mark.boundingSphere=panel.boundingSphere.clone();
+          mark.boundingSphere.center.sub(mark.position).applyQuaternion(mark.quaternion.clone().invert());
+          mark.name='original-fold-'+id+'-'+side+'-'+(s>0?'inside':'outside');
+          mark.visible=false;mark.userData={faceId:id,originalNetEdge:true,edge:side,linkedFace:null};
+          (folds[side]??=[]).push(mark);
+        }
       }
-      const meta={id,g,body,cardboard,maps,lastInk:null};inkMats[id]=meta;
+      const meta={id,g,body,cardboard,maps,folds,lastInk:null};inkMats[id]=meta;
       return meta;
     }
     const pieces=IDS.map(piece);
     const basis=new T.Matrix4(),u=new T.Vector3(),v=new T.Vector3(),out=new T.Vector3(),origin=new T.Vector3(),
       p=new T.Vector3(),direction=new T.Vector3(),central=new T.Vector3(),ray=new T.Raycaster(),ndc=new T.Vector2();
-    let width=1,height=1,dpr=0,dead=false,frames=[],active=[],seen=false,lastPose=null,lastL=0,lastA=null,lastEvidence=false,lastSelection='';
+    let width=1,height=1,dpr=0,dead=false,frames=[],active=[],receipt=null,lastPose=null,lastL=0,lastA=null,lastEvidence=false,lastSelection='';
     const R=(out,p)=>out.set(p[0],-p[1],-p[2]);
     const good=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
     function setState(pose,analysis,edge,reveal,sel){
@@ -151,6 +184,15 @@
         if(ids.length<2)continue;
         for(const id of ids)representative.set(id,ids[0]);labels.set(ids[0],ids);
       }
+      // Use only original, already visible grid adjacency. For an invalid
+      // flat arrangement this still marks its existing connected edges; it
+      // does not claim those edges can fold or reveal the terminal overlap.
+      const joined=new Map();
+      for(const e of analysis?.edges??[]){
+        if(!IDS.includes(e.a)||!IDS.includes(e.b)||Math.abs(e.dx)+Math.abs(e.dy)!==1)continue;
+        joined.set(e.a+'|'+foldSlot(e.dx,e.dy),e.b);
+        joined.set(e.b+'|'+foldSlot(-e.dx,-e.dy),e.a);
+      }
       frames=[];active=[];
       for(const n of pieces){
         const f=valid.find(x=>x.id===n.id);
@@ -161,6 +203,10 @@
         n.g.scale.setScalar(edge);
         const main=representative.get(f.id)??f.id,ids=labels.get(f.id);
         n.body.visible=main===f.id;
+        for(const [edge,marks] of Object.entries(n.folds)){
+          const linked=joined.get(n.id+'|'+edge)??null;
+          for(const mark of marks){mark.visible=linked!==null;mark.userData.linkedFace=linked;}
+        }
         n.g.userData={faceId:f.id,sourceFrame:f,edgeLength:edge,insideAxis:out.toArray(),outwardAxis:out.clone().negate().toArray()};
         n.body.userData={deduplication:main===f.id?'visible':'native-coincident-plane',mouth:'no-offset',overlay:reveal&&!!ids};
         frames.push(n);
@@ -202,9 +248,46 @@
       const fr=Math.max((r-l)*.5/(aspect*.86),(t-b)*.5/.83,edge*.48)/zoom;
       camera.top=fr;camera.bottom=-fr;camera.right=fr*aspect;camera.left=-fr*aspect;camera.updateProjectionMatrix();
     }
+    // A prepared fold is not necessarily the last submitted picture.
+    // Only this default canvas and its actual new renderer frame may
+    // authorize a physical face hit or the orthographic ruler.
+    function stamp(){
+      const gl=renderer.getContext?.(),info=renderer.info?.render,q=canvas.getBoundingClientRect?.();
+      const box=[q?.left,q?.top,q?.width,q?.height],w=Math.floor(width*dpr),h=Math.floor(height*dpr);
+      if(dead||canvas.hidden||root.document?.hidden||renderer.domElement!==canvas||!gl||gl.canvas!==canvas||
+         gl.isContextLost?.()!==false||renderer.getRenderTarget?.()!==null||renderer.getScissorTest?.()!==false||
+         !Number.isSafeInteger(info?.frame)||!box.every(Number.isFinite)||q.width<=1||q.height<=1||
+         canvas.clientWidth!==width||canvas.clientHeight!==height||w<=1||h<=1||
+         canvas.width!==w||canvas.height!==h||gl.drawingBufferWidth!==w||gl.drawingBufferHeight!==h)return null;
+      return {gl,info,box,w,h,frame:info.frame};
+    }
+    // Scrolling translates the same canvas pixels; only its local
+    // content size changes their mapping. Pointer ownership still checks
+    // the absolute rectangle at both ends of a held gesture.
+    const sameSurface=(a,b)=>!!a&&!!b&&a.gl===b.gl&&a.info===b.info&&a.w===b.w&&a.h===b.h&&a.box[2]===b.box[2]&&a.box[3]===b.box[3];
+    function presented(){
+      const next=stamp();
+      if(sameSurface(receipt,next)&&receipt.frame===next.frame)return true;
+      receipt=null;return false;
+    }
+    const visibleFrustum=new T.Frustum(),viewProjection=new T.Matrix4();
+    function expectsGeometry(){
+      // The same actual Three culling test used by the renderer. A legal
+      // zoom of a disconnected net can clip every sheet. That empty
+      // submitted view must retain the ordinary zoom/reset controls.
+      visibleFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      let expected=false;
+      scene.traverseVisible(o=>{
+        if(!expected&&o.isMesh&&o.material?.visible!==false&&camera.layers.test(o.layers)&&
+           (!o.frustumCulled||visibleFrustum.intersectsObject(o)))expected=true;
+      });
+      return expected;
+    }
     function render(o={}){
-      if(dead||!o.pose)return;
-      const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
+      receipt=null;
+      if(dead||!o.pose||canvas.hidden||root.document?.hidden)return false;
+      const w=canvas.clientWidth,h=canvas.clientHeight;
+      if(!Number.isFinite(w)||!Number.isFinite(h)||w<=1||h<=1)return false;
       const d=Math.min(root.devicePixelRatio||1,w>=850?1.45:1.7);
       if(w!==width||h!==height||d!==dpr){width=w;height=h;dpr=d;renderer.setPixelRatio(d);renderer.setSize(w,h,false);}
       const edge=Math.max(.01,finite(o.edgeLength,1)),reveal=!!o.showEvidence,
@@ -213,25 +296,33 @@
         setState(o.pose,o.analysis,edge,reveal,sel);
         lastPose=o.pose;lastA=o.analysis;lastL=edge;lastEvidence=reveal;lastSelection=key;
       }
-      fit(o.camera,edge);renderer.render(scene,camera);seen=true;
+      fit(o.camera,edge);
+      const before=stamp();if(!before)return false;
+      renderer.render(scene,camera);
+      const after=stamp(),n=after?.info.triangles;
+      // A submitted blank view is legitimate only where the actual
+      // current viewport contains no mesh for Three to draw.
+      if(!sameSurface(before,after)||after.frame!==before.frame+1||
+         !Number.isSafeInteger(n)||n<0||(n===0&&expectsGeometry()))return false;
+      receipt=after;return true;
     }
     function pick(x,y){
-      if(dead||!seen||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      if(!presented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
       const q=canvas.getBoundingClientRect?.();if(!q?.width||!q?.height||x<q.left||x>q.left+q.width||y<q.top||y>q.top+q.height)return null;
       ray.setFromCamera(ndc.set(2*(x-q.left)/q.width-1,1-2*(y-q.top)/q.height),camera);
       return ray.intersectObjects(active,false)[0]?.object.userData.faceId??null;
     }
     function projectFace(id){
-      const o=inkMats[id]?.g;if(!o?.visible||!seen||dead)return null;
+      const o=inkMats[id]?.g;if(!presented()||!o?.visible)return null;
       o.getWorldPosition(p).project(camera);direction.set((p.x+1)*.5*width,(1-p.y)*.5*height,p.z);
       return{x:direction.x,y:direction.y,depth:direction.z};
     }
     function getPixelsPerCm(){
       // Orthographic CSS scale. Do not use the DPR-scaled draw buffer.
-      return seen&&!dead?height/(camera.top-camera.bottom):null;
+      return presented()?height/(camera.top-camera.bottom):null;
     }
     function destroy(){
-      if(dead)return;dead=true;own.forEach(a=>a.dispose());own.clear();scene.clear();renderer.dispose();
+      if(dead)return;receipt=null;dead=true;own.forEach(a=>a.dispose());own.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original||'';
     }
     return Object.freeze({render,pick,projectFace,getPixelsPerCm,destroy});

@@ -278,6 +278,20 @@ function dropRuler(paint){
 }
 const buttonPointer=e=>e.pointerType==='mouse'||e.pointerType==='pen';
 const pressedAlone=e=>!Number.isInteger(e.buttons)||e.buttons===1;
+const tapBox=()=>{const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height];};
+const sameTapBox=b=>{const now=tapBox();return now[2]>0&&now[3]>0&&now.every((n,i)=>n===b[i]);};
+const tapPosition=(t,e)=>Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+  Math.hypot(e.clientX-t.x,e.clientY-t.y)<=5;
+function ownsReadTap(t,e,ending=false){
+  return stage===t.stage&&stage?.hasPresented?.()!==false&&viewport.hasPointerCapture?.(t.id)===true&&
+    e.isPrimary!==false&&e.pointerType===t.kind&&sameTapBox(t.box)&&
+    (!t.buttonOnly||(!Number.isInteger(e.buttons)||e.buttons===(ending?0:1))&&e.button<=0);
+}
+function readTapSamples(t,e){
+  return (e.getCoalescedEvents?.()??[]).every(n=>tapPosition(t,n)&&n.isPrimary!==false&&
+    (!n.pointerType||n.pointerType===t.kind)&&(!t.buttonOnly||n.button<=0||n.button===undefined)&&
+    (!t.buttonOnly||pressedAlone(n)));
+}
 function validRuler(g){
   const r=canvas.getBoundingClientRect();
   return !document.hidden&&!dirty&&stage&&stage.hasPresented?.()!==false&&view==='orbit'&&viewport.hasPointerCapture?.(g.id)&&
@@ -318,11 +332,15 @@ viewport.addEventListener('pointerdown',e=>{
     panel();if(hit.kind==='engraving'){const v=rulerValue(ruler,e);if(v!==null)previewRuler(ruler,v);}
     e.preventDefault();return;
   }
-  const target=!inputs.size&&!document.hidden&&!frame&&!restoreFrame&&e.isPrimary!==false&&
-    inspectionAt(e.clientX,e.clientY);
+  const target=!inputs.size&&!document.hidden&&!frame&&!restoreFrame&&e.isPrimary!==false&&e.button===0&&
+    (!buttonPointer(e)||pressedAlone(e))&&inspectionAt(e.clientX,e.clientY);
   if(inspecting&&(typeof target!=='string'||!target.startsWith('board:'))){phTap=null;return;}
-  phTap=target?{id:e.pointerId,x:e.clientX,y:e.clientY,result,camera,zoom,target,view,boardMode}:null;
+  // The readout/board tap owns the same actually presented surface for
+  // one contact. It is separate from the dilution drag and camera motion.
+  phTap=target?{id:e.pointerId,x:e.clientX,y:e.clientY,result,camera,zoom,target,view,boardMode,
+    stage,kind:e.pointerType,buttonOnly:buttonPointer(e),box:tapBox()}:null;
   inputs.set(e.pointerId,{x:e.clientX,y:e.clientY});try{viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);}catch(_){}
+  if(phTap&&viewport.hasPointerCapture?.(e.pointerId)!==true)phTap=null;
   e.preventDefault();
 });
 viewport.addEventListener('pointermove',e=>{
@@ -334,8 +352,12 @@ viewport.addEventListener('pointermove',e=>{
   }
   const p=inputs.get(e.pointerId);if(!p)return;
   if(phTap?.id===e.pointerId){
-    if(Math.hypot(e.clientX-phTap.x,e.clientY-phTap.y)<=5)return;
+    const t=phTap;
+    if(ownsReadTap(t,e)&&tapPosition(t,e)&&readTapSamples(t,e))return;
     phTap=null;
+    // A small final sample after an excursion or chord is not a new
+    // tap. Keep the ordinary orbit's delivered displacement behavior.
+    if(tapPosition(t,e))return;
   }
   if(view==='aliquot-read')return;
   const d=distance();inputs.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -354,7 +376,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])viewport.ad
   if(t)phTap=null;
   inputs.delete(e.pointerId);
   if(t&&type==='pointerup'&&e.button===0&&!inputs.size&&view===t.view&&boardMode===t.boardMode&&stage&&!document.hidden&&!frame&&!restoreFrame&&
-     result===t.result&&camera===t.camera&&zoom===t.zoom&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<=5&&inspectionAt(e.clientX,e.clientY)===t.target)
+     ownsReadTap(t,e,true)&&tapPosition(t,e)&&readTapSamples(t,e)&&result===t.result&&camera===t.camera&&zoom===t.zoom&&inspectionAt(e.clientX,e.clientY)===t.target)
     {if(t.target.startsWith('board:'))chooseBoard(t.target.slice(6));else selectInspection(t.target,true);}
 });
 // No captured finger or mouse press belongs to a presentation that has

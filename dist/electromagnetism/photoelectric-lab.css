@@ -14,7 +14,13 @@ main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}.skip{position:absolu
 @media(max-width:540px){.tests{grid-template-columns:1fr}.fields{gap:.35rem}.fields span{font-size:.87rem}.readouts .local-time{font-size:1.24rem}}
 .advanced{border-block:1px solid var(--line);margin:.65rem 0;padding:.12rem 0}.advanced summary{min-height:44px;align-content:center;cursor:pointer;color:var(--blue)}.advanced .fields{padding-inline:.15rem}
 .readouts{grid-template-columns:repeat(3,minmax(0,1fr))}.readouts article{padding:.5rem .44rem}.readouts article:first-child,.readouts article:last-child{border-top:1px solid var(--line)}.readouts .local-time{font-size:1.12rem;margin-top:.16rem}.readouts small{display:block}
-.fields{grid-template-columns:minmax(96px,.9fr) minmax(66px,.57fr) minmax(67px,1.1fr)}.fields label small{font-size:.76rem;color:var(--soft)}.fields input[type=text]{padding-inline:.42rem}.fields input[type=range]{min-width:0}.theory{display:inline-flex;gap:.4rem;align-items:center;min-height:44px;font-size:.88rem}.stage-hint{padding:0 var(--pad) .56rem}.theater .readouts{padding:0 var(--pad) .48rem;grid-template-columns:repeat(3,minmax(0,1fr))}.readouts .local-time{font-size:1.07rem}.fields [aria-invalid=true]{border-color:#9e3322!important}.presets button{font-size:.82rem}
+.fields{grid-template-columns:minmax(96px,.9fr) minmax(66px,.57fr) minmax(67px,1.1fr)}.fields label small{font-size:.76rem;color:var(--soft)}.fields input[type=text]{padding-inline:.42rem}.fields input[type=range]{min-width:0}
+.exact-control{position:relative;min-width:0}
+.exact-control input{width:100%}
+.exact-preview{display:none}
+.exact-control .with-preview:not(:focus){color:transparent}
+.exact-control .with-preview:not(:focus)+.exact-preview{display:grid;place-items:center;position:absolute;inset:2px;pointer-events:none;font-size:clamp(.78rem,1vw,.91rem);font-variant-numeric:tabular-nums;color:#143d50;overflow-wrap:anywhere}
+.theory{display:inline-flex;gap:.4rem;align-items:center;min-height:44px;font-size:.88rem}.stage-hint{padding:0 var(--pad) .56rem}.theater .readouts{padding:0 var(--pad) .48rem;grid-template-columns:repeat(3,minmax(0,1fr))}.readouts .local-time{font-size:1.07rem}.fields [aria-invalid=true]{border-color:#9e3322!important}.presets button{font-size:.82rem}
 
 /* Keep the two classroom controls and final arrival readout reachable
    with the apparatus still on screen; optional setup below them can unfold. */

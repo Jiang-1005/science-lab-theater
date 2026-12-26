@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="water-feedback-lab.css">
 <script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
 <script defer src="../chemistry/reaction-rate-clock.js"></script><script defer src="../chemistry/reaction-rate-orbit.js"></script>
-<script defer src="water-feedback-core.js"></script><script defer src="water-feedback-stage.js"></script>
+<script defer src="water-feedback-core.js"></script><script defer src="water-feedback-caliper.js"></script><script defer src="water-feedback-stage.js"></script>
 <script defer src="water-feedback-evidence.js"></script><script defer src="water-feedback-lab.js"></script>
 </head><body>
 <a class="skip" href="#wf-lab">跳到教具</a>
@@ -13,18 +13,30 @@
 <div id="wf-lab" class="lab" aria-label="对照同样的水位扰动">
 <section class="theater" aria-label="开环和闭环水槽">
 <div class="timeline" aria-label="两槽的共同时间">
-<div class="buttons transport"><button type="button" id="wf-run" class="primary">开始</button><button type="button" id="wf-step">＋1 s</button><button type="button" id="wf-jump-disturb">看扰动时刻</button><button type="button" id="wf-exit" hidden>退出全屏</button></div>
+<div class="buttons transport"><button type="button" id="wf-run" class="primary">开始</button><button type="button" id="wf-step">＋1 s</button><button type="button" id="wf-jump-disturb">看扰动时刻</button><button type="button" id="wf-calibrate" aria-pressed="false" hidden>回差尺</button><button type="button" id="wf-exit" hidden>退出全屏</button></div>
 <div class="quick-time"><label for="wf-time">时间 <output id="wf-time-now">0.00 s</output></label><input id="wf-time" type="range" min="0" max="120" step="0.1" value="0"></div>
 </div>
-<div class="water-view" id="wf-viewport"><canvas id="wf-canvas" tabindex="0" aria-label="水槽可横向或竖向环视，方向键转动，加减键缩放"></canvas><div id="wf-fallback" hidden></div></div>
+<div class="water-view" id="wf-viewport"><canvas id="wf-canvas" tabindex="0" aria-label="水槽可横向或竖向环视，方向键转动，加减键缩放，Enter 近看采样屏或返回"></canvas><div id="wf-fallback" hidden></div></div>
+<div class="gauge" id="wf-gauge" hidden>
+<strong id="wf-band-values"></strong>
+<div class="buttons">
+<button type="button" id="wf-band-home">正对尺面</button>
+<button type="button" id="wf-trial" title="回到 0 秒并重设全部参数。泵供水 200，持续流失 100 mL/s，不抽低">重设恒流示例</button>
+<button type="button" id="wf-window">看 16 s</button>
+</div><p id="wf-band-help" class="hint"></p>
+</div>
 <div class="now" id="wf-readings" aria-label="两槽现在的水位和泵状态"></div>
+<div class="cycle" id="wf-cycle" hidden>
+<div><strong id="wf-count"></strong><p class="hint" id="wf-measure"></p></div>
+<button type="button" id="wf-edge">下一次启停</button>
+</div>
 <details class="view-options" id="wf-view-options">
 <summary>视角与播放设置</summary>
 <div class="buttons" role="group" aria-label="观察视图">
 <button type="button" id="wf-orbit" aria-pressed="true">自由 3D</button><button type="button" id="wf-front" aria-pressed="false">正视刻度</button>
 <button type="button" id="wf-yaw" aria-label="水平转 30 度">横转 30°</button><button type="button" id="wf-pitch" aria-label="竖直转 30 度">竖转 30°</button><button type="button" id="wf-view-reset">复位视角</button>
 </div>
-<div class="stage-detail"><p id="wf-stage-note" class="hint">同一高度尺；虚线是目标，不是另一道液面。</p><label><input type="checkbox" id="wf-mark" checked>显目标线</label><span id="wf-angle"></span></div>
+<div class="stage-detail"><p id="wf-stage-note" class="hint">虚线是目标；闭环尺外侧下标是再启泵设定，不是液面。</p><label><input type="checkbox" id="wf-mark" checked>显目标线</label><span id="wf-angle"></span></div>
 <div class="more-time">
 <div class="seek"><label for="wf-time-value">跳到指定秒</label><input id="wf-time-value" type="text" inputmode="decimal" placeholder="0–120"><button type="button" id="wf-seek">跳转</button></div>
 <div class="buttons"><button type="button" id="wf-t0">回到 0 s</button><label>播速 <select id="wf-speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select></label></div>
@@ -52,7 +64,7 @@
 <label class="fault-toggle"><input id="wf-fault-enabled" type="checkbox"> 模拟闭环传感器断线</label>
 <label>断线时刻 <small>s</small><input id="wf-sensor-fault-at" type="text" inputmode="decimal" value="8" disabled></label>
 </div>
-<p class="hint">开环只执行设定的开泵时段。闭环每 0.25 秒读一次，不知道水位时停止发出开泵命令。</p>
+<p class="hint">开环只执行设定的开泵时段。闭环每 0.25 秒读一次，低至目标减回差时启动，达到目标时停止。断线停泵。计数含 0 秒发出的启动命令，供水量按实际入流累计。</p>
 </details>
 <div class="buttons apply"><button id="wf-apply" class="primary" type="submit">应用参数</button></div>
 <p id="wf-param-status" class="hint" role="status"></p><p id="wf-error" class="error" role="alert" hidden></p>

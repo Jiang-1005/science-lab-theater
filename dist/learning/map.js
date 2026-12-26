@@ -11,7 +11,7 @@ const EXHIBITS = [
  {subject:'physics',section:'运动与相互作用',name:'用测力计探究浮力',level:'lab',what:'升降悬挂的物块，或保持位置不变，只换液体。物块不触底，槽内液体不溢出。',evidence:'看液面和排液体积，用空气中的测力计读数减去液中静止时的读数，求浮力。',url:'../fluids/buoyancy-lab.html'},
  {subject:'physics',section:'运动与相互作用',name:'从液面量深度，再测压强',level:'lab',what:'改变水位、密度和探头朝向，比较两只同量程的表。',evidence:'同深不同方向、同底高不同液面；区分干探头、液面参考零与超量程。',url:'../fluids/pressure-lab.html'},
  {subject:'physics',section:'运动与相互作用',name:'液体流量',level:'gap',what:'静水压强与浮力不能替代液体流动。',evidence:'待补：单位时间内通过截面的液体体积。'},
- {subject:'physics',section:'初中物理 · 声现象',name:'声音：音调和振幅',level:'demo',what:'只改一轨的频率或振幅，对比两条波形，也可播放纯音。',evidence:'比较同一时窗内的周期与相对幅度，不测分贝。',url:'../acoustics/sound-wave-lab.html',aliases:['声音','音调','响度','发声振动','频率','振膜']},
+ {subject:'physics',section:'初中物理 · 声现象',name:'声音：音调和振幅',level:'demo',what:'比较频率与相对振幅，也可切换同基频音色对照。',evidence:'同一时窗读周期、相对幅度或音色的波形差；不测分贝。',url:'../acoustics/sound-wave-lab.html',aliases:['声音','音调','响度','发声振动','频率','振膜','音色','谐波']},
  {subject:'physics',section:'波动光学',name:'一般波的传播与衍射',level:'gap',what:'已有双缝条纹的专用模型，尚不能自由搭建波的边界。',evidence:'待补：连续介质中的波前传播与不同障碍物的衍射。'},
  {subject:'physics',section:'高中物理 · 电磁感应',name:'磁铁停着，为什么不偏转？',level:'lab',what:'让虚拟磁铁靠近、移远或停在同一处，并可换磁极。',evidence:'把相对磁通链和感应读数分开；只比较方向和变化，不作伏安计量。',url:'../electromagnetism/induction-lab.html'},
  {subject:'physics',section:'初中物理 · 物态变化',name:'水的沸腾：为什么到沸点就不再升温？',level:'lab',what:'两杯水只改功率或气压，比较各自的升温曲线。',evidence:'看达到沸点的时间、温度平台和继续加热时的液态水量。',url:'../thermal/boiling-water-lab.html',aliases:['双杯沸腾','沸腾前后','水的沸腾','加热曲线','气压和沸点']},

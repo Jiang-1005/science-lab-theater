@@ -15,7 +15,8 @@ let cfg={...CONFIG},solution=C.solve(),neighbor='single',layout=C.layout(solutio
 const startCamera={...camera};
 const SLICE_GRIP_NOTE=' · 当前机位不宜拖截面夹，转侧面或用滑杆。';
 function clearSliceGripNote(){const out=$('studio-supplement');if(out?.textContent.endsWith(SLICE_GRIP_NOTE))out.textContent=out.textContent.slice(0,-SLICE_GRIP_NOTE.length);}
-let heldScene=null,restoreFrame=0,parkedShare=false,flatPick=null;
+let heldScene=null,restoreFrame=0,parkedShare=false,flatPick=null,retriedView=false;
+let pairPageAway=false,pairFrameFloor=0;
 // A flat cut is all the fallback can actually draw. Keep the teacher's
 // requested sharing view separately while native WebGL can still recover.
 const presentedMode=()=>!scene&&mode==='share'?'cut':mode;
@@ -23,11 +24,12 @@ try{scene=S?.create(world)??null;}catch(_){}
 const inspector=globalThis.CrystalInspectUI?.create({
  state:()=>({solution,neighbor,mode:presentedMode(),phase,scene}),
  changed:(normalize,source)=>{
-   if(pointer?.owner||pointer?.slice&&source!=='grip')stopPointer();dropFlatPick();inspectSource=source??'';
+   if(pointer?.coordPick||pointer?.pairPick||pointer?.owner||pointer?.slice&&source!=='grip')stopPointer();dropFlatPick();inspectSource=source??'';
    if(normalize){stopAnimation();mode='whole';}
    visible();updateReading();
  },
  block:()=>{
+   if(pointer?.coordPick||pointer?.pairPick)stopPointer();
    neighbor=neighbor==='block'?'single':'block';layout=C.layout(solution,neighbor);
    if(mode==='share'){inspector?.setMode('whole');}
    $('crystal-neighbors').value=neighbor==='block'?'2':'1';visible();updateReading();
@@ -204,9 +206,20 @@ function visible(){
 function queue(){if(!frame)frame=requestAnimationFrame(paint);}
 function paint(){
  frame=0;
- const inspection=inspector?.model(),colors={Cl:cfg.colorCl,Na:cfg.colorNa,X:'#779dcc'};
- if(scene)try{scene.render({solution,layout:neighbor,camera,view,mode:inspection?'whole':mode,phase,focus:inspection||inspector?.full()?'all':parts[phase],siteId:solution.samples[parts[phase]],
-  expansion:expanding,ballScale:cfg.size/100,colors,showLabels:!inspection,inspection});paintSerial++;return;}catch(_){lose();}
+ let inspection=inspector?.model();const colors={Cl:cfg.colorCl,Na:cfg.colorNa,X:'#779dcc'};
+ if(scene){
+  const active=scene;
+  try{
+   const accepted=active.render({solution,layout:neighbor,camera,view,mode:inspection?'whole':mode,phase,focus:inspection||inspector?.full()?'all':parts[phase],siteId:solution.samples[parts[phase]],
+    expansion:expanding,ballScale:cfg.size/100,colors,showLabels:!inspection,inspection});
+   if(scene!==active)return;
+   if(accepted===true){retriedView=false;paintSerial++;return;}
+   const lost=active.contextLost?.()===true;
+   lose(lost||accepted!==false);
+   if(heldScene&&!lost&&!retriedView&&!document.hidden){retriedView=true;restoreView();}
+  }catch(_){if(scene===active)lose(active.contextLost?.()===true);}
+  inspection=inspector?.model();
+ }
  if(inspection)inspector.fallback($('studio-plan'),solution,neighbor,{ballScale:cfg.size/100,colorCl:cfg.colorCl,colorNa:cfg.colorNa});
  else {
   // Whole-cell observation clears only the viewport focus, not the lesson ledger.
@@ -235,7 +248,7 @@ function expand(to){
  anim=requestAnimationFrame(tick);
 }
 function setMode(m,enter=false){
- if(pointer?.owner)stopPointer();parkedShare=false;stopAnimation();const r=group();
+ if(pointer?.coordPick||pointer?.pairPick||pointer?.owner)stopPointer();parkedShare=false;stopAnimation();const r=group();
  mode=m==='share'&&(!r?.count||!scene)?'cut':m;
  if(mode==='share'&&enter){expanded=r.fraction.denominator>1;expanding=0;expand(expanded?1:0);}
  visible();updateReading();
@@ -251,7 +264,7 @@ function syncParams(){
  $('crystal-kind').value=solution.structure;$('crystal-a').value=solution.aExact;$('crystal-neighbors').value=neighbor==='block'?'2':'1';
  $('crystal-a').removeAttribute('aria-invalid');committed();paramsDirty=false;
 }
-$('crystal-form').addEventListener('input',()=>{if(pointer?.slice||pointer?.owner)stopPointer();paramsDirty=true;text('crystal-error','草稿未应用；仍显示上一次实验。');});
+$('crystal-form').addEventListener('input',()=>{if(pointer?.coordPick||pointer?.pairPick||pointer?.slice||pointer?.owner)stopPointer();paramsDirty=true;text('crystal-error','草稿未应用；仍显示上一次实验。');});
 $('crystal-form').addEventListener('submit',e=>{
  e.preventDefault();const result=C.commit(solution,{structure:$('crystal-kind').value,a:$('crystal-a').value});
  if(!result.ok){text('crystal-error',result.message+' 上一组保留。');if(result.field==='a'){$('crystal-a').setAttribute('aria-invalid','true');$('crystal-a').focus();}return;}
@@ -281,7 +294,7 @@ $('next').onclick=()=>{if(phase===5){choice=null;trans(null);go(0);}else go(phas
 $('home').onclick=goHome;$('reset').onclick=()=>{inspector?.restore();solution=C.solve();neighbor='single';layout=C.layout(solution,neighbor);syncParams();text('crystal-error','');choice=null;trans(null);goHome();go(cfg.start);};
 const newFields=['firstText','cornerText','colorCl','colorNa','size','start'];
 function fill(o){for(const id of newFields)$(id).value=o[id];text('sizeLabel',o.size+'%');}
-$('settings').onclick=()=>{if(pointer?.owner)stopPointer();fill(cfg);$('dialog').showModal();};$('defaults').onclick=()=>fill(CONFIG);$('cancel').onclick=()=>$('dialog').close();
+$('settings').onclick=()=>{if(pointer?.coordPick||pointer?.pairPick||pointer?.owner)stopPointer();fill(cfg);$('dialog').showModal();};$('defaults').onclick=()=>fill(CONFIG);$('cancel').onclick=()=>$('dialog').close();
 $('size').oninput=()=>text('sizeLabel',$('size').value+'%');
 $('configForm').onsubmit=e=>{
  e.preventDefault();
@@ -300,10 +313,41 @@ function stopPointer(e){
  const id=pointer.id;pointer=null;vp.classList.remove('dragging');if(vp.hasPointerCapture?.(id))try{vp.releasePointerCapture(id);}catch(_){}
 }
 const fixedRect=()=>{const {left,top,width,height}=vp.getBoundingClientRect();return [left,top,width,height];};
+// A directly selected coordination ion belongs to its captured, primary contact
+// on the current real 3D frame. An ambiguous mouse/stylus chord is not a pick.
+const coordModified=e=>e.ctrlKey||e.altKey||e.metaKey||e.shiftKey;
+function coordInput(e,release=false){
+ return e.isPrimary!==false&&!coordModified(e)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+   (release?e.button===0&&(!Number.isInteger(e.buttons)||e.buttons===0):
+     !(Number.isInteger(e.button)&&e.button>0)&&(!Number.isInteger(e.buttons)||e.buttons===1))&&
+   !(e.getCoalescedEvents?.()??[]).some(v=>v.isPrimary===false||coordModified(v)||
+     !Number.isFinite(v.clientX)||!Number.isFinite(v.clientY)||Number.isInteger(v.button)&&v.button>0||
+     Number.isInteger(v.buttons)&&!(release?[0,1]:[1]).includes(v.buttons));
+}
+function coordOwner(p,e,release=false){
+ const pick=p?.coordPick;
+ return !!pick&&pointer===p&&scene===pick.stage&&solution===pick.solution&&inspector?.mode()==='coord'&&
+   !scene.contextLost?.()&&!document.hidden&&!paramsDirty&&!$('dialog').open&&!world.hidden&&
+   e.pointerType===pick.kind&&vp.hasPointerCapture?.(p.id)===true&&
+   fixedRect().every((value,i)=>value===pick.rect[i])&&coordInput(e,release);
+}
+// The two-point ruler needs the same real contact authorization as a
+// coordination pick, without changing which lattice sites the model offers.
+const stalePair=(p,e)=>!!p?.pairPick&&p.id===e.pointerId&&(
+ (e.pointerType&&e.pointerType!==p.pairPick.kind)||
+ (Number.isFinite(e.timeStamp)&&Number.isFinite(p.pairPick.stamp)&&e.timeStamp<p.pairPick.stamp));
+function pairOwner(p,e,release=false){
+ const pick=p?.pairPick;
+ return !!pick&&pointer===p&&scene===pick.stage&&solution===pick.solution&&inspector?.mode()==='pair'&&
+   !pairPageAway&&paintSerial>=pairFrameFloor&&!scene.contextLost?.()&&!document.hidden&&!paramsDirty&&!$('dialog').open&&!world.hidden&&
+   e.pointerType===pick.kind&&vp.hasPointerCapture?.(p.id)===true&&
+   fixedRect().every((value,i)=>value===pick.rect[i])&&coordInput(e,release);
+}
 vp.addEventListener('pointerdown',e=>{if(!scene||scene.contextLost?.()||e.button!==0)return;
  const pairTool=inspector?.mode()==='pair',coordination=inspector?.mode()==='coord'||pairTool;
- if(pairTool&&(paramsDirty||document.hidden||$('dialog').open||e.ctrlKey||e.altKey||e.metaKey))return;
+ if(pairTool&&(pairPageAway||paintSerial<pairFrameFloor||paramsDirty||document.hidden||$('dialog').open||e.ctrlKey||e.altKey||e.metaKey))return;
  if(pointer){
+   if((pointer.coordPick||pointer.pairPick)&&e.pointerId!==pointer.id){stopPointer();return;}
    // A two-finger observation is ambiguous in either camera mode;
    // never let the first contact's eventual release choose an ion.
    if((pointer.rect||coordination||pointer.slice||pointer.owner)&&e.pointerType==='touch'&&e.pointerId!==pointer.id)stopPointer();
@@ -315,6 +359,9 @@ vp.addEventListener('pointerdown',e=>{if(!scene||scene.contextLost?.()||e.button
  if((fixed||(coordination||inspector?.mode()==='slice'||mode==='share')&&e.pointerType==='touch')&&e.isPrimary===false)return;
  clearSliceGripNote();
  const site=coordination&&!frame?scene.pickSite(e.clientX,e.clientY):null;
+ const coordPick=site&&!pairTool&&inspector?.mode()==='coord'?{stage:scene,solution,kind:e.pointerType,rect:fixedRect()}:null;
+ const pairPick=site&&pairTool?{stage:scene,solution,kind:e.pointerType,stamp:e.timeStamp,rect:fixedRect()}:null;
+ if((coordPick||pairPick)&&(!['mouse','pen','touch'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||paramsDirty||document.hidden||$('dialog').open||!coordInput(e)))return;
  // A fixed view is still the real instrument. Select a visible ion
  // here without taking ownership of a pan, orbit, or blank surface.
  let unresolvedSlice=false;
@@ -323,8 +370,14 @@ vp.addEventListener('pointerdown',e=>{if(!scene||scene.contextLost?.()||e.button
  const owner=!frame&&!anim&&!slice&&!coordination&&mode==='share'&&!paramsDirty&&!document.hidden&&!$('dialog').open&&
    e.isPrimary!==false&&!e.ctrlKey&&!e.metaKey&&!e.altKey?scene.beginOwnerDrag?.(e.clientX,e.clientY):null;
  if(fixed&&!site&&!slice&&!owner)return;
- pointer={slice,owner,pairTool,id:e.pointerId,x:e.clientX,y:e.clientY,travel:0,site,paintSerial,view,rect:fixed?fixedRect():null};
+ pointer={slice,owner,pairTool,coordPick,pairPick,id:e.pointerId,x:e.clientX,y:e.clientY,travel:0,site,paintSerial,view,rect:fixed?fixedRect():null};
+ const armed=pointer;
  try{vp.setPointerCapture(e.pointerId);}catch(_){}
+ if(coordPick&&!coordOwner(armed,e)||pairPick&&!pairOwner(armed,e)){
+   if(pointer===armed)stopPointer(e);
+   else if(!pointer&&vp.hasPointerCapture?.(e.pointerId))try{vp.releasePointerCapture(e.pointerId);}catch(_){}
+   return;
+ }
  if((slice||owner)&&vp.hasPointerCapture?.(e.pointerId)===false){stopPointer();return;}
  if(!fixed||slice||owner){vp.focus({preventScroll:true});vp.classList.add('dragging');e.preventDefault();}
 });
@@ -368,15 +421,19 @@ function samplePointer(e){
  pointer.x=e.clientX;pointer.y=e.clientY;
 }
 vp.addEventListener('pointermove',e=>{if(pointer?.id!==e.pointerId)return;
+ if(stalePair(pointer,e))return;
+ if(pointer.coordPick&&!coordOwner(pointer,e)||pointer.pairPick&&!pairOwner(pointer,e)){stopPointer(e);return;}
  const orbiting=pointer.view==='orbit'||pointer.slice||pointer.owner;
  samplePointer(e);if(orbiting)e.preventDefault();
 });
 vp.addEventListener('pointerup',e=>{
- if(pointer?.id!==e.pointerId)return;
+ if(pointer?.id!==e.pointerId||stalePair(pointer,e))return;
  if(pointer.owner){samplePointer(e);stopPointer(e);return;}
  if(pointer.slice)samplePointer(e);
- if(inspector?.mode()==='coord'||inspector?.mode()==='pair'&&pointer.pairTool){
-   if(pointer.pairTool&&(paramsDirty||document.hidden||$('dialog').open||e.button!==0||e.ctrlKey||e.altKey||e.metaKey||vp.hasPointerCapture?.(e.pointerId)===false)){stopPointer(e);return;}
+ if(inspector?.mode()==='coord'&&pointer.coordPick||inspector?.mode()==='pair'&&pointer.pairTool){
+   if(pointer.coordPick&&!coordOwner(pointer,e,true)){stopPointer(e);return;}
+   if(pointer.pairPick&&!pairOwner(pointer,e,true)){stopPointer(e);return;}
+   if(pointer.pairTool&&!pointer.pairPick&&(paramsDirty||document.hidden||$('dialog').open||e.button!==0||e.ctrlKey||e.altKey||e.metaKey||vp.hasPointerCapture?.(e.pointerId)===false)){stopPointer(e);return;}
    samplePointer(e);
    // A held press cannot select a different ion if a model edit or keyboard
    // turn changes the rendered target underneath it, even with zero travel.
@@ -390,12 +447,26 @@ vp.addEventListener('pointerup',e=>{
  }
  stopPointer(e);
 });
-for(const event of ['pointercancel','lostpointercapture'])vp.addEventListener(event,stopPointer);
-window.addEventListener('blur',()=>stopPointer());vp.addEventListener('dblclick',goHome);
-vp.addEventListener('blur',()=>{if(pointer?.owner||pointer?.slice||pointer?.pairTool)stopPointer();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&(pointer?.slice||pointer?.owner||pointer?.pairTool))stopPointer();});
+for(const event of ['pointercancel','lostpointercapture'])vp.addEventListener(event,e=>{
+ if(pointer?.pairPick&&(stalePair(pointer,e)||event==='lostpointercapture'&&vp.hasPointerCapture?.(e.pointerId)===true))return;
+ stopPointer(e);
+});
+window.addEventListener('blur',()=>stopPointer());
+window.addEventListener('pagehide',()=>{pairPageAway=true;if(pointer?.coordPick||pointer?.pairTool)stopPointer();});
+window.addEventListener('pageshow',()=>{
+ if(!pairPageAway)return;
+ pairPageAway=false;pairFrameFloor=paintSerial+1;
+ if(scene&&inspector?.mode()==='pair')queue();
+});
+vp.addEventListener('dblclick',goHome);
+vp.addEventListener('blur',()=>{if(pointer?.coordPick||pointer?.owner||pointer?.slice||pointer?.pairTool)stopPointer();});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(pointer?.coordPick||pointer?.slice||pointer?.owner||pointer?.pairTool)stopPointer();}
+ else if(heldScene&&!heldScene.contextLost?.()){retriedView=true;restoreView();}
+ else if(scene)queue();
+});
 vp.addEventListener('keydown',e=>{
- if(pointer?.slice||pointer?.owner||pointer?.pairTool){stopPointer();if(e.key==='Escape'){e.preventDefault();return;}}
+ if(pointer?.coordPick||pointer?.slice||pointer?.owner||pointer?.pairTool){stopPointer();if(e.key==='Escape'){e.preventDefault();return;}}
  if(!scene||e.ctrlKey||e.metaKey||e.altKey)return;
  if((e.key==='['||e.key===']')&&mode==='share'&&group()?.fraction.denominator>1&&!frame&&!anim&&
    !paramsDirty&&!document.hidden&&!world.hidden&&!$('dialog').open&&!scene.contextLost?.()&&world.clientWidth>=30&&world.clientHeight>=30){
@@ -411,20 +482,24 @@ document.addEventListener('keydown',e=>{
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(phase+(e.key==='ArrowLeft'?-1:1));}
 });
 world.addEventListener('webglcontextlost',e=>{e.preventDefault();lose(e.isTrusted===true);});
-world.addEventListener('webglcontextrestored',e=>{
- if(e.isTrusted!==true||!heldScene||restoreFrame)return;
- // Three restores its existing GPU resources on the native event. Use the
- // same rig on the next frame, replaying the currently applied parameters.
+function restoreView(trusted=false){
+ if(!heldScene||restoreFrame||!trusted&&(document.hidden||heldScene.contextLost?.()))return;
+ // A transient missing frame receives one bounded retry. A native restore
+ // reuses the same rig. The real fallback remains until this turn can paint.
  restoreFrame=requestAnimationFrame(()=>{
    restoreFrame=0;
-   if(!heldScene)return;
+   if(!heldScene||document.hidden||heldScene.contextLost?.())return;
    scene=heldScene;heldScene=null;
    if(mode==='share'&&!parkedShare)expand(expanded?1:0);
    visible();updateReading();
    if(frame){cancelAnimationFrame(frame);frame=0;}
    paint();
  });
+}
+world.addEventListener('webglcontextrestored',e=>{
+ if(e.isTrusted!==true)return;
+ retriedView=false;restoreView(true);
 });
-new ResizeObserver(()=>{if(pointer?.slice||pointer?.owner||pointer?.pairTool)stopPointer();clearSliceGripNote();queue();}).observe(vp);
+new ResizeObserver(()=>{if(pointer?.coordPick||pointer?.slice||pointer?.owner||pointer?.pairTool)stopPointer();clearSliceGripNote();queue();}).observe(vp);
 renderColor();syncParams();trans(null);go(cfg.start);
 })();

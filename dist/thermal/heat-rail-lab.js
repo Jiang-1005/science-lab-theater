@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {HeatRailCore:C,HeatRailStage:G,HeatRailEvidence:E}=globalThis;
-  const ids='heat-canvas heat-diagram heat-viewport heat-scale heat-note heat-time heat-delta heat-memory-action heat-memory-clear heat-reference heat-reference-status view-tools material-a material-b dist-a dist-b dist-a-value dist-b-value bath bath-value bath-settings bath-summary start-temp start-temp-value arrival-target temp-a temp-b rail-a rail-b crossing-a crossing-b run reset speed view-front view-top view-meters zoom-in zoom-out'.split(' ');
+  const ids='heat-canvas heat-diagram heat-viewport heat-scale heat-note heat-time heat-delta heat-memory-action heat-memory-clear heat-reference heat-reference-status view-tools material-a material-b dist-a dist-b dist-a-value dist-b-value bath bath-value bath-settings bath-summary start-temp start-temp-value arrival-target temp-a temp-b rail-a rail-b crossing-a crossing-b run reset speed view-front view-top view-meters view-probes view-materials zoom-in zoom-out'.split(' ');
   const e=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   const canvas=e['heat-canvas'],diagram=e['heat-diagram'],viewport=e['heat-viewport'],tools=e['view-tools'],note=e['heat-note'];
   if(!C||!E||!canvas||!viewport||!e.run){if(note)note.textContent='教具未完整加载，请刷新。';return;}
@@ -10,7 +10,7 @@
   const inputs=[['material-a','materialA','change'],['material-b','materialB','change'],['dist-a','distA','input'],['dist-b','distB','input'],['bath','bathC','input'],['start-temp','startC','input']];
   let q=C.solve(C.DEFAULTS),frame=C.sample(q,0),time=0,running=false,rate=10,last=null,next=null;
   let camera={...front},view='front',stage=null,retained=null,shown=false,drag=null,pageAway=false;
-  let retryAt=0,retried=false,retryFrame=null;
+  let retryAt=0,retried=false,retryFrame=null,probeFocus=null,clockFocus=null,clockTap=null;
   const set=(el,v)=>{const s=String(v??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,v)=>{const s=String(v??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
   const ease=(n,d=1)=>Number(n.toFixed(d));
@@ -43,6 +43,7 @@
     set(status,msg);
   }
   function memoryAction(){
+    clockTap=null;
     if(!presented()){if(stage?.stageState.presentationBlocked)render();return;}
     if(!reference){
       if(time<=0)return;
@@ -103,6 +104,10 @@
     set(e['heat-time'],'模拟 '+clockText(time)+' / '+q.limitSec+' 秒');
     attr(viewport,'time',time);attr(viewport,'running',running);attr(viewport,'speed',rate);memoryLabels();
   }
+  function bathSummary(available=shown&&stage?.stageState?.bathFocusAvailable===true){
+    set(e['bath-summary'],'热端 '+q.params.bathC+'°C · 起始 '+q.baseC+'°C'+(q.thresholdC!==35?' · 目标 '+targetText():'')+
+      (available?' · 双点刻度环近看':''));
+  }
   function controls(sync=false){
     if(sync){for(const [id,key] of inputs)e[id].value=String(q.params[key]);e['arrival-target'].value=String(q.thresholdC);}
     for(const k of ['a','b']){
@@ -113,7 +118,7 @@
     set(e['bath-value'],q.params.bathC+'°C');
     set(e['start-temp-value'],q.baseC+'°C');
     e['start-temp'].setAttribute('aria-valuetext',q.baseC+' 摄氏度');
-    set(e['bath-summary'],'热端 '+q.params.bathC+'°C · 起始 '+q.baseC+'°C'+(q.thresholdC!==35?' · 目标 '+targetText():''));
+    bathSummary();
     set(e.speed,rate+'×');e.speed.setAttribute('aria-label','播放速度：'+rate+' 倍');e.speed.setAttribute('aria-pressed',String(rate===10));
     e.run.disabled=time>=q.limitSec;
     set(e.run,time>=q.limitSec?'已完成':running?'暂停':time>0?'继续':'开始');
@@ -134,6 +139,7 @@
     e['heat-scale'].hidden=false;attr(viewport,'renderMode','3d');return true;
   }
   function fallback(keep=false,lostEvent=false){
+    dropProbeFocus();dropClockFocus();clockTap=null;
     const old=stage;stage=null;shown=false;endDrag();
     if(old){
       if(keep){
@@ -151,22 +157,108 @@
     }
     if(document.activeElement===canvas||tools.contains(document.activeElement))e['material-a'].focus();
     canvas.hidden=true;canvas.tabIndex=-1;tools.hidden=true;diagram.hidden=false;e['heat-scale'].hidden=true;
-    attr(viewport,'renderMode','2d');flatten();if(measurable())mark(frame);else observed=null;memoryLabels();
+    attr(viewport,'renderMode','2d');bathSummary(false);flatten();if(measurable())mark(frame);else observed=null;memoryLabels();
+  }
+  function probeTools(info){
+    bathSummary(info?.bathFocusAvailable===true);materialTools(info);
+    const b=e['view-probes'];if(!b)return;
+    // The displayed stage just qualified its existing frame; do not ask
+    // the renderer for another surface receipt or rewrite unchanged DOM.
+    const active=!!probeFocus,legal=info?.probeFocusAvailable===true,hide=!active&&!legal,disabled=!shown||(!active&&!legal),
+      separated=Math.abs(q.params.distA-q.params.distB)>.030000000001,single=legal&&separated,
+      pressed=String(active),label=active?(probeFocus.one?'返回双轨全景；当前近测 '+probeFocus.one+'，A/B 键换焦':'返回双轨全景'):
+        single?'近看 A 轨测温探头；双轨视图点 B 表面近看 B，A/B 键换焦':'近看双轨测温探头与刻度';
+    if(b.hidden!==hide)b.hidden=hide;if(b.disabled!==disabled)b.disabled=disabled;set(b,active?'回双轨':single?'近测A':'近测');
+    const tip=single||probeFocus?.one?'远距时点可见的真实 LCD 近测 A 或 B，A/B 键换焦，回双轨返回。':'';
+    if((b.getAttribute('title')||'')!==tip)b.setAttribute('title',tip);
+    if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
+    if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);attr(viewport,'probeFocus',active);
+  }
+  function materialTools(info){
+    const b=e['view-materials'];if(!b)return;
+    const active=clockFocus?.kind==='material',show=shown&&info?.materialFocusAvailable===true&&!probeFocus&&(!clockFocus||active);
+    if(b.hidden===show)b.hidden=!show;if(b.disabled===show)b.disabled=!show;set(b,active?'返回':'近材');
+    const pressed=String(active),label=active?'返回原双轨全景':'近看两轨材料牌';
+    if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
+    if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);
+    attr(viewport,'materialFocus',active);
+    attr(viewport,'materialCompact',show&&stage?.presentedRect()?.width<=420);
+  }
+  function toggleMaterialFocus(){
+    const b=e['view-materials'];if(!b||b.hidden||b.disabled||pageAway||document.hidden||!shown)return;
+    if(clockFocus?.kind==='material'){closeClockFocus();return;}
+    if(probeFocus||clockFocus)return;
+    clockTap=null;endDrag();
+    const active=stage,model=q,next=active?.makeMaterialFocus?.();
+    if(stage!==active||q!==model||pageAway||document.hidden||!shown)return;
+    if(!next){if(measurable())render();return;}
+    clockFocus=next;attr(viewport,'clockFocus',true);set(e['view-front'],'回全景');
+    render();if(clockFocus)canvas.focus?.({preventScroll:true});
+  }
+  function dropProbeFocus(){if(!probeFocus)return false;probeFocus=null;attr(viewport,'probeFocus',false);return true;}
+  function dropClockFocus(){
+    clockTap=null;
+    if(!clockFocus)return false;
+    clockFocus=null;attr(viewport,'clockFocus',false);attr(viewport,'materialFocus',false);set(e['view-front'],'回正');return true;
+  }
+  function closeClockFocus(){
+    if(!clockFocus)return false;endDrag();dropClockFocus();
+    render();canvas.focus?.({preventScroll:true});return true;
+  }
+  function sameClockFace(a,b){
+    return !!a&&!!b&&a.id===b.id&&a.pose===b.pose&&a.width===b.width&&a.height===b.height;
+  }
+  function clockRelease(receipt,owner){
+    const prior=clockTap;clockTap=null;
+    if(!receipt||!stage||!shown||pageAway||document.hidden||probeFocus)return;
+    const now=owner.time;
+    if(!prior||prior.stage!==stage||prior.model!==q||prior.kind!==owner.kind||
+       owner.kind!=='touch'&&prior.pointer!==owner.pointer||!sameClockFace(prior.receipt,receipt)||
+       now<=prior.time||now-prior.time>380||Math.hypot(receipt.x-prior.receipt.x,receipt.y-prior.receipt.y)>20){
+      clockTap={stage,model:q,kind:owner.kind,pointer:owner.pointer,time:now,receipt};return;
+    }
+    if(clockFocus){closeClockFocus();return;}
+    const next=stage.makeClockFocus?.(receipt);if(!next)return;
+    clockFocus=next;attr(viewport,'clockFocus',true);set(e['view-front'],'回全景');
+    render();if(clockFocus)canvas.focus?.({preventScroll:true});
+  }
+  function toggleProbeFocus(){
+    clockTap=null;endDrag();if(clockFocus){dropClockFocus();if(!render())return;}
+    if(probeFocus){dropProbeFocus();render();e['view-probes']?.focus?.({preventScroll:true});return;}
+    if(!shown||pageAway||document.hidden)return;
+    const separated=Math.abs(q.params.distA-q.params.distB)>.030000000001;
+    const next=stage?.makeProbeFocus?.(q,separated?'A':null);if(!next)return;
+    probeFocus=next;render();if(probeFocus)canvas.focus?.({preventScroll:true});
+  }
+  function focusOne(id){
+    clockTap=null;
+    if(!shown||pageAway||document.hidden||!stage||Math.abs(q.params.distA-q.params.distB)<=.030000000001)return false;
+    if(probeFocus?.one===id)return true;
+    if(clockFocus){dropClockFocus();if(!render())return false;}
+    const next=stage.makeProbeFocus?.(q,id);if(!next)return false;
+    endDrag();probeFocus=next;render();if(probeFocus)canvas.focus?.({preventScroll:true});
+    return !!probeFocus;
   }
   function render(sample=frame){
-    if(!measurable()){shown=false;observed=null;endDrag();memoryLabels();return false;}
+    if(probeFocus&&!stage?.focusUsable?.(probeFocus,q)){dropProbeFocus();endDrag();}
+    if(clockFocus&&!stage?.clockFocusUsable?.(clockFocus)){dropClockFocus();endDrag();}
+
+    if(!measurable()){shown=false;observed=null;endDrag();bathSummary(false);memoryLabels();return false;}
     if(!stage&&!restoreRetained()){flatten(sample);mark(sample);if(sample===frame)memoryLabels();return true;}
     try{
-      const active=stage,ok=active.render(q,sample,{...camera,allowCrop:camera.zoom>1,clockLabel:clockText(sample.t),clockRunning:running&&sample.t<q.limitSec&&(goal===null||sample.t<goal),reference});
+      const active=stage,ok=active.render(q,sample,{...camera,allowCrop:camera.zoom>1,clockLabel:clockText(sample.t),clockRunning:running&&sample.t<q.limitSec&&(goal===null||sample.t<goal),reference,probeFocus,clockFocus});
       if(stage===active){
         if(ok===false)fallback(active.stageState.presentationBlocked===true);
         else{
           // A resize can arrive between the page and stage measurements.
           // The stage accepts a tiny input without submitting a new frame.
-          if(active.stageState.frameTime!==sample.t||!active.presentedRect()){shown=false;observed=null;endDrag();memoryLabels();return false;}
+          const info=active.stageState;
+          if(info.frameTime!==sample.t||!active.presentedRect()){shown=false;observed=null;endDrag();bathSummary(false);memoryLabels();return false;}
           shown=true;retried=false;cancelRetry();
           for(const k of ['yaw','pitch','zoom'])attr(canvas,k,camera[k]);
-          mark(sample);if(sample===frame)memoryLabels();return true;
+          if(probeFocus&&info.probeFocused!==true){dropProbeFocus();endDrag();}
+          if(clockFocus&&info.clockFocused!==true){dropClockFocus();endDrag();}
+          probeTools(info);mark(sample);if(sample===frame)memoryLabels();return true;
         }
       }
     }catch(_){fallback(stage?.hasLostContext?.()===true);}
@@ -185,9 +277,9 @@
     tools.hidden=false;diagram.hidden=true;e['heat-scale'].hidden=false;attr(viewport,'renderMode','3d');render();
   }
   function pressed(v){if(drag?.probe||drag?.back||drag?.bath||drag?.clock)endDrag();view=v;e['view-front'].setAttribute('aria-pressed',String(v==='front'));e['view-top'].setAttribute('aria-pressed',String(v==='top'));}
-  function fixed(which,keep=true){camera={...front,zoom:keep?camera.zoom:front.zoom};if(which==='top')camera.pitch=Math.PI/2;pressed(which);render();}
-  function turn(x,y){if(!stage)return;camera={...camera,yaw:wrap(camera.yaw+x),pitch:wrap(camera.pitch+y)};pressed('orbit');render();}
-  function zoom(x){if(!stage)return;endDrag();camera={...camera,zoom:Math.min(1.55,Math.max(.75,Math.round((camera.zoom+x)*100)/100))};render();}
+  function fixed(which,keep=true){dropClockFocus();dropProbeFocus();camera={...front,zoom:keep?camera.zoom:front.zoom};if(which==='top')camera.pitch=Math.PI/2;pressed(which);render();}
+  function turn(x,y){if(!stage)return;dropClockFocus();dropProbeFocus();camera={...camera,yaw:wrap(camera.yaw+x),pitch:wrap(camera.pitch+y)};pressed('orbit');render();}
+  function zoom(x){if(!stage)return;dropClockFocus();dropProbeFocus();endDrag();camera={...camera,zoom:Math.min(1.55,Math.max(.75,Math.round((camera.zoom+x)*100)/100))};render();}
   function advance(stamp){
     if(!measurable()){shown=false;endDrag();last=null;return false;}
     const t=last===null||stamp<last?time:Math.min(goal??q.limitSec,time+(stamp-last)*rate/1000),
@@ -217,9 +309,10 @@
     running=false;goal=null;last=null;if(next!==null){cancelAnimationFrame(next);next=null;}
   }
   function change(nextQ){
-    pause();trial++;q=nextQ;time=0;frame=C.sample(q,0);controls(true);labels();render();
+    clockTap=null;pause();trial++;q=nextQ;time=0;frame=C.sample(q,0);controls(true);labels();render();
   }
   function toggleRun(){
+    clockTap=null;
     if(pageAway)return;
     if(drag?.bath||drag?.clock)endDrag();
     if(running)pause();else if(time<q.limitSec){running=true;last=measurable()?performance.now():null;again();}
@@ -228,35 +321,45 @@
   e.run.addEventListener('click',toggleRun);
   e['heat-memory-action']?.addEventListener('click',()=>{endDrag();memoryAction();});
   e['heat-memory-clear']?.addEventListener('click',()=>{
-    endDrag();if(goal!==null)pause();reference=null;controls();labels();render();
+    clockTap=null;endDrag();if(goal!==null)pause();reference=null;controls();labels();render();
   });
   e.speed.addEventListener('click',()=>{
+    clockTap=null;
     if(drag?.bath||drag?.clock)endDrag();
     const painted=running&&advance(performance.now());
     rate=rate===10?1:10;controls();labels();if(!painted)render();
   });
   e.reset.addEventListener('click',()=>{endDrag();change(q);});
   function parameter(k,value){
+    clockTap=null;
     const candidate=C.solve({...q.params,[k]:value});
-    if(candidate?.ok)change(candidate);
+    if(candidate?.ok){if(probeFocus&&!stage?.focusUsable?.(probeFocus,candidate)){dropProbeFocus();endDrag();}change(candidate);}
     else controls(true);
   }
   for(const [id,k,event] of inputs)e[id].addEventListener(event,()=>{
     endDrag();parameter(k,e[id].value);
   });
   e['arrival-target'].addEventListener('change',()=>{
+    clockTap=null;
     if(drag?.bath||drag?.clock)endDrag();
     const candidate=C.solve({...q.params,targetC:e['arrival-target'].value});
     if(!candidate?.ok){controls(true);return;}
     if(candidate.thresholdC===q.thresholdC)return;
     q=candidate;frame=C.sample(q,time);controls(true);labels();render();
   });
-  e['view-front'].addEventListener('click',()=>fixed('front'));
+  e['view-front'].addEventListener('click',()=>{if(!closeClockFocus())fixed('front');});
   e['view-top'].addEventListener('click',()=>fixed('top'));
   function faceMeters(id){
-    endDrag();if(inputBox()&&stage?.turnMetersToEye?.(id))render();
+    const fromClock=dropClockFocus(),was=dropProbeFocus();endDrag();
+    // R retains its original meaning after returning from the local lens.
+    // Turn toward the freshly restored overview, not the retired near eye.
+    if((was||fromClock)&&!render())return;
+    if(inputBox()&&stage?.turnMetersToEye?.(id))render();
   }
   e['view-meters']?.addEventListener('click',()=>faceMeters(null));
+  e['view-probes']?.addEventListener('click',toggleProbeFocus);
+  e['view-materials']?.addEventListener('click',toggleMaterialFocus);
+  e['view-probes']?.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&probeFocus&&!ev.defaultPrevented){ev.preventDefault();toggleProbeFocus();}});
   e['zoom-in'].addEventListener('click',()=>zoom(.15));e['zoom-out'].addEventListener('click',()=>zoom(-.15));
   const inputBox=()=>{
     if(document.hidden||!stage||!shown)return null;
@@ -265,7 +368,7 @@
     return [r.left,r.top,r.width,r.height];
   };
   canvas.addEventListener('pointerdown',p=>{
-    if((drag?.clock||drag?.probe)&&drag.id!==p.pointerId){endDrag();return;}
+    if((drag?.clock||drag?.probe||drag?.clockFace)&&drag.id!==p.pointerId){clockTap=null;endDrag();return;}
     if(drag||!p.isPrimary||p.button!==0)return;
     const box=inputBox();
     // If the box collapsed and recovered before observation, refresh it; this
@@ -273,6 +376,13 @@
     if(!box){if(stage&&measurable())render();return;}
     const hit=stage.pickControls?stage.pickControls(p.clientX,p.clientY):{probe:stage.grabProbe(p.clientX,p.clientY),back:null};
     drag={id:p.pointerId,x:p.clientX,y:p.clientY,moved:false,box,...hit};
+    const face=!probeFocus&&!hit.clock&&!hit.lap&&!hit.material&&!hit.probe&&!hit.back&&!hit.bath&&
+      p.isPrimary===true&&p.buttons===1&&Number.isFinite(p.pointerId)&&Number.isFinite(p.timeStamp)&&
+      ['mouse','touch','pen'].includes(p.pointerType)&&!p.ctrlKey&&!p.metaKey&&!p.altKey&&!p.shiftKey&&
+      stage.clockFaceAt?.(p.clientX,p.clientY);
+    if(face)drag.clockFace={receipt:face,kind:p.pointerType,time:p.timeStamp,pointer:p.pointerId,stage,model:q};
+    else clockTap=null;
+    if(hit.focus){drag.focusModel=q;if(p.ctrlKey||p.metaKey||p.altKey||p.shiftKey)drag.focus=null;}
     if(hit.clock||hit.lap||hit.material){
       if(hit.material&&(running||p.ctrlKey||p.metaKey||p.altKey||p.shiftKey)){endDrag();return;}
       if(Number.isFinite(p.buttons)&&p.buttons!==1){endDrag();return;}
@@ -288,15 +398,27 @@
       const b=hit.bath;
       drag.bath={...b,previous:b.first,setting:q.params.bathC,model:q,owner:{kind:p.pointerType,time:p.timeStamp},lease:time===0&&!running?b.dial.start():null};
     }
-    try{canvas.setPointerCapture(p.pointerId);}catch(_){if(drag?.clock||drag?.probe||drag?.bath)endDrag();}
-    if(drag?.clock&&canvas.hasPointerCapture&&!canvas.hasPointerCapture(p.pointerId)||(drag?.probe||drag?.bath)&&!canvas.hasPointerCapture?.(p.pointerId))endDrag();
+    try{canvas.setPointerCapture(p.pointerId);}catch(_){if(drag?.clock||drag?.probe||drag?.bath||drag?.clockFace){clockTap=null;endDrag();}}
+    if(drag?.clock&&canvas.hasPointerCapture&&!canvas.hasPointerCapture(p.pointerId)||(drag?.probe||drag?.bath||drag?.clockFace)&&!canvas.hasPointerCapture?.(p.pointerId)){clockTap=null;endDrag();}
   });
   function move(p){
     if(drag?.id!==p.pointerId)return;
     const box=inputBox();
-    if(!box||box.some((v,i)=>v!==drag.box[i])){endDrag();return;}
+    if(!box||box.some((v,i)=>v!==drag.box[i])){clockTap=null;endDrag();return;}
     const x=p.clientX-drag.x,y=p.clientY-drag.y,probe=drag.probe;
     if(!Number.isFinite(x+y))return;
+    if(drag.clockFace){
+      const f=drag.clockFace;if(p.pointerType!==f.kind||Number.isFinite(p.timeStamp)&&p.timeStamp<f.time)return;
+      const previous=f.time,own=e=>e.pointerId===p.pointerId&&e.pointerType===p.pointerType&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&e.timeStamp>=previous&&e.timeStamp<=p.timeStamp;
+      const chord=e=>e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.buttons!==1||![-1,0].includes(e.button);
+      const swept=e=>Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=4;
+      if(p.isPrimary!==true||!Number.isFinite(p.timeStamp)||f.stage!==stage||f.model!==q||!canvas.hasPointerCapture?.(p.pointerId)||
+         chord(p)||p.getCoalescedEvents?.().some(e=>own(e)&&chord(e))){clockTap=null;endDrag();return;}
+      f.time=p.timeStamp;
+      if(swept(p)||p.getCoalescedEvents?.().some(e=>own(e)&&swept(e))){
+        drag.clockFace=null;clockTap=null;
+      }else return;
+    }
     if(drag.clock){
       const c=drag.clock;
       if(c.kind!=null&&p.pointerType!=null&&c.kind!==p.pointerType||Number.isFinite(c.time)&&Number.isFinite(p.timeStamp)&&p.timeStamp<c.time)return;
@@ -331,7 +453,16 @@
       if(!b.dial.aim(b.lease,Math.round(b.setting))){endDrag();return;}
       render();return;
     }
-    if(drag.back&&Math.hypot(x,y)>=4)drag.back=null; // A brush is never a delayed tap, even if it returns.
+    // A brush is never a delayed tap, even if the final point returns.
+    // Coalesced movement from this same hand still owns its real excursion.
+    if(drag.back&&(Math.hypot(x,y)>=4||p.type==='pointermove'&&p.getCoalescedEvents?.().some(e=>
+      e.pointerId===p.pointerId&&e.pointerType===p.pointerType&&e.isPrimary===true&&
+      Number.isFinite(e.timeStamp)&&e.timeStamp<=p.timeStamp&&(!drag.probeLease||e.timeStamp>=drag.probeLease.time)&&
+      Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=4)))drag.back=null;
+    if(drag.focus&&(p.ctrlKey||p.metaKey||p.altKey||p.shiftKey||Math.hypot(x,y)>=4||
+      p.getCoalescedEvents?.().some(e=>e.pointerId===p.pointerId&&e.pointerType===p.pointerType&&e.isPrimary===true&&
+        Number.isFinite(e.timeStamp)&&e.timeStamp<=p.timeStamp&&(!drag.probeLease||e.timeStamp>=drag.probeLease.time)&&
+        Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=4)))drag.focus=null;
     if(probe){
       const owner=drag.probeLease,up=p.type==='pointerup',invalidMove=e=>e.buttons!==1||![-1,0].includes(e.button);
       if(!owner||p.pointerType!==owner.kind||p.isPrimary!==true||!Number.isFinite(p.timeStamp)||p.timeStamp<owner.time||
@@ -355,10 +486,28 @@
     try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch(_){}
   }
   canvas.addEventListener('pointermove',move);
-  canvas.addEventListener('blur',endDrag);
-  globalThis.addEventListener?.('blur',()=>{if(drag?.probe||drag?.bath||drag?.clock?.lap||drag?.clock?.material)endDrag();});
+  canvas.addEventListener('blur',()=>{clockTap=null;endDrag();});
+  globalThis.addEventListener?.('blur',()=>{clockTap=null;if(drag?.probe||drag?.bath||drag?.clock?.lap||drag?.clock?.material||drag?.clockFace)endDrag();});
   for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,p=>{
     if(drag?.id!==p.pointerId)return;
+    if(drag.clockFace){
+      const f=drag.clockFace;
+      if(Number.isFinite(p.timeStamp)&&p.timeStamp<f.time||p.pointerType&&p.pointerType!==f.kind)return;
+      if(name!=='pointerup'){
+        if(name==='lostpointercapture'&&canvas.hasPointerCapture?.(p.pointerId))return;
+        clockTap=null;endDrag();return;
+      }
+      const bathSwept=f.receipt.id==='bath-ring'&&(p.getCoalescedEvents?.()??[]).some(n=>
+        !Number.isFinite(n.clientX)||!Number.isFinite(n.clientY)||Math.hypot(n.clientX-drag.x,n.clientY-drag.y)>=4||
+        n.ctrlKey||n.metaKey||n.altKey||n.shiftKey||(Number.isFinite(n.buttons)&&![0,1].includes(n.buttons))||
+        (n.pointerId!==undefined&&n.pointerId!==p.pointerId)||(n.pointerType!==undefined&&n.pointerType!==p.pointerType)||n.isPrimary===false);
+      const box=inputBox(),receipt=!bathSwept&&box&&box.every((v,i)=>v===drag.box[i])&&
+        p.pointerType===f.kind&&p.isPrimary===true&&p.button===0&&p.buttons===0&&Number.isFinite(p.timeStamp)&&
+        !p.ctrlKey&&!p.metaKey&&!p.altKey&&!p.shiftKey&&f.stage===stage&&f.model===q&&
+        canvas.hasPointerCapture?.(p.pointerId)&&Math.hypot(p.clientX-drag.x,p.clientY-drag.y)<4&&stage.clockFaceAt?.(p.clientX,p.clientY);
+      const valid=sameClockFace(receipt,f.receipt);
+      endDrag();if(valid)clockRelease(receipt,{...f,time:p.timeStamp});else clockTap=null;return;
+    }
     if(drag.clock){
       const c=drag.clock;
       if(Number.isFinite(c.time)&&Number.isFinite(p.timeStamp)&&p.timeStamp<c.time)return;
@@ -385,13 +534,19 @@
     const setting=name==='pointerup'&&drag?.bath?.lease?Math.round(drag.bath.setting):null;
     const back=name==='pointerup'&&drag&&!drag.moved&&drag.back;
     const at=back&&inputBox()&&stage?.pickControls?.(p.clientX,p.clientY).back;
+    const focus=name==='pointerup'&&drag&&!drag.moved&&drag.focus&&drag.focusModel===q&&inputBox()&&
+      stage?.pickControls?.(p.clientX,p.clientY).focus===drag.focus?drag.focus:null;
     endDrag();
     if(back&&back===at)faceMeters(back);
+    if(focus)focusOne(focus);
     if(setting!==null&&setting!==q.params.bathC)parameter('bathC',setting);
   });
   canvas.addEventListener('keydown',ev=>{
     if(ev.defaultPrevented||ev.isComposing||ev.altKey||ev.ctrlKey||ev.metaKey)return;
-    if(ev.key==='Escape'&&(drag?.clock||drag?.bath?.lease)){ev.preventDefault();endDrag();return;}
+    if(ev.key==='Escape'&&(drag?.clock||drag?.bath?.lease||drag?.clockFace)){clockTap=null;ev.preventDefault();endDrag();return;}
+    if((ev.key==='Escape'||ev.key==='Home')&&clockFocus){ev.preventDefault();closeClockFocus();return;}
+    if(ev.key==='Escape'&&probeFocus){ev.preventDefault();endDrag();dropProbeFocus();render();e['view-probes']?.focus?.({preventScroll:true});return;}
+    if(['A','B'].includes(ev.key?.toUpperCase())&&focusOne(ev.key.toUpperCase())){ev.preventDefault();return;}
     if(!stage)return;const m={ArrowLeft:[-inc,0],ArrowRight:[inc,0],ArrowUp:[0,inc],ArrowDown:[0,-inc]};
     if(ev.key==='Home'){ev.preventDefault();fixed('front',false);}
     else if(m[ev.key]){ev.preventDefault();turn(...m[ev.key]);}
@@ -408,20 +563,22 @@
   // or retain a physical grip across that interval. Repaint the same sample
   // on return; continuation is the teacher's existing explicit action.
   globalThis.addEventListener?.('pagehide',()=>{
-    pageAway=true;observed=null;shown=false;endDrag();cancelRetry();
+    pageAway=true;observed=null;shown=false;dropClockFocus();dropProbeFocus();endDrag();cancelRetry();
     if(running)pause();controls();labels();
   });
   globalThis.addEventListener?.('pageshow',()=>{
     pageAway=false;if(!document.hidden)render();
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){observed=null;endDrag();memoryLabels();}
+    if(document.hidden){observed=null;clockTap=null;endDrag();memoryLabels();}
     if(document.hidden&&running){pause();controls();labels();render();}
     else if(!document.hidden)render();
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
-    endDrag();if(!measurable())last=null;render();
+    clockTap=null;endDrag();if(!measurable())last=null;render();
   }).observe(viewport);
+  const viewGuide=canvas.getAttribute('aria-label');
+  if(viewGuide)canvas.setAttribute('aria-label',viewGuide+' 双击秒表或参照屏近看；若热端栏显示提示，双点刻度环近看，再双点或回全景返回。');
   if(typeof E.thermalColor==='function')e['heat-scale'].style.setProperty('--thermal-scale','linear-gradient(90deg,'+Array.from({length:7},(_,i)=>E.thermalColor(20+i*10)).join(',')+')');
   controls(true);labels();install();
 })();

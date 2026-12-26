@@ -304,7 +304,16 @@
           // Separate the original six numerals from the physical ticks;
           // keep the same numeral height and reserve the face-edge margin.
           if(major)text(c,String(i*10),Math.max(32,Math.min(480,256+X*234)),256+Y*234,35,'#263f40',52,digits);
-        }text(c,'净功率  W',256,465,39,'#31474c',240);
+        }
+        // The rotor and both input methods already select half-divisions (5 W).
+        // Use a shorter outer witness: even a selected mark has a small visible
+        // tail beyond the real metal tip. All fifty-one original graduations stay.
+        c.strokeStyle='#415b60';c.lineWidth=2.4;
+        for(let step=1;step<100;step+=2){
+          const a=(-135+step*2.7)*PI/180,X=Math.sin(a),Y=-Math.cos(a);
+          c.beginPath();c.moveTo(256+X*192,256+Y*192);c.lineTo(256+X*202,256+Y*202);c.stroke();
+        }
+        text(c,'净功率  W',256,465,39,'#31474c',240);
       })});const faceplate=face(dial,1.58,1.58,grad,0,0,-.013);faceplate.name='heater-engraved-scale-'+id;
       const rotor=grp(dial,'heater-power-rotor-'+id,0,0,.01);
       // Keep the original back seat and grip diameter. A lower crown lets
@@ -334,11 +343,12 @@
       // The external scale sits on a shoe tied to the steel heater ring.
       block(support,.606,.096,.187,ramp,sty.out*2.84,scaleBase-.043,.36).name='mass-scale-shoe-'+id;
       block(scale,.54,scaleBack,.051,milk,0,massCenter,0);
+      const massFaces=[],massPointers=[];
       for(const sign of [-1,1]){
         // The common bookend of every tick faces its own cup. Turn the
         // printed arrangement, not the glyphs, to keep both faces readable.
         const q=face(scale,.515,scaleBack,massRulers[sign===sty.out?1:0],0,massCenter,sign*.032);
-        q.rotation.y=sign>0?0:PI;
+        q.rotation.y=sign>0?0:PI;massFaces.push(q);
       }
       const floatArrow=grp(scale,'mass-indicator-'+id);
       for(const sign of [-1,1]){
@@ -346,7 +356,7 @@
         // the backing, outside both the ticks and the printed numerals.
         const arrow=mesh(floatArrow,indexSolid,hue,-sty.out*.145,0,sign*.0327);
         if(sty.out<0)arrow.rotation.y=PI;
-        arrow.name='mass-pointer-'+id+(sign>0?'-front':'-rear');
+        arrow.name='mass-pointer-'+id+(sign>0?'-front':'-rear');massPointers.push(arrow);
       }
       const tempH=THERMO_HEIGHT/.863,tempBase=THERMO_START-(1-.921)*tempH,tempCenter=tempBase+tempH*.5;
       block(thermo,.89,tempH,.193,steel,0,tempCenter,0);
@@ -542,12 +552,12 @@
         }
         cap.geometry=tipSurface;
       }
-      const readX=sty.out*-.154,readingNode=grp(thermo,'temperature-column-'+id),tubes=[];
+      const readX=sty.out*-.154,readingNode=grp(thermo,'temperature-column-'+id),tubes=[],temperatureFaces=[];
       for(const sign of [-1,1]){
         // The columns face inward on opposite sides. Match each printed tick edge
         // to its column, without mirroring the glyphs on either face.
         const p=face(thermo,.750,tempH,tempRulers[sign===sty.out?1:0],0,tempCenter,sign*.149);
-        p.rotation.y=sign>0?0:PI;
+        p.rotation.y=sign>0?0:PI;temperatureFaces.push(p);
         mesh(thermo,capillary,barGlass,readX,0,sign*gaugeAxis).name='temperature-capillary-glass-'+id+'-'+sign;
         // Seat the envelope on the original case, below zero and above the
         // last graduation, so neither support crosses the live scale or bore.
@@ -715,7 +725,7 @@
       // Three resets render-list group priority at each nested Group.
       const renderGroups=[];
       unit.traverse(n=>{if(n.isGroup)renderGroups.push(n);});
-      return {unit,card,shade,apply,renderGroups,dial,rotor};
+      return {unit,card,shade,apply,renderGroups,dial,rotor,thermo,temperatureFaces,tubes,readingNode,massScale:scale,massFaces,massPointers};
     }
     const cups=Object.fromEntries(Object.entries(style).map(([k,v])=>[k,buildCup(k,v)]));
     if(owner){
@@ -827,22 +837,42 @@
     }
     let paint=null;
     const rect=()=>{const r=canvas.getBoundingClientRect?.();return r?[r.left,r.top,r.width,r.height,canvas.clientWidth,canvas.clientHeight]:null;};
+    // A dial or journal receipt belongs to one actual sufficiently sized
+    // surface of this exact renderer. Three's setSize rounds backing pixels
+    // down after applying the same capped pixel ratio used by render below.
+    function surfaceWitness(){
+      const gl=renderer.getContext?.(),b=rect(),seq=renderer.info?.render?.frame,
+        ratio=Math.min(root.devicePixelRatio||1,width>=850?1.47:1.65);
+      if(dead||canvas.hidden||root.document?.hidden||renderer.domElement!==canvas||
+        gl?.canvas!==canvas||gl.isContextLost?.()!==false||!Number.isSafeInteger(seq)||seq<0||
+        !b||!b.every(Number.isFinite)||b[2]<32||b[3]<32||b[4]!==width||b[5]!==height||
+        !Number.isFinite(ratio)||ratio<=0||ratio!==px0||renderer.getPixelRatio?.()!==ratio)return null;
+      const W=Math.floor(width*ratio),H=Math.floor(height*ratio);
+      if(W<32||H<32||canvas.width!==W||canvas.height!==H||
+        gl.drawingBufferWidth!==W||gl.drawingBufferHeight!==H)return null;
+      return {gl,b,seq,ratio,W,H};
+    }
+    function sameSurface(a,b){
+      return !!(a&&b&&a.gl===b.gl&&a.ratio===b.ratio&&a.W===b.W&&a.H===b.H&&
+        a.b.slice(2).every((v,i)=>v===b.b[i+2]));
+    }
+    function currentSurface(){
+      const s=surfaceWitness();
+      // A rejected surface retires this receipt; restoring the extent or
+      // its binding by itself cannot re-issue an earlier observation.
+      if(!sameSurface(paint?.surface,s)||s.seq!==paint.frame||
+        !(renderer.info?.render?.triangles>0)){paint=null;return null;}
+      return s;
+    }
     function powerGripReady(snap,focus){
-      // A native context can disappear before its DOM notification. The
-      // last visible dial cannot authorize another scientific setpoint then.
-      if(dead||renderer.getContext?.()?.isContextLost?.()){paint=null;return false;}
-      const b=rect();return !!(paint&&b&&b[2]>=32&&b[3]>=32&&paint.b?.every((v,i)=>v===b[i])&&
-        paint.q===snap&&paint.f===focus&&!root.document?.hidden&&!canvas.hidden);
+      const s=currentSurface();
+      return !!(s&&paint.q===snap&&paint.f===focus&&!paint.temperature&&
+        paint.b?.every((v,i)=>v===s.b[i]));
     }
     function observationReady(snap){
       // Scientific readout identity, not the screen-origin lease used by a
       // pointer grip. An ordinary scroll can move the same submitted view.
-      const gl=renderer.getContext?.(),b=rect();
-      if(dead||canvas.hidden||root.document?.hidden||gl?.isContextLost?.()||
-        Number.isFinite(gl?.drawingBufferWidth)&&gl.drawingBufferWidth<=1||
-        Number.isFinite(gl?.drawingBufferHeight)&&gl.drawingBufferHeight<=1){paint=null;return false;}
-      return !!(paint&&paint.buffer!==false&&paint.q===snap&&b&&b[2]>=32&&b[3]>=32&&
-        paint.b?.slice(2).every((v,i)=>v===b[i+2]));
+      return !!(currentSurface()&&paint.q===snap);
     }
     function powerPick(x,y,snap,focus,touch=false,airOnly=false){
       if(!powerGripReady(snap,focus))return null;
@@ -870,6 +900,146 @@
       for(const [a,c] of [[0,5],[0,-5],[5,0],[-5,0]]){const h=first(x+a,y+c);if(h)return h;}
       return null;
     }
+    // A separate observation uses only the original mounted instrument,
+    // current normal-camera first solid and current native frame. No extra
+    // renderer, scale texture, label or duplicate model is created.
+    function firstTemperatureSolid(ray){
+      const hits=ray.intersectObject(scene,true);
+      // The existing screen-facing numeric plaque is visibly drawn above
+      // solids (depthTest=false). A tap on its actual painted texel is not
+      // permission to grab a temperature case behind the plaque.
+      const displayed=o=>{for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;};
+      for(const h of hits){
+        const o=h.object,m=o.material;if(!o.isSprite||!m||m.depthTest!==false||m.visible===false||m.opacity<.94||!displayed(o))continue;
+        const im=m.map?.image;
+        if(h.uv&&im?.width>0&&im.height>0&&im.getContext)try{
+          const x=clamp(Math.floor(h.uv.x*im.width),0,im.width-1),y=clamp(Math.floor((1-h.uv.y)*im.height),0,im.height-1);
+          if(im.getContext('2d').getImageData(x,y,1,1).data[3]===0)continue;
+        }catch(_){}
+        return o;
+      }
+      for(const h of hits){
+        const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex||0]:o.material;
+        if(!o.isMesh||!m||m.visible===false||m.transparent&&m.opacity<.94||m.colorWrite===false||m.depthWrite===false)continue;
+        let p=o;for(;p&&p.visible;p=p.parent){}if(!p)return o;
+      }return null;
+    }
+    function strictTemperatureFrame(snap){
+      const gl=renderer.getContext?.(),b=rect();
+      return !!(paint?.strict&&paint.q===snap&&paint.gl===gl&&gl?.canvas===canvas&&gl.isContextLost?.()===false&&
+        gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&renderer.info?.render?.frame===paint.frame&&
+        b&&b[2]>=32&&b[3]>=32&&paint.b?.every((v,i)=>v===b[i])&&!root.document?.hidden&&!canvas.hidden);
+    }
+    function temperaturePick(x,y,snap){
+      if(!strictTemperatureFrame(snap)||paint.f||paint.temperature||paint.view==='barometers'||![x,y].every(Number.isFinite))return null;
+      const b=rect();if(x<b[0]||x>b[0]+b[2]||y<b[1]||y>b[1]+b[3])return null;
+      const ray=new T.Raycaster();ray.setFromCamera({x:(x-b[0])*2/b[2]-1,y:1-(y-b[1])*2/b[3]},cam);
+      ray.near=cam.near;ray.far=cam.far;
+      const hit=firstTemperatureSolid(ray);if(!hit)return null;
+      for(const [id,n] of Object.entries(cups)){
+        let p=hit;while(p&&p!==n.thermo)p=p.parent;if(!p)continue;
+        for(const sign of [-1,1]){
+          const face=n.temperatureFaces[sign>0?1:0],normal=new T.Vector3(0,0,1).transformDirection(face.matrixWorld);
+          if(normal.dot(ray.ray.direction)<-.22)return {id,sign};
+        }
+      }return null;
+    }
+    function fitTemperature(request){
+      const n=cups[request?.id],sign=request?.sign;if(!n||(sign!==1&&sign!==-1)||width<200||height<460)return false;
+      const face=n.temperatureFaces[sign>0?1:0],bounds=new T.Box3().setFromObject(n.thermo,true),ctr=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3()),a=width/height;
+      const normal=new T.Vector3(0,0,1).transformDirection(face.matrixWorld);
+      cam.up.set(0,1,0).transformDirection(face.matrixWorld);cam.position.copy(ctr).addScaledVector(normal,24);cam.lookAt(ctr);
+      const F=Math.max(size.y*.5+.19,(size.x*.5+.19)/a);cam.top=F;cam.bottom=-F;cam.left=-F*a;cam.right=F*a;
+      cam.updateMatrixWorld(true);cam.updateProjectionMatrix();
+      const point=(x,y)=>face.localToWorld(new T.Vector3(x,y,0));
+      for(const x of [-.5,.5])for(const y of [-.5,.5]){
+        const p=point(x,y).project(cam);if(Math.abs(p.x)>.97||Math.abs(p.y)>.97)return false;
+      }
+      const span=Math.abs(point(0,.5).project(cam).y-point(0,-.5).project(cam).y)*height*.5;
+      if(span<440)return false;
+      const ray=new T.Raycaster();
+      function exposed(world,body){
+        const p=world.project(cam);if(Math.abs(p.x)>1||Math.abs(p.y)>1)return false;
+        ray.setFromCamera(new T.Vector2(p.x,p.y),cam);ray.near=cam.near;ray.far=cam.far;
+        return firstTemperatureSolid(ray)===body;
+      }
+      const reverse=sign===style[request.id].out;
+      for(const tick of [0,20,40,60,80,100,110]){
+        if(!exposed(point((reverse?.72:.265)-.5,.5-(.921-.863*tick/110)),face))return false;
+      }
+      // The actual red liquid column, not a proxy indicator, must also be
+      // seen when it exists. At dry state the original empty bore is valid.
+      const tube=n.tubes[sign>0?1:0];
+      if(n.readingNode.visible&&!exposed(tube.localToWorld(new T.Vector3(0,.49,sign)),tube))return false;
+      return true;
+    }
+    // A fixed 100 g reading window on the actual mounted mass ruler.
+    // The original 0–250 g instrument and model level are untouched.
+    // Check the same real first-opaque surfaces as the existing temperature
+    // observation. The lower front scale may be blocked by the heater dial;
+    // only the other actual printed face is a legitimate alternative.
+    function fitMass(request,eye=cam,requirePointer=false){
+      const n=cups[request?.id],sign=request?.sign,center=request?.center;
+      if(!n||(sign!==1&&sign!==-1)||!Number.isInteger(center)||center<50||center>200||center%25!==0||width<200||height<280)return false;
+      const face=n.massFaces[sign>0?1:0],at=face.getWorldPosition(new T.Vector3()),normal=new T.Vector3(0,0,1).transformDirection(face.matrixWorld);
+      at.y=waterline(center);
+      eye.up.set(0,1,0).transformDirection(face.matrixWorld);eye.position.copy(at).addScaledVector(normal,24);eye.lookAt(at);
+      const F=(waterline(center+50)-waterline(center-50))*.5+.19,a=width/height;
+      eye.top=F;eye.bottom=-F;eye.left=-F*a;eye.right=F*a;eye.updateMatrixWorld(true);eye.updateProjectionMatrix();
+      const point=(x,y)=>face.localToWorld(new T.Vector3(x,y,0)),ray=new T.Raycaster();
+      const span=Math.abs(point(0,.5).project(eye).y-point(0,-.5).project(eye).y)*height*.5;
+      // The original native label's measured ink is at least 21 texels of
+      // 1152. Refuse a view too small to read the actual printed numerals.
+      if(span*21/1152<10)return false;
+      function exposed(world,body){
+        const z=world.project(eye);if(Math.abs(z.x)>.98||Math.abs(z.y)>.98)return false;
+        ray.setFromCamera(new T.Vector2(z.x,z.y),eye);ray.near=eye.near;ray.far=eye.far;
+        return firstTemperatureSolid(ray)===body;
+      }
+      const reverse=sign===style[request.id].out,tx=(reverse?.75:.25)-.5;
+      let ticks=0;
+      for(let tick=0;tick<=250;tick+=50){
+        if(tick<center-50||tick>center+50)continue;
+        const y=.5-(.937-.865*tick/250);ticks++;
+        for(const x of [tx-.25,tx+.25])for(const dy of [-.014,.014]){
+          const z=point(x,y+dy).project(eye);if(Math.abs(z.x)>.98||Math.abs(z.y)>.98)return false;
+        }
+        if(!exposed(point(tx,y),face))return false;
+      }
+      if(ticks<2)return false;
+      if(!requirePointer)return true; // while time changes do not chase the pointer
+      const pointer=n.massPointers[sign>0?1:0],P=pointer.geometry.attributes.position,I=pointer.geometry.index;
+      for(let i=0;i+2<(I?.count??P.count);i+=3){
+        const center=new T.Vector3();
+        for(let j=0;j<3;j++)center.add(new T.Vector3().fromBufferAttribute(P,I?I.getX(i+j):i+j));
+        if(exposed(pointer.localToWorld(center.multiplyScalar(1/3)),pointer))return true;
+      }
+      return false;
+    }
+    function massPick(x,y,snap){
+      if(!strictTemperatureFrame(snap)||paint.f||paint.temperature||paint.view==='barometers'||![x,y].every(Number.isFinite))return null;
+      const b=rect();if(x<b[0]||x>b[0]+b[2]||y<b[1]||y>b[1]+b[3])return null;
+      const ray=new T.Raycaster();ray.setFromCamera({x:(x-b[0])*2/b[2]-1,y:1-(y-b[1])*2/b[3]},cam);
+      ray.near=cam.near;ray.far=cam.far;const hit=firstTemperatureSolid(ray);if(!hit)return null;
+      for(const [id,n] of Object.entries(cups)){
+        let p=hit;while(p&&p!==n.massScale)p=p.parent;if(!p)continue;
+        const first=[1,-1].find(sign=>new T.Vector3(0,0,1).transformDirection(n.massFaces[sign>0?1:0].matrixWorld).dot(ray.ray.direction)<-.22);
+        if(!first)return null;
+        const center=clamp(Math.round(snap.groups[id].remainingMass/25)*25,50,200),prior=Object.values(cups).map(n=>n.card.visible);
+        try{
+          for(const n of Object.values(cups))n.card.visible=false;
+          for(const sign of [first,-first]){
+            const target={kind:'mass',id,sign,center};
+            if(fitMass(target,cam.clone(),true))return target;
+          }
+        }finally{Object.values(cups).forEach((n,i)=>{n.card.visible=prior[i];});}
+        return null;
+      }return null;
+    }
+    function temperatureReady(snap,focus){
+      return strictTemperatureFrame(snap)&&!!paint.temperature&&paint.temperature.id===focus?.id&&paint.temperature.sign===focus?.sign&&
+        (focus?.kind==='mass'?paint.temperature.kind==='mass'&&paint.temperature.center===focus.center:paint.temperature.kind!=='mass');
+    }
     function fitDial(id){
       const d=cups[id].dial,at=d.getWorldPosition(new T.Vector3()),normal=new T.Vector3(0,0,1).transformDirection(d.matrixWorld);
       cam.up.set(0,1,0).transformDirection(d.matrixWorld);cam.position.copy(at).addScaledVector(normal,24);cam.lookAt(at);
@@ -894,19 +1064,31 @@
       const f=cups[o.powerFocus]?o.powerFocus:'';
       for(const [id,n] of Object.entries(cups)){const v=f===id&&Number.isFinite(o.powerPreview)?o.powerPreview:q.groups[id].power;
         n.rotor.rotation.z=(135-v*270/500)*PI/180;n.rotor.userData={watts:v,committedW:q.groups[id].power,preview:v!==q.groups[id].power};n.card.visible=!f&&o.view!=='barometers';}
-      fit(o);if(f)fitDial(f);else if(o.view==='barometers')fitAirGauges();
-      const frame=renderer.info?.render?.frame;renderer.render(scene,cam);
-      const gl=renderer.getContext?.();
-      if(!gl?.isContextLost?.()&&(!Number.isFinite(frame)||renderer.info.render.frame>frame))paint={q,f,b:rect(),
-        buffer:(!Number.isFinite(gl?.drawingBufferWidth)||gl.drawingBufferWidth>1)&&
-          (!Number.isFinite(gl?.drawingBufferHeight)||gl.drawingBufferHeight>1)};
+      fit(o);let temperature=null;
+      if(f)fitDial(f);else if(o.view==='barometers')fitAirGauges();else if(o.temperatureFocus){
+        // Preserve the ordinary framing as the exact fallback. Only the
+        // existing external captions are hidden while inspecting the real
+        // scale; no opaque physical apparatus is removed.
+        for(const n of Object.values(cups))n.card.visible=false;
+        scene.updateMatrixWorld(true);
+        const focus=o.temperatureFocus;
+        if(focus.kind==='mass'?fitMass(focus):fitTemperature(focus)){
+          temperature=focus.kind==='mass'?{kind:'mass',id:focus.id,sign:focus.sign,center:focus.center}:{id:focus.id,sign:focus.sign};
+        }else{for(const n of Object.values(cups))n.card.visible=true;fit(o);}
+      }
+      const frame=renderer.info?.render?.frame,before=surfaceWitness();renderer.render(scene,cam);
+      const gl=renderer.getContext?.(),next=renderer.info?.render?.frame,after=surfaceWitness();
+      if(!gl?.isContextLost?.()&&(!Number.isFinite(frame)||next>frame))paint={q,f,temperature,view:o.view,b:rect(),gl,frame:next,
+        strict:gl?.canvas===canvas&&gl.isContextLost?.()===false&&Number.isFinite(frame)&&Number.isFinite(next)&&next>frame&&renderer.info?.render?.triangles>0,
+        surface:sameSurface(before,after)&&before.seq===frame&&after.seq===next&&next===frame+1&&
+          renderer.info?.render?.triangles>0?after:null};
     }
     function destroy(){
       if(dead)return;
       dead=true;assets.forEach(x=>x.dispose());assets.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=old??'';
     }
-    return Object.freeze({render,destroy,observationReady,powerGripReady,powerPick,airPick:(x,y,q)=>powerPick(x,y,q,'',false,true)?.id||''});
+    return Object.freeze({render,destroy,observationReady,powerGripReady,powerPick,temperaturePick,massPick,temperatureReady,airPick:(x,y,q)=>powerPick(x,y,q,'',false,true)?.id||''});
   }
   return Object.freeze({create,createApparatus,defaults,waterline,temperatureLine,pressureNeedleAngle,probeExposed,capacity:CAP,waterBase:ZERO,radius:R});
 });

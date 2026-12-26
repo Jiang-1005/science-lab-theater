@@ -11,10 +11,12 @@ const numericNames={area:'槽截面积',initial:'起始水位',target:'目标水
 const norm=x=>String(x).trim().normalize('NFKC').replaceAll('−','-'), frac=n=>n===0?'0':Math.abs(n)<.001?n.toExponential(3):String(Number(n.toPrecision(6)));
 const guesses=[...document.querySelectorAll('[name="wf-guess"]')], notebook=E.create(), stageNote=$('stage-note'), visibleNote=stageNote.textContent;
 let solution=C.solve(), basis=C.series();
+const cal=window.WaterFeedbackCaliper,bandHome=()=>({azimuth:0,elevation:0,zoom:1,allowCrop:false});
+let bandCamera=bandHome(),bandBack='orbit',adjuster=null;
 let stage=null;
 try{stage=S.create(canvas);}catch(_){/* the same numerical lesson remains available */}
 let view=stage?'orbit':'front', orbit=null, clock=null, playing=false, contextLost=false, evidenceReceipt=null;
-let pageAway=false,returnPending=false,nativePending=false,retryFrame=0,retryBudget=0;
+let pageAway=false,returnPending=false,nativePending=false,retryFrame=0,retryBudget=0,readerPress=null,readerBackView='orbit';
 const sceneReady=()=>Boolean(stage&&!contextLost);
 let camera={azimuth:344,elevation:23,zoom:1,allowCrop:false}, prediction=null, checked=false, seekSnapshot=null,targetDrag=null;
 function rawInputs(){
@@ -62,8 +64,8 @@ function status(id,g){
 function readingsMarkup(){
   return ['open','feedback'].map(id=>{
     const g=solution.groups[id];
-    return '<div data-water-group="'+id+'" data-water-height="'+g.height+'" data-water-pump="'+String(g.pumpOn)+'" data-water-sensor="'+(g.sensor?.status||'not-used')+'"><strong>'+
-       labelFor[id]+' · '+frac(g.height)+' cm</strong><span>'+status(id,g)+(solution.params.loss>0?
+    return '<div data-water-group="'+id+'" data-water-height="'+g.height+'" data-water-pump="'+String(g.pumpOn)+'" data-water-sensor="'+(g.sensor?.status||'not-used')+'" data-water-live-overflow="'+g.overflowRate+'"><strong>'+
+       labelFor[id]+' · '+frac(g.height)+' cm</strong><span>'+status(id,g)+' · 当前溢出 '+frac(g.overflowRate)+' mL/s'+(solution.params.loss>0?
          ' · <span data-water-live-loss="'+g.actualLossRate+'">实际流失 '+frac(g.actualLossRate)+' mL/s</span>':'')+
        (frac(g.height)===frac(solution.params.target)&&Number(g.targetDeficitExact)>0?'。读数经舍入，水位仍略低于目标。':'')+'</span></div>';
   }).join('');
@@ -86,7 +88,7 @@ function retryScene(){
 }
 function pendingScene(){
   if(!nativePending){nativePending=true;retryBudget=8;}
-  finishTarget(false,false);orbit?.cancel();
+  adjuster?.cancel(false);finishReader(false);finishTarget(false,false);orbit?.cancel();
   canvas.style.visibility='hidden';canvas.tabIndex=-1;
   const viewKeys=['orbit','front','yaw','pitch','view-reset'];
   if(document.activeElement===canvas||viewKeys.some(k=>document.activeElement===$(k)))
@@ -96,22 +98,28 @@ function pendingScene(){
   for(const k of viewKeys)$(k).disabled=true;
   for(const k of ['orbit','front'])$(k).setAttribute('aria-pressed','false');
   fallback.innerHTML='<p class="hint">三维画面不可用；两槽的水位、读数与记录不变。</p>';
-  retryScene();
+  showBand();retryScene();
 }
 function drawScene(){
-  const available=sceneReady(),isOrbit=available&&view==='orbit',clip=x=>((Math.round(x)%360)+360)%360;
+  const available=sceneReady(),isOrbit=available&&view==='orbit',isReader=available&&view==='sample',clip=x=>((Math.round(x)%360)+360)%360;
   // Comparing the printed rulers is a full-instrument view. Keep the teacher's
   // free camera untouched, so returning to an inspected part restores it exactly.
-  const shownCamera=isOrbit?camera:{...camera,zoom:1,allowCrop:false};
+  const detail=available&&view==='band';
+  const shownCamera=detail?bandCamera:isOrbit?camera:{...camera,zoom:1,allowCrop:false};
   $('orbit').disabled=$('front').disabled=!available;
-  for(const k of ['yaw','pitch','view-reset'])$(k).disabled=!isOrbit||!orbit;
-  $('orbit').setAttribute('aria-pressed',String(isOrbit));$('front').setAttribute('aria-pressed',String(available&&!isOrbit));
+  for(const k of ['yaw','pitch','view-reset'])$(k).disabled=!(isOrbit||detail)||!orbit;
+  $('orbit').setAttribute('aria-pressed',String(isOrbit));$('front').setAttribute('aria-pressed',String(available&&view==='front'));
   canvas.hidden=!available;fallback.hidden=available;
-  stageNote.textContent=available?(shownCamera.allowCrop&&shownCamera.zoom>1?visibleNote+' 近看隐藏状态牌，读数仍在下方；复位可恢复。':visibleNote)+(typeof stage.beginTarget==='function'&&solution.paramsExact.t==='0'&&!playing&&!dirty()&&$('mark').checked?' 0 秒可拖橙色尺标。':''):(contextLost?'三维台架暂停，可用同一数模的水位和曲线继续。':'此浏览器没有开启 3D，可用同一数模的水位和曲线继续。');
-  $('angle').textContent=isOrbit?'横 '+clip(camera.azimuth)+'° · 竖 '+clip(camera.elevation)+'°':'';
+  stageNote.textContent=available?(isReader?'探头采样屏：同一台架，暂停点屏或自由 3D 返回。':
+    (shownCamera.allowCrop&&shownCamera.zoom>1?visibleNote+' 近看隐藏状态牌，读数仍在下方；复位可恢复。':visibleNote)+
+    (typeof stage.beginReader==='function'?' 暂停时点闭环读数屏（或 Enter）近看。':'')+
+    (typeof stage.beginTarget==='function'&&solution.paramsExact.t==='0'&&!playing&&!dirty()&&$('mark').checked?' 0 秒可拖橙色尺标。':'')):
+    (contextLost?'三维台架暂停，可用同一数模的水位和曲线继续。':'此浏览器没有开启 3D，可用同一数模的水位和曲线继续。');
+  if(detail)stageNote.textContent='回差尺与闭环槽共用刻度。拖空白处环视，点正对尺面复位。';
+  $('angle').textContent=isOrbit||detail?'横 '+clip(shownCamera.azimuth)+'° · 竖 '+clip(shownCamera.elevation)+'°':'';
   if(available){
     try{
-      const presented=stage.render({snapshot:solution,camera:shownCamera,view,showTarget:$('mark').checked,targetPreview:targetDrag?.value});
+      const presented=stage.render({snapshot:solution,camera:shownCamera,view,showTarget:$('mark').checked,targetPreview:targetDrag?.value,bandPreview:adjuster?.preview});
       if(presented===false)throw new Error('stage presentation unavailable');
       if(presented===null){pendingScene();return;}
       clearNativePending();
@@ -119,9 +127,39 @@ function drawScene(){
       // A renderer can fail before dispatching a WebGL loss event. Do not
       // let a failed projection halt the model, turn a preview into an
       // applied goal, or leave its previous readings beside a newer trial.
-      contextLost=true;clearNativePending();finishTarget(false,false);orbit?.cancel();drawScene();
+      contextLost=true;adjuster?.cancel(false);clearNativePending();finishReader(false);finishTarget(false,false);orbit?.cancel();drawScene();
     }
   }else {clearNativePending();fallback.innerHTML='<p class="hint">三维画面不可用；两槽的水位、读数与记录不变。</p>';}
+  showBand();
+}
+function showBand(){
+  if(!cal||!$('calibrate'))return;
+  const active=view==='band',available=sceneReady()&&!!stage.beginBand;
+  $('calibrate').hidden=!available;
+  $('calibrate').disabled=nativePending;
+  $('calibrate').setAttribute('aria-pressed',String(available&&active&&!nativePending));
+  $('calibrate').textContent=active?'回双槽':'回差尺';
+  $('gauge').hidden=!active||!available||nativePending;
+  if($('gauge').hidden)return;
+  const p=solution.paramsExact,band=adjuster?.preview??p.band,preview=band!==p.band;
+  const start=cal.threshold(p.target,band),blocked=dirty();
+  $('band-values').textContent=(preview?'预设 · ':'')+'回差 '+band+' cm　低至 '+start+' 启，达到 '+p.target+' cm 停';
+  $('band-help').textContent=preview?'松开应用，按 Esc 撤销。下方记录仍为原条件。':
+    blocked?'有参数未应用。先应用参数或恢复原值。':
+    playing||p.t!=='0'?'回到 0 秒可调回差。比较相同时间内发出了几次启动命令。':
+    '拖紫色滑块调回差，每格 0.25 cm。恒流示例会重设参数，供水 200、流失 100 mL/s，无抽低。';
+  $('window').disabled=blocked||playing;
+  $('window').textContent=p.t==='0'?'看 16 s':'回到 0 s';
+  $('trial').disabled=blocked||playing;
+}
+function showCounts(disabled){
+  if(!E.cycles||!$('cycle'))return;
+  const info=E.cycles(solution,basis);
+  $('cycle').hidden=!info;if(!info)return;
+  const {starts,stops,inflow,last}=info.observed;
+  $('count').textContent='闭环泵命令 · 启 '+starts+' 次，停 '+stops+' 次';
+  $('measure').textContent='累计供水 '+inflow+' mL'+(last?' · 上次'+(last.fault?'断线停泵':last.on?'启动':'停止')+' '+last.time+' s':'');
+  $('edge').disabled=disabled||playing||atEnd();
 }
 const atEnd=()=>solution.paramsExact.t==='120';
 const observationKey=()=>JSON.stringify(solution.paramsExact);
@@ -134,17 +172,30 @@ function draw(){
   }
   drawScene();$('readings').innerHTML=readingsMarkup();
   const d=dirty(),t=solution.t,end=atEnd(),notes=notebook.getRecords(solution);
-  const printed=t.toFixed(2),timeLabel=t>0&&t<.01?frac(t):!end&&printed==='120.00'?'≈120':printed;
+  const exactTime=solution.paramsExact.t,[whole,tail='']=exactTime.split('.');
+  const printed=t.toFixed(2),usual=t>0&&t<.01?frac(t):!end&&printed==='120.00'?'≈120':printed;
+  // A rounded clock must not label both sides of an exact disturbance or
+  // switch as the same instant. Keep ordinary two-place readings; a paused
+  // precise seek keeps its decimal prefix and the exact accessible value.
+  let timeLabel=usual;
+  if(tail.length>2){
+    if(playing)timeLabel=usual===exactTime||usual.startsWith('≈')?usual:'≈'+usual;
+    else if(tail.length<=4)timeLabel=exactTime;
+    else if(whole==='0'&&/^0{4}/.test(tail)){
+      const i=tail.search(/[1-9]/),digits=tail.slice(i,i+4);
+      timeLabel=digits[0]+(digits.length>1?'.'+digits.slice(1):'')+(tail.length>i+4?'…':'')+'e-'+(i+1);
+    }else timeLabel=whole+'.'+tail.slice(0,4)+'…';
+  }
   // The range is coarse, but its end positions must still leave a
   // native change for Home/End or a tap after a precise interior seek.
   const step=Math.max(1,Math.min(1199,Math.round(t*10)));
   const time=$('time');
   $('time-now').textContent=timeLabel+' s';$('time-now').title=solution.paramsExact.t+' s';
   time.value=solution.paramsExact.t==='0'?'0':end?'120':String(step/10);
-  time.setAttribute('aria-valuetext',timeLabel+' 秒');
+  time.setAttribute('aria-valuetext',(tail.length>2?exactTime:timeLabel)+' 秒');
   $('run').textContent=playing?'暂停':end?'从头播放':'开始';
   for(const k of ['run','step','t0','time','jump-disturb','time-value','seek'])$(k).disabled=d;
-  $('step').disabled=d||end;
+  $('step').disabled=d||end;showCounts(d);
   for(const g of guesses)g.disabled=d;
   $('check').disabled=d||!prediction;$('check').textContent=checked?'收起核对':'核对当前对照';
   $('check').setAttribute('aria-expanded',String(checked&&!d));
@@ -232,25 +283,25 @@ $('speed').addEventListener('change',e=>clock.setSpeed(+e.currentTarget.value));
 for(const g of guesses)g.addEventListener('change',e=>{if(!dirty()){prediction=e.currentTarget.value;checked=false;draw();}});
 $('check').addEventListener('click',()=>{if(!dirty()&&prediction){checked=!checked;draw();}});
 $('save').addEventListener('click',()=>{
-  finishTarget(false);if(dirty())return;const r=notebook.record(solution);
+  finishTarget(false);if(dirty())return;const r=notebook.record(solution,basis);
   evidenceReceipt=r.ok||r.code==='duplicate'?observationKey():null;
   $('evidence-status').textContent=r.ok?'已保存两槽在此刻的水位和控制状态。':r.code==='duplicate'?'这个时刻已记过。':'这一刻不能保存。';draw();
 });
 $('clear').addEventListener('click',()=>{finishTarget(false);if(!dirty()){notebook.clear(solution);evidenceReceipt=null;$('evidence-status').textContent='已清除这组设置的记录。';draw();}});
 function switchView(next){
-  finishTarget(false);if(!sceneReady())return;
+  adjuster?.cancel(false);finishReader(false);finishTarget(false);if(!sceneReady())return;
   orbit?.cancel();view=next;drawScene();
 }
 $('orbit').addEventListener('click',()=>switchView('orbit'));
 $('front').addEventListener('click',()=>switchView('front'));
 $('yaw').addEventListener('click',()=>{finishTarget(false);orbit?.turn(30,0);});
 $('pitch').addEventListener('click',()=>{finishTarget(false);orbit?.turn(0,30);});
-$('view-reset').addEventListener('click',()=>{finishTarget(false);orbit?.reset();});
+$('view-reset').addEventListener('click',()=>{finishTarget(false);if(view==='band')resetBandView();else orbit?.reset();});
 $('mark').addEventListener('change',()=>{finishTarget(false);drawScene();});
 canvas.addEventListener('webglcontextlost',ev=>{
   if(!stage)return;
   ev.preventDefault();if(contextLost)return;
-  contextLost=true;clearNativePending();finishTarget(false,false);orbit?.cancel();drawScene();
+  contextLost=true;clearNativePending();finishReader(false);finishTarget(false,false);orbit?.cancel();drawScene();
 });
 canvas.addEventListener('webglcontextrestored',()=>{
   if(!contextLost)return;
@@ -258,7 +309,7 @@ canvas.addEventListener('webglcontextrestored',()=>{
   // first. The original scene, selected view and current solution stay ours.
   contextLost=false;drawScene();
 });
-function canSetTarget(){return sceneReady()&&!nativePending&&!pageAway&&!document.hidden&&!playing&&solution.paramsExact.t==='0'&&
+function canSetTarget(){return view!=='band'&&view!=='sample'&&sceneReady()&&!nativePending&&!pageAway&&!document.hidden&&!playing&&solution.paramsExact.t==='0'&&
   !dirty()&&$('mark').checked;}
 function finishTarget(commit,redraw=true){
   const d=targetDrag;if(!d)return;
@@ -272,7 +323,62 @@ function finishTarget(commit,redraw=true){
 }
 const staleTarget=e=>targetDrag?.id===e.pointerId&&((e.pointerType&&e.pointerType!==targetDrag.type)||
   Number.isFinite(e.timeStamp)&&Number.isFinite(targetDrag.stamp)&&e.timeStamp<targetDrag.stamp);
+// The readout is a physical selection, not an overlay. A primary
+// click leases the exact last submitted native scene and stays distinct
+// from ruler dragging or the existing free-orbit gesture.
+function canInspectReader(){return view!=='band'&&sceneReady()&&!nativePending&&!pageAway&&!document.hidden&&!playing&&!dirty()&&!targetDrag;}
+function toggleReader(){
+  finishTarget(false);orbit?.cancel();
+  if(view==='sample')view=readerBackView;else{readerBackView=view;view='sample';}
+  drawScene();
+}
+function finishReader(commit,evt){
+  const d=readerPress;if(!d)return;readerPress=null;
+  const go=commit&&!d.cancelled&&evt&&canInspectReader()&&solution===d.base&&d.lease.valid()&&d.lease.hit(evt.clientX,evt.clientY);
+  try{if(canvas.hasPointerCapture?.(d.id))canvas.releasePointerCapture(d.id);}catch(_){}
+  if(go)toggleReader();
+}
+const staleReader=e=>readerPress?.id===e.pointerId&&((e.pointerType&&e.pointerType!==readerPress.type)||
+  Number.isFinite(e.timeStamp)&&Number.isFinite(readerPress.stamp)&&e.timeStamp<readerPress.stamp);
 canvas.addEventListener('pointerdown',e=>{
+  if(readerPress){if(e.pointerId!==readerPress.id){readerPress.cancelled=true;e.stopImmediatePropagation?.();e.preventDefault();}return;}
+  if(!canInspectReader()||typeof stage.beginReader!=='function'||e.button!==0||e.isPrimary===false||
+     Number.isFinite(e.buttons)&&e.buttons!==1||e.ctrlKey||e.altKey||e.metaKey)return;
+  const lease=stage.beginReader(e.clientX,e.clientY,solution);if(!lease)return;
+  orbit?.cancel();
+  try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId))return;}catch(_){return;}
+  readerPress={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,base:solution,lease,x:e.clientX,y:e.clientY,cancelled:false};
+  canvas.focus?.({preventScroll:true});e.preventDefault();
+});
+canvas.addEventListener('pointermove',e=>{
+  const d=readerPress;if(!d||d.id!==e.pointerId||staleReader(e))return;
+  const invalid=s=>s.isPrimary===false||Number.isFinite(s.buttons)&&s.buttons!==1||Number.isFinite(s.button)&&s.button>0||
+    Math.hypot(s.clientX-d.x,s.clientY-d.y)>(d.type==='touch'?6:4);
+  const owned=s=>s.pointerId===d.id&&s.pointerType===d.type&&Number.isFinite(s.timeStamp)&&
+    (!Number.isFinite(d.stamp)||s.timeStamp>=d.stamp)&&s.timeStamp<=e.timeStamp;
+  if(!canInspectReader()||solution!==d.base||!d.lease.valid()||!canvas.hasPointerCapture?.(d.id)||
+    invalid(e)||e.getCoalescedEvents?.().some(s=>owned(s)&&invalid(s)))d.cancelled=true;
+  e.preventDefault();
+});
+canvas.addEventListener('pointerup',e=>{
+  const d=readerPress;if(!d||d.id!==e.pointerId||staleReader(e))return;
+  const close=Math.hypot(e.clientX-d.x,e.clientY-d.y)<=(d.type==='touch'?6:4);
+  finishReader(close&&e.button===0&&(!Number.isFinite(e.buttons)||e.buttons===0),e);e.preventDefault();
+});
+for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{
+  if(readerPress?.id!==e.pointerId||staleReader(e)||type==='lostpointercapture'&&canvas.hasPointerCapture?.(e.pointerId))return;
+  finishReader(false);
+});
+canvas.addEventListener('blur',()=>finishReader(false));
+canvas.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&readerPress){finishReader(false);e.preventDefault();return;}
+  if(e.key==='Enter'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!readerPress&&canInspectReader()&&typeof stage.beginReader==='function'){
+    toggleReader();e.preventDefault();
+  }
+});
+window.addEventListener?.('blur',()=>finishReader(false));
+canvas.addEventListener('pointerdown',e=>{
+  if(readerPress)return;
   if(targetDrag){if(e.pointerId!==targetDrag.id){finishTarget(false);e.stopImmediatePropagation?.();e.preventDefault();}return;}
   if(!canSetTarget()||e.button!==0||e.isPrimary===false||Number.isFinite(e.buttons)&&e.buttons!==1||
     e.ctrlKey||e.altKey||e.metaKey)return;
@@ -302,7 +408,13 @@ function slideTarget(e){
 }
 canvas.addEventListener('pointermove',e=>{
   if(targetDrag?.id!==e.pointerId||staleTarget(e))return;
-  if(Number.isFinite(e.buttons)&&!(e.buttons&1)){finishTarget(false);return;}
+  // The target preview changes both experiments. Keep the original
+  // exclusive primary contact throughout the drag, not just at its ends.
+  const d=targetDrag,invalid=s=>s.isPrimary===false||Number.isFinite(s.buttons)&&s.buttons!==1||
+    Number.isFinite(s.button)&&s.button>0;
+  const owned=s=>s.pointerId===d.id&&s.pointerType===d.type&&Number.isFinite(s.timeStamp)&&
+    (!Number.isFinite(d.stamp)||s.timeStamp>=d.stamp)&&s.timeStamp<=e.timeStamp;
+  if(invalid(e)||e.getCoalescedEvents?.().some(s=>owned(s)&&invalid(s))){finishTarget(false);return;}
   if(slideTarget(e))e.preventDefault();
 });
 canvas.addEventListener('pointerup',e=>{
@@ -317,8 +429,48 @@ for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener
 canvas.addEventListener('blur',()=>finishTarget(false));
 canvas.addEventListener('keydown',e=>{if(targetDrag&&e.key==='Escape'){finishTarget(false);e.preventDefault();}});
 window.addEventListener?.('blur',()=>finishTarget(false));
-if(O&&stage)orbit=O.mount(canvas,{getCamera:()=>camera,onCamera:c=>{camera=c;drawScene();},enabled:()=>sceneReady()&&!nativePending&&!pageAway&&view==='orbit'&&!targetDrag});
+function resetBandView(){
+  adjuster?.cancel(false);orbit?.cancel();bandCamera=bandHome();drawScene();
+}
+function bandIdle(){
+  return view==='band'&&sceneReady()&&!nativePending&&!pageAway&&!document.hidden&&!playing&&!dirty()&&!targetDrag&&!readerPress;
+}
+if(cal&&$('calibrate')){
+  if(stage?.beginBand)adjuster=cal.bind(canvas,{
+    can:()=>bandIdle()&&solution.paramsExact.t==='0',owner:()=>solution,begin:stage.beginBand,
+    render:drawScene,stopOrbit:()=>orbit?.cancel(),
+    commit:value=>{fields.band.value=value;applyForm()}
+  });
+  $('calibrate').addEventListener('click',()=>{
+    if(!sceneReady()||nativePending||pageAway||document.hidden)return;
+    if(view==='band')switchView(bandBack);
+    else{bandBack=view;bandCamera=bandHome();switchView('band')}
+  });
+  $('band-home').addEventListener('click',resetBandView);
+  $('trial').addEventListener('click',()=>{
+    if(!bandIdle()||adjuster?.busy)return;
+    const preset={...C.defaults,loss:100,disturbanceDepth:0};
+    for(const [k,n] of Object.entries(fields))if(k!=='sensorFaultAt')n.value=String(preset[k]);
+    $('fault-enabled').checked=false;syncFault();bandCamera=bandHome();applyForm();
+    $('param-status').textContent='恒流示例 · 供水 200、流失 100 mL/s，无抽低。改回差后比较 16 秒内的启停。';
+  });
+  $('window').addEventListener('click',()=>{
+    if(bandIdle()&&!adjuster?.busy)jump(solution.paramsExact.t==='0'?'16':'0');
+  });
+}
+$('edge')?.addEventListener('click',()=>{
+  if(dirty()||pageAway||document.hidden||playing||atEnd()||adjuster?.busy||targetDrag||readerPress)return;
+  const info=E.cycles?.(solution,basis);if(!info)return;
+  jump(info.next??'120');
+  if(info.next===null)$('measure').textContent+=' · 到 120 s 未再切换';
+});
+if(O&&stage)orbit=O.mount(canvas,{
+  getCamera:()=>view==='band'?bandCamera:camera,
+  onCamera:c=>{if(view==='band')bandCamera=c;else camera=c;drawScene()},
+  enabled:()=>sceneReady()&&!nativePending&&!pageAway&&(view==='orbit'||view==='band')&&!targetDrag&&!readerPress&&!adjuster?.busy
+});
 function suspendObservation(){
+  finishReader(false);
   finishTarget(false);clock.suspend();cancelSceneRetry();
 }
 function restoreObservation(){
@@ -338,7 +490,7 @@ window.addEventListener?.('pageshow',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendObservation();else restoreObservation();});
 $('full').addEventListener('click',async()=>{try{await lab.requestFullscreen();$('full-status').textContent='';}catch{$('full-status').textContent='当前窗口无法进入全屏，可用浏览器全屏。';}});
 $('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});});
-document.addEventListener('fullscreenchange',()=>{finishTarget(false);const full=document.fullscreenElement===lab;$('exit').hidden=!full;(full?$('exit'):$('full')).focus();drawScene();});
-if(typeof ResizeObserver==='function'){const size=new ResizeObserver(()=>{finishTarget(false);drawScene();});size.observe(viewport);}else window.addEventListener('resize',()=>{finishTarget(false);drawScene();});
+document.addEventListener('fullscreenchange',()=>{finishReader(false);finishTarget(false);const full=document.fullscreenElement===lab;$('exit').hidden=!full;(full?$('exit'):$('full')).focus();drawScene();});
+if(typeof ResizeObserver==='function'){const size=new ResizeObserver(()=>{adjuster?.cancel(false);finishReader(false);finishTarget(false);drawScene();});size.observe(viewport);}else window.addEventListener('resize',()=>{finishReader(false);finishTarget(false);drawScene();});
 syncFields();draw();
 })();

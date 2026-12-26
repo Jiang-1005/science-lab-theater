@@ -2,6 +2,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>一半有多长 · 科学实验剧场</title>
 <link rel="stylesheet" href="fraction-lab.css">
+<script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../walk/fraction-live-stage.js"></script><script defer src="fraction-spatial.js"></script>
 <script defer src="fraction-core.js"></script><script defer src="fraction-board.js"></script><script defer src="fraction-evidence.js"></script><script defer src="fraction-lab.js"></script></head>
 <body>
 <a class="skip" href="#fraction-lab">跳到教具</a>
@@ -10,8 +11,8 @@
 <div class="headline"><h1>一半有多长？</h1><button id="fraction-fullscreen" type="button">投屏全屏</button></div>
 <div id="fraction-lab" class="lab">
 <section class="board" aria-label="同一把尺上的两条轨">
-<div class="board-bar"><p>一格一样长，两个整体可以不一样长。</p><button id="fraction-exit-full" hidden type="button">退出全屏</button></div>
-<div class="board-area"><svg id="fraction-board" viewBox="0 0 760 420" role="group" aria-label="两条同尺度轨道与分数条材料盒。拖动一块，或使用下方按钮。"></svg></div>
+<div class="board-bar"><p id="fraction-board-help">一格一样长，两个整体可以不一样长。</p><div class="view-actions"><button type="button" id="fraction-front" hidden>回正面</button><button type="button" id="fraction-view" hidden>用平面板</button></div><button id="fraction-exit-full" hidden type="button">退出全屏</button></div>
+<div id="fraction-board-area" class="board-area"><canvas id="fraction-spatial" tabindex="0" hidden aria-label="实体磁力分数板。拖动色条摆放，空白处可转动。按左右方括号选条，方向键试摆，回车确认；按 0 回课堂视角。"></canvas><svg id="fraction-board" viewBox="0 0 760 420" role="group" aria-label="两条同尺度轨道与分数条材料盒。拖动一块，或使用下方按钮。"></svg></div>
 <div class="board-footer"><p id="fraction-board-status" role="status">从材料盒拿一块，放到甲或乙的轨道。</p><div class="buttons"><button id="fraction-check" type="button" class="primary">检查甲</button><button id="fraction-check-b" type="button" class="primary">检查乙</button></div></div>
 <div id="fraction-evidence" class="evidence" aria-live="polite"></div>
 </section>

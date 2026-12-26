@@ -212,6 +212,13 @@
         const mixedTriangleBranch=num===4&&branch>=0&&links.map(ns=>ns.length).sort().join(',')==='1,2,2,3'&&
           edges.filter(([a,b])=>matrix[a][b]===2).length===1&&
           edges.every(([a,b])=>matrix[a][b]===1||matrix[a][b]===2&&a!==branch&&b!==branch);
+        // A four-slot ring with one terminal branch (five symbols total)
+        // must keep its graph order when just one ring edge becomes double.
+        // Reuse its circular topology slots, only on a genuine crossing.
+        // This is still a schematic for an editable draft, not a molecule.
+        const mixedFourCycleBranch=num===5&&branch>=0&&links[links[branch][0]].length===3&&links.map(ns=>ns.length).sort().join(',')==='1,2,2,2,3'&&
+          edges.filter(([a,b])=>matrix[a][b]===2).length===1&&
+          edges.every(([a,b])=>matrix[a][b]===1||matrix[a][b]===2&&a!==branch&&b!==branch);
         const hub=mixedTriangleBranch?links[branch][0]:-1;
         const outer=hub>=0?links[hub].filter(i=>i!==branch):[];
         const tail=hub>=0?[Math.min(branch,hub),Math.max(branch,hub)]:[];
@@ -222,11 +229,11 @@
           points[hub]=dir.map(x=>x*circumradius);
           points[branch]=dir.map(x=>x*(circumradius+1.2));
           outer.forEach((i,j)=>{points[i]=dir.map((x,k)=>-.5*circumradius*x+(j?1:-1)*.6*side[k]);});
-        }else if(simple||singles){
+        }else if(simple||singles||mixedFourCycleBranch){
           const cross2=([x,y],[u,v])=>x*v-y*u;
           const diff=([x,y],[u,v])=>[x-u,y-v];
           const clearCross=([a,b],[c,d])=>{
-            if(!crosses([a,b],[c,d])||(!fourCarbonBundle&&!longerMixedRing&&(matrix[a][b]!==1||matrix[c][d]!==1)))return false;
+            if(!crosses([a,b],[c,d])||(!fourCarbonBundle&&!longerMixedRing&&!mixedFourCycleBranch&&(matrix[a][b]!==1||matrix[c][d]!==1)))return false;
             const ab=diff(points[b],points[a]),cd=diff(points[d],points[c]),den=cross2(ab,cd);
             if(Math.abs(den)<1e-9)return false;
             const t=cross2(diff(points[c],points[a]),cd)/den;
@@ -259,19 +266,39 @@
             }
             if(sequence.length===num&&new Set(sequence).size===num){
               const pos=[];sequence.forEach((i,slot)=>{pos[i]=points[slot];});
+              // The terminal branch can sit just 36° from one ring edge
+              // in these pentagonal slots. A double shaft on that edge
+              // would then meet its neighboring single rod outside the
+              // shared atom. Keep all four ring symbols in their slots;
+              // turn just the terminal branch outward at the same length.
+              // The schematic never supplies an actual bond angle.
+              let branchOut=false;
+              if(mixedFourCycleBranch){
+                const junction=links[branch][0],p=pos[junction],end=pos[branch],v=diff(end,p),length=Math.hypot(...v);
+                branchOut=links[junction].some(i=>{
+                  if(i===branch||matrix[junction][i]!==2)return false;
+                  const u=diff(pos[i],p),cos=(u[0]*v[0]+u[1]*v[1])/(Math.hypot(...u)*length);
+                  return cos>.5; // These discrete slots give 36° or at least 72°.
+                });
+                if(branchOut)pos[branch]=p.map(x=>x*(1+length/radius));
+              }
               const distance=(p,a,b)=>{
                 const ab=diff(b,a),ap=diff(p,a);
                 const t=Math.min(1,Math.max(0,(ab[0]*ap[0]+ab[1]*ap[1])/(ab[0]**2+ab[1]**2)));
                 return Math.hypot(ap[0]-t*ab[0],ap[1]-t*ab[1]);
               };
-              // Conservative full-axis guards for this all-single branch:
-              // the largest sphere is .385 and largest shaft .1071.
+              // Preserve the previous all-single guard exactly. For this
+              // narrow mixed branch, protect the full double-shaft envelope
+              // (lateral offset plus rod radius) from unrelated balls/rods.
+              const envelope=(a,b)=>matrix[a][b]===2?.385*(.367+.175):.385*.278;
+              const ballGap=(a,b)=>mixedFourCycleBranch?.385+envelope(a,b)+.028:.493;
+              const rodGap=(a,b,c,d)=>mixedFourCycleBranch?envelope(a,b)+envelope(c,d)+.028:.215;
               const separated=simple||edges.every(([a,b],i)=>
-                pos.every((p,k)=>k===a||k===b||distance(p,pos[a],pos[b])>.493)&&
+                pos.every((p,k)=>k===a||k===b||distance(p,pos[a],pos[b])>ballGap(a,b))&&
                 edges.slice(i+1).every(([c,d])=>a===c||a===d||b===c||b===d||
                   Math.min(distance(pos[a],pos[c],pos[d]),distance(pos[b],pos[c],pos[d]),
-                    distance(pos[c],pos[a],pos[b]),distance(pos[d],pos[a],pos[b]))>.215));
-              if(separated)assign(sequence);
+                    distance(pos[c],pos[a],pos[b]),distance(pos[d],pos[a],pos[b]))>rodGap(a,b,c,d)));
+              if(separated){assign(sequence);if(branchOut)points[branch]=pos[branch];}
             }
           }
         }
@@ -415,6 +442,82 @@
           };
           for(let slot=0;slot<num;slot++)search(0,slot);
           if(best)best.forEach((p,i)=>{points[i]=p;});
+        }
+      }
+    }
+    // Two singly connected C symbols with six terminal H symbols. A
+    // completed editable tree, or undo of just one terminal H connection,
+    // may place neighboring real shafts in the same space outside the
+    // shared ball, or inside one disconnected component's crossed chords.
+    // Keep all other drafts and every already-clear layout untouched.
+    if(num===8&&atoms.filter(a=>a.element==='C').length===2&&atoms.every(a=>a.element==='C'||a.element==='H')){
+      const hubs=atoms.flatMap((a,i)=>a.element==='C'?[i]:[]),[left,right]=hubs,
+        ends=atoms.flatMap((a,i)=>a.element==='H'?[i]:[]),
+        links=matrix.map(row=>row.flatMap((n,i)=>n?[i]:[])),
+        free=ends.filter(i=>links[i].length===0);
+      const eligible=matrix[left][right]===1&&free.length<=1&&ends.every(i=>{
+        const ns=links[i];return !ns.length||ns.length===1&&hubs.includes(ns[0])&&matrix[i][ns[0]]===1;
+      })&&hubs.every(i=>links[i].length>=3&&links[i].length<=4);
+      if(eligible){
+        // Match the original stage's finite single-cylinder axis, inset,
+        // and shared visual radius ratio. The 32-sided cylinder encloses
+        // this slightly smaller strip in the topology plane; an area
+        // witness beyond an atom is a real, not projected-only, false join.
+        const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),
+          vec=(a,b)=>[b[0]-a[0],b[1]-a[1]],
+          plus=(a,b,t=1)=>[a[0]+t*b[0],a[1]+t*b[1]],
+          cross=(a,b)=>a[0]*b[1]-a[1]*b[0],
+          base=atoms.map(a=>a.element==='C'?.385:.246),
+          inscribed=Math.cos(Math.PI/32)*.999;
+        let ratio=1;
+        for(let i=0;i<num;i++)for(let j=i+1;j<num;j++)ratio=Math.min(ratio,dist(points[i],points[j])*.795/(base[i]+base[j]));
+        const rad=base.map(r=>r*ratio),rods=[];
+        for(let i=0;i<num;i++)for(const j of links[i])if(i<j){
+          const d=vec(points[i],points[j]),length=Math.hypot(...d);
+          if(!(length>1e-8))continue;
+          const unit=d.map(x=>x/length),r=.278*Math.min(rad[i],rad[j]),
+            inset=R=>Math.min(.859*R,Math.sqrt(Math.max(0,(.99*R)**2-r*r))),
+            a=plus(points[i],unit,inset(rad[i])),b=plus(points[j],unit,-inset(rad[j])),
+            n=[-unit[1]*r*inscribed,unit[0]*r*inscribed];
+          // Counter-clockwise rectangle; its interior belongs to the actual cylinder.
+          rods.push({i,j,box:[plus(a,n,-1),plus(b,n,-1),plus(b,n),plus(a,n)]});
+        }
+        const overlap=(a,b)=>{
+          let poly=a.box;
+          for(let k=0;k<4&&poly.length;k++){
+            const o=b.box[k],u=vec(o,b.box[(k+1)%4]),side=p=>cross(u,vec(o,p)),next=[];
+            for(let m=0;m<poly.length;m++){
+              const p=poly[m],q=poly[(m+1)%poly.length],x=side(p),y=side(q);
+              if(x>=0)next.push(p);
+              if((x>=0)!==(y>=0))next.push(plus(p,vec(p,q),x/(x-y)));
+            }
+            poly=next;
+          }
+          const area=Math.abs(poly.reduce((s,p,k)=>s+cross(p,poly[(k+1)%poly.length]),0))*.5;
+          if(poly.length<3||area<1e-6)return false;
+          const middle=poly.reduce((sum,p)=>plus(sum,p,1/poly.length),[0,0]);
+          // Stay inside both finite cylinders, away from their round-off
+          // boundary and outside every atom's full teaching envelope.
+          return poly.some(p=>{
+            const witness=plus(p,vec(p,middle),.025);
+            return points.every((q,i)=>dist(q,witness)>rad[i]*1.005);
+          });
+        };
+        if(rods.some((a,i)=>rods.slice(i+1).some(b=>overlap(a,b)))){
+          // Separate two diagram hubs and fan their own terminals outward.
+          // An unconnected H remains a separate symbol near its previous
+          // side, with no imaginary shaft. These are only graph slots, not
+          // a molecular conformation or calculated bond angles/lengths.
+          hubs.forEach((hub,side)=>{
+            const x=side?.74:-.74,own=links[hub].filter(i=>ends.includes(i));
+            const vacant=free.length&&own.length===2?free[0]:-1;
+            if(vacant>=0)own.push(vacant);
+            own.sort((a,b)=>a-b);points[hub]=[x,0,0];
+            own.forEach((i,j)=>{
+              const angle=(j-1)*Math.PI/3,reach=i===vacant?1.75:1.13;
+              points[i]=[x+(side?1:-1)*reach*Math.cos(angle),reach*Math.sin(angle),0];
+            });
+          });
         }
       }
     }

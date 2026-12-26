@@ -12,7 +12,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,renderer,canvas
  const peers=[prism,lens,circuit?.station,buoy?.station,...(pendulum?.station?[pendulum.station]:[])],hall=mount?.holder?.parent,d=root?.ownerDocument;
  if(!mount?.healthy()||!hall||!d||!controlsHost||!T?.OrthographicCamera||typeof scope!=='function'||!motion?.step||
     typeof requestRoute!=='function'||typeof returnFocus!=='function'||peers.some(r=>!r||r.door!==prism.door))return null;
- const model=mount.model,core=mount.core,carrier=mount.carrier,eye=new T.OrthographicCamera(-1,1,1,-1,.015,120);
+ const model=mount.model,core=mount.core,carrier=mount.carrier,eye=new T.OrthographicCamera(-1,1,1,-1,.015,120),captionView=new T.OrthographicCamera(-1,1,1,-1,.015,120);
  const front=model.rulers.children.find(o=>o.name==='ruler-side-ink'&&o.position.z>0);
  let tip=null,massFace=null;
  model.cartIndex.traverse(o=>{if(o.isMesh&&o.name==='cart-index-side-tip'&&o.position.z>0)tip=o;});
@@ -366,11 +366,58 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,renderer,canvas
    // Render the actual apparatus in place; its metre datum is never rescaled.
    const target=carrier.localToWorld(V(frame.x,.080,.215)),
      cam=carrier.localToWorld(V(frame.x,.46,1.14)),up=V(0,1,0).applyQuaternion(carrier.getWorldQuaternion(new T.Quaternion()));
-   eye.position.copy(cam);eye.up.copy(up);eye.lookAt(target);
-   const metres=Math.max(.62/a.width,.30/a.height),
+   eye.position.copy(cam);eye.up.copy(up);eye.lookAt(target);eye.updateMatrixWorld(true);
+   // Expand only for the real donor arrow geometry, never rescale its SI lengths.
+   // The normal close ruler framing remains the minimum.
+   let width=.62,height=.30;if(mount.vectorsOn){model.vectors.updateWorldMatrix(true,true);
+     model.vectors.traverseVisible(o=>{if(!o.isMesh||!o.geometry)return;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b=o.geometry.boundingBox;
+       for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+         const p=o.localToWorld(V(x,y,z)).applyMatrix4(eye.matrixWorldInverse);width=Math.max(width,2*(Math.abs(p.x)+.012));height=Math.max(height,2*(Math.abs(p.y)+.012));}
+     });}
+   const metres=Math.max(width/a.width,height/a.height),
      dx=(a.left+a.right-s.r.left-s.r.right)/2,dy=(a.top+a.bottom-s.r.top-s.r.bottom)/2;
    eye.left=(-s.r.width/2-dx)*metres;eye.right=(s.r.width/2-dx)*metres;
    eye.top=(s.r.height/2+dy)*metres;eye.bottom=(-s.r.height/2+dy)*metres;eye.updateProjectionMatrix();eye.updateMatrixWorld(true);return eye;
+ }
+ function layoutVectorCaptions(cam,s){
+   const a=freeArea(s),r=s.r;if(!a||!cam.isOrthographicCamera)return false;
+   // Only the native model's caption placement uses the corresponding free-area
+   // sub-frustum; the one true submitted rendering still uses cam, unchanged.
+   captionView.copy(cam);const dx=(cam.right-cam.left)/r.width,dy=(cam.top-cam.bottom)/r.height;
+   captionView.left=cam.left+(a.left-r.left)*dx;captionView.right=cam.left+(a.right-r.left)*dx;
+   captionView.top=cam.top-(a.top-r.top)*dy;captionView.bottom=cam.top-(a.bottom-r.top)*dy;
+   captionView.updateProjectionMatrix();captionView.updateMatrixWorld(true);model.layoutCaptions(captionView,a.width,a.height);
+   // Native caption artwork stays on the original Sprite. Its billboard can
+   // otherwise overlap the real side ruler when the hall close view is short.
+   // Use actual projected physical objects as keep-outs, not a second HUD.
+   const project=v=>{const p=v.clone().project(cam);return {x:r.left+(p.x+1)*r.width/2,y:r.top+(1-p.y)*r.height/2,z:p.z};};
+   const rectFor=(o,mesh=false)=>{let box;if(mesh){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();box=o.geometry.boundingBox;}else box=new T.Box3().setFromObject(o);
+     if(box.isEmpty())return null;const pts=[];for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])pts.push(project(mesh?o.localToWorld(V(x,y,z)):V(x,y,z)));
+     return {left:Math.min(...pts.map(p=>p.x)),right:Math.max(...pts.map(p=>p.x)),top:Math.min(...pts.map(p=>p.y)),bottom:Math.max(...pts.map(p=>p.y))};};
+   const blocked=[rectFor(front,true),rectFor(tip,true),rectFor(model.cart)].filter(Boolean);
+   model.vectors.traverseVisible(o=>{if(o.isMesh&&o.geometry){const b=rectFor(o,true);if(b)blocked.push(b);}});
+   const inside=b=>b.left>=a.left+1&&b.right<=a.right-1&&b.top>=a.top+1&&b.bottom<=a.bottom-1;
+   const intersects=(b,c)=>b.left<c.right+2&&b.right>c.left-2&&b.top<c.bottom+2&&b.bottom>c.top-2;
+   for(const name of ['force','velocity']){const arrow=model.vectors.getObjectByName(name+'-arrow'),tag=arrow?.getObjectByName(name+'-vector-label');if(!tag||!arrow.visible)continue;
+     const parentScale=arrow.getWorldScale(V()),old=project(tag.getWorldPosition(V()));
+     // The same original caption texture needs readable actual ink in a projected hall lesson.
+     const h=Math.min(40,Math.max(24,a.width*.095),Math.max(24,a.height*.12)),w=Math.min(a.width*.43,h*(705/193));
+     if(!(w>0&&h>0&&parentScale.x>0&&parentScale.y>0)){tag.visible=false;continue;}
+     const boxAt=(x,y)=>({left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2});
+     const safe=b=>inside(b)&&!blocked.some(c=>intersects(b,c));const oldBox=boxAt(old.x,old.y);
+     if(tag.visible&&safe(oldBox)){tag.scale.set(w*dx/parentScale.x,h*dy/parentScale.y,1);blocked.push(oldBox);continue;}
+     const head=arrow.children.find(o=>o.isMesh&&o.geometry?.type==='ConeGeometry');if(!head){tag.visible=false;continue;}
+     const anchor=project(head.localToWorld(V(0,.5,0))),minX=a.left+w/2+2,maxX=a.right-w/2-2,minY=a.top+h/2+2,maxY=a.bottom-h/2-2;
+     if(minX>maxX||minY>maxY){tag.visible=false;continue;}
+     const limit=(v,l,u)=>Math.min(u,Math.max(l,v)),xs=[anchor.x,minX,maxX],ys=[anchor.y,minY,maxY];
+     for(const b of blocked){xs.push(b.left-w/2-4,b.right+w/2+4);ys.push(b.top-h/2-4,b.bottom+h/2+4);}
+     let best=null;for(const x0 of xs)for(const y0 of ys){const x=limit(x0,minX,maxX),y=limit(y0,minY,maxY),b=boxAt(x,y);if(!safe(b))continue;
+       const cost=(x-anchor.x)**2+(y-anchor.y)**2;if(!best||cost<best.cost)best={x,y,b,cost};}
+     if(!best){tag.visible=false;continue;}
+     tag.position.copy(arrow.worldToLocal(V(2*(best.x-r.left)/r.width-1,1-2*(best.y-r.top)/r.height,anchor.z).unproject(cam)));
+     tag.scale.set(w*dx/parentScale.x,h*dy/parentScale.y,1);tag.visible=true;blocked.push(best.b);
+   }
+   return true;
  }
  function covers(p,x,y){return x>=p.left&&x<=p.right&&y>=p.top&&y<=p.bottom;}
  function screen(v,cam,s){
@@ -608,7 +655,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,renderer,canvas
      const r=valid();if(!base()||near||image||!r?.visible?.overview||!visibility(r.cam,r.s)?.overview)return false;
    }else if(!near)return false;
    if(!v){if(!parkAB())return false;running=false;}
-   near=v===true;root.classList.toggle('acceleration-hall-near',near);invalid();returnFocus();return true;
+   near=v===true;if(!near&&mount.vectorsOn)mount.apply(accepted,null,false);root.classList.toggle('acceleration-hall-near',near);invalid();returnFocus();return true;
  }
  function prepare(walkCam,now){
    if(prepared)rollback();
@@ -619,12 +666,12 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,renderer,canvas
    const s=surface();if(!s){invalid();return null;}
    if(hold&&(s.key!==hold.surfaceKey||s.gl!==hold.gl||(!hold.ending&&!root.hasPointerCapture?.(hold.id)))){invalid();return null;}
    const move=candidate(now);if(!move){invalid();running=false;return null;}
-   if(move.q!==accepted){
-     if(!mount.apply(move.q,running?accepted:null)){invalid();return null;}
+   if(move.q!==accepted||mount.vectorsOn!==near){
+     if(!mount.apply(move.q,running?accepted:null,near)){invalid();return null;}
      frame=move.q;
    }
    const cam=near?closeCamera(s):walkCam;if(!cam?.isCamera){invalid();return null;}
-   cam.updateMatrixWorld(true);
+   cam.updateMatrixWorld(true);if(near&&mount.vectorsOn)layoutVectorCaptions(cam,s);
    // A single post-submit physical ray proof, not duplicate per-frame
    // preflight work. The draw's actual stock-object callbacks are armed
    // against this exact renderer, scene and camera.
@@ -672,7 +719,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,renderer,canvas
    setDisplay(receipt);return true;
  }
  function ordinaryDraw(committed){if(committed&&!near){image=false;if(!base()&&receipt)invalid();}}
- function suspend(){parkAB();near=false;running=false;abOpen=false;abDrawer.hidden=true;compare.setAttribute('aria-expanded','false');journalOpen=false;journal.hidden=true;journalToggle.setAttribute('aria-expanded','false');root.classList.remove('acceleration-hall-near');invalid();syncSetting();}
+ function suspend(){parkAB();near=false;if(mount.vectorsOn)mount.apply(accepted,null,false);running=false;abOpen=false;abDrawer.hidden=true;compare.setAttribute('aria-expanded','false');journalOpen=false;journal.hidden=true;journalToggle.setAttribute('aria-expanded','false');root.classList.remove('acceleration-hall-near');invalid();syncSetting();}
  function park(){parked=true;suspend();updateNav();}function resume(){parked=false;updateNav();}
  function adjustLayout(){invalid();}
  function key(e,k){

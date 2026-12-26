@@ -35,6 +35,8 @@
 <label for="ti-exact-angle">入射角 <small>°</small></label><input type="text" id="ti-exact-angle" inputmode="decimal" value="35"></div>
 <div class="buttons"><button id="ti-apply" type="submit" class="primary">应用参数</button><button id="ti-swap" type="button">交换折射率</button></div></form>
 <div class="fields"><label for="ti-polarization">入射偏振</label><select id="ti-polarization" title="平行与垂直均以入射平面为准"><option value="mixed">非偏振</option><option value="s">s（垂直）</option><option value="p">p（平行）</option></select></div>
+<div class="buttons"><button id="ti-brewster" type="button" aria-pressed="false" aria-describedby="ti-brewster-help">到布儒斯特角</button></div>
+<p id="ti-brewster-help" class="hint">先选 s，再切换到 p，比较同一角度下的反射功率。</p>
 <p id="ti-params-status" class="hint" role="status"></p><p id="ti-error" class="error" role="alert" hidden></p>
 </details>
 </aside>

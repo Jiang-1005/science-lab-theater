@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {DayShadowCore:C,DayShadowStage:G,DayShadowEvidence:E}=globalThis;
-  const ids='shadow-viewport shadow-canvas shadow-diagram shadow-note shadow-length shadow-direction shadow-altitude view-tools solar-time solar-time-value rod-height rod-height-value latitude latitude-value latitude-summary time-9 time-12 time-15 record-shadow records-shadow records-count record-list clear-records compare-marks view-front view-top view-light zoom-in zoom-out'.split(' ');
+  const ids='shadow-viewport shadow-canvas shadow-diagram shadow-note shadow-length shadow-direction shadow-altitude view-tools solar-time solar-time-value rod-height rod-height-value latitude latitude-value latitude-summary time-9 time-12 time-15 record-shadow records-shadow records-count record-list clear-records compare-marks view-front view-top view-light view-ruler zoom-in zoom-out'.split(' ');
   const e=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   const canvas=e['shadow-canvas'],viewport=e['shadow-viewport'],diag=e['shadow-diagram'],note=e['shadow-note'],tools=e['view-tools'];
   if(!C||!E||!canvas||!viewport||!e['solar-time']){if(note)note.textContent='教具未完整加载，请刷新。';return;}
@@ -12,16 +12,16 @@
   const safeText='杆不动。比较 09:00、12:00 和 15:00。';
   const hints={cropped:'影尖超出画面，可用“−”缩小或“回正”看全。',
     rod:'立杆挡住了影尖。换个角度，或切到俯视，再记录。',back:'现在看到的是测量板的背面或侧边。转到正面看清影尖，再记录。',
-    instrument:'台面时刻盘挡住了影尖。换个角度或切到俯视，再记录。',pending:'等待当前影子显示，暂不能记录。'};
+    ruler:'尺身挡住了影尖，移动尺端或收尺后再记录。',instrument:'台面时刻盘挡住了影尖。换个角度或切到俯视，再记录。',pending:'等待当前影子显示，暂不能记录。'};
   function updateNote(){
     const alias=records.some((a,i)=>records.slice(0,i).some(b=>a.shadow.lengthCm!==b.shadow.lengthCm&&E.reading(a).length===E.reading(b).length));
-    set(note,(hints[evidence]||(comment||safeText))+(alias?' 影长保留两位小数，部分相同显示值是舍入所致。':''));
+    set(note,(hints[evidence]||(comment||(rulerOpen?'拖橙色尺壳量影；双击尺壳近看刻度。':safeText)))+(alias?' 影长保留两位小数，部分相同显示值是舍入所致。':''));
   }
   function syncJournal(){
     const exists=records.some(row=>row.params.minutes===q.params.minutes),b=e['record-shadow'],
       blocked=evidence!=='visible'&&evidence!=='diagram';
     b.disabled=exists||records.length>=3||evidence==='pending';
-    set(b,records.length>=3?'已记 3 条':exists?'这一刻已记录':evidence==='pending'?'等待画面':blocked?'俯视看影尖':'记下这一刻');
+    set(b,records.length>=3?'已记 3 条':exists?'这一刻已记录':evidence==='pending'?'等待画面':blocked?(evidence==='ruler'?'收尺看影尖':'俯视看影尖'):'记下这一刻');
     e['compare-marks'].hidden=!stage||records.length<2;
     e['compare-marks'].setAttribute('aria-pressed',String(boardCompare));
     set(e['compare-marks'],boardCompare?'返回原视角':'俯看已记落点');
@@ -31,7 +31,7 @@
   // hidden since the previously presented camera frame.
   function currentEvidence(){
     if(document.hidden)return 'pending';
-    if(stage){const state=presented?(stage.observation?.(q)||(stage.project?.('tip')?.visible===false?'cropped':'visible')):'pending';return state==='visible'&&obscuredByDial()?'instrument':state;}
+    if(stage){const state=presented?(stage.observation?.(q)||(stage.project?.('tip')?.visible===false?'cropped':'visible')):'pending';return state!=='visible'?state:obscuredByDial()?(shot?.rulerCover?'ruler':'instrument'):state;}
     const r=diag.getBoundingClientRect();
     return !diag.hidden&&r.width>=30&&r.height>=30?'diagram':'pending';
   }
@@ -83,7 +83,12 @@
     if(!flat&&Math.abs(ln-9.25)<1.4+hh&&a.some(p=>Math.abs(p.lx)<1.4+hw))ln=9.25+1.5+hh;
     a.forEach((p,i)=>{
       const near=Math.min(Math.abs(p.x-(a[i-1]?.x??Infinity)),Math.abs(p.x-(a[i+1]?.x??Infinity)));
-      Object.assign(p,{hw,hh,ln,r:Math.min(flat?.59:.36,.29*near)});
+      const cap=flat?.59:.36,ordinary=Math.min(cap,.29*near),dense=ordinary<.12;
+      // Nearby teacher-confirmed coordinates remain exact. Use the existing
+      // ink allowance more fully for a dense mark; the sum of two radii is
+      // still at most 80% of their true east-west interval. Never spread data.
+      const r=dense?Math.min(cap,.40*near):ordinary;
+      Object.assign(p,{hw,hh,ln,r,dense,framingR:ordinary,leaderWidth:dense?.09:Math.min(.09,r*.48)});
     });return a;
   }
   let inkBoard=null;
@@ -110,11 +115,12 @@
     }
     for(const p of points){
       const mark=new T.Group();mark.name='day-shadow-confirmed-'+p.time.replace(':','');group.add(mark);
-      flat(mark,'day-shadow-confirmed-point',new T.RingGeometry(p.r*.52,p.r,40),ink,p.x,.003,p.n);
+      const pointInk=p.dense?new T.CircleGeometry(p.r,40):new T.RingGeometry(p.r*.52,p.r,40);
+      flat(mark,'day-shadow-confirmed-point',pointInk,ink,p.x,.003,p.n);
       const dx=p.lx-p.x,dy=p.ln-p.hh-p.n,len=Math.hypot(dx,dy);
       if(len>p.r){
         const fraction=p.r/len,startX=p.x+dx*fraction,startN=p.n+dy*fraction;
-        flat(mark,'day-shadow-confirmed-leader',new T.PlaneGeometry(len-p.r,Math.min(.09,p.r*.48)),line,
+        flat(mark,'day-shadow-confirmed-leader',new T.PlaneGeometry(len-p.r,p.leaderWidth),line,
           (startX+p.lx)/2,-.011,(startN+p.ln-p.hh)/2).rotateZ(Math.atan2(dy,dx));
       }
       // A matte time slip physically printed onto the board; never billboard,
@@ -138,7 +144,8 @@
     const xs=[-1.55,1.55,-1.4,1.4,q.shadow.eastCm-.65,q.shadow.eastCm+.65];
     const ns=[-1.55,1.55,9.25-1.4,9.25+1.4,q.shadow.northCm-.65,q.shadow.northCm+.65];
     for(const p of layer.points){
-      xs.push(p.x-p.r,p.x+p.r,p.lx-p.hw,p.lx+p.hw);ns.push(p.n-p.r,p.n+p.r,p.ln-p.hh,p.ln+p.hh);
+      // Annotation ink does not authorize a different observation pose.
+      const r=p.framingR;xs.push(p.x-r,p.x+r,p.lx-p.hw,p.lx+p.hw);ns.push(p.n-r,p.n+r,p.ln-p.hh,p.ln+p.hh);
     }
     const lo=Math.min(...xs),hi=Math.max(...xs),south=Math.min(...ns),north=Math.max(...ns);
     const center=layer.rig.localToWorld(new T.Vector3((lo+hi)/2,0,-(north+south)/2)).applyMatrix4(view.matrixWorldInverse);
@@ -154,8 +161,18 @@
         const [s,ox,oy]=grid.slice(1).map(Number),X=x=>ox+s*x,Y=n=>oy-s*n;
         const ink=arrange(records,true).map(p=>{
           const x=X(p.x),y=Y(p.n),lx=X(p.lx),ly=Y(p.ln),w=2*p.hw*s,h=2*p.hh*s;
-          return '<g data-confirmed-time="'+p.time+'"><path d="M'+x+' '+y+' L'+lx+' '+(ly+h/2)+'" fill="none" stroke="#9f7760" stroke-width=".7"/>'
-            +'<circle data-confirmed-tip="true" cx="'+x+'" cy="'+y+'" r="'+(p.r*s)+'" fill="none" stroke="#a24629" stroke-width="'+Math.min(.95,p.r*s*.5)+'"/>'
+          // A subpixel hollow ring and shrinking hairline can vanish in
+          // the narrow 2D view. Fixed-weight annotation ink may overlap at
+          // real coincident pixels; its centres/leader starts still encode
+          // the exact recorded coordinates, not invented separated points.
+          const leaderPath='<path d="M'+x+' '+y+' L'+lx+' '+(ly+h/2)+'" fill="none" stroke="#9f7760"';
+          // Keep the original scalable ink at every size. The coincident
+          // same-colour minimum stroke only supplements narrow projection;
+          // it cannot thin the existing wide-view leader.
+          const leaderInk=leaderPath+' stroke-width=".7"/>'+(p.dense?leaderPath+' stroke-width="1.25" vector-effect="non-scaling-stroke" stroke-linecap="round"/>':'');
+          const pointInk=p.dense?' fill="#a24629" stroke="#a24629" stroke-width="1" vector-effect="non-scaling-stroke"':' fill="none" stroke="#a24629" stroke-width="'+Math.min(.95,p.r*s*.5)+'"';
+          return '<g data-confirmed-time="'+p.time+'">'+leaderInk
+            +'<circle data-confirmed-tip="true" cx="'+x+'" cy="'+y+'" r="'+(p.r*s)+'"'+pointInk+'/>'
             +'<rect x="'+(lx-w/2)+'" y="'+(ly-h/2)+'" width="'+w+'" height="'+h+'" rx="1" fill="#ffecd2"/>'
             +'<text x="'+lx+'" y="'+(ly+h*.23)+'" text-anchor="middle" font-size="'+(h*.8)+'" font-family="monospace" font-weight="700" fill="#56331f">'+p.time+'</text></g>';
         }).join('');
@@ -166,14 +183,18 @@
   }
   // A fixed bearing or a new input owns the camera immediately. A late
   // move from the old touch must not rotate a newly selected north view.
-  function releaseOrbit(){
+  function releaseOrbit(keepRuler=false){
     const held=drag;if(!held)return;
     drag=null;if(canvas.style)canvas.style.cursor=''; // pointer capture release can itself deliver a loss event
+    if(held.mode==='ruler'&&keepRuler!==true&&held.original){
+      rulerSetting=held.original;syncRulerLabel();
+      if(stage&&!document.hidden&&typeof requestAnimationFrame==='function')requestAnimationFrame(()=>{if(stage&&!document.hidden)draw();});
+    }
     try{if(canvas.hasPointerCapture(held.id))canvas.releasePointerCapture(held.id);}catch(_){}
   }
   function fallback(keep=false){
     releaseOrbit();const old=stage;stage=null;presented=false;shot=null;parts=null;
-    if(!keep){releaseInk();releaseTimeDial();releaseSunGuide();}
+    if(!keep){releaseInk();releaseTimeDial();releaseSunGuide();dropRuler();leaveRulerFocus(false);}
     if(old){if(keep)retained=old;else try{old.dispose();}catch(_){}}
     if(document.activeElement===canvas||tools.contains(document.activeElement))e['solar-time'].focus();
     canvas.hidden=true;canvas.tabIndex=-1;tools.hidden=true;diag.hidden=false;attr(viewport,'renderMode','2d');flatten();evidence=currentEvidence();syncJournal();
@@ -186,6 +207,52 @@
   // No light source, second gnomon, image-space hit rectangle or alternate simulation.
   let timeDial=null;
   function releaseTimeDial(){if(timeDial){timeDial.body.removeFromParent();timeDial.resources.forEach(r=>r.dispose());timeDial=null;}}
+  let rulerKit=null,rulerScene=null,rulerOpen=false,rulerFocus=null,rulerZoom=1,rulerSetting={a:Math.PI,length:8};
+  function dropRuler(){if(rulerKit)rulerKit.dispose();rulerKit=rulerScene=null;}
+  const rulerDegrees=x=>(90+x*180/Math.PI)%360;
+  function syncRulerLabel(){
+    const el=e['view-ruler'];if(!el)return;
+    el.setAttribute('aria-pressed',String(rulerOpen));
+    el.setAttribute('aria-label',rulerOpen?'量影尺，拉出 '+rulerSetting.length.toFixed(1)+' 厘米，方位角 '+rulerDegrees(rulerSetting.a).toFixed(1)+' 度。左右键摆尺，上下键伸缩，Shift 微调，R 近看或返回，按下收尺。':'量影尺，展开零点对准杆轴的 0 至 60 厘米尺');
+  }
+  function leaveRulerFocus(restore=false){
+    if(!rulerFocus)return;const back=rulerFocus;rulerFocus=null;rulerZoom=1;
+    if(restore)restoreLens=back;
+  }
+  let recentRulerTap=null,nativeDoubleSuppressed=null;
+  function rulerTouchTap(e){
+    const now=e.timeStamp,at={x:e.clientX,y:e.clientY,t:now,scene:shot?.scene,frame:q,angle:rulerSetting.a,length:rulerSetting.length},
+      last=recentRulerTap;
+    if(last&&Number.isFinite(now)&&now>last.t&&now-last.t<=440&&last.scene===at.scene&&last.frame===at.frame&&last.angle===at.angle&&last.length===at.length&&Math.hypot(at.x-last.x,at.y-last.y)<=14){
+      recentRulerTap=null;nativeDoubleSuppressed=at;focusRuler();
+    }else recentRulerTap=at;
+  }
+  function focusRuler(){
+    if(!stage||!presented||!rulerOpen||!rulerKit||!shot)return;
+    releaseOrbit();
+    if(rulerFocus){leaveRulerFocus(true);draw();return;}
+    const b=canvas.getBoundingClientRect(),a=shot;
+    if(document.hidden||canvas.hidden||!stage.hasPresented(q)||a.w!==b.width||a.h!==b.height)return;
+    rulerFocus={scene:a.scene,lens:a.view.clone(false),w:b.width,h:b.height,rod:q.params.rodCm,lat:q.params.latitudeDeg};
+    rulerZoom=1;draw();
+  }
+  function presentRuler(scene,T){
+    if(rulerScene&&rulerScene!==scene)dropRuler();
+    if(!rulerOpen){if(rulerKit)rulerKit.root.visible=false;return;}
+    if(!rulerKit){const rig=scene.getObjectByName('day-shadow-apparatus');if(!rig||!globalThis.DayShadowRuler?.make)return;
+      rulerKit=globalThis.DayShadowRuler.make(T,scene,rig,document);
+      if(!rulerKit){rulerOpen=false;leaveRulerFocus(false);syncRulerLabel();if(e['view-ruler'])e['view-ruler'].disabled=true;return;}
+      rulerScene=scene;}
+    rulerSetting=rulerKit.set(rulerSetting.a,rulerSetting.length,true);
+  }
+  function pickRuler(frame,x,y){
+    if(!rulerOpen||!rulerKit||rulerScene!==shot?.scene)return null;
+    const b=canvas.getBoundingClientRect(),start=shot;
+    const valid=frame=>{const cur=shot,v=canvas.getBoundingClientRect(),gl=cur?.renderer.getContext?.();
+      return !!(cur&&start&&cur.scene===start.scene&&cur.view===start.view&&rulerKit&&rulerOpen&&cur.frame===frame&&presented&&stage&&stage.hasPresented?.(frame)!==false&&!document.hidden&&!canvas.hidden&&v.width>=30&&v.height>=30&&v.width===cur.w&&v.height===cur.h&&['left','top','width','height'].every(k=>v[k]===b[k])&&!gl?.isContextLost?.()&&gl?.drawingBufferWidth!==0&&gl?.drawingBufferHeight!==0);};
+    if(!valid(frame))return null;const p=rulerKit.pick(start.view,b,x,y);
+    return p?{...p,ruler:true,scene:start.scene,view:start.view,valid}:null;
+  }
   function modelTimeDial(scene,T){
     if(timeDial?.scene!==scene){
       releaseTimeDial();const rig=scene.getObjectByName('day-shadow-apparatus');if(!rig)return;
@@ -245,7 +312,7 @@
     const T=globalThis.THREE,t=timeDial,r=canvas.getBoundingClientRect(),start=shot;
     function valid(q){
       const a=shot,b=canvas.getBoundingClientRect(),gl=a?.renderer.getContext?.();
-      return t&&timeDial===t&&a&&a.frame===q&&t.sample===q&&start?.scene===a.scene&&start?.view===a.view&&presented&&stage&&!document.hidden&&!canvas.hidden&&b.width>=30&&b.height>=30&&b.width===a.w&&b.height===a.h&&['width','height','left','top'].every(k=>b[k]===r[k])&&!gl?.isContextLost?.()&&gl?.drawingBufferWidth!==0&&gl?.drawingBufferHeight!==0;
+      return t&&timeDial===t&&a&&a.frame===q&&t.sample===q&&start?.scene===a.scene&&start?.view===a.view&&presented&&stage&&stage.hasPresented?.(q)!==false&&!document.hidden&&!canvas.hidden&&b.width>=30&&b.height>=30&&b.width===a.w&&b.height===a.h&&['width','height','left','top'].every(k=>b[k]===r[k])&&!gl?.isContextLost?.()&&gl?.drawingBufferWidth!==0&&gl?.drawingBufferHeight!==0;
     }
     if(!valid(frame))return null;
     const {scene,view}=start;let gripY=.367,bias=0;
@@ -288,15 +355,15 @@
     if(s.dialCover!==undefined)return s.dialCover;
     // All valid equinox tips are north of the origin. Even the shortest is
     // >2 cm north, whereas our case is >4.8 cm south and <0.7 cm tall.
-    if(s.view.getWorldDirection(t.normal).y<=-.17)return s.dialCover=false;
+    if(!rulerOpen&&s.view.getWorldDirection(t.normal).y<=-.17)return s.dialCover=false;
     if(!t.inkCheck){const cast=t.rig.getObjectByName('day-shadow-cast'),rod=t.rig.getObjectByName('day-shadow-gnomon'),
       shaft=t.rig.getObjectByName('day-shadow-gnomon-brass-rod'),cone=t.rig.getObjectByName('day-shadow-gnomon-point');
       if(!cast||!rod||!shaft||!cone)return false;const opaque=[];
       t.body.traverseVisible(o=>{if(o.isMesh&&o.material.visible&&!o.material.transparent)opaque.push(o);});
       t.inkCheck={cast,shaft,cone,rod:rod.children.filter(o=>o.isMesh),opaque,ray:new T.Raycaster(),v:new T.Vector3(),ndc:new T.Vector2()};
     }
-    const c=t.inkCheck,x=q.shadow.eastCm,z=-q.shadow.northCm,len=q.shadow.lengthCm,r=c.shaft.geometry.parameters.radiusTop,h=c.cone.geometry.parameters.height;
-    let hadVisibleInk=false;
+    const c=t.inkCheck,rulerOpaque=rulerOpen&&rulerKit?.root.visible?rulerKit.opaque.filter(n=>n.visible):null,x=q.shadow.eastCm,z=-q.shadow.northCm,len=q.shadow.lengthCm,r=c.shaft.geometry.parameters.radiusTop,h=c.cone.geometry.parameters.height;
+    let hadVisibleInk=false,clearOfClock=false;
     for(const f of [.985,.958,.925])for(const side of [0,-.78,.78]){
       const off=side*r*Math.min(1,(1-f)*q.params.rodCm/h);
       c.v.set(f*x-z*off/len,0,f*z+x*off/len).project(s.view);
@@ -305,9 +372,11 @@
       const ink=c.ray.intersectObject(c.cast,false)[0];if(!ink)continue;
       if((c.ray.intersectObjects(c.rod,false)[0]?.distance??Infinity)<ink.distance-1e-5)continue;
       hadVisibleInk=true;
-      if((c.ray.intersectObjects(c.opaque,false)[0]?.distance??Infinity)>=ink.distance-1e-5)return s.dialCover=false;
+      if((c.ray.intersectObjects(c.opaque,false)[0]?.distance??Infinity)<ink.distance-1e-5)continue;
+      clearOfClock=true;
+      if(!rulerOpaque||(c.ray.intersectObjects(rulerOpaque,false)[0]?.distance??Infinity)>=ink.distance-1e-5)return s.dialCover=false;
     }
-    return s.dialCover=hadVisibleInk;
+    s.rulerCover=!!rulerOpaque&&clearOfClock;return s.dialCover=hadVisibleInk;
   }
 
   // Optional teaching construction: the one actual solar ray through the
@@ -410,7 +479,7 @@
           // Three installs render on each WebGLRenderer instance.
           const render=this.render.bind(this);
           this.render=(scene,view)=>{
-            const grip=(drag?.mode==='rod'||drag?.mode==='clock')&&drag.pick;
+            const grip=(drag?.mode==='rod'||drag?.mode==='clock'||drag?.mode==='ruler')&&drag.pick;
             if(grip&&grip.view===view&&grip.scene===scene){
               // fit() may reframe changed apparatus dimensions. Present and
               // measure through the exact held lens for the whole stroke.
@@ -427,8 +496,9 @@
                 view.copy(back.lens,false);view.updateMatrixWorld(true);
               }
             }
-            modelTimeDial(scene,T);
+            modelTimeDial(scene,T);presentRuler(scene,T);
             const layer=confirmedInk(scene,T);if(boardCompare)fitConfirmed(view,layer,T);
+            if(rulerFocus&&rulerKit&&!grip)rulerKit.inspect(view,canvas.getBoundingClientRect(),rulerZoom);
             modelSunGuide(scene,view,T);
             const result=render(scene,view),r=canvas.getBoundingClientRect();
             shot={scene,view,renderer:this,frame:q,w:r.width,h:r.height};return result;
@@ -444,7 +514,7 @@
     function seen(q){
       const cur=shot,now=canvas.getBoundingClientRect(),gl=cur?.renderer.getContext?.();
       return cur&&start&&cur.scene===start.scene&&cur.view===start.view&&cur.frame===q&&
-        stage&&presented&&!document.hidden&&!canvas.hidden&&now.width>=30&&now.height>=30&&
+        stage&&presented&&stage.hasPresented?.(q)!==false&&!document.hidden&&!canvas.hidden&&now.width>=30&&now.height>=30&&
         now.width===cur.w&&now.height===cur.h&&now.width===r.width&&now.height===r.height&&
         now.left===r.left&&now.top===r.top&&!gl?.isContextLost?.()&&gl?.drawingBufferWidth!==0&&gl?.drawingBufferHeight!==0;
     }
@@ -461,6 +531,7 @@
     const hit=caster.intersectObjects(targets,false)[0],n=hit?.object.name;
     if(n!=='day-shadow-gnomon-brass-rod'&&n!=='day-shadow-gnomon-point')return null;
     if(timeDial?.scene===scene&&caster.intersectObject(timeDial.body,true).some(h=>h.object.isMesh&&!h.object.material.transparent&&h.distance<hit.distance-1e-5))return null;
+    if(rulerOpen&&rulerKit?.root.visible&&caster.intersectObjects(rulerKit.opaque.filter(n=>n.visible),false).some(v=>v.distance<hit.distance-1e-5))return null;
     const h=frame.params.rodCm;
     if(rig.worldToLocal(hit.point.clone()).y<h*.56)return null;
     const unit=yy=>rig.localToWorld(new T.Vector3(0,yy,0)).project(view),
@@ -488,7 +559,7 @@
     tools.hidden=false;diag.hidden=true;attr(viewport,'renderMode','3d');draw();
   }
   function apply(k,raw,fromRod=false){
-    if(!fromRod&&drag?.pick)releaseOrbit();
+    if(!fromRod&&drag?.pick)releaseOrbit();if(rulerFocus)leaveRulerFocus(true);
     const next=C.solve({...q.params,[k]:raw});
     if(!next?.ok){labels();return;}
     if(boardCompare)leaveComparison();
@@ -507,6 +578,7 @@
     if(evidence==='pending')return;
     // First click recovers a real, north-up observation; never log on its
     // behalf. The teacher explicitly records the newly visible result.
+    if(evidence==='ruler'){toggleRuler(false);return;}
     if(evidence!=='visible'&&evidence!=='diagram'){fixed('top',false);return;}
     records=[...records,q];showRecords();e['records-shadow'].open=true;
     const morning=records.find(r=>r.params.minutes===540),noon=records.find(r=>r.params.minutes===720),afternoon=records.find(r=>r.params.minutes===900);
@@ -520,18 +592,18 @@
     if(back){camera={...back.pose};pressed(back.name);restoreLens=back;}
   }
   function fixed(which,keep=true,compare=false){
-    releaseOrbit();restoreLens=null;if(!compare)compareReturn=null;
+    releaseOrbit();leaveRulerFocus(false);restoreLens=null;if(!compare)compareReturn=null;
     boardCompare=compare;reframe++;camera={...front,zoom:keep?camera.zoom:front.zoom};
     if(which==='top'){camera.yaw=0;camera.pitch=M/2;}pressed(which);draw();
   }
   // Explicit camera commands own the new view, rather than unexpectedly
   // restoring an old comparison snapshot. The comparison toggle itself,
   // time/condition edits, and clearing observations return to its caller.
-  function turn(dx,dy){if(!stage)return;restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,yaw:wrap(camera.yaw+dx),pitch:wrap(camera.pitch+dy)};pressed('orbit');draw();}
-  function zoom(n){if(!stage)return;releaseOrbit();restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,zoom:Math.max(.73,Math.min(1.55,Math.round((camera.zoom+n)*100)/100))};draw();}
+  function turn(dx,dy){if(!stage)return;leaveRulerFocus(false);restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,yaw:wrap(camera.yaw+dx),pitch:wrap(camera.pitch+dy)};pressed('orbit');draw();}
+  function zoom(n){if(!stage)return;releaseOrbit();if(rulerFocus){rulerZoom=Math.max(.73,Math.min(1.40,rulerZoom+n));draw();return;}restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,zoom:Math.max(.73,Math.min(1.55,Math.round((camera.zoom+n)*100)/100))};draw();}
   e['compare-marks'].addEventListener('click',()=>{
     if(!stage||records.length<2)return;
-    if(boardCompare){leaveComparison();draw();return;}
+    if(boardCompare){leaveComparison();draw();return;}if(rulerFocus){leaveRulerFocus(true);draw();}
     const box=canvas.getBoundingClientRect(),back=shot;
     if(!presented||document.hidden||canvas.hidden||!back||back.frame!==q||box.width!==back.w||box.height!==back.h)return;
     compareReturn={pose:{...camera},name:viewName,lens:back.view.clone(false),scene:back.scene,
@@ -545,10 +617,59 @@
     e['view-light'].setAttribute('aria-pressed',String(lightGuide));draw();
   });
   e['zoom-out'].addEventListener('click',()=>zoom(-.15));e['zoom-in'].addEventListener('click',()=>zoom(.15));
+  function toggleRuler(value){
+    if(!stage||!presented||!globalThis.DayShadowRuler)return;
+    releaseOrbit();recentRulerTap=nativeDoubleSuppressed=null;if(!value)leaveRulerFocus(true);
+    if(value&&rulerKit&&shot){
+      // The teacher's placed length persists between ordinary folds. If a later
+      // time/height crop has left the stowed case completely unreachable, wind
+      // it back to a short, known starting length on reopening, never to an answer.
+      // Check the true reel body, not its centre or an inset screen band:
+      // a hand can still reach a casing that is partly visible at the edge.
+      const m=rulerKit.root.getObjectByName('day-shadow-ruler-case'),T=globalThis.THREE;
+      if(m){const g=m.geometry;if(!g.boundingBox)g.computeBoundingBox();
+        const b=g.boundingBox,P=[];m.updateWorldMatrix(true,false);
+        for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z])
+          P.push(new T.Vector3(x,y,z).applyMatrix4(m.matrixWorld).project(shot.view));
+        // A separating clip plane is conservative: uncertain/partly visible
+        // remains in place. No answers or screen-inset thresholds enter here.
+        if(P.every(v=>!Number.isFinite(v.x+v.y+v.z))||
+           ['x','y','z'].some(k=>P.every(v=>v[k]<-1)||P.every(v=>v[k]>1)))rulerSetting={a:M,length:6};
+      }
+    }
+    rulerOpen=value;syncRulerLabel();draw();
+  }
+  e['view-ruler']?.addEventListener('click',()=>toggleRuler(!rulerOpen));
+  e['view-ruler']?.addEventListener('keydown',p=>{
+    if(!rulerOpen||!rulerKit||!stage||!presented||p.altKey||p.ctrlKey||p.metaKey||p.isComposing)return;
+    if(p.key==='r'||p.key==='R'){p.preventDefault();focusRuler();return;}
+    if(p.key==='Escape'){p.preventDefault();if(rulerFocus&&!drag){leaveRulerFocus(true);draw();return;}if(drag?.mode==='ruler'){releaseOrbit();draw();}else toggleRuler(false);return;}
+    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(p.key))return;
+    p.preventDefault();releaseOrbit();
+    const da=(p.key==='ArrowLeft'?-1:p.key==='ArrowRight'?1:0)*(p.shiftKey?.5:5)*M/180,
+      dl=(p.key==='ArrowDown'?-1:p.key==='ArrowUp'?1:0)*(p.shiftKey?.1:1);
+    rulerSetting=rulerKit.set(rulerSetting.a+da,rulerSetting.length+dl,true);syncRulerLabel();draw();
+  });
+  syncRulerLabel();
+  canvas.addEventListener('dblclick',e=>{
+    const t=nativeDoubleSuppressed;
+    if(t&&Number.isFinite(e.timeStamp)&&e.timeStamp>=t.t&&e.timeStamp-t.t<=700&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<=18){nativeDoubleSuppressed=null;return;}
+    if(!drag&&rulerOpen&&e.button===0&&pickRuler(q,e.clientX,e.clientY)){e.preventDefault?.();focusRuler();}
+  });
   canvas.addEventListener('pointerdown',p=>{
+    // A second touch cannot continue a single-contact rod edit: changing
+    // the measurement condition disposes its old observations immediately.
+    // Retire the original grip just as for the measuring ruler; never roll
+    // back a height that was already validly changed before the second touch.
+    if(drag&&p.pointerId!==drag.id&&(drag.mode==='ruler'||
+        (drag.kind==='touch'&&p.pointerType==='touch'&&(drag.mode==='undecided'||drag.mode==='rod')))){
+      releaseOrbit();return;
+    }
     if(!stage||!presented||document.hidden||drag||!p.isPrimary||p.button!==0)return;
-    const pick=pickTime(q,p.clientX,p.clientY)||pickRod(q,p.clientX,p.clientY),rect=canvas.getBoundingClientRect();
-    drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,mode:pick?.clock?'clock':pick?'undecided':'orbit',
+    const pick=pickRuler(q,p.clientX,p.clientY)||pickTime(q,p.clientX,p.clientY)||pickRod(q,p.clientX,p.clientY),rect=canvas.getBoundingClientRect();
+    if(!pick?.ruler)recentRulerTap=null;
+    if(pick?.ruler&&p.buttons!==1)return;
+    drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,mode:pick?.ruler?'ruler':pick?.clock?'clock':pick?'undecided':'orbit',original:pick?.ruler?{...rulerSetting}:null,
       pick,startHeight:q.params.rodCm,slop:p.pointerType==='touch'?6:4,sameSurface(){
         const s=canvas.getBoundingClientRect();return !document.hidden&&!canvas.hidden&&s.left===rect.left&&s.top===rect.top&&s.width===rect.width&&s.height===rect.height;
       }};
@@ -561,7 +682,7 @@
   function moveGrip(p,endpoint=false){
     if(!drag||drag.id!==p.pointerId){
       if(!endpoint&&!drag&&p.pointerType==='mouse'&&stage&&presented&&canvas.style)
-        canvas.style.cursor=pickTime(q,p.clientX,p.clientY)?'pointer':pickRod(q,p.clientX,p.clientY)?'ns-resize':'';
+        canvas.style.cursor=pickRuler(q,p.clientX,p.clientY)?'grab':pickTime(q,p.clientX,p.clientY)?'pointer':pickRod(q,p.clientX,p.clientY)?'ns-resize':'';
       return;
     }
     const x=p.clientX-drag.x,y=p.clientY-drag.y;
@@ -572,6 +693,12 @@
          canvas.hasPointerCapture?.(p.pointerId)!==true||
          (endpoint?p.button!==0:(p.pointerType==='mouse'&&p.buttons!==1))||
          !presented||!drag.sameSurface()||!drag.pick.valid(q)){releaseOrbit();return;}
+      if(drag.mode==='ruler'){
+        if(endpoint?p.buttons!==0:(p.buttons!==1||(p.button!==undefined&&p.button!==-1&&p.button!==0))){releaseOrbit();return;}
+        if(!drag.moved&&Math.hypot(x,y)<drag.slop){if(endpoint){drag.commitRuler=true;drag.rulerTap=true;}return;}
+        const next=drag.pick.sample(p.clientX,p.clientY);if(!next){releaseOrbit();return;}
+        drag.moved=true;rulerSetting=next;if(canvas.style)canvas.style.cursor='grabbing';if(endpoint){drag.commitRuler=true;syncRulerLabel();}draw();return;
+      }
       if(drag.mode==='clock'){
         if(endpoint&&p.buttons!==undefined&&p.buttons!==0){releaseOrbit();return;}
         if(!drag.moved&&(!endpoint||drag.pick.onHand)&&Math.hypot(x,y)<drag.slop)return;
@@ -605,7 +732,10 @@
     if(name==='pointerup'&&drag?.id===p.pointerId&&drag.pick)moveGrip(p,true);
     const refit=name==='pointerup'&&['rod','clock'].includes(drag?.mode)&&stage&&presented&&
       ['rod','tip'].some(k=>stage.project?.(k)?.visible===false);
-    releaseOrbit();
+    const tapCase=name==='pointerup'&&drag?.mode==='ruler'&&drag.commitRuler&&drag.rulerTap&&p.pointerType==='touch';
+    if(name==='pointercancel')recentRulerTap=null;
+    releaseOrbit(name==='pointerup'&&drag?.mode==='ruler'&&drag.commitRuler===true);
+    if(tapCase)rulerTouchTap(p);
     if(refit){reframe++;draw();}
   });
   canvas.addEventListener('blur',releaseOrbit);
@@ -614,6 +744,7 @@
   document.addEventListener?.('visibilitychange',()=>{if(document.hidden)releaseOrbit();draw();});
   canvas.addEventListener('keydown',p=>{
     if(!stage||p.defaultPrevented||p.isComposing||p.altKey||p.ctrlKey||p.metaKey)return;
+    if(p.key==='Escape'&&drag?.mode==='ruler'){p.preventDefault();releaseOrbit();draw();return;}if((p.key==='r'||p.key==='R')&&rulerOpen){p.preventDefault();focusRuler();return;}if(p.key==='Escape'&&rulerFocus){p.preventDefault();leaveRulerFocus(true);draw();return;}
     const moves={ArrowLeft:[-inc,0],ArrowRight:[inc,0],ArrowUp:[0,inc],ArrowDown:[0,-inc]};
     if(p.key==='Home'){p.preventDefault();fixed('front',false);}
     else if(moves[p.key]){p.preventDefault();releaseOrbit();turn(...moves[p.key]);}

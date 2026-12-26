@@ -23,8 +23,24 @@
     const [n,d]=fraction(a),p=10n*n+d,t=10n*d;
     return p>=8n*t?'8':p+'/'+t;
   }
-  let presented=null,evidencePending=false,beginAfterPresentation=false,cartView=null;
-  function retireCartView(){tapCandidate=null;cartView=null;}
+  let presented=null,evidencePending=false,beginAfterPresentation=false,cartView=null,gapHold=null,gapPageAway=false,vectorKind='velocity';
+  function syncVectorTool(){
+    const button=g('vector-kind'),visible=stage?.vectorPresented?.(q,vectorKind)===true;
+    button.hidden=!visible;button.disabled=!visible;
+    if(!visible)return;
+    const momentum=vectorKind==='momentum';
+    note('vector-kind',momentum?'动量箭 kg·m/s':'速度箭 m/s');
+    button.setAttribute('aria-pressed',String(momentum));
+    button.setAttribute('aria-label',momentum?'当前动量箭头，两车共用固定尺，千克米每秒；点击切换速度箭头':'当前速度箭头，两车共用固定尺，米每秒；点击切换动量箭头');
+  }
+  const gapHint='沿轨拖动，两车对称调整初距；轻点调单车质量或初速。';
+  function retireGap(){
+    const hold=gapHold;if(!hold)return;
+    gapHold=null;
+    try{if(canvas.hasPointerCapture?.(hold.id))canvas.releasePointerCapture(hold.id);}catch(_){}
+    if(!hold.moved&&g('transport-status').textContent===gapHint)note('transport-status','');
+  }
+  function retireCartView(){tapCandidate=null;cartView=null;retireGap();}
   function cartRect(node=canvas){
     const r=node.getBoundingClientRect();
     return [r.left,r.top,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0
@@ -38,10 +54,11 @@
   function suspendPresentation(){
     // A WebGL backing buffer (or a writable SVG) isn't a visible carriage.
     // Retain the last measurements and discard only their presentation lease.
-    presented=null;retireCartView();g('store').disabled=true;
+    presented=null;retireCartView();g('store').disabled=true;g('vector-kind').hidden=true;g('vector-kind').disabled=true;
     if(playing){beginAfterPresentation=true;clock.pause();}
   }
   function fallback(){
+    g('vector-kind').hidden=true;g('vector-kind').disabled=true;
     const lostFocus=document.activeElement===canvas||[...views,...turns,'framing'].some(id=>document.activeElement===g(id));
     if(playing)endPlay(false);retireCartView();endKnobPress(undefined,true);
     stage?.destroy?.();stage=null;orbit?.destroy?.();orbit=null;
@@ -72,9 +89,10 @@
     sceneFrame=0;
     if(!canPresent()){suspendPresentation();return false;}
     if(stage)try{
-      if(stage.render({solution:q,camera,view,framing,elapsedMs:playing?now:undefined,showVectors:true,showCards:false})===false)fallback();
+      if(stage.render({solution:q,camera,view,framing,elapsedMs:playing?now:undefined,showVectors:true,showCards:false,vectorKind})===false)fallback();
       else {
-        cartView=cartRect();
+        cartView=cartRect();syncVectorTool();
+        if(gapHold&&!gapHold.track.valid(q)){retireGap();tapCandidate=null;}
         if(tapCandidate&&!sameCartSeat(tapCandidate.seat,cartView))tapCandidate=null;
         note('angle',view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'');
       }
@@ -135,6 +153,22 @@
     el.setAttribute('aria-label',human);
     el.title=label+'：'+(prior?prev+' → ':'')+value+' '+unit;
   }
+  function centreMeter(key,car){
+    // The engraved scale measures each cart centre, not its buffer.
+    // Round display only; retain sign, nonzero and exact model position.
+    const el=g('x'+key),exact=car.xExact,n=car.x;
+    let text;
+    if(exact==='0')text='0';
+    else if(n===0)text=exact.startsWith('-')?'负近 0':'正近 0';
+    else if(Math.abs(n)<.001)text='≈'+(n<0?'−':'+')+Math.abs(n).toExponential(1).replace('e-','e−');
+    else{
+      const rounded=fd.format(n),prefix=cmp(exact,rounded)===0?'':'≈';
+      text=prefix+(n>0?'+':'')+rounded.replace(/^-/,'−');
+    }
+    note('x'+key,text);el.dataset.exact=exact;
+    const meaning=key.toUpperCase()+' 车中心位置：'+exact+' m';
+    el.title=meaning;el.setAttribute('aria-label',meaning);
+  }
   function paintReadout(time=null){
     note('now',f(q.time,q.timeExact)+' s');
     g('now').dataset.exact=q.timeExact;g('now').title=q.timeExact+' s';
@@ -142,6 +176,7 @@
     for(const key of ['a','b']){
       note('m'+key,f(q.carts[key].mass)+' kg');g('m'+key).title=q.paramsExact['mass'+key.toUpperCase()]+' kg';
       meter('v'+key,key.toUpperCase()+' 车速度','m/s',q.carts[key],before?.[key],'v',true);
+      centreMeter(key,q.carts[key]);
     }
     meter('p','总动量','kg·m/s',q.total,before?.total,'momentum');
     meter('k','总动能','J',q.total,before?.total,'kinetic');
@@ -176,7 +211,7 @@
     if(!next.ok){note('transport-status',next.message||'请检查模型时刻。');locks();return false;}
     // A deliberate seek/reset retires a press made on the previous pose,
     // even if the same cart will cover that pixel after the RAF.
-    if(time===null)tapCandidate=null;
+    if(time===null){tapCandidate=null;retireGap();}
     const changedState=next.phase!==q.phase||next.ended!==q.ended;
     const previous=q;q=next;
     if(paint(time,force||changedState)===false){q=previous;return false;}
@@ -208,8 +243,9 @@
   function resetFrame(){
     endPlay(false);setFrame('0');note('transport-status','');
   }
-  function setParams(values,msg){
-    const next=C.solve(values,'0');
+  function setParams(values,msg,prepared=null){
+    if(!prepared)retireGap();
+    const next=prepared??C.solve(values,'0');
     if(!next.ok){
       g('error').hidden=false;note('error',next.message);
       if(inputs[next.field]){g(inputs[next.field]).setAttribute('aria-invalid','true');g(inputs[next.field]).focus();}
@@ -220,7 +256,11 @@
     q=next;furthest='0';furthestNumber=0;checked=false;dirty=false;lastEvidence=-Infinity;
     g('scrub').disabled=true;
     for(const [name,id] of Object.entries(inputs)){g(id).value=q.paramsExact[name];g(id).removeAttribute('aria-invalid');}
-    g('error').hidden=true;note('error','');note('params-status',msg||'');note('evidence-status','');note('transport-status','');paint();return true;
+    g('error').hidden=true;note('error','');note('params-status',msg||'');note('evidence-status','');note('transport-status','');
+    // A direct spacing adjustment is admitted only after the exact model
+    // pose has already been submitted on its fixed real rail camera.
+    if(prepared){presented=q;cartView=cartRect();syncVectorTool();}
+    paint();return true;
   }
   // One contextual control instead of a second copy of all six parameters.
   // Choosing a cart pauses the actual frame. Only moving its slider starts
@@ -292,7 +332,9 @@
     launchKnob.addEventListener(type,endKnobContact);
     window.addEventListener(type,endKnobContact,true);
   }
-  window.addEventListener('blur',()=>endKnobPress(undefined,true));
+  window.addEventListener('blur',()=>{retireGap();tapCandidate=null;endKnobPress(undefined,true);});
+  window.addEventListener('pagehide',()=>{gapPageAway=true;retireCartView();});
+  window.addEventListener('pageshow',()=>{gapPageAway=false;retireCartView();drawSoon();});
   launchKnob.addEventListener('keydown',e=>{
     if(knobPress?.ended&&rangeKeys.has(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)knobPress=null;
   });
@@ -310,6 +352,7 @@
   // Use the existing 3D pick ray. Never turn a drag, cancelled contact,
   // second finger, or an occluded press into a change to a cart.
   canvas.addEventListener('pointerdown',e=>{
+    if(gapHold){retireGap();tapCandidate=null;return;}
     tapCandidate=null;
     if(!stage||document.hidden||presented!==q||dirty||e.isPrimary===false||e.button!==0||e.ctrlKey||e.metaKey)return;
     const seat=cartRect();
@@ -320,11 +363,71 @@
     if(!id)return;
     tapCandidate={id,pointer:e.pointerId,x:e.clientX,y:e.clientY,slop:e.pointerType==='touch'?5:3,seat};
     if(view!=='orbit')try{canvas.setPointerCapture(e.pointerId);}catch(_){tapCandidate=null;}
+    if(!gapPageAway&&view==='front'&&framing==='track'&&!playing&&!dirty&&q.timeExact==='0'&&e.isPrimary===true&&
+      e.buttons===1&&!e.altKey&&!e.shiftKey&&['mouse','touch','pen'].includes(e.pointerType)&&Number.isFinite(e.pointerId)&&Number.isFinite(e.timeStamp)&&
+      canvas.hasPointerCapture?.(e.pointerId)){
+      const track=stage.gapGrip?.(q,e.clientX,e.clientY);
+      if(track){gapHold={id:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,t:e.timeStamp,stage,track,
+        initial:q.params.gap,initialExact:q.paramsExact.gap,last:q,moved:false,slop:tapCandidate?.slop??3};note('transport-status',gapHint);}
+    }
   });
+  function moveGap(e,up=false){
+    const h=gapHold;if(!h||e.pointerId!==h.id)return false;
+    const wrong=m=>m.pointerId!==h.id||m.pointerType!==h.kind||m.isPrimary!==true||!Number.isFinite(m.timeStamp)||
+      m.timeStamp<h.t||m.ctrlKey||m.metaKey||m.altKey||m.shiftKey;
+    if(gapPageAway||document.hidden||playing||dirty||stage!==h.stage||view!=='front'||framing!=='track'||
+      presented!==q||q!==h.last||!h.track.valid(q)||!canvas.hasPointerCapture?.(h.id)||wrong(e)||
+      (up?e.buttons!==0||e.button!==0:e.buttons!==1||![-1,0].includes(e.button))||
+      !Number.isFinite(e.clientX+e.clientY)){
+      tapCandidate=null;retireGap();return true;
+    }
+    const {dx,dy,norm}=h.track,vec=m=>{const x=m.clientX-h.x,y=m.clientY-h.y;return [Math.hypot(x,y),(dx*x+dy*y)/norm,(dy*x-dx*y)/norm];};
+    const samples=up?[]:e.getCoalescedEvents?.()??[];
+    if(samples.some(m=>wrong(m)||m.timeStamp>e.timeStamp||m.buttons!==1||![-1,0].includes(m.button)||!Number.isFinite(m.clientX+m.clientY))){
+      tapCandidate=null;retireGap();return true;
+    }
+    for(const m of [...samples,e]){
+      const [travel,axial,cross]=vec(m);
+      if(travel>=h.slop){
+        if(Math.abs(cross)>Math.max(14,Math.abs(axial)*.55)||!h.moved&&Math.abs(axial)<Math.abs(cross)*1.2){tapCandidate=null;retireGap();return true;}
+        h.moved=true;tapCandidate=null;
+      }
+    }
+    h.t=e.timeStamp;
+    if(!h.moved)return false;
+    const [,axial]=vec(e),delta=axial/norm,sign=h.track.id==='a'?-1:1,
+      value=Math.min(5,Math.max(.5,Math.round((h.initial+sign*2*delta)*10)/10));
+    // An exact return to the grabbed physical pixel restores the original
+    // exact typed gap, even if that value was off the direct 0.1 m detents.
+    const exact=e.clientX===h.x&&e.clientY===h.y?h.initialExact:String(value);
+    if(exact===q.paramsExact.gap)return true;
+    const values={...q.paramsExact,gap:exact},next=C.solve(values,'0');
+    if(!next.ok){retireGap();return true;}
+    // First draw the exact next pose on the original full-track camera.
+    // Do not commit an invisible draw, or consume an unpresented release.
+    let drawn=false;
+    try{drawn=stage.render({solution:next,camera,view,framing,showVectors:true,showCards:false,vectorKind})!==false&&h.track.valid(next);}catch(_){}
+    // Presentation can synchronously retire the press (e.g. lifecycle or
+    // native capture loss). A freshly drawn candidate alone is not a lease.
+    if(!drawn||gapHold!==h||gapPageAway||document.hidden||stage!==h.stage||presented!==q||q!==h.last||
+      !canvas.hasPointerCapture?.(h.id)){
+      tapCandidate=null;retireGap();drawSoon();return true;
+    }
+    if(setParams(values,'已对称调整初距。',next)){
+      h.last=q;note('transport-status','两车对称初距 '+q.paramsExact.gap+' m');
+    }
+    return true;
+  }
   function moved(e,t){return e.pointerId!==t.pointer||Math.hypot(e.clientX-t.x,e.clientY-t.y)>=t.slop;}
-  canvas.addEventListener('pointermove',e=>{if(tapCandidate&&moved(e,tapCandidate))tapCandidate=null;});
-  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,()=>{tapCandidate=null;});
+  canvas.addEventListener('pointermove',e=>{if(gapHold?.id===e.pointerId&&moveGap(e))return;if(tapCandidate&&moved(e,tapCandidate))tapCandidate=null;});
+  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
+    if(gapHold?.id===e.pointerId)retireGap();tapCandidate=null;
+  });
   canvas.addEventListener('pointerup',e=>{
+    if(gapHold?.id===e.pointerId){
+      if(moveGap(e,true)){retireGap();tapCandidate=null;return;}
+      const oldTap=tapCandidate;retireGap();tapCandidate=oldTap;
+    }
     const t=tapCandidate;tapCandidate=null;
     if(!t||moved(e,t)||dirty||document.hidden||!stage||presented!==q||
        !sameCartSeat(t.seat,cartRect())||stage.pick?.(e.clientX,e.clientY)!==t.id)return;
@@ -332,7 +435,7 @@
   });
 
   g('play').addEventListener('click',()=>{
-    closeTune();
+    retireGap();closeTune();
     if(playing){endPlay();note('transport-status','');return;}
     if(dirty||!clock)return;
     if(q.ended)setFrame('0');
@@ -377,7 +480,7 @@
   for(const id of Object.values(inputs))g(id).addEventListener('input',()=>{
     closeTune();const first=!dirty;
     g(id).removeAttribute('aria-invalid');
-    endPlay(false);dirty=true;note('params-status','条件尚未应用，画面保留上一轮。');
+    retireGap();endPlay(false);dirty=true;note('params-status','条件尚未应用，画面保留上一轮。');
     note('transport-status','');if(first)paint();else locks();
     g('error').hidden=true;note('error','');
   });
@@ -405,6 +508,12 @@
   g('check').addEventListener('click',()=>{
     checked=!!guess&&!dirty&&!!E?.canCheck?.(q,records);
     note('evidence-status',checked?'已核对。比一比总动量和总动能。':'请保持发车条件相同，分别存好 e = 0、e = 1 时观察到的碰撞。');paint();
+  });
+  g('vector-kind').addEventListener('click',()=>{
+    if(!stage||document.hidden||gapPageAway||presented!==q||!stage.vectorPresented?.(q,vectorKind))return;
+    retireCartView();vectorKind=vectorKind==='velocity'?'momentum':'velocity';
+    // This is only a view choice, not a new trial or a reset of its clock.
+    g('vector-kind').disabled=true;drawSoon();
   });
   g('framing').addEventListener('click',()=>{
     retireCartView();framing=framing==='focus'?'track':'focus';g('framing').setAttribute('aria-pressed',String(framing==='track'));

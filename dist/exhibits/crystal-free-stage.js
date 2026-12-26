@@ -298,7 +298,7 @@
       return {mode,fit:found};
     }
     function project(idOrX,y,z){
-      if(!hasFrame||destroyed)return null;
+      if(!presented())return null;
       let p;
       if(typeof idOrX==='string'){const node=ids.get(idOrX);if(!node)return null;p=node.getWorldPosition(new T.Vector3());}
       else if(typeof idOrX==='number')p=V([idOrX,y,z]);
@@ -309,12 +309,31 @@
       return {x:rs.left+(raw.x+1)*rs.cssW*.5,y:rs.top+(1-raw.y)*rs.cssH*.5,z:raw.z,
         world:p.toArray(),visible:Math.max(Math.abs(raw.x),Math.abs(raw.y),Math.abs(raw.z))<=1};
     }
-    let slicePaint=null,sharePaint=null,pickPaint=false;
+    let slicePaint=null,sharePaint=null,pickPaint=false,receipt=null;
+    const rectValues=r=>[r.left,r.top,r.cssW,r.cssH,r.width,r.height];
+    const sameView=(a,b)=>!!a&&!!b&&a.every((v,i)=>Math.abs(v-b[i])<1e-6);
+    function retireFrame(){hasFrame=pickPaint=false;slicePaint=sharePaint=receipt=null;}
+    function stamp(){
+      const gl=renderer.getContext?.(),info=renderer.info?.render,rs=getRect(),box=rectValues(rs);
+      if(destroyed||!gl||renderer.domElement!==canvas||gl.canvas!==canvas||gl.isContextLost?.()!==false||
+         canvas.hidden||root.document?.hidden||!Number.isSafeInteger(info?.frame)||
+         !box.every(Number.isFinite)||Math.min(rs.width,rs.height,rs.cssW,rs.cssH)<30||
+         ![gl.drawingBufferWidth,gl.drawingBufferHeight].every(n=>Number.isFinite(n)&&n>1))return null;
+      return {gl,info,frame:info.frame,box,buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight]};
+    }
+    function sameSurface(a,b){
+      return !!a&&!!b&&a.gl===b.gl&&a.info===b.info&&sameView(a.box,b.box)&&sameView(a.buffer,b.buffer);
+    }
+    function presented(){
+      const current=stamp();
+      if(hasFrame&&sameSurface(receipt,current)&&receipt.frame===current.frame)return true;
+      retireFrame();return false;
+    }
     // Drag the actual solid fraction, not an axis-aligned proxy: in a
     // corner, edge or face each owner moves on its own original ray.
     // A line-of-sight pull has no measurable screen displacement.
     function beginOwnerDrag(cx,cy){
-      if(contextLost()||!sharePaint||!hasFrame||destroyed||canvas.hidden||root.document?.hidden||
+      if(contextLost()||!presented()||!sharePaint||
         !Number.isFinite(cx)||!Number.isFinite(cy))return null;
       const at=sharePaint,rect=()=>{const r=getRect();return [r.left,r.top,r.cssW,r.cssH,r.width,r.height];},
         same=(a,b)=>a.length===b.length&&a.every((v,i)=>Math.abs(v-b[i])<1e-6),
@@ -337,7 +356,7 @@
       const pose=cam.matrixWorld.elements.slice(),lens=cam.projectionMatrix.elements.slice(),start=at.expansion;
       let alive=true,engaged=false;
       return (x,y)=>{
-        if(!alive||contextLost()||!sharePaint||sharePaint.q!==at.q||sharePaint.ownerSet!==at.ownerSet||!same(box,rect())||
+        if(!alive||contextLost()||!presented()||!sharePaint||sharePaint.q!==at.q||sharePaint.ownerSet!==at.ownerSet||!same(box,rect())||
            !same(pose,cam.matrixWorld.elements)||!same(lens,cam.projectionMatrix.elements)||
            root.document?.hidden||canvas.hidden||!Number.isFinite(x)||!Number.isFinite(y)||!inside(x,y)){
           alive=false;return null;
@@ -349,11 +368,11 @@
     }
     const contextLost=()=>{
       const lost=renderer.getContext?.()?.isContextLost?.()===true;
-      if(lost){slicePaint=null;sharePaint=null;} // only a new genuine render may grant another grip
+      if(lost)retireFrame(); // only a new genuine render may grant another grip
       return lost;
     };
     function beginSliceGrip(cx,cy,request,touch=false,onUnresolved=null){
-      if(contextLost()||!slicePaint||slicePaint.mode!==request||!hasFrame||destroyed||canvas.hidden||root.document?.hidden)return null;
+      if(contextLost()||!presented()||!slicePaint||slicePaint.mode!==request)return null;
       const axis=request.axisIndex,base=request.offset,span=current.a*UNIT,rect=()=>{const r=getRect();return [r.left,r.top,r.cssW,r.cssH,r.width,r.height];};
       const b=rect(),same=(x,y)=>x.length===y.length&&x.every((v,i)=>Math.abs(v-y[i])<1e-6);
       if(!same(b,slicePaint.box)||!Number.isFinite(cx)||!Number.isFinite(cy)||cx<b[0]||cy<b[1]||cx>b[0]+b[2]||cy>b[1]+b[3])return null;
@@ -381,7 +400,7 @@
       const pose=cam.matrixWorld.elements.slice(),lens=cam.projectionMatrix.elements.slice(),kind=slicePaint.q,side=request.keep,layout=model.userData.layout;
       let live=true,moved=false;
       return (x,y)=>{
-        if(!live||contextLost()||!slicePaint||root.document?.hidden||canvas.hidden||!same(b,rect())||!same(pose,cam.matrixWorld.elements)||!same(lens,cam.projectionMatrix.elements)||slicePaint.q!==kind||model.userData.layout!==layout||previousInspection?.axisIndex!==axis||previousInspection?.keep!==side){live=false;return null;}
+        if(!live||contextLost()||!presented()||!slicePaint||!same(b,rect())||!same(pose,cam.matrixWorld.elements)||!same(lens,cam.projectionMatrix.elements)||slicePaint.q!==kind||model.userData.layout!==layout||previousInspection?.axisIndex!==axis||previousInspection?.keep!==side){live=false;return null;}
         if(!Number.isFinite(x)||!Number.isFinite(y)||x<b[0]||y<b[1]||x>b[0]+b[2]||y>b[1]+b[3]||!moved&&Math.hypot(x-cx,y-cy)<2)return null;
         moved=true;return Math.max(0,Math.min(100,Math.round(200*(base+((x-cx)*dx+(y-cy)*dy)/len))/2));
       };
@@ -390,8 +409,7 @@
       // A rebuilt coordination mesh is not selectable until that exact frame
       // has actually been rendered. A lost/no-op draw otherwise picks a new
       // species and changes its measured coordination beneath the old image.
-      if(!pickPaint||!hasFrame||destroyed||!current||canvas.hidden||root.document?.hidden||
-        renderer.getContext?.()?.isContextLost?.()||previousInspection?.mode==='slice'||model.userData.mode==='share')return null;
+      if(!presented()||!pickPaint||!current||previousInspection?.mode==='slice'||model.userData.mode==='share')return null;
       const rs=getRect();
       if(!Number.isFinite(clientX)||!Number.isFinite(clientY)||rs.cssW<30||rs.cssH<30)return null;
       const x=(clientX-rs.left)/rs.cssW,y=(clientY-rs.top)/rs.cssH;
@@ -543,30 +561,34 @@
       return {realMode,scale};
     }
     function render(o={}) {
-      slicePaint=null;sharePaint=null;pickPaint=false;if(destroyed||!o.solution?.ok||!Number.isFinite(o.solution.a))return false;
-      const rs=getRect(),q=o.solution;if(rs.width<30||rs.height<30){hasFrame=false;return true;}
+      retireFrame();if(destroyed||!o.solution?.ok||!Number.isFinite(o.solution.a))return false;
+      const rs=getRect(),q=o.solution;if(rs.width<30||rs.height<30)return null;
       const dpr=clamp(f(root.devicePixelRatio,1),1,1.75);
       if(lastW!==rs.width||lastH!==rs.height||lastDpr!==dpr){
         if(typeof renderer.setDrawingBufferSize==='function')renderer.setDrawingBufferSize(rs.width,rs.height,dpr);
         else {renderer.setPixelRatio?.(dpr);renderer.setSize(rs.width,rs.height,false);}
         lastW=rs.width;lastH=rs.height;lastDpr=dpr;
       }
+      const before=stamp();if(!before)return null;
       const state=updateGeometry(o,q);if(!state)return false;
       const {realMode,scale}=state;
       const inspection=inspectFrame(o.inspection,q,realMode,scale);
       fit(o,q,rs,inspection.fit);model.updateMatrixWorld(true);
-      labels(rs,o.showLabels!==false&&inspection.mode?.mode!=='coord',inspection.mode,q);hasFrame=true;
-      const gl=renderer.getContext?.(),before=renderer.info?.render?.frame;renderer.render(scene,cam);
-      if(!gl?.isContextLost?.()&&(!Number.isFinite(before)||renderer.info.render.frame>before)){
-        const box=[rs.left,rs.top,rs.cssW,rs.cssH,rs.width,rs.height];
-        pickPaint=true;
-        if(inspection.mode?.mode==='slice')slicePaint={mode:inspection.mode,q,box};
-        if(!inspection.mode&&realMode==='share'&&pieces.length>1)sharePaint={q,box,ownerSet:pieces,expansion:clamp(f(o.expansion,0),0,1)};
-      }
+      labels(rs,o.showLabels!==false&&inspection.mode?.mode!=='coord',inspection.mode,q);
+      renderer.render(scene,cam);
+      const after=stamp();
+      // A prepared lattice is not a new observation. Even if the GPU has
+      // not dispatched its loss event yet, expose no pick/scale authority.
+      if(!sameSurface(before,after)||after.frame!==before.frame+1||
+         !Number.isFinite(after.info.triangles)||after.info.triangles<=0)return null;
+      hasFrame=pickPaint=true;receipt=after;
+      const box=rectValues(rs);
+      if(inspection.mode?.mode==='slice')slicePaint={mode:inspection.mode,q,box};
+      if(!inspection.mode&&realMode==='share'&&pieces.length>1)sharePaint={q,box,ownerSet:pieces,expansion:clamp(f(o.expansion,0),0,1)};
       return true;
     }
     function destroy(){
-      if(destroyed)return;destroyed=true;hasFrame=false;
+      if(destroyed)return;destroyed=true;retireFrame();
       if(previousInspection){try{inspectFrame(null,current,'whole');}catch(_){inspectionRig.clear();}}
       clean();for(const a of owned)a.dispose();owned.clear();
       if(embedded)model.removeFromParent();
@@ -590,7 +612,7 @@
       if(request||previousInspection)inspectFrame(request,q,state.realMode,state.scale);
       model.updateWorldMatrix(true,true);return true;
     },inspection:()=>previousInspection,dispose:destroy});
-    return Object.freeze({render,project,pickSite,beginSliceGrip,beginOwnerDrag,contextLost,getPixelsPerNm:()=>hasFrame&&!destroyed?lastScale:null,destroy});
+    return Object.freeze({render,project,pickSite,beginSliceGrip,beginOwnerDrag,contextLost,getPixelsPerNm:()=>presented()?lastScale:null,destroy});
   }
   function buildApparatus(T,parent,{Core,Inspect,InspectCore}={}){
     if(!T||parent?.isObject3D!==true)return null;

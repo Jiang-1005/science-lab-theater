@@ -224,12 +224,25 @@
         const swirl=.50+.50*Math.sin(n*14+m*17+z*4+v*13);
         d[i]=245+z*10;d[i+1]=136+64*n+24*swirl+13*z;d[i+2]=54+55*n+28*swirl+14*z;
       }else{
+        let relief=n,shade=m,grain=z,haze=noise(u+n*.034,v,31,73,575);
+        if(v<.10){
+          // The Arctic ocean's illustrative shading must not turn into
+          // meridian-like spokes when the geographic grid is switched off.
+          // Sample decorative noise on the spherical northern cap, then
+          // smoothly join the original palette and texture. The real land/
+          // lake coverage is not resampled, moved or otherwise altered.
+          const r=Math.sin(PI*v),angle=TAU*u,pu=.13+r*Math.cos(angle)/TAU,pv=.49+r*Math.sin(angle)/PI,
+            a=clamp((v-.04)/.06,0,1),mix=1-a*a*(3-2*a),
+            rn=noise(pu,pv,12,9,67),rm=noise(pu,pv,27,17,81),rz=noise(pu,pv,93,55,201),
+            rh=noise(pu+rn*.034,pv,31,73,575);
+          relief+=(rn-relief)*mix;shade+=(rm-shade)*mix;grain+=(rz-grain)*mix;haze+=(rh-haze)*mix;
+        }
         const shore=coverage[j*COAST_W+k]/16,
           // Decorative land relief colour only: no simulated weather, sea ice or dated snow cover.
-          ice=shore*clamp((Math.abs(.5-v)-.400-.026*(n-.5))*27,0,.88),
-          clouds=clamp((noise(u+n*.034,v,31,73,575)-.725)*.60,0,.14),
-          ocean=[50+29*n+8*z,118+33*n+13*m,141+36*n+9*z],
-          green=[146+24*n+12*z,170+22*n+13*m,109+19*n+8*z];
+          ice=shore*clamp((Math.abs(.5-v)-.400-.026*(relief-.5))*27,0,.88),
+          clouds=clamp((haze-.725)*.60,0,.14),
+          ocean=[50+29*relief+8*grain,118+33*relief+13*shade,141+36*relief+9*grain],
+          green=[146+24*relief+12*grain,170+22*relief+13*shade,109+19*relief+8*grain];
         for(let ix=0;ix<3;ix++){
           const paint=ocean[ix]+(green[ix]-ocean[ix])*shore;
           d[i+ix]=(paint+([245,241,224][ix]-paint)*ice)*(1-clouds)+242*clouds;
@@ -475,6 +488,85 @@
       return {pin,cap,minicard,letter,nearbyLetter,pickedInk,card,renderLabel,normal:new T.Vector3(),side:'limb',inFrame:false};
     }
     const nodes=Object.fromEntries(Object.entries(palette).map(([id,p])=>[id,pin(id,p)]));
+    // A compact astronomical construction, not a second source of sunlight:
+    // the same geographic surface point is the origin of its tangent horizon
+    // and the sunward half-line. The solar ray is drawn only on the sunlit
+    // side (including the 0° tangent); no line pretends to penetrate Earth at night.
+    // A true common site uses one construction, not two competing angles.
+    const localAltitudes=group(earth,'site-local-solar-altitudes'),guideRod=keep(new T.CylinderGeometry(1,1,1,12)),
+      guideBasis=new T.Matrix4(),guideTangent=new T.Vector3(),guideNormal=new T.Vector3(),guidePlane=new T.Vector3(),
+      guideAxis=new T.Vector3(0,1,0),guideDir=new T.Vector3(),guidePoint=new T.Vector3(),
+      guideDepth=.022,guideRadius=.85,guideSteps=24,guideSides=8;
+    const guideInk=flat('#b88a35'),guideLineInk=keep(new T.LineBasicMaterial({color:'#b88a35',depthTest:true}));
+    function angularGuide(id,s){
+      const rig=group(localAltitudes,'local-solar-altitude-'+id),horizonInk=flat(s.accent),
+        horizonLineInk=keep(new T.LineBasicMaterial({color:s.accent,depthTest:true}));
+      const horizonLine=add(rig,new T.Line(keep(new T.BufferGeometry().setFromPoints([
+        new T.Vector3(-1.26,0,0),new T.Vector3(1.26,0,0)])),horizonLineInk));
+      horizonLine.name='local-tangent-horizon-'+id;
+      const left=mesh(rig,guideRod,horizonInk,-.89,0,0),right=mesh(rig,guideRod,horizonInk,.89,0,0);
+      for(const rod of [left,right]){
+        rod.name='local-horizon-ink-'+id;rod.rotation.z=HALF;rod.scale.set(guideDepth,.72,guideDepth);
+      }
+      const rayLineGeo=keep(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3(1.36,0,0)])),
+        rayLine=add(rig,new T.Line(rayLineGeo,guideLineInk));
+      rayLine.name='local-sunward-line-'+id;
+      const sunRay=mesh(rig,guideRod,guideInk);sunRay.name='local-sunward-ray-'+id;
+      const geom=keep(new T.BufferGeometry()),pts=new T.Float32BufferAttribute(new Float32Array((guideSteps+1)*guideSides*3),3),indices=[];
+      for(let i=0;i<guideSteps;i++)for(let j=0;j<guideSides;j++){
+        const a=i*guideSides+j,b=i*guideSides+(j+1)%guideSides,c=a+guideSides,d=b+guideSides;
+        indices.push(a,c,b,b,c,d);
+      }
+      geom.setIndex(indices);geom.setAttribute('position',pts);geom.boundingSphere=new T.Sphere(new T.Vector3(),guideRadius+guideDepth);
+      const arc=mesh(rig,geom,horizonInk);arc.name='local-solar-angle-arc-'+id;
+      let last=null,alpha=0;
+      function update(q,normal){
+        // The Core supplies the same world normal as the geographic stud and
+        // the exact signed altitude used in its adjacent readout. A sunward
+        // tangent at a zenith is arbitrary, not a geographic displacement.
+        guideNormal.copy(normal).normalize();const dot=clamp(guideNormal.dot(sunward),-1,1);
+        guideTangent.copy(sunward).addScaledVector(guideNormal,-dot);
+        if(guideTangent.lengthSq()<1e-20)guideTangent.crossVectors(pole,guideNormal);
+        guideTangent.normalize();guidePlane.crossVectors(guideTangent,guideNormal).normalize();
+        rig.position.copy(guideNormal).multiplyScalar(R);
+        rig.quaternion.setFromRotationMatrix(guideBasis.makeBasis(guideTangent,guideNormal,guidePlane));
+        // Use the solved signed angle, not the visible hemisphere or pigment.
+        alpha=q.solarAltitude*PI/180;
+        const daylight=q.light!=='night';
+        rayLine.visible=sunRay.visible=daylight;
+        arc.visible=daylight&&alpha>1e-10;
+        // At exactly 0° the sunward and horizontal halves are collinear.
+        // Avoid competing coincident solid strokes; retain the actual tangent.
+        right.visible=!daylight||alpha>1e-10;
+        rig.userData={place:id,source:'EarthRotationCore',signedAltitudeDeg:q.solarAltitude,
+          tangentOrigin:rig.position.toArray(),illuminated:daylight,nightRayOmitted:!daylight,
+          surfaceTangent:true,notAnExtraLightSource:true};
+        if(last===alpha)return;last=alpha;
+        if(daylight){
+          guideDir.set(Math.cos(alpha),Math.sin(alpha),0);
+          rayLineGeo.attributes.position.setXYZ(1,guideDir.x*1.36,guideDir.y*1.36,0);
+          rayLineGeo.attributes.position.needsUpdate=true;rayLineGeo.computeBoundingSphere();
+          // The solid ink begins far enough from the tangent point that even
+          // at sunrise/dawn its full radius stays outside the round surface.
+          sunRay.position.copy(guideDir).multiplyScalar(.94);sunRay.scale.set(.029,.80,.029);
+          sunRay.quaternion.setFromUnitVectors(guideAxis,guideDir);
+          for(let i=0;i<=guideSteps;i++)for(let j=0;j<guideSides;j++){
+            const t=alpha*i/guideSteps,p=j*TAU/guideSides,r=guideRadius+guideDepth*Math.cos(p);
+            pts.setXYZ(i*guideSides+j,r*Math.cos(t),r*Math.sin(t),guideDepth*Math.sin(p));
+          }
+          pts.needsUpdate=true;
+        }
+      }
+      function samples(fn){
+        for(let i=0;i<=20;i++)fn(guidePoint.set(-1.26+2.52*i/20,0,0));
+        if(rayLine.visible){
+          for(let i=0;i<=12;i++)fn(guidePoint.set(1.36*i/12*Math.cos(alpha),1.36*i/12*Math.sin(alpha),0));
+          for(let i=0;i<=12;i++)fn(guidePoint.set(guideRadius*Math.cos(alpha*i/12),guideRadius*Math.sin(alpha*i/12),0));
+        }
+      }
+      return {rig,update,samples};
+    }
+    const guides=Object.fromEntries(Object.entries(palette).map(([id,s])=>[id,angularGuide(id,s)]));
     let lastSites=null,studScale=1;
     function sizeStuds(q){
       const exactSite=id=>q.paramsExact?.[id]??[q.groups[id].longitude,q.groups[id].latitude];
@@ -562,6 +654,25 @@
       // Reserve the real studs first, then their letter tags, then the shared
       // clock row. All tests are in CSS pixels: +y is up, the origin is central.
       const reserved=[];
+      // Do not confound two different nearby readings by drawing a merged
+      // angle. Their separate existing clocks still tell the exact truth;
+      // a change of camera/zoom separates two locally projected constructions.
+      localAltitudes.visible=o.showRays!==false&&!o.movingSite;
+      for(const [id,g] of Object.entries(guides)){
+        const show=localAltitudes.visible&&nodes[id].pin.visible&&(!same||id==='a')&&
+          (!bothVisible||same||gapPx>=53);
+        g.rig.visible=show;
+        if(!show)continue;
+        if(same)g.rig.userData.place='a+b';else g.rig.userData.place=id;
+        g.rig.updateWorldMatrix(true,false);
+        // The guide stays a fixed world-space object. Reserve its *actual*
+        // projected strokes so existing clock tags do not hide the angle.
+        // Deliberate cropped zoom may crop the object, just like the globe.
+        g.samples(p=>{
+          g.rig.localToWorld(p).project(cam);
+          if(Math.abs(p.x)<=1&&Math.abs(p.y)<=1)reserved.push({x:p.x*w/2,y:p.y*h/2,dx:Math.max(2.4,.030/unit+1.25),dy:Math.max(2.4,.030/unit+1.25)});
+        });
+      }
       for(const {pin,cap} of [A,B])if(pin.visible&&cap.visible){
         if(!cap.geometry.boundingSphere)cap.geometry.computeBoundingSphere();
         const {center,radius}=cap.geometry.boundingSphere,r=radius*cap.scale.x/unit+1.5;
@@ -605,6 +716,12 @@
       lamp.opacity=.17+.83*fade;ringInk.opacity=.12+.18*fade;
     }
     const buffer=gl=>[gl?.drawingBufferWidth,gl?.drawingBufferHeight];
+    const targetShape=gl=>[canvas.width,canvas.height,...buffer(gl)];
+    const sameShape=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+    const actualTriangles=()=>renderer.info?.render?.triangles;
+    // Older hosts may not expose the counters. In the shipped renderer, a
+    // frame counter advancing without any triangles is not an Earth image.
+    const trianglesReady=()=>actualTriangles()===undefined||Number.isFinite(actualTriangles())&&actualTriangles()>0;
     const contextLive=gl=>(!renderer.getContext||!!gl)&&(!gl?.canvas||gl.canvas===canvas)&&!gl?.isContextLost?.();
     const contextReady=gl=>contextLive(gl)&&buffer(gl).every(v=>v===undefined||Number.isFinite(v)&&v>1);
     const surface=()=>canvas.getBoundingClientRect?canvas.getBoundingClientRect():{width:w,height:h};
@@ -614,7 +731,7 @@
       const gl=renderer.getContext?.(),box=surface();
       if(dead||!drawn||!submitted||canvas.hidden||gl!==submitted.gl||!contextReady(gl)||
         !box||box.width!==submitted.width||box.height!==submitted.height||
-        buffer(gl).some((n,i)=>n!==submitted.buffer[i])||
+        !sameShape(targetShape(gl),submitted.shape)||!trianglesReady()||
         Number.isFinite(submitted.frame)&&renderer.info?.render?.frame!==submitted.frame){
         invalidatePresentation();return false;
       }
@@ -645,6 +762,7 @@
           east.crossVectors(pole,radial).normalize();
           north.crossVectors(radial,east);
           node.pin.quaternion.setFromRotationMatrix(siteBasis.makeBasis(east,north,radial));
+          guides[id].update(q.groups[id],node.normal);
         }
         sizeStuds(q);
         scene.userData={referenceHour:q.referenceHour,parallelLight:true,notARealBoundaryMap:true,
@@ -654,12 +772,14 @@
       fit(o);
       // A render invocation alone is not a new Earth frame. On an actual
       // lost/empty context or silent return neither rays nor pins are pickable.
-      const before=renderer.info?.render?.frame;renderer.render(scene,cam);
-      const after=renderer.info?.render?.frame,box=surface();
+      const before=renderer.info?.render?.frame,initialShape=targetShape(gl);
+      renderer.render(scene,cam);
+      const after=renderer.info?.render?.frame,box=surface(),finalShape=targetShape(gl);
       if(renderer.getContext?.()!==gl||!contextReady(gl)||!box||
         box.width!==initial.width||box.height!==initial.height||
+        !sameShape(initialShape,finalShape)||!trianglesReady()||
         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before)){dpr0=0;return false;}
-      submitted={gl,frame:after,buffer:buffer(gl),width:box.width,height:box.height};
+      submitted={gl,frame:after,shape:finalShape,width:box.width,height:box.height};
       drawn=true;presentedView=o.view;presentedPlacement=o.movingSite==='a'||o.movingSite==='b'?o.movingSite:null;
       return true;
     }

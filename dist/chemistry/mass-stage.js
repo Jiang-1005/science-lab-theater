@@ -418,7 +418,7 @@
       }
       const LCD=paint(902,241);LCD.name='mass-'+key;
       LCD.generateMipmaps=false;LCD.minFilter=T.LinearFilter;
-      const read=flat('#fff',{map:LCD});
+      const read=flat('#fff',{map:LCD}),displayPlanes=[];
       for(const side of [-1,1]){
         // Moulded meter fascia projects forward of the pan housing. Its
         // entire text plane is physically clear, not a depth-test override.
@@ -428,7 +428,7 @@
         for(const x of [-3.02,3.02])box(g,.33,.61,.76,aluminium,x,.595,side*4.685,.042);
         box(faceGroup,8.42,1.49,.385,skin,0,0,0,.124);
         box(faceGroup,8.16,1.37,.167,ink,0,0,.200,.072);
-        face(faceGroup,7.94,1.24,read,0,0,.287);
+        displayPlanes.push(face(faceGroup,7.94,1.24,read,0,0,.287));
         for(const x of [-4.12,4.12])box(faceGroup,.090,.372,.049,steel,x,0,.226,.022);
       }
       const prop=group(g,'open-basin-'+key,0,PAN_Y,CUP_Z);
@@ -468,8 +468,22 @@
       const spark=mesh(trace,particleSphere,mat('#aef7e4','#ffffff',115,{transparent:true,opacity:.72,depthWrite:false}),0,0,0);
       spark.scale.setScalar(.100);spark.renderOrder=16;
       boundary(g,key,C[key]);
-      let last='';
-      return {g,pressZero,fill,skinTop,ripple,grit,bubbles,caps,inside,outside,trace,path,spark,readout(value,screen){
+      let last='',viewBounds=null;
+      function observingBounds(){
+        // Only the explicit standalone A/B near-view uses this static
+        // geometry. The hall donor, other cameras and ordinary zoom do not.
+        if(!viewBounds){
+          g.updateWorldMatrix(true,true);
+          const cup=new T.Box3().setFromObject(prop);
+          const displays=displayPlanes.map(panel=>({
+            normal:new T.Vector3(0,0,1).transformDirection(panel.matrixWorld),
+            corners:[[-.5,-.5],[-.5,.5],[.5,-.5],[.5,.5]].map(([u,v])=>panel.localToWorld(new T.Vector3(u,v,0)))
+          }));
+          viewBounds={cup,displays};
+        }
+        return viewBounds;
+      }
+      return {g,pressZero,fill,skinTop,ripple,grit,bubbles,caps,inside,outside,trace,path,spark,observingBounds,readout(value,screen){
         // The string texture can stay cached when the next actual model
         // reading differs below the display precision. The model value cannot.
         g.userData.reading=Number.isFinite(value)?value:null;g.userData.referenceDeltaG=Number.isFinite(screen.delta)?screen.delta:null;
@@ -480,10 +494,12 @@
         c.fillStyle='#7db6b27b';c.fillRect(16,16,w-32,2);
         // Separate the two small descriptions above the reading, and
         // reserve a dedicated gutter for the unit at every precision.
-        text(c,captions[key],w*.256,h*.195,46,'#ceefe7',w*.412,'700','"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif');
-        text(c,screen.note,w*.795,h*.195,39,screen.note==='模型读数'?'#99c1c5':'#f1dcaa',w*.280,'700','"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif');
-        text(c,output,w*.434,h*.645,158,'#f1fff2',w*.744,'700','monospace');
-        text(c,'g',w*.915,h*.680,68,'#dfceb0',w*.098);
+        // Use more of the existing LCD ink area, not a larger fascia or
+        // a new viewing angle. Leave dedicated caption, note and unit gutters.
+        text(c,captions[key],w*.263,h*.195,63,'#ceefe7',w*.470,'700','"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif');
+        text(c,screen.note,w*.795,h*.195,55,screen.note==='模型读数'?'#99c1c5':'#f1dcaa',w*.340,'700','"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif');
+        text(c,output,w*.434,h*.645,180,'#f1fff2',w*.780,'700','monospace');
+        text(c,'g',w*.915,h*.680,82,'#dfceb0',w*.098);
         LCD.needsUpdate=true;
       }};
     }
@@ -653,18 +669,52 @@
       let dx=clamp(anchorX,highX+.25-fit*aspect,lowX-.25+fit*aspect);
       let dy=clamp(anchorY,highY+.25-fit,lowY-.25+fit);
       const zoom=view==='top'||view==='side'||view==='front'?1:clamp(finite(rig?.zoom,1),.76,2.4);
+      let lim=fit/zoom;
       if(zoom>1&&(rig?.balance==='retained'||rig?.balance==='open')){
         // Interpolate the framing only. Both original pans, cups and gas keep
         // their world coordinates. At full magnification the selected cup and
         // its virtual counting space rotate about their own common centre.
         const x=ready[rig.balance].g.position.x,y=(PAN_Y+BOUND_Y)*.5,z=CUP_Z,
           k=(1-1/zoom)/(1-1/2.4);
-        dx=lerp(dx,m[0]*x+m[4]*y+m[8]*z+m[12],k);
-        dy=lerp(dy,m[1]*x+m[5]*y+m[9]*z+m[13],k);
+        let nearX=m[0]*x+m[4]*y+m[8]*z+m[12],nearY=m[1]*x+m[5]*y+m[9]*z+m[13];
+        if(rig.fitApparatus===true){
+          const bounds=ready[rig.balance].observingBounds();
+          let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+          const project=(px,py,pz)=>{
+            const u=m[0]*px+m[4]*py+m[8]*pz+m[12],v=m[1]*px+m[5]*py+m[9]*pz+m[13];
+            left=Math.min(left,u);right=Math.max(right,u);bottom=Math.min(bottom,v);top=Math.max(top,v);
+          };
+          const box=(x0,x1,y0,y1,z0,z1)=>{
+            for(const xx of [x0,x1])for(const yy of [y0,y1])for(const zz of [z0,z1])project(xx,yy,zz);
+          };
+          const c=bounds.cup;
+          box(c.min.x,c.max.x,c.min.y,c.max.y,c.min.z,c.max.z);
+          // Fit the real screen plane on whichever side faces the eye.
+          // A screen viewed edge-on or from below remains naturally hidden.
+          for(const panel of bounds.displays){
+            const n=panel.normal;
+            if(n.x*m[2]+n.y*m[6]+n.z*m[10]>0)
+              for(const v of panel.corners)project(v.x,v.y,v.z);
+          }
+          const nearLim=fit/2.4;
+          if(left<nearX-nearLim*aspect||right>nearX+nearLim*aspect||
+             bottom<nearY-nearLim||top>nearY+nearLim){
+            // Keep the counting boundary too when adjusting a clipped
+            // near-view. Preserve the existing view verbatim when it fits.
+            box(x-BOUND_X-.08,x+BOUND_X+.08,PAN_Y,BOUND_Y+.08,CUP_Z-BOUND_Z-.08,CUP_Z+BOUND_Z+.08);
+            const pad=.09,target=Math.max(nearLim,(right-left+2*pad)/(2*aspect),(top-bottom+2*pad)/2);
+            nearX=clamp(nearX,right+pad-target*aspect,left-pad+target*aspect);
+            nearY=clamp(nearY,top+pad-target,bottom-pad+target);
+            // Linear in the old zoom interpolation: a manual zoom out
+            // cannot jump into a larger crop after the automatic near fit.
+            lim=lerp(fit,target,k);
+          }
+        }
+        dx=lerp(dx,nearX,k);
+        dy=lerp(dy,nearY,k);
       }
       offset.set(m[0]*dx+m[1]*dy,m[4]*dx+m[5]*dy,m[8]*dx+m[9]*dy);
       camera.position.add(offset);camera.updateMatrixWorld(true);
-      const lim=fit/zoom;
       camera.top=lim;camera.bottom=-lim;camera.left=-lim*aspect;camera.right=lim*aspect;
       camera.updateProjectionMatrix();
     }
@@ -760,7 +810,12 @@
       for(let i=0;i<=20;i++){
         const xx=x(RX+i/20*RL),anchor=y(.88),major=i%5===0;
         c.fillStyle=major?'#294d47':'#81928b';c.fillRect(xx-1.3,anchor,major?3:2,major?17:9);
-        if(major)write(amountText(scale*i/20),RX+i/20*RL,1.045,38,'#24473f','center');
+        if(major){
+          const at=RX+i/20*RL,cx=x(at),room=Math.min(238,2*Math.min(cx,ww-cx)-6);
+          c.font='bold 52px Arial,"Noto Sans CJK SC","Microsoft YaHei",sans-serif';
+          c.textAlign='center';c.textBaseline='middle';c.fillStyle='#24473f';
+          c.fillText(amountText(scale*i/20),cx,y(1.045)-3,room);
+        }
       }
       // Use ordinary glyph 3 lowered on the board: a rare Unicode subscript may be missing
       // even in otherwise complete classroom Chinese fonts. The strings are chemical formulas.

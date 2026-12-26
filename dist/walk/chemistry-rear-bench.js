@@ -38,11 +38,14 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  const rings=[[b+.033,c+.034,.852],[b,c,top],[.399,.282,.742],[.338,.231,.685],[.347,.24,.656],[b+.043,c+.044,.827]];
  for(const [W,D,Y] of rings)for(const [x,z] of [[-W/2,-D/2],[W/2,-D/2],[W/2,D/2],[-W/2,D/2]])pos.push(basinX+x,Y,z);
  for(let j=0;j<rings.length;j++)for(let i=0;i<4;i++){
+  // The inner basin and exterior meet through the rim, not at the bottom.
+  if(j===3)continue;
   const a=j*4+i, b0=j*4+(i+1)%4,c0=((j+1)%rings.length)*4+(i+1)%4,d0=((j+1)%rings.length)*4+i;
-  faces.push(a,b0,d0,b0,c0,d0);
+  faces.push(a,d0,b0,b0,d0,c0);
  }
- // Open from above, closed ceramic bowl at y=.685. No liquid or props.
- faces.push(12,15,13,13,15,14);
+ // Keep the open mouth, with an upward-facing inner floor and a separate
+ // downward-facing exterior base. No liquid or props.
+ faces.push(12,15,13,13,15,14,16,17,19,17,18,19);
  bowl.setAttribute('position',new T.Float32BufferAttribute(pos,3));bowl.setIndex(faces);
  const flat=bowl.toNonIndexed();bowl.dispose();flat.computeVertexNormals();put(flat,porcelain);
  put(new T.CylinderGeometry(.043,.043,.011,32),nickel,basinX,.686,0);

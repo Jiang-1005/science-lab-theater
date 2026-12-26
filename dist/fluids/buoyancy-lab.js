@@ -11,7 +11,7 @@
   const JOURNAL_LIMIT=8;
   const input={...Core.defaults}, states={air:'空气中',partial:'部分浸没',submerged:'完全浸没'};
   let q=Core.solve(input),stage=null,view='orbit',camera={...START},vectors=false,frame=0,drag=null,rows=[],statusExtra='';
-  const turns=new Map();
+  const turns=new Map();let meterOverview=null;
   let parked=null,restoreView='orbit',restorePending=false,contextEpoch=0;
   let shown=null,paintFailed=false,recordPaintedFrame=0;
   let pageActive=true,pageEpoch=0;
@@ -76,8 +76,11 @@
     const actual=Orbit.angles(camera);
     text('angle',stage?(view==='orbit'?Math.round(actual.azimuth)%360+'° · 俯仰 '+Math.round(actual.elevation)+'°':'固定正侧'):'2D 正侧');
     const atPole=Math.abs(actual.elevation)>82;
-    text('interaction',stage?(view==='orbit'?(atPole?'拖画面环视 · 用滑块升降':'拖画面环视 · 拖橙色拉柄升降'):'正侧固定 · 点自由 3D 环视'):'3D 未启用 · 正侧可操作');
-    const intent=!stage||view==='side'?'浮力正侧测量图，固定视角。拖升降柄或用滑块改变物块高度。':'浮力实验台。拖画面或按方向键可从上方、侧面和下方环视；拖橙色拉柄或用滑块改变物块高度。';
+    text('interaction',stage?(view==='orbit'?(camera.focusMeter===true?'近看测力计 · Esc 返回 · 滑块升降':
+      atPole?'拖画面环视 · 用滑块升降 · 双击测力计近看':'拖画面环视 · 拖橙色拉柄升降 · 双击测力计近看'):'正侧固定 · 点自由 3D 环视'):'3D 未启用 · 正侧可操作');
+    const intent=!stage||view==='side'?'浮力正侧测量图，固定视角。拖升降柄或用滑块改变物块高度。':camera.focusMeter===true?
+      '同一浮力测力计的近看视角。拖画面环视，滑块改变物块高度，Escape 回原视角。':
+      '浮力实验台。拖画面或按方向键可从上方、侧面和下方环视；拖橙色拉柄或用滑块改变物块高度。双击实际测力计近看。';
     if(viewport.getAttribute('aria-label')!==intent)viewport.setAttribute('aria-label',intent);
     const use3=!!stage&&view==='orbit';canvas.hidden=!use3;side.toggleAttribute('hidden',use3);recordControl();
   }
@@ -187,7 +190,23 @@
     if(!pageActive)return;
     retireGrip();camera=Orbit.turn(camera,dx,dy);sync();queue();
   }
-  function mode(next){if(!pageActive)return;retireGrip();release();if(parked)restoreView=next;const v=stage?next:'side';if(v!==view)paintFailed=false;view=v;sync();queue();}
+  function leaveMeter(redraw=true){
+    if(!meterOverview)return false;
+    retireGrip();releaseHeld();camera=meterOverview;meterOverview=null;
+    if(redraw){sync();queue();}
+    return true;
+  }
+  function mode(next){if(!pageActive)return;retireGrip();release();leaveMeter(false);if(parked)restoreView=next;const v=stage?next:'side';if(v!==view)paintFailed=false;view=v;sync();queue();}
+  function meterDoubleClick(e){
+    if(!pageActive||document.hidden||!stage||view!=='orbit'||drag||turns.size||e.button!==0||
+      e.ctrlKey||e.metaKey||e.altKey||!samePaint())return;
+    const face=stage.pickInstrument?.(e.clientX,e.clientY,model());
+    if(!face)return;
+    e.preventDefault();
+    if(leaveMeter())return;
+    meterOverview=camera;camera={...camera,azimuth:face==='rear'?180:0,elevation:0,zoom:1,focusMeter:true};
+    viewport.focus({preventScroll:true});sync();queue();
+  }
   const point=e=>[e.clientX,e.clientY];
   function start(e){
     if(!pageActive||e.button!==0||e.isPrimary===false&&turns.size===0||drag||turns.size>=2||document.hidden||!samePaint())return;
@@ -250,7 +269,7 @@
     if(!drag&&!turns.size)viewport.classList.remove('active');
   }
   id('orbit').addEventListener('click',()=>mode('orbit'));id('side').addEventListener('click',()=>mode('side'));
-  id('view-reset').addEventListener('click',()=>{if(!pageActive)return;camera={...START};mode('orbit');});
+  id('view-reset').addEventListener('click',()=>{if(!pageActive)return;meterOverview=null;camera={...START};mode('orbit');});
   id('air').addEventListener('click',()=>update('bottom',10));id('half').addEventListener('click',()=>update('bottom',Core.halfBottom));
   id('submerged').addEventListener('click',()=>update('bottom',4));
   id('mass').addEventListener('change',e=>update('mass',Number(e.target.value)));
@@ -262,6 +281,7 @@
   id('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){text('note','当前浏览器不允许页面全屏。');}});
   id('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
   document.addEventListener('fullscreenchange',()=>{retireGrip();id('exit').hidden=!document.fullscreenElement;queue();});
+  viewport.addEventListener('dblclick',meterDoubleClick);
   viewport.addEventListener('pointerdown',start);viewport.addEventListener('pointermove',move);
   for(const k of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(k,e=>release(e,k==='pointerup'));
   window.addEventListener('blur',()=>{retireGrip();release();});
@@ -299,6 +319,7 @@
   });
   viewport.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&drag){retireGrip();e.preventDefault();return;}
+    if(e.key==='Escape'&&pageActive&&stage&&view==='orbit'&&leaveMeter()){e.preventDefault();return;}
     if(!pageActive||!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;
     const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(!d)return;
     orbit(...d);e.preventDefault();

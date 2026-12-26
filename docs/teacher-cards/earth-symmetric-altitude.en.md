@@ -9,4 +9,6 @@
 **Ask:** Why can the Sun be equally high at both locations while one is in the morning and the other in the afternoon? Use the globe markers and solar direction to explain.  
 **Limits:** Ideal equatorial sunlight and parallel rays; local solar time is not civil clock time. This model makes no claims about actual dates, revolution, seasons, or measured astronomical data.
 
+**Follow-up: Does the same local solar time imply the same solar elevation?** Set both longitudes to 0°, latitudes to 0° and 60°N, and reference time 12:00. Apply locations and enable 太阳光 (sunlight). In the sun-facing view examine each actual sphere point’s tangent local horizon and golden sunward line: A is 90°, B 30°. Rotate or zoom if the projections are close; a hidden construction does not change the reading. No line passes through the night side. This is equatorial-sunlight virtual geometry only.
+
 [Back to teaching cards](README.en.md) · [简体中文](earth-symmetric-altitude.zh.md)

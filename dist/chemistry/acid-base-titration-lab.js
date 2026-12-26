@@ -14,7 +14,7 @@
   let q=C?.solve(),params=q&&toConfig(q),series=q?.ok?C.series(params):null;
   let stage=null,stageRenderer=null,parked=null,lostGL=null,contextEpoch=0,restoreEpoch=null,restoreAttempt=0,
     camera={...home},view='orbit',frame=0,fullFrom=null;
-  let pendingSample=null,panelPending=false,presented=null,paramNoticePending=false,unseenFrom=null;
+  let pendingSample=null,panelPending=false,presented=null,paramNoticePending=false,unseenFrom=null,frameReceipt=null;
   let editingVolume=false, valveLease=null, valveRevision=0;
   const valvePointers=new Set(),transportSamples=new WeakSet();
   let returnView='orbit',pairCamera={...home},lastPairSample=null,lastPairDye=null;
@@ -92,7 +92,7 @@
     return {...fixed,indicator:m.params.indicator};
   }
   function noStage(note='3D 不可用，已切到正面示意。'){
-    forgetValve();
+    frameReceipt=null;forgetValve();
     const controls=[...views.map(g),...turns,g('drops')],focused=document.activeElement;
     stage?.destroy?.();stage=null;canvas.hidden=true;g('lenses').hidden=true;g('fallback').hidden=false;
     fallbackDiagram(note,presented||q);
@@ -182,16 +182,34 @@
     freezeLostDose();orbit?.cancel();noStage();
     return true;
   }
-  function restoreStamp(){
+  function drawStamp(expectedGL){
     try{
       const r=stageRenderer,gl=ownedGL(),draw=r?.info?.render;
-      if(!gl||gl!==lostGL||gl.isContextLost?.()!==false||
+      if(!gl||(expectedGL&&gl!==expectedGL)||gl.isContextLost?.()!==false||
          r.getRenderTarget?.()!==null||r.info?.autoReset!==true||!Number.isSafeInteger(draw?.frame))return null;
       return {gl,draw,frame:draw.frame};
     }catch(_){return null;}
   }
-  function proveRestoredDraw(now,owner,before,epoch){
-    const r=stageRenderer,key='renderBufferDirect',direct=r?.[key],sample=q,selected=view;
+  function restoreStamp(){return lostGL?drawStamp(lostGL):null;}
+  const observationKeys=['left','top','width','height'];
+  function observationRect(){
+    const box=canvas.getBoundingClientRect();
+    return canvas.clientWidth>0&&canvas.clientHeight>0&&box.width>0&&box.height>0&&observationKeys.every(k=>Number.isFinite(box[k]))
+      ?Object.fromEntries(observationKeys.map(k=>[k,box[k]])):null;
+  }
+  function sameRect(a,b){return !!a&&!!b&&observationKeys.every(k=>Math.abs(a[k]-b[k])<.51);}
+  function selectedCamera(){return view==='pair'?pairCamera:camera;}
+  function observedFrame(){
+    const p=frameReceipt,s=drawStamp(p?.gl);
+    if(p&&p.owner===stage&&p.epoch===contextEpoch&&p.sample===presented&&p.view===view&&p.camera===selectedCamera()&&
+       !document.hidden&&!canvas.hidden&&s?.gl===p.gl&&s.draw===p.draw&&s.frame===p.frame&&sameRect(p.box,observationRect())&&
+       s.gl.drawingBufferWidth===p.width&&s.gl.drawingBufferHeight===p.height)return true;
+    frameReceipt=null;return false;
+  }
+  function proveRestoredDraw(now,owner,before,epoch,stamp=restoreStamp){
+    frameReceipt=null;
+    const r=stageRenderer,key='renderBufferDirect',direct=r?.[key],sample=q,selected=view,selectedCam=selectedCamera(),box=observationRect();
+    if(!box)return false;
     if(typeof direct!=='function')return false;
     const previous=Object.getOwnPropertyDescriptor(r,key);
     if(previous&&(!previous.configurable||!('value' in previous)))return false;
@@ -201,7 +219,7 @@
     function observe(eye,scene,geometry,material,node){
       let pin=null;
       if(this===r){
-        const s=restoreStamp(),name=eye?.name;
+        const s=stamp(),name=eye?.name;
         if(same(s)&&s.frame>before.frame&&s.frame<=before.frame+3&&scene?.isScene&&eye?.isOrthographicCamera&&
            node?.isMesh&&node.geometry===geometry&&scene.userData?.doseMl===sample.addedVolume&&
            scene.userData?.receiverMl===sample.totalVolume){
@@ -216,7 +234,7 @@
       }
       const value=direct.apply(this,arguments);
       if(pin){
-        const s=restoreStamp();
+        const s=stamp();
         if(same(s)&&s.frame===pin.frame&&eye.name===pin.name&&s.draw.calls>pin.calls&&s.draw.triangles>pin.triangles)
           views.set(pin.frame,{scene,eye,name:pin.name});
       }
@@ -236,15 +254,34 @@
         }catch(_){}
       }
     }
-    if(!painted||!returned||contested||stage!==owner||epoch!==contextEpoch||q!==sample||view!==selected||document.hidden)return false;
-    const after=restoreStamp(),order=selected==='pair'?['parallel-blank','parallel-indicator']:owner.lensesActive?.()===true?['meniscus-detail','receiver-detail','']:[''];
+    if(!painted||!returned||contested||stage!==owner||epoch!==contextEpoch||q!==sample||view!==selected||selectedCamera()!==selectedCam||document.hidden||!sameRect(box,observationRect()))return false;
+    const after=stamp(),order=selected==='pair'?['parallel-blank','parallel-indicator']:owner.lensesActive?.()===true?['meniscus-detail','receiver-detail','']:[''];
     const first=views.get(before.frame+1);
     // The frame counter and last window's totals cannot speak for the two
     // magnifiers. Each original viewport must submit its own instrument mesh.
-    return same(after)&&after.frame===before.frame+order.length&&views.size===order.length&&
+    const complete=same(after)&&after.frame===before.frame+order.length&&views.size===order.length&&
       after.gl.drawingBufferWidth>0&&after.gl.drawingBufferHeight>0&&order.every((name,i)=>{
         const got=views.get(before.frame+i+1);return !!got&&got.name===name&&got.scene===first?.scene;
       });
+    if(complete)frameReceipt={owner,epoch,sample,view:selected,camera:selectedCam,...after,box,
+      width:after.gl.drawingBufferWidth,height:after.gl.drawingBufferHeight};
+    return complete;
+  }
+  function paintOrdinary(now){
+    if(!stage||document.hidden)return false;
+    const owner=stage,epoch=contextEpoch,before=drawStamp();
+    if(before&&proveRestoredDraw(now,owner,before,epoch,()=>drawStamp(before.gl)))return true;
+    // A clear or a partial submission is not an instrument observation. Use
+    // the existing visible schematic until a complete draw proves otherwise.
+    // Preserve a deliberate seek, but retire any unseen transport advance.
+    frameReceipt=null;
+    if(stage===owner&&contextEpoch===epoch&&!parkLostStage(owner)){
+      const gl=ownedGL();
+      if(gl){parked=owner;lostGL=gl;stage=null;}
+      freezeLostDose();orbit?.cancel();noStage();
+      if(gl?.isContextLost?.()===false){restoreEpoch=epoch;restoreAttempt=0;stageSoon();}
+    }else if(contextEpoch===epoch&&!stage&&unseenFrom)freezeLostDose();
+    return false;
   }
   function paintRestoration(now){
     const owner=parked,epoch=contextEpoch,before=restoreStamp();
@@ -296,7 +333,7 @@
       if(pendingSample){q=pendingSample;pendingSample=null;locks();panelPending=true;}
       try{
         if(!document.hidden&&restoreEpoch===contextEpoch&&parked)paintRestoration(now);
-        else paintStage(now);
+        else paintOrdinary(now);
         // Do not expose a new card, handout record or success notice until
         // the matching scene has drawn, or the real 2D fallback owns it.
         if(panelPending){panelPending=false;paintPanel();}
@@ -547,7 +584,7 @@
   function canTurnValve(){
     // A valve is not a refill button. At the end only the labelled restart
     // control can take the room back to 0 mL.
-    return !!stage?.hitStopcock&&!document.hidden&&!canvas.hidden&&!dirty&&presented&&
+    return !!stage?.hitStopcock&&!document.hidden&&!canvas.hidden&&!dirty&&presented&&observedFrame()&&
       presented.addedVolumeExact!=='60'&&q.addedVolumeExact!=='60'&&
       (running||q===presented&&clock.getState().time<120);
   }
@@ -633,13 +670,13 @@
     prediction=input.value;checked=false;locks();evidence();g('evidence-status').textContent='';
   });
   g('check').addEventListener('click',()=>{
-    if(document.hidden||dirty||paramNoticePending||!presented||configKey(presented)!==configKey(q)||!prediction||!presented.indicator.enabled||!presented.equivalence.inWindow)return;
+    if(document.hidden||dirty||paramNoticePending||!presented||(stage&&!observedFrame())||configKey(presented)!==configKey(q)||!prediction||!presented.indicator.enabled||!presented.equivalence.inWindow)return;
     checked=true;locks();updateFeedback();evidence();
   });
   g('theory').addEventListener('change',()=>{locks();evidence();});
   g('zoom').addEventListener('change',evidence);
   g('store').addEventListener('click',()=>{
-    if(dirty||!presented)return;
+    if(document.hidden||dirty||!presented||(stage&&!observedFrame()))return;
     const r=journal?.record(presented);
     if(r?.ok&&currentColored(presented))coloredSamples.add(configKey(presented));
     g('evidence-status').textContent=r?.ok?'已存为手记第 '+journal.getRecords().length+' 条。':'没有新增记录，可能已存过或已满。';

@@ -270,7 +270,8 @@
       const mini=(x,key)=>fmt(x.before.total[key])+' → '+fmt(x.after.total[key]);
       const micro=r.energyOrder<0&&fmt(r.before.total.K)===fmt(r.after.total.K)?'（降幅小于显示分度）':'';
       out+='<li data-cart-collision-record="'+(i+1)+'" data-e-exact="'+esc(r.eExact)+'" data-same="'+same+'"><p><strong>第 '+(i+1)+' 笔 · e '+esc(eLabel(r))+'</strong>'+
-        ' · '+esc(fmt(r.time))+' s'+(!same?' · 另一初始条件，不参与对照':'')+'</p>'+
+        // Saving the rounded chart time can put a replay on the incoming side of the collision.
+        ' · <span data-cart-record-time>'+esc(r.tExact)+'</span> s'+(!same?' · 另一初始条件，不参与对照':'')+'</p>'+
         // Preserve the actual initial conditions, even where distinct exact
         // inputs give identical rounded outcome text. Keep the existing e
         // endpoint warning, but disclose its full input if shortened.

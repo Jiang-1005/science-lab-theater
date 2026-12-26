@@ -202,24 +202,40 @@ function insideDrop(x,y){
   const b=drop.getBoundingClientRect();return x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom;
 }
 canvas.addEventListener('pointerdown',e=>{
-  if(!ready||dirty()||mode!=='pick'||drag||document.hidden||canvas.hidden||!e.isPrimary||e.button!==0||
-    (e.buttons!==undefined&&(!Number.isInteger(e.buttons)||!(e.buttons&1))))return;
+  if(drag){
+    // A mixed primary contact or an additional touch cannot finish the
+    // original one-piece selection. Keep all earlier selected pieces.
+    if((drag.pointer===e.pointerId&&drag.kind===e.pointerType&&
+        (e.button!==0||(e.buttons!==undefined&&e.buttons!==1)))||
+      (drag.kind==='touch'&&e.pointerType==='touch'&&drag.pointer!==e.pointerId))endDrag();
+    return;
+  }
+  if(!ready||dirty()||mode!=='pick'||document.hidden||canvas.hidden||!e.isPrimary||e.button!==0||
+    (e.buttons!==undefined&&e.buttons!==1))return;
   const surface=dragSurface();if(!surface)return;
   const grab=stage.pick(e.clientX,e.clientY);if(!grab)return;
   try{canvas.setPointerCapture(e.pointerId);if(canvas.hasPointerCapture?.(e.pointerId)===false)return;}catch{return;}
-  drag={pointer:e.pointerId,kind:e.pointerType,grab,x:e.clientX,y:e.clientY,surface};canvas.focus?.({preventScroll:true});e.preventDefault();
+  drag={pointer:e.pointerId,kind:e.pointerType,grab,x:e.clientX,y:e.clientY,surface,moved:false};canvas.focus?.({preventScroll:true});e.preventDefault();
 });
 function ownedDrag(e,up=false){
   if(!drag||e.pointerId!==drag.pointer)return false;
   // A stale drop must not select the tenth rod after focus or capture is lost.
   if(!ready||dirty()||mode!=='pick'||document.hidden||canvas.hidden||e.isPrimary===false||
     (drag.kind!==undefined&&e.pointerType!==undefined&&e.pointerType!==drag.kind)||
-    (e.buttons!==undefined&&(!Number.isInteger(e.buttons)||(up?(e.buttons&1)!==0:!(e.buttons&1))))||
-    (up&&e.button!==undefined&&e.button!==0)||canvas.hasPointerCapture?.(drag.pointer)===false){endDrag();return false;}
+    (e.buttons!==undefined&&e.buttons!==(up?0:1))||
+    (e.button!==undefined&&(up?e.button!==0:e.button!==0&&e.button!==-1))||
+    canvas.hasPointerCapture?.(drag.pointer)===false){endDrag();return false;}
   return keepDragSurface();
 }
 canvas.addEventListener('pointermove',e=>{
-  if(!ownedDrag(e)||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
+  if(!ownedDrag(e)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+  if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){
+    if(drag.moved){ghost.hidden=true;drop.dataset.dropping='false';}
+    return;
+  }
+  // Once a real drag was shown, returning to its origin is a cancelled
+  // drag rather than a fresh tap on the same piece.
+  drag.moved=true;
   const b=viewport.getBoundingClientRect(),x=Math.max(2,Math.min(b.width-98,e.clientX-b.x+8)),y=Math.max(1,Math.min(b.height-43,e.clientY-b.y+8));
   ghost.textContent=drag.grab.kind==='bundle'?'一捆小棒':'一根小棒';ghost.style.transform='translate('+x+'px,'+y+'px)';ghost.hidden=false;
   drop.dataset.dropping=String(insideDrop(e.clientX,e.clientY));
@@ -229,6 +245,7 @@ canvas.addEventListener('pointerup',e=>{
   const d=drag,distance=Math.hypot(e.clientX-d.x,e.clientY-d.y),land=insideDrop(e.clientX,e.clientY);
   endDrag();
   if(distance<5){
+    if(d.moved)return;
     const hit=stage?.pick(e.clientX,e.clientY);
     if(hit?.kind===d.grab.kind&&hit.id===d.grab.id)choose(hit.kind,hit.id);
   }else if(land)choose(d.grab.kind,d.grab.id,true);

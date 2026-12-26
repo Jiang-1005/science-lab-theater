@@ -48,6 +48,12 @@
     return data;
   }
   const pick=o=>read(o?.snapshot??o?.solution??o?.result??o);
+  const sources={section:'二维剖面模型',gaugeChart:'二维模型光路图 · 量角盘机位',chart:'二维模型光路图',
+    gauge:'量角盘模型读数',model:'模型读数'};
+  function journalEntry(o){
+    const entry=pick(o);
+    return entry&&Object.hasOwn(sources,o?.modelSource)?{...entry,source:sources[o.modelSource]}:entry;
+  }
   const span=(q,notes)=>{
     if(!q||!finite(q.crit))return false;
     const seen=new Set(notes.filter(n=>n.key===q.key).map(n=>n.regime));
@@ -56,7 +62,7 @@
   function model(args={}){
     const q=read(args.solution);
     if(!q)return {ok:false};
-    const notes=Array.isArray(args.records)?args.records.map(pick).filter(n=>n&&!n.unclear):[];
+    const notes=Array.isArray(args.records)?args.records.map(journalEntry).filter(n=>n&&!n.unclear):[];
     const canCheck=span(q,notes);
     const guessed=args.prediction==='transmit'||args.prediction==='reflect';
     return {ok:true,q,notes,canCheck,showAngles:args.showAngles!==false,showPower:args.showPower===true,showMethod:args.showMethod===true,
@@ -64,6 +70,7 @@
   }
   function incidence(q){
     const v=degrees(q.angle);
+    if(q.mode==='brewster')return v+'°（布儒斯特角）';
     if(!q.critical&&finite(q.crit)&&v===degrees(q.crit)){
       if(q.regime==='refraction')return '略低于临界角';
       if(q.regime==='total-reflection')return '略高于临界角';
@@ -161,6 +168,11 @@
     s+=trace('incident',q.incident,c.incoming,2.8,true);
     if(showR)s+=trace('reflected',q.refl,c.reflect,beamWidth(q.energy?.R??.47,1.9));
     if(showT)s+='<g clip-path="url(#ti-evidence-medium-two)">'+trace('transmitted',q.trans,c.transit,beamWidth(q.energy.T,2.2))+'</g>';
+    if(m.showAngles&&q.mode==='brewster'&&showR&&showT){
+      const a=q.refl,b=q.trans,k=15;
+      const point=(x,y)=>localNumber(x*k)+' '+localNumber(y*k);
+      s+='<path data-ti-right-angle="true" d="M'+point(...a)+' L'+point(a[0]+b[0],a[1]+b[1])+' L'+point(...b)+'" fill="none" stroke="#884b28" stroke-width="1.7"/>';
+    }
     if(q.critical)s+=trace('tangent',q.tangent,c.tan,2.15,false,true);
 
     function arc(label,theta,start,stop,r,color){
@@ -214,10 +226,10 @@
     const chips=stages.map(k=>'<span data-ti-observed="'+k+'" data-seen="'+seen.has(k)+'">'+(seen.has(k)?'✓ ':'○ ')+stageNames[k]+'</span>').join('');
     return '<h3>手记 <small>· 同序两折射率、同偏振</small></h3><div class="tre-steps" aria-label="临界前、中、后取证">'+chips+'</div>'+
       (m.notes.length?'<ol>'+m.notes.map((r,i)=>'<li data-ti-record="'+r.regime+'" data-same="'+(r.key===q.key)+'"><p><strong>第 '+(i+1)+' 笔 · '+
-      (r.regime==='refraction'&&!finite(r.crit)?'折射 · 无临界角':stageNames[r.regime]??'同折射率')+'</strong> · n₁ '+esc(r.n1)+' / n₂ '+esc(r.n2)+
+      (r.regime==='refraction'&&!finite(r.crit)?'折射 · 无临界角':stageNames[r.regime]??'同折射率')+'</strong>'+(r.source?' · '+esc(r.source):'')+' · n₁ '+esc(r.n1)+' / n₂ '+esc(r.n2)+
       ((q.polarization!=='mixed'||r.polarization!=='mixed')?' · '+polarizationNames[r.polarization]:'')+
       (r.key!==q.key?(r.mediumKey!==q.mediumKey?' · 另一组介质，不参与这轮核对':' · 不同偏振，不参与这轮核对'):'')+'</p><p>入射 '+esc(r.manualAngle===null?incidence(r):r.manualAngle+'°')+' · 折射 '+esc(emergence(r))+
-      (m.showPower&&r.energy?' · 跨界透射 '+esc(pct(r.energy.T,r.energy.R)):'')+'</p></li>').join('')+'</ol>':
+      (m.showPower&&r.energy?' · 反射 '+esc(pct(r.energy.R,r.energy.T))+' · 跨界透射 '+esc(pct(r.energy.T,r.energy.R)):'')+'</p></li>').join('')+'</ol>':
       '<p class="tre-dim">改变角度后手动留下一笔。交换介质后的观察另记，不代替原组。</p>');
   }
   function reply(m){

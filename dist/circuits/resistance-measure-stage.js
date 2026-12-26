@@ -312,11 +312,17 @@
       occlude(box(fixed,x,.7775,z,4.995,.36,2.14,navy,.075,pitch));
       const face=group(fixed,kind+'-face',x,.9575,z);
       face.rotation.x=Math.atan(pitch);
-      box(face,0,0,0,4.87,.075,2.062,steel,.036);
+      const bezel=box(face,0,0,0,4.87,.075,2.062,steel,.036);
       box(face,0,.046,0,4.76,.066,1.99,navy,.031);
       const map=paint(1320,552,(c,w,h)=>drawScale(c,w,h,kind,null));
-      panel(face,0,.081,0,4.64,1.94,flat('#ffffff',{map}));
-      scales[kind]={map,range:null};
+      const surface=panel(face,0,.081,0,4.64,1.94,flat('#ffffff',{map}));
+      // The fixed finish pass merges the bezel into a shared physical mesh. Retain
+      // its original actual world-space extent before that merge, without creating a visible copy.
+      bezel.updateWorldMatrix(true,false);if(!bezel.geometry.boundingBox)bezel.geometry.computeBoundingBox();
+      const bounds=bezel.geometry.boundingBox,bezelCorners=[];
+      for(const bx of [bounds.min.x,bounds.max.x])for(const by of [bounds.min.y,bounds.max.y])for(const bz of [bounds.min.z,bounds.max.z])
+        bezelCorners.push(bezel.localToWorld(new T.Vector3(bx,by,bz)));
+      scales[kind]={map,range:null,surface,bezelCorners};
       const pivot=.395*1.94, r=1.94*.656;
       const hand=group(scene,kind+'-needle-mount',x,.9575,z);
       hand.rotation.x=face.rotation.x;
@@ -326,9 +332,17 @@
       // reads an adjacent graduation from the classroom seat.
       // The needle points along −Z at half-scale. It has no mechanical
       // reading when the circuit is open, the meter is reversed or out of range.
-      box(needle,0,0,-r*.46,.047,.010,r*1.11,flat('#bd3616'),.0043);
+      const blade=box(needle,0,0,-r*.46,.047,.010,r*1.11,flat('#bd3616'),.0043);
+      blade.geometry=keep(blade.geometry.clone());
+      const positions=blade.geometry.attributes.position;
+      for(let i=0;i<positions.count;i++){
+        const distance=positions.getZ(i)+r*1.11/2;
+        positions.setX(i,positions.getX(i)*clamp(distance/(.24*r),.24,1));
+      }
+      positions.needsUpdate=true;blade.geometry.computeVertexNormals();
+      blade.geometry.computeBoundingBox();blade.geometry.computeBoundingSphere();
       box(needle,0,.0056,-r*.33,.013,.002,r*.61,flat('#ffb158'));
-      heads[kind]=needle;
+      heads[kind]=needle;scales[kind].blade=blade;
       bar(face,0,.12,pivot,.146,.075,navy);
       bar(face,0,.164,pivot,.108,.038,steel);
       box(face,0,.185,pivot,.154,.007,.029,navy).rotation.y=.57;
@@ -601,7 +615,7 @@
       }
       return false;
     }
-    function rewire(input) {
+    function rewire(input,levelGap=.145) {
       const wires=(Array.isArray(input)?input:[]).filter(p=>Array.isArray(p)&&p.length===2&&p[0]!==p[1]&&
         p.every(id=>typeof id==='string'&&Object.hasOwn(sockets,id))).slice(0,16);
       const sig=wires.map(pair=>pair.join(':')).join('/');
@@ -644,7 +658,10 @@
         }
         line(points[points.length-1]);return path;
       }
-      const routed=[];let high=.95;
+      // Lower the gutter so the high COM lead clears the V scale at
+      // the default 25° view. Keep the existing fan-out and jack anchors.
+      // Reject the compact path if any actual tube segments get too close.
+      const routed=[];let high=.95,clear=true;
       wires.forEach(([a,b],i)=>{
         const mat=materials[i],left=plug(a,mat),right=plug(b,mat),
           p=left.position,q=right.position,sideP=Math.sign(p.z),sideQ=Math.sign(q.z);
@@ -652,7 +669,7 @@
         // fan-out (same XZ at the plug, distinct Y within the first cm), its
         // own spaced vertical columns, then a distinct height in the gutter.
         // The rounded elbows never have to cross a neighbouring column.
-        high=Math.max(high+.209,p.y+.226,q.y+.226);
+        high=Math.max(high+levelGap,p.y+.226,q.y+.226);
         const v=(x,y,z)=>new T.Vector3(x,y,z);
         // The conductor joins the SIDE of each stackable plug. The
         // full-radius render tube must not run into the receiving bore.
@@ -663,6 +680,7 @@
         const curve=smoothPath(path,.065);
         const segments=clamp(Math.ceil(curve.getLength()*17),40,180),points=curve.getSpacedPoints(segments);
         const separated=!routed.some(other=>overlaps(points,other));
+        if(!separated)clear=false;
         routed.push(points);
         for(const station of points)leadHeight=Math.max(leadHeight,station.y+.06);
         const lead=mesh(leads,new T.TubeGeometry(curve,segments,.055,10,false),mat);
@@ -678,6 +696,7 @@
       });
       // Keep the executable wire paths separate, but batch the connector
       // meshwork across sockets to reduce ordinary/mobile draw calls.
+      if(!clear&&levelGap<.209){previous=null;return rewire(input,.209);}
       fuse(plugDeck,part=>part.parent.userData.id);
     }
     function showReading(kind,d) {
@@ -736,6 +755,26 @@
     }
     function frame(rig,mode) {
       const aspect=width/height;
+      if(mode==='meter-a'||mode==='meter-v'){
+        // Read the original printed face along its actual normal. Fit the
+        // whole physical outer bezel, not just a conveniently cropped number.
+        // Neither the needle, texture nor any instrument geometry is copied.
+        const {surface,bezelCorners}=scales[mode==='meter-a'?'A':'V'];
+        surface.updateWorldMatrix(true,false);
+        const aim=surface.localToWorld(new T.Vector3()),
+          up=surface.localToWorld(new T.Vector3(0,1,0)).sub(aim).normalize(),
+          norm=surface.localToWorld(new T.Vector3(0,0,1)).sub(aim).normalize();
+        camera.position.copy(aim).addScaledVector(norm,18);
+        camera.up.copy(up);camera.lookAt(aim);camera.updateMatrixWorld(true);
+        let ex=0,ey=0;
+        for(const corner of bezelCorners){
+          const point=tmp.copy(corner).applyMatrix4(camera.matrixWorldInverse);
+          ex=Math.max(ex,Math.abs(point.x));ey=Math.max(ey,Math.abs(point.y));
+        }
+        const halfH=Math.max(ex/aspect,ey)*1.024;
+        camera.top=halfH;camera.bottom=-halfH;camera.right=halfH*aspect;camera.left=-camera.right;
+        camera.updateProjectionMatrix();ready=true;return;
+      }
       if(mode==='switch'){
         // Keep the physical cap, lamp and bezel in the same scene. Full-board
         // I/O marks are only a few CSS pixels apart on a classroom phone.
@@ -795,7 +834,80 @@
       if(print==='1.5')return '> 1.5 V';
       return '≈'+print+' V';
     }
+    // A draw call alone cannot establish what is visible through the glass.
+    // Record the actual model-view matrices of each scale and each blade.
+    let receipt=null,submitted=null;
+    const sameView=p=>p.eye.equals(camera.matrixWorld)&&p.view.equals(camera.matrixWorldInverse)&&
+      p.lens.equals(camera.projectionMatrix)&&p.inverse.equals(camera.projectionMatrixInverse);
+    for(const kind of ['A','V']){
+      for(const mesh of [scales[kind].surface,scales[kind].blade]){
+        let start=null;
+        const valid=(r,s,c,g,m)=>submitted&&r===renderer&&s===scene&&c===camera&&
+          g===mesh.geometry&&m===mesh.material&&!r.getRenderTarget()&&!r.getScissorTest()&&
+          r.info.render.frame===submitted.frame&&sameView(submitted);
+        mesh.onBeforeRender=(...args)=>{
+          start=valid(...args)?{shot:submitted,calls:renderer.info.render.calls,world:mesh.matrixWorld.clone()}:null;
+        };
+        mesh.onAfterRender=(...args)=>{
+          if(start&&start.shot===submitted&&valid(...args)&&renderer.info.render.calls>start.calls&&
+             start.world.equals(mesh.matrixWorld)&&mesh.modelViewMatrix.equals(
+               new T.Matrix4().multiplyMatrices(submitted.view,start.world))){
+            submitted.meshes.set(mesh,start.world);
+          }
+          start=null;
+        };
+      }
+    }
+    function observable(kind,p){
+      const {surface,blade}=scales[kind],hand=heads[kind];
+      if(!p.meshes.get(surface)?.equals(surface.matrixWorld)||!p.meshes.get(blade)?.equals(blade.matrixWorld))return false;
+      const normal=new T.Vector3(0,0,1).transformDirection(surface.matrixWorld);
+      if(normal.dot(new T.Vector3(0,0,1).transformDirection(camera.matrixWorld))<=0)return false;
+      const solids=[];
+      scene.traverseVisible(o=>{
+        if(o.isMesh&&o.material.visible&&!o.material.transparent&&o.material.depthWrite!==false&&
+           o.layers.test(camera.layers))solids.push(o);
+      });
+      const pt=new T.Vector3(),ray=new T.Raycaster();
+      function first(node,x,y,z){
+        pt.set(x,y,z).applyMatrix4(node.matrixWorld).project(camera);
+        if(Math.max(Math.abs(pt.x),Math.abs(pt.y),Math.abs(pt.z))>1)return null;
+        ray.setFromCamera(pt,camera);
+        return ray.intersectObjects(solids,false)[0]?.object;
+      }
+      // Read the shaft AND the point. The highlight is part of the hand.
+      const radius=1.94*.656;
+      const visibleAt=t=>first(hand,0,0,-radius*t)?.parent===hand;
+      if(!visibleAt(.97)||![.36,.55,.74].some(visibleAt))return false;
+      // The two closest distinct graduations flanking the needle must
+      // land on the face. At a scale end use both neighbouring divisions.
+      const nearest=Math.round(15-hand.rotation.y*45/PI);
+      for(const i of nearest<=0?[1,2]:nearest>=30?[28,29]:[nearest-1,nearest+1]){
+        const angle=(i-15)*PI/45,r=.96*.656;
+        if(first(surface,r*1.94/4.64*Math.sin(angle),r*Math.cos(angle)-.395,0)!==surface)return false;
+      }
+      return true;
+    }
+    function submissionSurface(){
+      const gl=renderer.getContext?.(),info=renderer.info?.render;
+      if(dead||canvas.hidden||root.document.hidden||!canvas.clientWidth||!canvas.clientHeight||
+         canvas.clientWidth!==width||canvas.clientHeight!==height||
+         canvas.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false||
+         renderer.getRenderTarget?.()||renderer.getScissorTest?.()||!Number.isFinite(info?.frame)||
+         gl?.canvas!==canvas||gl.isContextLost()||gl.drawingBufferWidth<=1||gl.drawingBufferHeight<=1||
+         gl.drawingBufferWidth!==canvas.width||gl.drawingBufferHeight!==canvas.height)return null;
+      return {gl,frame:info.frame,w:canvas.width,h:canvas.height};
+    }
+    function hasPresented(solution,kind){
+      const p=receipt,s=submissionSurface();
+      if(!p||!s||p.q!==solution||p.gl!==s.gl||p.frame!==s.frame||p.w!==s.w||p.h!==s.h||
+         !sameView(p))return false;
+      const needle=heads[kind];
+      return needle.visible&&needle.userData.value===solution.devices[kind].value&&
+        needle.userData.range===solution.devices[kind].range&&observable(kind,p);
+    }
     function render(options={}) {
+      receipt=null;
       if(dead)return false;
       const o=options??{},s=o.state??{},q=o.solution??o.result??s.solution;
       if(!q||q.ok===false||!q.devices)return false;
@@ -837,14 +949,23 @@
       scene.userData={virtualOnly:true,meterStatus:{...meterState},sampleId:id,sourceSetting:volts,
         hasUnknownResistancePlate:false,limiterOhm,availableTerminals:Object.keys(sockets).length};
       frame(o.camera,o.view??'orbit');
-      renderer.render(scene,camera);
+      const before=submissionSurface(),shot=before&&{q,frame:before.frame+1,meshes:new Map(),
+        eye:camera.matrixWorld.clone(),view:camera.matrixWorldInverse.clone(),
+        lens:camera.projectionMatrix.clone(),inverse:camera.projectionMatrixInverse.clone()};
+      submitted=shot;
+      try{renderer.render(scene,camera);}finally{submitted=null;}
+      const after=submissionSurface();
+      if(before&&after&&before.gl===after.gl&&before.w===after.w&&before.h===after.h&&
+         after.frame===before.frame+1&&renderer.info.render.triangles>0){
+        if(sameView(shot))receipt={...after,...shot};
+      }
       return true;
     }
     function destroy() {
       if(dead)return;
       dead=true;resources.forEach(r=>r.dispose());resources.clear();scene.clear();renderer.dispose();
     }
-    return Object.freeze({render,projectPort,project,pick,pickTarget,destroy});
+    return Object.freeze({render,hasPresented,projectPort,project,pick,pickTarget,destroy});
   }
   return Object.freeze({create,defaults:STANDARD,sockets,terminalHeight:TOP});
 });

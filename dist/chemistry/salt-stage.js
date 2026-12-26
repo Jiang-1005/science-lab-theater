@@ -17,7 +17,11 @@
   // Keep the glass and all wet surfaces on their authored trajectories.
   // The porcelain dish has a shallower foot than the glass on the same pan.
   const sole=.035,dishSole=.016,panTop=D+sole,dishHome=panTop-dishSole;
-  const sampleY=.226,sampleScale=.612,sampleTop=sampleY+sole*sampleScale;
+  // The catch cup holds half the authored full beaker amount. Preserve
+  // the SAME schematic volume per mass unit after a rigid uniform scale:
+  // 100 g fills one catch just as 200 g fills an A/B vessel.
+  const sampleY=.226,sampleScale=Math.cbrt(.5),sampleTop=sampleY+sole*sampleScale,
+    catchPourY=2.724+(sampleScale-.612)*H;
   const width=9.81, length=4.47;
   function create(canvas){
     const T=root.THREE,orbit=root.BuoyancyOrbit;
@@ -170,15 +174,15 @@
     }
     const left=balance('left',L),right=balance('right',R);
     const tray=group(bench,'sample-tray',S,0,0);
-    shadow(tray,0,.009,0,2.98,5.38,.34);
-    box(tray,0,.076,0,2.053,.126,3.96,mist,.06);
+    shadow(tray,0,.009,0,3.26,5.38,.34);
+    box(tray,0,.076,0,2.398,.126,3.96,mist,.06);
     const trayDeckY=.144,trayDeckH=.109;
-    box(tray,0,trayDeckY,0,2.024,trayDeckH,3.937,ceramic,.054);
-    for(const x of [-.952,.952])box(tray,x,.238,0,.115,.168,3.87,white,.055);
-    for(const z of [-1.877,1.877])box(tray,0,.238,z,1.92,.168,.127,white,.056);
-    disk(tray,-.106,(.1965+sampleTop)/2,-.57,.756,sampleTop-.1965,ice);
-    ring(tray,-.106,sampleTop-.019,-.57,.733,.022,steel);
-    shadow(tray,-.086,sampleTop+.001,-.57,1.68,1.69,.34);
+    box(tray,0,trayDeckY,0,2.369,trayDeckH,3.937,ceramic,.054);
+    for(const x of [-1.13,1.13])box(tray,x,.238,0,.115,.168,3.87,white,.055);
+    for(const z of [-1.877,1.877])box(tray,0,.238,z,2.27,.168,.127,white,.056);
+    disk(tray,-.106,(.1965+sampleTop)/2,-.57,.85,sampleTop-.1965,ice).name="catch-original-continuous-seat";
+    ring(tray,-.106,sampleTop-.028,-.57,.817,.022,steel).name="catch-seat-rim-below-glass";
+    shadow(tray,-.086,sampleTop+.001,-.57,2.18,2.19,.34);
     for(const z of [-1.25,1.25])box(tray,.759,.244,z,.204,.113,.218,steel,.047);
     // Meridian profiles around +Y. The rolled rim and the little pinched
     // pouring spout share the same profile as the body, including its back.
@@ -663,6 +667,30 @@
       g.position.x+=correction;g.position.y+=dy;
       return [correction,dy];
     }
+    // The catch is now a true half-capacity beaker. Give B's original
+    // lifted route the SAME real glass XY hull test as the stock route,
+    // moving it slightly left/up only if its current pose would graze
+    // the catch. An actual separating projection proves no shell crossing.
+    const catchAxes=Array.from({length:36},(_,i)=>[Math.cos(i*PI/36),Math.sin(i*PI/36)]);
+    function clearDiscardCatch(cup,receiver){
+      const g=cup.g,r=receiver.g;g.updateMatrix();
+      const m=g.matrix.elements,margin=.057,rise=.85;
+      let correction=Infinity;
+      for(const [x,y] of catchAxes){
+        let low=Infinity,high=-Infinity,a=Infinity,b=-Infinity;
+        for(const [u,v] of splitHull){
+          const q=x*(m[0]*u+m[4]*v+g.position.x)+y*(m[1]*u+m[5]*v+g.position.y),z=x*(u*receiver.scale+r.position.x)+y*(v*receiver.scale+r.position.y);
+          low=Math.min(low,q);high=Math.max(high,q);a=Math.min(a,z);b=Math.max(b,z);
+        }
+        if(a-high>=margin||low-b>=margin)return 0;
+        const step=-x+rise*y;
+        if(step<-.0000001)correction=Math.min(correction,(high+margin-a)/(-step));
+        if(step>.0000001)correction=Math.min(correction,(b+margin-low)/step);
+      }
+      const dy=correction*rise;
+      g.position.x-=correction;g.position.y+=dy;
+      return dy;
+    }
     function fall(kind,progress,from,target,r,amount,departure){
       const {g,scale}=target,depth=g.userData.depth*scale;
       const to=[g.position.x,g.position.y+F*scale+depth,g.position.z];
@@ -694,7 +722,7 @@
       const saltG=clamp(finite(o.draft?.salt,10),0,20),waterG=clamp(finite(o.draft?.water,90),0,180);
       const last=mass(before.stock,mass(o.stock,saltG+waterG));
       const lift=ease(t,0,.233)*(1-ease(t,.8,1));
-      let splitClearance=null;
+      let splitClearance=null,discardClearance=0;
       const p=mixing?clamp((t-.235)/.416):clamp((t-.233)/.567),flow=ease(p,.09,.925);
       const added=water?Math.max(0,mass(after.a)-mass(before.a)):0,
         waterAllocation=water?supplyAllocation(added,p):null;
@@ -747,7 +775,7 @@
           bm=mix(initB,finalB,flow);
         const removed=Math.max(0,mass(o.discarded,last*.5-(split?last/2:initB)));
         const received=split?0:removed+(decant?Math.max(0,initB-bm):0);
-        sample.set(S-.106,sampleY,-.57,received*2);
+        sample.set(S-.106,sampleY,-.57,received/(sampleScale**3));
         sample.g.userData.mass=received;sample.g.userData.role='discarded';
         a.set(L,D,Z,am);
         left('A',split||water?null:am,water||!kind,aquaText);
@@ -760,7 +788,8 @@
         }else{
           stock.hide();
           if(decant){
-            positionSource(b,R,D,Z,bm,0,lift,[S-.37,2.724,-.57]);
+            positionSource(b,R,D,Z,bm,0,lift,[S-.37,catchPourY,-.57]);
+            discardClearance=clearDiscardCatch(b,sample);
             discardFlow(b,p,sample,.532,initB-finalB);
           }else{
             b.set(R,D,Z,bm);
@@ -777,7 +806,7 @@
       // source tips. Idle framing and teacher-selected zoom are untouched.
       if(mixing)return 3.83*ease(t,0,.245)*(1-ease(t,.881,1));
       if(water)return 2.72*ease(t,0,.139)*(1-ease(t,.863,1));
-      return lift*(split?2.98:decant?1.91:0)+(splitClearance?.[1]??0);
+      return lift*(split?2.98:decant?2.50:0)+(splitClearance?.[1]??0)+discardClearance;
     }
     let w=1,h=1,dpr=0,disposed=false;
     function frame(rig,mode,extra){
@@ -801,7 +830,7 @@
       bounds(-width/2,width/2,-.28,.33,-length/2,length/2);
       bounds(-4.38,2.41,.16,1.35,-1.94,1.86);
       bounds(-4.02,2.22,.71,3.61+extra,Z-1.11,Z+1.11);
-      bounds(2.68,4.43,.17,2.06,-1.45,1.18);
+      bounds(2.41,4.81,.17,sampleY+sampleScale*2.90,-1.53,1.18);
       if(jug.g.visible){
         const b0=new T.Box3().setFromObject(jug.g);
         bounds(b0.min.x,b0.max.x,b0.min.y,b0.max.y,b0.min.z,b0.max.z);
@@ -810,21 +839,27 @@
       cam.top=span;cam.bottom=-span;cam.right=span*ratio;cam.left=-cam.right;
       cam.updateProjectionMatrix();
     }
+    const display=root.ChemistryPresentation.create(renderer,canvas);
+    let ionView=null;
     function render(options={}){
       if(disposed)return;
       const o=options||{};
       const cw=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const ch=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
       const pr=Math.min(cw>1080?1.5:2,root.devicePixelRatio||1);
-      if(w!==cw||h!==ch||dpr!==pr){
+      if(w!==cw||h!==ch||dpr!==pr||canvas.width!==Math.floor(cw*pr)||canvas.height!==Math.floor(ch*pr)){
         w=cw;h=ch;dpr=pr;renderer.setPixelRatio(pr);renderer.setSize(w,h,false);
       }
+      if(o.samples&&root.SaltSamples&&!o.effect){
+        ionView??=root.SaltSamples.create(T);
+        return ionView.render(display,o.samples,o.camera,w,h,pr);
+      }
       frame(o.camera,o.view,arrange(o));
-      renderer.render(scene,cam);
+      return display.submit(scene,cam,w,h,pr);
     }
     function destroy(){
       if(disposed)return;disposed=true;
-      fx?.dispose();resources.forEach(a=>a.dispose());resources.clear();scene.clear();renderer.dispose();
+      display.destroy();ionView?.dispose();fx?.dispose();resources.forEach(a=>a.dispose());resources.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=oldBG;
     }
     return Object.freeze({render,destroy});

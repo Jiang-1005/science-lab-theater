@@ -204,17 +204,36 @@
       if(!decision){ctx.moveTo(79,126);ctx.lineTo(155,126);}
       ctx.stroke();
     }
-    function machineDraw(m,card,revealed,gray){
+    function machineDraw(m,card,revealed,gray,solution){
       const input = revealed && card ? card.outputs?.[m.tool] : null;
       const d=decisions.has(input)?input:null;
       const id = card?.id || null;
       const info=m.face.node.userData;
       info.caseId=id;info.visibleDecision=d;info.revealed=revealed===true;
       m.machine.userData.caseId=id;m.machine.userData.visibleDecision=d;
-      const key=[id,revealed,d,gray].join('|');
+      // A revealed whole-deck run is not a pending single-card decision.
+      // The existing instrument can report its own *simulated* aggregate;
+      // never present these numbers before reveal or invent a selected case.
+      const score=revealed&&!card?solution?.tools?.[m.tool]:null;
+      const overview=score?Object.freeze({correct:score.correct,total:score.total,loss:score.loss,
+        missCost:solution.params.missCost,blockCost:solution.params.blockCost}):null;
+      if(overview)info.overview=overview;else delete info.overview;
+      const key=[id,revealed,d,gray,overview?.correct,overview?.total,overview?.loss].join('|');
       if(m.face.stamp===key)return;
       m.face.stamp=key;
       const ctx=m.face.ctx;if(!ctx)return;
+      if(overview){
+        // The original physical LCD, two balanced columns. The actual
+        // single-card verdict and its symbol/ID remain untouched below.
+        ctx.fillStyle='#18342e';ctx.fillRect(0,0,740,248);
+        ctx.fillStyle='#28483f';ctx.fillRect(11,11,718,226);
+        ctx.fillStyle='#63887a';ctx.fillRect(370,41,2,166);
+        print(ctx,'正确',43,89,82,'#cee3d4',770,'left',300);
+        print(ctx,overview.correct+'/'+overview.total,43,207,116,'#f9f7e8',850,'left',300);
+        print(ctx,'损失',411,89,82,'#ffe0a7',770,'left',275);
+        print(ctx,String(overview.loss),411,207,116,'#fff1d5',850,'left',275);
+        m.face.map.needsUpdate=true;return;
+      }
       const bg=d==='exhibit'?'#1c473d':d==='return'?'#523f28':d==='clarify'?'#314560':'#28443d';
       const fg=d==='exhibit'?'#cde6b9':d==='return'?'#ffe0a7':d==='clarify'?'#d8e7ff':'#c2d9c8';
       const caption=d==='exhibit'?(gray?'猜测出展':'出展'):d==='return'?'退回复核':d==='clarify'?'补齐资料':'待核';
@@ -222,8 +241,11 @@
       ctx.fillStyle=bg;ctx.fillRect(11,11,718,226);
       ctx.fillStyle=fg;ctx.fillRect(34,42,122,4);
       symbol(ctx,d,fg);
-      print(ctx,caption,199,155,83,'#f9f7e8',790,'left',390);
-      if(id)print(ctx,id,687,211,53,fg,790,'right',185);
+      // Physical screen lettering only: the same case ID deserves a full
+      // lower line. Move the unchanged verdict ink up when an ID is present;
+      // keep the separate decision symbol, data and housing untouched.
+      print(ctx,caption,199,id?124:150,122,'#f9f7e8',790,'left',500);
+      if(id)print(ctx,id,687,230,115,fg,790,'right',275);
       m.face.map.needsUpdate=true;
     }
 
@@ -331,15 +353,18 @@
         c.fillStyle=p.surface;c.fillRect(0,0,338,254);
         c.fillStyle=p.outline;c.fillRect(0,0,338,19);
         c.fillStyle=p.accent;c.fillRect(31,159,274,4);
-        // Leave a real gutter between the case ID and the neutral motif.
-        c.save();c.translate(14,0);
+        // Preserve the neutral index glyph but keep its actual print in
+        // the right-hand gutter; the primary case ID is now taller.
+        c.save();
+        if(gray)c.translate(40,0); // original question-mark size, repositioned only
+        else{c.translate(63,10);c.scale(.90,.90);} // preserve the neutral motif proportions
         if(!gray)icon(c,card.userData.motif,p);
         else {
           c.strokeStyle=p.accent;c.lineWidth=7;c.beginPath();c.arc(243,92,39,0,Math.PI*2);c.stroke();
           print(c,'?',243,113,63,p.outline,820,'center');
         }
         c.restore();
-        print(c,row.id,30,143,99,p.outline,880,'left',gray?154:160);
+        print(c,row.id,22,149,156,p.outline,880,'left',204);
         // A deliberate debossed filing mark below the ink, not a verdict or validity symbol.
         for(let i=0;i<4;i++){c.fillStyle=i<3?p.accent:p.outline;c.fillRect(36+i*24,202,13,(i%2===0?18:28));}
         top.map.needsUpdate=true;
@@ -369,7 +394,7 @@
       for(let i=0;i<originals.length;i++) drawCard(originals[i],known[i],theme,known[i]?.id===selectedId,o.motion);
       // Motifs and open/closed state never depend on truth. The gray slot is a separate object.
       drawCard(grayOriginal,known.includes(gray)?null:gray,theme,gray?.id===selectedId,o.motion);
-      for(const m of Object.values(machines))machineDraw(m,selected,revealed,selected===gray);
+      for(const m of Object.values(machines))machineDraw(m,selected,revealed,selected===gray,q);
       return true;
     }
     // Geometry identification only. It is not a pick or presented-frame receipt.
@@ -439,7 +464,7 @@
     for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
       extremes.push(new T.Vector3(x,y,z));
     }
-    let alive=true,ready=false,lost=false,lastSize;
+    let alive=true,ready=false,lost=false,lastSize,presented=null;
     const ray=new T.Raycaster();
     function crop(r,o){
       const req=o.camera||DEFAULT;
@@ -460,29 +485,78 @@
     }
     // Only an actually presented full-canvas frame can own a card hit.
     function frameBuffer(){
-      if(!alive||lost||doc?.hidden||canvas.hidden||renderer.getRenderTarget?.()||renderer.getScissorTest?.())return false;
+      if(!alive||lost||doc?.hidden||canvas.hidden||(renderer.domElement&&renderer.domElement!==canvas)||renderer.getRenderTarget?.()||renderer.getScissorTest?.())return false;
       const gl=renderer.getContext?.();
       if((typeof renderer.getContext==='function'&&!gl)||gl?.isContextLost?.()||(gl?.canvas&&gl.canvas!==canvas))return false;
       return [gl?.drawingBufferWidth,gl?.drawingBufferHeight].every(n=>n===undefined||(Number.isFinite(n)&&n>1));
     }
+    const matrices=()=>[camera.matrixWorld,camera.matrixWorldInverse,camera.projectionMatrix,camera.projectionMatrixInverse];
+    const samePose=saved=>matrices().every((m,i)=>m.equals(saved[i]));
+    const trianglesReady=()=>Number.isFinite(renderer.info?.render?.triangles)&&renderer.info.render.triangles>0;
     function hasPresented(){
       const r=canvas.getBoundingClientRect();
-      if(!ready||!frameBuffer()||!lastSize||r.width!==lastSize[0]||r.height!==lastSize[1]){ready=false;return false;}
+      if(!ready||!presented||!frameBuffer()||!lastSize||r.width!==lastSize[0]||r.height!==lastSize[1]||
+        renderer.info?.render?.frame!==presented.frame||!trianglesReady()||!samePose(presented.pose)){
+        ready=false;presented=null;return false;
+      }
       return true;
     }
     function render(o={}){
-      ready=false;
+      ready=false;presented=null;
       if(!alive||lost||renderer.getContext?.()?.isContextLost?.())return false;
       const q=o.solution;if(!q||q.ok===false)return false;
       const r=canvas.getBoundingClientRect();if(r.width<32||r.height<32||canvas.hidden||doc?.hidden)return true;
       if(!native.update(o))return false;
       crop(r,o);
       if(!frameBuffer()){lastSize=null;return null;}
-      const frame=renderer.info?.render?.frame;
-      scene.updateMatrixWorld(true);renderer.render(scene,camera);
+      // The frame counter alone is not authority: another scene or an
+      // altered camera can draw into this same canvas. Observe the actual
+      // scene completion and retain the exact matrices used by its rays.
+      const frame=renderer.info?.render?.frame,pose=matrices().map(m=>m.clone());
+      const finish=scene.onAfterRender;let submitted=null;
+      scene.onAfterRender=function(r,s,c,...args){
+        finish.call(this,r,s,c,...args);
+        if(this===scene&&r===renderer&&s===scene&&c===camera&&frameBuffer()&&samePose(pose))
+          submitted=r.info?.render?.frame;
+      };
+      // A valid whole-scene frame can still miss one particular filing
+      // card. Observe only its actual card meshes, not a presumed minimum
+      // triangle count for the whole museum. Culled cards need no receipt.
+      const cards=new Set(),hooks=[];
+      const ownsDraw=(r,s,c)=>r===renderer&&s===scene&&c===camera&&
+        r.info?.render?.frame===frame+1&&!r.getRenderTarget?.()&&!r.getScissorTest?.()&&samePose(pose);
+      try{
+        model.traverse(n=>{
+        if(!n.isMesh||!native.caseForObject(n))return;
+        const geometry=n.geometry,material=n.material,map=material?.map??null,image=map?.image;
+        const limit=geometry.index?.count??geometry.attributes.position?.count;
+        const whole=(g,m)=>g===geometry&&m===material&&n.geometry===geometry&&n.material===material&&
+          Number.isInteger(limit)&&limit>=3&&limit%3===0&&g.drawRange.start===0&&g.drawRange.count>=limit&&
+          m.visible!==false&&m.colorWrite===true&&m.wireframe!==true&&m.opacity>0&&
+          (m.map??null)===map&&map?.image===image;
+        const before=n.onBeforeRender,after=n.onAfterRender;let start=null;
+        hooks.push([n,before,after]);
+        n.onBeforeRender=function(r,s,c,g,m,...args){
+          before.call(this,r,s,c,g,m,...args);
+          const count=r.info?.render?.triangles;
+          start=this===n&&ownsDraw(r,s,c)&&whole(g,m)&&Number.isFinite(count)?count:null;
+        };
+        n.onAfterRender=function(r,s,c,g,m,...args){
+          after.call(this,r,s,c,g,m,...args);
+          if(this===n&&start!==null&&ownsDraw(r,s,c)&&whole(g,m)&&r.info.render.triangles-start===limit/3)cards.add(n);
+          start=null;
+        };
+        });
+        scene.updateMatrixWorld(true);renderer.render(scene,camera);
+      }finally{
+        scene.onAfterRender=finish;
+        for(const [n,before,after] of hooks){n.onBeforeRender=before;n.onAfterRender=after;}
+      }
       const next=renderer.info?.render?.frame;
-      if(!frameBuffer()||(Number.isFinite(frame)&&!(Number.isFinite(next)&&next>frame))){lastSize=null;return null;}
-      ready=true;return true;
+      if(!frameBuffer()||!Number.isFinite(frame)||next!==frame+1||submitted!==next||!trianglesReady()||!samePose(pose)){
+        lastSize=null;return null;
+      }
+      presented={frame:next,pose,cards};ready=true;return true;
     }
     function nearest(x,y){
       if(!hasPresented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
@@ -492,7 +566,10 @@
       return ray.intersectObject(model,true).find(v=>visibleTree(v.object))?.object||null;
     }
     function pickCase(x,y){
-      return native.caseForObject(nearest(x,y));
+      // Keep the original first physical hit. An unsubmitted foreground
+      // card must not select itself or turn into a tap on a card behind it.
+      const hit=nearest(x,y);
+      return hit&&presented?.cards.has(hit)?native.caseForObject(hit):null;
     }
     function projectCase(id,tool){
       if(!hasPresented())return null;
@@ -504,13 +581,13 @@
       return {x,y,visible:Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=1&&
         (from?nearest(x,y)===from:pickCase(x,y)===id)};
     }
-    function lose(e){e.preventDefault?.();ready=false;lost=true;}
-    function restore(){lost=false;lastSize=null;}
+    function lose(e){e.preventDefault?.();ready=false;presented=null;lost=true;}
+    function restore(){lost=false;presented=null;lastSize=null;}
     canvas.addEventListener?.('webglcontextlost',lose);
     canvas.addEventListener?.('webglcontextrestored',restore);
     function destroy(){
       if(!alive)return;
-      ready=false;alive=false;lastSize=null;
+      ready=false;presented=null;alive=false;lastSize=null;
       canvas.removeEventListener?.('webglcontextlost',lose);
       canvas.removeEventListener?.('webglcontextrestored',restore);
       for(const asset of disposables)asset.dispose?.();

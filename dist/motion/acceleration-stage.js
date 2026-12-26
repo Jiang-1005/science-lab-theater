@@ -171,10 +171,14 @@
         for(let i=0;i<=40;i++){
           const u=U(i/10),major=i%5===0;
           c.fillStyle=i===0||i===40?'#a95929':major?'#315765':'#7f9b93';
-          c.fillRect(u-(major?2:1),0,major?4:2,13+(i%10===0?44:major?31:13));
-          if(major)text(c,String(i*.1),u,94,54,i===0||i===40?'#a04c21':'#315963',71);
+          // Keep the physical 0.1 m x registration, but make the tiny deck
+          // engraving legible when seen from above. Separate the heavier ticks
+          // from the enlarged numeral band; no change to the side graduation.
+          const whole=i%10===0,stroke=whole?20:major?16:12;
+          c.fillRect(u-stroke/2,0,stroke,whole?36:major?29:19);
+          if(major)text(c,String(i/10),u,78,128,i===0||i===40?'#a04c21':'#315963',200);
         }
-        text(c,'m',U(4.124),99,39,'#416470',74);
+        text(c,'m',U(4.124),92,65,'#416470',66);
       });
       const o=face(rulers,4.30,.078,flat('#fff',{map:m}),CC,-.001,s*.178,-HALF);
       o.name='ruler-deck-ink';
@@ -418,6 +422,37 @@
     const sideArm=pointerSection([[.165,.030],[.183,.013],[.248,.009],[tipFace-.003,.009],
       [tipFace-.003,.021],[.248,.024],[.186,.029],[.165,.042]],.036),
       sideTip=pointerSection([[0,.002],[-.027,.028],[-.020,.033],[.020,.033],[.027,.028]],tipDepth);
+    // The solid bridge projects directly over the old deck wing at the
+    // overhead pole. Engrave its ACTUAL exposed top at the moving centre x:
+    // clip the original bridge's upward-facing triangles to its mid-plane
+    // band. This has zero height/offset in the model and does not replace
+    // either of the two calibrated side tips or alter bridge geometry.
+    function topIndexPaint(stock){
+      const a=stock.attributes.position,ids=stock.index,pts=[];
+      const clip=(poly,k,value,above)=>{
+        if(!poly.length)return [];
+        const out=[];let before=poly.at(-1),inside=above?before.getComponent(k)>=value:before.getComponent(k)<=value;
+        for(const next of poly){
+          const accept=above?next.getComponent(k)>=value:next.getComponent(k)<=value;
+          if(inside!==accept)out.push(before.clone().lerp(next,(value-before.getComponent(k))/(next.getComponent(k)-before.getComponent(k))));
+          if(accept)out.push(next);before=next;inside=accept;
+        }
+        return out;
+      };
+      for(let i=0;i<(ids?.count??a.count);i+=3){
+        const tri=[0,1,2].map(j=>new T.Vector3().fromBufferAttribute(a,ids?ids.getX(i+j):i+j));
+        const normal=tri[1].clone().sub(tri[0]).cross(tri[2].clone().sub(tri[0])).normalize();
+        if(normal.y<=.25)continue;
+        // Local extruded z=.018 maps to world x=0 under either mirrored
+        // bridge rotation/position. Both sides keep the same .012 m band.
+        // Stop the engraving before the inserted side pointer's real inner
+        // edge (tipFace-tipDepth). The last .003 m remains bare metal.
+        const poly=clip(clip(clip(clip(tri,2,.012,true),2,.024,false),0,.190,true),0,tipFace-tipDepth-.003,false);
+        for(let j=1;j+1<poly.length;j++)for(const v of [poly[0],poly[j],poly[j+1]])pts.push(v.x,v.y,v.z);
+      }
+      const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pts,3));g.computeVertexNormals();return g;
+    }
+    const indexPaint=topIndexPaint(sideArm),indexInk=flat('#f08730',{depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     for(const side of [-1,1]){
       box(pointer,.013,.009,.065,amber,0,.065,side*.132,.0025);
       box(pointer,.007,.022,.012,steel,0,.057,side*.159,.0014);
@@ -441,6 +476,9 @@
       mesh(pointer,wing,[edge,plate]).name='cart-index-wing';
       const bridge=mesh(pointer,sideArm,cadet,side*.018,0,0);
       bridge.rotation.y=-side*HALF;bridge.name='cart-index-side-bridge';
+      // Paint sits on the original moving metal, not a billboard or another
+      // measurement object. Region has the exact native geometry surface.
+      mesh(bridge,indexPaint,indexInk,0,0,0).name='cart-index-top-ink';
       const index=mesh(pointer,sideTip,amber,0,0,side*(tipFace-tipDepth));
       index.scale.z=side;index.name='cart-index-side-tip';
     }
@@ -859,8 +897,12 @@
       wheelExposure(o.result,o.recording===true);
       const hint=frameScene(o.camera,o.view),frame=renderer.info?.render?.frame;
       renderer.render(scene,camera);
-      const next=renderer.info?.render?.frame;
-      if(!frameBuffer()||(Number.isFinite(frame)&&!(Number.isFinite(next)&&next>frame)))return failedFrame();
+      const receipt=renderer.info?.render,next=receipt?.frame;
+      // An advanced frame counter alone is not a visible apparatus. When
+      // the renderer reports this submission, zero/invalid triangles must
+      // use the original failed-frame path rather than record an observation.
+      if(!frameBuffer()||(Number.isFinite(frame)&&!(Number.isFinite(next)&&next>frame))||
+         (receipt&&!(Number.isFinite(receipt.triangles)&&receipt.triangles>0)))return failedFrame();
       presentedWheel=o.recording===true ? o.result : null;
       const rect=canvas.getBoundingClientRect?.();
       drawnRect=rect&&rect.width>0&&rect.height>0&&Math.abs(rect.width-w)<1&&Math.abs(rect.height-h)<1?[rect.left,rect.top,rect.width,rect.height]:null;

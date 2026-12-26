@@ -884,6 +884,29 @@
     // and is patent through its own muscle-side window.
     let aorticMouth,windowVessel;
     function nearHeartRoots(){
+      // TubeGeometry duplicates the first angular column for UV continuity.
+      // After reshaping a vessel and recalculating native normals, those
+      // coincident vertices see different triangles and form a hard lit seam.
+      // Unite only their actual adjacent face-area weights, retaining every
+      // other native normal, vertex, index and UV coordinate.
+      function smoothTubeSeam(g,steps,sides){
+        const p=g.attributes.position,n=g.attributes.normal,idx=g.index,stride=sides+1,
+          sum=Array.from({length:steps+1},()=>new T.Vector3()),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),face=new T.Vector3();
+        for(let i=0;i<idx.count;i+=3){
+          const ai=idx.getX(i),bi=idx.getX(i+1),ci=idx.getX(i+2);
+          const ends=[ai,bi,ci].filter(i=>i%stride===0||i%stride===sides);
+          if(!ends.length)continue;
+          a.fromBufferAttribute(p,ai);b.fromBufferAttribute(p,bi);c.fromBufferAttribute(p,ci);
+          face.copy(b).sub(a).cross(c.sub(a));
+          for(const j of ends)sum[Math.floor(j/stride)].add(face);
+        }
+        for(let i=0;i<=steps;i++){
+          const v=sum[i].normalize(),a=i*stride,b=a+sides;
+          if(v.lengthSq()===0)continue;
+          n.setXYZ(a,v.x,v.y,v.z);n.setXYZ(b,v.x,v.y,v.z);
+        }
+        n.needsUpdate=true;
+      }
       const wall=S(0xbd8170,{roughness:.61}), inner=S(0x924d44,{roughness:.69,side:T.BackSide}),
         lip=S(0xb87261,{roughness:.66,side:T.DoubleSide});
       const lowerWall=S(0x82a8b4,{roughness:.49,...cavalDepth(1)}),lowerInner=S(0x507888,{roughness:.57,side:T.BackSide,...cavalDepth(1)}),
@@ -932,7 +955,7 @@
               p.setXYZ(k,c.x+n.x*x+b.x*y,c.y+n.y*x+b.y*y,c.z+n.z*x+b.z*y);
             }
           }
-          g.computeVertexNormals();g.computeBoundingSphere();return keep(g);
+          g.computeVertexNormals();smoothTubeSeam(g,steps,sides);g.computeBoundingSphere();return keep(g);
         }
         const g=grp('root:'+vesselId,roots), outer=tube(0), liner=tube(.024);
         const inlet=vesselId==='venaCavae'?'superior':vesselId==='inferiorVenaCava'?'inferior':null;
@@ -985,7 +1008,7 @@
                 pos.setXYZ(idx,q.x,q.y,q.z);
               }
             }
-            seated.computeVertexNormals();seated.computeBoundingSphere();
+            seated.computeVertexNormals();smoothTubeSeam(seated,steps,sides);seated.computeBoundingSphere();
             fourCavaSeat={outerWall,standard:outer,seated:keep(seated)};
           }
           lowerCavaSection.userData.aperture=point(boundary).toArray();
@@ -1246,11 +1269,46 @@
     const aorticRoute=traces[AORTIC]?.path.getSpacedPoints(64),
       aorticExit=traces['aorta:bodyCapillaries']?.path.getSpacedPoints(64),
       ventricle=V(CAVITIES.leftVentricle[0]);
-    let w=0,h=0,dpr=0,drawn=false,destroyed=false,labelKey='';
+    let w=0,h=0,dpr=0,drawn=false,destroyed=false,labelKey='',presented=null;
     function rect(){
       const r=canvas.getBoundingClientRect?.();
       const W=typeof canvas.clientWidth==='number'?canvas.clientWidth:finite(r?.width,0),H=typeof canvas.clientHeight==='number'?canvas.clientHeight:finite(r?.height,0);
       return {W,H,l:finite(r?.left,0),t:finite(r?.top,0),cssW:finite(r?.width,W),cssH:finite(r?.height,H)};
+    }
+    function retirePresentation(){drawn=false;presented=null;return false;}
+    function frameSurface(){
+      if(destroyed||canvas.hidden||root.document?.hidden||root.document?.visibilityState==='hidden'||renderer.domElement!==canvas)return null;
+      try{
+        const p=rect(),gl=renderer.getContext?.(),stats=renderer.info?.render;
+        const size=[p.W,p.H,p.cssW,p.cssH,canvas.width,canvas.height,gl?.drawingBufferWidth,gl?.drawingBufferHeight];
+        if(!gl||gl.isContextLost?.()||p.W<32||p.H<32||!size.every(x=>Number.isFinite(x)&&x>0)||!Number.isSafeInteger(stats?.frame))return null;
+        // Match the actual canvas and drawing buffer against the renderer's
+        // requested CSS size and pixel ratio (Three r159 floors both axes).
+        // A positive frame counter alone does not attest a readable surface.
+        const bw=Math.floor(p.W*dpr),bh=Math.floor(p.H*dpr);
+        if(gl.canvas!==canvas||canvas.width!==bw||canvas.height!==bh||
+           gl.drawingBufferWidth!==bw||gl.drawingBufferHeight!==bh)return null;
+        return {gl,size,frame:stats.frame,triangles:stats.triangles};
+      }catch(_){return null;}
+    }
+    const sameSurface=(a,b)=>!!a&&!!b&&a.gl===b.gl&&a.size.every((x,i)=>x===b.size[i]);
+    function hasPresented(){
+      const q=presented,s=drawn&&frameSurface();
+      if(!q||!sameSurface(q.surface,s)||s.frame!==q.surface.frame||!(s.triangles>0)||
+         !q.world.equals(cam.matrixWorld)||!q.lens.equals(cam.projectionMatrix)||q.model!==model.userData)return retirePresentation();
+      return true;
+    }
+    function submitFrame(){
+      retirePresentation();
+      const before=frameSurface(),subject=model.userData;
+      if(!before)return false;
+      cam.updateMatrixWorld(true);
+      const world=cam.matrixWorld.clone(),lens=cam.projectionMatrix.clone();
+      renderer.render(scene,cam);
+      const after=frameSurface();
+      if(!sameSurface(before,after)||!(after.frame>before.frame&&after.triangles>0)||
+         subject!==model.userData||!world.equals(cam.matrixWorld)||!lens.equals(cam.projectionMatrix))return false;
+      presented={surface:after,world,lens,model:subject};valvePaintEpoch++;drawn=true;return true;
     }
     function focusRoot(){
       if(windowVessel||!aorticMouth)return windowVessel;
@@ -1517,7 +1575,8 @@
     let systemicCueWidth=1;
     function routeCue(edge,t,path){
       const systemic=edge===CAVA_RETURN,pulmonary=edge==='lungCapillaries:pulmonaryVeins',
-        L=systemic||pulmonary?path.getLength():0,remain=L*(1-t),reach=arrowLead+arrowHeight*.5;
+        aortic=edge==='leftVentricle:aorta',outlet=pulmonary||aortic,
+        L=systemic||outlet?path.getLength():0,remain=L*(1-t),reach=arrowLead+arrowHeight*.5;
       let strength=systemic?1-T.MathUtils.smoothstep(remain,.24,.65):0;
       if(pulmonary&&remain>reach){
         // At the lung return elbow a straight tangent takes the red arrow
@@ -1527,18 +1586,23 @@
           error=tangentTip.distanceTo(path.getPointAt(t+reach/L)),r=traces[edge].r;
         strength=T.MathUtils.smoothstep(error,.50*r,r);
       }
+      // Both of these actual welded outlets turn before the moving
+      // direction cone has finished. Use the old adjacent path instead of
+      // extrapolating its straight tangent through the vessel wall. Blend
+      // only near the outlet, keeping the sample and the direction cue.
+      if(outlet)strength=Math.max(strength,1-T.MathUtils.smoothstep(remain,.24,.36));
       const station=L/52,join=pulmonary?joins.get('lungCapillaries'):null,
         // This symbol enters a narrower, welded exchange collar before the elbow.
         // Fit only its transverse width; neither the sample nor the tube changes.
         width=join?T.MathUtils.lerp(join.radius*.70/arrowRadius,1,T.MathUtils.smoothstep(t*L,station,6*station)):1;
       if(strength<=0&&width>=1){arrow.geometry=arrowGeo;return;}
-      const cue=pulmonary?pulmonaryBendCue:curvedCue;arrow.geometry=cue;
-      const next=templates[pulmonary?'pulmonaryVeins:leftAtrium':CAVA_ENTRY].path,nextLen=next.getLength(),p=cue.attributes.position,
+      const cue=outlet?pulmonaryBendCue:curvedCue;arrow.geometry=cue;
+      const next=templates[aortic?'aorta:bodyCapillaries':pulmonary?'pulmonaryVeins:leftAtrium':CAVA_ENTRY].path,nextLen=next.getLength(),p=cue.attributes.position,
         at=s=>s<=L?path.getPointAt(clamp(s/L,0,1)):next.getPointAt(clamp((s-L)/nextLen,0,1)),
         inverse=arrow.quaternion.clone().invert(),original=new T.Vector3(),axial=new T.Vector3(),
         xaxis=new T.Vector3(),zaxis=new T.Vector3(),X=new T.Vector3(1,0,0),rings=new Map(),
-        normal=pulmonary?cue.attributes.normal:null,baseNormal=curvedCue.attributes.normal;
-      if(pulmonary)X.applyQuaternion(arrow.quaternion);
+        normal=outlet?cue.attributes.normal:null,baseNormal=curvedCue.attributes.normal;
+      if(outlet)X.applyQuaternion(arrow.quaternion);
       for(let i=0;i<p.count;i++){
         const lx=curvedCueStart[i*3]*width,ly=curvedCueStart[i*3+1],lz=curvedCueStart[i*3+2]*width;
         let frame=rings.get(ly);
@@ -1553,7 +1617,7 @@
           const before=center.clone().sub(at(s-.028)).normalize(),after=at(s+.028).sub(center).normalize();
           const seat=1-.18*T.MathUtils.smoothstep(1-before.dot(after),.006,.097);
           frame=[center,xaxis.clone().multiplyScalar(seat),zaxis.clone().multiplyScalar(seat)];
-          if(pulmonary)frame.push(axial.clone(),1/(seat*seat));rings.set(ly,frame);
+          if(outlet)frame.push(axial.clone(),1/(seat*seat));rings.set(ly,frame);
         }
         const [center,x,z]=frame;
         original.copy(center).addScaledVector(x,lx).addScaledVector(z,lz)
@@ -1593,6 +1657,7 @@
       }:original);
     }
     function render(o={}) {
+      retirePresentation();
       const q=o.solution;if(destroyed||!q?.ok||!q.visibleEdgeIds||!traces[q.edge?.id])return false;
       const p=rect();if(p.W<32||p.H<32){drawn=false;return true;}
       const d=clamp(finite(root.devicePixelRatio,1),1,1.75);
@@ -1712,7 +1777,10 @@
       fit(o,q,p,mode);scene.updateMatrixWorld(true);
       const cachedLabels=[mode,o.view,o.showLabels,o.aorticFocus,p.W,p.H,o.camera?.azimuth,o.camera?.elevation,o.camera?.zoom,q.params.zoom,q.params.view,q.current.id].join('|');
       if(cachedLabels!==labelKey){annotate(q,p,teaching&&o.showLabels!==false,mode,o.view);labelKey=cachedLabels;}
-      scene.updateMatrixWorld(true);renderer.render(scene,cam);valvePaintEpoch++;drawn=true;return true;
+      scene.updateMatrixWorld(true);
+      // A recoverable missed frame does not disable the textual route.
+      // It does retire the physical valve image and its pick authority.
+      submitFrame();return true;
     }
     const valveRay=new T.Raycaster(),valvePt=new T.Vector2();
 
@@ -1763,7 +1831,7 @@
     // Only real, frontmost valve material may be handled. The section has
     // schematic gates; the aortic window instead exposes three cupped leaflets.
     function pickValve(x,y){
-      if(!drawn||destroyed||renderer.getContext?.()?.isContextLost?.()||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      if(!hasPresented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
       const p=rect(),mode=model.userData.mode,window=mode==='aortic-window';
       if((!window&&mode!=='section')||p.W!==w||p.H!==h||p.W<32||p.H<32||p.cssW<=0||p.cssH<=0||
         x<p.l||y<p.t||x>p.l+p.cssW||y>p.t+p.cssH)return null;
@@ -1791,7 +1859,7 @@
       return record(blocked?null:window?'aortic-cusp':gate.object.parent.userData.id);
     }
     function project(which,y,z) {
-      if(!drawn||destroyed)return null;const p=rect();if(p.W<32||p.H<32)return null;
+      if(!hasPresented())return null;const p=rect();if(p.W<32||p.H<32)return null;
       if(typeof which==='string'){if(!markers[which])return null;markers[which].getWorldPosition(world);}
       else if(Array.isArray(which))world.fromArray(which);
       else if(which?.isVector3)world.copy(which);else world.set(which,y,z);
@@ -1803,7 +1871,7 @@
       if(destroyed)return;destroyed=true;drawn=false;buildTissue=null;for(const o of owned)o.dispose();owned.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=oldBg||'';
     }
-    return Object.freeze({render,project,pickValve,destroy,aorticView});
+    return Object.freeze({render,project,pickValve,hasPresented,destroy,aorticView});
   }
   return Object.freeze({create,cutPlane:CUT});
 });

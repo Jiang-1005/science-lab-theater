@@ -214,7 +214,7 @@
         if(face<0)mark.rotation.y=PI;
         mark.name='photoelectric-'+role+'-plate-'+(face>0?'front':'rear');
         mark.userData={role,label,relativeBias:0,absolutePotentialNotShown:true};
-        poleFaces.push({mark,neutral,retarding,sign});
+        poleFaces.push({mark,neutral,retarding,sign,key:role+'-'+(face>0?'front':'rear')});
       }
       void rr;
     }
@@ -241,10 +241,10 @@
         c.lineWidth=bold?7:3;c.strokeStyle=bold?'#153f41':'#557977';c.stroke();
         if([350,500,700,900,1100].includes(n)){
           c.save();c.translate(X(286),Y(286));c.rotate(a+(Math.abs(a)>HALF?PI:0));
-          word(c,String(n),0,0,44,'#183f40',112,code);c.restore();
+          word(c,String(n),0,0,66,'#183f40',156,code);c.restore();
         }
       }
-      word(c,'THz',w*.5,h*.874,43,'#254c49',120,code);
+      word(c,'THz',w*.5,h*.874,58,'#254c49',142,code);
     })});
     const freqFace=mesh(dialGroup,keep(new T.CircleGeometry(.912,97,.037)),enamel,0,dialFaceY-.001,0);
     freqFace.name='frequency-graduated-face';freqFace.rotation.x=HALF;
@@ -273,10 +273,157 @@
     // of the lamp, or through its support, never activate the hidden wheel.
     const dialRay=new T.Raycaster(),point2=new T.Vector2(),localRay=new T.Ray(),
       lampInverse=new T.Matrix4(),samplePt=new T.Vector3();
-    let dialFitted=false;
-    function frequencyPoint(x,y,initial=false,planeY=dialFaceY-.001){
+    let dialFitted=null;
+    const equalArray=(a,b)=>a.length===b.length&&a.every((n,i)=>n===b[i]);
+    // A physical control owns only its complete coloured primitive submission
+    // in this exact stage, not a callback or another mesh's frame counters.
+    let submitting=null,drawAuditBroken=false;
+    const controls=new Map([freqFace,...rotor.children,...poleFaces.map(p=>p.mark)].map(part=>{
+      const geometry=part.geometry,index=geometry.index,position=geometry.attributes.position,plane=poleFaces.find(p=>p.mark===part);
+      return [part,{geometry,index,position,indexArray:index?.array,positionArray:position.array,indexVersion:index?.version,
+        positionVersion:position.version,indexCount:index?.count,positionCount:position.count,count:index?.count??position.count,
+        materials:plane?[plane.neutral,plane.retarding]:[part.material]}];
+    }));
+    function sameView(shot){
+      return equalArray(shot.pose,cam.matrixWorld.elements)&&equalArray(shot.projection,cam.projectionMatrix.elements);
+    }
+    function intact(part,g,m){
+      const a=controls.get(part);
+      return !!a&&part.geometry===a.geometry&&g===a.geometry&&part.material===m&&a.materials.includes(m)&&
+        m.visible===true&&m.colorWrite===true&&m.opacity===1&&m.transparent===false&&m.alphaTest===0&&m.wireframe!==true&&
+        g.index===a.index&&g.attributes.position===a.position&&g.index?.array===a.indexArray&&
+        g.attributes.position.array===a.positionArray&&g.index?.version===a.indexVersion&&g.attributes.position.version===a.positionVersion&&
+        g.index?.count===a.indexCount&&g.attributes.position.count===a.positionCount&&
+        a.count>0&&a.count%3===0&&g.drawRange.start===0&&Math.min(a.count,g.drawRange.count)===a.count;
+    }
+    function fullSurface(gl,buffer,ink=false){
+      try{
+        if(renderer.getContext?.()!==gl||renderer.getRenderTarget?.()!==null||typeof gl.getParameter!=='function'||
+          typeof gl.isEnabled!=='function'||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isContextLost?.())return false;
+        const vp=gl.getParameter(gl.VIEWPORT);
+        return !!vp&&vp.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===buffer[0]&&vp[3]===buffer[1]&&
+          !gl.isEnabled(gl.SCISSOR_TEST)&&(!ink||Array.from(gl.getParameter(gl.COLOR_WRITEMASK)??[]).join(',')==='true,true,true,true');
+      }catch(_){return false;}
+    }
+    function belongs(shot,r,s,c){
+      return submitting===shot&&r===renderer&&s===scene&&c===cam&&r.info?.render?.frame===shot.frame&&sameView(shot);
+    }
+    for(const [part,a] of controls){
+      part.onBeforeRender=function(r,s,c,g,m,group){
+        const shot=submitting;if(!shot)return;
+        if(shot.open){shot.open.bad=true;return;}
+        if(!belongs(shot,r,s,c)||group!=null||!intact(part,g,m)||shot.seen.has(part)){shot.seen.add(part);shot.parts.delete(part);return;}
+        shot.seen.add(part);
+        shot.open={part,g,m,world:part.matrixWorld.elements.slice(),calls:r.info.render.calls,
+          triangles:r.info.render.triangles,direct:0,primitives:0,completed:0,bad:false};
+      };
+      part.onAfterRender=function(r,s,c,g,m,group){
+        const shot=submitting,t=shot?.open;if(!t)return;
+        if(t.part!==part){t.bad=true;return;}
+        shot.open=null;
+        if(!t.bad&&belongs(shot,r,s,c)&&group==null&&g===t.g&&m===t.m&&intact(part,g,m)&&
+          equalArray(t.world,part.matrixWorld.elements)&&t.direct===1&&t.primitives===1&&t.completed===1&&
+          r.info.render.calls===t.calls+1&&r.info.render.triangles===t.triangles+a.count/3)
+          shot.parts.set(part,{frame:shot.frame,world:t.world,g,m});
+      };
+    }
+    function wasDrawn(part){
+      const a=dialFitted?.parts.get(part);
+      if(!a||a.frame!==dialFitted.frame||!intact(part,a.g,a.m)||!equalArray(a.world,part.matrixWorld.elements))return false;
+      for(let p=part;p;p=p.parent)if(!p.visible)return false;
+      return true;
+    }
+    // Borrow only this renderer and context's instance methods for the
+    // synchronous original render. Restore exact own/inherited descriptors.
+    function auditDraws(shot){
+      const gl=shot.gl,entries=[];let open=true,primitive=null;
+      const same=(a,b)=>a===undefined?b===undefined:!!b&&Reflect.ownKeys(a).length===Reflect.ownKeys(b).length&&
+        Reflect.ownKeys(a).every(k=>a[k]===b[k]);
+      function restore(){
+        open=false;primitive=null;let ok=true;
+        for(const {obj,name,own,original} of entries.slice().reverse()){
+          try{if(own)Object.defineProperty(obj,name,own);else if(!Reflect.deleteProperty(obj,name))ok=false;
+            if(!same(own,Object.getOwnPropertyDescriptor(obj,name))||obj[name]!==original)ok=false;
+          }catch(_){ok=false;}
+        }
+        if(!ok)drawAuditBroken=true;
+        return ok;
+      }
+      function borrow(obj,name,make){
+        const own=Object.getOwnPropertyDescriptor(obj,name),original=obj[name];
+        if(typeof original!=='function')throw Error('draw audit unavailable');
+        const wrap=make(original);entries.push({obj,name,own,original,wrap});
+        const desc=own&&Object.hasOwn(own,'value')?{...own,value:wrap}:{value:wrap,writable:true,enumerable:own?.enumerable??false,configurable:true};
+        Object.defineProperty(obj,name,desc);
+        if(obj[name]!==wrap||Object.getOwnPropertyDescriptor(obj,name)?.value!==wrap)throw Error('draw audit unavailable');
+      }
+      try{
+        for(const name of ['drawArrays','drawElements'])borrow(gl,name,original=>function(...args){
+          const t=open?primitive:null;let completed=false;
+          if(t){
+            t.primitives++;
+            try{
+              const a=controls.get(t.part),idx=a.index,type=idx&&({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[idx.array.BYTES_PER_ELEMENT]);
+              if(this!==gl||args[0]!==gl.TRIANGLES||!intact(t.part,t.g,t.m)||!belongs(shot,renderer,scene,cam)||
+                !fullSurface(gl,shot.buffer,true)||!(idx?name==='drawElements'&&args.length===4&&args[1]===a.count&&type!==undefined&&args[2]===type&&args[3]===0:
+                name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===a.count))t.bad=true;
+            }catch(_){t.bad=true;}
+          }
+          try{const out=Reflect.apply(original,this,args);completed=true;return out;}
+          finally{if(t){if(completed)t.completed++;else t.bad=true;}}
+        });
+        borrow(renderer,'renderBufferDirect',original=>function(c,s,g,m,part,group){
+          if(!open)return Reflect.apply(original,this,arguments);
+          const previous=primitive,t=shot.open;primitive=null;
+          if(t){
+            if(this===renderer&&t.part===part&&t.g===g&&t.m===m&&group==null&&belongs(shot,this,s,c)&&intact(part,g,m)&&!previous){
+              t.direct++;primitive=t;
+            }else t.bad=true;
+          }else if(controls.has(part))shot.parts.delete(part);
+          try{return Reflect.apply(original,this,arguments);}
+          finally{primitive=previous;}
+        });
+        return {restore,intact:()=>entries.every(t=>t.obj[t.name]===t.wrap&&Object.getOwnPropertyDescriptor(t.obj,t.name)?.value===t.wrap)};
+      }catch(_){restore();return null;}
+    }
+    function dialSurface(){
+      const rect=canvas.getBoundingClientRect?.(),gl=renderer.getContext?.();
+      if(!rect||![rect.left,rect.top,rect.width,rect.height].every(Number.isFinite)||rect.width<1||rect.height<1||
+        canvas.hidden||root.document.hidden||root.document.hasFocus?.()===false||!gl||gl.canvas!==canvas||gl.isContextLost?.()||
+        !(gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1))return null;
+      return {rect:[rect.left,rect.top,rect.width,rect.height],gl,buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight]};
+    }
+    function retireDial(){dialFitted=null;}
+    function dialCurrent(expectedView){
+      const p=dialFitted,c=dialSurface(),info=renderer.info?.render;
+      return p&&c&&p.gl===c.gl&&equalArray(p.rect,c.rect)&&equalArray(p.buffer,c.buffer)&&
+        p.frame===info?.frame&&info.triangles>0&&(expectedView===undefined||expectedView===p.view)&&
+        equalArray(p.pose,cam.matrixWorld.elements)&&equalArray(p.projection,cam.projectionMatrix.elements);
+    }
+    // Share the submitted-frame receipt, never the coordinates of a past frame.
+    function terminalAt(x,y,expectedView,near=null){
+      const r=canvas.getBoundingClientRect?.();
+      if(dead||!dialCurrent(expectedView)||dialFitted.terminal!==near||!r||
+          !Number.isFinite(x)||!Number.isFinite(y)||x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
+      point2.set(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height);dialRay.setFromCamera(point2,cam);
+      if(captions.visible&&dialRay.intersectObjects(captions.children,false).some(hit=>{
+        const tex=hit.object.material?.map,img=tex?.image,uv=hit.uv;
+        if(!img||!uv)return true;
+        // The existing caption card is opaque except for its clear outer margin.
+        const ix=clamp(Math.floor(uv.x*img.width),0,img.width-1),iy=clamp(Math.floor((tex.flipY?1-uv.y:uv.y)*img.height),0,img.height-1);
+        return img.getContext('2d').getImageData(ix,iy,1,1).data[3]>0;
+      }))return null;
+      if(!rigSolids.length)rig.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&!o.material.transparent&&o.renderOrder>=0)rigSolids.push(o);});
+      const first=dialRay.intersectObjects(rigSolids,false).find(hit=>{
+        for(let e=hit.object;e;e=e.parent)if(!e.visible)return false;
+        return hit.object.material?.visible!==false;
+      });
+      if(!wasDrawn(first?.object))return null;
+      return poleFaces.find(p=>p.mark===first.object)?.key??null;
+    }
+    function frequencyPoint(x,y,initial=false,planeY=dialFaceY-.001,expectedView){
       const b=canvas.getBoundingClientRect?.();
-      if(dead||!dialFitted||!b||b.width<1||b.height<1||!Number.isFinite(x)||!Number.isFinite(y)||
+      if(dead||!dialCurrent(expectedView)||dialFitted.terminal||!wasDrawn(freqFace)||!wasDrawn(hand)||!b||b.width<1||b.height<1||!Number.isFinite(x)||!Number.isFinite(y)||
         x<b.left||y<b.top||x>b.left+b.width||y>b.top+b.height)return null;
       point2.set((x-b.left)*2/b.width-1,1-(y-b.top)*2/b.height);
       dialRay.setFromCamera(point2,cam);
@@ -289,7 +436,7 @@
         if(captions.visible&&dialRay.intersectObjects(captions.children,false).length)return null;
         if(!rigSolids.length)rig.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&!o.material.transparent&&o.renderOrder>=0)rigSolids.push(o);});
         const first=dialRay.intersectObjects(rigSolids,false)[0],obj=first?.object;
-        if(!obj)return null;
+        if(!wasDrawn(obj))return null;
         onScale=obj===freqFace;
         if(!onScale&&obj.parent!==rotor)return null;
         if(!onScale)planeY=dialFaceY-.138;
@@ -410,6 +557,10 @@
     function setE(q,show){
       const caught=q.collected===true,can=show&&q.emitted===true,k=q.kMax??0,volt=q.params.reverseVoltage;
       const n=can?Math.max(1,Math.round(NE*q.params.flux*.01)):0;
+      // Normalize the axial transit time in a uniform retarding field.
+      // The transverse offsets only separate schematic paths. The core's
+      // exact comparison alone decides which trajectories reach the ring.
+      const finalSpeed=caught&&k>0?Math.sqrt(clamp(1-volt/k,0,1)):0;
       const decision=caught?'collector':'returned',lim=caught?1:(volt>0?clamp(k/volt,0,1):0),
         fraction=caught?1:Math.min(.991,lim),tiny=!caught&&(RING-CATH)*fraction<.166;
       Epath.material=Ehead.material=Econtact.material=caught?goodInk:returnInk;
@@ -430,19 +581,20 @@
         if(caught){
           for(let j=0;j<=NS;j++){
             const t=j/NS,arch=Math.sin(t*PI)*.15;
-            path.push(new T.Vector3(x+(RING-x)*t,yy*(1-t)+endY*t+arch,zz*(1-t)+endZ*t+arch*.40));
+            const axial=t*(2-(1-finalSpeed)*t)/(1+finalSpeed);
+            path.push(new T.Vector3(x+(RING-x)*axial,yy*(1-t)+endY*t+arch,zz*(1-t)+endZ*t+arch*.40));
           }
         }else{
           for(let j=0;j<=NS;j++){
             const t=j/NS;
-            path.push(new T.Vector3(x+(reach-x)*Math.sin(t*PI*.5),yy+.19*t,zz+.03*t));
+            path.push(new T.Vector3(x+(reach-x)*t*(2-t),yy+.19*t,zz+.03*t));
           }
           for(let j=1;j<=NS;j++){
             const t=j/NS,y=turn.y+.21*t,z=turn.z-.18*t;
             // Points return to the curved surface at their actual landing
             // radius, not to the x value of a different point of the metal.
             const landing=cathodeFace(Math.hypot(y,z))+.001;
-            path.push(new T.Vector3(landing+(reach-landing)*Math.cos(t*HALF),y,z));
+            path.push(new T.Vector3(landing+(reach-landing)*(1-t*t),y,z));
           }
         }
         const width=i===0?.030:.022;
@@ -463,7 +615,7 @@
       Epath.count=used;Ehead.count=tips;
       electrons.userData={emitted:q.emitted,collected:caught,visibleSymbols:n,
         outcome:q.emitted?decision:'none',maximumK:k===0?q.kMax:k,repeatFluxOnly:q.params.flux,falseCurrentReading:false,
-        visibleReturnTooShort:n>0&&tiny,paths:sampleRoutes,modelUniformRetardingIllustration:true};
+        visibleReturnTooShort:n>0&&tiny,paths:sampleRoutes,modelUniformRetardingIllustration:true,stoppingRelation:q.stoppingRelation};
       Epath.instanceMatrix.needsUpdate=Ehead.instanceMatrix.needsUpdate=Econtact.instanceMatrix.needsUpdate=Emark.instanceMatrix.needsUpdate=true;
     }
     function visualMotion(ms){
@@ -510,6 +662,29 @@
     let w=1,h=1,pixel=0,dead=false,last=null,oldPhotons=null,oldElectrons=null,previousCard=null,previousBand=null;
     function fit(o){
       const c=o.camera??{},aspect=w/h;
+      const terminal=o.terminalPlate&&poleFaces.find(p=>p.key===o.terminalPlate);
+      if(terminal){
+        // Inspect this same engraving with its feedthrough, neck and supporting shoe.
+        // No duplicate text, no change to the apparatus, circuit or particle state.
+        const mark=terminal.mark,centre=mark.getWorldPosition(new T.Vector3());
+        centre.x-=Math.sign(centre.x)*.72;centre.y+=1.46;
+        const normal=new T.Vector3(0,0,1).transformDirection(mark.matrixWorld);
+        cam.position.copy(centre).addScaledVector(normal,52);cam.up.set(0,1,0);cam.lookAt(centre);cam.updateMatrixWorld(true);
+        const F=Math.max(1.98,2.32/aspect);
+        cam.top=F;cam.bottom=-F;cam.left=-F*aspect;cam.right=F*aspect;cam.updateProjectionMatrix();
+        captions.visible=false;shade.visible=false;return;
+      }
+      if(o.view==='dial'){
+        // Look squarely at the existing engraved face of the actual lamp.
+        // No duplicate dial, texture overlay or alternate apparatus.
+        const centre=freqFace.getWorldPosition(new T.Vector3()),n=new T.Vector3(0,0,1).transformDirection(freqFace.matrixWorld),
+          up=new T.Vector3(0,1,0).transformDirection(freqFace.matrixWorld);
+        cam.position.copy(centre).addScaledVector(n,52);cam.up.copy(up);cam.lookAt(centre);cam.updateMatrixWorld(true);
+        const F=Math.max(1.02,1.02/aspect);
+        cam.top=F;cam.bottom=-F;cam.left=-F*aspect;cam.right=F*aspect;cam.updateProjectionMatrix();
+        captions.visible=false;shade.visible=false;
+        return;
+      }
       if(o.view==='top'){cam.position.set(0,aim[1]+52,0);cam.up.set(0,0,-1);}
       else if(o.view==='front'||o.view==='side'){cam.position.set(0,aim[1],52);cam.up.set(0,1,0);}
       else{
@@ -556,6 +731,7 @@
       }
     }
     function render(o={}){
+      retireDial();
       const q=o.solution??o.snapshot;
       if(dead||q?.ok!==true||!q.params)return;
       const W=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,H=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
@@ -577,7 +753,7 @@
         }
       }
       visualMotion(o.elapsedMs);
-      const title=labels[q.status]??'理想光电效应',text=readableK(q.kMax);
+      const title=q.stoppingRelation==='equal'?'恰好遏止 · 未收集':labels[q.status]??'理想光电效应',text=readableK(q.kMax);
       const k2=title+'|'+text;
       if(k2!==previousCard){previousCard=k2;print(chart,title,text||'光电子路径为示意',q.status==='emitted-blocked'?'#90583c':'#2f726e');}
       const s=band==='uv'?'紫外不可见':band==='ir'?'红外不可见':'虚拟光束';
@@ -590,13 +766,32 @@
       lightCard.n.userData={band,caption:s,frequencyReadout:freqText,wavelengthNm:nm,hasLight:q.hasLight,unrealColors:true};
       scene.userData={virtualOnly:true,currentIsNotRead:true,status:q.status,noRealVoltageDesign:true,noRealRadiation:true};
       last=q;oldPhotons=showP;oldElectrons=showE;
-      fit(o);renderer.render(scene,cam);dialFitted=true;
+      fit(o);
+      const before=renderer.info?.render?.frame,host=dialSurface();
+      const shot=host&&!drawAuditBroken&&Number.isFinite(before)?{...host,frame:before+1,pose:cam.matrixWorld.elements.slice(),
+        projection:cam.projectionMatrix.elements.slice(),parts:new Map(),seen:new Set(),open:null,ended:false}:null;
+      const audit=shot?auditDraws(shot):null,oldEnd=scene.onAfterRender;
+      let verified=false,restored=false;
+      if(audit){
+        submitting=shot;
+        scene.onAfterRender=function(r,s,c){
+          if(belongs(shot,r,s,c)&&!shot.open&&fullSurface(shot.gl,shot.buffer))shot.ended=true;
+          oldEnd?.apply(this,arguments);
+        };
+      }
+      try{renderer.render(scene,cam);verified=audit?.intact()===true;}
+      finally{submitting=null;scene.onAfterRender=oldEnd;restored=audit?.restore()===true;}
+      const actual=dialSurface(),info=renderer.info?.render;
+      if(verified&&restored&&shot.ended&&actual&&host.gl===actual.gl&&equalArray(host.rect,actual.rect)&&equalArray(host.buffer,actual.buffer)&&
+        info?.frame===shot.frame&&info.triangles>0&&sameView(shot)){
+        dialFitted={...actual,frame:info.frame,view:o.view,terminal:o.terminalPlate??null,pose:shot.pose,projection:shot.projection,parts:shot.parts};
+      }
     }
     function destroy(){
       if(dead)return;dead=true;owned.forEach(x=>x.dispose());owned.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=old??'';
     }
-    return Object.freeze({render,destroy,frequencyPoint});
+    return Object.freeze({render,destroy,frequencyPoint,retireDial,terminalAt});
   }
   return Object.freeze({create,defaults,lightBand,cathodeFace,cathodeX:CATH,collectorX:RING});
 });

@@ -8,4 +8,6 @@
 
 Ask: what about e=0.5? With other parameters unchanged, post-collision kinetic energy is 0.25 J. This is an ideal frictionless horizontal-track model, not real impact measurement; a loss of kinetic energy is not disappearance of total energy, nor does equal velocity prove physical adhesion.
 
+**Follow-up:** Set A to 2 kg and +1 m/s, B to 1 kg and −2 m/s; apply and reset. Compare 速度箭 m/s (velocity arrows), then switch the same arrows to 动量箭 kg·m/s (momentum arrows). B’s speed arrow is twice A’s length, but the momentum arrows are equal and opposite (+2 and −2 kg·m/s). Total momentum remains zero. Each cart momentum is mass times velocity, not a new physical measurement. Compare arrow lengths within one quantity and its shared scale.
+
 [Back to teaching cards](README.en.md) · [简体中文](cart-zero-momentum.zh.md)

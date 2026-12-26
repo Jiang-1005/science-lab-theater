@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {PendulumPeriodCore:C,PendulumPeriodEvidence:E,PendulumPeriodStage:G}=globalThis;
-  const ids='pendulum-canvas pendulum-viewport pendulum-diagram view-tools length-a length-b mass-a mass-b length-a-value length-b-value mass-a-value mass-b-value clock-a clock-b laps-a laps-b period-a period-b meter-a meter-b pendulum-note run reset speed view-front view-top zoom-out zoom-in other-conditions release-angle finite-release angle-b-label angle-b angle-b-value'.split(' ');
+  const ids='pendulum-canvas pendulum-viewport pendulum-diagram view-tools length-a length-b mass-a mass-b length-a-value length-b-value mass-a-value mass-b-value clock-a clock-b laps-a laps-b period-a period-b meter-a meter-b pendulum-note run reset speed view-front view-top zoom-out zoom-in other-conditions release-angle finite-release angle-a-label angle-a angle-a-value angle-b-label angle-b angle-b-value'.split(' ');
   const e=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   const canvas=e['pendulum-canvas'],viewport=e['pendulum-viewport'],diagram=e['pendulum-diagram'],tools=e['view-tools'],note=e['pendulum-note'];
   if(!C||!E||!canvas||!viewport||!e.run){if(note)note.textContent='教具未完整加载，请刷新。';return;}
@@ -10,16 +10,20 @@
   const inputs=[['length-a','lengthA','m'],['length-b','lengthB','m'],['mass-a','massA','kg'],['mass-b','massB','kg']];
   const title='同向经过最低点，才算一次完整摆动。';
   const finite=()=>solution.model.kind==='ideal-finite-angle';
+  const solveFor=(params,prior=solution,angleB=prior.b.angleDeg)=>prior.model.kind==='ideal-finite-angle'?
+    C.solveIndependent(params,prior.a.angleDeg,angleB):C.solve(params);
   let camera={...front},view='front',solution=C.solve(C.DEFAULTS),frame=C.sample(solution,0),stage=null,retained=null,drag=null;
-  let simTime=0,speed=1,running=false,next=null,last=null,presented=false;
-  let contextEpoch=0,restoreWanted=false,angleDetail=false;
+  let simTime=0,speed=1,running=false,next=null,last=null,presented=false,pageAway=false;
+  let contextEpoch=0,restoreWanted=false,angleDetail=false,angleStation='B';
   let nativePending=false,nativeRetry=null,nativeBudget=0;
-  const angleView=document.getElementById('view-b-angle'),signedReading=document.getElementById('pendulum-b-signed');
+  const angleView=document.getElementById('view-b-angle'),angleViewA=document.getElementById('view-a-angle'),signedA=document.getElementById('pendulum-a-signed'),signedReading=document.getElementById('pendulum-b-signed');
   function presentAngle(f){
-    if(!signedReading||!f?.b||!Number.isFinite(f.b.xM)||!Number.isFinite(f.b.downM)||!(f.b.downM>0))return;
-    // Use the same presented bob displacement as the rod, not the release setting.
-    const d=Math.round(Math.atan2(f.b.xM,f.b.downM)*1800/Math.PI)/10;
-    set(signedReading,(d>0?'+':d<0?'−':'')+Math.abs(d).toFixed(1)+'°');
+    // Use the same presented bob displacements as the rods, never the settings.
+    for(const [el,bob] of [[signedA,f?.a],[signedReading,f?.b]]){
+      if(!el||!bob||!Number.isFinite(bob.xM)||!Number.isFinite(bob.downM)||!(bob.downM>0))continue;
+      const d=Math.round(Math.atan2(bob.xM,bob.downM)*1800/Math.PI)/10;
+      set(el,(d>0?'+':d<0?'−':'')+Math.abs(d).toFixed(1)+'°');
+    }
   }
   const set=(el,s)=>{s=String(s??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,s)=>{s=String(s??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
@@ -44,7 +48,7 @@
   }
   function previewLength(a){
     if(lengthHold!==a||a.preview.params[a.track.key]===a.want)return;
-    const next=a.want===a.track.first?a.start:C.solve({...a.start.paramsExact,[a.track.key]:a.want},finite(),a.start.b.angleDeg);
+    const next=a.want===a.track.first?a.start:solveFor({...a.start.paramsExact,[a.track.key]:a.want},a.start);
     if(!next.ok){abortLength(true);return;}
     a.preview=next;a.frame=C.sample(next,0);updateControls(true);
     if(!render()||a.track.lengthAt(a.x,a.y)===null){abortLength(true);return;}
@@ -76,7 +80,7 @@
     const a=releaseHold;if(!a)return;
     releaseHold=null;if(a.raf!=null)cancelAnimationFrame(a.raf);
     try{if(canvas.hasPointerCapture?.(a.id))canvas.releasePointerCapture(a.id);}catch(_){}
-    e['angle-b'].value=String(solution.b.angleDeg??a.start.b.angleDeg);updateControls(false);labels();if(redraw)render();
+    e['angle-'+a.key].value=String(solution[a.key].angleDeg??a.start[a.key].angleDeg);updateControls(false);labels();if(redraw)render();
   }
   function beginRelease(p){
     if(releaseHold){if(releaseHold.id!==p.pointerId)abortRelease(true);return true;}
@@ -84,18 +88,20 @@
       p.ctrlKey||p.altKey||p.metaKey||!Number.isFinite(p.pointerId)||!Number.isFinite(p.timeStamp))return false;
     const pick=stage.openBobRelease?.(solution,p.clientX,p.clientY,p.pointerType==='touch');if(!pick)return false;
     try{canvas.setPointerCapture(p.pointerId);if(!canvas.hasPointerCapture(p.pointerId))return false;}catch(_){return false;}
-    releaseHold={id:p.pointerId,kind:p.pointerType,start:solution,preview:solution,frame,track:pick,t:p.timeStamp,
-      x:p.clientX,y:p.clientY,want:solution.b.angleDeg,stage,raf:null,moved:false};
+    const key=pick.id==='A'?'a':'b';
+    releaseHold={id:p.pointerId,kind:p.pointerType,start:solution,preview:solution,frame,track:pick,t:p.timeStamp,key,
+      x:p.clientX,y:p.clientY,want:solution[key].angleDeg,stage,raf:null,moved:false};
     canvas.focus?.({preventScroll:true});p.preventDefault();return true;
   }
   function previewRelease(a){
-    if(releaseHold!==a||a.preview.b.angleDeg===a.want)return;
-    const next=a.want===a.start.b.angleDeg?a.start:C.solve(a.start.paramsExact,true,a.want);
+    if(releaseHold!==a||a.preview[a.key].angleDeg===a.want)return;
+    const next=a.want===a.start[a.key].angleDeg?a.start:a.key==='a'?
+      C.solveIndependent(a.start.paramsExact,a.want,a.start.b.angleDeg):solveFor(a.start.paramsExact,a.start,a.want);
     if(!next.ok){abortRelease(true);return;}
-    a.preview=next;a.frame=C.sample(next,0);e['angle-b'].value=String(a.want);updateControls(false);
+    a.preview=next;a.frame=C.sample(next,0);e['angle-'+a.key].value=String(a.want);updateControls(false);
     if(!render()||a.track.angleAt(a.x,a.y)===null){abortRelease(true);return;}
-    attr(e['meter-b'],'x',a.frame.b.xM);attr(e['meter-b'],'down',a.frame.b.downM);
-    set(note,'A 5°、B '+a.want+'°；松开设定，点开始计时。');
+    attr(e['meter-'+a.key],'x',a.frame[a.key].xM);attr(e['meter-'+a.key],'down',a.frame[a.key].downM);
+    set(note,'A '+next.a.angleDeg+'°、B '+next.b.angleDeg+'°；松开设定，点开始计时。');
   }
   function moveRelease(p,up){
     const a=releaseHold;if(!a||a.id!==p.pointerId)return;
@@ -109,13 +115,13 @@
     // the narrow stage. Use its angular detent too; don't lower the ball's slop.
     const intentional=a.track.dialHandle?travel>=.85&&Math.abs(theta-a.track.first)>=.55:travel>=(a.kind==='touch'?2.5:1.25);
     if(a.moved||intentional){
-      a.moved=true;a.want=Math.min(15,Math.max(5,Math.round(a.start.b.angleDeg+theta-a.track.first)));
+      a.moved=true;a.want=Math.min(15,Math.max(5,Math.round(a.start[a.key].angleDeg+theta-a.track.first)));
     }
     p.preventDefault();
     if(up){
       if(a.raf!=null)cancelAnimationFrame(a.raf);a.raf=null;previewRelease(a);if(releaseHold!==a)return;
       const next=a.preview,pose=a.frame;abortRelease();solution=next;frame=pose;updateControls(true);labels();render();
-    }else if(a.raf==null&&a.preview.b.angleDeg!==a.want){
+    }else if(a.raf==null&&a.preview[a.key].angleDeg!==a.want){
       a.raf=requestAnimationFrame(()=>{a.raf=null;if(releaseHold===a){if(a.track.angleAt(p.clientX,p.clientY)===null)abortRelease(true);else previewRelease(a);}});
     }
   }
@@ -127,12 +133,15 @@
       e[id].setAttribute('aria-valuetext',x.toFixed(2)+(u==='m'?' 米':' 千克'));
     }
     if(entered)e['release-angle'].value=finite()?'finite':'small';
-    const degrees=finite()?(releaseHold?.preview||solution).b.angleDeg:e['angle-b'].valueAsNumber;
-    if(entered&&finite())e['angle-b'].value=String(degrees);
-    e['angle-b-label'].hidden=e['angle-b'].hidden=!finite();
-    set(e['angle-b-value'],degrees+'°');
-    set(e['finite-release'],'A 5° / B '+degrees+'°（有限角度）');
-    e['angle-b'].setAttribute('aria-valuetext',degrees+' 度');
+    if(angleViewA)angleViewA.hidden=!finite();tools.dataset.finite=String(finite());
+    const angleA=finite()?(releaseHold?.preview||solution).a.angleDeg:e['angle-a'].valueAsNumber,
+      degrees=finite()?(releaseHold?.preview||solution).b.angleDeg:e['angle-b'].valueAsNumber;
+    for(const [k,n] of [['a',angleA],['b',degrees]]){
+      if(entered&&finite())e['angle-'+k].value=String(n);
+      e['angle-'+k+'-label'].hidden=e['angle-'+k].hidden=!finite();
+      set(e['angle-'+k+'-value'],n+'°');e['angle-'+k].setAttribute('aria-valuetext',n+' 度');
+    }
+    set(e['finite-release'],'A '+angleA+'° / B '+degrees+'°（有限角度）');
     set(e.run,running?'暂停':simTime?'继续':'开始计时');
     set(e.speed,speed+'×');
     e.speed.setAttribute('aria-pressed',String(speed===4));
@@ -158,7 +167,7 @@
       if(tilted&&solution.a.length===solution.b.length){
         // Compare exactly what the class can read on the two 0.01 s timers.
         const gap=Math.round(Number(values.b)*100)-Math.round(Number(values.a)*100);
-        set(note,gap?'等摆长，B 的十次计时读数比 A 多 '+(gap/100).toFixed(2)+' 秒。':'两表读数相同，实际模拟差值小于 0.01 秒。');
+        set(note,gap?'等摆长，'+(gap>0?'B 的十次计时读数比 A 多 ':'A 的十次计时读数比 B 多 ')+(Math.abs(gap)/100).toFixed(2)+' 秒。':'两表读数相同，实际模拟差值小于 0.01 秒。');
       }
       else if(tilted)set(note,'摆长和释放角都不同，不能只归因于释放角。');
       else if(Math.abs(observed-1)<1e-10)set(note,'同摆长，十次计时相同。');
@@ -169,7 +178,7 @@
       }
       else set(note,'B 的十次用时约为 A 的 '+Number(observed.toFixed(2))+' 倍。');
     } else if(simTime>0&&!frame.a.started&&!frame.b.started)set(note,'等第一次同向过线，计时从零开始。');
-    else set(note,finite()&&solution.b.angleDeg!==5?'A 5°、B '+solution.b.angleDeg+'°；比较振幅时，先设相同摆长。':title);
+    else set(note,finite()&&solution.b.angleDeg!==solution.a.angleDeg?'A '+solution.a.angleDeg+'°、B '+solution.b.angleDeg+'°；比较振幅时，先设相同摆长。':title);
   }
   function flatten(){
     const html=E.renderDiagram(solution,frame);diagram.innerHTML=html;
@@ -182,9 +191,9 @@
   function retryNative(){
     // The running clock already requests its next frame. A paused setup
     // also deserves a short recovery opportunity, never a permanent loop.
-    if(!nativePending||!stage||running||document.hidden||nativeRetry!==null||nativeBudget<=0)return;
+    if(!nativePending||!stage||running||pageAway||document.hidden||nativeRetry!==null||nativeBudget<=0)return;
     nativeRetry=requestAnimationFrame(()=>{
-      nativeRetry=null;if(!nativePending||!stage||running||document.hidden)return;
+      nativeRetry=null;if(!nativePending||!stage||running||pageAway||document.hidden)return;
       nativeBudget--;render();
     });
   }
@@ -203,7 +212,7 @@
   }
   function drawable(){
     const surface=stage?canvas:diagram;
-    if(document.hidden||surface.hidden)return false;
+    if(pageAway||document.hidden||surface.hidden)return false;
     // Use CSS size, not a possibly stale drawing buffer. The Three stage
     // deliberately skips dimensions below 30px without losing its context.
     const b=surface.getBoundingClientRect();
@@ -226,7 +235,7 @@
     if(!drawable()){losePresentation();return false;}
     if(!stage){if(!flatten())return false;presentAngle(frame);return true;}
     try{
-      const active=stage,ok=active.render(lengthHold?.preview||releaseHold?.preview||solution,lengthHold?.frame||releaseHold?.frame||frame,{...camera,allowCrop:camera.zoom>1,angleDetail});
+      const active=stage,ok=active.render(lengthHold?.preview||releaseHold?.preview||solution,lengthHold?.frame||releaseHold?.frame||frame,{...camera,allowCrop:camera.zoom>1,angleDetail,...(angleDetail&&angleStation==='A'?{angleStation:'A'}:{})});
       if(stage!==active)return !stage&&drawable();
       if(ok===false)return fallback();
       if(ok!==true)return pendingDiagram();
@@ -251,12 +260,13 @@
     // delayed move/release; a fresh pointerdown still owns ordinary orbit.
     if(drag)releaseOrbitPointer(drag.id);
     camera={...front,zoom:zoom?camera.zoom:front.zoom};
-    angleDetail=next==='angle';if(angleDetail)camera={yaw:0,pitch:0,zoom:1};
+    angleDetail=next==='angle'||next==='angle-a';angleStation=next==='angle-a'?'A':'B';
+    if(angleDetail)camera={yaw:0,pitch:0,zoom:1};
     if(next==='top')camera.pitch=Math.PI/2;
     pressed(next);render();
   }
-  function pressed(v){view=v;angleView?.setAttribute('aria-pressed',String(angleDetail));e['view-front'].setAttribute('aria-pressed',String(v==='front'));e['view-top'].setAttribute('aria-pressed',String(v==='top'));}
-  function orbit(x,y){if(!stage)return;abortRelease();camera={...camera,yaw:wrap(camera.yaw+x),pitch:wrap(camera.pitch+y)};pressed(angleDetail?'angle':'orbit');render();}
+  function pressed(v){view=v;angleView?.setAttribute('aria-pressed',String(angleDetail&&angleStation==='B'));angleViewA?.setAttribute('aria-pressed',String(angleDetail&&angleStation==='A'));e['view-front'].setAttribute('aria-pressed',String(v==='front'));e['view-top'].setAttribute('aria-pressed',String(v==='top'));}
+  function orbit(x,y){if(!stage)return;abortRelease();camera={...camera,yaw:wrap(camera.yaw+x),pitch:wrap(camera.pitch+y)};pressed(angleDetail?(angleStation==='A'?'angle-a':'angle'):'orbit');render();}
   function zoom(n){if(!stage)return;abortRelease();camera={...camera,zoom:Math.min(1.55,Math.max(.7,Math.round((camera.zoom+n)*100)/100))};render();}
   // Absolute elapsed simulation time resides here, independent of the draw count.
   // A drawable interval consumes time once; speed changes apply only to the remaining elapsed time.
@@ -287,39 +297,46 @@
   }
   function start(){running=true;last=drawable()?performance.now():null;queue();}
   e.run.addEventListener('click',()=>{
+    if(pageAway||document.hidden)return;
     abortRelease();
     if(running)halt();else start();updateControls(false);labels();render();
   });
   e.speed.addEventListener('click',()=>{
+    if(pageAway||document.hidden)return;
     abortRelease();
     if(running)observe(performance.now());else render();
     speed=speed===1?4:1;updateControls(false);labels();
   });
   for(const [id,key] of inputs)e[id].addEventListener('input',()=>{
-    const entered=e[id].value;abortRelease();const v=C.solve({...solution.params,[key]:entered},finite(),solution.b.angleDeg);
+    const entered=e[id].value;abortRelease();const v=solveFor({...solution.params,[key]:entered});
     if(!v.ok){e[id].value=String(solution.params[key]);return;}
     halt();solution=v;simTime=0;frame=C.sample(solution,0);
     // Editing creates a new unmeasured setup; a model never joins data across setups.
     updateControls(true);labels();render();
   });
-  function setAngles(){
-    const enabled=e['release-angle'].value==='finite',angle=e['angle-b'].valueAsNumber;abortRelease();
-    const v=C.solve({...solution.params},enabled,angle);
-    if(!v.ok){e['angle-b'].value=String(solution.b.angleDeg??15);updateControls(true);return;}
+  function setAngles(event){
+    const enabled=e['release-angle'].value==='finite',
+      angleA=releaseHold&&event?.target!==e['angle-a']?solution.a.angleDeg:e['angle-a'].valueAsNumber,
+      angleB=releaseHold&&event?.target!==e['angle-b']?solution.b.angleDeg:e['angle-b'].valueAsNumber;abortRelease();
+    const v=enabled?C.solveIndependent({...solution.params},angleA,angleB):C.solve({...solution.params});
+    if(!v.ok){e['angle-a'].value=String(solution.a.angleDeg??5);e['angle-b'].value=String(solution.b.angleDeg??15);updateControls(true);return;}
     halt();solution=v;simTime=0;frame=C.sample(solution,0);
-    updateControls(true);labels();render();
+    updateControls(true);labels();
+    if(!enabled&&angleDetail&&angleStation==='A'){fixed('front',false);return;}
+    render();
   }
   e['release-angle'].addEventListener('change',setAngles);
-  e['angle-b'].addEventListener('input',()=>{if(finite())setAngles();});
+  for(const k of ['a','b'])e['angle-'+k].addEventListener('input',event=>{if(finite())setAngles(event);});
   e.reset.addEventListener('click',()=>{
     abortRelease();
     // A drag from the previous trial no longer owns the reset view.
     if(drag)releaseOrbitPointer(drag.id);
-    e['angle-b'].value='15';
+    e['angle-a'].value='5';e['angle-b'].value='15';
     halt();solution=C.solve(C.DEFAULTS);simTime=0;speed=1;frame=C.sample(solution,0);
     e['other-conditions'].open=false;updateControls(true);labels();fixed('front',false);
   });
-  angleView?.addEventListener('click',()=>fixed(angleDetail?'front':'angle',false));
+  angleView?.addEventListener('click',()=>fixed(angleDetail&&angleStation==='B'?'front':'angle',false));
+  angleViewA?.addEventListener('click',()=>{if(finite())fixed(angleDetail&&angleStation==='A'?'front':'angle-a',false);});
   e['view-front'].addEventListener('click',()=>fixed('front',false));
   e['view-top'].addEventListener('click',()=>fixed('top'));
   e['zoom-in'].addEventListener('click',()=>zoom(.15));e['zoom-out'].addEventListener('click',()=>zoom(-.15));
@@ -378,6 +395,16 @@
     if(typeof requestAnimationFrame==='function')requestAnimationFrame(resume);else setTimeout(resume,0);
   });
   globalThis.addEventListener?.('blur',()=>abortRelease(true));
+  // Page navigation can precede a visibilitychange. Retire the current
+  // measurement lease now, so an old timestamp cannot pay for the time
+  // spent away (or a late callback before pageshow).
+  globalThis.addEventListener?.('pagehide',()=>{
+    pageAway=true;halt();losePresentation();updateControls(false);labels();
+  });
+  globalThis.addEventListener?.('pageshow',()=>{
+    if(!pageAway)return;
+    pageAway=false;render(); // The teacher explicitly chooses Continue.
+  });
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)abortRelease();
     if(document.hidden&&running){halt();updateControls(false);labels();}

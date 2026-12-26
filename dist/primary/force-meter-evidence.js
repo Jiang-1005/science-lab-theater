@@ -1,13 +1,20 @@
 /* 测力计正面读数。刻度与指针共用同一坐标，不用估读值放针。
  * 数值反馈可选；绘图不决定调零、能否记录、载物过载或误差校正。 */
 (function attach(root, make) {
-  const diagram = make();
+  const diagram = make(root);
   if (typeof module === 'object' && module.exports) module.exports = diagram;
   if (typeof define === 'function' && define.amd) define([], () => diagram);
   if (root) root.ForceMeterEvidence = diagram;
-})(typeof globalThis === 'object' ? globalThis : this, function make() {
+})(typeof globalThis === 'object' ? globalThis : this, function make(root) {
   'use strict';
-  const W = 310, diagramTop = -30, H = 409;
+  // Fixed across all loads, including a valid hook beyond the last printed
+  // tick. An exterior draw rod must not be compressed into the scale tube.
+  const W = 310, diagramTop = -30, H = 752;
+  function mechanism(){
+    const stage=root.ForceMeterStage||(typeof module==='object'&&module.exports&&typeof require==='function'
+      ?require('./force-meter-stage.js'):null);
+    return stage?.frontMechanism??null;
+  }
   const viewBox = [0,diagramTop,W,H].join(' ');
   const zero = 103, full = 278;
   const gauge = {
@@ -154,7 +161,7 @@
     add('</defs><g aria-hidden="true" pointer-events="none" stroke-linecap="round" stroke-linejoin="round" ' +
       'font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, Arial, sans-serif" style="font-variant-numeric:tabular-nums;user-select:none">');
     rect(0,diagramTop,W,H,15,paint('wash'));
-    add('<ellipse cx="152" cy="347" rx="91" ry="5" fill="#327083" opacity=".12" filter="'+paint('footblur')+'"/>');
+    add('<ellipse cx="152" cy="670" rx="91" ry="5" fill="#327083" opacity=".12" filter="'+paint('footblur')+'"/>');
 
     // Outer barrel cap (fixed), focusable controls are rendered separately
     // by the host; SVG only adds the compatible optional pointer hit target.
@@ -171,7 +178,7 @@
     rect(60,326,174,10,5,paint('cap'),'stroke="#76adb4" stroke-width="1.2"');
     line(67,334,225,334,'#608e98',.9);
     // Current range and pitch alone do not reveal the pointer reading.
-    text(167,81,'0–'+range.suffix+' N',15.5,750);
+    text(165,81,'0–'+range.suffix+' N',16.5,750);
     line(231,162,251,162,color.steel,1.15);
     rect(247,145,55,50,7,'#f9fdfd','stroke="#bfd7dc"');
     text(274.5,164,'每小格',12.4,660,color.steel,'text-anchor="middle"');
@@ -182,7 +189,7 @@
       const short = i === 0 || i === range.steps ? 21 : (major ? 16 : 7.6);
       const mark = i===0 ? color.zero : major ? color.ink : color.minor;
       line(172,Y,172+short,Y,mark,major ? 2 : 1.1,'data-tick="'+N(value)+'" data-major="'+major+'"');
-      if (major) text(199,Y+4.7,N(value),13.4,700,mark,'data-tick-label="'+N(value)+'"');
+      if (major) text(199,Y+5.4,N(value),16.5,700,mark,'data-tick-label="'+N(value)+'"');
     }
     // Mechanical zero reference independent of whether the current pointer
     // happens to be at zero. Dashed reference + numeric tick work in grayscale.
@@ -207,16 +214,38 @@
       const d=coils(springStart,springEnd);
       add('<path data-spring-coil="true" d="'+d+'" stroke="#547e8e" stroke-width="3.4" fill="none"/>');
       add('<path d="'+d+'" transform="translate(-.55 -.5)" stroke="#ecfcff" stroke-width="1.1" fill="none"/>');
-      line(115,springEnd,115,pointerY+21,paint('rod'),5.1);
-      const hookY = Math.min(317,pointerY+18);
-      add('<path d="M115 '+fmt(hookY-7)+'v8a6 6 0 1 0 6 6" stroke="#547d89" stroke-width="3.3" fill="none"/>');
-      if (q.attached) {
-        // Symbolic load, no implied mass, no scale readout on the sample.
-        // Keep it distinct from the cursor even at the highest legal indication.
-        line(119,hookY+10,119,hookY+16,'#4c6f76',1.75);
-        rect(103,hookY+15,32,Math.min(15,349-hookY-15),3,paint('mass'),'stroke="#5a7c86"');
-        line(108,hookY+17,130,hookY+17,'#f4ffff',1.3);
+      const rig=mechanism();
+      // If the 3D script itself is missing, still show the correct fixed
+      // shaft extension and an exterior schematic hook. Normal 2D fallback
+      // has the same authored geometry available even without WebGL.
+      const scale=(full-zero)/(rig?.stroke??11.6),hookY=pointerY+(rig?.rodDrop??18.6)*scale;
+      const x=v=>fmt(115+v*scale),y=v=>fmt(hookY-v*scale),unit=v=>fmt(v*scale);
+      // An objectBoundingBox gradient applied to a zero-width SVG line
+      // can vanish. The long real connector must visibly reach its hook.
+      line(115,springEnd,115,y(1.512),'#547c87',4.45,'data-fm-draw-rod="true"');
+      line(114.2,springEnd,114.2,y(1.512),'#d4eef1',1.15);
+      add('<g data-fm-hook-y="'+fmt(hookY)+'">');
+      if(rig){
+        const body=(p,fill,stroke,round=2,drop=0)=>rect(x(-p.r),y(p.y+p.h/2-drop),unit(2*p.r),unit(p.h),round,fill,'stroke="'+stroke+'"');
+        if(q.attached){
+          const drop=rig.loadSeatDrop??0, eye=rig.eye, bottom=Math.min(...rig.weightParts.map(p=>p.y-p.h/2)),
+            top=eye.y+eye.r+eye.t;
+          // Full physical body retains its fixed size. The near-front
+          // projection of the perpendicular eye is seen edge-on.
+          add('<g data-fm-body-top="'+y(top-drop)+'" data-fm-body-bottom="'+y(bottom-drop)+'">');
+          line(115,y(eye.y+eye.r-drop),115,y(eye.y-eye.r-drop),'#607f8c',unit(eye.t*2));
+          body(rig.joint,paint('rod'),'#496c79',.75,drop);
+          for(let k=0;k<rig.weightParts.length;k++)body(rig.weightParts[k],paint(k===0?'mass':'cap'),'#5a7c86',k===0?3:1,drop);
+          add('</g>');
+        }
+        const path=rig.hookPath.map(([u,v],i)=>(i?'L':'M')+x(u)+' '+y(v)).join(' ');
+        add('<path d="'+path+'" stroke="#547d89" stroke-width="'+unit(rig.hookRadius*2)+'" fill="none"/>');
+        body(rig.hookSocket,paint('rod'),'#527885',1);
+      }else{
+        add('<path d="M115 '+y(1.54)+'L'+x(-.43)+' '+y(.18)+'Q'+x(-.40)+' '+y(-.55)+' '+x(.38)+' '+y(-.24)+'L'+x(.40)+' '+y(.38)+'" stroke="#547d89" stroke-width="4.3" fill="none"/>');
+        if(q.attached){const drop=.348807;line(115,hookY,115,y(-.67-drop),'#4c6f76',2.5);rect(92,y(-.76-drop),46,unit(2.33),3,paint('mass'),'stroke="#5a7c86"');}
       }
+      add('</g>');
       add('<g data-pointer="true" data-y="'+pointerY+'">');
       rect(104,pointerY-4.1,22,8.2,2.5,'#d96925','stroke="'+color.needle+'"');
       add('<path d="M123 '+fmt(pointerY-3)+'H158l14 3-14 3h-35Z" fill="'+color.needle+'"/>');
@@ -236,10 +265,10 @@
 
     const statusFill = note ? color.warn : color.focus;
     if (reading) {
-      rect(8,348,294,30,8,'#e8f8f5','stroke="#a9d3cc"');
-      text(155,367,reading.key+' · '+reading.value,12.5,710,color.focus,'text-anchor="middle" data-result="true"');
+      rect(8,685,294,30,8,'#e8f8f5','stroke="#a9d3cc"');
+      text(155,704,reading.key+' · '+reading.value,14.5,710,color.focus,'text-anchor="middle" data-result="true"');
     } else {
-      text(155,366,status,13.4,650,statusFill,'text-anchor="middle" data-meter-note="true"');
+      text(155,703,status,16.5,650,statusFill,'text-anchor="middle" data-meter-note="true"');
     }
     add('</g>');
     if (canAdjust) {

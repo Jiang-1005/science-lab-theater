@@ -74,7 +74,7 @@
 
   function scale(face, kind, which, selected) {
     const isOuter = which === 'outer', radius = radii[which];
-    const x = isOuter ? 62 : 298, name = isOuter ? '外圈' : '内圈';
+    const x = isOuter ? 69 : 291, name = isOuter ? '外圈' : '内圈';
     const limit = face[which], active = selected === limit;
     const ink = active ? face.ink : '#516974', fill = active ? face.wash : '#f8fbfa';
     let s = '<g data-scale="' + which + '" data-selected="' + active + '" fill="' + ink + '">';
@@ -87,11 +87,11 @@
       s += '<text x="' + tx + '" y="' + fmt(Number(ty) + (active ? 6 : 5)) + '">' +
         fmt(limit * i / steps) + '</text>';
     }
-    s += '</g><rect x="' + (x - 54) + '" y="142" width="108" height="68" rx="8" fill="' + fill +
+    s += '</g><rect x="' + (x - 63) + '" y="142" width="126" height="68" rx="8" fill="' + fill +
       '" stroke="' + (active ? ink : '#d4e1e1') + '" stroke-width="' + (active ? 1.55 : 1) + '"/>' +
-      '<text x="' + x + '" y="167" font-size="15" font-weight="' + (active ? 750 : 500) + '">' +
+      '<text x="' + x + '" y="168" font-size="15" font-weight="' + (active ? 750 : 500) + '">' +
       name + ' 0–' + limit + ' ' + kind + '</text>' +
-      '<text x="' + x + '" y="202" font-size="13.5" font-weight="' + (active ? 650 : 450) + '">' +
+      '<text x="' + x + '" y="198" font-size="13.5" font-weight="' + (active ? 650 : 450) + '">' +
       '每格 ' + fmt(limit / steps) + ' ' + kind + '</text>';
     return s + '</g>';
   }

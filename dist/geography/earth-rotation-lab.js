@@ -34,6 +34,8 @@
   const orbitLabel = canvas.getAttribute('aria-label');
   let draft = false, lastStageFrame = 0, settingTime = false, fullTrigger = null, presentedPose = null, pageAway = false;
   const journal = Evidence?.create?.();
+  let saveReceipt = null;
+  const observationKey = () => JSON.stringify(current.paramsExact);
   const fields = placeInput.map(get);
   const guesses = [...document.querySelectorAll('[name=er-guess]')];
   const readouts = [0,1].map((_, i) => {
@@ -168,6 +170,12 @@
     Evidence.render(get('evidence'),{ solution:current, series:comparison, prediction:predicted, checked, records:journal?.getRecords?.() || [], showMethod:false });
   }
   function draw() {
+    // A save/duplicate confirmation belongs to one exact observed time and
+    // site pair; the notebook survives transport, but its confirmation does not.
+    if (saveReceipt !== null && saveReceipt !== observationKey()) {
+      saveReceipt = null;
+      get('evidence-status').textContent = '';
+    }
     const ref = referenceLabel(current);
     get('time-now').value = ref;
     get('time-now').textContent = ref;
@@ -267,7 +275,10 @@
     checkLocks();
     clearError(fault,fields);
     checked = false;
-    get('evidence-status').textContent = '';
+    if (saveReceipt === null || saveReceipt !== observationKey()) {
+      saveReceipt = null;
+      get('evidence-status').textContent = '';
+    }
     draw();
     return true;
   }
@@ -291,6 +302,25 @@
   get('form').addEventListener('submit', e => { e.preventDefault(); applyPlaces(pullPlaces()); });
   get('reset').addEventListener('click', () => { if (applyPlaces({a:C.defaults.a,b:C.defaults.b},true)) seekHours('6'); });
   get('time').addEventListener('input', e => seekHours(e.target.value));
+  get('time').addEventListener('keydown', e => {
+    if (draft || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const up=e.key==='ArrowRight'||e.key==='ArrowUp', down=e.key==='ArrowLeft'||e.key==='ArrowDown';
+    if (!up&&!down&&e.key!=='Home'&&e.key!=='End') return;
+    // This slider's authored step is 0.05 h. Its native thumb rounds a
+    // manually typed fraction before a key press: 5.99 h appears at 6.00.
+    // Step from the actual published reference, so an arrow cannot skip
+    // dawn, solar noon, dusk or the first/last reachable 3-minute mark.
+    if (Number(e.currentTarget.step)!==.05) return;
+    const [head,den]=current.paramsExact.referenceHour.split('/'),[whole,frac='']=head.split('.');
+    const d=den?BigInt(den):10n**BigInt(frac.length),n=den?BigInt(head):BigInt(whole+frac);
+    const perHour=20n,max=24n*perHour,at=n*perHour;
+    let tick=e.key==='Home'?0n:e.key==='End'?max:up?at/d+1n:(at+d-1n)/d-1n;
+    tick=tick<0n?0n:tick>max?max:tick;
+    e.preventDefault();
+    // At an already published endpoint, the old native key changed no
+    // value. Do not unexpectedly cancel playback or a pending interaction.
+    if (tick*d!==at) seekHours(String(tick)+'/'+String(perHour));
+  });
   get('clock-form').addEventListener('submit', e => { e.preventDefault(); if (!draft) seekHours(get('time-input').value); });
   get('time-input').addEventListener('input', () => { releasePolar();cancelPlace(); clock.suspend(); clearError(clockFault,[get('time-input')]); });
   get('speed').addEventListener('change', e => {
@@ -365,6 +395,7 @@
   // primary button. A secondary-button chord is not a new polar angle.
   const polarButtonPointer=e=>e.pointerType==='mouse'||e.pointerType==='pen';
   const polarPressedAlone=e=>!Number.isInteger(e.buttons)||e.buttons===1;
+  const olderPolar=(e,hand)=>Number.isFinite(e.timeStamp)&&Number.isFinite(hand.stamp)&&e.timeStamp<hand.stamp;
   canvas.addEventListener('pointerdown',e=>{
     if(polarHand){
       if(e.pointerId!==polarHand.id||e.isPrimary===false||e.pointerType!==polarHand.kind||
@@ -379,43 +410,70 @@
     clock.suspend();
     const r=canvas.getBoundingClientRect();
     polarHand={id:e.pointerId,kind:e.pointerType,buttonOnly:polarButtonPointer(e),last,exact:current.paramsExact.referenceHour,
-      sum:0,delta:0,sx:e.clientX,sy:e.clientY,width:r.width,height:r.height,left:r.left,top:r.top,active:false};
+      sum:0,delta:0,stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null,
+      sx:e.clientX,sy:e.clientY,width:r.width,height:r.height,left:r.left,top:r.top,active:false};
     try{canvas.focus({preventScroll:true});}catch(_){}
     e.preventDefault();
   });
   function handMove(e){
     const hand=polarHand;
-    if(!hand||e.pointerId!==hand.id)return;
+    if(!hand||e.pointerId!==hand.id||olderPolar(e,hand))return;
     // The physical polar grip must still own capture before consuming an angle.
     // A later move/up can precede the notification that ends the gesture.
     if(canvas.hasPointerCapture?.(hand.id)!==true){releasePolar();return;}
     const release=e.type==='pointerup';
     if(e.isPrimary===false||e.pointerType!==hand.kind||
       (release?Number.isInteger(e.button)&&e.button!==0||hand.buttonOnly&&Number.isInteger(e.buttons)&&e.buttons!==0:
-        hand.buttonOnly&&(!polarPressedAlone(e)||e.button>0||
-          e.getCoalescedEvents?.().some(x=>x.button>0||!polarPressedAlone(x))))){
+        hand.buttonOnly&&(!polarPressedAlone(e)||e.button>0))){
       releasePolar();return;
     }
     const r=canvas.getBoundingClientRect();
     if(!onTop()||Math.abs(r.width-hand.width)>1||Math.abs(r.height-hand.height)>1||Math.abs(r.left-hand.left)>1||Math.abs(r.top-hand.top)>1){releasePolar();return;}
-    const next=stage.polarGrip?.(e.clientX,e.clientY);
-    if(!next){hand.last=null;return;} // no fictitious angle across/outside the pole
-    if(!hand.active&&Math.hypot(e.clientX-hand.sx,e.clientY-hand.sy)<3)return;
-    hand.active=true;
-    const last=hand.last; hand.last=next;
-    if(!last)return;
-    const angle=Math.atan2(last.z*next.x-last.x*next.z,last.x*next.x+last.z*next.z);
-    if(Math.abs(angle)>Math.PI*.85)return; // an isolated near-diameter jump has no known direction
-    hand.sum+=angle;
+    // Only the current contact's ordered native samples have angular
+    // authority. A browser may batch a continuous arc or a trip through
+    // the pole. Evaluate each point against the same submitted polar
+    // camera; don't turn an invalid intermediate crossing into a chord.
+    const path=[];
+    if(!release&&Number.isFinite(hand.stamp)&&Number.isFinite(e.timeStamp)){
+      let stamp=hand.stamp;
+      for(const p of e.getCoalescedEvents?.()??[]){
+        if(p.pointerId!==hand.id||p.pointerType!==hand.kind||p.isPrimary!==true||
+           !Number.isFinite(p.timeStamp)||p.timeStamp<stamp||p.timeStamp>e.timeStamp)continue;
+        if(hand.buttonOnly&&(p.button>0||!polarPressedAlone(p))){releasePolar();return;}
+        stamp=p.timeStamp;path.push(p);
+      }
+    }
+    path.push(e);
+    if(Number.isFinite(e.timeStamp))hand.stamp=e.timeStamp;
+    let consumed=false;
+    for(const p of path){
+      const next=stage.polarGrip?.(p.clientX,p.clientY);
+      if(!next){hand.last=null;continue;} // no fictitious angle across/outside the pole
+      if(!hand.active&&Math.hypot(p.clientX-hand.sx,p.clientY-hand.sy)<3)continue;
+      hand.active=true;
+      const last=hand.last;hand.last=next;
+      if(!last)continue;
+      const angle=Math.atan2(last.z*next.x-last.x*next.z,last.x*next.x+last.z*next.z);
+      if(Math.abs(angle)>Math.PI*.85)continue; // isolated near-diameter jump has no known direction
+      hand.sum+=angle;consumed=true;
+    }
+    // The exact detent advances once after the path has been sampled.
+    // Seeking while iterating would retire the frame used by later rays.
     const delta=Math.round(hand.sum*720/Math.PI);
     if(delta!==hand.delta){
       hand.delta=delta;seekHours(polarTime(hand.exact,delta),true);
     }
-    e.preventDefault();
+    if(consumed)e.preventDefault();
   }
   canvas.addEventListener('pointermove',handMove);
-  canvas.addEventListener('pointerup',e=>{handMove(e);releasePolar(e);});
-  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,releasePolar);
+  canvas.addEventListener('pointerup',e=>{
+    if(polarHand&&e.pointerId===polarHand.id&&olderPolar(e,polarHand))return;
+    handMove(e);releasePolar(e);
+  });
+  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
+    if(polarHand&&e.pointerId===polarHand.id&&olderPolar(e,polarHand))return;
+    releasePolar(e);
+  });
   canvas.addEventListener('blur',()=>releasePolar());
   for(const name of ['blur','pagehide'])window.addEventListener(name,()=>releasePolar());
   canvas.addEventListener('keydown',e=>{
@@ -473,7 +531,12 @@
       (!t.buttonOnly||sitePressedAlone(e)&&!(e.button>0)&&
         !e.getCoalescedEvents?.().some(x=>x.button>0||!sitePressedAlone(x))))&&
     canvas.hasPointerCapture?.(t.id)===true&&t.pose===drawnPose()&&t.pose===presentedPose&&
-    Math.hypot(e.clientX-t.x,e.clientY-t.y)<t.slop&&fingerBox().every((v,i)=>Math.abs(v-t.bc[i])<1);
+    Math.hypot(e.clientX-t.x,e.clientY-t.y)<t.slop&&
+    // A coalesced motion can return within the tap tolerance after a real
+    // excursion. The complete path, not just its last point, owns the tap.
+    !(e.getCoalescedEvents?.()??[]).some(p=>!Number.isFinite(p.clientX)||!Number.isFinite(p.clientY)||
+      Math.hypot(p.clientX-t.x,p.clientY-t.y)>=t.slop)&&
+    fingerBox().every((v,i)=>Math.abs(v-t.bc[i])<1);
   canvas.addEventListener('pointermove',e=>{if(placeTap?.id===e.pointerId&&!validTap(e,placeTap))clearTap();});
   canvas.addEventListener('pointerup',e=>{
     const t=placeTap;if(!t||e.pointerId!==t.id)return;
@@ -539,12 +602,14 @@
   guesses.forEach(el => el.addEventListener('change', () => {
     if (draft || !el.checked) return;
     predicted = el.value; checked = false; checkLocks();
+    saveReceipt = null;
     get('evidence-status').textContent = '';
     evidenceDraw();
   }));
   get('check').addEventListener('click', () => {
     if (draft || !predicted) return;
     checked = true;
+    saveReceipt = null;
     evidenceDraw();
     const result = current.solarNoonReferenceOrder;
     const key = result < 0 ? 'a' : result > 0 ? 'b' : 'same';
@@ -554,12 +619,13 @@
     if (!draft && journal) {
       const old = journal.getRecords().length;
       journal.record(current);
+      saveReceipt = observationKey();
       evidenceDraw(); checkLocks();
       get('evidence-status').textContent = journal.getRecords().length > old ? '已存这个参考时刻和两地读数。' : '记录未增加：可能已经存过或达到上限。';
     }
   });
   get('clear').addEventListener('click', () => {
-    journal?.clear?.(); evidenceDraw(); checkLocks();
+    journal?.clear?.(); saveReceipt = null; evidenceDraw(); checkLocks();
     get('evidence-status').textContent = '已清空课堂记录。';
   });
   get('full').addEventListener('click', async () => {

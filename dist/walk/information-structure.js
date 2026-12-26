@@ -8,6 +8,15 @@ function build(T,p,{w=10.8,d=6.1}={}){
  const L=1.72,R=Math.min(4.50,X-.42),Y0=.76,Y1=2.44,sz0=-1.86,sz1=.68;
  const put=(g,m,n,x=0,y=0,z=0)=>{const o=new T.Mesh(g,m);o.name=n;o.position.set(x,y,z);o.castShadow=!m.transparent;o.receiveShadow=true;root.add(o);return o;};
  const box=(a,b,c,x,y,z,m,n)=>put(new T.BoxGeometry(a,b,c),m,n,x,y,z);
+ // Each original exterior plane is now the outside face of one thin
+ // physical sheet, seated entirely inward in its existing window rebate.
+ // FrontSide still draws one broad glass face from either side, not two
+ // blended copies. No change to the original glass pigment or opacity.
+ const glazing=(width,height,n,x,y,z)=>{
+  const thickness=.010,physical=new T.BoxGeometry(width,height,thickness);
+  physical.translate(0,0,-thickness/2);
+  return put(physical,glass,n,x,y,z);
+ };
  const front=(a,b,c,d0,m,n)=>box(b-a,d0-c,wall,(a+b)/2,(c+d0)/2,Z-wall/2,m,n);
  const side=(a,b,c,d0,m,n)=>box(wall,d0-c,b-a,X-wall/2,(c+d0)/2,(a+b)/2,m,n);
  box(w,.11,d,0,-.063,0,base,'buried workshop floor');
@@ -40,12 +49,12 @@ function build(T,p,{w=10.8,d=6.1}={}){
   place(paneW+.075,.077,.29,mid,Y0-.035,edge,'physically seated exhibition sill');
   place(paneW,.046,.135,mid,Y1-.023,graphite,'supported exhibition window head');
   for(const u of [a+.018,b-.018])place(.036,Y1-Y0,.142,u,midY,graphite,'narrow graphite exhibition jamb');
-  const pane=sideWall?put(new T.PlaneGeometry(paneW-.067,Y1-Y0),glass,'one outward side exhibit glazing',q-.006,midY,mid):put(new T.PlaneGeometry(paneW-.067,Y1-Y0),glass,'one outward front exhibit glazing',mid,midY,q-.006);
+  const pane=sideWall?glazing(paneW-.067,Y1-Y0,'one outward side exhibit glazing',q-.006,midY,mid):glazing(paneW-.067,Y1-Y0,'one outward front exhibit glazing',mid,midY,q-.006);
   if(sideWall)pane.rotation.y=Math.PI/2;
  }
  exhibit(L,R,false);exhibit(sz0,sz1,true);
  // Raised instrument lantern sits over a true hole, with four supporting
- // steel edge beams. Lantern glazing is one separate outward plane per side.
+ // steel edge beams. Each lantern side owns one thin physical glass sheet.
  const ax=-2.42,bx=2.25,az=-1.88,bz=.38;
  const roofStrip=(x1,x2,z1,z2)=>box(x2-x1,rise,z2-z1,(x1+x2)/2,lower+rise/2,(z1+z2)/2,roof,'solid deck strip around real rectangular daylight void');
  roofStrip(-X-.09,ax,-Z-.09,Z+.09);roofStrip(bx,X+.09,-Z-.09,Z+.09);
@@ -68,9 +77,9 @@ function build(T,p,{w=10.8,d=6.1}={}){
   const z=qz+(Qz-qz)*i/3;box(.093,top-bottom,.064,x,(top+bottom)/2,z,graphite,'short end graphite post seated between rails');
  }
  for(const s of [-1,1]){
-  const pane=put(new T.PlaneGeometry(Qx-qx,top-bottom),glass,'one outward long clerestory pane',cx,(bottom+top)/2,s<0?qz:Qz);
+  const pane=glazing(Qx-qx,top-bottom,'one outward long clerestory pane',cx,(bottom+top)/2,s<0?qz:Qz);
   if(s<0)pane.rotation.y=Math.PI;
-  put(new T.PlaneGeometry(Qz-qz,top-bottom),glass,'one outward end clerestory pane',s<0?qx:Qx,(bottom+top)/2,cz).rotation.y=s*Math.PI/2;
+  glazing(Qz-qz,top-bottom,'one outward end clerestory pane',s<0?qx:Qx,(bottom+top)/2,cz).rotation.y=s*Math.PI/2;
  }
  box(Qx-qx+.40,.12,Qz-qz+.37,cx,top+.06,cz,roof,'opaque canopy physically seated on cap rail');
  // A restrained, load-backed exterior sunshade with an explicit offset into

@@ -8,8 +8,9 @@
   const original=Object.freeze({azimuth:344,elevation:-16,zoom:1,allowCrop:false});
   const nf=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,useGrouping:false}), fmt=x=>Math.abs(x)>0&&Math.abs(x)<.001?(x<0?'−':'')+'<0.001':nf.format(x);
   let state=C?.initial(),q=state&&C.snapshot(state);
-  let stage=null,camera={...original},pan={x:0,y:0},view='orbit',mode='sealed',orbit=null,axis=null,drag=null,contextLost=false;
-  let raf=0,scene=0,lastTick=0,lastSaved=-Infinity,fullFrom=null;
+  let stage=null,camera={...original},pan={x:0,y:0},view='orbit',mode='sealed',orbit=null,axis=null,drag=null,gripPinch=null,contextLost=false;
+  let raf=0,scene=0,lastTick=0,lastSaved=-Infinity,fullFrom=null,
+    shownFrame=null,waitingScene=false,sceneTries=0,pageAway=false;
   let dirty=false,running=false,prediction=null,checked=false;
   let history=q?.ok?[q]:[],records=[],stroke=0,cards=[];
   const savedStroke=new WeakMap();
@@ -20,24 +21,32 @@
   }
   const sameGripSurface=(a,b)=>!!a&&!!b&&a.every((x,i)=>Math.abs(x-b[i])<.25);
   function keepGripCapture(surface=gripSurface()){
+    if(gripPinch&&!sameGripSurface(gripPinch.surface,surface)){cancelGrip();return false;}
     if(!drag||sameGripSurface(drag.axis.surface,surface))return true;
     // An old grip movement is not meaningful after its projected surface moves.
     // Keep the already committed physical state and let a new grip choose a new axis.
     cancelGrip();
     return false;
   }
-  function cancelGrip(){
-    if(!drag)return;
-    const {pointer}=drag;drag=null;grip.dataset.dragging='false';
+  function releaseGripPointer(pointer){
     try{if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);}catch(_){}
+  }
+  function cancelGrip(){
+    if(!drag&&!gripPinch)return;
+    const held=drag,pinch=gripPinch;drag=null;gripPinch=null;grip.dataset.dragging='false';
+    if(held)releaseGripPointer(held.pointer);
+    if(pinch)for(const id of pinch.points.keys())releaseGripPointer(id);
     sceneSoon();
   }
   function hideGrip(){
-    cancelGrip();axis=null;
-    if(document.activeElement===grip&&!get('shift').disabled)get('shift').focus({preventScroll:true});
+    // A real camera pinch can move the handle outside the framing. Hiding
+    // a no-longer-visible handle must not retire the two acquired camera fingers.
+    if(drag)cancelGrip();axis=null;
+    if(!gripPinch&&document.activeElement===grip&&!get('shift').disabled)get('shift').focus({preventScroll:true});
     grip.hidden=true;
   }
   function fallback(reason='当前设备未能开启 3D，仍可对照体积和气流。'){
+    shownFrame=null;waitingScene=false;sceneTries=0;
     cancelGrip();orbit?.cancel();hideGrip();
     if(document.activeElement===canvas||sceneControls.includes(document.activeElement))get('shift').focus({preventScroll:true});
     try{stage?.destroy?.();}catch(_){}
@@ -45,6 +54,7 @@
     sceneControls.forEach(n=>{n.disabled=true;});get('angle').textContent='';refreshFlowText(false);
   }
   function openStage(){
+    shownFrame=null;waitingScene=false;sceneTries=0;
     try{stage=S?.create?.(canvas)||null;}catch(err){console.warn('Chest-breathing stage initialization failed.',err);}
     if(!stage){fallback();return;}
     canvas.hidden=false;get('fallback').hidden=true;get('fallback').textContent='';
@@ -67,7 +77,7 @@
   function locateGrip(){
     const surface=gripSurface();
     keepGripCapture(surface);
-    if(!surface){hideGrip();return;}
+    if(!surface||stage.hasGripPresented?.()!==true){hideGrip();return;}
     const origin=stage.project('handle'),end=stage.project('handle-plus-100');
     if(!origin?.visible||!end){hideGrip();return;}
     const dx=end.x-origin.x,dy=end.y-origin.y,span=Math.hypot(dx,dy);
@@ -81,21 +91,41 @@
     axis={x:dx/span,y:dy/span,span:Math.max(14,span),surface};
     grip.style.left=x+'px';grip.style.top=y+'px';grip.hidden=false;
   }
+  function currentFrame(){
+    const p=shownFrame;
+    return !!stage&&!waitingScene&&!canvas.hidden&&!document.hidden&&!pageAway&&
+      p?.owner===stage&&p.solution===q&&p.camera===camera&&p.pan===pan&&p.view===view&&
+      p.mode===mode&&p.flow===get('flow').checked&&stage.hasPresented?.()===true;
+  }
+  function pendingScene(){
+    shownFrame=null;waitingScene=true;cancelGrip();orbit?.cancel();hideGrip();
+    canvas.hidden=true;get('fallback').hidden=false;get('fallback').textContent='三维画面待恢复，仍可对照体积和气流。';
+    get('angle').textContent='';refreshFlowText(false);
+    if(sceneTries<4&&!pageAway&&!document.hidden){sceneTries++;requestScene();}
+  }
   function paint(){
-    if(!stage||document.hidden)return;
+    if(!stage||document.hidden||pageAway)return;
     try{
-      if(stage.render({solution:q,camera,view,mode,pan:view==='orbit'?pan:null,showFlow:get('flow').checked,showStatus:false})===false){fallback();return;}
+      shownFrame=null;canvas.hidden=false;
+      const attempt={owner:stage,solution:q,camera,view,mode,pan,flow:get('flow').checked};
+      const drawn=stage.render({solution:q,camera,view,mode,pan:view==='orbit'?pan:null,showFlow:attempt.flow,showStatus:false});
+      if(drawn===false){fallback();return;}
+      if(drawn!==true){pendingScene();return;}
+      waitingScene=false;shownFrame=attempt;
+      if(!currentFrame()){pendingScene();return;}
+      sceneTries=0;get('fallback').hidden=true;get('fallback').textContent='';
       const deg=n=>Math.round((n+360)%360)%360;
       get('angle').textContent=view==='orbit'?'横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
       locateGrip();refreshFlowText(true);
     }catch(err){console.warn('Chest-breathing stage render failed.',err);fallback();}
   }
-  function sceneSoon(){if(!scene)scene=requestAnimationFrame(()=>{scene=0;paint();});}
+  function requestScene(){if(!scene)scene=requestAnimationFrame(()=>{scene=0;paint();});}
+  function sceneSoon(){sceneTries=0;requestScene();}
   function paintSnapshot(){
     // A model change is already being presented by this callback. Do not
     // leave an older physical state on the canvas until a second RAF.
     if(scene){cancelAnimationFrame(scene);scene=0;}
-    paint();
+    sceneTries=0;paint();
   }
   function flowText(group,belowArrow){
     const dir=group.direction==='zero'?'气道净流量 ':group.direction==='in'?'气道流入 ':'气道流出 ';
@@ -284,7 +314,55 @@
     start();
   });
   const clampDelta=x=>Math.min(C.limits.delta[1],Math.max(C.limits.delta[0],x));
+  const pinchSpan=points=>{const [a,b]=points.values();return Math.max(12,Math.hypot(a.x-b.x,a.y-b.y));};
+  // A second real touch changes the meaning of a physical handle grip.
+  // Keep the first acquired pointer, acquire the second, and hand both to
+  // this camera-only gesture. Never synthesize a new pointerdown or alter
+  // the already committed membrane state.
+  function beginGripPinch(e){
+    const held=drag;
+    if(!held||dirty||!currentFrame()||stage.hasGripPresented?.()!==true||view!=='orbit'||!Orbit?.zoomRange||
+      !Number.isFinite(e.pointerId)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||
+      !sameGripSurface(held.axis.surface,gripSurface())||!canvas.hasPointerCapture(held.pointer)){cancelGrip();return;}
+    try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture(e.pointerId)){cancelGrip();releaseGripPointer(e.pointerId);return;}}
+    catch(_){cancelGrip();releaseGripPointer(e.pointerId);return;}
+    const a={x:held.lastX,y:held.lastY},b={x:e.clientX,y:e.clientY},points=new Map([[held.pointer,a],[e.pointerId,b]]);
+    drag=null;grip.dataset.dragging='false';orbit?.cancel();
+    gripPinch={points,surface:held.axis.surface,span:pinchSpan(points),camera:{...camera},
+      pivot:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+    canvas.focus({preventScroll:true});sceneSoon();
+  }
+  function moveGripPinch(e,up=false){
+    const p=gripPinch,point=p?.points.get(e.pointerId);
+    if(!point)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(dirty||document.hidden||pageAway||canvas.hidden||!stage||waitingScene||!stage.hasPresented?.()||view!=='orbit'||e.pointerType!=='touch'||
+      !sameGripSurface(p.surface,gripSurface())||
+      [...p.points.keys()].some(id=>!canvas.hasPointerCapture(id))||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||
+      (!up&&Number.isInteger(e.buttons)&&!(e.buttons&1))){cancelGrip();return;}
+    point.x=e.clientX;point.y=e.clientY;
+    const span=pinchSpan(p.points),[min,max]=Orbit.zoomRange,requested=p.camera.zoom*span/p.span,
+      z=Math.max(min,Math.min(max,requested));
+    if(z!==camera.zoom)applyCamera({...p.camera,zoom:z,allowCrop:z>1},p.pivot);
+    if(requested<min||requested>max){p.span=span;p.camera={...camera};}
+    // After either finger is released, require a fresh gesture. The other
+    // still-down finger is never reinterpreted as a membrane drag.
+    if(up)cancelGrip();
+  }
   canvas.addEventListener('pointerdown',e=>{
+    if(gripPinch){e.preventDefault();e.stopImmediatePropagation();return;}
+    if(drag?.kind==='touch'&&e.pointerType==='touch'&&e.pointerId!==drag.pointer){
+      e.preventDefault();e.stopImmediatePropagation();beginGripPinch(e);return;
+    }
+    if(!currentFrame()){
+      if(!grip.hidden){const box=grip.getBoundingClientRect();
+        if(Math.hypot(e.clientX-box.left-box.width/2,e.clientY-box.top-box.height/2)<Math.min(box.width,box.height)/2){
+          e.preventDefault();e.stopImmediatePropagation();
+        }
+        hideGrip();
+      }
+      sceneSoon();return;
+    }
     if(!axis||dirty||drag||grip.hidden||grip.disabled||e.button!==0||e.isPrimary===false||e.ctrlKey||!Number.isFinite(e.pointerId)||
       (e.buttons!==undefined&&(!Number.isInteger(e.buttons)||!(e.buttons&1))))return;
     if(!sameGripSurface(axis.surface,gripSurface()))return;
@@ -294,41 +372,53 @@
     // A real grip must never fall through to orbit if capture fails.
     orbit?.cancel();e.preventDefault();e.stopImmediatePropagation();
     try{canvas.setPointerCapture(e.pointerId);if(canvas.hasPointerCapture?.(e.pointerId)===false)return;}catch(_){return;}
-    drag={axis,pointer:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,value:q.params.delta,moved:false,slop:e.pointerType==='touch'?5:3};
+    drag={axis,pointer:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,
+      originDelta:q.params.delta,originExact:q.paramsExact.delta,moved:false,slop:e.pointerType==='touch'?5:3};
     grip.dataset.dragging='true';grip.focus({preventScroll:true});
   },true);
   function moveGrip(e,up=false){
+    if(gripPinch){moveGripPinch(e,up);return;}
     if(!drag||e.pointerId!==drag.pointer)return;
     // Do not change physical volume with a stale or secondary contact.
-    if(dirty||document.hidden||canvas.hidden||!stage||e.isPrimary===false||e.ctrlKey||
+    if(dirty||!currentFrame()||stage.hasGripPresented?.()!==true||e.isPrimary===false||e.ctrlKey||
       (drag.kind!==undefined&&e.pointerType!==undefined&&e.pointerType!==drag.kind)||
       (e.buttons!==undefined&&(!Number.isInteger(e.buttons)||(up?(e.buttons&1)!==0:!(e.buttons&1))))||
       (up&&e.button!==undefined&&e.button!==0)||canvas.hasPointerCapture?.(drag.pointer)===false){cancelGrip();return;}
     if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
     // A release can precede ResizeObserver and still report the new layout.
     if(!keepGripCapture())return;
-    const basis=drag.axis;let along=(e.clientX-drag.x)*basis.x+(e.clientY-drag.y)*basis.y;
+    drag.lastX=e.clientX;drag.lastY=e.clientY;
+    const basis=drag.axis,along=(e.clientX-drag.x)*basis.x+(e.clientY-drag.y)*basis.y;
     if(!drag.moved){
       if(Math.abs(along)<drag.slop)return;
-      along-=Math.sign(along)*drag.slop;drag.moved=true;
+      drag.moved=true;
     }
-    drag.value=clampDelta(drag.value+along*100/basis.span);
-    drag.x=e.clientX;drag.y=e.clientY;
-    shift(Math.round(drag.value),true);e.preventDefault();
+    // Keep the original physical registration. The same symmetric slop
+    // protects the initial contact in either direction, not a permanently
+    // subtracted stroke. Returning the real grip restores the original
+    // diaphragm setting; the independent lung model still evolves.
+    const stroke=Math.sign(along)*Math.max(0,Math.abs(along)-drag.slop);
+    const value=clampDelta(drag.originDelta+stroke*100/basis.span);
+    shift(stroke===0?drag.originExact:Math.round(value),true);e.preventDefault();
   }
   canvas.addEventListener('pointermove',moveGrip);
-  canvas.addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag.pointer){moveGrip(e,true);cancelGrip();}});
+  canvas.addEventListener('pointerup',e=>{
+    if(gripPinch?.points.has(e.pointerId)){moveGripPinch(e,true);return;}
+    if(drag&&e.pointerId===drag.pointer){moveGrip(e,true);cancelGrip();}
+  });
   for(const id of ['pointercancel','lostpointercapture'])canvas.addEventListener(id,e=>{
-    if(drag&&e.pointerId===drag.pointer)cancelGrip();
+    if(drag&&e.pointerId===drag.pointer||gripPinch?.points.has(e.pointerId))cancelGrip();
   });
   grip.addEventListener('keydown',e=>{
-    if(dirty||drag||!stage||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(dirty||drag||gripPinch||!currentFrame()||stage.hasGripPresented?.()!==true||grip.hidden||e.altKey||e.ctrlKey||e.metaKey)return;
     const inc=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;
     if(!inc)return;
     shift(clampDelta(Math.round(q.params.delta)+inc*(e.shiftKey?10:1)),true);e.preventDefault();
   });
-  grip.addEventListener('blur',cancelGrip);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelGrip();orbit?.cancel();stop();}else sceneSoon();});
+  grip.addEventListener('blur',()=>{if(drag)cancelGrip();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){shownFrame=null;cancelGrip();orbit?.cancel();stop();}else sceneSoon();});
+  window.addEventListener('pagehide',()=>{pageAway=true;shownFrame=null;cancelGrip();orbit?.cancel();stop();});
+  window.addEventListener('pageshow',()=>{pageAway=false;sceneSoon();});
   window.addEventListener('blur',()=>{cancelGrip();orbit?.cancel();});
 
   function resetView(){cancelGrip();orbit?.cancel();camera={...original};pan={x:0,y:0};sceneSoon();}
@@ -337,7 +427,7 @@
     if(e.key!=='Home'||!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;
     e.preventDefault();e.stopImmediatePropagation();resetView();
   },true);
-  orbit=Orbit?.mount(canvas,{getCamera:()=>camera,anchorZoom:true,onCamera(n,pivot){
+  function applyCamera(n,pivot){
     if(n.zoom!==camera.zoom){
       const ratio=n.zoom/camera.zoom, reach=Math.max(0,n.zoom-1), rect=pivot?canvas.getBoundingClientRect():null,
         edge=x=>Math.max(-1,Math.min(1,x)),
@@ -349,7 +439,8 @@
       pan={x:move(pan.x,x),y:move(pan.y,y)};
     }
     camera=n;sceneSoon();
-  },enabled:()=>!!stage&&view==='orbit'&&!drag});
+  }
+  orbit=Orbit?.mount(canvas,{getCamera:()=>camera,anchorZoom:true,onCamera:applyCamera,enabled:()=>!!stage&&!waitingScene&&!pageAway&&view==='orbit'&&!drag&&!gripPinch});
   for(const id of views)get(id).addEventListener('click',()=>{
     if(!stage)return;
     cancelGrip();orbit?.cancel();view=id;views.forEach(v=>get(v).setAttribute('aria-pressed',String(v===view)));

@@ -9,6 +9,7 @@ const baseCamera={azimuth:344,elevation:23,zoom:1,allowCrop:false};
 let solution=C.solve(),basis=C.series(),view='orbit',camera={...baseCamera},mode='product',prediction=null,checked=false,conversionPercent=50;
 let stage=S.create(canvas),orbit=null,clock=null,seekSnapshot=null,editingTime=false,thermalTap=null,presentedRunning=false;
 let retainedStage=null,webglEpoch=0,restoreRequested=false,evidenceReceipt=null,fineSymbols=false;
+let pageActive=true,flatReceipt=null;
 const displayDensity=()=>fineSymbols?S.fineDensity(solution):20;
 if(!stage)view='front';
 const notebook=E.create();
@@ -190,6 +191,21 @@ function canPresent(){
   // container. A real visible 2D fallback is still an observation surface.
   return !document.hidden&&hasLayout(viewport)&&hasLayout(stage?canvas:fallback);
 }
+function observationSignature(){
+  return {solution,camera,view,showParticles:$('particles').checked,fineSymbols};
+}
+function observationPresented(){
+  if(!pageActive||!canPresent()||(stage?canvas:fallback).hidden){
+    flatReceipt=null;stage?.retirePresentation?.();return false;
+  }
+  if(stage)return stage.hasPresented?.(observationSignature())===true;
+  return !!(flatReceipt&&flatReceipt.solution===solution&&flatReceipt.showParticles===$('particles').checked&&
+    flatReceipt.fineSymbols===fineSymbols);
+}
+function syncSave(){ $('save').disabled=dirty()||!observationPresented(); }
+function retireObservation(){
+  flatReceipt=null;stage?.retirePresentation?.();retainedStage?.retirePresentation?.();syncSave();
+}
 function observationReady(){
   if(canPresent())return true;
   pauseScene();return false;
@@ -202,7 +218,7 @@ function parkContext(previous){
   cancelThermal();
   const focus=stageFocus(),sample=previous||solution;
   restoreRequested=false;
-  retainedStage=stage||retainedStage;stage=null;
+  retireObservation();retainedStage=stage||retainedStage;stage=null;
   const oldManual=seekSnapshot;
   // The clock's sentTime is only an offered sample. Roll back only an
   // unsuccessful timed draw, never a teacher's exact manual target.
@@ -245,17 +261,21 @@ function scene(previous){
   $('front').setAttribute('aria-pressed',String(!is3D||view==='front'));
   $('angle').textContent=is3D&&view==='orbit'?'横 '+angle(camera.azimuth)+'° · 竖 '+angle(camera.elevation)+'°':'';
   canvas.hidden=!is3D;fallback.hidden=is3D;stageNote.hidden=!$('particles').checked;
-  if(!canPresent())return false;
+  flatReceipt=null;
+  if(!canPresent()){stage?.retirePresentation?.();syncSave();return false;}
   if(is3D){
-    const painted=stage.render({solution,camera,view,showParticles:$('particles').checked,fineSymbols});
+    const painted=stage.render(observationSignature());
     if(painted===false){
-      if(!stage.contextLost())return false;
+      if(!stage.contextLost()){syncSave();return false;}
       const focus=parkContext(previous?.ok?previous:null),visible=scene();
       if(visible&&focus)fallback.focus({preventScroll:true});
       return visible;
     }
-  }else fallback.innerHTML=fallbackDiagram();
-  return true;
+  }else{
+    fallback.innerHTML=fallbackDiagram();
+    if(pageActive&&canPresent()&&!fallback.hidden)flatReceipt=observationSignature();
+  }
+  syncSave();return true;
 }
 const transportSamples=new WeakSet();
 let shownTarget=null,shownTargetExact=null;
@@ -307,7 +327,7 @@ function draw(previous){
   $('check').textContent=checked?'收起理论上限':'核对理论上限';
   $('check').setAttribute('aria-expanded',String(checked&&!d));
   $('conversion-tools').hidden=d||!checked;
-  $('save').disabled=d;$('clear').disabled=d||!saveCount;
+  syncSave();$('clear').disabled=d||!saveCount;
   notebook.render(evidence,{solution,series:basis,mode,prediction,checked:checked&&!d,conversionPercent,interval:syncRuler(records,d)});
 }
 function syncTime(t){
@@ -453,7 +473,7 @@ $('fine-symbols').addEventListener('click',()=>{
 $('check').addEventListener('click',()=>{if(!dirty()&&prediction){checked=!checked;draw();}});
 $('save').addEventListener('click',()=>{
   cancelThermal();
-  if(dirty()||!observationReady())return;
+  if(dirty()||!observationReady()||!observationPresented()){syncSave();return;}
   const r=notebook.record(solution);
   showEvidenceReceipt(r.ok?'已保存两组在这同一时刻的读数。':r.code==='duplicate'?'这个时刻已经保存。':'没有可保存的读数。');draw();
 });
@@ -482,6 +502,9 @@ canvas.addEventListener('pointerdown',e=>{
   if(thermalTap){cancelThermal();return;}
   if(!plainTemperatureTap(e)||!canSetTemp())return;
   const hit=pickTemperature(e);if(!hit)return;
+  // Engraved detents take a primary short contact, not a mouse chord.
+  // A real copper-slider drag retains its existing continuous transaction.
+  if(!hit.drag&&Number.isFinite(e.buttons)&&e.buttons!==1)return;
   const rect=canvas.getBoundingClientRect();
   thermalTap={...hit,p:e.pointerId,x:e.clientX,y:e.clientY,config:solution,view,camera,
     left:rect.left,top:rect.top,w:rect.width,h:rect.height,moved:false,kind:e.pointerType,at:e.timeStamp};
@@ -497,6 +520,25 @@ canvas.addEventListener('pointerdown',e=>{
 function staleThermal(a,e){
   return (a.kind&&e.pointerType&&a.kind!==e.pointerType)||
     (Number.isFinite(a.at)&&Number.isFinite(e.timeStamp)&&e.timeStamp<a.at);
+}
+// A short contact owns the complete reported trajectory. The last point
+// alone can return to the engraved detent after an actual drag excursion.
+function plateContact(a,e,ending=false){
+  const close=p=>Number.isFinite(p.clientX)&&Number.isFinite(p.clientY)&&
+    Math.hypot(p.clientX-a.x,p.clientY-a.y)<3&&p.isPrimary!==false&&
+    !p.shiftKey&&!p.ctrlKey&&!p.altKey&&!p.metaKey;
+  if(!close(e)||(Number.isFinite(e.buttons)&&e.buttons!==(ending?0:1)))return false;
+  let last=a.at;
+  try{
+    for(const sample of e.getCoalescedEvents?.()??[]){
+      if(!close(sample)||(a.kind&&sample.pointerType&&a.kind!==sample.pointerType)||
+        (Number.isFinite(sample.buttons)&&sample.buttons!==1&&!(ending&&sample.buttons===0))||
+        (Number.isFinite(last)&&Number.isFinite(sample.timeStamp)&&sample.timeStamp<last)||
+        (Number.isFinite(e.timeStamp)&&Number.isFinite(sample.timeStamp)&&sample.timeStamp>e.timeStamp))return false;
+      if(Number.isFinite(sample.timeStamp))last=sample.timeStamp;
+    }
+  }catch(_){return false;}
+  return true;
 }
 function dragSample(a,e){
   if(!sameThermal(a)||!canvas.hasPointerCapture?.(a.p)||e.isPrimary===false||e.shiftKey||e.ctrlKey||e.altKey||e.metaKey||
@@ -518,7 +560,11 @@ canvas.addEventListener('pointermove',e=>{
     e.preventDefault?.();return;
   }
   if(e.buttons===0&&e.pointerType!=='touch')canvas.style.cursor=canSetTemp()&&pickTemperature(e)?'pointer':'';
-  if(thermalTap&&e.pointerId===thermalTap.p&&Math.hypot(e.clientX-thermalTap.x,e.clientY-thermalTap.y)>=3)cancelThermal();
+  if(thermalTap&&e.pointerId===thermalTap.p){
+    const a=thermalTap;if(staleThermal(a,e)){cancelThermal();return;}
+    if(!sameThermal(a)||!plateContact(a,e))cancelThermal();
+    else if(Number.isFinite(e.timeStamp))a.at=e.timeStamp;
+  }
 });
 canvas.addEventListener('pointerup',e=>{
   const a=thermalTap;if(!a||a.p!==e.pointerId)return;
@@ -526,12 +572,12 @@ canvas.addEventListener('pointerup',e=>{
     if(!canvas.hasPointerCapture?.(a.p)){cancelThermal();return;}
     if(staleThermal(a,e))return;
     if(Number.isFinite(e.buttons)&&e.buttons!==0){cancelThermal();return;}
-  }
+  }else if(staleThermal(a,e)){cancelThermal();return;}
   if(!plainTemperatureTap(e)||!sameThermal(a)){cancelThermal();return;}
   let b;
   if(a.drag){const value=dragSample(a,e);if(value!==null)b={id:a.id,value};cancelThermal();}
   else{
-    cancelThermal();if(Math.hypot(e.clientX-a.x,e.clientY-a.y)>=3)return;
+    const contact=plateContact(a,e,true);cancelThermal();if(!contact)return;
     b=pickTemperature(e);if(!b||b.id!==a.id||b.rail!==a.rail||b.value!==a.value)return;
   }
   if(!b)return;
@@ -568,8 +614,13 @@ canvas.addEventListener('webglcontextrestored',()=>{
     restoreRequested=true;restoreIfReady();
   });
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseScene();else restoreIfReady();});
-window.addEventListener('blur',pauseScene);window.addEventListener('pagehide',pauseScene);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){pauseScene();retireObservation();}
+  else if(!restoreIfReady())scene();
+});
+window.addEventListener('blur',pauseScene);
+window.addEventListener('pagehide',()=>{pageActive=false;pauseScene();retireObservation();});
+window.addEventListener('pageshow',()=>{pageActive=true;if(!restoreIfReady())scene();});
 const lab=$('lab');
 $('full').addEventListener('click',async()=>{try{await lab.requestFullscreen();$('full-status').textContent='';}catch{$('full-status').textContent='当前窗口无法进入全屏，可用浏览器全屏。';}});
 $('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});});

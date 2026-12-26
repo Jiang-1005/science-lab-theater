@@ -338,7 +338,7 @@
     function helper(o){
       const g=G('digestive-helper-'+o.id,accessory,o.center);
       g.userData.organId=o.id;g.userData.conduit=false;
-      const geometry=new T.SphereGeometry(1,46,32),pts=geometry.attributes.position,vcol=[];
+      const around=46,vertical=32,geometry=new T.SphereGeometry(1,around,vertical),pts=geometry.attributes.position,vcol=[];
       const base=new T.Color(o.id==='liver'?0xb37654:0xd5ab61),
         dark=base.clone().lerp(new T.Color(o.id==='liver'?0x875645:0x9f7845),.34),
         highlight=base.clone().lerp(new T.Color(0xffe2aa),.35),tmp=new T.Color();
@@ -363,7 +363,23 @@
         const extent=Math.max(1,Math.hypot(X,Y,Z));pts.setXYZ(i,X/extent,Y/extent,Z/extent);
         vcol.push(tmp.r,tmp.g,tmp.b);
       }
-      geometry.setAttribute('color',new T.Float32BufferAttribute(vcol,3));geometry.computeVertexNormals();
+      geometry.setAttribute('color',new T.Float32BufferAttribute(vcol,3));
+      // The sculpted helper is one continuous surface. Keep the original UV
+      // duplicates and triangle topology, but accumulate normals from both
+      // sides of the longitude seam and around each shared pole.
+      const originalIndex=geometry.index,stride=around+1;
+      const physical=i=>{
+        const row=Math.floor(i/stride),col=i%stride;
+        return row===0||row===vertical||col===around?row*stride:i;
+      };
+      geometry.setIndex(Array.from(originalIndex.array,physical));
+      geometry.computeVertexNormals();
+      const normal=geometry.attributes.normal;
+      for(let i=0;i<pts.count;i++){
+        const j=physical(i);
+        if(j!==i)normal.setXYZ(i,normal.getX(j),normal.getY(j),normal.getZ(j));
+      }
+      geometry.setIndex(originalIndex);
       const mask=mat(0xffffff,{vertexColors:true,roughness:.57,transparent:true,depthWrite:true});
       helperMaterials.push(mask);
       const shape=mesh('digestive-helper-body-'+o.id,g,geometry,mask);
@@ -442,7 +458,8 @@
     for(const x of [frameBounds.min.x,frameBounds.max.x])for(const y of [frameBounds.min.y,frameBounds.max.y])for(const z of [frameBounds.min.z,frameBounds.max.z]){
       corners.push(new T.Vector3(x,y,z));
     }
-    let selected=null, current, yaw=FRONT.yaw,pitch=FRONT.pitch, dead=false,lost=false,ready=false,sized=null,active=null;
+    let selected=null, current, yaw=FRONT.yaw,pitch=FRONT.pitch, dead=false,lost=false,ready=false,sized=null,active=null,presented=null,parked=false;
+    const touches=new Set();
     const ray=new T.Raycaster(),occlusionRay=new T.Raycaster(), sightDir=new T.Vector3(),foodPos=new T.Vector3();
     let helperViewKey=null,helperObstacles=[];
     const standRight=new T.Vector3(),standUp=new T.Vector3(),standOrigin=new T.Vector3(),
@@ -516,10 +533,40 @@
       }
       for(const m of helperMaterials){m.opacity=.70+.30*frontness;m.depthWrite=frontness>.90;}
     }
+    // Only the same real submitted model and camera may own a physical
+    // organ selection. A missed draw is recoverable; leave the existing
+    // textual organ controls and route state available.
+    const doc=canvas.ownerDocument||root.document;
+    function clearReceipt(){ready=false;presented=null;}
+    function suspendReceipt(){clearReceipt();releasePress();clearTouches();return true;}
+    function surface(rect,gl){
+      if(dead||lost||parked||canvas.hidden===true||doc?.hidden===true||
+         !gl||gl.isContextLost?.()||renderer.domElement!==canvas||
+         ![rect?.left,rect?.top,rect?.width,rect?.height,gl.drawingBufferWidth,gl.drawingBufferHeight].every(Number.isFinite)||
+         rect.width<28||rect.height<28||gl.drawingBufferWidth<=0||gl.drawingBufferHeight<=0)return null;
+      return [rect.width,rect.height,gl.drawingBufferWidth,gl.drawingBufferHeight].join('/');
+    }
+    function hasPresented(){
+      const q=presented,gl=renderer.getContext?.();
+      if(!ready||!q||q.gl!==gl||!q.key||surface(dims(),gl)!==q.key||
+         current!==q.current||yaw!==q.yaw||pitch!==q.pitch||
+         renderer.info?.render?.frame!==q.frame||!(renderer.info?.render?.triangles>0)||
+         !camera.matrixWorld.equals(q.world)||!camera.projectionMatrix.equals(q.lens)){
+        clearReceipt();return false;
+      }
+      return true;
+    }
     function draw(){
-      if(dead||lost||renderer.getContext?.()?.isContextLost?.()||!current)return false;
-      const rect=dims();if(rect.width<28||rect.height<28)return true;
-      fit(rect);scene.updateMatrixWorld(true);
+      clearReceipt();
+      const gl=renderer.getContext?.();
+      if(dead||lost||!gl||gl.isContextLost?.()||!current)return false;
+      const rect=dims();
+      if(parked||doc?.hidden===true||canvas.hidden===true||![rect?.left,rect?.top,rect?.width,rect?.height].every(Number.isFinite)||
+         rect.width<28||rect.height<28)return suspendReceipt();
+      fit(rect);
+      const key=surface(rect,gl);
+      if(!key||renderer.getContext?.()!==gl){sized=null;return suspendReceipt();}
+      scene.updateMatrixWorld(true);
       camera.getWorldDirection(sightDir);marker.getWorldPosition(foodPos);
       const hint=selected&&helperBodies.has(selected)?selected:'pancreas';
       const reveal=selected===hint, viewId=[hint,reveal,Math.round(yaw/3),Math.round(pitch/3)].join('|');
@@ -553,7 +600,14 @@
       }
       marker.userData.foregroundLayers=obstructions.size;
       clearStandAtBead();
-      renderer.render(scene,camera);ready=true;return true;
+      const before=renderer.info?.render?.frame;
+      renderer.render(scene,camera);
+      const frame=renderer.info?.render?.frame;
+      if(!Number.isSafeInteger(before)||!Number.isSafeInteger(frame)||frame<=before||
+         !(renderer.info?.render?.triangles>0)||renderer.getContext?.()!==gl||surface(dims(),gl)!==key)
+        return suspendReceipt();
+      presented={gl,key,frame,current,yaw,pitch,world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
+      ready=true;return true;
     }
     function update(o={}){
       if(dead||lost)return false;
@@ -577,28 +631,45 @@
       return draw();
     }
     function pick(x,y){
-      if(!ready||dead||lost||![x,y].every(Number.isFinite))return null;
+      if(!hasPresented()||![x,y].every(Number.isFinite))return null;
       const r=dims();if(r.width<28||r.height<28||x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
       ray.setFromCamera(new T.Vector2((x-r.left)*2/r.width-1,1-(y-r.top)*2/r.height),camera);
       return ray.intersectObjects(pickSurfaces,false)[0]?.object?.userData?.organId||null;
     }
-    function releasePress(){
+    function releaseCapture(pointer){
+      try{if(canvas.hasPointerCapture?.(pointer)!==false)canvas.releasePointerCapture?.(pointer);}catch(_){}
+    }
+    function holdCapture(pointer){try{canvas.setPointerCapture?.(pointer);}catch(_){}}
+    function releasePress(keepCapture=false){
       const was=active;active=null;
-      if(was)try{if(canvas.hasPointerCapture?.(was.pointer)!==false)canvas.releasePointerCapture?.(was.pointer);}catch(_){}
+      if(was&&!keepCapture)releaseCapture(was.pointer);
       return was;
+    }
+    function clearTouches(){
+      const ids=[...touches];touches.clear();ids.forEach(releaseCapture);
     }
     const rectFields=['left','top','width','height'];
     function samePressFrame(press){
       const r=dims();
-      return ready&&!dead&&!lost&&!renderer.getContext?.()?.isContextLost?.()
-        &&rectFields.every(k=>r[k]===press.rect[k]);
+      return hasPresented()&&rectFields.every(k=>r[k]===press.rect[k]);
     }
     function down(e){
-      if(active||!ready||lost||dead||e.isPrimary===false||e.button!==0||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+      const isTouch=e.pointerType==='touch';
+      if(isTouch){
+        if(touches.has(e.pointerId))return;
+        touches.add(e.pointerId);
+        if(touches.size>1||active){
+          // A second actual contact revokes the current answer/orbit. Keep
+          // touch captures only to learn when this entire contact group ends.
+          if(active)releasePress(active.kind==='touch');
+          holdCapture(e.pointerId);e.preventDefault?.();return;
+        }
+      }else if(touches.size>0)return;
+      if(active||!hasPresented()||e.isPrimary===false||e.button!==0||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
       const rect=dims();
       if(!rectFields.every(k=>Number.isFinite(rect[k]))||rect.width<28||rect.height<28)return;
-      active={pointer:e.pointerId,x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,rect,organ:pick(e.clientX,e.clientY),drag:false};
-      try{canvas.setPointerCapture?.(e.pointerId);}catch(_){}
+      active={pointer:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,rect,organ:pick(e.clientX,e.clientY),drag:false};
+      holdCapture(e.pointerId);
       e.preventDefault?.();
     }
     function drag(press,x,y){
@@ -627,16 +698,33 @@
       const id=was.organ&&pick(e.clientX,e.clientY);
       if(id&&id===was.organ)options.onPick?.(id);
     }
-    const up=e=>end(e,true),cancel=e=>end(e,false);
-    const lose=e=>{e.preventDefault?.();lost=true;ready=false;releasePress();};
+    function finish(e,commit){
+      const retired=touches.delete(e.pointerId);
+      end(e,commit);
+      if(retired)releaseCapture(e.pointerId);
+    }
+    const up=e=>finish(e,true),cancel=e=>finish(e,false),captureLost=e=>end(e,false);
+    // Captured groups normally end on the canvas; a genuine release outside
+    // after capture loss must also retire its tracked id without answering.
+    const outsideEnd=e=>{if(touches.has(e.pointerId)||active?.pointer===e.pointerId)finish(e,false);};
+    const lose=e=>{e.preventDefault?.();lost=true;suspendReceipt();};
     const restore=()=>{lost=false;sized=null;draw();};
-    const hooks={pointerdown:down,pointermove:move,pointerup:up,pointercancel:cancel,lostpointercapture:cancel,
+    const visible=()=>{if(doc?.hidden===true)suspendReceipt();else if(!parked&&!dead&&!lost)draw();};
+    const hide=()=>{parked=true;suspendReceipt();};
+    const show=()=>{parked=false;if(doc?.hidden!==true&&!dead&&!lost)draw();};
+    const hooks={pointerdown:down,pointermove:move,pointerup:up,pointercancel:cancel,lostpointercapture:captureLost,
       webglcontextlost:lose,webglcontextrestored:restore};
     const originalTouch=canvas.style?.touchAction;
     if(canvas.style)canvas.style.touchAction='none';
     for(const [n,fn] of Object.entries(hooks))canvas.addEventListener?.(n,fn);
+    doc?.addEventListener?.('visibilitychange',visible);
+    root.addEventListener?.('pagehide',hide);root.addEventListener?.('pageshow',show);
+    root.addEventListener?.('pointerup',outsideEnd);root.addEventListener?.('pointercancel',outsideEnd);
     function dispose(){
-      if(dead)return;dead=true;ready=false;releasePress();
+      if(dead)return;dead=true;suspendReceipt();
+      doc?.removeEventListener?.('visibilitychange',visible);
+      root.removeEventListener?.('pagehide',hide);root.removeEventListener?.('pageshow',show);
+      root.removeEventListener?.('pointerup',outsideEnd);root.removeEventListener?.('pointercancel',outsideEnd);
       if(canvas.style)canvas.style.touchAction=originalTouch||'';
       for(const [n,fn] of Object.entries(hooks))canvas.removeEventListener?.(n,fn);
       for(const o of bag)o.dispose?.();bag.clear();targets.length=pickSurfaces.length=0;renderer.dispose?.();

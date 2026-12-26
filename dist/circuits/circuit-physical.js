@@ -5,7 +5,7 @@
   const COLORS={R:0x207b71,E:0xd74b36,S:0xb18429,W:0x37759f};
   const height=.42,k=.02,TAP_SLOP=6;
   const trayWidth=18.75,trayDepth=9.9;
-  const seatingBypasses=new WeakSet();
+  const seatingBypasses=new WeakSet(),resistorSeats=new Map();
   const homeAzimuth=338,homeBearing=homeAzimuth*Math.PI/180;
   const benchFrontX=Math.sin(homeBearing),benchFrontZ=Math.cos(homeBearing);
   const p3=(x,y,z)=>({x,y,z});
@@ -150,6 +150,188 @@
       }
     }
   }
+  // Two independent axial components can cross in the schematic while
+  // their ceramic bodies cannot occupy the same place on the real tray.
+  // This is a narrow local seating pass, never an electrical join or a
+  // general solver for a crowded board; only a pair with no other ceramic
+  // collision is eligible. No post/branch identity or nominal value moves.
+  function seatIndependentResistors(branches,pins){
+    const resistors=branches.filter(b=>b.part.t==='R'),solids=branches.filter(b=>b.part.t!=='W');
+    if(resistors.length<2)return;
+    const radius=b=>Math.min(.186,b.length*.166);
+    const shape=(b,core=false)=>({b,half:core?Math.min(b.length*.69,1.08)*.755*.5:b.length*.5,
+      wide:core?radius(b)*Math.cos(Math.PI/36):b.part.t==='R'?radius(b)*1.015:
+        b.part.t==='E'?.52*(.67+.60*Math.min(1,b.length/2.7))*Math.min(1,b.length/1.25):.387*Math.min(1,b.length/2.25)});
+    const span=(s,x,z)=>Math.abs(s.b.ux*x+s.b.uz*z)*s.half+Math.abs(s.b.ux*z-s.b.uz*x)*s.wide;
+    const axes=b=>[[b.ux,b.uz],[-b.uz,b.ux]];
+    const overlap=(a,b,pad)=>[...axes(a.b),...axes(b.b)].every(([x,z])=>
+      Math.abs((b.b.mid.x-a.b.mid.x)*x+(b.b.mid.z-a.b.mid.z)*z)<span(a,x,z)+span(b,x,z)+pad);
+    const separate=(a,b)=>![a.a,a.b].some(n=>n===b.a||n===b.b);
+    const pairs=[],degree=new Map();
+    for(let i=0;i<resistors.length;i++)for(let j=i+1;j<resistors.length;j++){
+      const a=resistors[i],b=resistors[j];
+      if(!separate(a,b)||!overlap(shape(a,true),shape(b,true),-.004))continue;
+      pairs.push([a,b]);for(const s of [a,b])degree.set(s,(degree.get(s)||0)+1);
+    }
+    if(!pairs.length)return;
+    // Repeated renders for a new value, selection, or camera have exactly
+    // the same authored geometry. Cache only the complete physical input,
+    // not the electrical state; an edited post invalidates the key.
+    const key=JSON.stringify([branches.map(b=>[b.part.id,b.part.t,b.a.id,b.b.id,
+      b.a.x,b.a.z,b.b.x,b.b.z,b.mid.x,b.mid.z,b.ux,b.uz,b.length,b.lateral,b.clearance]),
+      [...pins.values()].map(p=>[p.id,p.x,p.z])]);
+    function apply(b,fit){
+      const shift=p=>({...p,x:p.x+fit.dx,z:p.z+fit.dz});
+      b.mid=shift(b.mid);b.left=shift(b.left);b.right=shift(b.right);
+      b.lateral+=fit.v;b.clearance+=fit.raise;
+    }
+    if(resistorSeats.has(key)){
+      for(const fit of resistorSeats.get(key)){const b=branches.find(b=>b.part.id===fit.id);if(b)apply(b,fit);}
+      return;
+    }
+    const seats=[];
+    const point=(b,p)=>[(p.x-b.mid.x)*b.ux+(p.z-b.mid.z)*b.uz,p.y-height,
+      -(p.x-b.mid.x)*b.uz+(p.z-b.mid.z)*b.ux];
+    const insideBoard=s=>Math.abs(s.b.mid.x)+span(s,1,0)<trayWidth*.5-.04&&
+      Math.abs(s.b.mid.z)+span(s,0,1)<trayDepth*.5-.04;
+    const nodeClear=(s,p)=>{
+      const [x,,z]=point(s.b,p);
+      return Math.hypot(Math.max(0,Math.abs(x)-s.half),Math.max(0,Math.abs(z)-s.wide))>.220;
+    };
+    // The lead curve used by wire() has the same zero-bias smoothstep
+    // centreline and raised interior. Test that centreline's small swept
+    // clearance against the original solid bodies before relocating.
+    function paths(b){
+      return [[b.a,b.left],[b.right,b.b]].map(([a,z])=>{
+        const lift=Math.max(Math.abs(z.y-a.y)*.26+.04,cap(.17+b.clearance,.09,1.42));
+        const out=[],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+        for(let i=0;i<=40;i++){
+          const t=i/40,u=t*t*(3-2*t),q=p3(mix(a.x,z.x,u),mix(a.y,z.y,u)+4*lift*t*(1-t),mix(a.z,z.z,u));
+          lo[0]=Math.min(lo[0],q.x);lo[1]=Math.min(lo[1],q.y);lo[2]=Math.min(lo[2],q.z);
+          hi[0]=Math.max(hi[0],q.x);hi[1]=Math.max(hi[1],q.y);hi[2]=Math.max(hi[2],q.z);
+          out.push(q);
+        }
+        out.lo=lo;out.hi=hi;
+        return out;
+      });
+    }
+    function touches(path,s){
+      const y0=s.b.part.t==='R'?-s.wide:-height,y1=s.b.part.t==='R'?s.wide:s.b.part.t==='E'?1.7:1.15;
+      const low=[-s.half-.08,y0-.08,-s.wide-.08],high=[s.half+.08,y1+.08,s.wide+.08];
+      const x=s.b.mid.x,z=s.b.mid.z,rx=span(s,1,0)+.16,rz=span(s,0,1)+.16;
+      if(path.hi[0]<x-rx||path.lo[0]>x+rx||path.hi[2]<z-rz||path.lo[2]>z+rz||
+         path.hi[1]<height+y0-.08||path.lo[1]>height+y1+.08)return false;
+      let a=point(s.b,path[0]);
+      for(let i=1;i<path.length;i++){
+        const b=point(s.b,path[i]);let l=0,h=1;
+        for(let k=0;k<3;k++){
+          const d=b[k]-a[k];
+          if(Math.abs(d)<1e-12){if(a[k]<low[k]||a[k]>high[k]){l=1;h=0;break;}}
+          else{const f=(low[k]-a[k])/d,g=(high[k]-a[k])/d;l=Math.max(l,Math.min(f,g));h=Math.min(h,Math.max(f,g));}
+          if(l>h)break;
+        }
+        if(l<=h)return true;a=b;
+      }
+      return false;
+    }
+    // Compare actual smoothstep polylines by closest segment pairs, with
+    // a margin for the thicker insulating boot and curve tessellation.
+    function pointSegment(p,a,b){
+      const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,u=p.x-a.x,v=p.y-a.y,w=p.z-a.z;
+      const t=cap((x*u+y*v+z*w)/(x*x+y*y+z*z||1),0,1);
+      return (u-x*t)**2+(v-y*t)**2+(w-z*t)**2;
+    }
+    function segmentGap(a,b,c,d){
+      const ux=b.x-a.x,uy=b.y-a.y,uz=b.z-a.z,vx=d.x-c.x,vy=d.y-c.y,vz=d.z-c.z,
+        wx=a.x-c.x,wy=a.y-c.y,wz=a.z-c.z,U=ux*ux+uy*uy+uz*uz,V=vx*vx+vy*vy+vz*vz,
+        uv=ux*vx+uy*vy+uz*vz,uw=ux*wx+uy*wy+uz*wz,vw=vx*wx+vy*wy+vz*wz,D=U*V-uv*uv;
+      let m=Math.min(pointSegment(a,c,d),pointSegment(b,c,d),pointSegment(c,a,b),pointSegment(d,a,b));
+      if(D>1e-15){
+        const s=(uv*vw-V*uw)/D,t=(U*vw-uv*uw)/D;
+        if(s>=0&&s<=1&&t>=0&&t<=1)m=Math.min(m,(wx+s*ux-t*vx)**2+(wy+s*uy-t*vy)**2+(wz+s*uz-t*vz)**2);
+      }
+      return m;
+    }
+    function spaced(one,two){
+      const margin=.150,m2=margin*margin,gap=(l,h,L,H)=>Math.max(0,l-H,L-h);
+      if(gap(one.lo[0],one.hi[0],two.lo[0],two.hi[0])**2+
+        gap(one.lo[1],one.hi[1],two.lo[1],two.hi[1])**2+
+        gap(one.lo[2],one.hi[2],two.lo[2],two.hi[2])**2>=m2)return true;
+      for(let i=1;i<one.length;i++){
+        const a=one[i-1],b=one[i],lx=Math.min(a.x,b.x),hx=Math.max(a.x,b.x),
+          ly=Math.min(a.y,b.y),hy=Math.max(a.y,b.y),lz=Math.min(a.z,b.z),hz=Math.max(a.z,b.z);
+        if(gap(lx,hx,two.lo[0],two.hi[0])**2+gap(ly,hy,two.lo[1],two.hi[1])**2+
+          gap(lz,hz,two.lo[2],two.hi[2])**2>=m2)continue;
+        for(let j=1;j<two.length;j++){
+          const c=two[j-1],d=two[j];
+          if(gap(lx,hx,Math.min(c.x,d.x),Math.max(c.x,d.x))**2+
+            gap(ly,hy,Math.min(c.y,d.y),Math.max(c.y,d.y))**2+
+            gap(lz,hz,Math.min(c.z,d.z),Math.max(c.z,d.z))**2>=m2)continue;
+          if(segmentGap(a,b,c,d)<m2)return false;
+        }
+      }
+      return true;
+    }
+    for(const [a,b] of pairs){
+      if(degree.get(a)!==1||degree.get(b)!==1)continue;
+      const others=solids.filter(q=>q!==b).map(q=>shape(q)),fixedPaths=paths(a);
+      let fit=null,trials=0;
+      function offer(u,v,raises=[0,.12,.24,.36,.48,.60,.75,.90]){
+        const dx=b.ux*u-b.uz*v,dz=b.uz*u+b.ux*v,shifted=p=>({...p,x:p.x+dx,z:p.z+dz});
+        const candidate={...b,mid:shifted(b.mid),left:shifted(b.left),right:shifted(b.right),lateral:b.lateral+v};
+        const s=shape(candidate);
+        if(!insideBoard(s)||[...pins.values()].some(p=>!nodeClear(s,p))||
+          others.some(q=>overlap(s,q,.025))||fixedPaths.some(path=>touches(path,s)))return null;
+        for(const raise of raises){
+          if(++trials>320)return null;
+          candidate.clearance=b.clearance+raise;
+          const leads=paths(candidate);
+          if(leads.some(path=>others.some(q=>touches(path,q)))||
+            leads.some(path=>fixedPaths.some(q=>!spaced(path,q))))continue;
+          return {id:b.part.id,dx,dz,v,raise};
+        }
+        return null;
+      }
+      // An overlapping collinear pair is first separated sideways; looking
+      // for a free seat along the same occupied axis merely wastes a
+      // quadratic lead search. Refine the successful normal interval.
+      const collinear=Math.abs(a.ux*b.uz-a.uz*b.ux)<1e-6&&
+        Math.abs((a.mid.x-b.mid.x)*b.uz-(a.mid.z-b.mid.z)*b.ux)<.05;
+      if(collinear){
+        // A collinear pair normally needs lateral room, not a taller
+        // flexible lead. Prefer its original arch if a safe normal seat
+        // exists; this also avoids needless repeated virtual cable trials.
+        // Search coarse normal intervals first, then refine the earliest
+        // available interval. If none succeeds, keep the bounded full
+        // raised-lead search below; never claim an untested seat.
+        for(let i=1;i<=7&&!fit&&trials<=320;i++){
+          const reach=Math.min(3.2,i*.48);
+          for(const side of [1,-1])if(!fit)fit=offer(0,reach*side,[0]);
+          if(fit){
+            const found=fit,lo=(i-1)*.48;
+            for(let j=1;j<=11;j++){
+              const v=lo+j*.04;if(v>=reach)break;
+              for(const side of [1,-1]){const f=offer(0,v*side,[0]);if(f){fit=f;break;}}
+              if(fit!==found)break;
+            }
+          }
+        }
+      }
+      // For an ordinary crossing retain the small deterministic two-axis
+      // search, with a bounded number of expensive clearance proposals.
+      for(let i=1;i<=40&&!fit&&trials<=320;i++){
+        const reach=i*.08;
+        for(let j=0;j<24&&!fit&&trials<=320;j++){
+          const angle=j*Math.PI/12;fit=offer(reach*Math.sin(angle),reach*Math.cos(angle));
+        }
+      }
+      // A crowded pair with no legal local seat is not given an invented
+      // collision-free result: keep its authored placement unchanged.
+      if(fit){apply(b,fit);seats.push(fit);}
+    }
+    if(resistorSeats.size>=24)resistorSeats.delete(resistorSeats.keys().next().value);
+    resistorSeats.set(key,seats);
+  }
   function arrangeBranches(model,pins){
     const branches=[];
     for(const [index,p] of model.parts.entries()){
@@ -183,6 +365,7 @@
       branches.push(branch);
     }
     seatParallelBanks(branches,pins);
+    seatIndependentResistors(branches,pins);
     return branches;
   }
   function plan(model,previous){
@@ -265,6 +448,105 @@
     }
     return rises;
   }
+  // A collinear overlap of two unrelated, otherwise straight jumpers
+  // has no crossing determinant. Their two insulated tubes still need
+  // separate visible paths. Keep the solver's endpoints and the existing
+  // rise/normal crossing rule; use only the authored flexible-span bias.
+  function jumperBiases(branches,rises){
+    const candidates=branches.filter(b=>b.part.t==='W'&&b.lateral===0);
+    const bows=new Map(),pairs=[],degree=new Map();
+    const cross=(ax,az,bx,bz)=>ax*bz-az*bx,clear=.15;
+    for(let i=0;i<candidates.length;i++)for(let j=i+1;j<candidates.length;j++){
+      const a=candidates[i],b=candidates[j];
+      if(a.a===b.a||a.a===b.b||a.b===b.a||a.b===b.b)continue;
+      const dx=a.b.x-a.a.x,dz=a.b.z-a.a.z,ex=b.b.x-b.a.x,ez=b.b.z-b.a.z;
+      const len=Math.hypot(dx,dz),other=Math.hypot(ex,ez);
+      if(len<.6||other<.6||Math.abs(cross(dx,dz,ex,ez))>1e-6*len*other||
+         Math.abs(cross(dx,dz,b.a.x-a.a.x,b.a.z-a.a.z))>1e-6*len)continue;
+      const project=p=>((p.x-a.a.x)*dx+(p.z-a.a.z)*dz)/len,
+        l=project(b.a),h=project(b.b);
+      if(Math.min(len,Math.max(l,h))-Math.max(0,Math.min(l,h))<=1e-6)continue;
+      pairs.push([a,b]);degree.set(a,(degree.get(a)??0)+1);degree.set(b,(degree.get(b)??0)+1);
+    }
+    // Do not claim a solution for an arbitrary crowded bundle. Only
+    // independent pairs, each with one collinear overlapping peer, enter
+    // this local clearance pass. All other authored routes remain intact.
+    if(!pairs.some(([a,b])=>degree.get(a)===1&&degree.get(b)===1))return bows;
+    const route=(a,b,rise,bias)=>{
+      const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,flat=Math.hypot(dx,dz);
+      const nx=flat>1e-7?-dz/flat:1,nz=flat>1e-7?dx/flat:0;
+      const bend=cap(bias,-.56,.56)+(flat<1e-7?.15:0),
+        lift=Math.max(Math.abs(dy)*.26+.04,cap(rise,.09,1.42));
+      const points=[],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+      for(let i=0;i<=80;i++){
+        const t=i/80,u=t*t*(3-2*t),ease=16*t*t*(1-t)*(1-t);
+        const v=[a.x+dx*u+nx*bend*ease,a.y+dy*u+4*lift*t*(1-t),a.z+dz*u+nz*bend*ease];
+        points.push(v);for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],v[k]);hi[k]=Math.max(hi[k],v[k]);}
+      }
+      return {points,lo,hi};
+    };
+    const ds=(p,a,b)=>{
+      const x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],u=p[0]-a[0],v=p[1]-a[1],w=p[2]-a[2];
+      const t=cap((u*x+v*y+w*z)/(x*x+y*y+z*z||1),0,1);
+      return (u-t*x)**2+(v-t*y)**2+(w-t*z)**2;
+    };
+    function gap(a,b){
+      const box=a.lo.reduce((n,x,i)=>n+Math.max(0,x-b.hi[i],b.lo[i]-a.hi[i])**2,0);
+      if(box>=clear*clear)return clear;
+      let min=clear*clear;
+      for(const [one,two] of [[a,b],[b,a]])for(const p of one.points){
+        for(let i=1;i<two.points.length;i++)min=Math.min(min,ds(p,two.points[i-1],two.points[i]));
+      }
+      return Math.sqrt(min);
+    }
+    const originalBias=b=>cap(b.lateral*.44,-.55,.55),originalRise=b=>rises.get(b)??(.17+b.clearance);
+    const paths=new Map();
+    for(const b of branches){
+      const lift=.17+b.clearance;
+      paths.set(b,b.part.t==='W'?[route(b.a,b.b,originalRise(b),originalBias(b))]:
+        [route(b.a,b.left,lift,0),route(b.right,b.b,lift,0)]);
+    }
+    function bodyGap(path,b){
+      const a=[b.left.x,0,b.left.z],z=[b.right.x,0,b.right.z];
+      return Math.sqrt(Math.min(...path.points.map(p=>ds([p[0],0,p[2]],a,z))));
+    }
+    const within=path=>path.lo[0]>=-trayWidth/2+.07&&path.hi[0]<=trayWidth/2-.07&&
+      path.lo[2]>=-trayDepth/2+.07&&path.hi[2]<=trayDepth/2-.07;
+    function preserves(b,other,next){
+      if(!within(next))return false;
+      const before=paths.get(b)[0];
+      for(const [third,oldPaths] of paths){
+        if(third===b||third===other)continue;
+        // A previously separated crossing may not become an intersection.
+        // Common jack seating is already owned by the original connector.
+        for(const old of oldPaths)if(gap(next,old)+.002<gap(before,old))return false;
+        if(third.part.t!=='W'){
+          const safe=third.part.t==='E'?1.12:.79;
+          if(bodyGap(next,third)+.002<Math.min(safe,bodyGap(before,third)))return false;
+        }
+      }
+      return true;
+    }
+    for(const [a,b] of pairs){
+      if(degree.get(a)!==1||degree.get(b)!==1||gap(paths.get(a)[0],paths.get(b)[0])>=.108)continue;
+      const sense=a.ux*b.ux+a.uz*b.uz>=0?1:-1;
+      let found=null;
+      for(const size of [.16,.24,.32,.40,.48,.55]){
+        for(const sign of [1,-1]){
+          const u=size*sign,v=u*sense;
+          for(const [x,y] of [[0,v],[u,0],[u,-v]]){
+            const one=route(a.a,a.b,originalRise(a),x),two=route(b.a,b.b,originalRise(b),y);
+            if(gap(one,two)+1e-7<clear||!preserves(a,b,one)||!preserves(b,a,two))continue;
+            found={x,y,one,two};break;
+          }
+          if(found)break;
+        }
+        if(found)break;
+      }
+      if(found){bows.set(a,found.x);bows.set(b,found.y);paths.set(a,[found.one]);paths.set(b,[found.two]);}
+    }
+    return bows;
+  }
   const api={plan,create};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.CircuitPhysical=api;
   function create(opts={}){
@@ -305,7 +587,7 @@
     const overview=new T.Vector3(0,.09,0),centre=overview.clone();
     function queue(){if(active&&!raf)raf=requestAnimationFrame(draw);}
     const stampCentre=new T.Vector3(),extreme=new T.Vector3(),eye=new T.Vector3(),faceEye=new T.Vector3();
-    const lcdByTag=new WeakMap();
+    const lcdByTag=new WeakMap(),postByTag=new WeakMap();
     function projectedBounds(mesh,{min,max}){
       let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity,z0=Infinity;
       for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
@@ -326,6 +608,9 @@
       });
       for(const plate of labelPlates){
         const {scale,position,userData}=plate;
+        const anchor=postByTag.get(plate);
+        if(anchor)position.copy(anchor.origin);
+        if(userData.bridgeDatumY!==undefined)position.y=userData.bridgeDatumY;
         stampCentre.copy(position).applyMatrix4(cam.matrixWorldInverse);
         if(userData.referenceDatum){
           // Only the chosen basis badge must stay immediately readable at
@@ -335,6 +620,21 @@
           scale.set(2.03*multiplier,.64*multiplier,1);
         }
         const halfW=scale.x*userData.width/512,halfH=scale.y*31/80;
+        // Keep the painted edge clear of the actual shared clamping head.
+        // Reset from its authored anchor each frame, including after zoom.
+        if(anchor){
+          eye.copy(anchor.head).applyMatrix4(cam.matrixWorldInverse);
+          if(stampCentre.z>eye.z){
+            const ratio=stampCentre.z/eye.z;
+            const dx=stampCentre.x-eye.x*ratio,dy=stampCentre.y-scale.y/80-eye.y*ratio;
+            const w=halfW+.12*ratio,h=halfH+.12*ratio;
+            if(Math.abs(dx)<w&&Math.abs(dy)<h){
+              if(userData.portOwner)stampCentre.x+=(dx<0?-w:w)-dx;
+              else stampCentre.y+=h-dy;
+              position.copy(stampCentre).applyMatrix4(cam.matrixWorld);
+            }
+          }
+        }
         // Texture canvas y is top-down; its painted centre is pixel 41.
         const y=stampCentre.y-scale.y/80;
         const lower=extreme.set(stampCentre.x-halfW,y-halfH,stampCentre.z).applyMatrix4(cam.projectionMatrix);
@@ -347,6 +647,39 @@
         const lcd=lcdByTag.get(plate);
         if(plate.visible&&lcd&&lcd.worldToLocal(faceEye.copy(cam.position)).z>lcd.boundingBox.max.z)
           plate.visible=!overlaps(projectedBounds(lcd,lcd.boundingBox));
+      }
+      // Preserve every original label's projection first. A bridge datum
+      // may then rise directly above its own jack, only in a clear part of
+      // the same camera view. Edited layouts keep their original datum
+      // height if the alternate position would crowd a real reading/control.
+      const datum=labelPlates.find(p=>p.userData.bridgeDatumY!==undefined);
+      if(datum){
+        const oldY=datum.position.y,oldX=datum.scale.x,oldH=datum.scale.y,oldVisible=datum.visible;
+        const plateBox=p=>{
+          stampCentre.copy(p.position).applyMatrix4(cam.matrixWorldInverse);
+          const z0=stampCentre.z,y=stampCentre.y-p.scale.y/80,
+            halfW=p.scale.x*p.userData.width/512,halfH=p.scale.y*31/80;
+          extreme.set(stampCentre.x-halfW,y-halfH,z0).applyMatrix4(cam.projectionMatrix);
+          const x0=extreme.x,y0=extreme.y;
+          eye.set(stampCentre.x+halfW,y+halfH,z0).applyMatrix4(cam.projectionMatrix);
+          return {x0,y0,x1:eye.x,y1:eye.y,z0};
+        };
+        datum.position.y=oldY+.5;
+        stampCentre.copy(datum.position).applyMatrix4(cam.matrixWorldInverse);
+        const nominal=.64*62/80*h*cam.projectionMatrix.elements[5]/(2*Math.max(.1,-stampCentre.z)),
+          m=cap(19/nominal,.65,2.85);
+        datum.scale.set(2.03*m,.64*m,1);
+        const raised=plateBox(datum),touch=b=>raised.x1>=b.x0&&raised.x0<=b.x1&&raised.y1>=b.y0&&raised.y0<=b.y1,
+          covers=b=>raised.z0>b.z0&&touch(b);
+        const crowded=regions.some(covers)||labelPlates.some(p=>{
+          if(p===datum)return false;
+          if(p.visible&&touch(plateBox(p)))return true;
+          const lcd=lcdByTag.get(p);
+          return !!(lcd&&covers(projectedBounds(lcd,lcd.boundingBox)));
+        });
+        if(crowded||raised.x0<-1||raised.x1>1||raised.y0<-1||raised.y1>1){
+          datum.position.y=oldY;datum.scale.set(oldX,oldH,1);datum.visible=oldVisible;
+        }else datum.visible=true;
       }
     }
     function draw(){
@@ -405,9 +738,53 @@
     }
     function extra(mesh){things.add(mesh);ownDrawList.push(mesh.geometry,mesh.material);return mesh;}
     function at(g,p){g.position.set(p.x,p.y,p.z);return g;}
-    function wire(a,b,c,lift=.24,plugs=false,bias=0){
+    // Give each lead its own seat on the common conductor. Order sockets
+    // by the departing branches, then rotate the fan to minimise bending.
+    function junctions(branches){
+      const fans=new Map(),ends=new Map();
+      for(const b of branches){
+        const pair={};ends.set(b,pair);
+        for(const key of ['a','b']){
+          const pin=b[key],to=b.part.t==='W'?b[key==='a'?'b':'a']:key==='a'?b.left:b.right;
+          const angle=Math.atan2(to.z-pin.z,to.x-pin.x);
+          if(!fans.has(pin))fans.set(pin,[]);
+          fans.get(pin).push({pair,key,angle});
+        }
+      }
+      const shared=new Set();
+      for(const [pin,ports] of fans){
+        const count=ports.length;
+        if(count<2)continue;
+        shared.add(pin);
+        ports.sort((a,b)=>a.angle-b.angle);
+        // When several parallel devices lie on one side, a full circle
+        // sends the two outside boots back through their neighbours.
+        // Start after the largest empty sector and use the occupied arc.
+        const circle=2*Math.PI,radius=.14;
+        let step=circle/count;
+        if(count>4){
+          let gap=0,start=0;
+          for(let i=0;i<count;i++){
+            const next=ports[i].angle-(i?ports[i-1].angle:ports[count-1].angle-circle);
+            if(next>gap){gap=next;start=i;}
+          }
+          ports.push(...ports.splice(0,start));
+          step=Math.min(step,Math.max(Math.PI,circle-gap)/(count-1));
+        }
+        const limit=radius*Math.sin(step/2)/1.36;
+        let x=0,z=0;
+        ports.forEach(({angle},i)=>{x+=Math.cos(angle-step*i);z+=Math.sin(angle-step*i);});
+        const phase=Math.hypot(x,z)<1e-8?ports[0].angle:Math.atan2(z,x);
+        ports.forEach(({pair,key},i)=>{
+          const a=phase+i*step;
+          pair[key]={x:radius*Math.cos(a),y:.495-height,z:radius*Math.sin(a),limit};
+        });
+      }
+      return {ends,shared};
+    }
+    function wire(a,b,c,lift=.24,plugs=false,bias=0,ends){
       if(dist(a,b)<.006&&Math.abs(b.y-a.y)<.012)return null;
-      return passive.lead(a,b,{color:c,rise:lift,lift,plugs,bias,radius:.055});
+      return passive.lead(a,b,{color:c,rise:lift,lift,plugs,bias,ends,radius:.055});
     }
     const glyphCentre=new T.Vector3(),glyphEnd=new T.Vector3(),normal=new T.Vector3(0,0,1),turn=new T.Quaternion();
     function aimBridgeGlyphs(w,h){
@@ -423,15 +800,15 @@
         mark.scale.setScalar(pixel);
       }
     }
-    function bridgeGlyph(id,q,u){
+    function bridgeGlyph(id,q,u,node=false){
       // Flat, outlined chevron: a pure direction symbol, not another wire.
       // Its anchor is exactly the old arrow centre; its dimensions are
       // constant CSS pixels for both polarities and every current value.
       const mark=new T.Group();
-      mark.name=id+'-bridge-direction';mark.position.copy(q);mark.userData.axis=u.clone();
+      mark.name=id+(node?'-junction-direction':'-bridge-direction');mark.position.copy(q);mark.userData.axis=u.clone();
       const outline=[[-7.5,-6.2],[-2,-6.2],[7.5,0],[-2,6.2],[-7.5,6.2],[.15,0]];
       const inset=[[-4.9,-4.7],[-2.15,-4.7],[5.4,0],[-2.15,4.7],[-4.9,4.7],[1.95,0]];
-      for(const [name,pts,color] of [['halo',outline,0xfffdf3],['chevron',inset,0x48216c]]){
+      for(const [name,pts,color] of [['halo',outline,0xfffdf3],['chevron',inset,node?0x075c4d:0x48216c]]){
         const shape=new T.Shape(pts.map(([x,y])=>new T.Vector2(x,y)));
         const g=new T.ShapeGeometry(shape),m=new T.MeshBasicMaterial({color,toneMapped:false,
           polygonOffset:name==='chevron',polygonOffsetFactor:-1,polygonOffsetUnits:-1});
@@ -440,8 +817,11 @@
       }
       things.add(mark);bridgeGlyphs.push(mark);
     }
-    function indicator(b,col,direction,wires,body,parts,bridge){
-      const j=b.part.t==='W'?0:direction>0?1:0,lead=wires[j];
+    function indicator(b,col,direction,wires,body,parts,bridge,post){
+      const touching=b.part.a===post||b.part.b===post;
+      // At a selected junction trace each current on the cable reaching
+      // that physical binding post, using the cable's actual signed tangent.
+      const j=b.part.t==='W'?0:touching&&!bridge?Number(b.part.b===post):direction>0?1:0,lead=wires[j];
       const from=b.part.t==='W'?b.a:j?b.right:b.a,to=b.part.t==='W'?b.b:j?b.b:b.left;
       let arrow;
       if(!lead||dist(from,to)<.66){
@@ -476,6 +856,7 @@
         q.y+=.18;
         // A short or compact lead still uses its own collision-checked 3D arrow.
         if(bridge&&span>2.1)return bridgeGlyph(b.part.id,q,u);
+        if(touching&&span>1.15)return bridgeGlyph(b.part.id,q,u,true);
         arrow=new T.ArrowHelper(u,q.addScaledVector(u,-length/2),length,col,Math.min(.24,length*.43),.17);
       }
       things.add(arrow);ownDrawList.push(arrow.line.material,arrow.cone.material); // Helper geometries are shared.
@@ -503,7 +884,13 @@
       const marked=held??heldSeat?.id,entry=marked&&s.nodes.find(n=>n.id===marked);
       const keep=entry&&!held&&heldSeat&&entry.x===heldSeat.x&&entry.y===heldSeat.y;
       const fallback=entry&&!held&&keep?heldSeat.position:held&&lastPins?.get(held);
-      const q=plan(s,fallback?new Map([[marked,fallback]]):null),rises=jumperRises(q.branches),statuses=solution.ans;
+      const q=plan(s,fallback?new Map([[marked,fallback]]):null),rises=jumperRises(q.branches),bows=jumperBiases(q.branches,rises),statuses=solution.ans;
+      const {ends,shared}=junctions(q.branches);
+      function clearHead(plate,pin){
+        if(plate&&shared.has(pin))postByTag.set(plate,{
+          origin:plate.position.clone(),head:new T.Vector3(pin.x,.60,pin.z)
+        });
+      }
       lastPins=q.pins;
       heldSeat=entry&&(held||keep)?{id:marked,x:entry.x,y:entry.y,position:q.pins.get(marked)}:null;
       for(const b of q.branches){
@@ -514,7 +901,7 @@
         if(p.t==='W'){
           // Each wire is one continuous sheath. Height separates crossings;
           // only the model's terminal identities establish an electrical join.
-          const g=wire(b.a,b.b,focus?0xb06023:color,rises.get(b)??lift,true,cap(b.lateral*.44,-.55,.55));
+          const g=wire(b.a,b.b,focus?0xb06023:color,rises.get(b)??lift,true,bows.get(b)??cap(b.lateral*.44,-.55,.55),ends.get(b));
           if(g){g.userData.factory='passive';attach(g,p.id+'-lead',hit);}wires.push(g);
         } else{
           const partOpts={selected:focus,ohms:p.r,volts:p.v,closed:p.closed};
@@ -527,7 +914,7 @@
             attach(g,p.id+'-body',hit);
           }
           for(const [code,x,y] of [['a',b.a,b.left],['b',b.right,b.b]]){
-            const g=wire(x,y,focus?0xb06023:color,lift,{[code]:true});
+            const g=wire(x,y,focus?0xb06023:color,lift,{[code]:true},0,{[code]:ends.get(b)[code]});
             if(g){g.userData.factory='passive';attach(g,p.id+'-lead-'+code,null,true);}wires.push(g);
           }
           // Nameplates stay sparse; precise branch voltage/current is on the existing inspector.
@@ -536,7 +923,7 @@
           if(plate&&lcd?.boundingBox)lcdByTag.set(plate,lcd);
         }
         const direction=m?.bridgeDirection??(Number.isFinite(m?.i)&&Math.abs(m.i)>1e-8?Math.sign(m.i):0);
-        if(direction)indicator(b,0x075c4d,direction,wires,body,s.parts,m?.bridgeDirection!==undefined);
+        if(direction)indicator(b,0x075c4d,direction,wires,body,s.parts,m?.bridgeDirection!==undefined,selection.selected);
         if(focus){
           const pair=p.t==='W'?[b.a,b.b]:[b.left,b.right];
           pair.forEach((v,i)=>{
@@ -545,15 +932,22 @@
             at(ring,{...v,y:v.y+.20});ring.rotation.x=Math.PI/2;ring.userData.circuitHit=hit;targets.push(ring);
             const plaque=tag(i===0?'A 端':'B 端',p3(v.x,v.y+.62,v.z),'#fdf0da','#684225');
             if(plaque)plaque.userData.portOwner={hit,terminal:p[hit.at]};
+            clearHead(plaque,b[hit.at]);
           });
         }
       }
       for(const a of q.pins.values()){
         const status=solution.sys[a.id],focus=selection.selected===a.id||selection.endpointA===a.id||selection.endpointB===a.id;
-        const obj=passive.terminal({selected:focus,color:status==='short'||status==='conflict'?0xb84538:focus?0xb4782c:0x217d6b});
+        const obj=passive.terminal({selected:focus,shared:shared.has(a),color:status==='short'||status==='conflict'?0xb84538:focus?0xb4782c:0x217d6b});
         if(obj){obj.userData.factory='passive';at(obj,p3(a.x,0,a.z));attach(obj,'node-'+a.id,{key:'node',id:a.id});}
         const label=tag(a.name+(a.reference?' · 基准':''),p3(a.x,a.y+.47,a.z),focus?'#ffe4ba':'#f8fcf4');
-        if(label){label.name=(a.reference?'circuit-reference-label-':'circuit-node-label-')+a.id;label.userData.referenceDatum=a.reference;}
+        if(label){
+          clearHead(label,a);
+          label.name=(a.reference?'circuit-reference-label-':'circuit-node-label-')+a.id;label.userData.referenceDatum=a.reference;
+          // Same topology test used by the physical bridge post clearance.
+          if(a.reference&&s.parts.some(n=>n.t==='S'&&(n.a===a.id||n.b===a.id)&&bridgeMidpoints(s.parts,n.a,n.b)))
+            label.userData.bridgeDatumY=label.position.y;
+        }
       }
       if(selection.drag?.kind==='port'){
         const g=selection.drag,w=point(g),b=q.branches.find(x=>x.part.id===g.id);
@@ -607,6 +1001,11 @@
     }
     function sameKnifeSeat(a,b){
       return !!(a&&b&&a.part===b.part&&a.closed===b.closed&&a.a===b.a&&a.b===b.b);
+    }
+    function knifeTapStayed(p,e){
+      const within=q=>Number.isFinite(q.clientX)&&Number.isFinite(q.clientY)&&
+        Math.hypot(q.clientX-p.x,q.clientY-p.y)<TAP_SLOP;
+      try{return within(e)&&(e.getCoalescedEvents?.()||[]).every(within);}catch(_){return false;}
     }
     function plaqueIsCurrent(owner){
       return owner?.terminal!=null&&snapshot?.selection.selected===owner.hit.id&&
@@ -690,8 +1089,69 @@
     function cancelPort(){
       if(moving?.key==='port'||[...pointers.values()].some(p=>p.exposedDrag&&p.hit?.key==='port'||p.plaque?.owner?.hit?.key==='port'))flush();
     }
+    function cancelNode(){
+      // Entering or leaving the separate join mode retires its node press.
+      // A second touch already converted to camera pinch is not a node drag.
+      if(moving?.key==='node'||[...pointers.values()].some(p=>!p.two&&(p.nodeLease||p.hit?.key==='node'&&p.join)))flush();
+    }
+    // A node movement owns its actual exposed press and authored model.
+    // Its own accepted layout may move while held; another layout, topology,
+    // device, camera, or viewport must not inherit that old press.
+    const nodeModelKey=()=>JSON.stringify(snapshot?.s);
+    function nodeIdentity(q,e){
+      return q.device===e.pointerType&&q.primary===(e.isPrimary!==false)&&
+        Number.isFinite(e.timeStamp)&&e.timeStamp>=q.time;
+    }
+    function nodeFrame(q){
+      const b=canvas.getBoundingClientRect(),entry=snapshot?.s.nodes.find(n=>n.id===q.node.id);
+      return inputAvailable()&&entry===q.node&&snapshot.s===q.s&&nodeModelKey()===q.modelKey&&
+        snapshot.selection.selected===q.selected&&!snapshot.selection.joining&&
+        cameraState===q.camera&&centre.equals(q.centre)&&
+        b.left===q.box[0]&&b.top===q.box[1]&&b.width===q.box[2]&&b.height===q.box[3]&&b.width>=2&&b.height>=2&&
+        r.getContext?.()?.isContextLost?.()!==true&&
+        (q.started?snapshot.selection.drag?.physical&&snapshot.selection.drag.kind==='node'&&snapshot.selection.drag.id===q.node.id:!snapshot.selection.drag);
+    }
+    function makeNodeLease(hit,e){
+      const frame=plaqueFrame,b=canvas.getBoundingClientRect(),angle=O.angles(cameraState),node=snapshot?.s.nodes.find(n=>n.id===hit.id);
+      if(!node||!frame||frame.width!==b.width||frame.height!==b.height||frame.azimuth!==angle.azimuth||
+         frame.elevation!==angle.elevation||frame.zoom!==cameraState.zoom||!frame.centre.equals(centre)||
+         e.isPrimary===false||!['mouse','touch','pen'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||
+         !Number.isFinite(e.timeStamp)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||
+         (e.pointerType==='mouse'?e.buttons!==1:!Number.isFinite(e.buttons)||!(e.buttons&1)))return null;
+      return {node,s:snapshot.s,modelKey:nodeModelKey(),selected:snapshot.selection.selected,device:e.pointerType,
+        primary:e.isPrimary!==false,time:e.timeStamp,camera:cameraState,centre:centre.clone(),box:[b.left,b.top,b.width,b.height],started:false};
+    }
+    function nodeEvent(p,e,release=false){
+      const q=p.nodeLease;
+      if(!nodeIdentity(q,e))return null;
+      return nodeFrame(q)&&canvas.hasPointerCapture?.(e.pointerId)===true&&
+        Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+        (release?e.button===0&&e.buttons===0:q.device==='mouse'?e.buttons===1:Number.isFinite(e.buttons)&&!!(e.buttons&1));
+    }
+    function nodeAfterOwn(q){
+      q.modelKey=nodeModelKey();q.selected=snapshot.selection.selected;
+      return nodeFrame(q);
+    }
+    function beginNode(p,point){
+      moving=p.hit;onDrag?.('start',moving,point);p.nodeLease.started=true;
+      return nodeAfterOwn(p.nodeLease);
+    }
+    function nodeCaptureEnd(p,e,point){
+      if(!p.nodeLease.started&&!beginNode(p,point)){flush();return;}
+      const held=moving;
+      if(held?.key!=='node'||held.id!==p.nodeLease.node.id){flush();return;}
+      pointers.delete(e.pointerId);moving=null;
+      onDrag?.('end',held,point);
+      if(canvas.hasPointerCapture?.(e.pointerId))try{canvas.releasePointerCapture(e.pointerId);}catch{}
+    }
+    function retireChangedNode(){
+      if([...pointers.values()].some(p=>p.nodeLease&&!p.two&&!nodeFrame(p.nodeLease)))flush();
+    }
     canvas.addEventListener('pointerdown',e=>{
       if(!inputAvailable()||e.button!==0||pointers.size===2)return;
+      const heldNode=[...pointers.values()].find(p=>p.nodeLease&&!p.two);
+      if(heldNode&&(pointers.has(e.pointerId)||heldNode.nodeLease.device!=='touch'||
+         e.pointerType!=='touch'||e.isPrimary!==false))return;
       const prepared=rayFor(e),hit=prepared?hitOnRay():null;
       // Cutaway can show a jack from below, but the opaque physical tray
       // still prevents grabbing it. Check the original press ray, not the
@@ -699,7 +1159,10 @@
       const exposedDrag=!!(hit&&['node','port'].includes(hit.key)&&hitOnRay(true));
       const plaque=prepared&&!exposedDrag?pressPlaque(e,hit):null;
       const join=snapshot?.selection.joining,first=join?snapshot.selection.endpointA:null;
-      const p={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,hit,exposedDrag,plaque,join,first,knifeSeat:knifeSeat(hit),moved:false,two:pointers.size>0};
+      const nodePress=!pointers.size&&!join&&exposedDrag&&hit.key==='node';
+      const nodeLease=nodePress?makeNodeLease(hit,e):null;
+      if(nodePress&&!nodeLease)return;
+      const p={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,hit,exposedDrag,plaque,join,first,knifeSeat:knifeSeat(hit),moved:false,two:pointers.size>0,nodeLease};
       pointers.set(e.pointerId,p);if(p.two){
         if(moving){onDrag?.('cancel',moving,null);moving=null;}
         const [a,b]=pointers.values();
@@ -709,16 +1172,32 @@
       try{canvas.setPointerCapture(e.pointerId);}catch{}
       if(!ownedPointer(e.pointerId)){flush();return;}
       canvas.focus({preventScroll:true});e.preventDefault();
+      if(nodeLease&&!nodeEvent(p,e))flush();
     });
     canvas.addEventListener('pointermove',e=>{
       const p=pointers.get(e.pointerId);if(!p)return;
+      if(p.nodeLease&&!p.two){
+        const valid=nodeEvent(p,e);if(valid===null)return;if(!valid){flush();return;}
+        p.nodeLease.time=e.timeStamp;p.lx=e.clientX;p.ly=e.clientY;
+        if(!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<TAP_SLOP)return;
+        const point=toBoard(e);if(!point){flush();return;}
+        if(!p.nodeLease.started&&!beginNode(p,point)){flush();return;}
+        p.moved=true;onDrag?.('move',moving,point);
+        if(!nodeAfterOwn(p.nodeLease))flush();
+        return;
+      }
       if(!ownedPointer(e.pointerId)){flush();return;}
+      // A returned final position is not a stationary knife tap if any
+      // reported move sample left the original tap region. Retire only
+      // the switch actuation right, not ordinary selection or orbit.
+      if(p.knifeSeat&&!knifeTapStayed(p,e))p.knifeSeat=null;
       const d=spread(),dx=e.clientX-p.lx,dy=e.clientY-p.ly;p.lx=e.clientX;p.ly=e.clientY;
       if(pointers.size===2){const n=spread();if(d>5)lens(cameraState.zoom*n/d,pinchSeat);queue();return;}
       if(!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<TAP_SLOP)return;
       if(!p.moved&&!p.two&&!snapshot?.selection.joining){
         const plaque=p.plaque;
-        const start=p.exposedDrag?p.hit:
+        // Direct nodes must pass the node-specific press lease above.
+        const start=p.exposedDrag&&p.hit?.key!=='node'?p.hit:
           plaque&&plaque.frame===plaqueFrame&&plaqueIsCurrent(plaque.owner)?plaque.owner.hit:null;
         if(start){moving=start;onDrag?.('start',moving,toBoard(e,moving.key==='port'));}
       }
@@ -728,6 +1207,15 @@
     });
     canvas.addEventListener('pointerup',e=>{
       const p=pointers.get(e.pointerId);if(!p)return;
+      if(p.nodeLease&&!p.two){
+        const valid=nodeEvent(p,e,true);if(valid===null)return;if(!valid){flush();return;}
+        if(p.moved||Math.hypot(e.clientX-p.x,e.clientY-p.y)>=TAP_SLOP){
+          // A lone exposed node can receive its first or last displacement
+          // in the genuine release event. No wire/part tap owns this branch.
+          const point=toBoard(e);if(!point){flush();return;}
+          nodeCaptureEnd(p,e,point);return;
+        }
+      }
       if(!ownedPointer(e.pointerId)){flush();return;}
       pointers.delete(e.pointerId);
       if(p.two)pinchSeat=null;
@@ -741,7 +1229,7 @@
           p.join===select?.joining&&(!p.join||p.first===select.endpointA)){
           // A keyboard or inspector action can move the knife while held.
           // The release may still hit real metal, but cannot undo that action.
-          const safe=end.operateSwitch&&!sameKnifeSeat(p.knifeSeat,knifeSeat(end))?{...end,operateSwitch:false}:end;
+          const safe=end.operateSwitch&&(!sameKnifeSeat(p.knifeSeat,knifeSeat(end))||!knifeTapStayed(p,e))?{...end,operateSwitch:false}:end;
           onTap?.(safe);
         }
       }
@@ -749,7 +1237,9 @@
     for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
       // An old release may notify after this pointer has been acquired again.
       if(name==='lostpointercapture'&&canvas.hasPointerCapture?.(e.pointerId))return;
-      if(pointers.has(e.pointerId))flush();
+      const p=pointers.get(e.pointerId);
+      if(name==='pointercancel'&&p?.nodeLease&&!p.two&&!nodeIdentity(p.nodeLease,e))return;
+      if(p)flush();
     });
     canvas.addEventListener('wheel',e=>{if(!active||e.ctrlKey||e.metaKey||canvas.ownerDocument.activeElement!==canvas)return;
       e.preventDefault();
@@ -782,14 +1272,17 @@
     });
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();plaqueFrame=null;flush();active=false;opts.onLost?.();});
     canvas.addEventListener('webglcontextrestored',()=>{if(!disposed)opts.onRestored?.();});
-    const observer=typeof ResizeObserver==='function'?new ResizeObserver(queue):null;observer?.observe(canvas);
+    const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{retireChangedNode();queue();}):null;observer?.observe(canvas);
+    root.addEventListener?.('scroll',retireChangedNode,true);
+    root.addEventListener?.('resize',retireChangedNode,{passive:true});
     // Preset changes are atomic with the inspector: consume a queued draw immediately.
     function present(){if(!active||disposed)return; if(raf){cancelAnimationFrame(raf);raf=0;} draw();}
     function setActive(value){if(!value){plaqueFrame=null;flush();}active=!!value;if(active)queue();}
     function destroy(){if(disposed)return;active=false;flush();disposed=true;observer?.disconnect();if(raf)cancelAnimationFrame(raf);
+      root.removeEventListener?.('scroll',retireChangedNode,true);root.removeEventListener?.('resize',retireChangedNode);
       passive.dispose?.();power.dispose?.();switches.dispose?.();for(const x of ownDrawList)x.dispose?.();
       staticScene.traverse(x=>{x.geometry?.dispose?.();x.material?.dispose?.();});shadeTex?.dispose();r.dispose();
     }
-    return {render:rebuild,present,setActive,cancel:flush,cancelPort,destroy};
+    return {render:rebuild,present,setActive,cancel:flush,cancelPort,cancelNode,destroy};
   }
 })(globalThis);

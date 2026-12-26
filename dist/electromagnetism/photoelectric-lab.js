@@ -7,7 +7,7 @@
   const names={f:'frequency',work:'workFunction',flux:'flux',reverse:'reverseVoltage'};
   const units={f:'THz',work:'eV',flux:'%',reverse:'V'};
   const keys=Object.keys(names), fields=keys.map(x=>get(x+'-value'));
-  const views=['orbit','front','top'], turnButtons=['pitch','yaw','view-reset'].map(get);
+  const views=['orbit','front','top','dial'], turnButtons=['pitch','yaw','view-reset'].map(get);
   const starter=Object.freeze({azimuth:343,elevation:22,zoom:1,allowCrop:false});
   const status={
     'no-light':'没有光子到达',
@@ -19,7 +19,10 @@
   const nf=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,useGrouping:false}), v=x=>x>0&&x<.001?'<0.001':nf.format(x);
   let q=C?.solve(), curve=q?.ok?C.curve(q.paramsExact):null;
   let stage=null, camera={...starter}, view='orbit', raf=0, focusFrom=null, previousMotion=-Infinity;
-  let draft=false, checked=false, prediction=null, contextLost=false, restoredPending=false;
+  let draft=false, checked=false, prediction=null, contextLost=false, restoredPending=false,pageActive=true,previousDialView='orbit';
+  // Preserve the exact underlying view, including its orbit, zoom and crop.
+  let terminalPlate=null,tapDown=null,firstTap=null,touchDouble=null;
+  function forgetTaps(){tapDown=null;firstTap=null;}
   const notebook=E?.create?.(), savedMaterials=[];
 
   function unavailable(text){
@@ -36,7 +39,7 @@
     restoredPending=false;canvas.hidden=false;
     get('fallback').hidden=true;get('fallback').textContent='';
     [...views.map(get),get('photons'),get('electrons'),get('motion')].forEach(node=>{node.disabled=false;});
-    turnButtons.forEach(node=>{node.disabled=view!=='orbit';});
+    turnButtons.forEach(node=>{node.disabled=view!=='orbit'||!!terminalPlate;});
     // One complete frame from the latest applied physics, before any
     // optional animation. Leave the original camera and evidence intact.
     presentCondition();
@@ -58,12 +61,13 @@
   function paintStage(elapsedMs){
     if(!stage||contextLost||restoredPending||document.hidden)return;
     try{
-      if(stage.render({solution:q,camera,view,showPhotons:get('photons').checked,showElectrons:get('electrons').checked,elapsedMs})===false){fallback();return;}
+      if(stage.render({solution:q,camera,view,terminalPlate,showPhotons:get('photons').checked,showElectrons:get('electrons').checked,elapsedMs})===false){fallback();return;}
       const deg=n=>Math.round((n+360)%360)%360;
-      get('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
+      get('angle').textContent=view==='orbit'&&!terminalPlate?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
     }catch(err){console.warn('Photoelectric stage render failed.',err);fallback();}
   }
   function scheduleScene(){
+    stage?.retireDial?.();
     previousMotion=-Infinity;
     tickScene();
   }
@@ -133,6 +137,10 @@
     for(const k of keys)get(k).disabled=draft;
     get('flux-up').disabled=draft;
     get('block').disabled=draft;
+    get('threshold').disabled=draft||!q.hasLight||q.relation==='equal';
+    const stop=get('stop-exact');
+    stop.disabled=draft||!q.emitted||!q.stoppingInRange||q.stoppingRelation==='equal';
+    stop.title=!q.emitted?'先使阴极有电子逸出':!q.stoppingInRange?'所需反压超过 3 V':q.stoppingRelation==='equal'?'已在遏止边界':'仅改变反压，使用未舍入的遏止电压';
     get('check').disabled=draft||!prediction;
     get('store').disabled=draft||!notebook;
     get('clear').disabled=!notebook?.getRecords?.().length;
@@ -144,7 +152,18 @@
   function fill(){
     for(const k of keys){
       const range=get(k), name=names[k], value=q.paramsExact[name];
-      get(k+'-value').value=value;range.value=String(q.params[name]);
+      const field=get(k+'-value');
+      field.value=value;range.value=String(q.params[name]);
+      // Keep the fraction in the real input so Apply (including an edit to
+      // a different field) can never feed a rounded boundary to the solver.
+      if(k==='f'||k==='reverse'){
+        const preview=field.nextElementSibling;
+        const long=value.includes('/')||value.length>8;
+        const approx=Number(q.params[name].toPrecision(5));
+        preview.textContent=long?(String(approx)===value?value:'≈'+approx):'';
+        field.classList.toggle('with-preview',long);
+      }
+      get(k+'-value').title=value.includes('/')?'精确值 '+value+'，约 '+v(q.params[name])+' '+units[k]:'';
       const relation=k==='reverse'?(q.params.reverseVoltage>0?'，接收极电势低于阴极':'，两极之间没有外加偏压'):'';
       range.setAttribute('aria-valuetext',v(q.params[name])+' '+units[k]+relation);
     }
@@ -165,6 +184,7 @@
   }
   for(const k of keys){
     get(k+'-value').addEventListener('input',()=>{
+      get(k+'-value').classList.remove('with-preview');
       releaseDial();draft=true;clear();locks();get('param-status').textContent='还有没应用的数值，实验台保留上一组。';
     });
     get(k).addEventListener('input',e=>{if(!draft){releaseDial();change({...q.paramsExact,[names[k]]:e.target.value},true);}});
@@ -178,13 +198,28 @@
   get('flux-up').addEventListener('click',()=>change({...q.paramsExact,flux:80}));
   get('block').addEventListener('click',()=>change({...q.paramsExact,reverseVoltage:.8}));
 
+  // The slider has discrete stops. A rounded decimal on either side of
+  // the threshold must never be interpreted as an exact equality.
+  function boundary(key,exact){
+    if(draft||!exact)return;
+    const next={...q.paramsExact,[key]:exact},probe=C.solve(next);
+    const equal=key==='frequency'?probe.relation==='equal':probe.stoppingRelation==='equal';
+    if(!probe.ok||!equal){
+      get('param-status').textContent='临界分数超出输入精度，保留原条件。';return;
+    }
+    if(change(next))get('param-status').textContent=key==='frequency'?
+      '频率恰好达到阈值，最大初动能为零。点输入框可查精确值。':'反压恰好遏止。点输入框可查精确值，滑杆只显示相邻档位。';
+  }
+  get('threshold').addEventListener('click',()=>boundary('frequency',q.thresholdFrequencyExact));
+  get('stop-exact').addEventListener('click',()=>boundary('reverseVoltage',q.stoppingVoltageExact));
+
   let freqDrag=null;
   function releaseDial(){
     if(!freqDrag)return;
     const id=freqDrag.id;freqDrag=null;
     try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch(_){}
   }
-  function dialUsable(){return !!stage&&!contextLost&&!restoredPending&&!document.hidden&&!draft;}
+  function dialUsable(){return !!stage&&pageActive&&!contextLost&&!restoredPending&&!document.hidden&&document.hasFocus?.()!==false&&!draft;}
   function applyDial(f){
     const n=String(Math.max(350,Math.min(1100,Math.round(f))));
     if(q.paramsExact.frequency!==n)change({...q.paramsExact,frequency:n},true);
@@ -193,9 +228,9 @@
   // unfinished exact-value draft is never replaced by a touch on the lamp.
   canvas.addEventListener('pointerdown',ev=>{
     if(freqDrag){if(ev.pointerId!==freqDrag.id)releaseDial();return;}
-    if(!dialUsable()||ev.isPrimary===false||(ev.button??0)!==0||ev.ctrlKey||ev.metaKey||ev.altKey||!Number.isFinite(ev.pointerId))return;
+    if(terminalPlate||!dialUsable()||ev.isPrimary===false||(ev.button??0)!==0||ev.ctrlKey||ev.metaKey||ev.altKey||!Number.isFinite(ev.pointerId))return;
     if(ev.pointerType==='mouse'&&Number.isFinite(ev.buttons)&&ev.buttons!==1)return;
-    const hit=stage.frequencyPoint?.(ev.clientX,ev.clientY,true);if(!hit)return;
+    const hit=stage.frequencyPoint?.(ev.clientX,ev.clientY,true,undefined,view);if(!hit)return;
     if(!canvas.setPointerCapture)return;
     try{canvas.setPointerCapture(ev.pointerId);if(canvas.hasPointerCapture?.(ev.pointerId)===false)return;}catch(_){return;}
     freqDrag={id:ev.pointerId,mouse:ev.pointerType==='mouse',x:ev.clientX,y:ev.clientY,at:hit.angle,rect:hit.rect,planeY:hit.planeY,starting:hit.onScale?Math.max(350,Math.min(1100,350+(hit.angle+3*Math.PI/4)*750/(1.5*Math.PI))):q.params.frequency,delta:0,dragged:false,onScale:hit.onScale};
@@ -212,7 +247,7 @@
       ? (ev.button??0)!==0||(Number.isFinite(ev.buttons)&&ev.buttons!==0)
       : (Number.isFinite(ev.button)&&ev.button!==-1&&ev.button!==0)||(Number.isFinite(ev.buttons)&&ev.buttons!==1));
     if(!dialUsable()||wrongMouse||ev.isPrimary===false||(!finish&&ev.buttons===0)||canvas.hasPointerCapture?.(t.id)===false){releaseDial();return;}
-    const h=stage.frequencyPoint?.(ev.clientX,ev.clientY,false,t.planeY);
+    const h=stage.frequencyPoint?.(ev.clientX,ev.clientY,false,t.planeY,view);
     if(!h||!h.rect.every((n,i)=>n===t.rect[i])){releaseDial();return;}
     const delta=Math.atan2(Math.sin(h.angle-t.at),Math.cos(h.angle-t.at));
     t.delta+=delta;t.at=h.angle;
@@ -228,24 +263,89 @@
   canvas.addEventListener('pointermove',ev=>moveDial(ev,false));
   canvas.addEventListener('pointerup',ev=>moveDial(ev,true));
   for(const key of ['pointercancel','lostpointercapture'])canvas.addEventListener(key,ev=>{if(ev.pointerId===freqDrag?.id)releaseDial();});
-  window.addEventListener('blur',releaseDial);
+  window.addEventListener('blur',()=>{forgetTaps();releaseDial();stage?.retireDial?.();});
+  window.addEventListener('focus',scheduleScene);
+  window.addEventListener('pagehide',()=>{pageActive=false;forgetTaps();releaseDial();stage?.retireDial?.();});
+  window.addEventListener('pageshow',()=>{pageActive=true;releaseDial();stage?.retireDial?.();presentCondition();});
   canvas.addEventListener('keydown',ev=>{
     if(ev.key==='Escape'&&freqDrag&&!ev.defaultPrevented&&!ev.isComposing&&ev.keyCode!==229&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!ev.shiftKey){releaseDial();ev.preventDefault();}
   });
-  const orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,enabled:()=>Boolean(stage)&&!contextLost&&!restoredPending&&!freqDrag&&view==='orbit',
+  const orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,enabled:()=>Boolean(stage)&&!contextLost&&!restoredPending&&!freqDrag&&!terminalPlate&&view==='orbit',
     onCamera(n){camera=n;scheduleScene();}});
   for(const name of views)get(name).addEventListener('click',()=>{
-    releaseDial();orbit?.cancel();view=name;for(const other of views)get(other).setAttribute('aria-pressed',String(name===other));
+    releaseDial();orbit?.cancel();
+    forgetTaps();terminalPlate=null;
+    if(name==='dial'){
+      if(view==='dial')view=previousDialView;
+      else{previousDialView=view;view='dial';}
+    }else view=name;
+    get('dial').textContent=view==='dial'?'返回原机位':'读频率盘';
+    for(const other of views)get(other).setAttribute('aria-pressed',String(view===other));
     turnButtons.forEach(n=>{n.disabled=view!=='orbit';});scheduleScene();
   });
   get('yaw').addEventListener('click',()=>orbit?.turn(30,0));get('pitch').addEventListener('click',()=>orbit?.turn(0,30));
-  get('view-reset').addEventListener('click',()=>{releaseDial();orbit?.cancel();camera={...starter};scheduleScene();});
+  get('view-reset').addEventListener('click',()=>{forgetTaps();terminalPlate=null;releaseDial();orbit?.cancel();camera={...starter};scheduleScene();});
+  function inspect(key){
+    orbit?.cancel();releaseDial();forgetTaps();terminalPlate=key;
+    turnButtons.forEach(n=>{n.disabled=!!key||view!=='orbit';});
+    if(key&&document.activeElement!==canvas)canvas.focus?.({preventScroll:true});
+    presentCondition();
+  }
+  const unmodified=e=>!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey;
+  const stamp=e=>Number.isFinite(e.timeStamp)?e.timeStamp:performance.now();
+  function target(e){
+    if(!stage||!pageActive||contextLost||restoredPending||document.hidden||canvas.hidden||
+       document.hasFocus?.()===false||freqDrag||!unmodified(e)||draft)return null;
+    if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;
+    if(terminalPlate){
+      const r=canvas.getBoundingClientRect();return r.width>1&&r.height>1&&e.clientX>=r.left&&e.clientX<=r.left+r.width&&e.clientY>=r.top&&e.clientY<=r.top+r.height?'return':null;
+    }
+    if(view==='dial')return null;
+    return stage.terminalAt?.(e.clientX,e.clientY,view,null)??null;
+  }
+  function toggleTarget(k){if(k==='return')inspect(null);else inspect(k);}
+  canvas.addEventListener('dblclick',e=>{
+    if(e.button!==0||e.isPrimary===false||!unmodified(e)||orbit?.hasActiveContacts?.())return;
+    const suppressed=touchDouble,t=stamp(e);
+    if(suppressed&&t>=suppressed.t&&t-suppressed.t<=650&&Math.hypot(e.clientX-suppressed.x,e.clientY-suppressed.y)<=16){touchDouble=null;return;}
+    const k=target(e);if(!k)return;
+    e.preventDefault?.();toggleTarget(k);
+  });
+  // Touch devices do not all synthesize dblclick. Observe two real stationary
+  // single-finger taps without taking the existing orbit or dial's capture.
+  canvas.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch'){touchDouble=null;forgetTaps();return;}
+    if(e.isPrimary===false||e.button!==0||tapDown){forgetTaps();return;}
+    const k=target(e);if(!k){forgetTaps();return;}
+    const r=canvas.getBoundingClientRect();tapDown={id:e.pointerId,k,x:e.clientX,y:e.clientY,t:stamp(e),
+      rect:[r.left,r.top,r.width,r.height],q,camera,view,terminalPlate};
+  });
+  canvas.addEventListener('pointermove',e=>{if(tapDown?.id===e.pointerId&&Math.hypot(e.clientX-tapDown.x,e.clientY-tapDown.y)>5)forgetTaps();});
+  canvas.addEventListener('pointercancel',forgetTaps);
+  canvas.addEventListener('lostpointercapture',e=>{
+    if(tapDown?.id===e.pointerId&&!canvas.hasPointerCapture?.(e.pointerId))forgetTaps();
+  });
+  canvas.addEventListener('pointerup',e=>{
+    const a=tapDown;if(!a||a.id!==e.pointerId)return;tapDown=null;
+    const t=stamp(e),r=canvas.getBoundingClientRect(),box=[r.left,r.top,r.width,r.height],k=target(e);
+    if(e.isPrimary===false||e.button!==0||e.pointerType!=='touch'||!k||k!==a.k||q!==a.q||view!==a.view||camera!==a.camera||
+       terminalPlate!==a.terminalPlate||!box.every((n,i)=>n===a.rect[i])||t<a.t||t-a.t>450||Math.hypot(e.clientX-a.x,e.clientY-a.y)>5){firstTap=null;return;}
+    const p=firstTap;firstTap={...a,t,x:e.clientX,y:e.clientY};
+    if(!p||p.k!==k||p.q!==q||p.camera!==camera||p.view!==view||p.terminalPlate!==terminalPlate||
+       !box.every((n,i)=>n===p.rect[i])||t<p.t||t-p.t>430||Math.hypot(e.clientX-p.x,e.clientY-p.y)>12)return;
+    touchDouble={t,x:e.clientX,y:e.clientY};toggleTarget(k);
+  });
+  canvas.addEventListener('keydown',e=>{
+    if(terminalPlate&&e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&unmodified(e)){
+      e.preventDefault?.();inspect(null);
+    }
+  });
   for(const id of ['photons','electrons','motion'])get(id).addEventListener('change',scheduleScene);
   canvas.addEventListener('webglcontextlost',ev=>{
     if(!stage)return;
     // This is WebGL's restoration opt-in. Do not dispose the renderer
     // or its actual scene while it has a recoverable context loss.
-    releaseDial();ev.preventDefault?.();contextLost=true;restoredPending=false;
+    forgetTaps();releaseDial();ev.preventDefault?.();contextLost=true;restoredPending=false;
     orbit?.cancel();unavailable('3D 画面暂时中断。调节旋钮和对照图仍然可用。');
   });
   canvas.addEventListener('webglcontextrestored',()=>{
@@ -253,7 +353,7 @@
     contextLost=false;restoredPending=true;resumeRestoredStage();
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){releaseDial();return;}
+    if(document.hidden){forgetTaps();releaseDial();stage?.retireDial?.();return;}
     if(restoredPending)resumeRestoredStage();else presentCondition();
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(scheduleScene).observe(viewport);

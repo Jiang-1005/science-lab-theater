@@ -376,7 +376,7 @@
       for(const [l,r,b,t] of ink.regions)for(const d of [l,r])for(const z of [b,t])see(x+d,BEAM_Y+lowerY,z);
       return {left,right,low,high};
     }
-    function fit(camera,view,inspect){
+    function fit(camera,view,inspect,stableOverview=false){
       const aspect=w/h,zoom=clamp(finite(camera?.zoom,1),.71,9);
       if(view==='front'||view==='side'){cam.position.set(0,7.87,83);cam.up.set(0,1,0);}
       else{
@@ -395,8 +395,9 @@
       box(-7.77,7.77,-.29,BEAM_Y+.78,-6.43,6.43);
       for(const x of Object.values(weighBox))if(x.g.visible){
         const X=(camera?.allowCrop&&zoom>1?inspect?.span?.[x.g.userData.id]:null)??x.g.position.x,z=x.g.position.z;
-        box(X-1.24,X+1.24,7.3,BEAM_Y+1.57,z-1.28,z+1.28);
-        if(x.arrow.visible)box(X-.44,X+.44,x.arrow.position.y-x.arrow.userData.displayLengthCm, x.arrow.position.y,z+x.arrow.position.z-.46,z+x.arrow.position.z+.46);
+        const travel=stableOverview===true&&!(camera?.allowCrop===true&&zoom>1),lo=travel?-30:X,hi=travel?30:X;
+        box(lo-1.24,hi+1.24,7.3,BEAM_Y+1.57,z-1.28,z+1.28);
+        if(x.arrow.visible)box(lo-.44,hi+.44,x.arrow.position.y-x.arrow.userData.displayLengthCm, x.arrow.position.y,z+x.arrow.position.z-.46,z+x.arrow.position.z+.46);
       }
       let x0=(l+r)*.5,y0=(bot+top)*.5,detail=0,preferX,preferY;
       const lowerRelease=camera?.allowCrop===true&&zoom>1&&Number.isFinite(inspect?.lowerAfter)&&
@@ -503,7 +504,7 @@
         scene.userData={model:'horizontal-instantaneous',noFinalAngle:true,noSimulation:true,pivotX:0,unit:'cm',net:q.net,sign:q.sign};
         snapshot=q;drawing=force;
       }
-      const magnification=fit(o.camera,o.view,o.inspect);renderer.render(scene,cam);drawn=true;return magnification;
+      const magnification=fit(o.camera,o.view,o.inspect,o.stableOverview);renderer.render(scene,cam);drawn=true;return magnification;
     }
     function projectLoad(id){
       const g=weighBox[id];if(!g?.g.visible||dead||!drawn)return null;

@@ -925,8 +925,10 @@
       const head=mesh(steady,cone,ink,key+'-steady-direction-head');
       head.userData={at,notHardware:true};
       const glyph=put(steady,new T.Sprite(texture));glyph.name=key+'-steady-label';glyph.renderOrder=32;
+      const tether=put(steady,new T.Line(keep(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(6,3))),tetherInk));
+      tether.name=key+'-steady-label-tether';tether.renderOrder=30;tether.visible=false;tether.frustumCulled=false;
       const slot=u=>({u,point:path.getPointAt(u),axis:path.getTangentAt(u).normalize().multiplyScalar(sign)});
-      return {head,glyph,offset,home:slot(at),zincSide:zincSide.map(slot),copperSide:copperSide.map(slot),projected:new T.Vector3()};
+      return {head,glyph,tether,offset,home:slot(at),zincSide:zincSide.map(slot),copperSide:copperSide.map(slot),projected:new T.Vector3()};
     });
     const guideUp=new T.Vector3(),guideRight=new T.Vector3(),guideProject=new T.Vector3();
     function sideGuideLayout(unit,diameter,radius){
@@ -969,8 +971,121 @@
       }
       return place(0)?{sites,labels}:null;
     }
+    const guidePoint=new T.Vector3(),guideWorld=new T.Vector3(),guideNdc=new T.Vector2(),guideRay=new T.Raycaster(),guideHit=new T.Vector3(),guideRooms=new Map();
+    let guideRoomsFor=null;
+    const guideTurn=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    function guideHull(points){
+      points.sort((a,b)=>a.x-b.x||a.y-b.y);
+      const half=list=>{const out=[];for(const p of list){while(out.length>1&&guideTurn(out[out.length-2],out[out.length-1],p)<=0)out.pop();out.push(p);}return out;};
+      const lo=half(points),hi=half([...points].reverse());lo.pop();hi.pop();return lo.concat(hi);
+    }
+    const guideDist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    function guideSegmentDist(p,a,b){
+      const dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy,t=d2?clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/d2,0,1):0;
+      return Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t);
+    }
+    function guideDiskHits(p,r,hull){
+      if(!hull.length)return false;
+      if(hull.length>2&&hull.every((a,i)=>guideTurn(a,hull[(i+1)%hull.length],p)>=-1e-8))return true;
+      return hull.some((a,i)=>guideSegmentDist(p,a,hull[(i+1)%hull.length])<r);
+    }
+    function guideScreen(world){
+      guidePoint.copy(world).project(camera);
+      return {x:(guidePoint.x+1)*W*.5,y:(1-guidePoint.y)*He*.5};
+    }
+    function guideClear(world){
+      if(guideRoomsFor!==q0){
+        guideRooms.clear();
+        for(const n of labelHardware){
+          let shown=true;for(let p=n;p;p=p.parent)if(!p.visible){shown=false;break;}
+          if(shown)guideRooms.set(n,new T.Box3().setFromObject(n));
+        }
+        guideRoomsFor=q0;
+      }
+      guidePoint.copy(world).project(camera);
+      guideNdc.set(guidePoint.x,guidePoint.y);guideRay.setFromCamera(guideNdc,camera);
+      guideRay.far=guideWorld.copy(world).sub(guideRay.ray.origin).dot(guideRay.ray.direction)-.001;
+      for(const [n,box] of guideRooms){
+        if(!guideRay.ray.intersectBox(box,guideHit))continue;
+        const far=guideRay.far+1e-6;
+        if(far>=0&&!box.containsPoint(guideRay.ray.origin)&&guideHit.distanceToSquared(guideRay.ray.origin)>far*far)continue;
+        if(guideRay.intersectObject(n,false).length)return false;
+      }
+      return true;
+    }
+    function separateSteadyLabels(unit,diameter,radius){
+      // Project the actual cone silhouette, not its nominal path point.
+      // Keep every originally clear label and every original cone transform.
+      const rr=diameter*.49+.75,sites=fixedGuides.map(g=>{
+        g.head.updateWorldMatrix(true,false);
+        const a=g.head.geometry.attributes.position,pts=[];
+        for(let j=0;j<a.count;j++){
+          guideWorld.fromBufferAttribute(a,j).applyMatrix4(g.head.matrixWorld);
+          pts.push(guideScreen(guideWorld));
+        }
+        return {g,hull:guideHull(pts),center:guideScreen(g.head.position),old:guideScreen(g.glyph.position)};
+      });
+      const clash=(p,idx,own=false)=>sites.some((s,j)=>(own||j!==idx)&&guideDiskHits(p,rr,s.hull)),
+        inside=p=>p.x>rr&&p.x<W-rr&&p.y>rr&&p.y<He-rr;
+      const moving=[],placed=[];
+      for(const [i,s] of sites.entries()){
+        if(!s.g.glyph.visible)continue;
+        if(clash(s.old,i,false))moving.push(i);else placed.push({p:s.old,i,anchor:null});
+      }
+      if(!moving.length)return;
+      guideRight.set(1,0,0).applyQuaternion(camera.quaternion);
+      const againstLabels=p=>placed.some(a=>guideDist(a.p,p)<2*rr),
+        pathClear=(start,finish,idx)=>{
+          // The short own-carrier association is not a current/ion path.
+          // Keep it outside all other cone silhouettes and label disks.
+          for(const a of placed)if(a.i!==idx&&guideSegmentDist(a.p,start,finish)<rr+1)return false;
+          const span=guideDist(start,finish),steps=Math.max(1,Math.ceil(span/1.6));
+          for(let k=0;k<=steps;k++){
+            const p={x:start.x+(finish.x-start.x)*k/steps,y:start.y+(finish.y-start.y)*k/steps};
+            if(sites.some((s,j)=>j!==idx&&guideDiskHits(p,1.6,s.hull)))return false;
+            if(placed.some(a=>a.anchor&&guideSegmentDist(p,a.anchor,a.p)<1.6))return false;
+          }
+          return true;
+        };
+      function readableLink(site,p,world){
+        const span=guideDist(site.center,p),steps=Math.max(1,Math.ceil(span/.5)),outside=[];
+        for(let k=0;k<=steps;k++){
+          const t=k/steps,v={x:site.center.x+(p.x-site.center.x)*t,y:site.center.y+(p.y-site.center.y)*t};
+          if(!guideDiskHits(v,.45,site.hull)&&guideDist(v,p)>rr)outside.push(t);
+        }
+        // The exposed part of the tether has to be legible between the
+        // real cone's silhouette and the opaque sign, not a token two-pixel
+        // notch. The actual nearby apparatus still occludes the line.
+        if(outside.length*span/steps<5.5)return false;
+        for(const j of [0,Math.floor(outside.length/2),outside.length-1]){
+          const q=site.g.head.position.clone().lerp(world,outside[j]);
+          if(!guideClear(q))return false;
+        }
+        return true;
+      }
+      for(const i of moving){
+        const s=sites[i],{head,glyph,tether}=s.g,angle=Math.atan2(s.old.y-s.center.y,s.old.x-s.center.x),
+          startGap=diameter*.5+radius/unit*1.42+2.5;
+        let accepted=false;
+        outer:for(const preferOwn of [true,false])
+          for(const gap of [startGap,startGap+5,startGap+10,startGap+15])
+          for(const turn of [0,1,-1,2,-2,3,-3,4,-4,5,-5,6]){
+            const a=angle+turn*PI/6,p={x:s.center.x+gap*Math.cos(a),y:s.center.y+gap*Math.sin(a)};
+            if(preferOwn&&sites.some((o,j)=>j!==i&&guideDist(o.center,p)<guideDist(s.center,p)))continue;
+            if(!inside(p)||clash(p,i,true)||againstLabels(p)||!pathClear(s.center,p,i))continue;
+            const world=head.position.clone().addScaledVector(guideRight,(p.x-s.center.x)*unit).addScaledVector(guideUp,(s.center.y-p.y)*unit);
+            if(!guideClear(world)||!readableLink(s,p,world))continue;
+            glyph.position.copy(world);glyph.visible=true;
+            const xyz=tether.geometry.attributes.position;
+            xyz.setXYZ(0,...head.position.toArray());xyz.setXYZ(1,...glyph.position.toArray());xyz.needsUpdate=true;tether.visible=true;
+            placed.push({p,i,anchor:s.center});accepted=true;break outer;
+          }
+        if(!accepted)glyph.visible=false;
+      }
+    }
     function placeGuides(visible){
       steady.visible=visible;
+      for(const g of fixedGuides)g.tether.visible=false;
       if(!visible)return;
       const unit=(camera.top-camera.bottom)/He,diameter=clamp(1.46/unit,16,31),icon=diameter*unit,
         radius=clamp(.385/unit,5.6,14)*unit,up=guideUp.set(0,1,0).applyQuaternion(camera.quaternion);
@@ -996,6 +1111,7 @@
           if(other.glyph.visible&&Math.hypot((projected.x-p.x)*W,(projected.y-p.y)*He)<2*diameter)glyph.visible=false;
         }
       }
+      separateSteadyLabels(unit,diameter,radius);
     }
     // A close-up is for observing the actual specimens, not for covering
     // them with the overview captions. Test the original projected glass
@@ -1168,7 +1284,7 @@
           key.position.y=locked?.015:pressed?-.022:.034;
         }
         // Depressed cap is real geometry. Never ray-pick a cached old cap.
-        bounded=null;labelBoundsFor=null;
+        bounded=null;labelBoundsFor=null;guideRoomsFor=null;
       }
       const t=finite(o.elapsedMs,0),
         actualE=on&&q.directions.electrons==='zn-to-cu'&&o.showElectrons!==false,
@@ -1184,19 +1300,53 @@
         markerTallyNotConcentration:true,noPhysicalCalibrationOrProtocol:true};
       return {on,actualE,actualN,actualP};
     }
+    // A standalone pick is a receipt for the actually submitted view, not
+    // just for a newly mutated scene. The shared hall keeps its own receipt.
+    let submitted=null;
+    const surfaceRect=()=>canvas?.getBoundingClientRect?.()??{width:canvas?.clientWidth,height:canvas?.clientHeight},
+      validSurface=r=>!!r&&Number.isFinite(r.width)&&Number.isFinite(r.height)&&r.width>1&&r.height>1,
+      sameSurface=(a,b)=>validSurface(a)&&validSurface(b)&&a.width===b.width&&a.height===b.height,
+      drawingSize=gl=>[gl?.drawingBufferWidth,gl?.drawingBufferHeight],
+      contextLive=gl=>(!renderer?.getContext||!!gl)&&(!gl?.canvas||gl.canvas===canvas)&&!gl?.isContextLost?.(),
+      contextReady=gl=>contextLive(gl)&&drawingSize(gl).every(n=>n===undefined||(Number.isFinite(n)&&n>1)),
+      identified=gl=>!!gl&&(!!gl.canvas||drawingSize(gl).some(n=>n!==undefined)),
+      sameContext=(a,b)=>a===b||!identified(a)&&!identified(b);
+    function hasPresented(){
+      if(host||dead||!submitted)return false;
+      const gl=renderer.getContext?.(),rect=surfaceRect();
+      if(canvas.hidden||submitted.q!==q0||!sameSurface(rect,submitted.rect)||
+         !sameContext(gl,submitted.gl)||!contextReady(gl)||
+         drawingSize(gl).some((n,i)=>n!==submitted.buffer[i])||
+         Number.isFinite(submitted.frame)&&renderer.info?.render?.frame!==submitted.frame){
+        submitted=null;return false;
+      }
+      return true;
+    }
     function render(o={}){
+      submitted=null;
       const q=o.solution??o.snapshot??o.model;
       if(host||dead||q?.ok!==true||!q.params||!q.directions)return false;
+      const gl=renderer.getContext?.(),rect=surfaceRect();
+      if(canvas.hidden||!validSurface(rect)||!contextLive(gl))return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
         dpr=Math.min(root.devicePixelRatio||1,w>=920?1.48:1.69);
       if(w!==W||h!==He||dpr!==Dpr){W=w;He=h;Dpr=dpr;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);}
+      if(!contextReady(gl)||!sameContext(gl,renderer.getContext?.()))return false;
+      const buffer=drawingSize(gl);
       const {on,actualE,actualN,actualP}=paintModel(o,q);
       fit(o,q);
       if(!meterSide&&(actualE||actualN||actualP))movingLabels();
       if(meterSide)for(const a of labelLive){a.spr.visible=false;a.tether.visible=false;}
       placeGuides(!meterSide&&o.showStationary===true&&on&&!actualE&&!actualN&&!actualP&&q.directions.electrons==='zn-to-cu'&&
         q.directions.current==='cu-to-zn'&&q.directions.anions==='to-zn'&&q.directions.cations==='to-cu');
-      renderer.render(scene,camera);return true;
+      const before=renderer.info?.render?.frame;
+      renderer.render(scene,camera);
+      const after=renderer.info?.render?.frame,done=renderer.getContext?.(),box=surfaceRect();
+      if(canvas.hidden||!sameSurface(rect,box)||!contextReady(done)||!sameContext(gl,done)||
+         drawingSize(done).some((n,i)=>n!==buffer[i])||
+         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before))return false;
+      submitted={q,gl:done,rect:{width:box.width,height:box.height},buffer:drawingSize(done),frame:after};
+      return true;
     }
     function project(id){
       if(dead||!q0)return null;
@@ -1231,7 +1381,7 @@
       bounds=pickMeshes.map(()=>new T.Box3()),candidates=[];
     let bounded=null;
     function pick(x,y,slop=0){
-      if(dead||!q0||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      if(dead||!q0||!hasPresented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
       const box=canvas.getBoundingClientRect?.();
       if(!box||!(box.width>0&&box.height>0))return null;
       if(meterSide){
@@ -1376,10 +1526,10 @@
       hallCast.far=Infinity;
       return first?.object===hit.object?target:null;
     }
-    function destroy(){if(dead)return;dead=true;prepared=null;hallState=null;if(host)scene.removeFromParent();scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer?.dispose();
+    function destroy(){if(dead)return;dead=true;submitted=null;prepared=null;hallState=null;if(host)scene.removeFromParent();scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer?.dispose();
       if(canvas?.style)canvas.style.background=former??'';}
     if(host){scene.name='Original virtual galvanic-cell apparatus in shared scene';host.parent.add(scene);return Object.freeze({root:scene,update:updateHall,present:presentHall,pick:pickHall,showKeyPress,destroy});}
-    return Object.freeze({render,project,pick,showKeyPress,destroy});
+    return Object.freeze({render,hasPresented,project,pick,showKeyPress,destroy});
   }
   return Object.freeze({create,buildInHall,defaults,liquidSurfaceY:LIQ,leftElectrodeX:-CX-.99,rightElectrodeX:CX+.99});
 });

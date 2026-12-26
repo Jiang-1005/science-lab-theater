@@ -101,3 +101,39 @@ footer p{max-width:68ch}footer p+p{margin-top:.3rem}
 @media(forced-colors:active){
   [aria-pressed=true]{border:2px solid Highlight}.switch-icon *{stroke:ButtonText}
 }
+
+.charge{grid-column:1/-1;min-width:0;background:white;border:1px solid var(--edge);border-radius:1rem;padding:0 var(--pad);font-variant-numeric:tabular-nums}
+.charge[open]{padding-bottom:var(--pad)}
+/* Live load changes above the rule must not move a captured slider. */
+.lab:has(#gc-charge[open]) #gc-params-status{display:block;min-height:calc(1.45em + .55rem)}
+.lab:has(#gc-charge[open]) .gc-power-quantity{display:block}
+.charge summary span{font-weight:440;font-size:.9rem;color:var(--muted);margin-left:.5rem}
+.charge-bench{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,32vw,470px);gap:var(--pad);align-items:center}
+.charge-bench>div{min-width:0}
+.charge canvas{width:100%;aspect-ratio:1.72;display:block;touch-action:none;border-radius:.8rem;background:radial-gradient(ellipse at top,#f2f6ed,#dae6e5)}
+.charge canvas:active{cursor:grabbing}
+.charge-bench:has(canvas[hidden]){grid-template-columns:1fr}
+.charge-controls{min-width:0}
+.charge-set{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 .65rem;align-items:center}
+.charge-set input{width:100%;margin:0;min-height:42px;accent-color:#266b74}
+#gc-charge-time{accent-color:#a65316}
+.charge-set output{font-weight:700;max-width:min(10em,30vw);overflow-wrap:anywhere;text-align:right}
+#gc-charge-state{color:#124d52;font-weight:650;min-height:1.6em}
+.charge table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:right;margin:.4rem 0 .65rem}
+.charge th,.charge td{padding:.25rem .33rem;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+.charge th{font-size:.89rem;font-weight:560}
+.charge th:first-child{width:40%;text-align:left}
+.charge td:nth-child(2){background:#ecf6f2;color:#10473f;font-weight:680}
+.charge tr>:nth-child(3){color:#874523}
+#gc-charge-source,#gc-charge-hint{margin-top:.4rem;overflow-wrap:anywhere}
+.charge-law{font-weight:600;margin:.65rem 0 .22rem}
+@media(max-width:860px){
+  .charge{padding-inline:9px}.charge-bench{grid-template-columns:minmax(0,1fr);gap:.35rem}
+  .charge summary span{font-size:.8rem;margin-left:.2rem}
+  .charge-controls .buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem}
+  .charge-controls button{font-size:.91rem;padding-inline:.15rem}
+  .charge-set{gap:0 .4rem}.charge-set input{min-height:44px}
+  .charge canvas{width:100%;max-width:100%}
+  .charge td{font-size:.95rem}.charge th{font-size:.84rem}.charge th,.charge td{padding:.23rem .15rem}
+  .charge-law{font-size:.91rem}
+}

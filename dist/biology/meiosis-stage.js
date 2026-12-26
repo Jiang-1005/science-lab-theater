@@ -308,7 +308,12 @@
       }
       // Joined sisters use staggered side stamps so two large stamps don't
       // obscure the central link or read as an extra short chromatid.
-      const x=side?side*.986:u.copies===2?1.408:1.252,z=side?side*.763:.04,y=side?0:.117,shape=fractionModes[u.origin];
+      // Clear the negative chromatid's physical identity rings without
+      // putting its origin stamp into the source rail or a nearby piece.
+      // Pair one uses the available length of its own arm.
+      const firstNegative=side<0&&u.pair===1,
+        x=side<0?(firstNegative?-1.15:-1.34):side>0?.986:u.copies===2?1.408:1.252,
+        z=side?(firstNegative?-.54:side*.763):.04,y=side?0:.117,shape=fractionModes[u.origin];
       const arm=branchCentroid(z,len,u.copies===2?1:side);
       block(n,Math.abs(x-arm[0]),.083,.130,p.tile,(x+arm[0])*.5,.071,z).name='origin-stamp-short-seat';
       // In a joined pair the stamped spacer straddles the opaque arm/rings.
@@ -357,20 +362,54 @@
     let dead=false,w=1,h=1,px=0,drawn=false,current=null,haveStable=false;
     const shown=new Map(),targetEntries=new Map(),boxes=[],forward=new T.Vector3(),pt=new T.Vector3(),shift=new T.Vector3(),slotCenter=new T.Vector3(),ray=new T.Raycaster(),ndc=new T.Vector2();
     const aim=[0,.3,0];
-    let lastSelect,dropCue=null;
+    let lastSelect,dropCue=null,presented=null;
+    function retireFrame(){drawn=false;presented=null;return false;}
+    function surface(){
+      if(dead||canvas.hidden||root.document?.hidden||root.document?.visibilityState==='hidden'||renderer.domElement!==canvas)return null;
+      try{
+        const gl=renderer.getContext?.(),r=canvas.getBoundingClientRect?.(),stats=renderer.info?.render;
+        if(!gl||gl.isContextLost?.()||![r?.width,r?.height,canvas.clientWidth,canvas.clientHeight,canvas.width,canvas.height,gl.drawingBufferWidth,gl.drawingBufferHeight].every(x=>Number.isFinite(x)&&x>0)||
+           !Number.isSafeInteger(stats?.frame))return null;
+        return {gl,size:[r.width,r.height,canvas.clientWidth,canvas.clientHeight,canvas.width,canvas.height,gl.drawingBufferWidth,gl.drawingBufferHeight],frame:stats.frame,triangles:stats.triangles};
+      }catch(_){return null;}
+    }
+    const sameSurface=(a,b)=>!!a&&!!b&&a.gl===b.gl&&a.size.every((x,i)=>x===b.size[i]);
+    function hasPresentedFrame(){
+      const s=drawn&&surface(),p=presented;
+      // A scrolled but equally sized canvas still shows the same local
+      // image. The controller separately retains the exact press bounds.
+      if(!p||!sameSurface(s,p.surface)||s.frame!==p.surface.frame||!(s.triangles>0)||
+         p.model!==current||p.stable!==haveStable||!p.world.equals(cam.matrixWorld)||!p.lens.equals(cam.projectionMatrix))return retireFrame();
+      return true;
+    }
+    function submitFrame(){
+      retireFrame();
+      const before=surface(),model=current,stable=haveStable;
+      if(!before||!model)return false;
+      cam.updateMatrixWorld(true);const world=cam.matrixWorld.clone(),lens=cam.projectionMatrix.clone();
+      try{renderer.render(scene,cam);}catch(_){return false;}
+      const after=surface();
+      if(!sameSurface(before,after)||!(after.frame>before.frame&&after.triangles>0)||model!==current||stable!==haveStable||!world.equals(cam.matrixWorld)||!lens.equals(cam.projectionMatrix))return false;
+      presented={surface:after,model,stable,world,lens};drawn=true;return true;
+    }
     function clearDropCue(){
       if(dropCue){dropCue.rim.material=dropCue.prior;dropCue=null;}
     }
     function previewDrop(id,allowed,source=false){
-      if(!drawn||dead)return;
+      if(dead)return false;
+      if(!hasPresentedFrame()){
+        // Cancellation still removes the transient material even though
+        // a lost scene must not claim a fresh submitted image.
+        if(id==null)clearDropCue();
+        return false;
+      }
       const rim=allowed===true||allowed===false?(source&&stripNodes[id]?.node.visible?stripNodes[id].lip:!source&&targetEntries.has(id)?cellNodes[id].rim:null):null;
-      if(rim===null&&!dropCue||rim&&dropCue?.rim===rim&&dropCue.allowed===allowed)return;
+      if(rim===null&&!dropCue||rim&&dropCue?.rim===rim&&dropCue.allowed===allowed)return true;
       // Colour the exact existing rim; the cell, piece, shared collar and
       // stable counts remain where they were until a lawful drop.
       clearDropCue();
       if(rim){const prior=rim.material;rim.material=allowed?dropGood:dropBlocked;dropCue={rim,allowed,prior};}
-      if(canvas.clientWidth>0&&canvas.clientHeight>0&&!renderer.getContext?.()?.isContextLost?.())
-        renderer.render(scene,cam);
+      return submitFrame();
     }
     function recompose(model,stable,selection){
       if(model!==current||stable!==haveStable){
@@ -436,9 +475,11 @@
       const s=o.camera??{},aspect=w/h,
         closeSource=w<480&&o.inspection===true&&current?.phase==='division-i'&&current.n===3
           ?boxes.find(b=>b.source==='center'):null,
-        closeSecond=w<480&&current?.phase==='division-ii'&&current.n===3&&!haveStable&&typeof o.inspectionTarget==='string'
+        closeSelected=w<480&&current?.n===3&&!haveStable&&(
+          current.phase==='division-i'&&(o.inspectionTarget==='left'||o.inspectionTarget==='right')||
+          current.phase==='division-ii'&&typeof o.inspectionTarget==='string')
           ?boxes.find(b=>b.region===o.inspectionTarget):null,
-        near=closeSource||closeSecond,
+        near=closeSource||closeSelected,
         framed=near?[near]:boxes;
       if(o.view==='front'||o.view==='side'){cam.position.set(0,63,0);cam.up.set(0,0,-1);}
       else{
@@ -465,15 +506,15 @@
     }
     function render(o={}){
       const q=o.model??(o.state?.ok?o.state:root.MeiosisCore?.model(o.state));
-      if(dead||q?.ok!==true||!Array.isArray(q.units)||!Array.isArray(q.targets)||!Array.isArray(q.stableCells))return;
+      if(dead||q?.ok!==true||!Array.isArray(q.units)||!Array.isArray(q.targets)||!Array.isArray(q.stableCells))return retireFrame();
       const W=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,
         H=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,p=Math.min(root.devicePixelRatio||1,W>=840?1.45:1.65);
       if(W!==w||H!==h||p!==px){w=W;h=H;px=p;renderer.setPixelRatio(p);renderer.setSize(w,h,false);}
       recompose(q,o.showStable===true,typeof o.selected==='string'?o.selected:o.selected?.id);
-      fit(o);renderer.render(scene,cam);drawn=true;
+      fit(o);return submitFrame();
     }
     function project(o,local){
-      if(!o||!drawn||dead||!o.visible)return null;
+      if(!o||!hasPresentedFrame()||!o.visible)return null;
       if(local)pt.copy(local).applyMatrix4(o.matrixWorld);else o.getWorldPosition(pt);
       pt.project(cam);return{x:(pt.x+1)*w*.5,y:(1-pt.y)*h*.5};
     }
@@ -541,7 +582,7 @@
       return slot;
     }
     function pick(clientX,clientY,o={}){
-      if(!drawn||dead||!current)return null;
+      if(!hasPresentedFrame()||!current)return null;
       const r=canvas.getBoundingClientRect?.(),prefer=o.prefer==='slot'?'slot':'token';
       if(!r?.width||!r?.height||clientX<r.left||clientX>r.left+r.width||clientY<r.top||clientY>r.top+r.height||
           !Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
@@ -576,7 +617,7 @@
       if(dead)return;dead=true;assets.forEach(a=>a.dispose());assets.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=previous??'';
     }
-    return Object.freeze({render,pick,projectToken,projectSlot,previewDrop,destroy});
+    return Object.freeze({render,pick,projectToken,projectSlot,previewDrop,hasPresentedFrame,invalidatePresentation:retireFrame,destroy});
   }
   return Object.freeze({create,defaults});
 });

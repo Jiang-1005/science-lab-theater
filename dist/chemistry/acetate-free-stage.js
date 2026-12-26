@@ -411,7 +411,7 @@
     catch(_){scene.clear();renderer.dispose();if(canvas.style)canvas.style.background=start??'';return null;}
     if(!model){scene.clear();renderer.dispose();if(canvas.style)canvas.style.background=start??'';return null;}
     const {apply,rig,shadow,sensing,leadMap,names,gripParts}=internals.get(model);
-    let W=0,Ht=0,D=0,disposed=false,drawn=false,lost=false,suspended=false,fitKey='',lastApplied=null;
+    let W=0,Ht=0,D=0,disposed=false,drawn=false,lost=false,suspended=false,fitKey='',lastApplied=null,receipt=null,pageParked=false,lastOptions=null;
     const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),tmp=V(),world=V(),aim=V(-.52,5.30,0);
     function shot(cam,view){
       const natural=view==='front'||view==='side'?{azimuth:0,elevation:0}:
@@ -447,15 +447,47 @@
       camera.updateProjectionMatrix();
       shadow.visible=camera.position.y>aim.y+.07;
     }
-    function onLoss(e){e?.preventDefault?.();lost=true;drawn=false;}
-    function onRestore(){if(!disposed){lost=false;W=Ht=D=0;fitKey='';drawn=false;}}
+    const doc=canvas.ownerDocument||root.document;
+    function revoke(){drawn=false;receipt=null;}
+    function surface(gl){
+      const r=canvas.getBoundingClientRect?.();
+      if(disposed||lost||pageParked||canvas.hidden===true||doc?.hidden===true||
+         !gl||gl.isContextLost?.()||renderer.domElement!==canvas||
+         ![r?.left,r?.top,r?.width,r?.height,gl.drawingBufferWidth,gl.drawingBufferHeight].every(Number.isFinite)||
+         Math.round(r.width)!==W||Math.round(r.height)!==Ht||
+         Math.round(canvas.clientWidth)!==W||Math.round(canvas.clientHeight)!==Ht||
+         W<36||Ht<36||gl.drawingBufferWidth<=0||gl.drawingBufferHeight<=0)return null;
+      return [W,Ht,gl.drawingBufferWidth,gl.drawingBufferHeight].join('/');
+    }
+    // A probe grip is a real visual instrument, not an enlarged zone in
+    // an unsubmitted view. Retain the original same-size scroll mapping;
+    // a later valid draw can always regain authority.
+    function presented(){
+      const q=receipt,gl=renderer.getContext?.();
+      if(!drawn||suspended||!q||q.gl!==gl||surface(gl)!==q.surface||
+         lastApplied!==q.stateKey||fitKey!==q.key||renderer.info?.render?.frame!==q.frame||
+         !(renderer.info?.render?.triangles>0)||!camera.matrixWorld.equals(q.world)||!camera.projectionMatrix.equals(q.lens)){
+        revoke();return false;
+      }
+      return true;
+    }
+    function onLoss(e){e?.preventDefault?.();lost=true;revoke();}
+    function onRestore(){if(!disposed){lost=false;W=Ht=D=0;fitKey='';revoke();}}
+    function onHidden(){if(doc?.hidden===true)revoke();}
+    function onPageHide(){pageParked=true;revoke();}
+    function onPageShow(){pageParked=false;if(!disposed&&!lost&&doc?.hidden!==true&&lastOptions)render(lastOptions);}
     canvas.addEventListener?.('webglcontextlost',onLoss);
     canvas.addEventListener?.('webglcontextrestored',onRestore);
+    doc?.addEventListener?.('visibilitychange',onHidden);
+    root.addEventListener?.('pagehide',onPageHide);root.addEventListener?.('pageshow',onPageShow);
     function render(o={}){
-      if(disposed||lost)return false;
+      revoke();
+      const gl=renderer.getContext?.();
+      if(disposed||lost||!gl||gl.isContextLost?.())return false;
       const state=snapshot(o.solution??o.result);if(!state)return false;
+      lastOptions=o;
       const w=Math.round(finite(canvas.clientWidth,finite(canvas.width,0))),h=Math.round(finite(canvas.clientHeight,finite(canvas.height,0)));
-      if(canvas.hidden===true||w<36||h<36){suspended=true;return true;}
+      if(pageParked||doc?.hidden===true||canvas.hidden===true||w<36||h<36){suspended=true;return true;}
       suspended=false;
       const dpr=Math.min(root.devicePixelRatio||1,w>=750?1.51:1.70);
       if(w!==W||h!==Ht||dpr!==D){
@@ -463,17 +495,24 @@
         else {if(dpr!==D)renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);}
         W=w;Ht=h;D=dpr;
       }
+      const surfaceKey=surface(gl);
+      if(!surfaceKey||renderer.getContext?.()!==gl){W=Ht=D=0;return true;}
       const view=['front','side','top','bottom'].includes(o.view)?o.view:'orbit',cam=o.camera||defaults,
         probe=o.probe==='parked'?'parked':'auto',scale=o.showScale!==false,
         stateKey=[state.volume,state.exact,state.pH,state.status,probe,scale].join('|');
       if(stateKey!==lastApplied){apply(state,probe,scale);scene.updateMatrixWorld(true);lastApplied=stateKey;}
       const key=[w,h,view,scale,cam.azimuth,cam.elevation,cam.zoom,cam.allowCrop].join('|');
       if(key!==fitKey){shot(cam,view);fitKey=key;}
-      renderer.render(scene,camera);drawn=true;
-      return true;
+      const before=renderer.info?.render?.frame;
+      renderer.render(scene,camera);
+      const frame=renderer.info?.render?.frame;
+      if(!Number.isSafeInteger(before)||!Number.isSafeInteger(frame)||frame<=before||
+         !(renderer.info?.render?.triangles>0)||renderer.getContext?.()!==gl||surface(gl)!==surfaceKey)return true;
+      receipt={gl,surface:surfaceKey,stateKey,key,frame,world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
+      drawn=true;return true;
     }
     function project(x,y=0,z=0){
-      if(disposed||lost||suspended||!drawn)return null;
+      if(!presented())return null;
       if(typeof x==='string')x=names[x];
       if(Array.isArray(x))return project(x[0],x[1],x[2]??0);
       if(![x,y,z].every(Number.isFinite))return null;
@@ -484,8 +523,7 @@
     // No enlarged screen rectangle: a clamp, cable or the opposite wall can occlude the cap.
     const pickRay=new T.Raycaster(),ndc=new T.Vector2();
     function hitProbeGrip(clientX,clientY){
-      if(disposed||lost||suspended||!drawn||root.document.hidden||canvas.hidden||
-        !Number.isFinite(clientX)||!Number.isFinite(clientY))return false;
+      if(!presented()||!Number.isFinite(clientX)||!Number.isFinite(clientY))return false;
       const rect=canvas.getBoundingClientRect?.();
       if(!rect||Math.round(rect.width)!==W||Math.round(rect.height)!==Ht||
         Math.round(canvas.clientWidth)!==W||Math.round(canvas.clientHeight)!==Ht)return false;
@@ -500,9 +538,11 @@
       return !!first&&gripParts.includes(first.object);
     }
     function destroy(){
-      if(disposed)return;disposed=true;drawn=false;
+      if(disposed)return;disposed=true;revoke();lastOptions=null;
       canvas.removeEventListener?.('webglcontextlost',onLoss);
       canvas.removeEventListener?.('webglcontextrestored',onRestore);
+      doc?.removeEventListener?.('visibilitychange',onHidden);
+      root.removeEventListener?.('pagehide',onPageHide);root.removeEventListener?.('pageshow',onPageShow);
       model.dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=start??'';
     }

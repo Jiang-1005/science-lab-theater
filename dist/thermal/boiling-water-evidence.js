@@ -305,7 +305,7 @@
     '[data-boiling-water-evidence] .bw-e-history ol{padding-inline-start:1.35rem;margin:.15rem 0}[data-boiling-water-evidence] .bw-e-history li{margin:.23rem 0}'+
     '[data-boiling-water-evidence] .bw-e-method a{color:#216985;text-underline-offset:3px}'+
     '</style>';
-  const reading=g=>PHASE[g.phase]+' · '+temperatureLabel(g)+' · 剩 '+format(g.remaining,2)+' g';
+  const reading=(g,exposed=false)=>PHASE[g.phase]+' · '+(exposed?'探头露出 · 模型水温 ':'')+temperatureLabel(g)+' · 剩 '+format(g.remaining,2)+' g';
   function ledger(g){
     const heat=heatParts(g.energy,g.sensible,g.latent);
     return '已输入 '+heat.total+'：升温 '+heat.sensible+'，汽化 '+heat.latent;
@@ -344,7 +344,7 @@
       (records.length?'<ol>'+records.map((r,i)=>{
         const q=r.snap;
         return '<li data-boiling-water-record="'+(i+1)+'" data-time="'+esc(q.time.text)+'"><b>'+esc(timeText(q))+'</b> · '+esc(conditions(q))+
-        '<br>'+[q.a,q.b].map(g=>NAMES[g.id]+' '+esc(reading(g))+'<br><span class="bw-e-note">'+esc(ledger(g)+incremental(records[i-1]?.snap,q,g.id))+
+        '<br>'+[q.a,q.b].map(g=>NAMES[g.id]+' '+esc(reading(g,r.probeExposure?.[g.id]))+'<br><span class="bw-e-note">'+esc(ledger(g)+incremental(records[i-1]?.snap,q,g.id))+
           '<br>'+esc(settingsLabel(q,g.id))+'</span>').join('<br>')+'</li>';
       }).join('')+'</ol>':'<p class="bw-e-note">还没有手动记录。</p>')+'</section>';
   }
@@ -422,13 +422,15 @@
   function recordKey(q){return q.conf.key+'@'+q.time.text;}
   function create(){
     const data=[],keys=new Set();
-    function record(solution){
+    function record(solution,probeExposure){
       const snap=snapshot(solution);
       if(!snap)return f({ok:false,code:'invalid'});
       const key=recordKey(snap);
       if(keys.has(key))return f({ok:false,code:'duplicate'});
       if(data.length>=MAX_RECORDS)return f({ok:false,code:'full'});
-      const r=f({key,snap});
+      const exposure=typeof probeExposure?.a==='boolean'&&typeof probeExposure?.b==='boolean'?f({
+        a:snap.a.temperature!==null&&probeExposure.a,b:snap.b.temperature!==null&&probeExposure.b}):null;
+      const r=exposure?f({key,snap,probeExposure:exposure}):f({key,snap});
       keys.add(key);data.push(r);observations.add(r);
       return f({ok:true,record:r});
     }

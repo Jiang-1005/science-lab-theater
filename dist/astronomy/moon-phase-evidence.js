@@ -146,7 +146,10 @@
     const disk='<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
     const basic=g?'<'+g.tag+' '+g.attrs+'/>':'';
     const cxform=q.mirror?' transform="translate(320 0) scale(-1 1)"':'';
-    const terrain='<path d="M100 101 Q110 80 128 88 Q146 86 147 102 Q139 111 139 128 Q128 143 114 133 Q104 125 109 114 Z M167 87 Q179 72 196 82 Q215 91 207 111 Q197 125 183 116 Q166 115 167 104 Z M163 155 Q177 144 190 155 Q198 157 197 170 Q190 181 175 178 Q162 176 159 162 Z M83 151 Q101 143 108 159 Q109 176 94 180 Q80 173 83 151 Z" fill="currentColor" opacity=".17"/><circle cx="193" cy="138" r="8" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".27"/><circle cx="145" cy="185" r="5.5" fill="none" stroke="currentColor" opacity=".3"/><circle cx="226" cy="153" r="4.2" fill="none" stroke="currentColor" opacity=".26"/><circle cx="130" cy="150" r="2.8" fill="currentColor" opacity=".28"/>';
+    // The lunar surface is synchronously rotated in the original 3D stage.
+    // Orthographic albedo of that same local +Z face (model right = local +X).
+    // The original analytic lighting paths, not the terrain, determine the phase.
+    const terrain='<image href="moon-phase-nearside.png" x="'+(x-r)+'" y="'+(y-r)+'" width="'+(2*r)+'" height="'+(2*r)+'" preserveAspectRatio="none" opacity=".76"/>';
     const text=(x,y,label,size,color,align='start')=>'<text x="'+x+'" y="'+y+'" fill="'+color+'" font-size="'+size+
       '" text-anchor="'+align+'" font-weight="690">'+esc(label)+'</text>';
     return '<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 '+w+' '+h+'" aria-label="地球视窗，'+sideName(q)+'，可见亮面 '+visible(q)+

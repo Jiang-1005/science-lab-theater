@@ -86,7 +86,7 @@
     const navy=phong('#203948'),edge=phong('#466676'),rubber=phong('#172b38','#293d47',18);
     const white=phong('#f0f6f3'),ice=phong('#cddfea'),clay=phong('#f6c674');
     const red=phong('#ee433a'),black=phong('#253743'),slate=phong('#437287');
-    const accent={red,black,slate}, heads={}, scales={}, signs={}, cells={};
+    const accent={red,black,slate}, heads={}, scales={}, signs={}, cells={}, meterFaces={};
     const quad=keep(new T.PlaneGeometry(1,1)), cylinder=keep(new T.CylinderGeometry(1,1,1,32));
     const cube=keep(new T.BoxGeometry()), fillets=new Map();
     function panel(g,x,y,z,w,d,m) {
@@ -272,12 +272,15 @@
       }
       const xy=(r,i)=>[ox+r*Math.sin((i-15)*PI/45),oy-r*Math.cos((i-15)*PI/45)];
       const ink='#1a3747';
-      for(const [scale,r] of [[info.outer,rad*1.15],[info.inner,rad*.726]]) {
+      // Keep the whole bezel in the close view. Taller digits recover
+      // the ink height at 323 CSS px. On the shorter inner arc constrain
+      // each label to the space between adjacent major graduations.
+      for(const [scale,r,width] of [[info.outer,rad*1.17,106],[info.inner,rad*.685,76]]) {
         const active=range===scale;
-        if(active)arc(r,info.wash,65);
+        if(active)arc(r,info.wash,76);
         for(let i=0;i<=30;i+=5) {
           const n=Number((scale*i/30).toFixed(2));
-          words(c,String(n),...xy(r,i),active?55:48,active?info.ink:ink,95);
+          words(c,String(n),...xy(r,i),active?72:68,active?info.ink:ink,width);
         }
       }
       arc(rad,ink,3.2);
@@ -303,16 +306,26 @@
       box(face,0,0,0,4.87,.075,2.062,steel,.036);
       box(face,0,.046,0,4.76,.066,1.99,navy,.031);
       const map=paint(1320,552,(c,w,h)=>drawScale(c,w,h,kind,null));
-      panel(face,0,.081,0,4.64,1.94,flat('#ffffff',{map}));
+      meterFaces[kind]=panel(face,0,.081,0,4.64,1.94,flat('#ffffff',{map}));
       scales[kind]={map,range:null};
       const pivot=.395*1.94, r=1.94*.656;
       const hand=group(scene,kind+'-needle-mount',x,.9575,z);
       hand.rotation.x=face.rotation.x;
-      const needle=group(hand,kind+'-needle',0,.108,pivot);
+      const needle=group(hand,kind+'-needle',0,.088,pivot);
       // The needle points along −Z at half-scale. It has no mechanical
       // reading when the circuit is open, the meter is reversed or out of range.
-      box(needle,0,0,-r*.46,.047,.019,r*1.11,flat('#bd3616'),.008);
-      box(needle,0,.011,-r*.33,.013,.004,r*.61,flat('#ffb158'));
+      // Keep the blade 0.003 above the scale. Taper the striking end
+      // without distorting the shared rounded geometry of the other meter.
+      const blade=box(needle,0,0,-r*.46,.047,.008,r*1.11,flat('#bd3616'),.0035);
+      blade.geometry=keep(blade.geometry.clone());
+      const positions=blade.geometry.attributes.position;
+      for(let j=0;j<positions.count;j++){
+        const fraction=(positions.getZ(j)+r*1.11/2)/(.24*r);
+        positions.setX(j,positions.getX(j)*clamp(fraction,.23,1));
+      }
+      positions.needsUpdate=true;blade.geometry.computeVertexNormals();
+      blade.geometry.computeBoundingBox();blade.geometry.computeBoundingSphere();
+      box(needle,0,.0046,-r*.33,.013,.0016,r*.61,flat('#ffb158'));
       heads[kind]=needle;
       bar(face,0,.12,pivot,.146,.075,navy);
       bar(face,0,.164,pivot,.108,.038,steel);
@@ -378,7 +391,7 @@
       bar(port,0,base+.014,0,.311,.037,navy);
       bar(port,0,base+.044,0,.282,.039,steel);
       // A blind socket with a real recessed metal seat: the unchanged pin
-      // ends at y=.8805, 0.0015 inside the floor rather than in an air gap.
+      // ends at y=.8805, flush on the gold contact floor.
       bar(port,0,.775,0,.238,.182,metal);
       sleeve(port,.883,.238,.104,.034,metal);
       round(port,0,.75,0,.231,.018,metal);
@@ -386,7 +399,7 @@
       round(port,0,.905,0,.18,.029,metal);
       sleeve(port,.902,.154,.104,.015,gold);
       round(port,0,.915,0,.121,.019,gold);
-      bar(port,0,.874,0,.095,.016,gold);
+      bar(port,0,.87325,0,.104,.0145,gold);
     }
     fuse(terminals);
     const halo=group(scene,'selected-terminal');
@@ -578,12 +591,12 @@
         const y=TOP+.118+n*.166;
         const end=group(plugDeck,'plug-'+id+'-'+n,x,y,z);end.userData={id,index:n};
         bar(end,0,-.091,0,.092,.153,gold);
-        // Each stacked pin bears on a metal floor at y=0 in this plug.
-        // The ring and jacket leave the bore open above this floor.
-        bar(end,0,-.0425,0,.134,.073,jacket);
-        sleeve(end,.0395,.134,.102,.079,jacket);
+        // Pin top: -.0145. The next stacked pin stops at -.0015.
+        // Use a continuous gold seat between them, leaving the bore clear.
+        sleeve(end,-.04675,.134,.093,.0645,jacket);
+        sleeve(end,.03225,.134,.102,.0935,jacket);
         sleeve(end,.084,.111,.102,.020,steel);
-        bar(end,0,-.003,0,.102,.006,gold);
+        bar(end,0,-.008,0,.102,.013,gold);
         leadHeight=Math.max(leadHeight,y+.094);
         return {position:new T.Vector3(x,y,z),column:x+spread[n]};
       }
@@ -715,6 +728,51 @@
       return {box:[b.left,b.top,b.width,b.height],gl,count:info.frame,triangles:info.triangles};
     }
     const sameBounds=(a,b)=>a?.length===4&&b?.length===4&&a.every((n,i)=>Math.abs(n-b[i])<.02);
+    // The new physical switch owns its own actual opaque top-mesh
+    // submission. Do not exchange the existing continuous knob's lease.
+    let switchFrame=null,switchAttempt=null;
+    const switchParts=rocker.children.filter(o=>o.isMesh&&o.name!=='free-rocker-axle');
+    const sameList=(a,b)=>a.length===b.length&&a.every((n,i)=>n===b[i]);
+    function switchSurface(){
+      const v=readFrame(),info=renderer.info?.render;
+      if(!v||root.document?.hidden||root.document?.hasFocus?.()===false||canvas.style?.visibility==='hidden'||
+         renderer.domElement!==canvas||renderer.getRenderTarget?.()!==null||renderer.getScissorTest?.()===true||
+         renderer.info?.autoReset!==true||![info?.frame,info?.calls,info?.triangles].every(Number.isSafeInteger)||
+         !(v.gl.drawingBufferWidth>1&&v.gl.drawingBufferHeight>1)||
+         v.gl.drawingBufferWidth!==canvas.width||v.gl.drawingBufferHeight!==canvas.height)return null;
+      return {...v,info,buffer:[v.gl.drawingBufferWidth,v.gl.drawingBufferHeight]};
+    }
+    for(const part of switchParts){
+      const before=part.onBeforeRender,after=part.onAfterRender;
+      const ours=args=>args[0]===renderer&&args[1]===scene&&args[2]===camera&&args[3]===part.geometry&&args[4]===part.material;
+      part.onBeforeRender=function(...args){
+        before?.apply(this,args);const a=switchAttempt;
+        if(a&&ours(args)&&a.info.frame===a.count+1)a.marks.set(part,[a.info.calls,a.info.triangles]);
+      };
+      part.onAfterRender=function(...args){
+        after?.apply(this,args);const a=switchAttempt,m=a?.marks.get(part);
+        if(m&&ours(args)&&a.info.frame===a.count+1&&a.info.calls>m[0]&&a.info.triangles>m[1])a.parts.add(part);
+      };
+    }
+    function currentControl(state,view,pose){
+      const p=switchFrame,s=switchSurface();
+      if(!p||!s||p.state!==state||p.view!==view||p.gl!==s.gl||p.info!==s.info||p.count!==s.count||
+        s.triangles<=0||p.angle!==rocker.rotation.x||!sameBounds(p.box,s.box)||!sameList(p.buffer,s.buffer)||
+        !sameList(p.world,camera.matrixWorld.elements)||!sameList(p.projection,camera.projectionMatrix.elements))return null;
+      if(view==='orbit'&&(p.az!==pose?.azimuth||p.el!==pose?.elevation||p.zoom!==pose?.zoom))return null;
+      return p;
+    }
+    function pickControl(state,view,pose,x,y){
+      const p=currentControl(state,view,pose);if(!p)return null;
+      const h=surfaceAt(x,y);
+      if(!h||h.object.parent!==rocker||!p.parts.has(h.object)||!h.face)return null;
+      const local=rocker.worldToLocal(h.point.clone()),normal=h.face.normal.clone().transformDirection(h.object.matrixWorld),
+        up=new T.Vector3(0,1,0).transformDirection(rocker.matrixWorld);
+      if(local.y<.05||Math.abs(local.z)<.07||normal.dot(up)<.65)return null;
+      return {receipt:p,on:local.z<0};
+    }
+    function revokeControl(){switchFrame=null;}
+
     function gripKnob(state,view,pose,x,y){
       const f=knobFrame;
       const valid=()=>{
@@ -750,12 +808,25 @@
         return -arc*4.5/emfSweep;
       }};
     }
-    function frame(rig,top,nearKnob) {
+    function frame(rig,top,nearKnob,meterFocus) {
       const aspect=width/height;
       const azimuth=normal(rig?.azimuth,STANDARD.azimuth);
       const elevation=normal(rig?.elevation,STANDARD.elevation);
       const zoom=top?1:clamp(normal(rig?.zoom,1),.72,3.2);
       const minY=-.475,maxY=Math.max(1.56,leadHeight),aim=[0,(minY+maxY)*.5,0];
+      if(meterFocus){
+        // Same existing physical dial plane and its tilt. Fit its two scales,
+        // needle and printed range strip, not a second model or renderer.
+        const face=meterFaces[meterFocus];face.updateWorldMatrix(true,false);
+        const centre=face.getWorldPosition(new T.Vector3()),normal=new T.Vector3(0,0,1).transformDirection(face.matrixWorld);
+        centre.addScaledVector(new T.Vector3(1,0,0).transformDirection(face.matrixWorld),.026);
+        centre.addScaledVector(new T.Vector3(0,1,0).transformDirection(face.matrixWorld),-.11);
+        camera.position.copy(centre).addScaledVector(normal,26);
+        camera.up.set(0,1,0).transformDirection(face.matrixWorld);camera.lookAt(centre);camera.updateMatrixWorld(true);
+        const span=Math.max((4.87/2+.026+.075)/aspect,1.36);
+        camera.top=span;camera.bottom=-span;camera.right=span*aspect;camera.left=-camera.right;
+        camera.updateProjectionMatrix();ready=true;return;
+      }
       if(nearKnob){
         // Fixed, nearly overhead view of the ORIGINAL variable source and its E
         // and U faces. This shallow offset limits parallax from the elevated
@@ -785,7 +856,7 @@
     }
     function render(options={}) {
       if(dead)return;
-      const oldFrame=knobFrame;knobFrame=null;
+      const oldFrame=knobFrame;knobFrame=null;switchFrame=null;
       const o=options||{},s=o.state||{},result=o.result||s.solution||{};
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -825,9 +896,22 @@
       if(halo.visible) {
         const [x,z]=sockets[o.selected];halo.position.set(x,TOP+.046,z);
       }
-      frame(o.camera,o.view==='top'||o.view==='overhead',o.view==='knob');
+      const meterFocus=free?(o.view==='meter-A'?'A':o.view==='meter-V'?'V':null):null;
+      frame(o.camera,o.view==='top'||o.view==='overhead',o.view==='knob',meterFocus);
       const pre=free?readFrame():null;
-      renderer.render(scene,camera);
+      const nearBuffer=meterFocus?[pre?.gl?.drawingBufferWidth,pre?.gl?.drawingBufferHeight]:null;
+      const switchHost=free?switchSurface():null;
+      switchAttempt=switchHost?{...switchHost,marks:new Map(),parts:new Set()}:null;
+      let complete=false;
+      try{renderer.render(scene,camera);complete=true;}
+      finally{
+        const a=switchAttempt;switchAttempt=null;const after=switchSurface();
+        if(complete&&a?.parts.size&&after&&a.gl===after.gl&&a.info===after.info&&after.count===a.count+1&&
+          sameBounds(a.box,after.box)&&sameList(a.buffer,after.buffer))
+          switchFrame={...after,parts:a.parts,state:s,view:o.view,angle:rocker.rotation.x,
+            az:o.camera?.azimuth,el:o.camera?.elevation,zoom:o.camera?.zoom,
+            world:camera.matrixWorld.elements.slice(),projection:camera.projectionMatrix.elements.slice()};
+      }
       const post=pre&&readFrame();
       if(post&&pre.gl===post.gl&&post.count>pre.count&&post.triangles>0&&sameBounds(pre.box,post.box)){
         const keepPose=oldFrame?.gl===post.gl&&oldFrame.view===o.view&&sameBounds(oldFrame.box,post.box)&&
@@ -835,12 +919,17 @@
         knobFrame=keepPose?oldFrame:{view:o.view,box:post.box,gl:post.gl,eye:camera.clone()};knobFrame.state=s;
         knobFrame.az=o.camera?.azimuth;knobFrame.el=o.camera?.elevation;knobFrame.zoom=o.camera?.zoom;
       }
+      // Only the new close reading mode consumes this actual submission
+      // result. Original knob/ordinary render contracts are unchanged.
+      if(meterFocus)return !!(post&&pre.gl===post.gl&&post.count===pre.count+1&&post.triangles>0&&sameBounds(pre.box,post.box)&&
+        nearBuffer[0]>=Math.floor(width)&&nearBuffer[1]>=Math.floor(height)&&
+        nearBuffer[0]===post.gl.drawingBufferWidth&&nearBuffer[1]===post.gl.drawingBufferHeight);
     }
     function destroy() {
       if(dead)return;
       dead=true;resources.forEach(r=>r.dispose());resources.clear();scene.clear();renderer.dispose();
     }
-    return Object.freeze({render,projectPort,pick,gripKnob,destroy});
+    return Object.freeze({render,projectPort,pick,gripKnob,pickControl,currentControl,revokeControl,destroy});
   }
   return Object.freeze({create});
 });

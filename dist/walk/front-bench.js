@@ -258,7 +258,7 @@
   // itself, the two LCL flags or a projected label. The existing numeric
   // input remains the precision/keyboard path, with the same solver.
   function planLift(state,{camera,rect,scene,x,y}){
-   const origin=state?.solution?.params?.lift, marker=tags[1].marker;
+   const origin=state?.solution?.params?.lift, exact=String(state?.inputs?.lift), marker=tags[1].marker;
    const {left,top,width:w,height:h}=rect;
    if(state!==shownState||!Number.isFinite(origin)||!marker.visible||!camera?.isPerspectiveCamera||
       !scene?.isScene||x<left||x>=left+w||y<top||y>=top+h)return null;
@@ -281,15 +281,21 @@
     p=new T.Vector4(o.x,o.y,o.z,1).applyMatrix4(clip),q=new T.Vector4(v.x,v.y,v.z,0).applyMatrix4(clip),
     ux=(q.x-p.x/p.w*q.w)*w/2,uy=-(q.y-p.y/p.w*q.w)*h/2,n=Math.hypot(ux,uy);
    if(!(p.w>0&&p.w-origin*q.w>0&&p.w+(meters-origin)*q.w>0&&n/p.w>=.014))return null;
-   return freeze({sample(nextX,nextY,active){
+   function sampleAt(nextX,nextY,active,asExact=false){
     const dx=nextX-x,dy=nextY-y,along=(dx*ux+dy*uy)/n;
     if((!active&&Math.abs(along)<4)||Math.abs((dx*uy-dy*ux)/n)>16+Math.abs(along)*.6)return null;
-    if(Math.abs(along)<1e-7)return origin;
+    // Returning to the original physical rail position must restore the
+    // input itself, not its Number projection (which can round to the LCL).
+    if(Math.abs(along)<1e-7)return asExact?exact:origin;
     const denom=n-along*q.w;
     if(!(denom>0))return null;
     const target=origin+along*p.w/denom;
-    return Number.isFinite(target)?Math.max(0,Math.min(meters,Math.round(target))):null;
-   }});
+    if(!Number.isFinite(target))return null;
+    const v=Math.max(0,Math.min(meters,Math.round(target)));
+    return asExact?String(v):v;
+   }
+   return freeze({sample:(nx,ny,active)=>sampleAt(nx,ny,active),
+    sampleExact:(nx,ny,active)=>sampleAt(nx,ny,active,true)});
   }
   // A section-only grip on the original rigid blue ground-front group.
   // The physical x datum is the donor's km scale; neither parcel height nor

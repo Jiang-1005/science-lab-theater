@@ -377,7 +377,7 @@
       text(c,has?record.value+' '+unit(record):'—',486,394,193,'#24423c',800,'right',454);
       plate.texture.needsUpdate=true;
     }
-    function paintScreen(latest,last,received,receipt) {
+    function paintScreen(latest,last,received,receipt,arrivalCount) {
       const m=screen.mesh;
       m.userData.latestId=known(latest)?latest.id:null;
       m.userData.lastArrivedId=known(last)?last.id:null;
@@ -386,7 +386,12 @@
       m.userData.latestValue=known(latest)?latest.value:null;
       m.userData.latestUnit=known(latest)?unit(latest):null;
       m.userData.receivedCount=received;
-      const sig=[m.userData.latestId,m.userData.latest?.sampledAt,m.userData.latestValue,m.userData.lastArrivedId,last?.sampledAt,last?.value,m.userData.lastArrivedDuplicate,received].join('/');
+      // The sample keeps its acquisition time even on a later or repeated delivery.
+      // In the hall, the original transport's committed receipt time and count
+      // distinguish consecutive arrivals of the same physical packet.
+      const arrivalAt=known(last)&&receipt?.id===last.id&&Number.isFinite(receipt.receivedAt)?receipt.receivedAt:null;
+      const receipts=Number.isInteger(arrivalCount)&&arrivalCount>=0?arrivalCount:null;
+      const sig=[m.userData.latestId,m.userData.latest?.sampledAt,m.userData.latestValue,m.userData.lastArrivedId,last?.sampledAt,last?.value,m.userData.lastArrivedDuplicate,received,arrivalAt,receipts].join('/');
       if (screen.last===sig) return;
       screen.last=sig;
       screenLamp.material=received?lampOn:lampOff;
@@ -407,10 +412,12 @@
         text(c,'—',45,161,82,'#e8f8ef',750);
       }
       c.fillStyle='#32735f';c.fillRect(34,191,668,3);
-      text(c,'最后到达  '+(known(last)?last.id+(m.userData.lastArrivedDuplicate?' · 重到':''):'—'),45,247,43,'#d1eadd',720,'left',410);
+      text(c,'最后到达  '+(known(last)?last.id+(m.userData.lastArrivedDuplicate?' · 重到':''):'—'),45,241,45,'#d1eadd',720,'left',385);
+      text(c,'累计 '+(receipts===null?'—':receipts)+' 次',690,241,45,'#cce88b',780,'right',225);
       if(known(last)){
-        text(c,format(last),45,315,65,'#d1eadd',750,'left',280);
-        text(c,last.sampledAt+' ms',687,313,82,'#ecfff3',790,'right',278);
+        text(c,format(last),45,315,64,'#d1eadd',750,'left',192);
+        text(c,'采样 '+last.sampledAt+'ms',440,313,49,'#ecfff3',790,'right',195);
+        text(c,'到达 '+(arrivalAt===null?'—':arrivalAt+'ms'),690,313,49,'#ecfff3',790,'right',225);
       }
       screen.texture.needsUpdate=true;
     }
@@ -582,7 +589,7 @@
       const motion=supplied??snapshot?.motion;
       source.userData.sampledIds=Array.from(sampled);source.userData.sentIds=Array.from(sent);
       receive.userData.receivedIds=Array.from(received);
-      paintScreen(q.latest,q.lastArrived,received.size,q.lastReceipt);
+      paintScreen(q.latest,q.lastArrived,received.size,q.lastReceipt,Array.isArray(q.deliveries)?q.deliveries.length:null);
       for(const p of packets){
         const have=received.has(p.id);
         const moving=motion?.id===p.id&&motion.duplicate!==true&&motion.preCommit===true&&

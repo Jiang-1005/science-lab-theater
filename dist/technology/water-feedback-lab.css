@@ -34,3 +34,23 @@
 /* Match the existing one/two notches on the actual tank and pump. */
 .now>[data-water-group="open"]{border-inline-start:4px solid #965936}
 .now>[data-water-group="feedback"]{border-inline-start:5px double #296b79}
+
+/* Keep the calibrated thresholds next to the physical ruler. */
+.gauge,.cycle{margin:.4rem var(--pad);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.gauge{padding:.56rem .64rem;background:#f7f1f4;border-inline-start:4px solid #862f57;border-radius:.5rem}
+.gauge strong{color:#672342}
+.gauge .buttons{margin:.34rem 0;gap:.32rem}
+.gauge button{font-size:.91rem;padding-inline:.5rem}
+.cycle{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.cycle>div{min-width:0}
+.cycle button{flex:none}
+.cycle p{margin-top:.1rem}
+@media(max-width:520px){
+  .gauge,.cycle{margin-inline:.55rem}
+  .gauge{padding:.43rem}
+  .gauge button,.cycle button{font-size:.86rem;padding-inline:.4rem}
+  .gauge strong,.cycle strong{font-size:.93rem}
+  .transport{gap:.33rem}
+  .transport button{padding-inline:.37rem;font-size:.91rem}
+  #wf-run{min-width:4.45rem}
+}

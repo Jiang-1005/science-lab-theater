@@ -3,7 +3,7 @@
   const C=globalThis.ResistanceMeasureCore,S=globalThis.ResistanceMeasureStage,E=globalThis.ResistanceMeasureEvidence;
   const Orbit=globalThis.ReactionRateOrbit,g=id=>document.getElementById('rm-'+id);
   const lab=g('lab'),viewport=g('viewport'),canvas=g('canvas');
-  const views=['orbit','front','top','switch'], rotations=['yaw','pitch','view-reset'].map(g);
+  const meterViews=['meter-a','meter-v'],views=['orbit','front','top','switch',...meterViews], rotations=['yaw','pitch','view-reset'].map(g);
   const starter=Object.freeze({azimuth:338,elevation:25,zoom:1,allowCrop:false});
   const names={BP:'电源正端',BM:'电源负端',LP:'串联电阻左端',LM:'串联电阻右端',RP:'样品左端',RM:'样品右端',
     AC:'电流表 COM',A06:'电流表 0.6 A',A3:'电流表 3 A',VC:'电压表 COM',V3:'电压表 3 V',V15:'电压表 15 V'};
@@ -20,8 +20,9 @@
     'meter-overload':'有电表超出量程，数值不进入记录。','meter-reversed':'表极接反，先断开再调整。',
     'zero-target-voltage':'没有目标电压，不能拿这组核对未知量。'
   };
+  let focusRow=null;
   let state=C?.initial({wires:C.presets.blank}),q=state?.solution;
-  let dirty=false,stage=null,armed=null,camera={...starter},view='orbit',frame=0,focusFrom=null;
+  let dirty=false,stage=null,armed=null,camera={...starter},view='orbit',frame=0,focusFrom=null,meterReturn=null;
   let verifyResult=null,checkedEstimate=null,showGraph=false,noted='',pointer=null,plotted=null,orbit=null;
   let retainedStage=null,retainedDigital=true,contextEpoch=0;
   const DIGITS = C?.readoutDigits ?? 4;
@@ -62,10 +63,14 @@
     if(q.devices.V.placement==='source'&&q.devices.V.readable)return '读到了电源两端，不是样品压降。';
     return groupError[code]||'这一组不具备有效测量条件。';
   }
+  let away=false;
+  const shown=kind=>!away&&!document.hidden&&plotted?.q===q&&plotted.camera===camera&&
+    plotted.view===view&&stage?.hasPresented?.(q,kind)===true;
   function renderMeter(){
     for(const x of readouts){
       const meter=q.devices[x.key];x.card.dataset.status=meter.status;x.card.dataset.placement=meter.placement;
-      x.value.textContent=meter.readable&&!g('digital').checked?'请读表针':meterText(meter)+(meter.readable?' '+x.key:'');
+      const analog=meter.readable&&!g('digital').checked;
+      x.value.textContent=analog?(shown(x.key)?'请读表针':'等待表针画面'):meterText(meter)+(meter.readable?' '+x.key:'');
       const nearEnd=meter.readable&&meterText(meter)===fmt.format(meter.range);
       const boundary=meter.fullScale?' · 恰到满刻度':nearEnd?' · 读数取近似，未到满刻度':'';
       x.info.textContent=meter.range?'当前量程：'+meter.range+' '+x.key+boundary:'量程端子尚未确定';
@@ -91,13 +96,15 @@
     });
   }
   function paint(){
-    if(!stage||document.hidden)return;
+    if(!stage||away||document.hidden)return;
+    plotted=null;
     try{
       if(stage.render({solution:q,state,camera,view,armed,showResults:!!verifyResult})===false){fallback();return;}
       plotted={q,camera,view,w:canvas.clientWidth,h:canvas.clientHeight};
       const deg=n=>Math.round((n+360)%360)%360;
       g('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
     }catch(err){console.warn('Resistance stage render failed.',err);fallback();}
+    finally{renderMeter();}
   }
   function sceneSoon(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;paint();});}
   function draw(){
@@ -109,7 +116,7 @@
     g('store').disabled=dirty||!state.closed;
     g('graph').setAttribute('aria-pressed',String(showGraph));
     g('graph').textContent=showGraph?'隐藏 U–I 图':'显示 U–I 图';
-    E?.render?.(g('evidence'),{solution:q,records:state.records,verification:verifyResult,showGraph,notice:noted});
+    E?.render?.(g('evidence'),{solution:q,records:state.records,verification:verifyResult,showGraph,notice:noted,dirty,focus:focusRow});
     sceneSoon();
   }
   function apply(result,message=null,fill=false){
@@ -117,6 +124,7 @@
     const oldSample=state.sampleId;
     cancelPress();state=result.state;q=state.solution;trouble(null);
     if(oldSample!==state.sampleId){
+      focusRow=null;
       verifyResult=null;checkedEstimate=null;g('guess').value='';g('verify-status').textContent='换了样品，旧读数不再用于本轮。';
     }
     if(fill){dirty=false;g('volts').value=state.voltsExact;g('sample').value=state.sampleId;g('limiter').value=String(state.limiterOhms);}
@@ -156,11 +164,34 @@
   }
   g('power').addEventListener('click',()=>setPower(!state.closed));
   g('store').addEventListener('click',()=>{
+    if(away||document.hidden||dirty||!state.closed)return;
+    if(!g('digital').checked&&q.experiment.recordable&&(!shown('A')||!shown('V'))){
+      renderMeter();
+      trouble('未记录。请等两只表针同屏显示后再存，或打开辅助数字读数。');
+      sceneSoon();return;
+    }
     const result=C.record(state);
-    if(result.ok){verifyResult=null;checkedEstimate=null;g('verify-status').textContent='';}
+    if(result.ok){focusRow=result.state.records.length-1;verifyResult=null;checkedEstimate=null;g('verify-status').textContent='';}
     apply(result,'已存同一时刻的 U 和 I。',false);
   });
   g('graph').addEventListener('click',()=>{showGraph=!showGraph;draw();});
+  g('evidence').addEventListener('click',e=>{
+    const b=e.target.closest('button[data-rm-locate],button[data-rm-restore]');
+    if(!b||b.disabled)return;
+    const restoring=b.hasAttribute('data-rm-restore');
+    const i=Number(b.dataset.rmRestore??b.dataset.rmLocate),row=state.records[i];
+    if(!row)return;
+    if(restoring){
+      if(state.closed||dirty)return;
+      const result=C.restore(state,row);
+      if(result.ok){armed=null;focusRow=i;}
+      if(apply(result,'已复接第 '+(i+1)+' 组。开关仍断开，闭合后可重测。',true))g('power').focus();
+      return;
+    }
+    focusRow=i;showGraph=true;draw();
+    g('evidence').querySelector('[data-rm-locate="'+i+'"]')?.focus({preventScroll:true});
+    g('evidence').querySelector('.rme-chart')?.scrollIntoView({block:'nearest'});
+  });
   g('digital').addEventListener('change',draw);
   // A verdict belongs to the submitted estimate, not the next edited draft.
   // Keep authentic same-sample meter records available even while the circuit is open.
@@ -190,7 +221,7 @@
   const pickTarget=(x,y)=>stage.pickTarget?stage.pickTarget(x,y):stage.pick(x,y);
   const canvasBox=()=>{const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height];};
   const switchReady=()=>canvas.clientWidth>0&&canvas.clientHeight>0&&plotted.w===canvas.clientWidth&&plotted.h===canvas.clientHeight;
-  const permit=id=>switchSide(id)?switchReady():!state.closed;
+  const permit=id=>!meterViews.includes(view)&&(switchSide(id)?switchReady():!state.closed);
   // Register before the orbit controller so pointerup can confirm capture.
   canvas.addEventListener('pointerdown',e=>{
     if(pointer){cancelPress();return;}
@@ -200,34 +231,49 @@
     const toggle=switchSide(port);
     if(toggle&&(!Number.isFinite(e.timeStamp)||e.isPrimary!==true||e.buttons!==1||
       (port==='power-on')===state.closed))return;
+    if(!toggle&&(!Number.isFinite(e.timeStamp)||e.isPrimary!==true||e.buttons!==1||
+      !['mouse','pen','touch'].includes(e.pointerType)))return;
     const manual=view!=='orbit';
     if(manual){
       try{canvas.setPointerCapture(e.pointerId);if(canvas.hasPointerCapture?.(e.pointerId)===false)return;}catch(_){return;}
       canvas.focus({preventScroll:true});e.preventDefault();
     }
     pointer={id:e.pointerId,x:e.clientX,y:e.clientY,port,manual,slop:e.pointerType==='touch'?5:3,
-      toggle,kind:e.pointerType,stamp:e.timeStamp,box:toggle?canvasBox():null};
+      toggle,kind:e.pointerType,stamp:e.timeStamp,last:e.timeStamp,box:toggle?canvasBox():null};
   });
   const moved=(p,e)=>!hasPoint(e)||Math.hypot(e.clientX-p.x,e.clientY-p.y)>=p.slop;
-  const older=(p,e)=>p.toggle&&Number.isFinite(e.timeStamp)&&e.timeStamp<p.stamp;
+  const older=(p,e)=>Number.isFinite(e.timeStamp)&&e.timeStamp<(p.toggle?p.stamp:p.last);
   const sameSwitch=(p,e)=>{
     const r=canvasBox();return e.isPrimary===true&&e.pointerType===p.kind&&Number.isFinite(e.timeStamp)&&
       !e.ctrlKey&&!e.altKey&&!e.metaKey&&p.box.every((v,i)=>v===r[i]);
   };
+  // A real jack selection must stay a tap by the same single input
+  // owner. Native platforms may batch the out-and-back path into one
+  // move, or report a mouse/pen chord before its final clean release.
+  const sameTerminal=(p,e)=>e.isPrimary===true&&e.pointerType===p.kind&&
+    Number.isFinite(e.timeStamp)&&!e.ctrlKey&&!e.altKey&&!e.metaKey;
+  const terminalMove=(p,e)=>!sameTerminal(p,e)||e.buttons!==1||
+    ![-1,0].includes(e.button)||moved(p,e);
+  const terminalSamples=(p,e)=>(e.getCoalescedEvents?.()||[]).filter(k=>
+    k.pointerId===p.id&&k.pointerType===p.kind&&Number.isFinite(k.timeStamp)&&
+    k.timeStamp>=p.last&&k.timeStamp<=e.timeStamp);
   canvas.addEventListener('pointermove',e=>{const p=pointer;if(p?.id!==e.pointerId||older(p,e))return;
-    if(moved(p,e)||p.toggle&&(!sameSwitch(p,e)||e.buttons!==1))cancelPress();
+    if(p.toggle){if(moved(p,e)||!sameSwitch(p,e)||e.buttons!==1)cancelPress();return;}
+    if(canvas.hasPointerCapture?.(p.id)!==true||terminalMove(p,e)||
+      terminalSamples(p,e).some(k=>terminalMove(p,k))){cancelPress();return;}
+    p.last=e.timeStamp;
   });
   canvas.addEventListener('pointerup',e=>{
     const p=pointer;if(!p||e.pointerId!==p.id||older(p,e))return;
-    const captured=canvas.hasPointerCapture?.(p.id)!==false;cancelPress();
+    const captured=p.toggle?canvas.hasPointerCapture?.(p.id)!==false:canvas.hasPointerCapture?.(p.id)===true;cancelPress();
     if(!captured||!pageReady()||!permit(p.port)||moved(p,e)||pickTarget(e.clientX,e.clientY)!==p.port)return;
     if(p.toggle){
       if(sameSwitch(p,e)&&e.button===0&&e.buttons===0)setPower(p.port==='power-on');
-    }else choose(p.port);
+    }else if(sameTerminal(p,e)&&e.button===0&&e.buttons===0)choose(p.port);
   });
   for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{
     const p=pointer;if(!p||e.pointerId!==p.id||older(p,e))return;
-    if(p.toggle&&type==='lostpointercapture'&&canvas.hasPointerCapture?.(p.id))return;
+    if(type==='lostpointercapture'&&canvas.hasPointerCapture?.(p.id))return;
     cancelPress();
   });
   function cancelInput(){cancelPress();orbit?.cancel?.();}
@@ -239,7 +285,12 @@
     if(e.key==='Escape'&&pointer&&(pointer.toggle||(!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey))){cancelInput();e.preventDefault();}
   });
   for(const name of views)g(name).addEventListener('click',()=>{
-    cancelInput();view=name;views.forEach(v=>g(v).setAttribute('aria-pressed',String(view===v)));
+    cancelInput();
+    if(meterViews.includes(name)){
+      if(view===name){view=meterReturn??'orbit';meterReturn=null;}
+      else{if(!meterViews.includes(view))meterReturn=view;view=name;}
+    }else{view=name;meterReturn=null;}
+    views.forEach(v=>g(v).setAttribute('aria-pressed',String(view===v)));
     rotations.forEach(n=>{n.disabled=view!=='orbit';});sceneSoon();
   });
   g('pitch').addEventListener('click',()=>orbit?.turn(0,30));
@@ -263,7 +314,10 @@
       paint();if(stage)renderMeter();
     });
   });
-  document.addEventListener('visibilitychange',()=>{cancelInput();if(!document.hidden)sceneSoon();});
+  function suspend(){cancelInput();plotted=null;renderMeter();}
+  window.addEventListener('pagehide',()=>{away=true;suspend();});
+  window.addEventListener('pageshow',()=>{away=false;sceneSoon();});
+  document.addEventListener('visibilitychange',()=>{suspend();if(!document.hidden)sceneSoon();});
   function resized(){cancelInput();plotted=null;sceneSoon();}
   if(typeof ResizeObserver==='function')new ResizeObserver(resized).observe(viewport);else window.addEventListener('resize',resized);
   g('full').addEventListener('click',async()=>{try{focusFrom=g('full');await lab.requestFullscreen();}

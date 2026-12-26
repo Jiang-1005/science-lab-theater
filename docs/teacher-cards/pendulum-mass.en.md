@@ -13,4 +13,6 @@ This is an ideal small-angle model with the same gravity and no resistance. Its 
 
 A scaled front-plane diagram based on the source model, not a photo or browser screenshot.
 
+**Follow-up: does changing the release angle leave the period exactly the same?** Set both lengths to 1.20 m and masses to 0.50 kg. Choose the finite-angle mode under 摆球质量与释放角 (mass and release angle). Use 读 A 角尺 and 读 B 角尺 (inspect the original A/B physical rulers); before timing, move the actual pointers to A = 15° and B = 5°. Existing sliders also work. Return to the two pendulums and time ten swings: the virtual readings are 22.08 s and 22.00 s. Their small difference is a finite-amplitude correction, not measured experimental precision; distinguish it from the ideal small-angle approximation above.
+
 [Back to teaching cards](README.en.md) · [简体中文](pendulum-mass.zh.md)

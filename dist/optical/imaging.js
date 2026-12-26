@@ -97,15 +97,18 @@
   try {stage=globalThis.ImagingStage?.create(canvas)??null;}catch(_){stage=null;}
   if(!stage){view='side';mode='screen';renderNote.hidden=false;renderNote.textContent=noWebGL;}
  }
+ function leaveHeightFocus(){
+  if(camera.heightFocus){const {heightFocus,...base}=camera;camera=base;}
+ }
  function setView(which){
-  stop();inspection=null;observer=null;
+  stop();leaveHeightFocus();inspection=null;observer=null;
   view=stage?which:'side';
   mode=stage?'orbit':'screen';
   if(!stage&&returnView)returnView={view,mode};
   syncControls();queue();
  }
  function setMode(which){
-  stop();inspection=null;observer=null;
+  stop();leaveHeightFocus();inspection=null;observer=null;
   mode=!stage&&which==='orbit'?'screen':which;
   if(mode!=='orbit')view='side';
   else if(stage)view='orbit';
@@ -120,8 +123,9 @@
   lab.dataset.renderMode=stage&&(inspection||observer||view!=='side')?'3d':'2d';
   for(const k of ['orbit','object','screen'])$('mode-'+k).setAttribute('aria-pressed',String(mode===k));
   const orbitApply=view==='orbit'&&!!stage;
-  $('zoom-in').disabled=observer?true:inspection?inspection.span<=.750001:!orbitApply||camera.zoom>=3.1999;
-  $('zoom-out').disabled=observer?true:inspection?inspection.span>=12.1999:!orbitApply||camera.zoom<=.720001;
+  const hf=camera.heightFocus;
+  $('zoom-in').disabled=observer?true:inspection?inspection.span<=.750001:!orbitApply||(hf?hf.scale<=hf.minScale+1e-9:camera.zoom>=3.1999);
+  $('zoom-out').disabled=observer?true:inspection?inspection.span>=12.1999:!orbitApply||(hf?hf.scale>=hf.startScale-1e-9:camera.zoom<=.720001);
   $('reset-view').disabled=!stage;
   $('light-toggle').setAttribute('aria-pressed',String(evidence));
   put('light-toggle',evidence?'关闭光路':'点亮光路');
@@ -280,7 +284,7 @@
     else {canvas.style.visibility='';if(stage)renderNote.hidden=true;paintSide(sceneState);}
    }catch(_){
     try{stage?.destroy?.();}catch(_){}
-    observer=null;inspection=null;stage=null;parkedStage=null;returnView=null;stop();view='side';if(mode==='orbit')mode='screen';
+    observer=null;inspection=null;stage=null;parkedStage=null;returnView=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
     canvas.hidden=true;diagram.removeAttribute('hidden');renderNote.hidden=false;renderNote.textContent=noWebGL;
     syncControls();paintSide({...sceneState,view});
    }
@@ -303,6 +307,7 @@
   syncControls();syncReadings();queue();
  }
  function adjustCamera(deltaYaw,deltaPitch){
+  if(deltaYaw||deltaPitch)leaveHeightFocus();
   const next=orbit.turn(camera,deltaYaw,deltaPitch);
   if(next.azimuth!==camera.azimuth||next.elevation!==camera.elevation)virtualHome=false;
   camera=next;syncControls();queue();
@@ -311,6 +316,14 @@
   if(observer)return;
   if(inspection){if(pointer?.film)stop();inspection.span=Math.min(12.2,Math.max(.75,inspection.span/(step?(scale>1?1.5:2/3):scale)));syncControls();queue();return;}
   if(view!=='orbit'||!stage)return;
+  const hf=camera.heightFocus;
+  if(hf){
+   if(!Number.isFinite(scale)||scale<=0)return;
+   const next=Math.max(hf.minScale,Math.min(hf.startScale,hf.scale/scale));
+   if(next>=hf.startScale-1e-10)leaveHeightFocus();
+   else camera={...camera,heightFocus:{...hf,scale:next}};
+   syncControls();queue();return;
+  }
   // Buttons keep their original second stop and exact inverse. Continuous
   // gestures always start from the magnification that is actually on screen.
   const from=step&&firstStop&&camera.zoom===firstStop?{...camera,zoom:1.18}:camera;
@@ -379,6 +392,12 @@
   return box.some((n,i)=>!Number.isFinite(n)||Math.abs(n-prior[i])>.01)||
    !(box[2]>0&&box[3]>0);
  }
+ // The 3D physical axis uses the same primary-only mouse/pen policy as
+ // the side diagram. A secondary button must not write a new rail value.
+ // Preserve the existing touch/pinch contact test.
+ function axisPrimary(ev,type=ev.pointerType){
+  return type==='mouse'||type==='pen'?ev.buttons===1:!Number.isFinite(ev.buttons)||!!(ev.buttons&1);
+ }
  function start(ev){
   if(ev.button!==0||observer)return;
   if(inspection){
@@ -424,7 +443,7 @@
    if(axis){
     const key=axis.part==='height'?'h':axis.part==='object'?'u':'s';
     if(pending||!presentationReady()||!Number.isFinite(ev.pointerId)||ev.isPrimary===false||
-      ![ev.clientX,ev.clientY].every(Number.isFinite)||(Number.isFinite(ev.buttons)&&!(ev.buttons&1))||
+      ![ev.clientX,ev.clientY].every(Number.isFinite)||!axisPrimary(ev)||
       (key==='h'&&(pendingParameters||invalidPosition))){ev.preventDefault();return;}
     pointer={id:ev.pointerId,type:ev.pointerType,start:point(ev),last:point(ev),axis,rect:gripRect(),key,value:state[key],at:ev.timeStamp};
     lab.dataset.grip=axis.part;
@@ -474,7 +493,7 @@
     if(gripFrameChanged()||document.hidden||canvas.hidden||canvas.getAttribute?.('hidden')!==null||
       canvas.style.visibility==='hidden'||!stage||stage.hasPresented?.()===false||
       !viewport.hasPointerCapture?.(ev.pointerId)||(pointer.key==='h'&&(pendingParameters||invalidPosition))||
-      (ev.type==='pointermove'&&Number.isFinite(ev.buttons)&&!(ev.buttons&1))){stop();return;}
+      (ev.type==='pointermove'&&!axisPrimary(ev,pointer.type||ev.pointerType))){stop();return;}
     if(![ev.clientX,ev.clientY].every(Number.isFinite))return;
     // A stale sample cannot rewind the last genuine actual carriage motion
     // or cancel a still-current held hand, even between painted frames.
@@ -598,8 +617,9 @@
   }
   if(!evidence||pendingParameters||invalidPosition)return;
   if(!presentationReady()){put('record-status','光具座尚未完成呈现，请稍后再记录。');return;}
-  // Keep distinct typed readings that the journal actually displays.
-  const q=solution, key=JSON.stringify([q.u,positionCm(q.s),q.f,q.h,q.kind,q.reach,run.screen?.status,run.screen?.placement,numeral(q.v)]);
+  // The physical ruler display may round; the notebook must replay the
+  // actual accepted screen coordinate, not another position on that ruler.
+  const q=solution, key=JSON.stringify([q.u,q.s,q.f,q.h,q.kind,q.reach,run.screen?.status,run.screen?.placement,numeral(q.v)]);
   const item={key,u:q.u,s:q.s,f:q.f,h:q.h,img:Number.isFinite(q.height)?cm(Math.abs(q.height),2):'—',v:imagePos(q),property:imageProperties(q),seen:surfaceReading(q),near:run.screen?.status==='near-image-plane'};
   const current=records.findIndex(r=>r.key===key);
   if(current>=0)records.splice(current,1);
@@ -620,8 +640,11 @@
   $('journal').hidden=!has;$('journal-empty').hidden=has;$('journal-table').hidden=!has;$('clear-records').disabled=!has;
   const rows=records.slice().sort((a,b)=>b.u-a.u||a.s-b.s).map(r=>{
    const row=document.createElement('tr');
-   for(const [column,txt] of [objectCm(r.u),r.v,r.property,positionCm(r.s),r.seen,r.f+' cm',pretty(r.h)+' cm',r.img].entries()){
+   for(const [column,txt] of [objectCm(r.u),r.v,r.property,objectCm(r.s),r.seen,r.f+' cm',pretty(r.h)+' cm',r.img].entries()){
     const td=document.createElement('td');td.textContent=txt;
+    if(column===3&&String(r.s).length>8){
+     td.style.whiteSpace='normal';td.style.overflowWrap='anywhere';td.style.minWidth='6em';td.style.maxWidth='11em';
+    }
     if(column===4&&r.near)td.dataset.imagePlaneSide='';
     row.append(td);
    }
@@ -679,7 +702,14 @@
  viewport.addEventListener('keydown',press);
  viewport.addEventListener('wheel',e=>{
   if(observer||document.activeElement!==viewport||(!inspection&&view!=='orbit')||e.ctrlKey||pointer?.axis)return;
-  e.preventDefault();zoomBy(Math.exp(-Math.max(-220,Math.min(220,e.deltaY))*.002));
+  e.preventDefault();
+  const scale=Math.exp(-Math.max(-220,Math.min(220,e.deltaY))*.002);
+  if(scale>1&&!embedded&&!inspection&&!camera.heightFocus&&!pending&&!pointer&&!touches.size&&
+      !document.hidden&&canvas.style.visibility!=='hidden'&&presentationReady()){
+   const focus=stage?.heightGaugeFocusAt?.(solution,e.clientX,e.clientY);
+   if(focus)camera={...camera,heightFocus:focus};
+  }
+  zoomBy(scale);
  },{passive:false});
  document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(pointer?.side||pointer?.film||pointer?.axis)stop();}
@@ -696,7 +726,7 @@
  canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault();gpuGeneration++;
   if(stage){parkedStage=stage;returnView={view,mode};}
-  observer=null;inspection=null;stage=null;stop();view='side';if(mode==='orbit')mode='screen';
+  observer=null;inspection=null;stage=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
   renderNote.hidden=false;renderNote.textContent=noWebGL;
   canvas.hidden=true;diagram.removeAttribute('hidden');
   syncControls();queue();
@@ -713,7 +743,7 @@
    syncControls();queue();
   });
  });
- new ResizeObserver(()=>{if(pointer?.axis||pointer?.film||(pointer?.side&&gripFrameChanged()))stop();queue();}).observe(viewport);
+ new ResizeObserver(()=>{if(pointer?.axis||pointer?.film||(pointer?.side&&gripFrameChanged()))stop();if(camera.heightFocus){leaveHeightFocus();syncControls();}queue();}).observe(viewport);
  safeRenderer();syncSliders();syncControls();syncReadings();queue();
 })();
 

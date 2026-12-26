@@ -3,7 +3,7 @@
   const C=globalThis.TotalReflectionCore,S=globalThis.TotalReflectionStage,E=globalThis.TotalReflectionEvidence,O=globalThis.ReactionRateOrbit;
   const g=id=>document.getElementById('ti-'+id),lab=g('lab'),canvas=g('canvas'),viewport=g('viewport');
   const views=['orbit','front','scale','top'],turns=['yaw','pitch','view-reset'],fields={n1:'n1',n2:'n2',angle:'exact-angle'};
-  const presets={at:'critical',below:'below',above:'above'},cam0={azimuth:344,elevation:18,zoom:1,allowCrop:false};
+  const presets={at:'critical',below:'below',above:'above',brewster:'brewster'},cam0={azimuth:344,elevation:18,zoom:1,allowCrop:false};
   const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,useGrouping:false});
   const f=x=>Number.isFinite(x)?format.format(x):'—',deg=x=>((Math.round(x)%360)+360)%360;
   const angleReadout=x=>E?.subMillidegreeAngle?.(x)??f(x)+'°';
@@ -29,6 +29,19 @@
       diagramFrame=null;
       if(E?.renderDiagram?.(g('diagram'),{solution:q,showAngles:true})===true&&visibleDiagram())diagramFrame=q;
     }
+  }
+  // Record which model output was available. A presented gauge frame
+  // alone cannot tell us which rays were in the field of view.
+  let chartFrame=null;
+  function recordSource(){
+    if(!stage)return 'section';
+    const svg=chartFrame?.svg;
+    if(chartFrame?.solution===q&&svg&&g('evidence').contains(svg)&&
+       svg.querySelector('[data-ti-ray="incident"]')&&svg.checkVisibility?.({checkVisibilityCSS:true,checkOpacity:true})){
+      const box=svg.getBoundingClientRect();
+      if(box.width>0&&box.height>0)return view==='scale'?'gaugeChart':'chart';
+    }
+    return view==='scale'?'gauge':'model';
   }
   function observationReady(){
     return !document.hidden&&(stage?!canvas.hidden&&!!stage.observationReady?.(q,view):
@@ -67,6 +80,14 @@
     });
   }
   let incidenceHeld=null,presentedGaugeView=null;
+  // The elementary exact identity sin(30°)=1/2 is not a numerical
+  // threshold guess. Reuse the existing critical reference (and its
+  // notebook identity) only for these two exact, normalized inputs.
+  function knownManualCritical(next){
+    if(!next?.ok||next.mode!=='manual'||next.regime!=='threshold-unresolved'||next.paramsExact.angle!=='30')return next;
+    const half=C.solve({n1:2,n2:1,angle:30,mode:'critical'});
+    return C.sameIndexRatio(next,half)?C.solve({...next.paramsExact,mode:'critical'}):next;
+  }
   const viewed=()=>incidenceHeld?.preview||q;
   function dropIncidence(redraw=true){
     const held=incidenceHeld;if(!held)return;
@@ -89,12 +110,25 @@
     if(a.stage!==stage||dirty||q!==a.start||(view!=='front'&&view!=='scale')||document.hidden||canvas.hidden||!canvas.hasPointerCapture?.(e.pointerId)||
       e.isPrimary!==true||e.pointerType!==a.type||!Number.isFinite(e.timeStamp)||e.timeStamp<a.t||
       (up?e.buttons!==0||e.button!==0:e.buttons!==1||![-1,0].includes(e.button))){dropIncidence();return;}
+    // A pointermove may represent several already-observed contacts. A
+    // valid final sample must not conceal a release/chord, foreign contact,
+    // or excursion outside the same physical protractor's valid sight.
+    // Retire the whole uncommitted preview, just as for a dispatched bad move.
+    try{
+      let at=a.t;
+      for(const sample of e.getCoalescedEvents?.()||[]){
+        if(sample.pointerId!==a.id||sample.isPrimary!==true||sample.pointerType!==a.type||
+          !Number.isFinite(sample.timeStamp)||sample.timeStamp<at||sample.timeStamp>e.timeStamp||
+          sample.buttons!==1||![-1,0].includes(sample.button)||a.m.sample(sample.clientX,sample.clientY)===null){dropIncidence();return;}
+        at=sample.timeStamp;
+      }
+    }catch(_){dropIncidence();return;}
     const theta=a.m.sample(e.clientX,e.clientY);if(theta===null){dropIncidence();return;}
     a.t=e.timeStamp;const delta=Math.hypot(e.clientX-a.x,e.clientY-a.y),moved=delta>=(a.type==='touch'?3:1.5);
     if(moved||a.moved){
       a.moved=true;
       const value=String(Math.max(0,Math.min(8990,Math.round(100*(a.start.angle+theta-a.m.start))))/100),want=!moved?a.start:
-        a.preview.mode==='manual'&&a.preview.paramsExact.angle===value?a.preview:C.solve({...a.start.paramsExact,mode:'manual',angle:value});
+        a.preview.mode==='manual'&&a.preview.paramsExact.angle===value?a.preview:knownManualCritical(C.solve({...a.start.paramsExact,mode:'manual',angle:value}));
       if(!want.ok){dropIncidence();return;}
       if(want!==a.preview){a.preview=want;paint();}
     }
@@ -133,6 +167,7 @@
     for(const [id,mode] of Object.entries(presets)){
       g(id).disabled=dirty||!q.available[mode];g(id).setAttribute('aria-pressed',String(q.params.mode===mode));
     }
+    note('brewster-help',q.available.brewster?'先选 s，再切换到 p，比较同一角度下的反射功率。':'折射率相同，所有角度都没有反射。');
     const usable=canCompare();
     for(const choice of choices)choice.disabled=!usable;
     note('prediction-heading',predictionHeading());
@@ -140,6 +175,10 @@
     g('store').disabled=!!incidenceHeld||dirty||q.regime==='threshold-unresolved';g('clear').disabled=!records.length;
   }
   function describe(q){
+    if(q.mode==='brewster'){
+      if(q.polarization==='p')return '布儒斯特角下，p 偏振光的反射功率为零，全部透过界面。';
+      return '入射角与折射角之和为 90°。切换到 p 偏振，观察反射光。';
+    }
     if(q.regime==='critical')return '临界：折射方向沿着界面，没有功率透过。';
     if(q.regime==='total-reflection')return '光在入射侧全反射，没有光束进入另一侧。';
     if(q.regime==='refraction')return '有光折射进入另一侧。';
@@ -153,7 +192,7 @@
       ?(q.regime==='refraction'?'略低于临界':q.regime==='total-reflection'?'略高于临界':null):null;
     const raw=q.paramsExact.angle;
     const precise=raw.length<=14?raw:raw.slice(0,13)+'…';
-    const reading=q.params.mode==='critical'?a+'（临界）':closeLabel&&q.params.mode==='manual'?precise+'°（'+closeLabel+'）':closeLabel||a;
+    const reading=q.mode==='brewster'?a+'（布儒斯特角）':q.params.mode==='critical'?a+'（临界）':closeLabel&&q.params.mode==='manual'?precise+'°（'+closeLabel+'）':closeLabel||a;
     note('now',reading);slider.setAttribute('aria-valuetext',reading);
     g('now').dataset.mode=q.params.mode;
     g('now').dataset.exact=String(q.params.mode==='manual'?q.paramsExact.angle:q.angle);
@@ -176,7 +215,8 @@
     note('transmitted',shown);
     note('phase',describe(q));
     locks();
-    E?.render?.(g('evidence'),{solution:q,records,prediction,checked:incidenceHeld?false:checked,showPower:true,showMethod:false});
+    const rendered=E?.render?.(g('evidence'),{solution:q,records,prediction,checked:incidenceHeld?false:checked,showPower:true,showMethod:false});
+    chartFrame=rendered?.ok?{solution:q,svg:g('evidence').querySelector('[data-tre-slot="diagram"] svg[data-ti-diagram]')}:null;
     diagram();schedule();
   }
   function fill(){
@@ -184,6 +224,7 @@
     g('exact-angle').value=q.params.mode==='manual'?q.paramsExact.angle:String(q.angle);
   }
   function accept(next,msg){
+    next=knownManualCritical(next);
     dropIncidence(false);
     if(!next?.ok){
       g('error').hidden=false;note('error',next?.message||'该参数超出模型范围。');
@@ -219,16 +260,45 @@
     if(!dirty)accept(C.solve({...q.paramsExact,angle:e.target.value,mode:'manual'}),'');
   });
   g('angle').addEventListener('keydown',e=>{
-    if(dirty||q.mode!=='manual'||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+    if(dirty||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
     const up=e.key==='ArrowRight'||e.key==='ArrowUp';
     if(!up&&e.key!=='ArrowLeft'&&e.key!=='ArrowDown')return;
     // The native 0.01° thumb rounds typed angles before it moves. For the
     // first arrow only, use the next grid line from the applied exact angle.
-    const [whole,fraction='']=q.paramsExact.angle.split('.');
-    if(fraction.length<=2)return;
-    const lower=Number(whole)*100+Number((fraction+'00').slice(0,2));
-    e.preventDefault();
-    accept(C.solve({...q.paramsExact,angle:String((lower+(up?1:0))/100),mode:'manual'}),'');
+    if(q.mode==='manual'){
+      const [whole,fraction='']=q.paramsExact.angle.split('.');
+      if(fraction.length<=2)return;
+      const lower=Number(whole)*100+Number((fraction+'00').slice(0,2));
+      e.preventDefault();
+      accept(C.solve({...q.paramsExact,angle:String((lower+(up?1:0))/100),mode:'manual'}),'');
+      return;
+    }
+    // Exact preset angles are mathematical references too. The rounded
+    // thumb can already be on the requested side of the applied reference.
+    // Use the existing exact Snell comparison with the preset offset undone;
+    // the true on-grid reference (e.g. 30°) keeps the native one-step action.
+    const thumb=Number(g('angle').value),grid=Math.round(thumb*100);
+    if(!Number.isFinite(thumb)||Math.abs(thumb*100-grid)>1e-6||
+       grid<0||grid>C.limits.angle[1]*100)return;
+    const shift=q.mode==='below'?-100:q.mode==='above'?100:0,test=(grid-shift)/100;
+    let side=0; // relative position of the thumb grid, not the display text
+    if(q.mode==='brewster')side=C.compareBrewsterGrid(q,grid);
+    else if(test===90&&q.indexRelation==='higher-to-lower')side=1;
+    else if(test>=0&&test<=C.limits.angle[1]){
+      const compared=C.solve({...q.paramsExact,angle:String(test),mode:'manual'});
+      side=compared.regime==='refraction'?-1:compared.regime==='total-reflection'?1:0;
+    }else{
+      // A below-reference can undo its offset beyond the model's manual
+      // domain. Act only on an unambiguous difference in the applied
+      // numerical angle; keep the native action if it cannot be resolved.
+      const delta=grid/100-q.angle;
+      if(Math.abs(delta)>1e-10)side=Math.sign(delta);
+    }
+    // If the native thumb is already the nearest grid in this direction,
+    // prevent the extra step. Otherwise let the original native path act.
+    if(up?side!==1:side!==-1)return;
+    const next=C.solve({...q.paramsExact,angle:String(grid/100),mode:'manual'});
+    if(next.ok){e.preventDefault();accept(next,'');}
   });
   g('polarization').addEventListener('change',e=>{
     if(!dirty)accept(C.solve({...q.paramsExact,polarization:e.target.value}),'');
@@ -264,7 +334,8 @@
     if(dirty||incidenceHeld||!observationReady()){
       note('evidence-status','当前光路尚未呈现，请稍后重试。');return;
     }
-    seen.add(k);records=[...records,q];note('evidence-status','已存当前介质、角度、偏振和光路。');paint();
+    seen.add(k);records=[...records,{solution:q,modelSource:recordSource()}];
+    note('evidence-status','已存当前介质、角度、偏振和光路。');paint();
   });
   g('clear').addEventListener('click',()=>{seen.clear();records=[];checked=false;note('evidence-status','手记已清空。');paint();});
   g('check').addEventListener('click',()=>{

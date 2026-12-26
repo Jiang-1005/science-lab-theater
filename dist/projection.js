@@ -6,6 +6,8 @@ const pressed=id=>btn(id)?.getAttribute('aria-pressed')==='true';
 const ensure=(id,wanted=true)=>{if(pressed(id)!==wanted)click(id)};
 const phases=i=>document.querySelectorAll('#steps button')[i]?.click();
 let timer=0,phase='按原始条件观察',pageMode=false;
+let moleculePhaseSignature=null;
+const moleculeCondition=()=>JSON.stringify([label('headA'),label('headB'),btn('pickA')?.value,btn('pickB')?.value,pressed('pairs'),pressed('domains'),pressed('challenge')]);
 function cancel(){if(timer){clearTimeout(timer);timer=0}}
 const inclineState=()=>window.InclineLab?.getState?.();
 function inclineLabel(){
@@ -43,6 +45,13 @@ const crystalBlocked='先切回 NaCl 讲解。';
 const crystalPlain='按原始条件观察';
 const crystalCopy=['只亮本晶胞，其他七块半透明','同一个面，被正反两侧晶胞共享','从共享份额还原一整个晶胞'];
 const crystalClassic=()=>String(btn('crystal-kind')?.dataset.committedKind||'nacl').toLowerCase()==='nacl';
+let crystalPhaseSignature=null;
+const crystalCondition=()=>JSON.stringify([crystalClassic(),
+ // Inspection mode is a distinct displayed instrument, even when the lesson
+ // step and classic whole/cut/share switches otherwise stay exactly the same.
+ document.body.dataset.crystalInspection??'',
+ [...document.querySelectorAll('#steps button')].findIndex(b=>b.getAttribute('aria-current')==='step'),
+ pressed('whole'),pressed('cut'),pressed('share'),btn('shareStrip')?.hidden,btn('error')?.hidden]);
 function crystalAt(n){
  if(!crystalClassic()){phase=crystalBlocked;return;}
  const step=document.querySelectorAll('#steps button')[n];
@@ -56,7 +65,10 @@ function crystalAt(n){
 }
 function crystalRead(){
  const classic=crystalClassic();
- if(classic&&phase===crystalBlocked||!classic&&crystalCopy.includes(phase))phase=crystalPlain;
+ if(classic&&phase===crystalBlocked||!classic&&crystalCopy.includes(phase)||
+    crystalCopy.includes(phase)&&crystalPhaseSignature!==null&&crystalCondition()!==crystalPhaseSignature){
+  phase=crystalPlain;crystalPhaseSignature=null;
+ }
  const t=document.querySelector('#ledger .total');
  return [['这一步',label('kicker')],['晶胞累计',t?.textContent.trim().replace(/^本晶胞(?:累计|合计)[　\s]+/,'')||(classic?'先放大共享角':'查看当前结构的份额')]];
 }
@@ -94,6 +106,10 @@ document.addEventListener('fullscreenchange',()=>{full.textContent=document.full
 const out=rail.querySelector('.stage-live'),hint=rail.querySelector('.stage-hint');
 if(page==='optics'||page==='crystals')hint.setAttribute('role','status');
 function render(){
+ // A teaching cue belongs only to the actual comparison which produced it.
+ if(page==='molecules'&&moleculePhaseSignature!==null&&moleculeCondition()!==moleculePhaseSignature){
+  phase='按原始条件观察';moleculePhaseSignature=null;
+ }
  if(page==='optics'&&phase===opticsBlocked&&!btn('changed')?.disabled)phase='按原始条件观察';
  const livedata=c.read().map(([k,v])=>[k,v?.replace(/(\d)(mm|m\/s|m)$/,'$1 $2')]);
  const summary=page==='incline'?(inclineLabel()??c.hint):phase==='按原始条件观察'?c.hint:phase;
@@ -101,7 +117,10 @@ function render(){
  const signature=JSON.stringify(livedata);
  if(out.dataset.signature!==signature){out.dataset.signature=signature;out.replaceChildren(...livedata.map(([k,v])=>{const d=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;d.append(dt,dd);return d}))}
 }
-function execute(a){cancel();phase=a[1];a[2]();render()}
+function execute(a){cancel();phase=a[1];a[2]();
+ if(page==='molecules')moleculePhaseSignature=moleculeCondition();
+ if(page==='crystals')crystalPhaseSignature=crystalCopy.includes(phase)?crystalCondition():null;
+ render()}
 for(const a of c.actions){const b=document.createElement('button');b.type='button';b.textContent=a[0];b.onclick=()=>execute(a);rail.querySelector('.stage-quick').append(b)}
 document.addEventListener('pointerdown',e=>{if(!rail.contains(e.target))cancel()},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')cancel()});
@@ -115,6 +134,7 @@ for(const t of c.observed){const el=$(t);if(el)ob.observe(el,{subtree:true,child
 if(page==='crystals'){
  const kind=btn('crystal-kind');
  if(kind)ob.observe(kind,{attributes:true,attributeFilter:['data-committed-kind']});
+ ob.observe(document.body,{attributes:true,attributeFilter:['data-crystal-inspection']});
 }
 setMode(q.get('show')==='1');
 if(page==='optics'&&q.get('cue')==='compare')execute(c.actions[1]);

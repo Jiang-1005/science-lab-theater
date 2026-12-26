@@ -69,12 +69,35 @@ function moveMoon(e,up){
   if(a.base!==solution||a.view!==view||contextLost||restoreReady||dirty()||canvas.hidden||pageInactive()||
     !canvas.hasPointerCapture?.(a.id)||e.isPrimary!==true||e.pointerType!==a.kind||!Number.isFinite(e.timeStamp)||e.timeStamp<a.t||
     (up?e.buttons!==0||e.button!==0:e.buttons!==1||![-1,0].includes(e.button))){releaseMoon();return;}
-  const angle=a.track.map(e.clientX,e.clientY);if(angle===null){releaseMoon();return;}
-  const deg=(angle-a.previous+540)%360-180;
-  // Refuse a jump across the disk, rather than guessing which way it went.
-  if(Math.abs(deg)>105){releaseMoon();return;}
-  a.delta+=deg;a.previous=angle;a.t=e.timeStamp;
-  if(a.moved||Math.hypot(e.clientX-a.x,e.clientY-a.y)>=(a.kind==='touch'?3:1.5)){
+  // Native input may deliver a quick curved stroke as one pointermove.
+  // Follow its actual ordered same-pointer points on the photographed orbit
+  // plane. An unseen chord is not a path: keep the 105° refusal per step.
+  let previous=a.previous,advance=0,travelled=a.moved,stamp=a.t,list=null;
+  if(!up&&typeof e.getCoalescedEvents==='function'){
+    try{list=e.getCoalescedEvents();}catch(_){list=null;} // unavailable: ordinary single event
+    if(moonHold!==a)return;
+    if(list!=null&&!Array.isArray(list)){releaseMoon();return;}
+  }
+  function take(point){
+    const angle=a.track.map(point.clientX,point.clientY);if(angle===null)return false;
+    const step=(angle-previous+540)%360-180;if(Math.abs(step)>105)return false;
+    advance+=step;previous=angle;
+    if(Math.hypot(point.clientX-a.x,point.clientY-a.y)>=(a.kind==='touch'?3:1.5))travelled=true;
+    return true;
+  }
+  if(list)for(const p of list){
+    if(!p||p.pointerId!==a.id||p.pointerType!==a.kind||p.isPrimary!==true||
+      p.buttons!==1||![-1,0].includes(p.button)||!Number.isFinite(p.timeStamp)||
+      p.timeStamp<stamp||p.timeStamp>e.timeStamp||!take(p)){
+      if(moonHold===a)releaseMoon();return;
+    }
+    stamp=p.timeStamp;
+  }
+  if(moonHold!==a)return;
+  if(!take(e)){if(moonHold===a)releaseMoon();return;}
+  if(moonHold!==a)return;
+  a.delta+=advance;a.previous=previous;a.t=e.timeStamp;
+  if(travelled){
     a.moved=true;const total=a.base.params.angle+a.delta,rounded=Math.round(total),within=((rounded%360)+360)%360;
     a.want=Math.abs(a.delta)<.00001?a.base.angleExact:String(!within&&total>180?360:within);
   }

@@ -233,8 +233,17 @@ const exactDrafts=new Set();
 const orbit=window.BuoyancyOrbit,orbitControl=window.ReactionRateOrbit;
 const homeCamera=Object.freeze({...orbitControl?.defaults??{azimuth:344,elevation:23,zoom:1,allowCrop:false}});
 let camera={...homeCamera},frontView=false,orbiter=null,vectorOn=true,chosen={G:true,N:true,F:true},three=null,parkedThree=null,rate=.5,cancelDeckInput=()=>{},invalidateDeckFrame=()=>{};
+let previousForceRuler=null,rulerNear=null,scrubDistanceStep=null;
 const f=x=>x>0&&x<0.005?'＜0.01':x.toFixed(2), clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const duration=()=>data.a>0?Math.sqrt(2*distance/data.a):0;
+// A submitted integer playback step denotes an exact fraction of the 2 m
+// course time. For that display only, round its rational distance without
+// the square-root/square binary tail; the observed pose and clock are unchanged.
+function shownDistance(){
+  if(scrubDistanceStep===null)return f(travel);
+  const numerator=distance*scrubDistanceStep*scrubDistanceStep;
+  return numerator>0&&numerator<5000?'＜0.01':(Math.floor((numerator+5000)/10000)/100).toFixed(2);
+}
 const text=(id,value)=>$(id).textContent=value;
 function parameterStatus(message,status,field){
   $('parameter-feedback').dataset.status=status;
@@ -260,6 +269,7 @@ function setParams(next,source='api'){
   if(source!=='deck')cancelDeckInput();
   const outcome=P.commit(data,next);
   if(!outcome.ok){
+    clearForceRulerNotice();
     syncSliders();
     parameterStatus(outcome.message+' 本次未应用，舞台和仪表仍是上次有效参数。','rejected',source==='exact'?outcome.field:null);
     if(source==='exact'&&paramKeys.includes(outcome.field)) $('exact-'+outcome.field).focus();
@@ -267,6 +277,8 @@ function setParams(next,source='api'){
   }
   const previous=data.paramsExact;
   const changed=paramKeys.some(k=>previous[k]!==outcome.solution.paramsExact[k]);
+  const rulerBefore=inclineForceScale(data.G)/5,rulerAfter=inclineForceScale(outcome.solution.G)/5;
+  previousForceRuler=rulerBefore===rulerAfter?null:rulerBefore;
   data=outcome.solution;conf=data.params;
   syncSliders();
   syncExactForm(source==='exact'||source==='reset');
@@ -384,7 +396,7 @@ function restoreObservation(){
 }
 function reset(keepDeck=false){
   if(!keepDeck)cancelDeckInput();
-  stopClock();sec=travel=0;prediction=null;stage='ready';ui();draw();
+  stopClock();sec=travel=0;scrubDistanceStep=null;prediction=null;stage='ready';ui();draw();
 }
 function ui(){
   const ready=stage==='ready',running=stage==='run';
@@ -412,7 +424,7 @@ function ui(){
 }
 function telemetry(){
   const quantities=[['liveT',sec,'s'],['liveV',sec*data.a,'m/s'],['liveX',travel,'m']];
-  for(const [id,value,unit] of quantities)$(id).innerHTML=f(value)+' <span>'+unit+'</span>';
+  for(const [id,value,unit] of quantities)$(id).innerHTML=(id==='liveX'?shownDistance():f(value))+' <span>'+unit+'</span>';
   $('scrub').value=duration()?Math.round(sec/duration()*1000):0;
   $('scrub').setAttribute('aria-valuetext',f(sec)+' 秒 / '+f(duration())+' 秒');
 }
@@ -421,7 +433,7 @@ function toggle(){
   cancelDeckInput();
   if(stage==='run'){stopClock();stage='paused';ui();draw();return}
   if(stage==='rest'){reset();return}
-  if(stage==='end'){sec=travel=0}
+  if(stage==='end'){sec=travel=0;scrubDistanceStep=null}
   stage=data.slides?'run':'rest';ui();
   const shown=draw();if(stage==='run'){prior=shown?performance.now():null;scheduleClock();}
 }
@@ -435,10 +447,11 @@ function tick(now){
     if(now>=retryFrameAt){if(draw()){prior=now;retryFrameAt=0;}else retryFrameAt=now+180;}
     scheduleClock();return;
   }
-  const shownTime=sec,shownTravel=travel;
+  const shownTime=sec,shownTravel=travel,shownScrub=scrubDistanceStep;
   sec=Math.min(duration(),sec+Math.max(0,Math.min(.1,(now-prior)/1000))*rate);prior=now;
   updateTravel();
-  if(!draw()){sec=shownTime;travel=shownTravel;prior=null;retryFrameAt=now+180;scheduleClock();return;}
+  if(sec!==shownTime)scrubDistanceStep=null;
+  if(!draw()){sec=shownTime;travel=shownTravel;scrubDistanceStep=shownScrub;prior=null;retryFrameAt=now+180;scheduleClock();return;}
   if(travel>distance-1e-9){stage='end';prior=null;ui()}else scheduleClock();
 }
 for(const key of sliders){
@@ -460,6 +473,8 @@ for(const key of sliders){
   });
 }
 for(const key of paramKeys)$('exact-'+key).oninput=()=>{
+  // An unapplied draft does not announce a new ruler or redraw the apparatus.
+  clearForceRulerNotice();
   exactDrafts.add(key);
   parameterStatus('手输草稿未应用。舞台和仪表仍是已应用参数。','draft');
 };
@@ -474,10 +489,12 @@ $('yes').onclick=()=>predict(true);$('no').onclick=()=>predict(false);
 $('speed').onclick=()=>{rate=rate===.5?1:.5;text('speed',rate===.5?'½ 倍速':'1 倍速');$('speed').setAttribute('aria-pressed',rate===.5)};
 $('scrub').oninput=()=>{
   cancelDeckInput();if($('scrub').disabled)return;stopClock();
-  const shownTime=sec,shownTravel=travel,shownStage=stage;
-  sec=duration()*Number($('scrub').value)/1000;updateTravel();stage=travel>=distance-1e-9?'end':'paused';
+  const shownTime=sec,shownTravel=travel,shownStage=stage,shownScrub=scrubDistanceStep;
+  const step=Number($('scrub').value);
+  sec=duration()*step/1000;updateTravel();stage=travel>=distance-1e-9?'end':'paused';
+  scrubDistanceStep=Number.isInteger(step)&&step>=0&&step<=1000?step:null;
   if(draw()){ui();return;}
-  sec=shownTime;travel=shownTravel;stage=shownStage==='run'?'paused':shownStage;ui();
+  sec=shownTime;travel=shownTravel;scrubDistanceStep=shownScrub;stage=shownStage==='run'?'paused':shownStage;ui();
   text('hint','画面尚未更新 · 恢复后重试进度');
 };
 $('vectors').onclick=()=>{if(!Object.values(chosen).some(Boolean)){chosen={G:true,N:true,F:true};vectorOn=true}else vectorOn=!vectorOn;reflectVectors();draw()};
@@ -488,27 +505,34 @@ function reflectVectors(){
 }
 function cameraControls(){
  const can=!!three;
- $('in-camera-dock').hidden=!can;$('front').hidden=!can;
- $('scene').dataset.view=!can?'side':frontView?'front':'orbit';
- $('front').setAttribute('aria-pressed',frontView&&can);
- text('front',frontView?'返回环视':'正看受力');
+ $('in-camera-dock').hidden=!can;$('front').hidden=!can;$('vectors').hidden=!!(can&&rulerNear);
+ $('scene').dataset.view=!can?'side':rulerNear?'ruler':frontView?'front':'orbit';
+ $('front').setAttribute('aria-pressed',!!(rulerNear||frontView)&&can);
+ text('front',rulerNear?'返回原视角':frontView?'返回环视':'正看受力');
  const phase=n=>((Math.round(n)%360)+360)%360;
  const readout=$('in-angle-output');
- text('in-angle-output',frontView?'固定正看':'横 '+phase(camera.azimuth)+'° · 竖 '+phase(camera.elevation)+'°');
+ text('in-angle-output',rulerNear?'沿真实尺读数':frontView?'固定正看':'横 '+phase(camera.azimuth)+'° · 竖 '+phase(camera.elevation)+'°');
  readout.dataset.yaw=String(camera.azimuth);readout.dataset.pitch=String(camera.elevation);
+}
+function leaveRuler(){
+ if(!rulerNear)return false;
+ cancelDeckInput();orbiter?.cancel();rulerNear=null;cameraControls();draw();return true;
 }
 function resetCamera(){
  if(!three)return false;
+ if(leaveRuler())return true;
  cancelDeckInput();orbiter?.cancel();frontView=false;camera={...homeCamera};cameraControls();draw();
  $('scene').querySelector('canvas')?.focus?.({preventScroll:true});return true;
 }
 function turnCamera(horizontal,vertical){
  if(!three)return false;
+ if(rulerNear)leaveRuler();
  cancelDeckInput();if(frontView){frontView=false;cameraControls();}
  return !!orbiter?.turn(horizontal,vertical);
 }
 $('front').onclick=()=>{
  if(!three)return;
+ if(leaveRuler())return;
  cancelDeckInput();orbiter?.cancel();frontView=!frontView;cameraControls();draw();
  $('scene').querySelector('canvas')?.focus?.({preventScroll:true});
 };
@@ -519,6 +543,21 @@ $('in-reset-camera').onclick=resetCamera;
 // a different coefficient on the same setup never resizes the ruler.
 function inclineForceScale(weight){
  return [.5,1,2.5,5].find(limit=>weight<=limit)??Math.ceil(weight/10)*10;
+}
+function forceRulerHint(){
+ const current=inclineForceScale(data.G)/5,flat=!three||frontView;
+ if(previousForceRuler===null)return flat?'力标尺 '+current+' N':'箭是投影 · 正看比较';
+ const pair=previousForceRuler+'→'+current+' N';
+ return flat?'力标尺 '+pair+'（换尺）':'投影 · 换尺 '+pair+' · 正看比较';
+}
+function clearForceRulerNotice(){
+ if(previousForceRuler===null)return;
+ previousForceRuler=null;
+ const hint=$('hint');
+ if(hint.dataset.scaleChange==='true'){
+   hint.dataset.scaleChange='false';
+   text('hint',forceRulerHint());
+ }
 }
 function setup3D(){
  const T=window.THREE;
@@ -537,7 +576,7 @@ function setup3D(){
  const rim=new T.DirectionalLight(0x9bd5d7,1.54);rim.position.set(5,6,-5);scene.add(rim);
  }});
  if(!model){canvas.remove?.();render.dispose?.();return null;}
- const {board,crate,arm,releasePick,finishTicks,reach,dTravel,groundShadow,boxShadow}=model;
+ const {board,crate,arm,releasePick,finishTicks,rulerPick,rulerLabels,reach,dTravel,groundShadow,boxShadow}=model;
  // Mount the orbit after the solid-grip listeners, so a true board catch has one owner.
  let lossEpoch=0;
  canvas.addEventListener('webglcontextlost',e=>{
@@ -576,8 +615,17 @@ function setup3D(){
  let grip=null,releasePress=null,painted=null;const orbitIDs=new Set(),contested=new Set();
  const gripRay=new T.Raycaster(),gripUV=new T.Vector2(),gripLocal=new T.Vector3(),
    tipEnvelope=new T.Box3(new T.Vector3(5.90,-.29,-.82),new T.Vector3(6.70,.026,.82)),tipBounds=new T.Box3(),liftPlane=new T.Plane(new T.Vector3(0,0,1),0),dir=new T.Vector3();
- const mousePrimaryGone=e=>e.pointerType==='mouse'&&Number.isInteger(e.buttons)&&!(e.buttons&1);
- const badMouseRelease=e=>e.pointerType==='mouse'&&((Number.isInteger(e.button)&&e.button!==0)||(Number.isInteger(e.buttons)&&e.buttons!==0));
+ const deckModified=e=>e.ctrlKey||e.metaKey||e.altKey;
+ const badDeckButton=(e,up=false)=>deckModified(e)||e.isPrimary===false||
+   (Number.isInteger(e.buttons)&&e.buttons!==(up?0:1))||
+   (Number.isInteger(e.button)&&(up?e.button!==0:![0,-1].includes(e.button)));
+ function badDeckOwner(e,d,up=false){
+   // A primary board/latch transaction cannot survive a secondary chord,
+   // including a sample folded into an otherwise ordinary pointermove.
+   if(e.pointerType!==d.kind||badDeckButton(e,up))return true;
+   const samples=e.getCoalescedEvents?.()||[];
+   return samples.some(s=>s.pointerId===d.id&&(s.pointerType!==d.kind||badDeckButton(s)));
+ }
  const sameRect=(a,b)=>!!a&&!!b&&['left','top','width','height'].every(k=>Number.isFinite(a[k])&&Math.abs(a[k]-b[k])<.6);
  function hasVisibleGL(){
    const gl=render.getContext?.();
@@ -606,6 +654,29 @@ function setup3D(){
      return mat&&mat.visible!==false&&!mat.transparent&&mat.depthWrite!==false;
    });
  }
+ function rulerRect(){
+   const rect=canvas.getBoundingClientRect?.(),host=$('scene');
+   return three&&painted&&hasVisibleGL()&&!canvas.hidden&&rect&&rect.width>0&&rect.height>0&&
+     Math.abs(rect.width-painted.w)<.6&&Math.abs(rect.height-painted.h)<.6&&
+     host.clientWidth===painted.w&&host.clientHeight===painted.h&&painted.angle===data.paramsExact.angle?rect:null;
+ }
+ function rulerAt(e,r){
+   if(!r||!rulerPick?.size)return null;
+   const x=e.clientX-r.left,y=e.clientY-r.top;
+   if(x<0||x>r.width||y<0||y>r.height)return null;
+   gripRay.setFromCamera(gripUV.set(2*x/r.width-1,1-2*y/r.height),cam);
+   const hit=gripRay.intersectObjects([...new Set([...solidParts,...rulerPick])].filter(isVisible),false).find(i=>{
+     const m=Array.isArray(i.object.material)?i.object.material[i.face?.materialIndex]:i.object.material;
+     return m&&m.visible!==false&&!m.transparent&&m.depthWrite!==false;
+   });
+   return rulerPick.has(hit?.object)?Math.sign(board.worldToLocal(gripLocal.copy(hit.point)).z):null;
+ }
+ canvas.addEventListener('dblclick',e=>{
+   if(e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||grip||releasePress||orbitIDs.size||contested.size)return;
+   const side=rulerAt(e,rulerRect());if(!side)return;
+   if(rulerNear)leaveRuler();else{stopDeck();orbiter?.cancel();rulerNear={side};cameraControls();draw();}
+   e.preventDefault();
+ });
  function hitRelease(e,r){return stage==='ready'&&!!r&&releasePick.has(firstSolid(e,r,releaseEnvelope,arm.matrixWorld,releaseBounds)?.object);}
  function pickTip(e,rect){
    const hit=firstSolid(e,rect,tipEnvelope,board.matrixWorld,tipBounds);
@@ -622,13 +693,13 @@ function setup3D(){
  canvas.addEventListener('pointerdown',e=>{
    const old=grip||releasePress;if(old){if(old.id!==e.pointerId){contested.add(old.id);contested.add(e.pointerId);stopDeck();}return;}
    if(orbitIDs.size||contested.size)return;
-   const r=inputRect(true);if(!r||!Number.isFinite(e.pointerId)||e.isPrimary===false||e.button!==0||mousePrimaryGone(e)||e.ctrlKey||e.metaKey||e.altKey)return;
+   const r=inputRect(true);if(!r||!Number.isFinite(e.pointerId)||e.button!==0||badDeckButton(e))return;
    const latch=hitRelease(e,r),hit=!latch&&Math.abs(cam.getWorldDirection(dir).z)>=.30&&pickTip(e,r);if(!latch&&!hit)return;
    try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture(e.pointerId))return;}catch(_){return;}
-   if(latch){releasePress={id:e.pointerId,x:e.clientX,y:e.clientY,r:{left:r.left,top:r.top,width:r.width,height:r.height}};
+   if(latch){releasePress={id:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,r:{left:r.left,top:r.top,width:r.width,height:r.height}};
      canvas.style.cursor='pointer';canvas.focus?.({preventScroll:true});e.preventDefault();return;}
    const pivot=board.getWorldPosition(gripLocal);
-   grip={id:e.pointerId,r:{left:r.left,top:r.top,width:r.width,height:r.height},
+   grip={id:e.pointerId,kind:e.pointerType,r:{left:r.left,top:r.top,width:r.width,height:r.height},
      mode:frontView,hx:pivot.x,hy:pivot.y,start:conf.angle,exact:data.paramsExact.angle,x:e.clientX,y:e.clientY,moved:false};
    grip.at=hingeAngle(hit.point,grip);liftPlane.constant=-hit.point.z;
    canvas.style.cursor='grabbing';canvas.focus?.({preventScroll:true});e.preventDefault();
@@ -648,7 +719,8 @@ function setup3D(){
    e.preventDefault();
  }
  canvas.addEventListener('pointermove',e=>{
-   if((grip||releasePress)?.id===e.pointerId&&mousePrimaryGone(e)){stopDeck();draw();return;}
+   const held=grip||releasePress;
+   if(held?.id===e.pointerId&&badDeckOwner(e,held)){stopDeck();draw();return;}
    if(releasePress){
      if(e.pointerId===releasePress.id&&(!sameRect(releasePress.r,inputRect(true))||
        !canvas.hasPointerCapture?.(e.pointerId)||Math.hypot(e.clientX-releasePress.x,e.clientY-releasePress.y)>6))stopDeck();
@@ -659,7 +731,8 @@ function setup3D(){
  });
  canvas.addEventListener('pointerleave',()=>{if(!grip&&!releasePress)canvas.style.cursor='';});
  canvas.addEventListener('pointerup',e=>{
-   if((grip||releasePress)?.id===e.pointerId&&badMouseRelease(e)){stopDeck();draw();return;}
+   const held=grip||releasePress;
+   if(held?.id===e.pointerId&&badDeckOwner(e,held,true)){stopDeck();draw();return;}
    if(releasePress&&e.pointerId===releasePress.id){const p=releasePress,r=inputRect(true),fire=canvas.hasPointerCapture?.(p.id)&&
        sameRect(p.r,r)&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=6&&hitRelease(e,r);
      stopDeck();if(fire){e.preventDefault();toggle();}return;}
@@ -671,6 +744,8 @@ function setup3D(){
  window.addEventListener?.('pageshow',()=>{if(three)draw();});
  canvas.addEventListener('keydown',e=>{
    if(e.key==='Escape'&&(grip||releasePress)){stopDeck();draw();e.preventDefault();return;}
+   if(e.key==='Escape'&&rulerNear){leaveRuler();e.preventDefault();return;}
+   if(rulerNear)return;
    if(!inputRect()||e.altKey||e.ctrlKey||e.metaKey)return;
    if(!frontView)return;
    if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;
@@ -680,7 +755,7 @@ function setup3D(){
  orbiter=orbitControl.mount(canvas,{
    getCamera:()=>camera,
    onCamera:next=>{camera={...next};cameraControls();draw();},
-   enabled:()=>!!three&&!frontView&&!grip&&!releasePress&&!contested.size
+   enabled:()=>!!three&&!frontView&&!rulerNear&&!grip&&!releasePress&&!contested.size
  });
  if(!orbiter){canvas.remove?.();render.dispose?.();return null;}
  canvas.addEventListener('pointerdown',e=>{if(!grip&&!releasePress&&!contested.size&&canvas.hasPointerCapture?.(e.pointerId))orbitIDs.add(e.pointerId);});
@@ -824,6 +899,21 @@ function setup3D(){
  }
 
  function fit(w,h,r,s,c){
+   if(rulerNear&&rulerLabels?.length){
+     const side=rulerNear.side,aspect=w/h,labels=rulerLabels.filter(o=>o.userData.side===side);
+     let lo=reach-dTravel*distance-.034,hi=reach+.034;
+     for(const o of labels){const half=o.geometry.parameters.width*.5;lo=Math.min(lo,o.position.x-half);hi=Math.max(hi,o.position.x+half);}
+     // Look at the original plane square-on. Its actual two-metre span is
+     // level in this observation only; the real board still has its true pitch.
+     const middle=(lo+hi)*.5,padding=.055,
+       target=board.localToWorld(new T.Vector3(middle,.29,side*.8141)),
+       normal=new T.Vector3(0,0,side).transformDirection(board.matrixWorld),
+       up=new T.Vector3(0,1,0).transformDirection(board.matrixWorld);
+     cam.up.copy(up);cam.position.copy(target).addScaledVector(normal,R);cam.lookAt(target);cam.updateMatrixWorld(true);
+     const half=(hi-lo)*.5+padding,F=Math.max(half/aspect,.79);
+     cam.left=-F*aspect;cam.right=F*aspect;cam.bottom=-F;cam.top=F;cam.updateProjectionMatrix();scl=h/(2*F);
+     groundShadow.visible=boxShadow.visible=false;return;
+   }
    const rig=frontView?{azimuth:0,elevation:0,zoom:1,allowCrop:false}:camera,
      p=orbit.pose(rig,[0,1.15+1.85*s,0],R),aspect=w/h;
    cam.position.fromArray(p.position);cam.up.fromArray(p.up);
@@ -881,7 +971,7 @@ function setup3D(){
    if(width!==w||height!==h){width=w;height=h;render.setSize(w,h,false);}
    const r=data.rad,s=Math.sin(r),c=Math.cos(r),loaded=stage==='ready';
    if(!model.sync(data,travel,stage))return null;
-   const key=[w,h,r,data.G,data.N,data.F,frontView,camera.azimuth,camera.elevation,camera.zoom,camera.allowCrop].join(':');
+   const key=[w,h,r,data.G,data.N,data.F,frontView,camera.azimuth,camera.elevation,camera.zoom,camera.allowCrop,rulerNear?.side||0].join(':');
    if(releasePress&&(releasePress.r.width!==w||releasePress.r.height!==h||!loaded))stopDeck();
    if(grip&&(grip.r.width!==w||grip.r.height!==h||grip.mode!==frontView||!['ready','rest'].includes(stage)))stopDeck();
    if(!grip&&fitKey!==key){fitKey=key;fit(w,h,r,s,c);}
@@ -900,9 +990,12 @@ function setup3D(){
      return project(trackPoint.x,trackPoint.y,trackPoint.z);
    };
    const finalTick=project(endPoint.x,endPoint.y,endPoint.z);
-   const anglePoint=(t,d=radius)=>project(-3.25+d*Math.cos(t),.58+d*Math.sin(t),1.04);
+   // The angle's true vertex is the near exposed hinge-pin face. The
+   // opposite face would displace the angle graphic across the apparatus.
+   const nearHinge=cam.position.z<0?-1:1,angleFace=.18<=Math.abs(cam.getWorldDirection(dir).z);
+   const anglePoint=(t,d=radius)=>project(-3.25+d*Math.cos(t),.58+d*Math.sin(t),nearHinge);
    return {point:(x,y)=>project(center.x+x,center.y+y,center.z),pivot:anglePoint(0,0),along:anglePoint(r,1),base:anglePoint(0,1),
-     anglePoint,angleWorld:r,track,finalTick,ruler:gaugeStencil(nearTick),scale:scl,forceVisible:canSeeCrateCentre(center)};
+     anglePoint,angleWorld:r,angleFace,angleScalar:project(-3.25,.58,0),track,finalTick,ruler:gaugeStencil(nearTick),scale:scl,forceVisible:canSeeCrateCentre(center)};
  }
 }
 function draw(){
@@ -946,6 +1039,17 @@ function draw(){
    view={point:(x,y)=>[cx+x*scale,cy-y*scale],pivot:[x0,y0],along:[x0+c*scale,y0-s*scale],base:[x0+scale,y0],track:q=>[x0+(5.12-2.03*q)*c*scale,y0+(0.31-(5.12-2.03*q)*s)*scale],scale};
  }
  svg.setAttribute('viewBox','0 0 '+w+' '+h);
+ // The deliberate ruler observation retains the same scene and its current
+ // physical datum; other force/angle callouts would otherwise cover the actual
+ // engraved numbers. Their choices are unchanged and reappear on leaving.
+ if(three&&rulerNear){
+   const rr=view.ruler,p=view.track(travel);
+   svg.innerHTML=(rr.mask?'<defs>'+rr.mask+'</defs>':'')+(rr.current?
+     (rr.mask?'<g mask="url(#incline-real-ruler-mask)">':'<g>')+
+     '<path data-ruler-current="true" d="M'+p[0]+' '+(p[1]-.8)+' L'+(p[0]-4)+' '+(p[1]-10)+' L'+(p[0]+4)+' '+(p[1]-10)+'Z" fill="#ae5423" stroke="#f9e9c9" stroke-width=".7"/>'+'</g>':'');
+   text('display','真实 2 m 刻尺 · 读当前位置');$('hint').dataset.scaleChange='false';
+   text('hint','双击刻尺或 Esc 返回看受力');telemetry();return true;
+ }
  const {point,pivot,scale,track}=view,origin=point(0,0);
  const size=clamp(w/43,12,19),compact=w<430;
  const forceScale=inclineForceScale(data.G);
@@ -974,7 +1078,7 @@ function draw(){
    }
    if(rr.current)motionDot=courseGroup+'<circle cx="'+trail[0]+'" cy="'+trail[1]+'" r="'+(data.slides?5.3:7.4)+'" fill="'+(data.slides?'#ffb575':'#ddf793')+'" stroke="#192d2e" stroke-width="2"/></g>';
    if(w>600&&trailLen>110){
-     motionBadge={px:w-size*4.3-15,py:h-size*3.36,tag:data.slides?'已下滑 '+f(travel)+' m':'位移 0.00 m',color:data.slides?'#7c4828':'#42654e',width:size*7.8,kind:'motion'};
+     motionBadge={px:w-size*4.3-15,py:h-size*3.36,tag:data.slides?'已下滑 '+shownDistance()+' m':'位移 0.00 m',color:data.slides?'#7c4828':'#42654e',width:size*7.8,kind:'motion'};
    }
  }
  shapes+='</g>';}
@@ -1089,7 +1193,7 @@ function draw(){
    if(proposed.length)shapes=shapes.slice(0,beforeVectors)+
      '<circle cx="'+origin[0]+'" cy="'+origin[1]+'" r="4.6" fill="#f0f5ef" stroke="#172727" stroke-width="2.1"/>'+shapes.slice(beforeVectors);
  }
- if(view.anglePoint){
+ if(view.anglePoint&&view.angleFace){
    const phi=view.angleWorld,before=view.anglePoint(0,1.10),after=view.anglePoint(phi,1.10);
    const samples=Array.from({length:23},(_,i)=>view.anglePoint(phi*i/22));
    const d=samples.map((a,i)=>(i?'L':'M')+a.join(' ')).join('');
@@ -1097,6 +1201,12 @@ function draw(){
    shapes+='<path d="'+d+'" stroke="#627245" stroke-width="2.1" fill="none"/>';
    const lp=view.anglePoint(phi*.50,1.26),badgeText=compactAngleLabel(data),width=angleBadgeWidth(badgeText,size,size*2.75);
    placeBadge({px:lp[0]+4,py:lp[1]-4,width,tag:badgeText,color:'#536746',end:samples[11]},'angle');
+ }else if(view.anglePoint){
+   // Edge-on, the actual angle plane projects almost to a line. Do not
+   // fabricate an apparent opening or jump across the width of the hinge.
+   // Keep the original numeric badge without a physical-arc leader.
+   const lp=view.angleScalar,badgeText=compactAngleLabel(data),width=angleBadgeWidth(badgeText,size,size*2.75);
+   placeBadge({px:lp[0]+4,py:lp[1]-4,width,tag:badgeText,color:'#536746'},'angle');
  }else{
    // Keep the existing exact two-dimensional projection and sweep.
    const direction=p=>Math.atan2(p[1]-pivot[1],p[0]-pivot[0]),a=direction(view.along),b=direction(view.base),rad=scale*.92;
@@ -1117,8 +1227,10 @@ function draw(){
  // It never changes the numeric displacement or the 3D measurement surface.
  svg.innerHTML=shapes+motionDot;
  text('display',!three?'二维备用图 · 2 m 测段':stage==='ready'?'抬木板 · 点橙色挡杆松手':stage==='rest'?'抬木板 · 重设下一次':frontView?'正看受力 · 2 m 测段':'横竖整圈 · 2 m 测段');
+ const forceHint=vectorOn&&view.forceVisible!==false&&!(three&&stage!=='ready'&&!rr.current)&&proposed.length;
+ $('hint').dataset.scaleChange=String(!!forceHint&&previousForceRuler!==null);
  text('hint',vectorOn&&view.forceVisible===false?'箱体被挡 · 正看受力':three&&stage!=='ready'&&!rr.current?'尺位被挡或重合 · 正看受力可读尺':
-   vectorOn&&proposed.length?(!three||frontView?'力标尺 '+(forceScale/5)+' N':'箭是投影 · 正看比较'):'');
+   forceHint?forceRulerHint():'');
  telemetry();return true;
 }
 try{three=setup3D();}catch(error){console.warn('使用二维备用图：',error.message);}
@@ -1136,7 +1248,7 @@ window.addEventListener?.('pageshow',()=>{if(pageAway){pageAway=false;restoreObs
 const resize=new ResizeObserver(entries=>{for(const entry of entries){if(entry.target.id==='curve')drawCurve();else restoreObservation()}});
 resize.observe($('scene'));resize.observe($('curve'));
 window.InclineLab={DEFAULTS,solve,setParams,reset,resetCamera,
- getCamera:()=>({...camera,view:!three?'side':frontView?'front':'orbit'}),
+ getCamera:()=>({...camera,view:!three?'side':rulerNear?'ruler':frontView?'front':'orbit'}),
  getState:()=>({conf:{...conf},...data,stage,sec,travel,rate,webgl:!!three})};
 </script><nav class="lab-nav" aria-label="工作坊导航"><a href="../index.html">返回实验剧场</a><a href="../learning/routes.html?route=motion&amp;node=friction-observe#route-workbench">返回原知识点</a><a href="teacher-cards.html#incline-card">查看教师跟做卡</a></nav>
 <script src="../projection.js"></script>
