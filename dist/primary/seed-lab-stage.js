@@ -143,7 +143,23 @@
         const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=1+.14*x-.065*x*x;
         p.setXYZ(i,x*.427+z*z*.032,y*.223*a+.032*x*x,z*.281*a);
       }
-      beanShape.computeVertexNormals();beanShape.computeBoundingBox();
+      beanShape.computeVertexNormals();
+      // The deformed seed is one continuous coat. Its UV seam and poles
+      // share physical points; accumulate their actual neighbouring face
+      // normals together without welding the authored positions or UVs.
+      const authored=beanShape.index,oldNormals=beanShape.attributes.normal.clone(),
+        stride=21,physical=i=>{const row=Math.floor(i/stride),col=i%stride;
+          return row===0||row===13||col===20?row*stride:i;};
+      const joined=authored.clone();
+      for(let i=0;i<joined.count;i++)joined.setX(i,physical(authored.getX(i)));
+      beanShape.setIndex(joined);beanShape.computeVertexNormals();
+      const smooth=beanShape.attributes.normal;
+      for(let i=0;i<smooth.count;i++){
+        const row=Math.floor(i/stride),col=i%stride,k=physical(i),
+          source=row===0||row===13||col===0||col===20?smooth:oldNormals;
+        smooth.setXYZ(i,source.getX(k),source.getY(k),source.getZ(k));
+      }
+      smooth.needsUpdate=true;beanShape.setIndex(authored);beanShape.computeBoundingBox();
     }
     const bulb=keep(new T.SphereGeometry(1,15,10)),rootsGeo=[];
     // Keep the solid scar ridge and the buried pale mark in their

@@ -31,6 +31,45 @@
   model.group.scale.setScalar(s);model.group.position.set(0,y-seat*s,0);
   root.add(model.group);anchor.position.set(0,y,-.08);root.add(anchor);
   parent.add(root);
+  // Real horizontal transect datum on the original table apron. This is
+  // a reading instrument, not another handle or a weather prediction.
+  // It deliberately belongs to the normal whole-bench view; neither
+  // existing near camera is moved to reveal it.
+  const horizontal=new T.Group();horizontal.name='Cold front | physical horizontal km scale';root.add(horizontal);
+  const fx=volume.frame,kmX=k=>model.group.position.x+s*(fx.xMin+(fx.xMax-fx.xMin)*(k-fx.xMinKm)/(fx.xMaxKm-fx.xMinKm));
+  const scaleW=2.64,scaleH=.170,scaleY=.841,scaleFaceZ=.714;
+  const paper=new T.MeshLambertMaterial({color:0xeee8d6}),trim=new T.MeshBasicMaterial({color:0x3b5660});
+  const scalePlate=new T.Mesh(new T.BoxGeometry(scaleW,scaleH,.006),paper);
+  scalePlate.name='horizontal scale | original table front apron plate';scalePlate.position.set(0,scaleY,.7105);horizontal.add(scalePlate);
+  for(let k=fx.xMinKm;k<=fx.xMaxKm;k+=5){
+   const major=k%10===0,mark=new T.Mesh(new T.BoxGeometry(major?.008:.004,major?.035:.019,.0015),trim);
+   mark.name='horizontal true km tick '+k;mark.position.set(kmX(k),major?.895:.903,scaleFaceZ+.0012);
+   mark.userData.km=k;horizontal.add(mark);
+  }
+  const sheet=g.document?.createElement('canvas');
+  if(sheet){
+   sheet.width=2400;sheet.height=160;const ctx=sheet.getContext?.('2d');
+   if(ctx){
+    ctx.fillStyle='#eee8d6';ctx.fillRect(0,0,sheet.width,sheet.height);
+    ctx.strokeStyle='#b7ad94';ctx.lineWidth=5;ctx.strokeRect(4,4,sheet.width-8,sheet.height-8);
+    ctx.fillStyle='#263e48';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 112px sans-serif';
+    const faceW=2.632,faceH=.164;
+    for(let k=fx.xMinKm;k<=fx.xMaxKm;k+=10)ctx.fillText(String(k),(kmX(k)/faceW+.5)*sheet.width,112);
+    ctx.font='700 68px sans-serif';ctx.fillText('km',45,26);
+    const tex=new T.CanvasTexture(sheet);tex.colorSpace=T.SRGBColorSpace;
+    const face=new T.Mesh(new T.PlaneGeometry(faceW,faceH),new T.MeshBasicMaterial({map:tex}));
+    face.name='horizontal scale | printed km numbers';face.position.set(0,scaleY,scaleFaceZ);horizontal.add(face);
+   }
+  }
+  const topTrack=new T.Mesh(new T.BoxGeometry(scaleW,.012,.006),railMat);
+  topTrack.name='horizontal scale | seated slide track';topTrack.position.set(0,.928,.713);horizontal.add(topTrack);
+  const frontIndex=new T.Group();frontIndex.name='horizontal scale | actual blue front position index';frontIndex.position.set(0,.940,.716);horizontal.add(frontIndex);
+  const indexMat=new T.MeshBasicMaterial({color:0x316f8d});
+  const tab=new T.Mesh(new T.BoxGeometry(.045,.014,.008),indexMat);tab.position.set(0,-.012,-.002);
+  tab.name='horizontal front index | seated track collar';frontIndex.add(tab);
+  const arrowShape=new T.Shape();arrowShape.moveTo(-.033,.026);arrowShape.lineTo(0,-.026);arrowShape.lineTo(.033,.026);arrowShape.closePath();
+  const pointer=new T.Mesh(new T.ExtrudeGeometry(arrowShape,{depth:.004,bevelEnabled:false,curveSegments:1}),indexMat);
+  pointer.name='horizontal front index | true point at current km';frontIndex.add(pointer);
   // Three independent runners on the parcel's vertical datum. The outer runners are thresholds, not parcels.
   const datum=model.group.position.y+s*volume.frame.y0;
   const span=s*(volume.frame.yTop-volume.frame.y0),meters=volume.frame.heightMaxM;
@@ -248,6 +287,8 @@
    shownState=state;
    model.update(state.solution,{section:'half'});
    const solved=state.solution;
+   frontIndex.position.x=kmX(solved.params.front);
+   frontIndex.userData.frontKm=solved.params.front;
    for(const t of tags){
     const h=t.key==='lift'?solved.params.lift:solved.groups[t.key].lcl;
     t.marker.visible=t.key==='lift'||solved.groups[t.key].lclInView;

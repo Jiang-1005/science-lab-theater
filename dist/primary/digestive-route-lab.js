@@ -8,7 +8,7 @@ if(!C||!E){report.textContent='教具未完整加载，请刷新。';return;}
 const model=C.buildModel(),stops=model.stops,labels=new Map([...model.organs,...model.helpers].map(o=>[o.id,o.label]));
 const initial='点一个器官，猜食物下一站。';
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
-let t=0,guess=null,stage=null,parked=null,frame=0,view='front',comment='',lastStop=-1;
+let t=0,guess=null,stage=null,parked=null,frame=0,view='front',comment='',lastStop=-1,pageAway=false;
 const plain=(el,x)=>{if(el.textContent!==x)el.textContent=x};
 const data=(el,k,x)=>{const s=String(x);if(el.dataset[k]!==s)el.dataset[k]=s};
 // Preserve native Home/End: the slider endpoints must belong only to
@@ -72,25 +72,52 @@ function install(){
   diagram.hidden=true;
 }
 function stop(){if(frame){cancelAnimationFrame(frame);frame=0;}}
-function jump(target,animate=false){
+function presentStep(next,nextGuess,nextComment){
+  const sample=C.sample(model,next);
+  if(!sample||pageAway||document.hidden)return false;
+  if(stage){
+    const active=stage;
+    try{
+      if(active.update({t:next,guess:nextGuess})===false){fallback();return false;}
+      if(stage!==active)return false;
+      // A transient suspended stage deliberately returns true for its
+      // recoverable surface. A clock step needs this frame's actual marker.
+      if(!active.hasRoutePresented()){
+        active.update({t,guess}); // restore the last committed real model
+        return false;
+      }
+      t=next;guess=nextGuess;comment=nextComment;labelsAndRoute(sample);syncView();
+      return true;
+    }catch(_){fallback();return false;}
+  }
+  const r=diagram.getBoundingClientRect();
+  if(diagram.hidden||!(r.width>1&&r.height>1))return false;
+  t=next;guess=nextGuess;comment=nextComment;paint();return true;
+}
+function jump(plan){
+  const {target,animate,guess:nextGuess,comment:nextComment}=plan;
   if(!Number.isFinite(target)||target<0||target>1)return;
   stop();const start=t,finish=target;
-  if(!animate||motion.matches||start===finish){t=finish;paint();return;}
-  let begin;
+  if(!animate||motion.matches||start===finish){t=finish;guess=nextGuess;comment=nextComment;paint();return;}
+  if(pageAway||document.hidden)return;
+  let last=null,elapsed=0;
   const duration=Math.min(1050,320+Math.abs(finish-start)*3000);
   function tick(ms){
-    begin??=ms;
-    const f=Math.min(1,(ms-begin)/duration);
-    t=f===1?finish:start+(finish-start)*f;
-    paint();
-    frame=f<1?requestAnimationFrame(tick):0;
+    frame=0;
+    if(pageAway||document.hidden||!Number.isFinite(ms)||(last!==null&&ms<last))return;
+    // Do not bridge a missed wall-clock interval with an unseen leap.
+    const nextElapsed=elapsed+(last===null?0:Math.min(120,ms-last));
+    const f=Math.min(1,nextElapsed/duration),next=f===1?finish:start+(finish-start)*f;
+    if(!presentStep(next,nextGuess,nextComment))return;
+    last=ms;elapsed=nextElapsed;
+    if(f<1)frame=requestAnimationFrame(tick);
   }
   frame=requestAnimationFrame(tick);
 }
 function run(action,value){
   const plan=C.routeCommand(model,t,action,value);
   if(!plan)return false;
-  guess=plan.guess;comment=plan.comment;jump(plan.target,plan.animate);return true;
+  jump(plan);return true;
 }
 function choose(id){run('pick',id);}
 e['route-next'].onclick=()=>{run('step',1);};
@@ -114,7 +141,10 @@ canvas.addEventListener('keydown',event=>{
   if(!stage)return;if(event.key==='Home'){event.preventDefault();stage.reset();view='front';}else if(deltas[event.key]){event.preventDefault();stage.rotate(...deltas[event.key]);view='';}else return;
   syncView();
 });
-canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();fallback(true);});
+window.addEventListener('pagehide',()=>{pageAway=true;stop();});
+window.addEventListener('pageshow',()=>{pageAway=false;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();stop();fallback(true);});
 canvas.addEventListener('webglcontextrestored',()=>requestAnimationFrame(install));
 if(typeof ResizeObserver==='function')new ResizeObserver(()=>{try{stage?.resize();}catch(_){fallback();}}).observe(v);
 install();

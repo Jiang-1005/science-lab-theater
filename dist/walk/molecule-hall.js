@@ -95,14 +95,24 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;textures.push(tex);const m=new T.MeshBasicMaterial({map:tex,transparent:true,depthTest:true,depthWrite:false,toneMapped:false,side:T.DoubleSide});materials.push(m);
   const o=shape(new T.PlaneGeometry(1,1),m,x,y,z,name,owner);o.scale.set(width,height,1);o.castShadow=false;o.receiveShadow=false;o.renderOrder=8;o.userData.annotation=true;return o;
  }
- const probePairs=[null,null],probeInks=[null,null];
+ const probePairs=[null,null],probeInks=[null,null],probeRefs=[null,null];
+ function probeMeshes(side){
+  if(probeRefs[side])return probeRefs[side].map(m=>m.o);
+  const meshes=[];probeInks[side]?.traverse(o=>{if(o.isMesh)meshes.push(o);});return meshes;
+ }
  let lease=null,dead=false,held=null,probe=false,probeQ=null,probeFirst=null,probeFrame=null,probeArm=null,probeNote='';
  function clearProbeArm(){
   if(!probeArm)return;
   for(const e of probeArm.entries)if(e.o.onAfterRender===e.hook)e.o.onAfterRender=e.before;
   probeArm=null;
  }
- function clearProbeInk(side){const ink=probeInks[side];if(!ink)return;ink.removeFromParent();ink.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});probeInks[side]=null;}
+ function clearProbeInk(side){
+  for(const {o,material,color} of probeRefs[side]||[]){
+   material.color.copy(color);delete o.userData.modelAngleProbe;
+  }
+  probeRefs[side]=null;
+  const ink=probeInks[side];if(!ink)return;ink.removeFromParent();ink.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});probeInks[side]=null;
+ }
  function resetProbe(){clearProbeArm();for(let i=0;i<2;i++){clearProbeInk(i);probePairs[i]=null;}probe=false;probeQ=null;probeFirst=null;probeFrame=null;probeNote='';r?.controls?.setProbe(false,'');}
  function probeAllowed(){return r.controls?.nearActive()&&!r.controls.configOpen()&&!r.controls.historyOpen()&&!state.q.quiz&&probeQ===state.q;}
  function revoke(){lease=null;probeFrame=null;clearProbeArm();if(probe&&!probeAllowed())resetProbe();r?.controls?.invalidate();}
@@ -252,7 +262,8 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
  }
  function eligibleAxisMeshes(){const list=[];for(const a of apps){for(const o of a.bodies)if(axisFor(a.side,o))list.push(o);a.root.traverseVisible(o=>{if(o.isMesh&&o.userData.role==='lone-pair-region'&&axisFor(a.side,o))list.push(o);});}return list;}
  function armProbeFrame(d){
-  const members=eligibleAxisMeshes();for(const ink of probeInks)ink?.traverse(o=>{if(o.isMesh&&live(o,scene))members.push(o);});
+  const members=eligibleAxisMeshes();
+  for(let side=0;side<2;side++)for(const o of probeMeshes(side))if(live(o,scene))members.push(o);
   const arm={d,entries:[],seen:new Set()};probeArm=arm;
   for(const o of members){const entry={o,before:o.onAfterRender,g:o.geometry,m:o.material,world:o.matrixWorld.clone(),hook:null};
    entry.hook=function(renderer,origin,eye,geometry,material,...rest){
@@ -269,8 +280,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   clearProbeArm();probeFrame={rec,seen};
   const results=probePairs.map((p,i)=>{
    if(!p)return null;
-   const first=axisFor(i,p.first),second=axisFor(i,p.second),ink=[];
-   probeInks[i]?.traverse(o=>{if(o.isMesh)ink.push(o);});
+   const first=axisFor(i,p.first),second=axisFor(i,p.second),ink=probeMeshes(i);
    const ready=!!first&&!!second&&seen.has(first.o)&&seen.has(second.o)&&ink.length===3&&ink.every(o=>seen.has(o));
    return {side:i,full:ready?p.text:'等待实际模型画面',short:ready?p.short:(i?'B':'A')+' 等待画面'};
   });
@@ -313,15 +323,26 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   if(!a||!b){probeFirst=null;probeNote='所选方向已改变，请重新选择';return false;}
   const angle=Math.acos(Math.max(-1,Math.min(1,a.vector.dot(b.vector))))*180/Math.PI;
   if(!Number.isFinite(angle))return false;
-  const group=new T.Group();group.name='Selected model directional angle annotation';
-  try{
-   for(const {id,r:radius,p} of donor.angleReference([a.vector.toArray(),b.vector.toArray()],state.q.filled)){
-    const line=new T.CatmullRomCurve3(p.map(v=>new T.Vector3(...v)));
-    const mesh=new T.Mesh(new T.TubeGeometry(line,id==='arc'?32:1,radius*1.16,8,false),new T.MeshBasicMaterial({color:0x147987,transparent:true,opacity:.96,depthTest:true,depthWrite:false,toneMapped:false}));
-    mesh.name='Selected directional angle '+id;mesh.userData={annotation:true,modelAngleProbe:true};mesh.renderOrder=9;group.add(mesh);
-   }
-  }catch(_){group.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});return false;}
-  pair[a.side].add(group);probeInks[a.side]=group;
+  // The displayed bond angle always joins terminal atoms 0 and 1.
+  // Reuse its three depth-tested meshes in either order. They still
+  // need to be submitted in this side's current frame before reading.
+  if(state.q.showAngle&&a.bond&&b.bond&&a.i+b.i===1){
+   const nodes=apps[a.side].root.children;
+   const refs=['arc','start','end'].map(id=>nodes.find(o=>o.isMesh&&o.userData.anglePart===id));
+   if(refs.some(o=>!o||!live(o,scene)||!o.material?.color||!o.material.visible))return false;
+   probeRefs[a.side]=refs.map(o=>({o,material:o.material,color:o.material.color.clone()}));
+   for(const o of refs){o.material.color.setHex(0x147987);o.userData.modelAngleProbe=true;}
+  }else{
+   const group=new T.Group();group.name='Selected model directional angle annotation';
+   try{
+    for(const {id,r:radius,p} of donor.angleReference([a.vector.toArray(),b.vector.toArray()],state.q.filled)){
+     const line=new T.CatmullRomCurve3(p.map(v=>new T.Vector3(...v)));
+     const mesh=new T.Mesh(new T.TubeGeometry(line,id==='arc'?32:1,radius*1.16,8,false),new T.MeshBasicMaterial({color:0x147987,transparent:true,opacity:.96,depthTest:true,depthWrite:false,toneMapped:false}));
+     mesh.name='Selected directional angle '+id;mesh.userData={annotation:true,modelAngleProbe:true};mesh.renderOrder=9;group.add(mesh);
+    }
+   }catch(_){group.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});return false;}
+   pair[a.side].add(group);probeInks[a.side]=group;
+  }
   const text=(a.side?'B':'A')+' '+a.label+'–'+b.label+' '+angle.toFixed(2)+'° · '+(a.bond&&b.bond?'模型键角':'示意方向');
   const short=(a.side?'B':'A')+' '+a.label.replace('孤对','孤')+'–'+b.label.replace('孤对','孤')+' '+angle.toFixed(2)+'°';
   probePairs[a.side]=F({side:a.side,key:a.key,first:a.o,second:b.o,indices:F([a.i,b.i]),angle,text,short,kind:'VSEPR-model-direction-angle',measured:false});

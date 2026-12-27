@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 982. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 1359. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -140,7 +140,9 @@ node scripts/check.mjs
 
 Snapshot 961 passed HTTP byte verification of 773 static resources, 1,336 local references, syntax checks on 550 JS/CJS files and 5 inline scripts, 5 model test files, and 10 compatibility checks. **Controlled source-model checks are not comprehensive tests in real Chrome/on GPUs, physical phones, actual laboratory instruments, or classrooms.**
 
-The [GitHub Actions browser smoke configuration](.github/workflows/browser-smoke.yml) provides non-deploying, read-only detailed optics and buoyancy classroom cases plus separate 37-apparatus cold-load/visible-canvas checks in hosted Chromium at desktop and narrow emulated viewports, with exact-commit screenshots, JSON and traces. Cold loads are not exhaustive interaction tests. Only actual Actions receipts establish a browser pass; this is not GPT.site or physical-phone verification.
+The [GitHub Actions browser smoke configuration](.github/workflows/browser-smoke.yml) provides non-deploying, read-only detailed optics and buoyancy classroom cases plus separate 37-apparatus cold-load/visible-canvas checks in hosted Chromium at desktop and narrow emulated viewports, with exact-commit screenshots, JSON and traces. Cold loads are not exhaustive interaction tests.
+
+**Verified public source snapshot 982:** [Hosted Chromium receipt](https://github.com/Jiang-1005/science-lab-theater/actions/runs/51980654340) (390×844 and 1280×900 emulated viewports) passed all 74 cold-load checks across 37 independent apparatuses. The standalone convex-lens imaging cases and both buoyancy measurement-and-record cases passed at both sizes. The QA commit changes only the verification script and workflow; the runtime source matches snapshot 982. This does not certify GPT.site, physical phones, hardware GPUs, or the offline teacher bundle.
 
 
 ## Contributing

@@ -33,7 +33,7 @@
       tex.anisotropy=4;return tex;
     }
     const base=finish(0x284651),rim=finish(0x90c6cb),white=finish(0xfbf6e2),
-      brass=finish(0xe8ae5c),slate=finish(0x28545d),glass=clear(0xa8d7dc,.09),
+      brass=finish(0xe8ae5c),slate=finish(0x28545d),glass=plain(0xa8d7dc,{transparent:true,opacity:.09,depthWrite:false,side:T.FrontSide}),
       liquid=clear(0x49b9dc,.13),level=clear(0x38bad6,.28),
       datumInk=plain(0x12879e),topInk=plain(0xb44c1d),bottomInk=plain(0x066958);
     const scale=plain(0xffffff,{map:texture(256,2048,(c,w,h)=>{
@@ -56,8 +56,59 @@
         }
       }
     })});
+    // The back of the same fixed depth-rule stock has its own outward
+    // printing. Viewed from behind, the block-facing tick edge is at
+    // the left; keep the numerals upright, and keep the depth datum.
+    const rearScale=plain(0xffffff,{map:texture(256,2048,(c,w,h)=>{
+      c.fillStyle='#143e4b';c.fillRect(0,0,w,h);
+      c.textAlign='center';c.textBaseline='middle';c.font='bold 190px Arial';
+      for(let i=0;i<=36;i++){
+        const y=(1+i/2)*h/20,major=i%6===0,l=major?83:i%2?26:51;
+        c.fillStyle=i?'#fffcdf':'#83edff';
+        c.fillRect(0,y-(major?10:7),l,major?20:14);
+        if(major){
+          if(i===36){
+            c.textBaseline='alphabetic';c.fillText('18',w-81,y-16,154);
+            c.textBaseline='middle';c.fillRect(l,y-4,w-l-12,8);
+          }else c.fillText(String(i/2),w-81,y+3,154);
+        }
+      }
+    })});
+    // Print directly on the existing rear stock face. The original
+    // support is slightly larger than its front print and centred .2 cm
+    // higher. Remap its four rear UVs to the same cm datum; keep all
+    // positions, normals, winding, material sides and other face UVs.
+    const scaleStock=keep(unit.clone()),stockUv=scaleStock.attributes.uv,
+      stockNormal=scaleStock.attributes.normal;
+    for(let i=0;i<stockUv.count;i++)if(stockNormal.getZ(i)<-.999){
+      stockUv.setXY(i,.5+(stockUv.getX(i)-.5)*2.06/2.05,
+        .5+(stockUv.getY(i)-.5)*20.3/20+.2/20);
+    }
+    stockUv.needsUpdate=true;
     const lid=texture(512,512,()=>{}),upper=finish(0xffffff,{map:lid}),lower=finish(0x288876);
     const faces=[finish(0xd59450),finish(0xd59450),upper,lower,finish(0xeab568),finish(0xeab568)];
+    // Ordinary model-space vector glyphs, not moving liquid or extra sensors.
+    // They start on the existing depth guide extension off the slab so the
+    // specimen, its real grid and the orange adjustment grip stay clear.
+    const vectorShaft=keep(new T.CylinderGeometry(.14,.14,1,12)),
+      vectorHead=keep(new T.ConeGeometry(.31,1,20));
+    function forceVector(p,kind,m){
+      const g=put(p,new T.Group(),kind+'-face-force-vector',0,0,.17);
+      const shaft=put(g,new T.Mesh(vectorShaft,m),'force-vector-shaft',0,0,0);
+      const tip=put(g,new T.Mesh(vectorHead,m),'force-vector-tip',0,0,0);
+      g.visible=false;g.rotation.z=kind==='top'?Math.PI:0;
+      g.userData={annotation:'projected-depth-guide resultants, not fluid motion',kind};
+      return {g,shaft,tip};
+    }
+    function showVector(v,x,y,F,k,show){
+      v.g.visible=show;
+      if(!show){v.g.userData.forceN=null;v.g.userData.modelCmPerN=null;return;}
+      const length=F*k,head=Math.min(.58,length*.40),shaft=length-head;
+      v.g.position.set(x,y,.17);
+      v.shaft.position.y=shaft/2;v.shaft.scale.set(1,shaft,1);
+      v.tip.position.y=shaft+head/2;v.tip.scale.set(1,head,1);
+      Object.assign(v.g.userData,{forceN:F,modelCmPerN:k,vectorLengthCm:length,applicationDepthCm:-y});
+    }
     const samples=[],hits=[],knobInk=finish(0xef6926),handleFace=plain(0xffffff,{map:texture(192,192,(c,w,h)=>{
       c.fillStyle='#bf4316';c.fillRect(0,0,w,h);c.fillStyle='#fff8df';
       c.beginPath();
@@ -74,6 +125,25 @@
       c.fillStyle='#98c5c4';
       for(let i=1;i<9;i++){c.fillRect(i*w/9,0,1,h);c.fillRect(0,i*h/9,w,1);}
     })});
+    // Four mitered wall sectors, joined at their physical edges. The outer
+    // plane, inner wet datum and wall height retain the original geometry.
+    // Each wall is sorted separately as before; omit duplicate internal
+    // miter faces. FrontSide keeps one transparent interface per wall for
+    // normal through-tank viewing, while the real thin edges can be seen.
+    const wallOut=Math.fround(9.12),wallIn=9,wallDepth=wallOut-wallIn,wallHalf=9.5,
+      wallStock=keep(new T.BufferGeometry()),wallPos=[],wallNorm=[];
+    function wallQuad(a,b,c,d,n){
+      for(const q of [a,b,c,a,c,d]){wallPos.push(...q);wallNorm.push(...n);}
+    }
+    const A=[-wallOut,-wallHalf,0],B=[wallOut,-wallHalf,0],
+      C=[wallOut,wallHalf,0],D=[-wallOut,wallHalf,0],
+      a=[-wallIn,-wallHalf,-wallDepth],b=[wallIn,-wallHalf,-wallDepth],
+      c=[wallIn,wallHalf,-wallDepth],d=[-wallIn,wallHalf,-wallDepth];
+    wallQuad(A,B,C,D,[0,0,1]);wallQuad(a,d,c,b,[0,0,-1]);
+    wallQuad(D,C,c,d,[0,1,0]);wallQuad(A,a,b,B,[0,-1,0]);
+    wallStock.setAttribute('position',new T.Float32BufferAttribute(wallPos,3));
+    wallStock.setAttribute('normal',new T.Float32BufferAttribute(wallNorm,3));
+    wallStock.computeBoundingBox();wallStock.computeBoundingSphere();
     for(const [i,x] of stations.entries()){
       const p=put(apparatus,new T.Group(),i?'after':'before',x,datum,0);
       for(const a of [-1,1])for(const b of [-1,1]){
@@ -92,7 +162,8 @@
         // The free surface is a single horizontal boundary above the solid.
         // Only the outer interfaces of the liquid need to be drawn.
         for(const [axis,rot] of [[0,0],[1,Math.PI/2]]){
-          pane(p,'wall',glass,axis?sign*9.12:0,-8.5,axis?0:sign*9.12,18,19,0,rot);
+          const wall=put(p,new T.Mesh(wallStock,glass),'wall',axis?sign*wallOut:0,-8.5,axis?0:sign*wallOut);
+          wall.rotation.y=axis?sign*Math.PI/2:sign<0?Math.PI:0;
           pane(p,'liquid-boundary',liquid,axis?sign*9:0,-9,axis?0:sign*9,18,18,0,rot);
           for(const [y,m] of [[1,rim],[0,datumInk]])
             block(p,y?'lip':'waterline',m,axis?sign*9:0,y,axis?0:sign*9,axis ? .105 : 18.2,.09,axis?18.2:.105);
@@ -101,11 +172,13 @@
       pane(p,'surface',level,0,0,0,18,18,-Math.PI/2);
       // The depth scales and the two pairs of sight lines lie in the
       // central section, eliminating parallax with the centre of each face.
-      block(p,'scale-support',slate,-10.19,-8.8,0,2.06,20.3,.32);
+      const scaleBody=block(p,'scale-support',[slate,slate,slate,slate,slate,rearScale],-10.19,-8.8,0,2.06,20.3,.32);
+      scaleBody.geometry=scaleStock;
       pane(p,'depth-scale',scale,-10.19,-9,.165,2.05,20);
       const slab=block(p,'sample',faces,0,0,0,1,1,1);
       const guides=[topInk,bottomInk].map((m,j)=>block(p,j?'bottom-guide':'top-guide',m,0,0,.17,1,.085,.06));
-      const item={slab,guides};samples.push(item);
+      const forceVectors=[forceVector(p,'top',topInk),forceVector(p,'bottom',bottomInk)];
+      const item={slab,guides,forceVectors};samples.push(item);
       if(i){
         // The orange shoe slides on a separate external rail. It represents
         // a manipulation handle, not an immersed force sensor or a load.
@@ -115,7 +188,15 @@
         const grip=put(p,new T.Group(),'lift',10.18,0,0);
         block(grip,'orange-grip',knobInk,0,0,.64,1.94,2.22,.85);
         pane(grip,'lift-mark',handleFace,0,0,1.071,1.56,1.78);
-        for(const s of [-1,1])block(grip,'grip-cheek',knobInk,s*.59,0,-.12,.62,2.22,.74);
+        for(const s of [-1,1]){
+          block(grip,'grip-cheek',knobInk,s*.59,0,-.12,.62,2.22,.74);
+          // Fold the existing cheeks around the back of the fixed rail.
+          // The narrow open slot is smaller than the rail's width, so
+          // this virtual adjustment shoe reads as a captured slide from
+          // either face. Keep the original envelope, free longitudinal
+          // travel and manipulation-only meaning; no force sensor linkage.
+          block(grip,'grip-rear-retaining-lip',knobInk,s*.195,0,-.395,.27,2.06,.19);
+        }
         item.handle=grip;
       }
     }
@@ -125,7 +206,7 @@
       if(o.isMesh&&!o.material.transparent)hits.push(o);
     });
     let side=null,dead=false;
-    function sync(q){
+    function sync(q,revealed=false){
       if(dead||q?.ok!==true||q.tankDepth!==depth)return false;
       const L=Math.sqrt(q.params.area);
       if(side!==L){
@@ -147,10 +228,20 @@
         c.strokeStyle='#a34b1a';c.lineWidth=9;c.strokeRect(4,4,w-8,w-8);
         lid.needsUpdate=true;
       }
-      for(const [i,r] of [q.before,q.after].entries()){
+      const states=[q.before,q.after];
+      const maximum=Math.max(...states.flatMap(r=>[r.topForceN,r.bottomForceN]));
+      // One shared length scale across both tanks. Stay within the model
+      // aperture, including its clear .7 cm annotation space above the datum.
+      // No per-arrow minimum (which would falsify the force proportion).
+      const forceScale=revealed&&maximum>0?Math.min(5.7/maximum,...states.flatMap(r=>[
+        r.topForceN>0?.89*(depth-r.topDepth)/r.topForceN:Infinity,
+        r.bottomForceN>0?.90*(r.bottomDepth+.70)/r.bottomForceN:Infinity])):0;
+      for(const [i,r] of states.entries()){
         const item=samples[i],y=-(r.topDepth+r.bottomDepth)/2;
         item.slab.position.y=y;item.slab.scale.set(L,q.params.thickness,L);
         if(item.handle)item.handle.position.y=y;
+        showVector(item.forceVectors[0],-L/2-.64,-r.topDepth,r.topForceN,forceScale,!!forceScale);
+        showVector(item.forceVectors[1],-L/2-1.51,-r.bottomDepth,r.bottomForceN,forceScale,!!forceScale);
         for(const [j,d] of [r.topDepth,r.bottomDepth].entries()){
           const line=item.guides[j],from=-9.16,to=-L/2;
           line.position.set((from+to)/2,-d,.17);line.scale.x=to-from;
@@ -175,7 +266,7 @@
     sun.position.set(-13,36,22);scene.add(sun);
     const rig=buildApparatus(T,scene,()=>root.document.createElement('canvas'));
     const aim=new T.Vector3(0,-8.94,0),ray=new T.Raycaster(),ndc=new T.Vector2();
-    let yaw=.08,pitch=.28,drag=null,q=null,canMove=false,w=0,h=0,shown=null,dpr=0,away=false;
+    let yaw=.08,pitch=.28,drag=null,q=null,canMove=false,showForces=false,w=0,h=0,shown=null,dpr=0,away=false;
     const wrap=a=>a-Math.round(a/(2*Math.PI))*2*Math.PI;
     const same=(r,s)=>r.width===s.width&&r.height===s.height&&r.left===s.left&&r.top===s.top;
     const density=()=>Math.min(root.devicePixelRatio||1,2);
@@ -256,19 +347,40 @@
       const d=drag;if(!d)return;
       release();
       if(d.sliding){
-        rig.sync(q);preview(null);
+        rig.sync(q,showForces);preview(null);
         if(draw()===false)onMiss?.();
       }
     }
-    function update(solution,enabled){
-      cancel();q=solution;canMove=enabled;
-      return rig.sync(q)&&draw();
+    function update(solution,enabled,revealed=false){
+      cancel();q=solution;canMove=enabled;showForces=enabled&&revealed;
+      return rig.sync(q,showForces)&&draw();
     }
-    function orient(where){
+    function orient(where,solution=q,enabled=canMove,revealed=showForces){
       cancel();
+      // A hidden 3D canvas may contain an older revealed experiment. The
+      // caller's currently applied model must own the very first new draw.
+      if(!solution?.ok)return false;
+      q=solution;canMove=enabled;showForces=enabled&&revealed;
       yaw=where==='orbit' ? .08 : 0;
       pitch=where==='area'?1.17:where==='orbit' ? .28 : 0;
-      draw();
+      return rig.sync(q,showForces)&&draw();
+    }
+    // Only the captured primary contact may change a physical depth.
+    // A modifier or incompatible coalesced sample cancels its preview,
+    // without touching the last applied experiment or the orbit controls.
+    function slideSample(d,s,ending=false){
+      return Number.isFinite(d.id)&&s?.pointerId===d.id&&s.pointerType===d.source&&
+        ['mouse','pen','touch'].includes(d.source)&&s.isPrimary===true&&
+        [s.clientX,s.clientY].every(Number.isFinite)&&!s.ctrlKey&&!s.metaKey&&!s.altKey&&
+        (ending?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===0||s.button===-1));
+    }
+    function slidePacket(d,e,ending=false){
+      if(!slideSample(d,e,ending))return false;
+      try{
+        const samples=e.getCoalescedEvents?.()??[];
+        return Array.isArray(samples)&&samples.every(s=>slideSample(d,s,ending&&s?.button===0&&s.buttons===0&&
+          s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY));
+      }catch(_){return false;}
     }
     function down(e){
       if(drag){cancel();return;}
@@ -281,7 +393,7 @@
       const v=new T.Vector3(0,-1,0).project(camera),o=new T.Vector3(0,0,0).project(camera),px=(o.y-v.y)*h/2;
       // The vertical axis disappears when looking straight down. At this
       // angle use the keyboard or turn the apparatus before attempting a slide.
-      if(sliding&&(!canMove||Math.abs(px)<2))return;
+      if(sliding&&(!canMove||Math.abs(px)<2||!slidePacket({id:e.pointerId,source:e.pointerType},e)))return;
       try{canvas.setPointerCapture(e.pointerId);}catch(_){return;}
       if(!canvas.hasPointerCapture(e.pointerId))return;
       drag={id:e.pointerId,source:e.pointerType,sliding,x:e.clientX,y:e.clientY,r,yaw,pitch,px,value:null};
@@ -292,13 +404,14 @@
       if(!d||e.pointerId!==d.id)return;
       if(!e.isPrimary||e.pointerType!==d.source||!canvas.hasPointerCapture(d.id)||
          (e.type==='pointerup'?e.button!==0||e.buttons!==0:e.buttons!==1)||
+         (d.sliding&&!slidePacket(d,e,e.type==='pointerup'))||
          !current(d.value||q)||!same(canvas.getBoundingClientRect(),d.r)){cancel();return;}
       const dx=e.clientX-d.x,dy=e.clientY-d.y;
       if(d.sliding){
         const target=Math.abs(dy)<2?null:preview(q.params.lowering+dy/d.px);
         d.value=target;
         if(!target)preview(null);
-        rig.sync(target||q);
+        rig.sync(target||q,!target&&showForces);
       }else{
         yaw=wrap(d.yaw-dx*3.3/w);
         pitch=wrap(d.pitch+dy*3.3/h);
@@ -311,9 +424,9 @@
     function commit(target){
       // Only a submitted preview can replace the last applied data.
       if(target&&target.params.lowering!==q.params.lowering&&current(target)){
-        q=target;move(target);
+        q=target;showForces=false;move(target);
       }else{
-        rig.sync(q);preview(null);
+        rig.sync(q,showForces);preview(null);
         if(draw()===false)onMiss?.();
       }
     }

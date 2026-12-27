@@ -24,10 +24,14 @@
   function releaseOrbit(cancel=true){const p=orbitPress;orbitPress=null;if(cancel)orbitTarget=orbitTheta;if(p&&viewport.hasPointerCapture?.(p.id))try{viewport.releasePointerCapture(p.id);}catch(_){}}
   function drawnFresh(){if(mode==='ready')return readyFresh();const w=drawWitness,gl=live();return !!w&&!!gl&&w.gl===gl&&w.frame===renderer.info.render.frame&&w.key===stamp()&&same(w.r,layout())&&w.buf?.[0]===gl.drawingBufferWidth&&w.buf?.[1]===gl.drawingBufferHeight&&!!w.geo&&w.geo===geometry();}
   function setEye(next){camera.position.copy(next.p);camera.quaternion.copy(next.q);camera.up.set(0,1,0);camera.fov=2*Math.atan(next.f)*180/Math.PI;camera.zoom=1;camera.filmOffset=0;camera.clearViewOffset();camera.updateProjectionMatrix();camera.updateMatrixWorld(true);}
+  // Preserve the original horizontal sight limit when a portrait window is
+  // taller than it is wide. The same physical aisle, return path and fitted
+  // target remain required; never open a camera beyond 110° vertically.
+  function viewFovLimit(r){return r.width<r.height?Math.min(110,2*Math.atan(Math.tan(41*Math.PI/180)*r.height/r.width)*180/Math.PI):82;}
   function fitEye(eye,r,permitPartial=false){const b=island.bounds();if(!b||!r)return null;const target=b.getCenter(V()),turn=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(eye,target,V(0,1,0))),inv=turn.clone().invert();let sx=0,sy=0;
    for(const p of corners(b)){const v=p.sub(eye).applyQuaternion(inv);if(v.z>=-.06)return null;sx=Math.max(sx,Math.abs(v.x/v.z));sy=Math.max(sy,Math.abs(v.y/v.z));}
    let f=Math.max(sx*r.height/Math.min(r.width*.78,640),sy*r.height/Math.min(r.height*.61,460)),fov=2*Math.atan(f)*180/Math.PI;
-   if(!Number.isFinite(fov)||fov<8||(!permitPartial&&fov>82))return null;if(fov>82)f=Math.tan(41*Math.PI/180);
+   const limit=viewFovLimit(r);if(!Number.isFinite(fov)||fov<8||(!permitPartial&&fov>limit))return null;if(fov>limit)f=Math.tan(limit*Math.PI/360);
    return {p:camera.parent?camera.parent.worldToLocal(eye.clone()):eye,q:turn,f};}
   function orbitPath(a,b,ring){const step=Math.PI/36,n=Math.max(1,Math.ceil(Math.abs(b-a)/step));return Array.from({length:n},(_,i)=>ringPoint(a+(b-a)*(i+1)/n,ring));}
   function returnPlan(){if(!saved)return null;const start=camera.getWorldPosition(V()),end=world(saved.p);if(route(start,end))return [];
@@ -127,7 +131,7 @@
    if(!route(start,eye)||!route(eye,start))return null;
    const turn=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(eye,target,V(0,1,0))),inv=turn.clone().invert();let sx=0,sy=0;
    for(const p of corners(b)){const v=p.sub(eye).applyQuaternion(inv);if(v.z>=-.06)return null;sx=Math.max(sx,Math.abs(v.x/v.z));sy=Math.max(sy,Math.abs(v.y/v.z));}
-   const f=Math.max(sx*r.height/Math.min(r.width*.78,640),sy*r.height/Math.min(r.height*.61,460)),fov=2*Math.atan(f)*180/Math.PI;if(!Number.isFinite(fov)||fov<8||fov>82)return null;
+   const f=Math.max(sx*r.height/Math.min(r.width*.78,640),sy*r.height/Math.min(r.height*.61,460)),fov=2*Math.atan(f)*180/Math.PI;if(!Number.isFinite(fov)||fov<8||fov>viewFovLimit(r))return null;
    return {p:camera.parent?camera.parent.worldToLocal(eye.clone()):eye,q:turn,f};
   }
   function readyVisible(){const r=layout(),b=island.bounds();if(!r||!b||!available())return null;const cs=corners(b).map(p=>p.project(camera));if(cs.some(v=>v.z<=-1||v.z>=1||!v.toArray().every(Number.isFinite)))return null;

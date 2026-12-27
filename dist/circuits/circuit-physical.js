@@ -155,9 +155,101 @@
   // This is a narrow local seating pass, never an electrical join or a
   // general solver for a crowded board; only a pair with no other ceramic
   // collision is eligible. No post/branch identity or nominal value moves.
-  function seatIndependentResistors(branches,pins){
+  function junctions(branches){
+    const fans=new Map(),ends=new Map();
+    for(const b of branches){
+      const pair={};ends.set(b,pair);
+      for(const key of ['a','b']){
+        const pin=b[key],to=b.part.t==='W'?b[key==='a'?'b':'a']:key==='a'?b.left:b.right;
+        const angle=Math.atan2(to.z-pin.z,to.x-pin.x);
+        if(!fans.has(pin))fans.set(pin,[]);
+        fans.get(pin).push({pair,key,angle});
+      }
+    }
+    const shared=new Set();
+    for(const [pin,ports] of fans){
+      const count=ports.length;
+      if(count<2)continue;
+      shared.add(pin);
+      ports.sort((a,b)=>a.angle-b.angle);
+      // When several parallel devices lie on one side, a full circle
+      // sends the two outside boots back through their neighbours.
+      // Start after the largest empty sector and use the occupied arc.
+      const circle=2*Math.PI,radius=.14;
+      let step=circle/count;
+      let gathered=false;
+      if(count>=4){
+        let gap=0,start=0;
+        for(let i=0;i<count;i++){
+          const next=ports[i].angle-(i?ports[i-1].angle:ports[count-1].angle-circle);
+          if(next>gap){gap=next;start=i;}
+        }
+        gathered=count<=6&&gap>Math.PI;
+        if(count>4||gathered){
+          ports.push(...ports.splice(0,start));
+          step=Math.min(step,Math.max(Math.PI,circle-gap)/(count-1));
+        }
+      }
+      const limit=radius*Math.sin(step/2)/1.36;
+      let x=0,z=0;
+      ports.forEach(({angle},i)=>{x+=Math.cos(angle-step*i);z+=Math.sin(angle-step*i);});
+      const phase=Math.hypot(x,z)<1e-8?ports[0].angle:Math.atan2(z,x);
+      ports.forEach(({pair,key},i)=>{
+        const a=phase+i*step;
+        pair[key]={x:radius*Math.cos(a),y:.495-height,z:radius*Math.sin(a),limit,...(gathered?{fan:true}:{})};
+      });
+    }
+    return {ends,shared};
+  }
+  // A legal node drag can also put a resistor deep inside a power cabinet.
+  // Use the actual middle-height silhouette, including bevels and the
+  // tapered ceramic ends. These are the existing model coordinates, not
+  // collision envelopes padded into empty space or new physical values.
+  const worldOutline=(b,local)=>local.map(([x,z])=>
+    [b.mid.x+b.ux*x-b.uz*z,b.mid.z+b.uz*x+b.ux*z]);
+  function cabinetOutline(b){
+    const w=Math.min(2.64,b.length*.66),
+      d=(.67+.60*Math.min(1,b.length/2.7))*Math.min(1,b.length/1.25),
+      bevel=.468+.032*Math.SQRT1_2;
+    const corner=[[.5,.468],[bevel,bevel],[.468,.5]];
+    return worldOutline(b,[...corner,...corner.slice().reverse().map(([x,z])=>[-x,z]),
+      ...corner.map(([x,z])=>[-x,-z]),...corner.slice().reverse().map(([x,z])=>[x,-z])]
+      .map(([x,z])=>[x*w,z*d]));
+  }
+  function ceramicOutline(b){
+    const w=Math.min(b.length*.69,1.08)*.5,r=Math.min(.186,b.length*.166),profile=[
+      [-1,.49],[-.984,.69],[-.941,.84],[-.883,.948],[-.755,1],
+      [.755,1],[.883,.948],[.941,.84],[.984,.69],[1,.49]];
+    return worldOutline(b,[...profile,...profile.slice().reverse().map(([x,z])=>[x,-z])]
+      .map(([x,z])=>[x*w,z*r]));
+  }
+  function outlineOverlap(left,right){
+    for(const poly of [left,right])for(let i=0;i<poly.length;i++){
+      const [x,z]=poly[i],[X,Z]=poly[(i+1)%poly.length],len=Math.hypot(X-x,Z-z);
+      if(len<1e-9)continue;
+      const nx=(Z-z)/len,nz=(x-X)/len,project=p=>p[0]*nx+p[1]*nz,
+        u=left.map(project),v=right.map(project);
+      if(Math.min(Math.max(...u),Math.max(...v))-Math.max(Math.min(...u),Math.min(...v))<=.0001)return false;
+    }
+    return true;
+  }
+  function cabinetOverlap(a,b){return outlineOverlap(cabinetOutline(a),ceramicOutline(b));}
+  // A fixed metal contact of a knife switch is genuinely solid at the
+  // resistor's equatorial height. Do not regard its open chassis as a box.
+  // Use interior cross-sections of the existing post and the bronze cheeks;
+  // the latter's bevel is excluded by the .86 core.
+  function switchFixedOverlap(a,b){
+    const u=Math.min(1,a.length/2.25),ceramic=ceramicOutline(b);
+    const rect=(x,z,h,w)=>worldOutline(a,[[x-h,z-w],[x+h,z-w],[x+h,z+w],[x-h,z+w]]);
+    const circle=x=>worldOutline(a,Array.from({length:24},(_,i)=>{
+      const t=i*Math.PI/12;return [x+.101*u*Math.cos(t),.101*u*Math.sin(t)];
+    }));
+    return [-1,1].some(k=>outlineOverlap(circle(k*.376*a.length),ceramic))||
+      [-1,1].some(k=>outlineOverlap(rect(-.235*a.length,k*.124*u,.162*u*.43,.091*u*.43),ceramic));
+  }
+  function seatIndependentResistors(branches,pins,independentPage=false){
     const resistors=branches.filter(b=>b.part.t==='R'),solids=branches.filter(b=>b.part.t!=='W');
-    if(resistors.length<2)return;
+    if(resistors.length<2&&(!independentPage||!resistors.length))return;
     const radius=b=>Math.min(.186,b.length*.166);
     const shape=(b,core=false)=>({b,half:core?Math.min(b.length*.69,1.08)*.755*.5:b.length*.5,
       wide:core?radius(b)*Math.cos(Math.PI/36):b.part.t==='R'?radius(b)*1.015:
@@ -173,17 +265,23 @@
       if(!separate(a,b)||!overlap(shape(a,true),shape(b,true),-.004))continue;
       pairs.push([a,b]);for(const s of [a,b])degree.set(s,(degree.get(s)||0)+1);
     }
-    if(!pairs.length)return;
+    const supplyPairs=[];
+    if(independentPage)for(const a of solids)if(a.part.t==='E')for(const b of resistors)
+      if(cabinetOverlap(a,b))supplyPairs.push([a,b]);
+    const switchPairs=[];
+    if(independentPage)for(const a of solids)if(a.part.t==='S')for(const b of resistors)
+      if([a.a,a.b].some(q=>q===b.a||q===b.b)&&switchFixedOverlap(a,b))switchPairs.push([a,b]);
+    if(!pairs.length&&!supplyPairs.length&&!switchPairs.length)return;
     // Repeated renders for a new value, selection, or camera have exactly
     // the same authored geometry. Cache only the complete physical input,
     // not the electrical state; an edited post invalidates the key.
     const key=JSON.stringify([branches.map(b=>[b.part.id,b.part.t,b.a.id,b.b.id,
       b.a.x,b.a.z,b.b.x,b.b.z,b.mid.x,b.mid.z,b.ux,b.uz,b.length,b.lateral,b.clearance]),
-      [...pins.values()].map(p=>[p.id,p.x,p.z])]);
+      [...pins.values()].map(p=>[p.id,p.x,p.z]),independentPage]);
     function apply(b,fit){
       const shift=p=>({...p,x:p.x+fit.dx,z:p.z+fit.dz});
       b.mid=shift(b.mid);b.left=shift(b.left);b.right=shift(b.right);
-      b.lateral+=fit.v;b.clearance+=fit.raise;
+      b.lateral+=fit.v;b.clearance+=fit.raise;if(fit.leadBias)b.leadBias=fit.leadBias;
     }
     if(resistorSeats.has(key)){
       for(const fit of resistorSeats.get(key)){const b=branches.find(b=>b.part.id===fit.id);if(b)apply(b,fit);}
@@ -215,8 +313,13 @@
         return out;
       });
     }
-    function touches(path,s){
-      const y0=s.b.part.t==='R'?-s.wide:-height,y1=s.b.part.t==='R'?s.wide:s.b.part.t==='E'?1.7:1.15;
+    function touches(path,s,independentRoof=false){
+      // The independent page has the low, front readout. Its true upper
+      // envelope includes the sloped display and its print seat. The
+      // native hall's tall rear display keeps the original conservative
+      // limit, as do all original independent-R/R passes.
+      const q=Math.min(1,s.b.length/2.7),frontRoof=.62+.13*q-.016+.204*q+.035+.05-height;
+      const y0=s.vertical?.[0]??(s.b.part.t==='R'?-s.wide:-height),y1=s.vertical?.[1]??(s.b.part.t==='R'?s.wide:s.b.part.t==='E'?(independentRoof?frontRoof:1.7):1.15);
       const low=[-s.half-.08,y0-.08,-s.wide-.08],high=[s.half+.08,y1+.08,s.wide+.08];
       const x=s.b.mid.x,z=s.b.mid.z,rx=span(s,1,0)+.16,rz=span(s,0,1)+.16;
       if(path.hi[0]<x-rx||path.lo[0]>x+rx||path.hi[2]<z-rz||path.lo[2]>z+rz||
@@ -329,10 +432,332 @@
       // collision-free result: keep its authored placement unchanged.
       if(fit){apply(b,fit);seats.push(fit);}
     }
+    // Same crowded-board rule as the existing independent R/R pass. Move
+    // only an otherwise-unseated ceramic body, not a cabinet or the jack
+    // that the teacher actually moved. Prefer a small orthogonal seat;
+    // retain the original physical lead anchor and test its route.
+    for(const [a,b] of supplyPairs){
+      if(supplyPairs.filter(p=>p[1]===b).length!==1||degree.has(b)||
+         !cabinetOverlap(a,b))continue;
+      const others=solids.filter(q=>q!==b).map(q=>shape(q)),routes=[];
+      for(const q of solids)if(q!==b){
+        const [first,last]=paths(q);
+        routes.push({path:first,pins:[q.a]},{path:last,pins:[q.b]});
+      }
+      const rises=jumperRises(branches),bows=jumperBiases(branches,rises);
+      for(const q of branches)if(q.part.t==='W'){
+        const a=q.a,end=q.b,dx=end.x-a.x,dz=end.z-a.z,flat=Math.hypot(dx,dz),
+          nx=flat>1e-7?-dz/flat:1,nz=flat>1e-7?dx/flat:0,
+          bend=(bows.get(q)??cap(q.lateral*.44,-.55,.55))+(flat<1e-7?.15:0),
+          lift=Math.max(Math.abs(end.y-a.y)*.26+.04,cap(rises.get(q)??(.17+q.clearance),.09,1.42));
+        const path=[],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+        for(let i=0;i<=80;i++){
+          const t=i/80,u=t*t*(3-2*t),ease=16*t*t*(1-t)*(1-t),
+            p=p3(mix(a.x,end.x,u)+nx*bend*ease,mix(a.y,end.y,u)+4*lift*t*(1-t),mix(a.z,end.z,u)+nz*bend*ease);
+          path.push(p);[p.x,p.y,p.z].forEach((v,k)=>{lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v)});
+        }
+        path.lo=lo;path.hi=hi;routes.push({path,pins:[q.a,q.b]});
+      }
+      // The two connections at a *shared* post intentionally meet on its
+      // existing common shoulder. Compare the flexible curves beyond that
+      // shoulder/short boot region, never discard a separate unshared lead.
+      function beyond(path,pin){
+        const q=path.filter(p=>Math.hypot(p.x-pin.x,p.y-pin.y,p.z-pin.z)>.34);
+        if(q.length<2)return null;
+        q.lo=[Math.min(...q.map(p=>p.x)),Math.min(...q.map(p=>p.y)),Math.min(...q.map(p=>p.z))];
+        q.hi=[Math.max(...q.map(p=>p.x)),Math.max(...q.map(p=>p.y)),Math.max(...q.map(p=>p.z))];
+        return q;
+      }
+      let fit=null,trials=0;
+      function offer(u,v,raises=[0,.12,.24,.36,.48,.60,.75,.90]){
+        const dx=b.ux*u-b.uz*v,dz=b.uz*u+b.ux*v,shift=p=>({...p,x:p.x+dx,z:p.z+dz});
+        const candidate={...b,mid:shift(b.mid),left:shift(b.left),right:shift(b.right),lateral:b.lateral+v};
+        const s=shape(candidate);
+        if(!insideBoard(s)||[...pins.values()].some(p=>!nodeClear(s,p))||
+           others.some(q=>overlap(s,q,.025))||routes.some(q=>touches(q.path,s)))return null;
+        for(const raise of raises){
+          if(++trials>480)return null;
+          candidate.clearance=b.clearance+raise;
+          const leads=paths(candidate);
+          if(leads.some(path=>others.some(q=>touches(path,q,true))))continue;
+          if(leads.some((path,i)=>routes.some(q=>{
+            const pin=i===0?b.a:b.b;if(!q.pins.includes(pin))return !spaced(path,q.path);
+            const left=beyond(path,pin),right=beyond(q.path,pin);
+            return left&&right&&!spaced(left,right);
+          })))continue;
+          return {id:b.part.id,dx,dz,v,raise};
+        }
+        return null;
+      }
+      for(let i=1;i<=40&&!fit&&trials<=480;i++){
+        const reach=i*.08;
+        for(let j=0;j<16&&!fit&&trials<=480;j++){
+          // Try normal displacement first; lead lengths stay predictable.
+          const angle=j*Math.PI/8;fit=offer(reach*Math.sin(angle),reach*Math.cos(angle));
+        }
+      }
+      // A terminal lies close beside the source's narrow metal contact in
+      // a few legitimate layouts. The old full-width envelope across the
+      // whole lead axis rejects every ordinary flexible arch there, even
+      // though the cabinet actually ends well before its contact. After
+      // the original search refuses a seat, try one local normal move and
+      // one gently bent lead. This is an independent-page virtual layout
+      // only; never route through a solid or hide one from the teacher.
+      if(!fit)fit=seatBentLead(a,b);
+      if(fit){apply(b,fit);seats.push(fit);}
+    }
+    // An isolated shared-post R/S overlap may use the same proven flexible
+    // lead route search, with the switch's own chassis/contact clearance.
+    // Do not move the switch, the post, or a body that already has a seat.
+    if(switchPairs.length===1&&supplyPairs.length===0){
+      const [a,b]=switchPairs[0];
+      if(!degree.has(b)&&switchFixedOverlap(a,b)){
+        const fit=seatBentLead(a,b,true);
+        if(fit){apply(b,fit);seats.push(fit);}
+      }
+    }
+    function seatBentLead(source,resistor,forSwitch=false){
+      // Keep this an isolated fallback, not a global routing optimizer.
+      // Multiple direct jumpers can have a separate established bow
+      // arrangement; do not change that arrangement to rescue this body.
+      if((forSwitch?switchPairs.length!==1||solids.filter(q=>q.part.t==='S').length!==1:supplyPairs.length!==1)||
+         branches.filter(q=>q.part.t==='W').length>1||solids.filter(q=>q.part.t==='E').length!==1)return null;
+      const degree=new Map();
+      for(const q of branches)for(const p of [q.a,q.b])degree.set(p,(degree.get(p)||0)+1);
+      if([resistor.a,resistor.b].some(p=>degree.get(p)>2))return null;
+      // The R/S trials below are one immutable authored layout and one
+      // resistor's normal displacement / lead parameters. Memoize only
+      // exact repeated inputs and unchanged predicate results within this
+      // invocation. Never carry curve/shape data into a different layout,
+      // change the trial order/count, or reuse a merely nearby seat.
+      const curveMemo=forSwitch?new Map():null,fanMemo=forSwitch?new Map():null,
+        bodyMemo=forSwitch?new Map():null,obstacleMemo=forSwitch?new WeakMap():null,
+        touching=forSwitch?new WeakMap():null,roofTouching=forSwitch?new WeakMap():null,
+        spacing=forSwitch?new WeakMap():null,segmentBounds=forSwitch?new WeakMap():null;
+      const numKey=n=>Object.is(n,-0)?'-0':String(n),
+        endKey=e=>e?[numKey(e.x),numKey(e.y),numKey(e.z),e.fan?'1':'0'].join(','):'-';
+      function exactPair(memo,a,b,test){
+        if(!memo)return test();
+        let values=memo.get(a);if(!values)memo.set(a,values=new WeakMap());
+        if(values.has(b))return values.get(b);
+        const value=test();values.set(b,value);return value;
+      }
+      // Tighten only the broad phase of the same segment-pair test.
+      // Each block contains the true AABB of every constituent segment.
+      // If the distance to that union already reaches the very same margin,
+      // every constituent pair would have been skipped by spaced(). Keep
+      // original pair order, threshold, and exact segmentGap for survivors.
+      function indexed(path){
+        if(segmentBounds.has(path))return segmentBounds.get(path);
+        const count=path.length-1,blocks=Math.ceil(count/8),
+          bounds=new Float64Array(count*6),unions=new Float64Array(blocks*6);
+        for(let i=0;i<count;i++){
+          const a=path[i],b=path[i+1],j=i*6,k=Math.floor(i/8)*6;
+          bounds[j]=Math.min(a.x,b.x);bounds[j+1]=Math.min(a.y,b.y);bounds[j+2]=Math.min(a.z,b.z);
+          bounds[j+3]=Math.max(a.x,b.x);bounds[j+4]=Math.max(a.y,b.y);bounds[j+5]=Math.max(a.z,b.z);
+          if(i%8===0){for(let n=0;n<6;n++)unions[k+n]=bounds[j+n];}
+          else for(let n=0;n<3;n++){
+            unions[k+n]=Math.min(unions[k+n],bounds[j+n]);
+            unions[k+n+3]=Math.max(unions[k+n+3],bounds[j+n+3]);
+          }
+        }
+        const result={count,blocks,bounds,unions};segmentBounds.set(path,result);return result;
+      }
+      function indexedSpaced(one,two){
+        const m2=.150*.150,gap=(l,h,L,H)=>Math.max(0,l-H,L-h),
+          far=(a,b)=>gap(a.lo[0],a.hi[0],b.lo[0],b.hi[0])**2+
+            gap(a.lo[1],a.hi[1],b.lo[1],b.hi[1])**2+
+            gap(a.lo[2],a.hi[2],b.lo[2],b.hi[2])**2>=m2,
+          farPath=(a,i,b)=>gap(a[i],a[i+3],b.lo[0],b.hi[0])**2+
+            gap(a[i+1],a[i+4],b.lo[1],b.hi[1])**2+gap(a[i+2],a[i+5],b.lo[2],b.hi[2])**2>=m2,
+          farBounds=(a,i,b,j)=>gap(a[i],a[i+3],b[j],b[j+3])**2+
+            gap(a[i+1],a[i+4],b[j+1],b[j+4])**2+gap(a[i+2],a[i+5],b[j+2],b[j+5])**2>=m2;
+        if(far(one,two))return true;
+        const left=indexed(one),right=indexed(two);
+        for(let i=0;i<left.count;i++){
+          const x=i*6;if(farPath(left.bounds,x,two))continue;
+          for(let block=0;block<right.blocks;block++){
+            if(farBounds(left.bounds,x,right.unions,block*6))continue;
+            for(let j=block*8,end=Math.min(j+8,right.count);j<end;j++){
+              if(farBounds(left.bounds,x,right.bounds,j*6))continue;
+              if(segmentGap(one[i],one[i+1],two[j],two[j+1])<m2)return false;
+            }
+          }
+        }
+        return true;
+      }
+      const localTouches=(path,s,roof=false)=>exactPair(roof?roofTouching:touching,path,s,()=>touches(path,s,roof)),
+        localSpaced=(one,two)=>exactPair(spacing,one,two,()=>forSwitch?indexedSpaced(one,two):spaced(one,two));
+      // Clear real separated switch subassemblies, not its central air.
+      // The knife/grip sweep is conservatively bounded across both states.
+      function knifeParts(q){
+        const u=Math.min(1,q.length/2.25),L=q.length,h=-.235*L,j=-h,bY=height+.213*u;
+        const box=(x,z,half,wide,y0,y1)=>({b:{...q,mid:p3(q.mid.x+q.ux*x-q.uz*z,height,q.mid.z+q.uz*x+q.ux*z)},
+          half,wide,vertical:[y0-height,y1-height]});
+        const out=[];
+        for(const k of [-1,1]){
+          out.push(box(0,k*.328*u,L*.425,.059*u,.026*u,.209*u));
+          out.push(box(k*.355*L,0,L*.083,.363*u,0,.26*u));
+          out.push(box(k*.376*L,0,.145*u,.145*u,.26*u,height+.155*u));
+          for(const side of [-1,1])out.push(box(k*.3055*L,side*.1*u,L*.0705+.072*u,.029*u,.24*u,.295*u));
+          out.push(box(k*.438*L,0,.062*L,.034*u,height-.034*u,height+.034*u));
+          out.push(box(h,k*.124*u,.092*u,.073*u,.286*u,bY+.092*u));
+          out.push(box(j,k*.126*u,.075*u,.052*u,.25*u,bY-.002*u));
+        }
+        out.push(box(h,0,.044*u,.196*u,bY-.05*u,bY+.05*u));
+        out.push(box(j,0,.075*u,.127*u,bY-.108*u,bY-.043*u));
+        // The closed blade and both positions of its raised insulating grip
+        // occupy this local hinge sweep, not the open space below the knife.
+        out.push(box((h+j)/2,0,(j-h)/2+.05*u,.23*u,bY-.044*u,bY+(j-h)*.866+.31*u));
+        return out;
+      }
+      const bodyShapes=solids.filter(q=>q!==resistor).flatMap(q=>forSwitch&&q===source?knifeParts(q)
+        .filter(s=>s.vertical[0]<radius(resistor)&&s.vertical[1]>-radius(resistor)): [shape(q)]);
+      // The central case with its low front readout and each separate
+      // contact occupy different envelopes in the existing power model.
+      // Retain a real margin around all of them; the space beside a
+      // narrow contact must not be treated as opaque cabinet material.
+      function obstacle(q){
+        if(forSwitch&&q===source)return knifeParts(q);
+        if(q.part.t!=='E')return [shape(q)];
+        const L=q.length,s=Math.min(1,L/2.7),w=Math.min(2.64,L*.66),
+          d=(.67+.60*s)*Math.min(1,L/1.25),room=(L-w)/2,r=Math.min(.136,room*.36),
+          roof=.62+.13*s-.016+.204*s+.035+.05-height,
+          out=[{b:q,half:w*.51,wide:d*.52,vertical:[-height,roof]}];
+        for(const sign of [-1,1]){
+          const x=sign*(w/2+room/2),mid=p3(q.mid.x+q.ux*x,height,q.mid.z+q.uz*x);
+          out.push({b:{...q,mid},half:room/2+.027,wide:r,vertical:[-r,r]});
+        }
+        return out;
+      }
+      // Same smoothstep, arch, bend and socket fan as the real passive
+      // lead factory. Re-evaluate every shared shoulder with the proposed
+      // seat. Check the actual individual routes, rather than a straight
+      // chord or a widened eye/cabinet, before committing a physical seat.
+      function route(a,b,rise,bias,ends={}){
+        // Same finite doubles, order, and actual fan vectors only. A hit
+        // reuses the complete original 81-point curve and bounds.
+        const key=curveMemo?[a.x,a.y,a.z,b.x,b.y,b.z,rise,bias].map(numKey).join(',')+'|'+
+          endKey(ends.a)+'|'+endKey(ends.b):null;
+        if(curveMemo?.has(key)){
+          const old=curveMemo.get(key);curveMemo.delete(key);curveMemo.set(key,old);return old;
+        }
+        const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,flat=Math.hypot(dx,dz),
+          nx=flat>1e-7?-dz/flat:1,nz=flat>1e-7?dx/flat:0,
+          bend=cap(bias,-.56,.56)+(flat<1e-7?.15:0),
+          lift=Math.max(Math.abs(dy)*.26+.04,cap(rise,.09,1.42)),
+          arr=[],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],
+          blend=(u,e)=>{const s=e.fan?cap((u*Math.max(2,flat/.62)-.8)/1.7,0,1):Math.min(1,u*Math.max(2,flat/.62));return 1-s*s*(3-2*s);};
+        for(let i=0;i<=80;i++){
+          const t=i/80,u=t*t*(3-2*t),ease=16*t*t*(1-t)*(1-t),
+            p=p3(mix(a.x,b.x,u)+nx*bend*ease,mix(a.y,b.y,u)+4*lift*t*(1-t),mix(a.z,b.z,u)+nz*bend*ease);
+          function fan(e,q,side){
+            if(!e)return;
+            const k=blend(q,e),f=cap(side/.065,0,1),gain=e.fan?1+1.8*f*f*(3-2*f):1;
+            p.x+=e.x*k*gain;p.y+=e.y*k;p.z+=e.z*k*gain;
+          }
+          if(i===0||i===80){
+            const from=i===0?a:b,e=ends[i===0?'a':'b'];
+            p.x=from.x+(e?.x??0);p.y=from.y+(e?.y??0);p.z=from.z+(e?.z??0);
+          }else{fan(ends.a,u,t);fan(ends.b,1-u,1-t);}
+          arr.push(p);[p.x,p.y,p.z].forEach((v,k)=>{lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v)});
+        }
+        arr.lo=lo;arr.hi=hi;
+        if(curveMemo){if(curveMemo.size>=192)curveMemo.delete(curveMemo.keys().next().value);curveMemo.set(key,arr);}
+        return arr;
+      }
+      function individualRoutes(layout,v){
+        // The same normal displacement always has the same jack and solid
+        // lead endpoints within this search. Changing the flexible arch or
+        // bend does not enter junctions(). Index by the fixed branch order,
+        // not candidate object identity. Jumper heights remain freshly
+        // evaluated by their original independent crossing rule.
+        let fan=fanMemo?.get(v);
+        if(!fan){const {ends}=junctions(layout);fan=layout.map(q=>ends.get(q));fanMemo?.set(v,fan);}
+        const rises=jumperRises(layout),out=[];
+        // The original trial short-circuits at its first failed predicate.
+        // Do not construct an unused, otherwise pure curve of that already
+        // rejected trial. Any path consulted by any original check is still
+        // constructed in full, in the same coordinates, before evaluation.
+        function item(q,id,a,b,rise,bias,ends){
+          if(!forSwitch)return {q,id,path:route(a,b,rise,bias,ends)};
+          let actual;return {q,id,get path(){return actual??=route(a,b,rise,bias,ends);}};
+        }
+        for(const [i,q] of layout.entries()){
+          const end=fan[i],lift=.17+q.clearance,mark=q.part.id;
+          if(q.part.t==='W'){
+            out.push(item(q,mark,q.a,q.b,rises.get(q)??lift,cap(q.lateral*.44,-.55,.55),end));
+          }else{
+            out.push(item(q,mark+'-a',q.a,q.left,lift,q.leadBias?.a??0,{a:end?.a}),
+              item(q,mark+'-b',q.right,q.b,lift,q.leadBias?.b??0,{b:end?.b}));
+          }
+        }
+        return out;
+      }
+      const priorRoutes=individualRoutes(branches),affected=new Set(branches.filter(q=>
+        q===resistor||[q.a,q.b].some(p=>p===resistor.a||p===resistor.b)).map(q=>q.part.id));
+      const sameRoute=(a,b)=>a===b||a.length===b.length&&a.every((p,i)=>Math.hypot(p.x-b[i].x,p.y-b[i].y,p.z-b[i].z)<1e-10);
+      function fixedObstacle(q,c,s){
+        if(q===c&&forSwitch)return [s];
+        if(!obstacleMemo)return obstacle(q);
+        if(!obstacleMemo.has(q))obstacleMemo.set(q,obstacle(q));
+        return obstacleMemo.get(q);
+      }
+      let trials=0;
+      function offer(v,bias,raise=0){
+        const dx=-resistor.uz*v,dz=resistor.ux*v,shift=p=>({...p,x:p.x+dx,z:p.z+dz}),
+          c={...resistor,mid:shift(resistor.mid),left:shift(resistor.left),right:shift(resistor.right),
+            lateral:resistor.lateral+v,clearance:resistor.clearance+raise,leadBias:bias};
+        let body=bodyMemo?.get(v);
+        if(!body){
+          const s=shape(c),clear=insideBoard(s)&&![...pins.values()].some(p=>!nodeClear(s,p))&&
+            !bodyShapes.some(q=>overlap(s,q,.025));
+          body={s,clear};bodyMemo?.set(v,body);
+        }
+        if(!body.clear)return null;
+        const s=body.s;
+        if(++trials>280)return null;
+        const layout=branches.map(q=>q===resistor?c:q),next=individualRoutes(layout,v),
+          boxes=layout.filter(q=>q.part.t!=='W').map(q=>({q,parts:fixedObstacle(q,c,s)}));
+        for(const one of next){
+          if(!affected.has(one.q.part.id))continue;
+          const old=priorRoutes.find(q=>q.id===one.id),path=one.path,changed=!sameRoute(path,old.path);
+          if(!changed&&one.q!==c)continue;
+          if(path.lo[0]<-trayWidth/2+.07||path.hi[0]>trayWidth/2-.07||
+             path.lo[2]<-trayDepth/2+.07||path.hi[2]>trayDepth/2-.07)return null;
+          for(const other of boxes)if(other.q!==one.q&&other.parts.some(q=>localTouches(path,q,true)))return null;
+          for(const other of next)if(other!==one&&!localSpaced(path,other.path))return null;
+        }
+        // Even a fixed cable must not become hidden inside the moved ceramic.
+        if(next.some(q=>q.q!==c&&localTouches(q.path,s)))return null;
+        return {id:resistor.part.id,dx,dz,v,raise,leadBias:bias};
+      }
+      if(forSwitch){
+        // Prefer the existing lead arches, then modest additional arch or
+        // one gentle bend. Try only the local normal seats of this resistor.
+        for(let i=1;i<=20&&trials<=280;i++)for(const sign of [1,-1]){
+          const hit=offer(i*.08*sign,{a:0,b:0});if(hit)return hit;
+        }
+        for(let i=1;i<=20&&trials<=280;i++)for(const sign of [1,-1])for(const raise of [.12,.24,.36]){
+          const hit=offer(i*.08*sign,{a:0,b:0},raise);if(hit)return hit;
+        }
+      }
+      for(let i=1;i<=20&&trials<=280;i++){
+        const reach=i*.08;
+        for(const sign of [1,-1])for(const size of [.14,.28,.42,.55])for(const turn of [1,-1]){
+          const v=reach*sign,k=size*turn;
+          for(const bias of [{a:0,b:k},{a:k,b:0}]){
+            const hit=offer(v,bias);if(hit)return hit;
+          }
+          if(trials>280)return null;
+        }
+      }
+      return null;
+    }
     if(resistorSeats.size>=24)resistorSeats.delete(resistorSeats.keys().next().value);
     resistorSeats.set(key,seats);
   }
-  function arrangeBranches(model,pins){
+  function arrangeBranches(model,pins,independentPage=false){
     const branches=[];
     for(const [index,p] of model.parts.entries()){
       const a=pins.get(p.a),b=pins.get(p.b);if(!a||!b)continue;
@@ -365,10 +790,10 @@
       branches.push(branch);
     }
     seatParallelBanks(branches,pins);
-    seatIndependentResistors(branches,pins);
+    seatIndependentResistors(branches,pins,independentPage);
     return branches;
   }
-  function plan(model,previous){
+  function plan(model,previous,independentPage=false){
     const pins=new Map();
     // Two separate named terminals must remain separate even when the
     // schematic author drags them to the same pixel. Geometry never merges nets.
@@ -381,7 +806,7 @@
       }
       pins.set(n.id,{x:px,y:raw.y,z:pz,id:n.id,name:n.name,reference:n.id===model.ground});
     }
-    let branches=arrangeBranches(model,pins);
+    let branches=arrangeBranches(model,pins,independentPage);
     const bridgeEnds=new Set(model.parts.filter(p=>p.t==='S'&&bridgeMidpoints(model.parts,p.a,p.b)).flatMap(p=>[p.a,p.b]));
     // The authored 2D node and network remain where the teacher placed
     // them. Lay out its physical jack and all its attached plugs together.
@@ -390,7 +815,7 @@
       let changed=false;
       for(const id of bridgeEnds){
         const pin=pins.get(id);
-        if(pin&&clearBridgePost(pin,pins,branches,previous?.get(id))){branches=arrangeBranches(model,pins);changed=true;}
+        if(pin&&clearBridgePost(pin,pins,branches,previous?.get(id))){branches=arrangeBranches(model,pins,independentPage);changed=true;}
       }
       if(!changed)break;
     }
@@ -708,21 +1133,35 @@
           previous.centre.equals(centre)?previous:{width,height,azimuth,elevation,zoom,centre:centre.clone()};
       }
     }
+    // Only the painted immutable label image may survive a rebuild. The
+    // sprite, material, authored anchor, owner and actual frame receipt are
+    // always new. Drop old images on a model change or any font load.
+    const fonts=canvas.ownerDocument.fonts,fontsObservable=!fonts||typeof fonts.addEventListener==='function';
+    let fontRevision=0,labelRevision=-1,labelImages=new Map(),labelTextures=new Set(),priorLabelImages=null,reuseImages=false;
+    const fontChanged=()=>{fontRevision++;};
+    for(const event of ['loading','loadingdone','loadingerror'])fonts?.addEventListener?.(event,fontChanged);
     function tag(s,position,background='#fffdf6',fg='#24433f'){
-      const stamp=canvas.ownerDocument.createElement('canvas');stamp.width=256;stamp.height=80;
-      const c=stamp.getContext('2d');if(!c)return;
-      c.clearRect(0,0,256,80);c.font='700 32px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';
-      const measured=c.measureText(s).width,sw=cap(measured+45,65,254);
-      c.fillStyle=background;
-      if(c.roundRect){c.beginPath();c.roundRect((256-sw)/2,10,sw,62,14);c.fill();}
-      else c.fillRect((256-sw)/2,10,sw,62);
-      c.fillStyle=fg;c.fillText(s,128,41,sw-12);
-      const tx=new T.CanvasTexture(stamp);tx.colorSpace=T.SRGBColorSpace;
-      const spr=new T.Sprite(new T.SpriteMaterial({map:tx,transparent:true,depthWrite:false,toneMapped:false}));
+      const imageKey=JSON.stringify([s,background,fg]);
+      let image=reuseImages?(labelImages.get(imageKey)??priorLabelImages?.get(imageKey)):null;
+      if(!image){
+        const stamp=canvas.ownerDocument.createElement('canvas');stamp.width=256;stamp.height=80;
+        const c=stamp.getContext('2d');if(!c)return;
+        c.clearRect(0,0,256,80);c.font='700 32px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';
+        const measured=c.measureText(s).width,sw=cap(measured+45,65,254);
+        c.fillStyle=background;
+        if(c.roundRect){c.beginPath();c.roundRect((256-sw)/2,10,sw,62,14);c.fill();}
+        else c.fillRect((256-sw)/2,10,sw,62);
+        c.fillStyle=fg;c.fillText(s,128,41,sw-12);
+        const tx=new T.CanvasTexture(stamp);tx.colorSpace=T.SRGBColorSpace;
+        image={tx,sw,corner:c.roundRect?14:0};
+      }
+      if(reuseImages)labelImages.set(imageKey,image);
+      labelTextures.add(image.tx);
+      const spr=new T.Sprite(new T.SpriteMaterial({map:image.tx,transparent:true,depthWrite:false,toneMapped:false}));
       spr.scale.set(2.03,.64,1);spr.position.set(position.x,position.y,position.z);
-      spr.userData.width=sw;spr.userData.text=s;spr.userData.corner=c.roundRect?14:0;
+      spr.userData.width=image.sw;spr.userData.text=s;spr.userData.corner=image.corner;
       labelPlates.push(spr);
-      ownDrawList.push(spr.material,tx);things.add(spr);return spr;
+      ownDrawList.push(spr.material);things.add(spr);return spr;
     }
     const pad=canvas.ownerDocument.createElement('canvas');pad.width=64;pad.height=64;
     const pen=pad.getContext('2d');let shadeTex=null;
@@ -740,48 +1179,6 @@
     function at(g,p){g.position.set(p.x,p.y,p.z);return g;}
     // Give each lead its own seat on the common conductor. Order sockets
     // by the departing branches, then rotate the fan to minimise bending.
-    function junctions(branches){
-      const fans=new Map(),ends=new Map();
-      for(const b of branches){
-        const pair={};ends.set(b,pair);
-        for(const key of ['a','b']){
-          const pin=b[key],to=b.part.t==='W'?b[key==='a'?'b':'a']:key==='a'?b.left:b.right;
-          const angle=Math.atan2(to.z-pin.z,to.x-pin.x);
-          if(!fans.has(pin))fans.set(pin,[]);
-          fans.get(pin).push({pair,key,angle});
-        }
-      }
-      const shared=new Set();
-      for(const [pin,ports] of fans){
-        const count=ports.length;
-        if(count<2)continue;
-        shared.add(pin);
-        ports.sort((a,b)=>a.angle-b.angle);
-        // When several parallel devices lie on one side, a full circle
-        // sends the two outside boots back through their neighbours.
-        // Start after the largest empty sector and use the occupied arc.
-        const circle=2*Math.PI,radius=.14;
-        let step=circle/count;
-        if(count>4){
-          let gap=0,start=0;
-          for(let i=0;i<count;i++){
-            const next=ports[i].angle-(i?ports[i-1].angle:ports[count-1].angle-circle);
-            if(next>gap){gap=next;start=i;}
-          }
-          ports.push(...ports.splice(0,start));
-          step=Math.min(step,Math.max(Math.PI,circle-gap)/(count-1));
-        }
-        const limit=radius*Math.sin(step/2)/1.36;
-        let x=0,z=0;
-        ports.forEach(({angle},i)=>{x+=Math.cos(angle-step*i);z+=Math.sin(angle-step*i);});
-        const phase=Math.hypot(x,z)<1e-8?ports[0].angle:Math.atan2(z,x);
-        ports.forEach(({pair,key},i)=>{
-          const a=phase+i*step;
-          pair[key]={x:radius*Math.cos(a),y:.495-height,z:radius*Math.sin(a),limit};
-        });
-      }
-      return {ends,shared};
-    }
     function wire(a,b,c,lift=.24,plugs=false,bias=0,ends){
       if(dist(a,b)<.006&&Math.abs(b.y-a.y)<.012)return null;
       return passive.lead(a,b,{color:c,rise:lift,lift,plugs,bias,ends,radius:.055});
@@ -862,17 +1259,51 @@
       things.add(arrow);ownDrawList.push(arrow.line.material,arrow.cone.material); // Helper geometries are shared.
     }
     let authoredModel=null,lastPins=null,heldSeat=null;
+    const immutableGroupArgs=new WeakMap();
+    function releaseGroup(x){
+      if(x.userData.factory==='passive')(passive.release??passive.dispose)?.(x);
+      else if(x.userData.factory==='power')power.release?.(x);
+      else if(x.userData.factory==='switch')switches.release?.(x);
+    }
     function rebuild(s,solution,selection={}){
       if(disposed)return;
       plaqueFrame=null;snapshot={s,solution,selection};
+      const sameModel=authoredModel===s,depot=new Map(),oldTextures=labelTextures;
+      reuseImages=fontsObservable&&(!fonts||fonts.status==='loaded');
+      priorLabelImages=sameModel&&reuseImages&&labelRevision===fontRevision?labelImages:null;
+      labelRevision=fontRevision;labelImages=new Map();labelTextures=new Set();
       for(const x of ownDrawList)x.dispose?.();ownDrawList=[];
-      // Model factories share palette resources. release() reclaims geometries owned by each detached instance.
+      // Previous immediately attached instances only. Do not retain a
+      // hidden inventory or reuse any apparatus from a different preset.
+      // Keep factory ownership of eligible immutable groups until used or
+      // released in this rebuild; detached objects are never pick targets.
       for(const x of [...things.children]){
-        if(x.userData.factory==='passive')(passive.release??passive.dispose)?.(x);
-        else if(x.userData.factory==='power')power.release?.(x);
-        else if(x.userData.factory==='switch')switches.release?.(x);
+        const record=immutableGroupArgs.get(x);
+        if(sameModel&&record&&x.userData.factory){
+          if(!depot.has(record.slot))depot.set(record.slot,[]);
+          depot.get(record.slot).push(x);
+        }else releaseGroup(x);
       }
       things.clear();targets=[];labelPlates=[];knifeSurfaces=[];bridgeGlyphs=[];
+      function take(slot,args,make){
+        const pool=depot.get(slot),i=pool?.findIndex(x=>{
+          const old=immutableGroupArgs.get(x)?.args;
+          return old?.length===args.length&&old.every((v,j)=>Object.is(v,args[j]));
+        })??-1;
+        const group=i>=0?pool.splice(i,1)[0]:make();
+        if(group)immutableGroupArgs.set(group,{slot,args});
+        return group;
+      }
+      // Capture every immutable input consumed by the existing lead model:
+      // actual contacts, exact arch/bend, plug flags, full shared fan vector
+      // and pitch limit. Never infer cable equality from just its post IDs.
+      const endArgs=e=>e?[true,e.x,e.y,e.z,e.limit,e.fan]:[false];
+      function takeWire(slot,a,b,c,lift,plugs,bias,ends){
+        return take(slot,[a.x,a.y,a.z,b.x,b.y,b.z,c,lift,
+          plugs===true,plugs?.a===true,plugs?.b===true,bias,
+          ...endArgs(ends?.a),...endArgs(ends?.b)],()=>wire(a,b,c,lift,plugs,bias,ends));
+      }
+      try{
       // Retain the accepted real seat across a release or an inspector edit.
       // An authored move in the SVG view is a fresh static layout instead.
       if(authoredModel!==s){
@@ -884,7 +1315,7 @@
       const marked=held??heldSeat?.id,entry=marked&&s.nodes.find(n=>n.id===marked);
       const keep=entry&&!held&&heldSeat&&entry.x===heldSeat.x&&entry.y===heldSeat.y;
       const fallback=entry&&!held&&keep?heldSeat.position:held&&lastPins?.get(held);
-      const q=plan(s,fallback?new Map([[marked,fallback]]):null),rises=jumperRises(q.branches),bows=jumperBiases(q.branches,rises),statuses=solution.ans;
+      const q=plan(s,fallback?new Map([[marked,fallback]]):null,true),rises=jumperRises(q.branches),bows=jumperBiases(q.branches,rises),statuses=solution.ans;
       const {ends,shared}=junctions(q.branches);
       function clearHead(plate,pin){
         if(plate&&shared.has(pin))postByTag.set(plate,{
@@ -901,12 +1332,13 @@
         if(p.t==='W'){
           // Each wire is one continuous sheath. Height separates crossings;
           // only the model's terminal identities establish an electrical join.
-          const g=wire(b.a,b.b,focus?0xb06023:color,rises.get(b)??lift,true,bows.get(b)??cap(b.lateral*.44,-.55,.55),ends.get(b));
+          const g=takeWire(p.id+'-lead',b.a,b.b,focus?0xb06023:color,rises.get(b)??lift,true,bows.get(b)??cap(b.lateral*.44,-.55,.55),ends.get(b));
           if(g){g.userData.factory='passive';attach(g,p.id+'-lead',hit);}wires.push(g);
         } else{
           const partOpts={selected:focus,ohms:p.r,volts:p.v,closed:p.closed};
           contactShadow(b,[b.length*.92,p.t==='E'?2.03:1.25]);
-          const g=p.t==='R'?passive.resistor(b.length,partOpts):p.t==='E'?power.source(b.length,partOpts):switches.switchPart(b.length,partOpts);
+          const g=take(p.id+'-body',[p.t,b.length,focus,p.r,p.v,p.closed],()=>
+            p.t==='R'?passive.resistor(b.length,partOpts):p.t==='E'?power.source(b.length,partOpts):switches.switchPart(b.length,partOpts));
           if(g){
             body=g;g.position.set(b.mid.x,0,b.mid.z);g.rotation.y=b.yaw;
             g.userData.factory=p.t==='R'?'passive':p.t==='E'?'power':'switch';
@@ -914,7 +1346,7 @@
             attach(g,p.id+'-body',hit);
           }
           for(const [code,x,y] of [['a',b.a,b.left],['b',b.right,b.b]]){
-            const g=wire(x,y,focus?0xb06023:color,lift,{[code]:true},0,{[code]:ends.get(b)[code]});
+            const g=takeWire(p.id+'-lead-'+code,x,y,focus?0xb06023:color,lift,{[code]:true},b.leadBias?.[code]??0,{[code]:ends.get(b)[code]});
             if(g){g.userData.factory='passive';attach(g,p.id+'-lead-'+code,null,true);}wires.push(g);
           }
           // Nameplates stay sparse; precise branch voltage/current is on the existing inspector.
@@ -938,7 +1370,8 @@
       }
       for(const a of q.pins.values()){
         const status=solution.sys[a.id],focus=selection.selected===a.id||selection.endpointA===a.id||selection.endpointB===a.id;
-        const obj=passive.terminal({selected:focus,shared:shared.has(a),color:status==='short'||status==='conflict'?0xb84538:focus?0xb4782c:0x217d6b});
+        const terminalOpts={selected:focus,shared:shared.has(a),color:status==='short'||status==='conflict'?0xb84538:focus?0xb4782c:0x217d6b};
+        const obj=take('node-'+a.id,[terminalOpts.selected,terminalOpts.shared,terminalOpts.color],()=>passive.terminal(terminalOpts));
         if(obj){obj.userData.factory='passive';at(obj,p3(a.x,0,a.z));attach(obj,'node-'+a.id,{key:'node',id:a.id});}
         const label=tag(a.name+(a.reference?' · 基准':''),p3(a.x,a.y+.47,a.z),focus?'#ffe4ba':'#f8fcf4');
         if(label){
@@ -962,6 +1395,14 @@
       // transforms ready now, without advancing the camera or drawing.
       things.updateMatrixWorld(true);
       queue();
+      }finally{
+        // Return unused old factory resources exactly once even if a new
+        // build fails. Every used object was reattached with a fresh hit;
+        // stale picks never enter the new target list.
+        for(const pool of depot.values())for(const x of pool)releaseGroup(x);
+        for(const tx of oldTextures)if(!labelTextures.has(tx))tx.dispose();
+        priorLabelImages=null;
+      }
     }
     const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-height);
     // The translucent bottom view is for inspection. The rigid tray and its
@@ -1079,8 +1520,14 @@
     function spread(){const a=[...pointers.values()];return a.length===2?Math.hypot(a[0].lx-a[1].lx,a[0].ly-a[1].ly):0;}
     const inputAvailable=()=>active&&!disposed&&opts.inputActive?.()!==false&&!canvas.ownerDocument?.hidden;
     const ownedPointer=id=>inputAvailable()&&canvas.hasPointerCapture?.(id)!==false;
+    let nodeSpaceStatus=null;
+    function showNodeSpace(next){
+      if(nodeSpaceStatus===next)return;
+      nodeSpaceStatus=next;opts.onNodeConstraint?.(next);
+    }
     function flush(commit=false,e){
       const ids=[...pointers.keys()];pointers.clear();pinchSeat=null;
+      showNodeSpace(null);
       if(moving){const held=moving;moving=null;onDrag?.(commit?'end':'cancel',held,commit&&e?toBoard(e,held.key==='port'):null);}
       for(const id of ids)try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch{}
     }
@@ -1093,6 +1540,7 @@
       // Entering or leaving the separate join mode retires its node press.
       // A second touch already converted to camera pinch is not a node drag.
       if(moving?.key==='node'||[...pointers.values()].some(p=>!p.two&&(p.nodeLease||p.hit?.key==='node'&&p.join)))flush();
+      else showNodeSpace(null);
     }
     // A node movement owns its actual exposed press and authored model.
     // Its own accepted layout may move while held; another layout, topology,
@@ -1132,6 +1580,34 @@
       q.modelKey=nodeModelKey();q.selected=snapshot.selection.selected;
       return nodeFrame(q);
     }
+    // An existing V4 seat can legitimately move a nearby ceramic body or
+    // its flexible lead. Run that same virtual independent-page planner
+    // against the proposed (rounded) authored coordinate, without changing
+    // the live model, selection, or stage. Only its *remaining* actual
+    // cabinet/ceramic intersection owns this narrow space constraint.
+    function unresolvedCabinetPairs(layout){
+      const sources=layout.branches.filter(q=>q.part.t==='E'),resistors=layout.branches.filter(q=>q.part.t==='R'),pairs=[];
+      for(const a of sources)for(const b of resistors)if(cabinetOverlap(a,b))pairs.push([a,b]);
+      return pairs;
+    }
+    function nodeSpaceAvailable(q,point){
+      const x=Math.round(point.x),y=Math.round(point.y),s=q.s,n=q.node;
+      if(x===n.x&&y===n.y)return true;
+      if(!s.parts.some(p=>p.t==='E')||!s.parts.some(p=>p.t==='R'))return true;
+      const prior=lastPins?.get(n.id),previous=prior?new Map([[n.id,prior]]):null,
+        draft={...s,nodes:s.nodes.map(p=>p===n?{...p,x,y}:p)};
+      try{
+        const next=unresolvedCabinetPairs(plan(draft,previous,true));
+        if(!next.length)return true;
+        // An unrelated old unresolved layout must not trap ordinary
+        // teacher motion. Allow it to remain exactly as old; never accept
+        // a newly created intersection or a blocked pair on this post.
+        const owns=pair=>pair.some(b=>b.a.id===n.id||b.b.id===n.id);
+        if(next.some(owns))return false;
+        const old=unresolvedCabinetPairs(plan(s,previous,true));
+        return next.every(([a,b])=>old.some(([u,v])=>u.part.id===a.part.id&&v.part.id===b.part.id));
+      }catch(_){return null;}
+    }
     function beginNode(p,point){
       moving=p.hit;onDrag?.('start',moving,point);p.nodeLease.started=true;
       return nodeAfterOwn(p.nodeLease);
@@ -1140,8 +1616,14 @@
       if(!p.nodeLease.started&&!beginNode(p,point)){flush();return;}
       const held=moving;
       if(held?.key!=='node'||held.id!==p.nodeLease.node.id){flush();return;}
+      const space=nodeSpaceAvailable(p.nodeLease,point);
+      if(space===null){flush();return;}
       pointers.delete(e.pointerId);moving=null;
-      onDrag?.('end',held,point);
+      showNodeSpace(space?null:'stopped');
+      // A rejected release is still the end of this genuine drag. The
+      // original controller's null endpoint preserves its last accepted
+      // coordinate (and consumes an already queued, legal repaint).
+      onDrag?.('end',held,space?point:null);
       if(canvas.hasPointerCapture?.(e.pointerId))try{canvas.releasePointerCapture(e.pointerId);}catch{}
     }
     function retireChangedNode(){
@@ -1165,6 +1647,7 @@
       const p={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,hit,exposedDrag,plaque,join,first,knifeSeat:knifeSeat(hit),moved:false,two:pointers.size>0,nodeLease};
       pointers.set(e.pointerId,p);if(p.two){
         if(moving){onDrag?.('cancel',moving,null);moving=null;}
+        showNodeSpace(null);
         const [a,b]=pointers.values();
         pinchSeat=exposedZoomSeat((a.lx+b.lx)/2,(a.ly+b.ly)/2);
         for(const q of pointers.values())q.two=true;
@@ -1182,7 +1665,14 @@
         if(!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<TAP_SLOP)return;
         const point=toBoard(e);if(!point){flush();return;}
         if(!p.nodeLease.started&&!beginNode(p,point)){flush();return;}
-        p.moved=true;onDrag?.('move',moving,point);
+        p.moved=true;
+        const space=nodeSpaceAvailable(p.nodeLease,point);
+        if(space===null){flush();return;}
+        showNodeSpace(space?null:'blocked');
+        // The same capture may leave the blocked position and continue
+        // normally; neither the rejected coordinate nor a synthetic
+        // replacement enters the real controller.
+        if(space)onDrag?.('move',moving,point);
         if(!nodeAfterOwn(p.nodeLease))flush();
         return;
       }
@@ -1281,6 +1771,8 @@
     function destroy(){if(disposed)return;active=false;flush();disposed=true;observer?.disconnect();if(raf)cancelAnimationFrame(raf);
       root.removeEventListener?.('scroll',retireChangedNode,true);root.removeEventListener?.('resize',retireChangedNode);
       passive.dispose?.();power.dispose?.();switches.dispose?.();for(const x of ownDrawList)x.dispose?.();
+      for(const event of ['loading','loadingdone','loadingerror'])fonts?.removeEventListener?.(event,fontChanged);
+      for(const tx of labelTextures)tx.dispose();labelTextures.clear();labelImages.clear();priorLabelImages=null;
       staticScene.traverse(x=>{x.geometry?.dispose?.();x.material?.dispose?.();});shadeTex?.dispose();r.dispose();
     }
     return {render:rebuild,present,setActive,cancel:flush,cancelPort,cancelNode,destroy};

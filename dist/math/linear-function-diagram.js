@@ -40,7 +40,40 @@
     const scale=exponent?'×10'+[...String(exponent)].map(superscript).join(''):'';
     return 'x '+(significant.length>6?'≈':'=')+' '+value+scale;
   }
-  const uid=new WeakMap();let next=0;
+  const uid=new WeakMap(),originCandidates=new WeakMap(),pointInkCache=new Map();let next=0;
+  // Measure only the two existing uppercase point letters, in the same
+  // font as the SVG. No solution is consulted until it has been revealed.
+  // A missing canvas or uncertain font measurement leaves the old layout.
+  function pointInk(letter,size){
+    const rawRatio=Number(root.devicePixelRatio),ratio=Number.isFinite(rawRatio)&&rawRatio>0?rawRatio:1,scale=Math.min(6,Math.max(3,Math.ceil(ratio*3)));
+    const font='790 '+size+'px '+FONTS,key=[font,letter,ratio].join('|');
+    if(pointInkCache.has(key))return pointInkCache.get(key);
+    let result=null;
+    try{
+      const side=Math.ceil(size*3*scale),x=side/(2*scale),y=side*2/(3*scale),canvas=root.document?.createElement?.('canvas');
+      if(canvas){
+        canvas.width=canvas.height=side;const c=canvas.getContext?.('2d',{willReadFrequently:true});
+        if(c){
+          c.setTransform(scale,0,0,scale,0,0);c.font=font;
+          c.textAlign='center';c.textBaseline='alphabetic';c.fillStyle='#000';
+          const m=c.measureText(letter);
+          if(Number.isFinite(m.width)&&m.width>size*.15&&m.width<size*1.7){
+            c.fillText(letter,x,y);const data=c.getImageData(0,0,side,side).data,points=[];
+            let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+            for(let j=0;j<side;j++)for(let i=0;i<side;i++)if(data[(j*side+i)*4+3]>=96){
+              const u=(i+.5)/scale-x,v=(j+.5)/scale-y;
+              left=Math.min(left,u);right=Math.max(right,u);top=Math.min(top,v);bottom=Math.max(bottom,v);points.push(u,v);
+            }
+            if(points.length>=12&&left>-size&&right<size&&top>-size*1.2&&bottom<size*.3)
+              result={points:new Float32Array(points),left,right,top,bottom};
+          }
+        }
+      }
+    }catch(_){}
+    if(pointInkCache.size>=12)pointInkCache.delete(pointInkCache.keys().next().value);
+    pointInkCache.set(key,result);
+    return result;
+  }
   function exact(x){
     try{
       if(x&&x.numerator!==undefined&&x.denominator!==undefined){
@@ -138,10 +171,22 @@
     // Keep its ordinary lower-left position unless the real mark (including
     // the wider square/diamond rim) would obscure it. The exact data, axes
     // and point centres are never moved.
-    const markerBounds=[];
-    const boundMarker=(x,y,r)=>{
+    // The real intercept control is painted after the origin. Calculate its
+    // existing geometry once so the earlier 0 can avoid its ink and grip.
+    const intercept=mode==='coefficients'&&state.q?.ok&&within(0,state.q.b)?(()=>{
+      const {x,y,related}=state.probe,X=xy.x(0),Y=xy.y(state.q.b),marker=small?4.6:5.5,probeRadius=small?7.7:9;
+      const observations=[y,related].filter(v=>within(x,v)).map(v=>[xy.x(x),xy.y(v)]);
+      // Keep the old probe precedence and the old farther-side b label.
+      const crowded=observations.some(([px,py])=>Math.hypot(px-X,py-Y)<=marker+probeRadius+3);
+      const labelW=30,labelH=24,ly=Math.max(T+labelH/2,Math.min(B-labelH/2,Y));
+      const choices=[X+36,X-36],score=lx=>observations.length?Math.min(...observations.map(([px,py])=>Math.hypot(lx-px,ly-py))):Infinity;
+      const lx=score(choices[1])>score(choices[0])?choices[1]:choices[0];
+      return {X,Y,marker,crowded,labelW,labelH,lx,ly,interactive:o.interactiveIntercept===true};
+    })():null;
+    const markerBounds=[],interceptBounds=[];
+    const boundMarker=(x,y,r,into=markerBounds)=>{
       if(within(x,y)){const X=xy.x(x),Y=xy.y(y);
-        markerBounds.push({left:X-r,right:X+r,top:Y-r,bottom:Y+r});}
+        into.push({left:X-r,right:X+r,top:Y-r,bottom:Y+r});}
     };
     if(mode==='points'){
       for(const [j,p] of state.points.entries())if(p)
@@ -149,11 +194,15 @@
     }else{
       const {x,y,related}=state.probe,r=small?5.7:7;
       boundMarker(x,related,r+2+2.2/2+1);boundMarker(x,y,r+2.3/2+1);
+      if(intercept){
+        const {marker,crowded}=intercept;
+        if(!crowded)boundMarker(0,state.q.b,marker+2,interceptBounds);
+      }
     }
     const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
     const zeroFont=small?13:17,zeroPad=small?7:10,zeroBase=small?15:19;
-    const originAt=(side,lower,ring)=>{
-      const x=x0+side*zeroPad*ring,y=y0+(lower?zeroBase:-zeroPad)*ring,anchor=side<0?'end':'start';
+    const originAt=(side,lower,ring,vertical=ring)=>{
+      const x=x0+side*zeroPad*ring,y=y0+(lower?zeroBase:-zeroPad)*vertical,anchor=side<0?'end':'start';
       return {x,y,anchor,box:{left:x-(side<0?zeroFont*.72:0)-1,
         right:x+(side>0?zeroFont*.72:0)+1,top:y-zeroFont*.87-1,bottom:y+zeroFont*.22+1}};
     };
@@ -194,6 +243,72 @@
       if(!originLines.some(line=>lineTouches(p.box,line))){origin=p;markerOnly=null;break outer;}
     }
     if(markerOnly)origin=markerOnly;
+    // Keep the original placement except where the actual b control would
+    // cover it. Both real ink and the active hit rectangle are reserved.
+    function meetsIntercept(p,lx){
+      const {X,Y,ly,labelW,labelH,interactive}=intercept;
+      const dx=interactive?18:labelW/2+.65,dy=interactive?17:labelH/2+.65;
+      return interceptBounds.some(b=>overlaps(b,p.box))||
+        overlaps({left:lx-dx,right:lx+dx,top:ly-dy,bottom:ly+dy},p.box)||
+        lineTouches(p.box,{x1:X,y1:Y,x2:lx-Math.sign(lx-X)*labelW/2,y2:ly,pad:1.15/2+.6});
+    }
+    if(intercept&&meetsIntercept(origin,intercept.lx)){
+      const strokeTouches=(box,line)=>{
+        if(!lineTouches(box,line))return false;
+        if(lineTouches(box,{...line,pad:0}))return true;
+        const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dx=line.x2-line.x1,dy=line.y2-line.y1,d2=dx*dx+dy*dy;
+        const end=(x,y)=>Math.hypot(x-clamp(x,box.left,box.right),y-clamp(y,box.top,box.bottom));
+        let min=Math.min(end(line.x1,line.y1),end(line.x2,line.y2));
+        for(const x of [box.left,box.right])for(const y of [box.top,box.bottom]){
+          const t=d2?clamp(((x-line.x1)*dx+(y-line.y1)*dy)/d2,0,1):0;
+          min=Math.min(min,Math.hypot(x-line.x1-t*dx,y-line.y1-t*dy));
+        }
+        return min<=line.pad;
+      };
+      // The two authored plot layouts have fixed origins and font sizes.
+      // Cache only these exact candidate rectangles, never trial data.
+      let candidates=originCandidates.get(a);
+      if(!candidates){
+        candidates=[];
+        for(const horizontal of [1,1.1,1.2,1.3,1.4,1.5,1.75,2,2.25,2.5,2.75,3,3.1,3.2,3.3,3.4,3.5])
+          for(const vertical of [.85,.9,1,1.1,1.2,1.3,1.4,1.5,1.75,2,2.25,2.5,2.75,3])
+            for(const [side,lower] of [[-1,true],[1,true],[-1,false],[1,false]]){
+              const p=originAt(side,lower,horizontal,vertical),d=Math.hypot(p.x-x0,p.y-y0);
+              // This is the isolated numeral 0, not a descender-bearing
+              // string. Leave a full pixel plus overshoot below its baseline.
+              p.box.bottom=p.y+zeroFont*.04+1;
+              p.box.top=p.y-zeroFont*.82-1;
+              if(side<0)p.box.left=p.x-zeroFont*.67-1;else p.box.right=p.x+zeroFont*.67+1;
+              candidates.push({p,d});
+            }
+        // Stable equal-distance order preserves the original candidate order.
+        candidates.sort((a,b)=>a.d-b.d);originCandidates.set(a,candidates);
+      }
+      const nearby=(lx,limit=Infinity)=>{
+        let fallback=null;
+        for(const {p,d} of candidates){
+          if(d>limit)break;
+          if(markerBounds.some(b=>overlaps(b,p.box))||meetsIntercept(p,lx))continue;
+          if(!fallback)fallback=p;
+          if(!originLines.some(line=>strokeTouches(p.box,line)))return {choice:p,fallback,best:d};
+        }
+        return {choice:null,fallback,best:Infinity};
+      };
+      const initial=intercept.lx,base=nearby(initial);
+      let result=base;
+      // Only a crowded origin that otherwise leaves its own unit may move
+      // the existing b tag. Move it farther to its original side, away from
+      // the shared-x observation. Its true point, size and y stay fixed.
+      if(base.best>unit){
+        for(const shift of [6,12,18]){
+          const lx=initial+Math.sign(initial-intercept.X)*shift;
+          if(lx-18<L||lx+18>R)continue;
+          const next=nearby(lx,unit);
+          if(next.choice&&next.best<=unit){intercept.lx=lx;result=next;break;}
+        }
+      }
+      if(result.choice||result.fallback)origin=result.choice||result.fallback;
+    }
     html+=svgText(origin.x,origin.y,'0',{size:zeroFont,color:palette.ink,anchor:origin.anchor});
     function drawLine(q,id){
       if(!q?.ok||!C?.clip)return '';
@@ -208,6 +323,16 @@
     if(mode==='coefficients'){
       html+=`<g clip-path="url(#${id}-plot)">`+drawLine(state.ref,'reference')+drawLine(state.q,'current')+'</g>';
       const {x,y,related}=state.probe;
+      if(intercept){
+        const {X,Y,marker,crowded,labelW,labelH,lx,ly,interactive}=intercept;
+        const grip=kind=>interactive?' data-intercept-grip="'+kind+'" style="cursor:ns-resize;touch-action:none"':' pointer-events="none"';
+        const ink=palette.current;
+        html+=`<g data-intercept-point="b" data-world-x="0" data-world-y="${numerical(state.q.b)}" aria-hidden="true">`;
+        html+=`<line x1="${n(X)}" y1="${n(Y)}" x2="${n(lx-Math.sign(lx-X)*labelW/2)}" y2="${n(ly)}" stroke="${ink}" stroke-width="1.15" opacity=".65" pointer-events="none"/>`;
+        if(!crowded)html+=`<circle cx="${n(X)}" cy="${n(Y)}" r="${marker}" fill="#fffdf0" stroke="${ink}" stroke-width="2"${grip('center')}/>`;
+        html+=`<g${grip('label')}><rect data-intercept-hit="label" x="${n(lx-18)}" y="${n(ly-17)}" width="36" height="34" rx="5" fill="transparent" pointer-events="${interactive?'all':'none'}"/><rect x="${n(lx-labelW/2)}" y="${n(ly-labelH/2)}" width="${labelW}" height="${labelH}" rx="5" fill="#fffdf0" stroke="${ink}" stroke-width="1.3"/>${svgText(lx,ly+5,'b',{size:16,color:ink,weight:760,data:' pointer-events="none"'})}<title>截距 b；拖动或在原输入框设置精确数值</title></g></g>`;
+        titleParts.push(`当前直线截距 b=${display(state.q.b)}。`);
+      }
       if(Number.isFinite(numerical(x))&&(cmp(x,bounds.xMin)>=0&&cmp(x,bounds.xMax)<=0)){
         const X=xy.x(x);
         html+=`<line data-probe-guide="same-x" data-world-x="${numerical(x)}" x1="${n(X)}" x2="${n(X)}" y1="${T}" y2="${B}" stroke="#4d8e8b" opacity=".52" stroke-width="1.2" stroke-dasharray="4 4"/>`;
@@ -254,23 +379,55 @@
       const near=state.points.length>1&&Math.hypot(xy.x(state.points[0].x)-xy.x(state.points[1].x),xy.y(state.points[0].y)-xy.y(state.points[1].y))<(small?30:42);
       const outside=[],labels=[],grips=[],fs=small?18:22,half=fs*.49,ceil=fs*.81,floor=fs*.24;
       const legal=(v,l,r)=>Math.min(r,Math.max(l,v));
-      function placeLetter(x,y,j){
+      function inkMeetsLine(ink,tx,ty){
+        if(!ink)return false;
+        const box={left:tx+ink.left,right:tx+ink.right,top:ty+ink.top,bottom:ty+ink.bottom};
+        return originLines.some(line=>{
+          const pad=Math.max(0,line.pad-.25);
+          if(!lineTouches(box,{...line,pad}))return false;
+          const dx=line.x2-line.x1,dy=line.y2-line.y1,d2=dx*dx+dy*dy;
+          for(let i=0;i<ink.points.length;i+=2){
+            const x=tx+ink.points[i],y=ty+ink.points[i+1],t=d2?Math.max(0,Math.min(1,((x-line.x1)*dx+(y-line.y1)*dy)/d2)):0;
+            if((x-line.x1-t*dx)**2+(y-line.y1-t*dy)**2<=pad*pad)return true;
+          }
+          return false;
+        });
+      }
+      function placeLetter(x,y,j,occupied=labels,ink=null){
         const lr=x>R-26||near&&j===0?-1:1,ud=y<T+20?1:-1,pad=small?13:17;
         const vertical=near&&j===1&&y>=T+20&&y<=B-20?[20,ud*pad]:[ud*pad,-ud*pad];
         const tries=[[lr*pad,vertical[0]],[lr*pad,vertical[1]],[-lr*pad,vertical[0]],[-lr*pad,vertical[1]]];
         for(const off of [2,3,4])for(const s of [lr,-lr])for(const v of vertical){tries.push([s*pad*off,v],[s*pad,v*off]);}
         for(const [dx,dy] of tries){
           const tx=legal(x+dx,L+half+3,R-half-3),ty=legal(y+dy,T+ceil+3,B-floor-3);
-          const avoidsLetters=labels.every(a=>Math.abs(a.x-tx)>2*half+3||Math.abs(a.y-ty)>ceil+floor+3);
+          const avoidsLetters=occupied.every(a=>Math.abs(a.x-tx)>2*half+3||Math.abs(a.y-ty)>ceil+floor+3);
           const labelBox={left:tx-half,right:tx+half,top:ty-ceil,bottom:ty+floor};
           const avoidsMarkers=markerBounds.every(m=>!overlaps(m,labelBox));
           if(avoidsLetters&&avoidsMarkers&&!overlaps(origin.box,labelBox)){
-            labels.push({x:tx,y:ty});return [tx,ty];}
+            if(ink&&inkMeetsLine(ink,tx,ty))continue;
+            if(!ink)labels.push({x:tx,y:ty});
+            return [tx,ty];}
         }
+        // Keep the original position if no existing alternate is clear.
+        if(ink)return null;
         // The grid is much larger than two labels, even at compact scale.
         // The fallback is used only if every nearby side is blocked.
         const tx=legal(x+lr*pad*4,L+half+3,R-half-3),ty=j===0?T+ceil+3:B-floor-3;
         labels.push({x:tx,y:ty});return[tx,ty];
+      }
+      // Lay out both letters exactly as before. A later reveal may move
+      // only an intersecting glyph, and must reserve the other letter's
+      // already-valid original position.
+      const positions=new Map();
+      for(const [j,p] of state.points.entries())if(p&&within(p.x,p.y)){
+        const x=xy.x(p.x),y=xy.y(p.y),labelIndex=labels.length,xyLabel=placeLetter(x,y,j);
+        positions.set(j,{x,y,labelIndex,xyLabel});
+      }
+      if(shown&&originLines.length)for(const [j,p] of positions){
+        const ink=pointInk(j===0?'A':'B',fs);
+        if(!ink||!inkMeetsLine(ink,...p.xyLabel))continue;
+        const next=placeLetter(p.x,p.y,j,labels.filter((_,i)=>i!==p.labelIndex),ink);
+        if(next){p.xyLabel=next;labels[p.labelIndex]={x:next[0],y:next[1]};}
       }
       for(const [j,p] of state.points.entries()){
         const k=j===0?'a':'b',name=k.toUpperCase(),color=j===0?palette.dotA:palette.dotB;
@@ -281,7 +438,7 @@
         html+=`<g data-point="${k}" data-world-x="${numerical(p.x)}" data-world-y="${numerical(p.y)}">`;
         if(j===1)html+=`<rect x="${n(x-r-1.5)}" y="${n(y-r-1.5)}" width="${n((r+1.5)*2)}" height="${n((r+1.5)*2)}" rx="1.4" fill="none" stroke="${color}" stroke-width="2.15"/>`;
         else html+=`<circle cx="${n(x)}" cy="${n(y)}" r="${r}" fill="#fff9e5" stroke="${color}" stroke-width="2.6"/><circle cx="${n(x)}" cy="${n(y)}" r="${r*.39}" fill="${color}"/>`;
-        const [tx,ty]=placeLetter(x,y,j);
+        const [tx,ty]=positions.get(j).xyLabel;
         html+=svgText(tx,ty,name,{size:fs,color,weight:790,data:attr('data-point-label',k)});
         html+='</g>';
         if(o.interactivePoints===true)grips.push({k,x,y,tx,ty,half,ceil,floor});

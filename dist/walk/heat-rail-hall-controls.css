@@ -27,7 +27,7 @@
 .heat-rail-hall-controls button{font-weight:750;touch-action:manipulation}
 /* Optional journal replaces, never adds to, the working control rows. */
 .heat-rail-hall-history{display:grid;gap:4px;min-width:0;max-height:min(218px,48vh);overflow:auto}
-.heat-rail-hall-history-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(58px,auto) 44px;gap:4px}
+.heat-rail-hall-history-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(54px,auto) 44px minmax(66px,auto);gap:4px}
 .heat-rail-hall-observation{display:block;white-space:pre-line;font-variant-numeric:tabular-nums;font-weight:650;line-height:1.4}
 .heat-rail-hall-controls [data-heat-action="record-save"]{font-size:.6875rem;padding:0 1px;line-height:1.1;overflow-wrap:anywhere}
 .heat-rail-hall-controls input[type=range]{width:100%;height:44px;margin:0;accent-color:#28554a;touch-action:pan-y}

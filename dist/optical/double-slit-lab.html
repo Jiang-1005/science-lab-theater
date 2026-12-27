@@ -21,9 +21,11 @@
     <button type="button" id="near-aperture" aria-label="近看、开合单侧遮片" aria-pressed="false">缝片</button>
     <button type="button" id="zoom-out" aria-label="缩小模型">−</button>
     <button type="button" id="zoom-in" aria-label="读屏近景">读屏</button>
+    <button type="button" id="slit-profile-toggle" aria-pressed="false" aria-controls="slit-profile-box" title="显示原屏横向模型光强曲线" hidden>光强</button>
     <span id="slit-orientation" data-azimuth="312" data-elevation="29" data-zoom="1">正面</span>
   </div>
   <p id="slit-diagram-mode" hidden>二维视图 · 同一条纹与刻度</p>
+  <div id="slit-profile-box" hidden><svg id="slit-profile-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 82" role="img" aria-label="当前光屏模型相对光强" hidden></svg></div>
 </section>
 <section class="panel" aria-label="屏幕卡标与波长">
   <div class="measurement">

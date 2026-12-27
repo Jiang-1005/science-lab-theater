@@ -50,7 +50,8 @@
   const sameCartSeat=(a,b)=>sameCartSize(a,b)&&a.left===b.left&&a.top===b.top;
   const measurable=node=>!node.hidden&&cartRect(node)!==null;
   const canPresent=()=>!document.hidden&&measurable(viewport)&&(stage?measurable(canvas):!flat.hidden&&measurable(flatTrack));
-  const canStore=()=>presented===q&&!dirty&&canPresent()&&Boolean(E?.canRecord?.(q));
+  const realCartPresented=()=>!stage||stage.observationPresented?.(q,vectorKind)===true;
+  const canStore=()=>presented===q&&!dirty&&canPresent()&&realCartPresented()&&Boolean(E?.canRecord?.(q));
   function suspendPresentation(){
     // A WebGL backing buffer (or a writable SVG) isn't a visible carriage.
     // Retain the last measurements and discard only their presentation lease.
@@ -91,6 +92,7 @@
     if(stage)try{
       if(stage.render({solution:q,camera,view,framing,elapsedMs:playing?now:undefined,showVectors:true,showCards:false,vectorKind})===false)fallback();
       else {
+        if(!realCartPresented()){suspendPresentation();return false;}
         cartView=cartRect();syncVectorTool();
         if(gapHold&&!gapHold.track.valid(q)){retireGap();tapCandidate=null;}
         if(tapCandidate&&!sameCartSeat(tapCandidate.seat,cartView))tapCandidate=null;
@@ -337,6 +339,20 @@
   window.addEventListener('pageshow',()=>{gapPageAway=false;retireCartView();drawSoon();});
   launchKnob.addEventListener('keydown',e=>{
     if(knobPress?.ended&&rangeKeys.has(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)knobPress=null;
+    if(!tuneCart||dirty||document.hidden||knobPress||e.defaultPrevented||e.isComposing||
+       e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||Number(launchKnob.step)!==.1)return;
+    const direction=e.key==='ArrowLeft'||e.key==='ArrowDown'?-1:e.key==='ArrowRight'||e.key==='ArrowUp'?1:0;
+    if(!direction&&e.key!=='Home'&&e.key!=='End')return;
+    // The native thumb normalises off-grid exact conditions on assignment.
+    // Step from the committed value, not that rounded thumb, to avoid
+    // skipping the adjacent detent or leaving an uncommitted end value.
+    const key=tuneKey(),[n,d]=fraction(q.paramsExact[key]),scaled=10n*n,rem=scaled%d;
+    if(rem===0n)return; // Keep native behaviour for already aligned values.
+    const whole=scaled/d;
+    const next=e.key==='Home'?C.limits[key][0]:e.key==='End'?C.limits[key][1]:
+      Number(whole+(direction>0&&rem>0n?1n:direction<0&&rem<0n?-1n:0n))/10;
+    e.preventDefault();
+    if(setParams({...q.paramsExact,[key]:String(next)}))showTune(tuneField);
   });
   launchKnob.addEventListener('input',e=>{
     if(!tuneCart||dirty||document.hidden)return;
@@ -354,7 +370,7 @@
   canvas.addEventListener('pointerdown',e=>{
     if(gapHold){retireGap();tapCandidate=null;return;}
     tapCandidate=null;
-    if(!stage||document.hidden||presented!==q||dirty||e.isPrimary===false||e.button!==0||e.ctrlKey||e.metaKey)return;
+    if(!stage||document.hidden||presented!==q||!realCartPresented()||dirty||e.isPrimary===false||e.button!==0||e.ctrlKey||e.metaKey)return;
     const seat=cartRect();
     // Authorize only the live canvas size whose camera was actually drawn.
     // A new press can still use an unchanged backing image after page scroll.
@@ -429,7 +445,7 @@
       const oldTap=tapCandidate;retireGap();tapCandidate=oldTap;
     }
     const t=tapCandidate;tapCandidate=null;
-    if(!t||moved(e,t)||dirty||document.hidden||!stage||presented!==q||
+    if(!t||moved(e,t)||dirty||document.hidden||!stage||presented!==q||!realCartPresented()||
        !sameCartSeat(t.seat,cartRect())||stage.pick?.(e.clientX,e.clientY)!==t.id)return;
     openTune(t.id);
   });
@@ -496,7 +512,7 @@
     guess=r.value;checked=false;note('evidence-status','');paint();
   });
   g('store').addEventListener('click',()=>{
-    if(!canStore())return;
+    if(!canStore()){g('store').disabled=true;return;}
     const key=JSON.stringify(q.paramsExact);
     if(records.some(x=>JSON.stringify(x.paramsExact)===key)){note('evidence-status','相同发车条件和 e 的碰撞已存过。');return;}
     const full=records.length>=20;

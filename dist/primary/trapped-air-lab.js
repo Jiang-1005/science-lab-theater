@@ -104,6 +104,9 @@
       if(stage.render({solution:q,camera,view,mode,showRelease:false,holdDepthFrame:!!depthGrip,paperFocus,waterFocus})===false){fallback();return;}
       syncTopTool();
       if(depthGrip&&!stage.depthPresented?.(q)){fallback('3D 暂时中断；平面剖面仍可观察。');return;}
+      // Keep the last legal sample if this specific held index vanished.
+      // A valid scene is refit normally, without a fictitious 2D failure.
+      if(depthGrip&&!stage.depthGripPresented?.(q,depthGrip.basis.target)){stopDepthGrip();return;}
       const deg=n=>Math.round((n+360)%360)%360;
       g('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
     }catch(err){console.warn('Trapped-air stage render failed.',err);fallback();}
@@ -230,7 +233,7 @@
       return;
     }
     if(depthGrip||dirty||!stage||raf||document.hidden||view==='top'||waterFocus||
-      e.isPrimary!==true||e.button!==0||e.ctrlKey||!Number.isFinite(e.pointerId))return;
+      e.isPrimary!==true||e.button!==0||e.ctrlKey||!Number.isFinite(e.pointerId)||(e.timeStamp!==undefined&&!Number.isFinite(e.timeStamp)))return;
     const basis=stage.depthGrip?.(q,e.clientX,e.clientY);
     if(!basis)return;
     if(buttonDevice(e.pointerType)&&e.buttons!==1){
@@ -244,12 +247,45 @@
     orbit?.cancel();
     try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId))return;}catch(_){return;}
     const rect=canvas.getBoundingClientRect();
-    depthGrip={id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,stage,view,mode,camera,rect,
+    depthGrip={id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,lastStamp:Number.isFinite(e.timeStamp)?e.timeStamp:null,stage,view,mode,camera,rect,
       clientWidth:canvas.clientWidth,clientHeight:canvas.clientHeight,
-      start:q.params.depth,x:e.clientX,y:e.clientY,basis,moved:false};
+      start:q.params.depth,startExact:q.paramsExact.depth,x:e.clientX,y:e.clientY,basis,moved:false};
     if(canvas.style)canvas.style.cursor='ns-resize';
     locks();e.preventDefault?.();
   });
+  // A coalesced delivery still contains the real path of this held index.
+  // Decide the first over-slop direction in sample order, but only apply
+  // the final position. Never replay an already committed sample backwards.
+  function depthPath(d,e){
+    const end=Number.isFinite(e.timeStamp)?e.timeStamp:null;
+    if(e.timeStamp!==undefined&&end===null)return null;
+    if(end!==null&&d.lastStamp!==null&&end<d.lastStamp)return false;
+    let history;try{history=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+    if(!Array.isArray(history)||history.length&&end===null)return null;
+    let prior=-Infinity;
+    const trail=[];
+    for(const s of history){
+      if(!s||s.pointerId!==d.id||s.pointerType!==d.kind||s.isPrimary!==true||
+        s.buttons!==1||(s.button!==-1&&s.button!==0)||
+        ![s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)||s.timeStamp<prior||s.timeStamp>end)return null;
+      prior=s.timeStamp;
+      if(d.lastStamp===null||prior>=d.lastStamp)trail.push(s);
+    }
+    trail.push(e);
+    let moved=d.moved;
+    const {dx,dy,norm}=d.basis;
+    for(const s of trail){
+      if(moved)break;
+      const x=s.clientX-d.x,y=s.clientY-d.y;
+      if(Math.hypot(x,y)<(d.kind==='touch'?6:3))continue;
+      const axial=(x*dx+y*dy)/norm,across=(x*dy-y*dx)/norm;
+      if(Math.abs(axial)<Math.abs(across))return null;
+      moved=true;
+    }
+    if(end!==null)d.lastStamp=end;
+    d.moved=moved;
+    return true;
+  }
   function moveDepthGrip(e,endpoint=false){
     if(!depthGrip){
       if(!endpoint&&e.pointerType==='mouse'&&!e.buttons&&canvas.style)
@@ -263,17 +299,18 @@
       e.button!==0||e.buttons!==0:
       e.buttons!==1||(Number.isFinite(e.button)&&e.button!==-1&&e.button!==0));
     if(e.isPrimary!==true||e.pointerType!==d.kind||wrongButtons||!sameDepthSurface()||
-      !stage.depthPresented?.(q)||!canvas.hasPointerCapture?.(d.id)||
+      !stage.depthPresented?.(q)||!stage.depthGripPresented?.(q,d.basis.target)||!canvas.hasPointerCapture?.(d.id)||
       !Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)){stopDepthGrip();return;}
+    const path=depthPath(d,e);
+    if(path===null){stopDepthGrip();return;}
+    if(path===false||!d.moved)return;
     const x=e.clientX-d.x,y=e.clientY-d.y,{dx,dy,norm}=d.basis,
-      axial=(x*dx+y*dy)/norm,across=(x*dy-y*dx)/norm;
-    if(!d.moved){
-      if(Math.hypot(x,y)<(d.kind==='touch'?6:3))return;
-      if(Math.abs(axial)<Math.abs(across)){stopDepthGrip();return;}
-      d.moved=true;
-    }
+      axial=(x*dx+y*dy)/norm;
     const depth=Math.max(0,Math.min(45,Math.round((d.start+axial/norm)*10)/10));
-    if(depth!==q.params.depth&&apply({...q.paramsExact,depth:String(depth)},false,true)){
+    // Returning to this held contact's original screen point restores the
+    // original exact condition, not the nearest tenth-centimetre mark.
+    const returned=x===0&&y===0,nextDepth=returned?d.startExact:String(depth);
+    if((returned?nextDepth!==q.paramsExact.depth:depth!==q.params.depth)&&apply({...q.paramsExact,depth:nextDepth},false,true)){
       // Keep named readouts and the measured geometry in the same frame.
       if(raf){cancelAnimationFrame(raf);raf=0;}paintStage();
     }

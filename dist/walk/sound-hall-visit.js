@@ -63,8 +63,8 @@ function install({T,scene,mount,renderer,canvas,root,controlsHost,Core,Diagram,n
  const graph=el('div','sound-hall-graph');graph.hidden=true;const svg=d.createElementNS?d.createElementNS('http://www.w3.org/2000/svg','svg'):el('svg');
  svg.id='sound-hall-waveform';graph.append(svg);panel.append(graphToggle,graph);
  const status=el('small','sound-hall-status','等待实际画面');status.setAttribute('role','status');panel.append(status);controlsHost.append(panel);
- const editFields=[fields.a.frequency,fields.a.amplitude,fields.b.frequency,fields.b.amplitude,windowMs,ratio,thirdPhase];let graphOpen=false,graphStamp=null,draft=false,scrubDraft=null,message='';
- const dirtyEdit=()=>{if(!pending){draft=true;message='';sync();}};for(const n of editFields){n.addEventListener('input',dirtyEdit);n.addEventListener('change',dirtyEdit);}
+ const editFields=[fields.a.frequency,fields.a.amplitude,fields.b.frequency,fields.b.amplitude,windowMs,ratio,thirdPhase];let graphOpen=false,graphStamp=null,draft=false,scrubDraft=null,graphPress=null,message='';
+ const dirtyEdit=()=>{graphPress=null;if(!pending){draft=true;message='';sync();}};for(const n of editFields){n.addEventListener('input',dirtyEdit);n.addEventListener('change',dirtyEdit);}
  track.addEventListener('change',()=>request({kind:'track',track:track.value}));
  for(const [n,kind] of [[phase,'phase'],[sample,'sample']]){
    n.addEventListener('input',()=>{if(current('phase')&&!pending&&!draft)scrubDraft=n;});
@@ -151,6 +151,82 @@ function install({T,scene,mount,renderer,canvas,root,controlsHost,Core,Diagram,n
  function matches(t,s=area()){return !!t&&!!s&&t.camera===s.camera&&t.gl===s.gl&&t.key===s.key&&t.seq===s.seq&&same(t.pose,pose(s.camera))&&t.nearVersion===(near.active?near.version:null)&&t.revision===model.snapshot().revision;}
  function current(kind='device',strict=false){const s=area();if(!matches(receipt,s))return false;const seen=strict?visibility(s,receipt.seen):receipt.seen;
    return kind==='phase'?!!seen.membrane&&!!seen.speaker:!!seen.speaker&&!!seen.microphone;}
+ // The existing two traces are the sample instrument, not a second
+ // signal or a decorative chart. A plot contact names the exact CURRENT
+ // Core sample; the same native membrane receipt still owns acceptance.
+ function graphRail(target){
+   const group=target?.closest?.('[data-track]'),key=group?.getAttribute('data-track'),plot=group?.querySelector?.('[data-plot]');
+   return group&&svg.contains(group)&&keys.includes(key)&&plot?.getAttribute('data-plot')===key?{key,plot}:null;
+ }
+ function graphCurrent(){
+   return graphOpen&&!graph.hidden&&!panel.hidden&&!draft&&!pending&&!scrubDraft&&!press&&
+    graphStamp?.[0]===committed.solution&&graphStamp[3]===true&&svg.getAttribute('role')==='group'&&current('phase',true);
+ }
+ function graphPoint(rail,x,y){
+   const b=rectangle(rail?.plot),g=rectangle(graph),p=rectangle(panel);
+   if(!b||!g||!p||!Number.isFinite(x)||!Number.isFinite(y))return null;
+   const inside=r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+   const hit=graphRail(d.elementFromPoint?.(x,y));
+   if(!inside(b)||!inside(g)||!inside(p)||hit?.plot!==rail.plot)return null;
+   return {box:[b.left,b.top,b.width,b.height,g.left,g.top,g.width,g.height,p.left,p.top,p.width,p.height],
+     index:Math.round(Math.max(0,Math.min(1,(x-b.left)/b.width))*(committed.solution.timesMs.length-1))};
+ }
+ const graphModified=e=>e.ctrlKey||e.altKey||e.metaKey||e.shiftKey;
+ function graphContact(e,p,release=false){
+   if(!p||e.pointerId!==p.id||e.pointerType!==p.type||e.isPrimary!==true||graphModified(e)||
+      !Number.isFinite(e.timeStamp)||e.timeStamp<p.time||e.timeStamp-p.time>1200||
+      (release?e.button!==0||e.buttons!==0:![-1,0].includes(e.button)||e.buttons!==1))return false;
+   let last=p.time;
+   const valid=(v,outer=false)=>Number.isFinite(v.clientX)&&Number.isFinite(v.clientY)&&
+      Math.hypot(v.clientX-p.x,v.clientY-p.y)<=5&&!graphModified(v)&&v.isPrimary!==false&&
+      (v.pointerId===undefined||v.pointerId===p.id)&&(v.pointerType===undefined||v.pointerType===p.type)&&
+      (v.button===undefined||[-1,0].includes(v.button))&&
+      (v.buttons===undefined||(!outer&&release?[0,1]:[release?0:1]).includes(v.buttons))&&
+      (v.timeStamp===undefined||Number.isFinite(v.timeStamp)&&v.timeStamp>=last&&v.timeStamp<=e.timeStamp);
+   for(const v of e.getCoalescedEvents?.()??[]){if(!valid(v))return false;last=v.timeStamp??last;}
+   return valid(e,true);
+ }
+ const clearGraphPress=()=>{graphPress=null;};
+ function graphDown(e){
+   if(graphPress){clearGraphPress();return;}
+   const rail=graphRail(e.target);
+   if(!rail||!['mouse','touch','pen'].includes(e.pointerType)||e.isPrimary!==true||e.button!==0||e.buttons!==1||
+      graphModified(e)||!Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||!graphCurrent())return;
+   const hit=graphPoint(rail,e.clientX,e.clientY);if(!hit)return;
+   const p={id:e.pointerId,type:e.pointerType,time:e.timeStamp,x:e.clientX,y:e.clientY,rail,box:hit.box,stamp:graphStamp};
+   if(graphContact(e,p))graphPress=p;
+ }
+ function graphUp(e){
+   const p=graphPress;clearGraphPress();if(!p||!graphContact(e,p,true)||p.stamp!==graphStamp||!graphCurrent())return;
+   const rail=graphRail(e.target),hit=graphPoint(p.rail,e.clientX,e.clientY);
+   if(rail?.plot!==p.rail.plot||!hit||!same(hit.box,p.box))return;
+   e.preventDefault();e.stopPropagation();rail.plot.focus?.({preventScroll:true});request({kind:'sample',track:rail.key,index:hit.index});
+ }
+ function graphKeyboardVisible(rail){
+   if(d.activeElement!==rail.plot)return false;
+   const b=rectangle(rail.plot),g=rectangle(graph),p=rectangle(panel);
+   if(!b||!g||!p)return false;
+   const left=Math.max(b.left,g.left,p.left),right=Math.min(b.right,g.right,p.right),
+     top=Math.max(b.top,g.top,p.top),bottom=Math.min(b.bottom,g.bottom,p.bottom);
+   if(right-left<2||bottom-top<2)return false;
+   return [.5,.2,.8].some(x=>[.5,.2,.8].some(y=>graphPoint(rail,left+x*(right-left),top+y*(bottom-top))));
+ }
+ function graphKey(e){
+   const rail=graphRail(e.target);if(!rail||e.target!==rail.plot)return;
+   const i=Math.max(0,committed.phase.index??0),end=committed.solution.timesMs.length-1,step=e.shiftKey?16:1;
+   const index={ArrowLeft:Math.max(0,i-step),ArrowRight:Math.min(end,i+step),Home:0,End:end,Enter:i,' ':i}[e.key];
+   if(index===undefined)return;
+   e.preventDefault();e.stopPropagation();if(graphPress){clearGraphPress();return;}if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing||!graphCurrent()||!graphKeyboardVisible(rail))return;
+   request({kind:'sample',track:rail.key,index});
+ }
+ const graphOtherDown=e=>{if(graphPress&&e.pointerId!==graphPress.id)clearGraphPress();};
+ const graphMove=e=>{if(graphPress&&!graphContact(e,graphPress))clearGraphPress();};
+ const graphElseUp=e=>{if(graphPress&&(e.pointerId!==graphPress.id||!svg.contains(e.target)))clearGraphPress();};
+ svg.addEventListener('pointerdown',graphDown);svg.addEventListener('pointerup',graphUp);svg.addEventListener('keydown',graphKey);
+ // Native panel scrolling is intentionally not captured or prevented.
+ // Any competing contact, leaving the plot, or layout scroll retires a tap.
+ d.addEventListener('pointerdown',graphOtherDown,true);d.addEventListener('pointermove',graphMove,true);
+ d.addEventListener('pointerup',graphElseUp,true);d.addEventListener('pointercancel',clearGraphPress,true);d.addEventListener('scroll',clearGraphPress,true);
  function restorePhase(z){if(z.active)return z.index!==null?model.inspectSample(z.track,z.index):model.inspectPhase(z.track,z.degrees);
    if(!model.selectTrack(z.track))return false;return model.clearSelection();}
  function restore(){model.reset();model.setParams(committed.ordinary);const old=committed.timbre?ordinaryPhase:committed.phase;restorePhase(old);
@@ -162,10 +238,10 @@ function install({T,scene,mount,renderer,canvas,root,controlsHost,Core,Diagram,n
      case 'phase':return model.inspectPhase(cmd.track,cmd.degrees);case 'sample':return model.inspectSample(cmd.track,cmd.index);case 'track':return model.selectTrack(cmd.track);default:return false;}
  }
  const kind=cmd=>['phase','sample','track'].includes(cmd?.kind)?'phase':'device';
- function cancel(resetDraft=!!pending){if(pending?.applied)restore();pending=null;ticket=null;scrubDraft=null;if(resetDraft){draft=false;readInputs();}}
+ function cancel(resetDraft=!!pending){clearGraphPress();if(pending?.applied)restore();pending=null;ticket=null;scrubDraft=null;if(resetDraft){draft=false;readInputs();}}
  function cancelSubmitted(){cancel(!!pending);}
  function revoke(){receipt=null;ticket=null;}
- function request(cmd){if(pending||press||!current(kind(cmd),true)){message='等待真实可见画面';sync();return false;}
+ function request(cmd){clearGraphPress();if(pending||press||!current(kind(cmd),true)){message='等待真实可见画面';sync();return false;}
    if(cmd.kind==='params'){const q=Core.solve(cmd.raw);if(!q.ok){message=q.message||'参数无效';sync();return false;}}
    if(cmd.kind==='timbre'&&!Core.compareTimbre(cmd.window,cmd.ratio,cmd.thirdPhase).ok){message='频谱参数无效';sync();return false;}
    pending={cmd,prior:receipt,applied:false};message='';sync();return true;
@@ -176,10 +252,19 @@ function install({T,scene,mount,renderer,canvas,root,controlsHost,Core,Diagram,n
    for(const x of editFields)x.disabled=!r||p;submit.disabled=!r||p||!draft;frequency.disabled=amplitude.disabled=!r||p||!!committed.timbre;timbreBtn.disabled=!r||p;put(timbreBtn,committed.timbre?'返回频率/振幅':'数字频谱');
    track.disabled=phase.disabled=sample.disabled=!phaseOK||p||draft;graphToggle.disabled=!validSeat()||p;graphToggle.setAttribute('aria-expanded',String(graphOpen));
    track.value=committed.phase.track;if(!phaseOK||p)scrubDraft=null;if(scrubDraft!==phase)phase.value=String(Math.round(committed.phase.degrees));if(scrubDraft!==sample)sample.value=String(committed.phase.index??0);
-   const sol=committed.solution;for(const k of keys){const q=sol.tracks[k],reading=q.status==='flat'?'设置 '+printable(q.frequency)+' Hz · 振幅0':printable(q.frequency)+' Hz · '+(sol.timbre?'RMS ':'')+printable(sol.timbre?q.signal.rms:q.amplitude);
+   const sol=committed.solution;for(const k of keys){const q=sol.tracks[k],reading=q.status==='flat'?'设置 '+printable(q.frequency)+' Hz · 振幅0':printable(q.frequency)+' Hz · '+(sol.timbre?'整周期 RMS ':'')+printable(sol.timbre?q.signal.rms:q.amplitude);
      put(trackReads[k].reading,reading);put(trackReads[k].period,q.periodObservable?printable(q.periodMs)+' ms/周期':'零振幅，无法观察周期');}
    const ph=committed.phase,value=committed.visual.value??0;put(phaseRead,ph.active?(ph.index!==null?printable(sol.timesMs[ph.index])+' ms · ':'')+printable(ph.degrees)+'° · '+(value===0?'平衡位':(value>0?'向前 +':'向后 −')+printable(Math.abs(value))):'选择相位或采样点');
-   if(graphOpen){const stamp=[sol,ph.index,svg.clientWidth];if(!graphStamp||graphStamp.some((v,i)=>v!==stamp[i])){model.renderDiagram(svg);graphStamp=stamp;}}
+   if(graphOpen){
+     const pickable=phaseOK&&!draft,stamp=[sol,ph.index,svg.clientWidth,pickable];
+     if(!graphStamp||graphStamp.some((v,i)=>v!==stamp[i])){
+       const focused=graphRail(d.activeElement),keep=focused&&focused.plot===d.activeElement?focused.key:null;
+       clearGraphPress();
+       Diagram.render(svg,{solution:sol,compact:svg.clientWidth<540,canPick:pickable,pin:ph.index??-1});graphStamp=stamp;
+       if(keep&&pickable)svg.querySelector('[data-plot="'+keep+'"]')?.focus?.({preventScroll:true});
+     }
+     svg.setAttribute('aria-disabled',String(!pickable||p));
+   }
    const C=sol.comparison,A=sol.tracks.a,B=sol.tracks.b,tiny=[];if(!sol.timbre){if(C.sameFrequency===false&&printable(A.frequency)===printable(B.frequency))tiny.push('频率');if(C.sameAmplitude===false&&printable(A.amplitude)===printable(B.amplitude))tiny.push('振幅');}
    put(status,message||(!r&&!phaseOK?'等待可见模型':r&&!phaseOK?'转到膜片一侧查看相位':tiny.length?'两轨'+tiny.join('、')+'的差小于显示精度 · 数字模型':'静音数字模型 · 非实测声压'));
  }
@@ -223,7 +308,10 @@ function install({T,scene,mount,renderer,canvas,root,controlsHost,Core,Diagram,n
  function suspend(){cancelPress();cancel(true);revoke();if(near.active){near.end();root.classList.remove('sound-hall-near');}sync();}
  function park(){parked=true;suspend();}function resume(){parked=false;suspend();}
  function ordinaryDraw(gl,seq){const c=context();if(near.active||!image||!c||c.gl!==gl||c.seq!==seq+1||!(renderer.info?.render?.triangles>0))return false;image=false;sync();return true;}
- function dispose(){if(dead)return false;suspend();dead=true;for(const {o,old,hook} of hooks)if(o.onAfterRender===hook)o.onAfterRender=old;panel.remove();return true;}
+ function dispose(){if(dead)return false;suspend();dead=true;
+   d.removeEventListener('pointerdown',graphOtherDown,true);d.removeEventListener('pointermove',graphMove,true);
+   d.removeEventListener('pointerup',graphElseUp,true);d.removeEventListener('pointercancel',clearGraphPress,true);d.removeEventListener('scroll',clearGraphPress,true);
+   for(const {o,old,hook} of hooks)if(o.onAfterRender===hook)o.onAfterRender=old;panel.remove();return true;}
  readInputs();sync();
  return F({station,connected,healthy,mounted:visibleStation,get home(){return home;},canRoute,nearPeer,plan,onTransfer,activate,updateNav,suspend,park,resume,adjustLayout:suspend,prepare,present,ordinaryDraw,pointerDown,pointerMove,pointerEnd,wheel,key,get near(){return near.active;},get image(){return image;},blocksCanvas:()=>near.active||image||!!press,diagnostic:()=>F({committed,pending:pending?.cmd??null,receipt:receipt?Object.keys(receipt.seen):[],near:near.look}),dispose});
 }

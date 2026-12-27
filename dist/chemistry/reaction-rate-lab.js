@@ -485,6 +485,9 @@ $('clear').addEventListener('click',()=>{cancelThermal();if(!dirty()){notebook.c
 function canSetTemp(){
   return !!stage&&!stage.contextLost?.()&&canPresent()&&!editingTime&&!dirty()&&exactTime()==='0'&&!presentedRunning;
 }
+// A new physical hit must belong to the actual submitted observation.
+// An in-flight thumb preview deliberately has no normal observation receipt.
+const canStartTemp=()=>canSetTemp()&&observationPresented();
 const plainTemperatureTap=e=>Number.isFinite(e.pointerId)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
   e.button===0&&e.isPrimary!==false&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey;
 function pickTemperature(e){return stage?.temperatureAt?.(e.clientX,e.clientY);}
@@ -500,7 +503,7 @@ function sameThermal(a){
 }
 canvas.addEventListener('pointerdown',e=>{
   if(thermalTap){cancelThermal();return;}
-  if(!plainTemperatureTap(e)||!canSetTemp())return;
+  if(!plainTemperatureTap(e)||!canStartTemp())return;
   const hit=pickTemperature(e);if(!hit)return;
   // Engraved detents take a primary short contact, not a mouse chord.
   // A real copper-slider drag retains its existing continuous transaction.
@@ -559,7 +562,7 @@ canvas.addEventListener('pointermove',e=>{
     else if(!staleThermal(a,e))dragSample(a,e);
     e.preventDefault?.();return;
   }
-  if(e.buttons===0&&e.pointerType!=='touch')canvas.style.cursor=canSetTemp()&&pickTemperature(e)?'pointer':'';
+  if(e.buttons===0&&e.pointerType!=='touch')canvas.style.cursor=canStartTemp()&&pickTemperature(e)?'pointer':'';
   if(thermalTap&&e.pointerId===thermalTap.p){
     const a=thermalTap;if(staleThermal(a,e)){cancelThermal();return;}
     if(!sameThermal(a)||!plateContact(a,e))cancelThermal();
@@ -573,7 +576,7 @@ canvas.addEventListener('pointerup',e=>{
     if(staleThermal(a,e))return;
     if(Number.isFinite(e.buttons)&&e.buttons!==0){cancelThermal();return;}
   }else if(staleThermal(a,e)){cancelThermal();return;}
-  if(!plainTemperatureTap(e)||!sameThermal(a)){cancelThermal();return;}
+  if(!plainTemperatureTap(e)||!sameThermal(a)||(!a.drag&&!observationPresented())){cancelThermal();return;}
   let b;
   if(a.drag){const value=dragSample(a,e);if(value!==null)b={id:a.id,value};cancelThermal();}
   else{

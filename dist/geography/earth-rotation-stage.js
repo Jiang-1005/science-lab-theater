@@ -365,6 +365,10 @@
       grid=group(spin,'earth-geographic-grid'),ends=group(earth,'axis-exterior'),rays=group(stage,'parallel-rays'),
       sun=group(stage,'sun-body',SX,0,0),places=group(earth,'earth-geo-pins'),captions=group(scene,'place-visibility-captions');
     const sphere=mesh(spin,globeGeo,earthMat);sphere.scale.setScalar(R);sphere.name='earth-surface';
+    const earthIndex=globeGeo.index,earthPositions=globeGeo.getAttribute('position'),
+      earthIndexCount=earthIndex.count,earthPositionCount=earthPositions.count,
+      earthIndexVersion=earthIndex.version,earthPositionVersion=earthPositions.version,
+      frameFrustum=new T.Frustum(),frameMatrix=new T.Matrix4();
     sphere.userData={radius:R,notARealBoundaryMap:true,measuredBrightness:false,sunlightInWorldSpace:true};
     const shell=mesh(earth,globeGeo,air);shell.name='atmosphere-rim';shell.scale.setScalar(R*1.012);shell.renderOrder=4;
     const emblem=mesh(sun,globeGeo,lamp);emblem.scale.setScalar(SR);emblem.name='sun-emitter';emblem.renderOrder=5;
@@ -396,7 +400,33 @@
     }
     ends.userData.axis=[0,1,0];
     function curve(p,n,pts,c,o={}){
-      const mat=keep(new T.LineBasicMaterial({color:c,transparent:true,opacity:o.opacity??.30,depthWrite:false}));
+      const opacity=o.opacity??.30;
+      // The optional graticule is a printed geographic reference, not a
+      // second light sensor. Keep its original light ink at night and use
+      // darker ink on the illuminated atlas, without moving any line.
+      const mat=keep(o.dayColor?new T.ShaderMaterial({
+        transparent:true,opacity,depthWrite:false,
+        uniforms:{nightInk:{value:new T.Color(c)},dayInk:{value:new T.Color(o.dayColor)},
+          nightOpacity:{value:opacity},sunDirection:{value:sunward}},
+        vertexShader:`
+          varying vec3 worldRadial;
+          void main(){
+            worldRadial=(modelMatrix*vec4(position,1.0)).xyz;
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+          }`,
+        fragmentShader:`
+          uniform vec3 nightInk;
+          uniform vec3 dayInk;
+          uniform vec3 sunDirection;
+          uniform float nightOpacity;
+          varying vec3 worldRadial;
+          void main(){
+            float daylight=smoothstep(0.01,0.09,dot(normalize(worldRadial),normalize(sunDirection)));
+            gl_FragColor=vec4(mix(nightInk,dayInk,daylight),mix(nightOpacity,0.44,daylight));
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`
+      }):new T.LineBasicMaterial({color:c,transparent:true,opacity,depthWrite:false}));
       const a=keep(new T.BufferGeometry().setFromPoints(pts.map(x=>new T.Vector3(...x))));
       const q=add(p,o.closed===false?new T.Line(a,mat):new T.LineLoop(a,mat));q.name=n;q.renderOrder=3;return q;
     }
@@ -404,14 +434,14 @@
     for(const phi of [-60,-30,0,30,60]){
       const f=phi*PI/180,r=rr*Math.cos(f),y=rr*Math.sin(f);
       curve(grid,'parallel-'+phi,Array.from({length:120},(_,k)=>[r*Math.cos(k*TAU/120),y,r*Math.sin(k*TAU/120)]),
-        phi===0?'#e0f1d3':'#bfd7c9',{opacity:phi===0?.50:.31});
+        phi===0?'#e0f1d3':'#bfd7c9',{opacity:phi===0?.50:.31,dayColor:phi===0?null:'#31565a'});
     }
     for(const theta of [0,30,60,90,120,150,180,-30,-60,-90,-120,-150]){
       const angle=theta*PI/180;
       const meridian=curve(grid,theta===0?'prime-meridian':'meridian-'+theta,Array.from({length:65},(_,j)=>{
         const f=j*PI/64-HALF;
         return [rr*Math.cos(f)*Math.cos(angle),rr*Math.sin(f),-rr*Math.cos(f)*Math.sin(angle)];
-      }),theta===0?'#d6ede0':'#b8d6cb',{opacity:theta===0?.62:.28,closed:false});
+      }),theta===0?'#d6ede0':'#b8d6cb',{opacity:theta===0?.62:.28,closed:false,dayColor:theta===0?null:'#264a54'});
       if(theta===0)meridian.userData={longitude:0,rotatesWithGlobe:true};
     }
     const term=curve(earth,'terminator-curve',Array.from({length:160},(_,i)=>[0,(R+.017)*Math.cos(i*TAU/160),(R+.017)*Math.sin(i*TAU/160)]),
@@ -471,18 +501,25 @@
       let pickedLetter;const pickedInk=()=>pickedLetter||(pickedLetter=mini(s.label,s.accent,s.light));
       const minicard=psprite(captions,'marker-label-'+id,letter);
       const plaque=image(505,183),card=psprite(captions,'place-caption-'+id,plaque);
-      let textKey=null;
-      function renderLabel(q,status,placing){
-        const k=q.localClock+'|'+status+'|'+(placing?'place':'clock');
+      let textKey=null,plateKey=null;
+      function renderLabel(q,clockText,status,placing){
+        const base=q.localClock+'|'+status+'|'+(placing?'place':'clock'),k=base+'|'+clockText;
         if(k===textKey)return;
         textKey=k;
-        const pic=plaque.image,c=pic.getContext('2d'),w=pic.width,h=pic.height;
-        c.fillStyle='#f8f9ed';c.fillRect(1,1,w-2,h-2);c.strokeStyle=s.accent;c.lineWidth=5;c.strokeRect(3,3,w-6,h-6);
-        c.fillStyle=placing?s.accent:s.light;c.fillRect(9,9,124,h-18);
-        write(c,s.label,71,h*(placing?.4:.53),placing?75:91,placing?s.light:s.accent,105,mono);
-        if(placing)write(c,'布点中',71,h*.80,26,s.light,115);
-        write(c,q.localClock,319,h*.375,63,'#2d5158',307,mono);
-        write(c,frontText[status],320,h*.754,41,status==='back'||status==='offscreen'?'#7e626b':'#466d6e',303);
+        const pic=plaque.image,c=pic.getContext('2d'),w=pic.width,h=pic.height,whole=plateKey!==base;
+        if(whole){
+          plateKey=base;
+          c.fillStyle='#f8f9ed';c.fillRect(1,1,w-2,h-2);c.strokeStyle=s.accent;c.lineWidth=5;c.strokeRect(3,3,w-6,h-6);
+          c.fillStyle=placing?s.accent:s.light;c.fillRect(9,9,124,h-18);
+          write(c,s.label,71,h*(placing?.4:.53),placing?75:91,placing?s.light:s.accent,105,mono);
+          if(placing)write(c,'布点中',71,h*.80,26,s.light,115);
+        }else{
+          // An extra subsecond update must not redraw or darken the
+          // antialiased frame, identity block or visibility inscription.
+          c.fillStyle='#f8f9ed';c.fillRect(139,8,350,104);
+        }
+        write(c,clockText,319,h*.375,63,'#2d5158',307,mono);
+        if(whole)write(c,frontText[status],320,h*.754,41,status==='back'||status==='offscreen'?'#7e626b':'#466d6e',303);
         plaque.needsUpdate=true;
       }
       return {pin,cap,minicard,letter,nearbyLetter,pickedInk,card,renderLabel,normal:new T.Vector3(),side:'limb',inFrame:false};
@@ -519,7 +556,14 @@
       }
       geom.setIndex(indices);geom.setAttribute('position',pts);geom.boundingSphere=new T.Sphere(new T.Vector3(),guideRadius+guideDepth);
       const arc=mesh(rig,geom,horizonInk);arc.name='local-solar-angle-arc-'+id;
-      let last=null,alpha=0;
+      let last=null,alpha=0,reach=0,horizon=1.26,radius=guideRadius,rayMid=.94;
+      // Shorten the ink along its real axis. At distance d from the anchor
+      // a tangent cylinder of radius r clears the globe if d² > 2Rr.
+      function ink(rod,start,end,width){
+        const d=Math.min(start,.68*end),r=Math.min(width,.49*d*d/R);
+        rod.scale.set(r,end-d,r);
+        return (d+end)*.5;
+      }
       function update(q,normal){
         // The Core supplies the same world normal as the geographic stud and
         // the exact signed altitude used in its adjacent readout. A sunward
@@ -541,30 +585,42 @@
         rig.userData={place:id,source:'EarthRotationCore',signedAltitudeDeg:q.solarAltitude,
           tangentOrigin:rig.position.toArray(),illuminated:daylight,nightRayOmitted:!daylight,
           surfaceTangent:true,notAnExtraLightSource:true};
-        if(last===alpha)return;last=alpha;
-        if(daylight){
+      }
+      function extend(span){
+        if(last===alpha&&reach===span)return;
+        last=alpha;
+        if(reach!==span){
+          reach=span;
+          horizon=Math.min(1.26,reach);
+          horizonLine.scale.x=horizon/1.26;
+          const end=horizon*(1.25/1.26);
+          left.position.x=-ink(left,.53,end,guideDepth);
+          right.position.x=ink(right,.53,end,guideDepth);
+          rayMid=ink(sunRay,.54,reach*(1.34/1.36),.029);
+          radius=Math.min(guideRadius,.81*reach);
+        }
+        if(sunRay.visible){
           guideDir.set(Math.cos(alpha),Math.sin(alpha),0);
-          rayLineGeo.attributes.position.setXYZ(1,guideDir.x*1.36,guideDir.y*1.36,0);
+          rayLineGeo.attributes.position.setXYZ(1,guideDir.x*reach,guideDir.y*reach,0);
           rayLineGeo.attributes.position.needsUpdate=true;rayLineGeo.computeBoundingSphere();
-          // The solid ink begins far enough from the tangent point that even
-          // at sunrise/dawn its full radius stays outside the round surface.
-          sunRay.position.copy(guideDir).multiplyScalar(.94);sunRay.scale.set(.029,.80,.029);
+          sunRay.position.copy(guideDir).multiplyScalar(rayMid);
           sunRay.quaternion.setFromUnitVectors(guideAxis,guideDir);
+          const depth=Math.min(guideDepth,.2*radius);
           for(let i=0;i<=guideSteps;i++)for(let j=0;j<guideSides;j++){
-            const t=alpha*i/guideSteps,p=j*TAU/guideSides,r=guideRadius+guideDepth*Math.cos(p);
-            pts.setXYZ(i*guideSides+j,r*Math.cos(t),r*Math.sin(t),guideDepth*Math.sin(p));
+            const t=alpha*i/guideSteps,p=j*TAU/guideSides,r=radius+depth*Math.cos(p);
+            pts.setXYZ(i*guideSides+j,r*Math.cos(t),r*Math.sin(t),depth*Math.sin(p));
           }
           pts.needsUpdate=true;
         }
       }
       function samples(fn){
-        for(let i=0;i<=20;i++)fn(guidePoint.set(-1.26+2.52*i/20,0,0));
+        for(let i=0;i<=20;i++)fn(guidePoint.set(horizon*(i/10-1),0,0));
         if(rayLine.visible){
-          for(let i=0;i<=12;i++)fn(guidePoint.set(1.36*i/12*Math.cos(alpha),1.36*i/12*Math.sin(alpha),0));
-          for(let i=0;i<=12;i++)fn(guidePoint.set(guideRadius*Math.cos(alpha*i/12),guideRadius*Math.sin(alpha*i/12),0));
+          for(let i=0;i<=12;i++)fn(guidePoint.set(reach*i/12*Math.cos(alpha),reach*i/12*Math.sin(alpha),0));
+          for(let i=0;i<=12;i++)fn(guidePoint.set(radius*Math.cos(alpha*i/12),radius*Math.sin(alpha*i/12),0));
         }
       }
-      return {rig,update,samples};
+      return {rig,update,extend,samples};
     }
     const guides=Object.fromEntries(Object.entries(palette).map(([id,s])=>[id,angularGuide(id,s)]));
     let lastSites=null,studScale=1;
@@ -646,8 +702,9 @@
         const notice=it.side==='front'&&!it.inFrame?'offscreen':pair?'nearby':it.side;
         it.minicard.material.map=o.movingSite===id?it.pickedInk():pair?it.nearbyLetter:it.letter;
         it.minicard.userData.nearbyPair=pair;
-        it.card.userData={place:id,viewSide:it.side,note:frontText[notice],localClock:current.groups[id].localClock};
-        it.renderLabel(current.groups[id],notice,o.movingSite===id);
+        const point=current.groups[id],clockText=root.EarthRotationEvidence?.localDisplay?.(point)?.text??point.localClock;
+        it.card.userData={place:id,viewSide:it.side,note:frontText[notice],localClock:point.localClock,displayLocalClock:clockText};
+        it.renderLabel(point,clockText,notice,o.movingSite===id);
       }
       if(same){B.pin.visible=false;A.minicard.visible=false;B.minicard.visible=false;}
       both.visible=same;
@@ -658,15 +715,20 @@
       // angle. Their separate existing clocks still tell the exact truth;
       // a change of camera/zoom separates two locally projected constructions.
       localAltitudes.visible=o.showRays!==false&&!o.movingSite;
+      // In orthographic projection the projected gap in world units never
+      // exceeds the actual chord. Telescoping the two rulers to 45% each
+      // clears both their physical arms and their image, even obliquely.
+      const span=bothVisible&&!same?Math.min(1.36,.45*gapPx*unit):1.36;
       for(const [id,g] of Object.entries(guides)){
         const show=localAltitudes.visible&&nodes[id].pin.visible&&(!same||id==='a')&&
           (!bothVisible||same||gapPx>=53);
         g.rig.visible=show;
         if(!show)continue;
+        g.extend(span);
         if(same)g.rig.userData.place='a+b';else g.rig.userData.place=id;
         g.rig.updateWorldMatrix(true,false);
-        // The guide stays a fixed world-space object. Reserve its *actual*
-        // projected strokes so existing clock tags do not hide the angle.
+        // The origin and angles stay fixed in world space. Reserve the
+        // current projected strokes so clock tags do not hide the angle.
         // Deliberate cropped zoom may crop the object, just like the globe.
         g.samples(p=>{
           g.rig.localToWorld(p).project(cam);
@@ -727,6 +789,98 @@
     const surface=()=>canvas.getBoundingClientRect?canvas.getBoundingClientRect():{width:w,height:h};
     const invalidatePresentation=()=>{drawn=false;submitted=null;};
     const hasLostContext=()=>renderer.getContext?.()?.isContextLost?.()===true;
+    // A scene counter can advance while the teaching globe is absent.
+    // Observe one actual original complete Earth draw, in the current
+    // ordinary scene and eye. Restore every borrowed callback exactly.
+    function watchEarth(gl,before){
+      const info=renderer.info,world=sphere.matrixWorld.clone(),
+        eyeWorld=cam.matrixWorld.clone(),eyeProjection=cam.projectionMatrix.clone(),
+        undo=[],drawUndo=[];
+      let good=true,sceneGood=true,sceneFrame=null,bodyFrame=null,complete=false,calls=0,drawnCount=0,priorTriangles=null;
+      function borrow(o,key,invoke,restores=undo){
+        const old=Object.getOwnPropertyDescriptor(o,key),original=o[key];
+        if(typeof original!=='function'||old&&!Object.hasOwn(old,'value'))return false;
+        const wrap=function(...args){return invoke(original,this,args);};
+        const desc=old?{...old,value:wrap}:{value:wrap,writable:true,configurable:true,enumerable:false};
+        try{Object.defineProperty(o,key,desc);}catch(_){return false;}
+        restores.push(()=>{
+          const now=Object.getOwnPropertyDescriptor(o,key);
+          if(!now||now.value!==wrap||now.writable!==desc.writable||now.configurable!==desc.configurable||now.enumerable!==desc.enumerable)return false;
+          try{if(old)Object.defineProperty(o,key,old);else delete o[key];}catch(_){return false;}
+          return o[key]===original;
+        });
+        return o[key]===wrap;
+      }
+      function witness(o,key,observe){
+        return borrow(o,key,(original,self,args)=>{
+          try{observe(self,args);}catch(_){good=false;}
+          return Reflect.apply(original,self,args);
+        });
+      }
+      const original=()=>sphere.geometry===globeGeo&&globeGeo.index===earthIndex&&earthIndex.count===earthIndexCount&&
+        earthIndex.version===earthIndexVersion&&globeGeo.attributes.position===earthPositions&&
+        earthPositions.count===earthPositionCount&&earthPositions.version===earthPositionVersion&&
+        globeGeo.drawRange.start===0&&globeGeo.drawRange.count>=earthIndexCount&&
+        sphere.material===earthMat&&earthMat.visible&&earthMat.colorWrite&&earthMat.depthWrite&&earthMat.depthTest&&
+        !earthMat.transparent&&!earthMat.wireframe&&world.equals(sphere.matrixWorld)&&scene.getObjectById(sphere.id)===sphere&&
+        (()=>{for(let o=sphere;o;o=o.parent)if(!o.visible)return false;return true;})();
+      const matches=(self,args)=>self===sphere&&args[0]===renderer&&args[1]===scene&&args[2]===cam&&
+        args[3]===globeGeo&&args[4]===earthMat&&args[5]==null&&original()&&
+        renderer.info===info&&renderer.getContext?.()===gl&&eyeWorld.equals(cam.matrixWorld)&&eyeProjection.equals(cam.projectionMatrix)&&
+        renderer.getRenderTarget?.()===null;
+      const surface=()=>{
+        const mask=gl.getParameter(gl.COLOR_WRITEMASK),v=gl.getParameter(gl.VIEWPORT);
+        return gl.canvas===canvas&&gl.isContextLost?.()===false&&mask?.length===4&&Array.from(mask).every(x=>x===true)&&
+          gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&gl.getParameter(gl.SCISSOR_TEST)===false&&
+          v?.length===4&&v[0]===0&&v[1]===0&&v[2]===gl.drawingBufferWidth&&v[3]===gl.drawingBufferHeight;
+      };
+      try{
+        good=good&&witness(scene,'onAfterRender',(self,args)=>{
+          if(self!==scene||args[0]!==renderer||args[1]!==scene||args[2]!==cam||sceneFrame!==null){good=false;sceneGood=false;}
+          else sceneFrame=info.render.frame;
+        });
+        good=good&&witness(sphere,'onBeforeRender',(self,args)=>{
+          if(!good||drawUndo.length||bodyFrame!==null||complete||!matches(self,args)){good=false;return;}
+          bodyFrame=info.render.frame;priorTriangles=info.render.triangles;
+          // Three's original indexed sphere uses one non-instanced native
+          // drawElements. Check the actual call, not merely its after-render
+          // callback or an unrelated object's triangle count.
+          good=borrow(gl,'drawElements',(draw,owner,p)=>{
+            calls++;
+            try{
+              const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[earthIndex.array.BYTES_PER_ELEMENT];
+              if(calls!==1||owner!==gl||p.length!==4||p[0]!==gl.TRIANGLES||p[1]!==earthIndexCount||
+                 type===undefined||p[2]!==type||p[3]!==0||bodyFrame!==info.render.frame||
+                 !matches(self,args)||!surface())good=false;
+            }catch(_){good=false;}
+            const result=Reflect.apply(draw,owner,p);drawnCount++;return result;
+          },drawUndo);
+        });
+        good=good&&witness(sphere,'onAfterRender',(self,args)=>{
+          const restore=drawUndo.pop();
+          if(complete||!restore?.()||calls!==1||drawnCount!==1||bodyFrame!==info.render.frame||
+             !Number.isSafeInteger(priorTriangles)||info.render.triangles-priorTriangles!==earthIndexCount/3||
+             !matches(self,args))good=false;
+          else complete=true;
+        });
+      }catch(_){good=false;}
+      return ()=>{
+        if(drawUndo.length)good=false;
+        let restored=true;
+        for(const release of drawUndo.reverse())if(!release()){good=false;restored=false;}
+        for(const release of undo.reverse())if(!release()){good=false;restored=false;}
+        const earth=good&&complete&&bodyFrame===sceneFrame&&sceneFrame===info?.render?.frame&&original();
+        // An actually cropped globe may legitimately not draw in this
+        // view. Its absence never gives a physical surface or hand receipt.
+        let frame=false;
+        try{frame=restored&&sceneGood&&Number.isFinite(before)&&sceneFrame===before+1&&
+          sceneFrame===info?.render?.frame&&renderer.info===info&&renderer.domElement===canvas&&
+          renderer.getContext?.()===gl&&renderer.getRenderTarget?.()===null&&surface()&&
+          gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height&&
+          eyeWorld.equals(cam.matrixWorld)&&eyeProjection.equals(cam.projectionMatrix);}catch(_){}
+        return {frame,earth};
+      };
+    }
     function hasPresented(){
       const gl=renderer.getContext?.(),box=surface();
       if(dead||!drawn||!submitted||canvas.hidden||gl!==submitted.gl||!contextReady(gl)||
@@ -769,17 +923,21 @@
           idealClockOnly:true,noDST:true,visualColorDoesNotMeasureTime:true};
       }
       grid.visible=o.showGrid!==false;rays.visible=o.showRays!==false;
-      fit(o);
+      fit(o);scene.updateMatrixWorld(true);
+      frameFrustum.setFromProjectionMatrix(frameMatrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+      const earthInFrame=!sphere.frustumCulled||frameFrustum.intersectsObject(sphere);
       // A render invocation alone is not a new Earth frame. On an actual
       // lost/empty context or silent return neither rays nor pins are pickable.
       const before=renderer.info?.render?.frame,initialShape=targetShape(gl);
-      renderer.render(scene,cam);
+      const done=watchEarth(gl,before);
+      let receipt;
+      try{renderer.render(scene,cam);}finally{receipt=done();}
       const after=renderer.info?.render?.frame,box=surface(),finalShape=targetShape(gl);
-      if(renderer.getContext?.()!==gl||!contextReady(gl)||!box||
+      if(!receipt.frame||earthInFrame&&!receipt.earth||renderer.getContext?.()!==gl||!contextReady(gl)||!box||
         box.width!==initial.width||box.height!==initial.height||
         !sameShape(initialShape,finalShape)||!trianglesReady()||
         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before)){dpr0=0;return false;}
-      submitted={gl,frame:after,shape:finalShape,width:box.width,height:box.height};
+      submitted={gl,frame:after,shape:finalShape,width:box.width,height:box.height,earth:receipt.earth};
       drawn=true;presentedView=o.view;presentedPlacement=o.movingSite==='a'||o.movingSite==='b'?o.movingSite:null;
       return true;
     }
@@ -811,6 +969,7 @@
           if(tag.object===n.card)return {kind:'card',id}; // explicit A/B; also works at one shared site
           if(tag.object===n.minicard&&n.pin.visible&&n.cap.visible&&!current.samePoint)return {kind:'pin',id};
         }return null;}
+      if(!submitted?.earth)return null;
       // During an explicitly selected placement, the fully softened Sun
       // is just the existing see-through direction cue, not a second solid
       // planet. A partly softened or opaque icon retains its normal block.
@@ -827,7 +986,7 @@
       return {kind:'surface',longitude:snap(deg*Math.atan2(-pickPoint.z,pickPoint.x)),latitude:snap(latitude)};
     }
     function polarGrip(clientX,clientY,begin=false){
-      if(!hasPresented()||presentedView!=='top'||
+      if(!hasPresented()||!submitted?.earth||presentedView!=='top'||
         !Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
       const r=canvas.getBoundingClientRect?.();
       if(!r||r.width<1||r.height<1||Math.abs(w-r.width)>1.25||Math.abs(h-r.height)>1.25)return null;

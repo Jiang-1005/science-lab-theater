@@ -131,6 +131,7 @@
       outTip=flat('#367d85'), outBody=flat('#68a4a2',{transparent:true,opacity:.80,depthWrite:false}),
       airMark=lineMat('#5b8b70',{transparent:true,depthWrite:false,opacity:.43}),
       selectionLine=lineMat('#416749',{transparent:true,depthTest:false,opacity:.59,depthWrite:false});
+    const lowerLocator=staticGeo(leafMark.clone());lowerLocator.side=T.FrontSide;
     function clear(id,g) {
       g.traverse(n=>{if(n.isInstancedMesh)n.dispose();});
       g.clear();for(const a of pools[id])a.dispose();pools[id].clear();
@@ -598,6 +599,52 @@
         const m=curve('window',windowMark,name,pts,.035,leafMark,30);m.renderOrder=4;
       };
       outline('cut-window-far-plane',z0);outline('cut-window-near-plane',z1);
+      // The same cut location is readable from the abaxial side, without
+      // putting a painted band over pores. Retain only peripheral end marks
+      // of the two original planes, clipped to the actual lower skin faces.
+      const skin=physical.getObjectByName('whole-ventral-cuticle'),
+        stomata=physical.getObjectByName('whole-stomata');
+      if(skin&&stomata){
+        const marks=[], P=skin.geometry.attributes.position,
+          centers=stomata.children.map(g=>g.userData.center).filter(Boolean);
+        for(const [name,z] of [['far',z0],['near',z1]])for(const side of [-1,1]){
+          const outer=halfLength(z,LOCAL_LENGTH)-.09,
+            guard=Math.max(.64,...centers.filter(c=>Math.abs(c[2]-z)<.52)
+              .map(c=>side*c[0]+GUARD_REACH+.18)),
+            inner=Math.max(outer>=2.65?2.36:0,outer-1.45,guard);
+          if(outer-inner>.12)marks.push({name,side,z,x0:Math.min(side*inner,side*outer),
+            x1:Math.max(side*inner,side*outer),vertices:[]});
+        }
+        const clipX=(poly,x,side)=>poly.flatMap((a,i)=>{
+          const b=poly[(i+1)%poly.length],u=side*(a[0]-x),v=side*(b[0]-x),
+            out=u>=0?[a]:[];
+          if((u<0&&v>0)||(u>0&&v<0)){
+            const t=(x-a[0])/(b[0]-a[0]);out.push([x,a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])]);
+          }
+          return out;
+        });
+        for(let i=0;i<P.count;i+=3){
+          const a=[P.getX(i),P.getY(i),P.getZ(i)],b=[P.getX(i+1),P.getY(i+1),P.getZ(i+1)],
+            c=[P.getX(i+2),P.getY(i+2),P.getZ(i+2)];
+          if((b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])>=-1e-11)continue;
+          const lx=Math.min(a[0],b[0],c[0]),hx=Math.max(a[0],b[0],c[0]),
+            lz=Math.min(a[2],b[2],c[2]),hz=Math.max(a[2],b[2],c[2]);
+          for(const m of marks){
+            if(hx<m.x0||lx>m.x1||hz<m.z-.045||lz>m.z+.045)continue;
+            const part=clipX(clipX(zClip(zClip([a,b,c],m.z-.045,1),m.z+.045,-1),m.x0,1),m.x1,-1);
+            for(let j=1;j+1<part.length;j++){
+              const [u,v,w]=[part[0],part[j],part[j+1]];
+              if((v[2]-u[2])*(w[0]-u[0])-(v[0]-u[0])*(w[2]-u[2])>=-1e-12)continue;
+              for(const p of [u,v,w])m.vertices.push(p[0],p[1]-.008,p[2]);
+            }
+          }
+        }
+        for(const m of marks)if(m.vertices.length){
+          const o=mesh(windowMark,'cut-window-lower-'+m.name+'-'+m.side,geom('window',m.vertices),lowerLocator);
+          o.renderOrder=-1; // retain the semitransparent vapor cues in front
+          o.userData={sectionBoundary:m.z,side:'lower',locatorOnly:true};
+        }
+      }
     }
 
     // Separate independent spongy cells without treating a cell's own lobe
@@ -995,7 +1042,7 @@
         arrow=mesh(o,'outward-direction-tip',head,outTip,0,-.66,0);
       shaft.scale.y=.46;arrow.rotation.x=PI;
       const marks=Array.from({length:2},(_,j)=>mesh(o,'hollow-vapor-indicator-'+j,torus,outBody));
-      return {o,marks};
+      return {o,marks,shaft,arrow};
     });
     function vaporCue(data,q,enabled,elapsed) {
       const visible=enabled&&q.flux.positive&&(mode==='whole'||q.flux.visibleAtWindow)&&data.length>0;
@@ -1803,7 +1850,7 @@
       });
       // Construct the displayed viewpoint on demand. Switching humidity,
       // label or angle never rebuilds an instrument body or an aperture.
-      if(mode==='whole'&&oldWhole!==structuralKey){buildWhole(q,hWhole);oldWhole=structuralKey;}
+      if(mode==='whole'&&oldWhole!==structuralKey){buildWhole(q,hWhole);oldWhole=structuralKey;oldWindow='';}
       if(mode==='whole'&&oldWindow!==windowKey){buildWindow(z0,z1);oldWindow=windowKey;}
       if(mode==='sample'&&oldSample!==sampleKey){buildSample(q,hSample,z0,z1);oldSample=sampleKey;}
       models.whole.visible=mode==='whole';models.sample.visible=mode==='sample';
@@ -1826,6 +1873,17 @@
         for(const a of (mode==='whole'?hWhole:hSample))anchors[a.id]=p(a.x,a.y,a.z);
         fit(v,c,z0,z1,labels,cues);lastFrame=frame;
       }
+      // Reveal the abaxial locator only while looking from below. Fade
+      // through the horizon instead of changing the teacher's camera.
+      const locatorGain=mode==='whole'?T.MathUtils.smoothstep(-camera.matrixWorld.elements[9],.03,.23):0;
+      lowerLocator.opacity=.93*locatorGain;
+      for(const m of windowMark.children)if(m.userData.locatorOnly)m.visible=locatorGain>0;
+      // The whole-leaf direction symbol is not a measurement. At small
+      // projected scales only, bring its translucent shaft above a CSS
+      // pixel; leave the cone, source, endpoint and animated rings alone.
+      const shaftPixels=.028*h/(camera.top-camera.bottom),
+        shaftScale=mode==='whole'?cap(1.20/shaftPixels,1,2.5):1;
+      for(const {shaft} of plumeNodes)shaft.scale.set(shaftScale,.46,shaftScale);
       const prior=renderer.info?.render?.frame;
       if(!Number.isSafeInteger(prior)||prior<0||prior===Number.MAX_SAFE_INTEGER||
         !sameBuffer(buffer,readBuffer())||!sameSurface(surface,readSurface()))return undefined;
@@ -1857,8 +1915,19 @@
     // A core opening is not necessarily resolvable in the actual Three mesh.
     // Report the last submitted scene only if all inputs relevant to its cue
     // still agree. null is distinct from a submitted scene without a cue.
-    const directionCueDrawn=(q,viewMode,requested)=>hasPresented()&&current===q&&mode===viewMode&&
-      vapors.userData.requested===requested?vapors.visible:null;
+    const directionCueDrawn=(q,viewMode,requested)=>{
+      if(!hasPresented()||current!==q||mode!==viewMode||vapors.userData.requested!==requested)return null;
+      if(!vapors.visible)return false;
+      // The model can submit successfully without the optional glyph. Only
+      // describe an arrow when its own original shaft and tip both completed
+      // the current same-model traversal. Rings alone are not a direction.
+      // An unproven cue is not a scientifically tiny or closed pore.
+      const f=committedFrame.model,complete=mesh=>{
+        const part=f.parts.get(mesh),g=mesh.geometry,n=g.index?.count??g.attributes.position?.count??0;
+        return n>=3&&part?.start===0&&part.countDraw>=n&&f.drawn.get(mesh)?.has(null)===true;
+      };
+      return plumeNodes.some(({o,shaft,arrow})=>o.visible&&complete(shaft)&&complete(arrow))?true:null;
+    };
     const selectionUnresolved=(q,viewMode)=>hasPresented()&&current===q&&mode===viewMode&&mode==='sample'&&
       q.highlight.id==='guard-cells'&&q.highlight.visible&&!anchors['guard-cells'];
     return Object.freeze({render,project,pickTissue,selectionOccluded,selectionOutsideFrame,selectionUnresolved,directionCueDrawn,hasPresented,destroy});

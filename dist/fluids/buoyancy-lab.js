@@ -209,10 +209,20 @@
   }
   const point=e=>[e.clientX,e.clientY];
   function start(e){
-    if(!pageActive||e.button!==0||e.isPrimary===false&&turns.size===0||drag||turns.size>=2||document.hidden||!samePaint())return;
+    // A second touch over the apparatus is not a continuation of the
+    // calibrated single-contact lift. A chord on the same mouse/pen
+    // likewise ends that gesture before it can alter the reading.
+    if(drag){
+      const h=drag;
+      if((!staleGrip(e)&&e.pointerId===h.id&&(e.button!==0||e.buttons!==1))||
+         (h.type==='touch'&&e.pointerType==='touch'&&e.pointerId!==h.id))retireGrip();
+      return;
+    }
+    if(!pageActive||e.button!==0||e.isPrimary===false&&turns.size===0||turns.size>=2||document.hidden||!samePaint())return;
     const p=point(e);
     const hit=view==='side'?e.target.closest?.('[data-lift]'):!turns.size&&stage?.pick?.(p[0],p[1]);
     if(hit){
+      if(Number.isFinite(e.buttons)&&e.buttons!==1)return;
       const isSide=view==='side';
       drag={id:e.pointerId,p,bottom:q.bottom,side:isSide,rect:gripRect(isSide),owner:stage,eye:camera,
         type:e.pointerType,t:e.timeStamp,lastDelta:0};
@@ -226,10 +236,27 @@
   function sampleGrip(e,terminal=false){
     if(staleGrip(e))return;
     const d=drag;if(!d)return;
+    // The last packet is not proof that the button stayed exclusive.
+    // Do not advance a calibrated lift after an intervening chord,
+    // foreign sample or broken contact concealed in a move packet.
+    let packets;
+    try{packets=e.getCoalescedEvents?.()||[];}catch(_){retireGrip();return;}
+    if(!Array.isArray(packets)){retireGrip();return;}
+    let t=d.t;
+    const current=p=>p.pointerId===d.id&&p.pointerType===d.type&&p.isPrimary!==false&&
+      [p.timeStamp,p.clientX,p.clientY].every(Number.isFinite)&&
+      (!Number.isFinite(t)||p.timeStamp>=t)&&(p.button===0||p.button===-1)&&p.buttons===1;
+    for(const p of packets){
+      if(!current(p)){retireGrip();return;}
+      t=p.timeStamp;
+    }
+    if(packets.length&&(!Number.isFinite(e.timeStamp)||e.timeStamp<t)){retireGrip();return;}
     if(!sameGripRect(d.rect,gripRect(d.side))||d.owner!==stage||d.eye!==camera||
       !measurable(viewport)||!measurable(d.side?side:canvas)||!viewport.hasPointerCapture?.(d.id)||
       (!d.side&&stage?.canSubmit?.()!==true)||
-      e.isPrimary===false||(!terminal&&Number.isFinite(e.buttons)&&!(e.buttons&1))){
+      e.isPrimary===false||(!terminal&&((Number.isFinite(e.buttons)&&e.buttons!==1)||
+        (Number.isFinite(e.button)&&e.button!==0&&e.button!==-1)))||
+      (terminal&&Number.isFinite(e.buttons)&&e.buttons!==0)){
       retireGrip();return;
     }
     const p=point(e),[x,y,w,h]=d.rect;

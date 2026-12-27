@@ -469,13 +469,14 @@
       const signal=id==='feedback'?mesh(sensing,rod,jacket,0,0,0):round(sensing,.49,1,sensorGood,0,0,0);
       signal.name='sensor-connection-'+id;
       const station=id==='feedback'?g(sensing,'sensor-station-feedback'):null;
+      const probeSeatWidth=2.29,terminalSeatWidth=2.47;
       let signalTube,seatProbe,seatTerminal,brace,terminal,probeArm,probeBoot;
       if(station){
         const boot=satin('#3d2751',{shininess:10}),caseInk=alloy('#594665',.17);
-        seatProbe=cube(station,2.29,.64,1.17,pale,0,0,0,.10);
+        seatProbe=cube(station,probeSeatWidth,.64,1.17,pale,0,0,0,.10);
         seatProbe.name='sensor-probe-rail-saddle-feedback';
         probeArm=round(station,.38,1,steel,0,0,0);probeArm.name='sensor-probe-rail-arm-feedback';
-        seatTerminal=cube(station,2.47,.70,1.32,pale,0,0,0,.13);
+        seatTerminal=cube(station,terminalSeatWidth,.70,1.32,pale,0,0,0,.13);
         seatTerminal.name='sensor-terminal-rail-saddle-feedback';
         brace=round(station,.40,1,steel,0,0,0);brace.name='sensor-terminal-rail-arm-feedback';
         terminal=g(station,'sensor-terminal-feedback');
@@ -511,19 +512,44 @@
         readerWire=mesh(sensing,own(new T.BufferGeometry()),satin('#602b85',{shininess:12}),0,0,0);
         readerWire.name='sample-reader-signal-feedback';
       }
-      function paintReader(sample){
+      // The rear identity bars retain their original outer stock. Narrow
+      // inset mounting tongues join them to the unshifted pump case (not
+      // the access doors or the front face), keeping the two bars distinct.
+      for(let i=0;i<color.notches;i++)
+        cube(pump,.12,.50,.185,role,-2.60+i*.63,7.62,-3.0775).name='pump-rear-identity-seat-'+id+'-'+i;
+      // Only the existing virtual instrument's formatted height changes.
+      // Exact model volume and switching remain in Core. A displayed two-
+      // decimal value which could hide a dry/threshold transition gets up to
+      // six significant digits, the same scale used by the main readout.
+      function sampledHeightText(value,p){
+        const fixed=value.toFixed(2),rounded=Number(fixed);
+        if(value===rounded)return fixed;
+        const tol=8*Number.EPSILON*Math.max(1,Math.abs(value));
+        const critical=value<.01||[p.target,p.target-p.band].some(n=>Number(n.toFixed(2))===rounded);
+        if(!critical)return Math.abs(value-rounded)<=tol?fixed:'≈'+fixed;
+        if(value<.0001)return '<0.0001';
+        const compact=Number(value.toPrecision(6));
+        if(compact===rounded){
+          // Distinguish the numeric readout from its rounded display only
+          // beyond floating projection noise; never infer the relay state.
+          return (Math.abs(value-rounded)<=tol?'≈':value<rounded?'<':'>')+fixed;
+        }
+        return (Math.abs(value-compact)<=tol?'':'≈')+String(compact);
+      }
+      function paintReader(sample,p){
         if(!readerFace)return;
         const available=sample?.status==='connected'&&Number.isFinite(sample.height)&&Number.isFinite(sample.sampledAt);
         const height=available?sample.height:null,time=available?sample.sampledAt:null,status=sample?.status??'none';
         readerFace.userData={source:'sampled-controller-model',status,sampledHeightCm:height,sampledAt:time,waterlineIsNotSensorReading:true};
-        const key=[status,height,time].join('|');if(readerStamp===key)return;readerStamp=key;
+        const heightText=available?sampledHeightText(height,p):'—';
+        const key=[status,height,time,heightText].join('|');if(readerStamp===key)return;readerStamp=key;
         const c=readerMap.image.getContext('2d');
         c.fillStyle='#132f2b';c.fillRect(0,0,800,374);
         c.fillStyle='#24483e';c.fillRect(8,8,784,358);
         text(c,status==='disconnected'?'探头断线':'探头采样',400,40,57,status==='disconnected'?'#ffcfa1':'#cee5d3',730);
         c.fillStyle='#78988b';c.fillRect(25,77,750,3);c.fillRect(25,220,750,2);
         text(c,'高度',105,145,54,'#cfe1d1',165);
-        text(c,available?height.toFixed(2):'—',420,145,111,'#f8f6dc',510,mono);
+        text(c,heightText,420,145,111,'#f8f6dc',heightText.length>5?450:510,mono);
         text(c,'cm',701,145,72,'#cfe1d1',130,mono);
         text(c,'时刻',105,289,54,'#cfe1d1',165);
         text(c,available?time.toFixed(2):'—',420,289,111,'#f8f6dc',510,mono);
@@ -660,10 +686,18 @@
         probe.position.set(sp,81.88,z0);
         if(station){
           const rear=-d*.5,rx=w*.5+2.75,rz=rear-2.99;
-          seatProbe.position.set(sp,80.48,rear-.20);
+          // The two saddles share the rear rail. Shorten only their facing
+          // ends for small tanks, keeping both arm axes and outside edges fixed.
+          const braceX=w*.5-.30,terminalX=w*.5-.44,clearance=.24;
+          const probeEnd=sp+probeSeatWidth*.5,terminalStart=terminalX-terminalSeatWidth*.5;
+          const cutProbe=Math.max(0,probeEnd-(sp+braceX-clearance)*.5);
+          const cutTerminal=Math.max(0,probeEnd-cutProbe+clearance-terminalStart);
+          seatProbe.scale.x=1-cutProbe/probeSeatWidth;
+          seatProbe.position.set(sp-cutProbe*.5,80.48,rear-.20);
           segment(probeArm,[sp,80.60,rear-.44],[sp,82.28,z0+.26],.37);
-          seatTerminal.position.set(w*.5-.44,80.47,rear-.21);
-          segment(brace,[w*.5-.30,80.67,rear-.47],[rx-.19,81.63,rz+.12],.40);
+          seatTerminal.scale.x=1-cutTerminal/terminalSeatWidth;
+          seatTerminal.position.set(terminalX+cutTerminal*.5,80.47,rear-.21);
+          segment(brace,[braceX,80.67,rear-.47],[rx-.19,81.63,rz+.12],.40);
           terminal.position.set(rx,82.46,rz);
           probeBoot.position.set(sp,84.62,z0);
           // Exit both actual glands along their local axes before turning.
@@ -750,7 +784,7 @@
         const str=missing?'传感断开':q.pumpOn?(go?'泵开 · 进水':'泵开 · 无流'):'泵停';
         tank.userData={id,heightCm:q.height,areaCm2:p.area,volumeMl:q.volume,pumpOn:q.pumpOn,
           inflowRate:a,overflowRate:spill,sensor:mode,equalScale:true};
-        paintReader(q.sensor);
+        paintReader(q.sensor,p);
         if(status0===str)return;status0=str;
         const tile=signMap.image,c=tile.getContext('2d'),w=tile.width,h=tile.height;
         c.fillStyle='#f8faef';c.fillRect(0,0,w,h);

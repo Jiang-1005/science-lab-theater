@@ -61,7 +61,7 @@
     const steel=metal('#aebec0'),alloy=metal('#b5c8c6'),graphite=mat('#3a5558',{shininess:20}),
       ivory=mat('#ebefdf'),white=mat('#f7f7e9'),jade=metal('#96b7ad',.16),black=mat('#293e44',{shininess:11}),
       blue=metal('#3486a5',.22),red=metal('#cf6043',.20),copper=metal('#c77d44',.38),brass=metal('#ccb077',.30),
-      amber=metal('#e89349',.17),fieldBlue=flat('#287c83',{transparent:true,opacity:.37,depthWrite:false});
+      amber=metal('#e89349',.17),fieldBlue=flat('#106970',{transparent:true,opacity:.94,depthWrite:false});
     // Adjacent enamel bands stay distinguishable at the original zoom.
     // These are symbolic packs, not individually resolved layers of wire.
     const copperBundle=mat('#ffffff',{vertexColors:true,reflectivity:.25,envMap:reflections,combine:T.MixOperation}),
@@ -560,9 +560,12 @@
       const cue=mesh(sled,keep(new T.ExtrudeGeometry(tr,{depth:.026,bevelEnabled:false})),amber,0,.825,s*2.909);cue.name='rail-distance-index';
       if(s<0)cue.rotation.y=PI;
     }
-    const FArrows=[],fieldStrokes=[],headRadius=.113,headHeight=.294;
-    const headEnvelope=Math.hypot(headRadius,headHeight*.5);
-    for(const [ang,extent] of [[.17,3.5],[.17+PI,3.5],[HALF+.22,3.1],[3*HALF+.22,3.1]]){
+    const FArrows=[],fieldStrokes=[],headRadius=.35,headHeight=1.72;
+    // Keep the original guide framing. Each cone lies within .55 of its
+    // stroke, inside the existing .90 view margin at normal zoom.
+    const frameT=.53,framePad=Math.hypot(.113,.147);
+    // Place the two near markers clear of the handle in the teaching view.
+    for(const [ang,extent,t=frameT] of [[.17,3.5],[.17+PI,3.5,.425],[HALF+.22,3.1,.69],[3*HALF+.22,3.1]]){
       const rad=(x,r)=>new T.Vector3(x,Math.cos(ang)*r,Math.sin(ang)*r);
       const curve=new T.CubicBezierCurve3(rad(.02,.16),rad(-5.9,extent*1.58),rad(BAR+5.9,extent*1.58),rad(BAR-.02,.16));
       const points=curve.getPoints(80);fieldStrokes.push(points);
@@ -570,7 +573,8 @@
       const line=place(field,new T.Line(geo,keep(new T.LineDashedMaterial({color:'#438990',transparent:true,opacity:.58,depthWrite:false,dashSize:.15,gapSize:.14}))));
       line.computeLineDistances();line.name='schematic-field-line';
       const head=mesh(field,keep(new T.ConeGeometry(headRadius,headHeight,16)),fieldBlue);head.name='field-direction';
-      FArrows.push({head,curve,centre:curve.getPoint(.53)});
+      head.position.copy(curve.getPoint(t));
+      FArrows.push({head,tangent:curve.getTangent(t),framePoint:curve.getPoint(frameT)});
     }
     // The four return loops are local sketches around the bar. At most rail
     // positions none goes through the demonstrator's coil; show one additional
@@ -622,8 +626,8 @@
         x.bottom.geometry=bottomLetters[L];x.group.userData={pole:L};
       }
       const up=new T.Vector3(0,1,0);
-      for(const {head,curve,centre} of FArrows){
-        head.position.copy(centre);head.quaternion.setFromUnitVectors(up,curve.getTangent(.53).multiplyScalar(p));
+      for(const {head,tangent} of FArrows){
+        head.quaternion.setFromUnitVectors(up,tangent.clone().multiplyScalar(p));
       }
       field.userData.direction=p>0?'front-N-to-back-S':'back-N-to-front-S';
     }
@@ -701,6 +705,7 @@
     stamp.lineTo(-.588,.112);stamp.closePath();
     const signMark=keep(new T.ShapeGeometry(stamp)),inkSign=flat('#1b5d69');
     const pin=mat('#ae3820',{shininess:26,specular:'#c99f80'}),needleBlack=mat('#394c4c',{shininess:8});
+    const needlePivotSleeve=receiver(.143,.072,.055,.004);
     for(const s of [-1,1]){
       const station=group(panel,'meter-face',0,0,s*.821);station.rotation.y=s>0?0:PI;
       // Seat the printed card directly on the existing casing. The old
@@ -741,6 +746,13 @@
       // signed-pointer geometry are retained.
       const protect=block(station,dialW,dialH,.024,flat('#f9fff5',{transparent:true,opacity:.060,depthWrite:false}),0,0,.191);
       protect.name='meter-protective-glass';protect.renderOrder=23;
+      // Carry the original raised needle and its separate caps on a real
+      // bored, seated bearing and coaxial rotating arbor. The small sleeve
+      // ends behind the formed blade; the shaft is within the lower cap,
+      // not the protective glass. Preserve blade shape and calibrated angle.
+      const pivotSeat=mesh(station,needlePivotSleeve,graphite,0,dialPivot,.0115);
+      pivotSeat.rotation.x=HALF;pivotSeat.name='meter-needle-pivot-sleeve';
+      cy(n,.061,.123,steel,0,0,-.0135,'z').name='meter-needle-rotating-arbor';
       needles.push(n);
     }
     let prior=null,width=1,height=1,dead=false,lastView='orbit',metadata=null;
@@ -831,8 +843,7 @@
         minY=Math.min(minY,v+y0-pad);maxY=Math.max(maxY,v+y1+pad);
       }
       for(const stroke of fieldStrokes)for(const p of stroke)fieldPoint(p);
-      // Reversing an arrow is still inside its small rotation envelope.
-      for(const {centre} of FArrows)fieldPoint(centre,headEnvelope);
+      for(const {framePoint} of FArrows)fieldPoint(framePoint,framePad);
       const x=(minX+maxX)*.5,y=(minY+maxY)*.5;
       centre.set(m[0]*x+m[1]*y,m[4]*x+m[5]*y,m[8]*x+m[9]*y);camera.position.add(centre);
       camera.updateMatrixWorld(true);camera.getWorldDirection(front);shadow.visible=front.y<-.038;

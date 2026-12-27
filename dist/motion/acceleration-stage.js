@@ -227,9 +227,91 @@
       const round=keep(new T.CylinderGeometry(.038,.038,.009,28)),
             lozenge=keep(new T.CylinderGeometry(.045,.045,.009,4));
       lozenge.rotateY(PI/2);
+      // These passive observation markers slide on the existing groove.
+      // Open the old solid saddle along its full X length, retaining the
+      // physical marks and a fine clearance around the actual groove.
+      // The two interior fixed risers bend behind both moving channels instead
+      // of occupying the saddle when an observation lands at a riser.
+      function readerStock(profile,length,z0,y0){
+        const shape=new T.Shape();
+        profile.forEach(([z,y],i)=>i?shape.lineTo(z-z0,y-y0):shape.moveTo(z-z0,y-y0));
+        shape.closePath();
+        const geo=keep(new T.ExtrudeGeometry(shape,{depth:length,bevelEnabled:false,curveSegments:1,steps:1}));
+        geo.translate(0,0,-length/2);geo.rotateY(-HALF);return geo;
+      }
+      function clearReaderShoe(){
+        // Cut the through-channel from the exact original rounded stock.
+        // Preserve every exterior surface outside the removed volume;
+        // only the three new internal faces form the actual guide clearance.
+        const stock=box(new T.Group(),.042,.023,.014,dark,0,0,0,.002).geometry,
+          p=stock.attributes.position,n=stock.attributes.normal,ix=stock.index.array,
+          lo=-.00705,hi=.00705,back=-.0025,positions=[],normals=[],faces=[];
+        for(let i=0;i<ix.length;i+=3)faces.push(Array.from(ix.slice(i,i+3)).map(j=>({
+          p:new T.Vector3().fromBufferAttribute(p,j),n:new T.Vector3().fromBufferAttribute(n,j)
+        })));
+        function clip(poly,axis,limit,above){
+          const out=[],inside=v=>above?v.p.getComponent(axis)>=limit:v.p.getComponent(axis)<=limit;
+          for(let i=0;i<poly.length;i++){
+            const a=poly[i],b=poly[(i+1)%poly.length],pa=inside(a),pb=inside(b);
+            if(pa)out.push(a);
+            if(pa!==pb){
+              const t=(limit-a.p.getComponent(axis))/(b.p.getComponent(axis)-a.p.getComponent(axis)),
+                q=a.p.clone().lerp(b.p,t);
+              q.setComponent(axis,limit);out.push({p:q,n:a.n.clone().lerp(b.n,t).normalize()});
+            }
+          }
+          return out.filter((v,i)=>v.p.distanceToSquared(out[(i+out.length-1)%out.length].p)>1e-24);
+        }
+        function emit(a,b,c,normal=null){
+          const cross=b.p.clone().sub(a.p).cross(c.p.clone().sub(a.p));
+          if(cross.lengthSq()<1e-24)return;
+          if(normal&&cross.dot(normal)<0)[b,c]=[c,b];
+          for(const v of [a,b,c]){positions.push(...v.p.toArray());normals.push(...(normal||v.n).toArray());}
+        }
+        function fan(poly){for(let i=1;i+1<poly.length;i++)emit(poly[0],poly[i],poly[i+1]);}
+        for(const f of faces){
+          const lower=clip(f,1,lo,false),upper=clip(f,1,hi,true),
+            middle=clip(clip(f,1,lo,true),1,hi,false);
+          // Split both retained end regions at the same plane, so seams
+          // between removed and retained triangles have matching vertices.
+          for(const poly of [lower,upper]){
+            fan(clip(poly,2,back,false));fan(clip(poly,2,back,true));
+          }
+          fan(clip(middle,2,back,true));
+        }
+        function section(axis,limit,u,v){
+          const points=new Map(),add=q=>points.set(q.toArray().map(x=>Math.round(x*1e10)).join(','),q);
+          for(const f of faces)for(let j=0;j<3;j++){
+            const a=f[j].p,b=f[(j+1)%3].p,da=a.getComponent(axis)-limit,db=b.getComponent(axis)-limit;
+            if(Math.abs(da)<1e-12)add(a.clone().setComponent(axis,limit));
+            if(da*db<0)add(a.clone().lerp(b,da/(da-db)).setComponent(axis,limit));
+          }
+          const ps=[...points.values()],center=ps.reduce((c,q)=>c.add(q),new T.Vector3()).multiplyScalar(1/ps.length);
+          ps.sort((a,b)=>Math.atan2(a.getComponent(v)-center.getComponent(v),a.getComponent(u)-center.getComponent(u))-
+            Math.atan2(b.getComponent(v)-center.getComponent(v),b.getComponent(u)-center.getComponent(u)));
+          return ps.map(p=>({p,n:new T.Vector3()}));
+        }
+        function cap(poly,normal){
+          const center={p:poly.reduce((q,v)=>q.add(v.p),new T.Vector3()).multiplyScalar(1/poly.length),n:normal};
+          for(let i=0;i<poly.length;i++)emit(center,poly[i],poly[(i+1)%poly.length],normal);
+        }
+        cap(clip(section(1,lo,0,2),2,back,false),new T.Vector3(0,1,0));
+        cap(clip(section(1,hi,0,2),2,back,false),new T.Vector3(0,-1,0));
+        cap(clip(clip(section(2,back,0,1),1,lo,true),1,hi,false),new T.Vector3(0,0,-1));
+        const geo=keep(new T.BufferGeometry());geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+        geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
+      }
+      const shoeStock=clearReaderShoe(),
+      supportStock=readerStock([
+        [.243,-.159],[.244,-.158],[.260,-.158],[.261,-.159],[.261,-.162],
+        [.235,-.188],[.235,-.311],[.234,-.312],[.218,-.312],[.217,-.311],
+        [.217,-.188],[.243,-.162]
+      ],.022,.252,-.235);
       for(const s of [-1,1]){
         for(const x of [-.105,1.31,2.69,4.105]){
-          box(base,.022,.154,.018,cadet,x,-.235,s*.252,.003).name='reader-support';
+          if(x<0||x>F){box(base,.022,.154,.018,cadet,x,-.235,s*.252,.003).name='reader-support';continue;}
+          const support=mesh(base,supportStock,cadet,x,-.235,s*.252);
+          support.name='reader-support';support.scale.z=s;
         }
         [0,1].forEach((i)=>{
           // Keep even the proud white index inboard of the existing
@@ -237,7 +319,8 @@
           const y=-.207-.095*i,z=.251;
           box(base,4.25,.013,.014,silver,CC,y,s*(z-.012),.002).name='reader-groove';
           const grip=group(base,'reader-'+(i?'two':'one'),0,y,s*(z-.003));
-          box(grip,.042,.023,.014,dark,0,0,s*.001,.002).name='reader-saddle';
+          const saddle=mesh(grip,shoeStock,dark,0,0,s*.001);
+          saddle.name='reader-saddle';saddle.scale.z=s;
           const badge=mesh(grip,i?lozenge:round,tone[0],0,0,s*.012);
           badge.rotation.x=s*HALF;badge.name=i?'second-diamond':'first-round';
           const line=box(grip,.004,.029,.0018,white,0,.009,s*.017,.0004);
@@ -855,12 +938,25 @@
       const bodyL=body.l-x,bodyR=body.r-x,bodyB=body.b-y,bodyT=body.t-y;
       const forceY=clamp(Math.max(topY+.64*H+.012,bodyT+halfH+gap),-b+1.67*H,b-.51*H-.009);
       const speedY=clamp(Math.min(bottomY-.64*H-.012,bodyB-halfH-gap),-b+.51*H+.009,forceY-1.15*H);
+      // The scale and both optional readers sit below the car. Project one
+      // transverse section in the actual camera (including a frozen drag).
+      const rail=active.length&&projectedBox(0,0,shownMarks?-.350:-.170,.002,-.271,.271);
       for(const a of Object.values(arrows)){
         if(!a.active.visible)continue;
         local.copy(a.end).add(VF.position).applyMatrix4(camera.matrixWorldInverse);
         const lx=-r+halfL+.016,rx=r-halfL-.016;
         local.x=clamp(local.x,lx,rx);
         local.y=a.name==='force'?forceY:speedY;
+        // Bound only the rail segment under this caption, not the full
+        // diagonal track. For an end-on view all stations share a column.
+        const endOn=Math.abs(m[0])<1e-8,reach=halfL+gap;
+        const u=endOn?-.15:clamp((local.x-reach-rail.r)/m[0],-.15,4.15);
+        const v=endOn?4.15:clamp((local.x+reach-rail.l)/m[0],-.15,4.15);
+        const edge=b-.51*H-.009;
+        if(a===arrows.force)
+          local.y=Math.max(local.y,Math.min(edge,rail.t+Math.max(m[1]*u,m[1]*v)+gap+halfH));
+        else
+          local.y=Math.min(local.y,Math.max(-edge,rail.b+Math.min(m[1]*u,m[1]*v)-gap-halfH));
         // Zoom can remove the outside vertical gutter. In that case use the
         // nearest available lateral gutter rather than painting over a wheel.
         if(local.y-halfH<bodyT+gap&&local.y+halfH>bodyB-gap&&local.x+halfL>bodyL-gap&&local.x-halfL<bodyR+gap){

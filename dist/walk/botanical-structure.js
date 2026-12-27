@@ -142,7 +142,22 @@ function build(T,group,{w=9.4,d=6.8}={}){
  for(let j=0;j<6;j++){
   const a=-1.86+j*.62,b=a+.62;
   bar(root,[a,3.00,Z+.14],[a,2.76,Z+1.32],.048,.064,m.frame);
-  pane([a+.035,3.00,Z+.16],[a+.035,2.77,Z+1.28],[b-.032,2.77,Z+1.28],[b-.032,3.00,Z+.16],j);
+  const canopy=pane([a+.035,3.00,Z+.16],[a+.035,2.77,Z+1.28],[b-.032,2.77,Z+1.28],[b-.032,3.00,Z+.16],j);
+  // Only these six entrance canopy lights get a true closed 8 mm
+  // section. Their existing outer face, bearings in the two rails,
+  // open lateral seams and locally sorted FrontSide finish stay put.
+  // A visitor beneath sees the inward face, never two blended broad faces.
+  const outer=canopy.geometry,positions=outer.getAttribute('position'),normal=new T.Vector3().fromBufferAttribute(outer.getAttribute('normal'),0),points=[],faces=[0,1,2,0,2,3,4,6,5,4,7,6];
+  for(let layer=0;layer<2;layer++)for(let i=0;i<4;i++){
+   const p=new T.Vector3().fromBufferAttribute(positions,i);
+   if(layer)p.addScaledVector(normal,-glassEdgeThickness);
+   points.push(...p.toArray());
+  }
+  for(let i=0;i<4;i++){const k=(i+1)%4;faces.push(i,i+4,k,k,i+4,k+4);}
+  const solid=new T.BufferGeometry();
+  solid.setAttribute('position',new T.Float32BufferAttribute(points,3));solid.setIndex(faces);
+  const closed=solid.toNonIndexed();solid.dispose();closed.computeVertexNormals();
+  canopy.geometry=closed;outer.dispose();
  }
  bar(root,[1.86,3.00,Z+.14],[1.86,2.76,Z+1.32],.048,.064,m.frame);
  // Name the building on the actual fascia so the canopy never hides its own sign at eye level.

@@ -5,6 +5,9 @@ const $=k=>document.getElementById('lv-'+k), el={lab:$('lab'),canvas:$('canvas')
 if(!C||!V||!S||!N){el.error.hidden=false;el.error.textContent='教具文件未加载完整，刷新后再试。';return;}
 const fields={aMass:$('a-mass'),aPosition:$('a-position'),bMass:$('b-mass'),bPosition:$('b-position'),cEnabled:$('c-enabled'),cMass:$('c-mass'),cPosition:$('c-position'),g:$('g')};
 const initialCamera={...S.defaultCamera,allowCrop:false};
+const gravityCamera={...initialCamera,azimuth:291,elevation:12};
+const samePose=(a,b)=>a.azimuth===b.azimuth&&a.elevation===b.elevation&&a.zoom===b.zoom&&a.allowCrop===b.allowCrop;
+let untouchedHome=true,gravityPoseOwned=false,lastGravity=$('gravity').checked;
 let solution=C.solve(),lastDraft=V.draft(solution), camera={...initialCamera},view='orbit',mode='orbit',activeLoad='a', liveMsg='';
 // Frame the last edited or handled carriage only on an explicit zoom or
 // successful Apply. A live drag must slide against a fixed scale, not move
@@ -185,7 +188,8 @@ function setMode(next){
 function beginCamera(){
   if(!I||!stage)return null;
   return I.mount(el.canvas,{
-    stage,defaultCamera:initialCamera,stepCm:.1,getCamera:()=>camera,onCamera:next=>{camera=next;rememberFocus();liveMsg='';renderScene();},
+    stage,defaultCamera:initialCamera,stepCm:.1,getCamera:()=>camera,onCamera:next=>{untouchedHome=gravityPoseOwned=false;camera=next;rememberFocus();liveMsg='';renderScene();},
+    onReset:()=>{untouchedHome=true;gravityPoseOwned=false;},
     getMode:()=>!stage||document.hidden||view!=='orbit'||frameResized()||mode==='move'&&dirty()?null:mode,
     getSelected:()=>activeLoad,getPosition:id=>solution.loads[id]?.position,
     getExactPosition:id=>solution.paramsExact.loads[id]?.position,
@@ -246,7 +250,23 @@ function applyBTrial(mode){
 }
 $('b-try')?.addEventListener('click',()=>applyBTrial('mass'));
 $('b-pos-try')?.addEventListener('click',()=>applyBTrial('position'));
-$('gravity').addEventListener('change',()=>{if(mode==='move')interaction?.cancel(false);renderScene();});
+$('gravity').addEventListener('change',()=>{
+  const shown=$('gravity').checked,changed=shown!==lastGravity,held=interaction?.hasPointers();
+  lastGravity=shown;
+  if(mode==='move')interaction?.cancel(false);
+  // Change the sightline only on an explicit reveal from the untouched
+  // overview. Never take a camera away from a manual turn, zoom or grab.
+  if(changed){
+    if(held){untouchedHome=gravityPoseOwned=false;}
+    else if(shown&&stage&&interaction&&view==='orbit'&&mode==='orbit'&&!document.hidden&&!frameResized()&&untouchedHome&&samePose(camera,initialCamera)){
+      camera={...gravityCamera};gravityPoseOwned=true;
+    }else if(!shown&&gravityPoseOwned){
+      if(samePose(camera,gravityCamera))camera={...initialCamera};
+      gravityPoseOwned=false;
+    }
+  }
+  renderScene();
+});
 $('orbit').addEventListener('click',()=>setView('orbit'));
 $('front').addEventListener('click',()=>setView('front'));
 $('op-orbit').addEventListener('click',()=>setMode('orbit'));

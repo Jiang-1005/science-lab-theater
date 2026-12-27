@@ -133,7 +133,14 @@
       if(want!==a.preview){a.preview=want;paint();}
     }
     e.preventDefault();
-    if(up){const final=a.preview;dropIncidence(false);if(final!==q)accept(final,'');else paint();}
+    if(up){
+      // A final preview can have queued its own new projection/beam draw.
+      // It may not become the exact committed angle until that real frame
+      // has also submitted the same original physical target.
+      if(scene)cancelAnimationFrame(scene);draw();
+      if(incidenceHeld!==a||!a.m.valid?.())return;
+      const final=a.preview;dropIncidence(false);if(final!==q)accept(final,'');else paint();
+    }
   }
   canvas.addEventListener('pointerdown',startIncidence);
   canvas.addEventListener('pointermove',e=>moveIncidence(e,false));
@@ -155,6 +162,9 @@
     scene=0;if(!stage||document.hidden)return;
     try{
       if(stage.render({solution:viewed(),camera,view,scaleAt:incidenceHeld?.start.angle??q.angle,showAngles:true,showNormal:true})===false){fallback();return;}
+      // Retire a failed physical preview on the actual frame itself. A
+      // subsequent restored frame cannot revive this gesture or commit it.
+      if(incidenceHeld&&!incidenceHeld.m.valid?.()){dropIncidence();return;}
       presentedGaugeView=view;
       note('angle-read',view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'');
     }catch(e){console.warn('Could not render optical scene.',e);fallback();}

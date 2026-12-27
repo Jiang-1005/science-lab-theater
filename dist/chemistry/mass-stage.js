@@ -145,6 +145,57 @@
       if(!r)o.scale.set(w,h,d);
       return o;
     }
+    // A tilted display's enclosure has a diagonal rear bearing face. Make
+    // the existing aluminium support follow that actual triangulated face;
+    // preserve its original foot, footprint and the uncovered inner toe.
+    function displayShoe(g,panel,housing,x,side,material){
+      panel.updateMatrix();housing.updateMatrix();
+      const matrix=new T.Matrix4().multiplyMatrices(panel.matrix,housing.matrix),
+        p=housing.geometry.attributes.position,I=housing.geometry.index,points=[];
+      for(let i=0;i<I.count;i+=3){
+        const tri=[0,1,2].map(k=>new T.Vector3().fromBufferAttribute(p,I.getX(i+k)).applyMatrix4(matrix));
+        for(let j=0;j<3;j++){
+          const a=tri[j],b=tri[(j+1)%3];
+          if(Math.abs(a.x-x)<1e-9)points.push([side*a.z,a.y]);
+          if((a.x-x)*(b.x-x)<0){
+            const t=(x-a.x)/(b.x-a.x);
+            points.push([side*(a.z+(b.z-a.z)*t),a.y+(b.y-a.y)*t]);
+          }
+        }
+      }
+      const unique=new Map();
+      for(const p of points)unique.set(p.map(a=>Math.round(a*1e8)).join(','),p);
+      const sorted=[...unique.values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1]),lower=[];
+      const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      for(const p of sorted){
+        while(lower.length>1&&cross(lower.at(-2),lower.at(-1),p)<=1e-9)lower.pop();
+        lower.push(p);
+      }
+      const z=4.685,half=.38,bottom=.29,toeTop=.90,front=z+half,rear=z-half,
+        start=Math.max(rear,lower[0]?.[0]??Infinity),end=Math.min(front,lower.at(-1)?.[0]??-Infinity);
+      const height=d=>{
+        for(let i=1;i<lower.length;i++)if(d<=lower[i][0]){
+          const [a,y]=lower[i-1],[b,h]=lower[i];return y+(h-y)*(d-a)/(b-a);
+        }
+        return lower.at(-1)?.[1];
+      };
+      if(!Number.isFinite(start)||!Number.isFinite(end)||!(start<end)||end!==front)
+        throw new Error('The original display bearing profile is unavailable');
+      // The integral toe remains the original .90 high until the beginning
+      // of the housing. The very small contact allowance is hidden in the
+      // rear casing, never the display's face or its painted window.
+      const roof=[[start,height(start)+.001],
+        ...lower.filter(p=>start<p[0]&&p[0]<end).map(([z,y])=>[z,y+.001]),
+        [end,height(end)+.001]];
+      const contour=[[rear,bottom],[front,bottom],...roof.reverse(),
+        ...(start>rear?[[start,toeTop],[rear,toeTop]]:[])],shape=new T.Shape();
+      contour.forEach(([u,v],i)=>i?shape.lineTo(-side*(u-z),v-.595):shape.moveTo(-side*(u-z),v-.595));
+      shape.closePath();
+      const geo=new T.ExtrudeGeometry(shape,{depth:.33,steps:1,curveSegments:1,bevelEnabled:false});
+      geo.translate(0,0,-.165);geo.rotateY(HALF);
+      const o=mesh(g,geo,material,x,.595,side*z);o.name='display-bearing-shoe';
+      return o;
+    }
     function disc(g,r,h,m,x,y,z){
       const o=mesh(g,cy,m,x,y,z);o.scale.set(r,h,r);return o;
     }
@@ -401,7 +452,12 @@
       for(const x of [-4.20,4.20])for(const z of [-3.99,3.99])fastener(g,x,.765,z,.123);
       // Linked zero/reference key on the original balance deck. A/B samples have
       // the same observation instant; this is a simulated weighing display.
-      const linked=group(g,'linked-zero-'+key,key==='open'?-3.00:3.00,.827,3.47);
+      // At the first lower orbit step (24°) the LCD used to cover the
+      // lower legend. Seat the entire pocket above the deck, including
+      // its .048 stroke. The fixed pedestal is not part of the pickable key.
+      const keyX=key==='open'?-3:3,deckTop=.670+.211*.5,pedestalH=.30;
+      if(!host)box(g,2.02,pedestalH,1.13,aluminium,keyX,deckTop+pedestalH*.5,3.47,.038).name='zero-key-pedestal-'+key;
+      const linked=group(g,'linked-zero-'+key,keyX,host ? .827 : deckTop+pedestalH+.074,3.47);
       const surround=mesh(linked,zeroKeyPocket(),ink);surround.name='zero-key-bezel-'+key;
       const boot=box(linked,1.93,.072,1.046,rubber,0,.058,0,.035);boot.name='zero-key-bellows-'+key;
       const thumb=box(linked,1.83,.148,1.00,white,0,.168,0,.060);thumb.name='zero-key-cap-'+key;
@@ -425,8 +481,8 @@
         const faceGroup=group(g,'display-'+key+'-'+side,0,.915,side*5.018);
         faceGroup.rotation.y=side===1?0:PI;
         faceGroup.rotation.x=side===1?-.615:.615;
-        for(const x of [-3.02,3.02])box(g,.33,.61,.76,aluminium,x,.595,side*4.685,.042);
-        box(faceGroup,8.42,1.49,.385,skin,0,0,0,.124);
+        const housing=box(faceGroup,8.42,1.49,.385,skin,0,0,0,.124);
+        for(const x of [-3.02,3.02])displayShoe(g,faceGroup,housing,x,side,aluminium);
         box(faceGroup,8.16,1.37,.167,ink,0,0,.200,.072);
         displayPlanes.push(face(faceGroup,7.94,1.24,read,0,0,.287));
         for(const x of [-4.12,4.12])box(faceGroup,.090,.372,.049,steel,x,0,.226,.022);
@@ -756,7 +812,22 @@
         active.name='stoich-reacted-'+j;remaining.name='stoich-remaining-'+j;
         return {active,remaining};
       });
-      const rail=box(board,RL+.38,.126,.078,steel,RX+RL*.5,HANDLE_Y,.195,.023);rail.name='stoich-handle-rail';
+      // A real T-section: seat on the existing deck, use a narrow stem
+      // and a beveled crown. The moving shoes engage under the crown;
+      // the original front handle remains an independent solid.
+      function extrudeGuide(parent,profile,length,material,x,y,name){
+        const shape=new T.Shape();
+        for(const [i,[u,v]] of profile.entries())i?shape.lineTo(u,v):shape.moveTo(u,v);
+        shape.closePath();
+        const geo=new T.ExtrudeGeometry(shape,{depth:length,bevelEnabled:false,curveSegments:1});
+        geo.applyMatrix4(new T.Matrix4().set(0,0,1,-length/2, 1,0,0,0, 0,1,0,0, 0,0,0,1));
+        const part=mesh(parent,geo,material,x,y,0);part.name=name;return part;
+      }
+      const railProfile=[[-.047,.142],[.047,.142],[.052,.147],[.052,.156],[.047,.161],
+        [.031,.161],[.031,.179],[.058,.179],[.063,.184],[.063,.198],[.058,.203],
+        [-.058,.203],[-.063,.198],[-.063,.184],[-.058,.179],[-.031,.179],[-.031,.161],
+        [-.047,.161],[-.052,.156],[-.052,.147]];
+      extrudeGuide(board,railProfile,RL+.38,steel,RX+RL*.5,HANDLE_Y,'stoich-handle-rail');
       // The large hand grip sweeps past this station long before the
       // final extent. Align the actual stop with the narrow reading link
       // in the clear band between the lower row and hand grip instead.
@@ -771,6 +842,13 @@
       }
       const grip=group(carriage,'stoich-grip',0,HANDLE_Y,0),body=box(grip,1.73,1.63,.24,teal,0,0,.325,.137);
       body.name='stoich-slider-handle';
+      // Shoes are physical moving carriage parts, not extra hand targets.
+      // Their hooks leave the stem/head clear while their top faces seat
+      // against the original knob's flat rear face.
+      const guides=group(carriage,'stoich-slider-guide-shoes',0,HANDLE_Y,0),
+        shoeProfile=[[.038,.164],[.080,.164],[.128,.166],[.132,.171],[.132,.205],
+          [.069,.205],[.067,.201],[.067,.175],[.038,.175],[.035,.172],[.035,.167]];
+      for(const side of [-1,1])extrudeGuide(guides,shoeProfile.map(([y,z])=>[side*y,z]),1.73,dark,0,0,'stoich-guide-hook-'+side);
       for(const x of [-.23,-.116,0,.116,.23])box(grip,.035,.57,.023,linen,x,0,.450,.012);
       const screw=dark;
       for(const x of [-5.13,5.13])for(const y of [-2.64,1.58]){
@@ -797,7 +875,7 @@
           else framePoints.push(v);
         }
       });
-      return {base,board,boardMap,rows,carriage,grip,stop,occluders,framePoints,scale:null,dim:null};
+      return {base,board,boardMap,rows,carriage,grip,guides,stop,occluders,framePoints,scale:null,dim:null};
     }
     function rulerPrint(scale){
       const im=rule.boardMap.image,c=im.getContext('2d'),ww=im.width,hh=im.height;
@@ -848,7 +926,7 @@
       // stop's left face. The reading line centre and all scale ticks
       // still represent the original exact reaction extent.
       rule.stop.position.x=RX+q.maxExtent*factor+READING_THICKNESS*.5+STOP_WIDTH*.5;
-      const dim=q.maxExtent===0;rule.grip.visible=!dim;rule.stop.visible=!dim;
+      const dim=q.maxExtent===0;rule.grip.visible=!dim;rule.guides.visible=!dim;rule.stop.visible=!dim;
     }
     function frameRule(r){
       const target=rule.board.localToWorld(rulePos.set(0,-.43,.1)).toArray(),s=orbit.pose({azimuth:finite(r?.azimuth,0),elevation:finite(r?.elevation,27.5)},target,27);

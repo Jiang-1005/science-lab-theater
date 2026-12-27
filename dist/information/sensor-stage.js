@@ -152,8 +152,11 @@
     for (const z of [slotZ-.24,slotZ+.24])
       box('data-chase-bronze',rail,slotW-.20,.042,.051,.020,warm,slotMid,.119,z);
     for (const x of [-3.97,-2.65,-1.33,-.01,1.31,2.63]) {
-      link('signal-right-chevron',rail,[x-.09,.135,slotZ-.095],[x+.065,.135,slotZ],.018,silver);
-      link('signal-right-chevron',rail,[x+.065,.135,slotZ],[x-.09,.135,slotZ+.095],.018,silver);
+      // Keep both arms legible on the real dark groove at the original
+      // low front view. The relief still seats within the groove, not on
+      // its bronze sides, and the same packet path crosses above it.
+      link('signal-right-chevron',rail,[x-.17,.142,slotZ-.126],[x+.13,.142,slotZ],.036,silver);
+      link('signal-right-chevron',rail,[x+.13,.142,slotZ],[x-.17,.142,slotZ+.126],.036,silver);
     }
     const source=group('sensor-source',station,[-6.72,0,-.70]);
     source.userData.kind='simulated-temperature-sensor';

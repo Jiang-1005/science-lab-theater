@@ -8,6 +8,8 @@
   value.setAttribute('aria-hidden','true');value.setAttribute('aria-live','off');
   const make=(tag,text,cls)=>{const n=d.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const button=(text,action,val,aria)=>{const b=make('button',text);b.type='button';if(aria)b.setAttribute('aria-label',aria);b.addEventListener('click',()=>onAction(action,typeof val==='function'?val():val));return b;};
+  const play=button('折叠','fold-play',null,'自动折叠正方体');
+  play.className='cube-fold-play';play.disabled=true;
   const mode=button('拼摆','mode',()=>current?.mode==='workshop'?'demo':'workshop','自由拼摆与固定演示切换');
   mode.className='cube-workshop-toggle';
   const area=make('div',undefined,'cube-workshop-controls');area.hidden=true;
@@ -36,9 +38,21 @@
   const journal=make('details'),jsummary=make('summary','手记 0/6'),list=make('ol',undefined,'cube-workshop-records'),clear=button('清空手记','clear-history');
   journal.append(jsummary,list,clear);
   area.append(tools,note,keyboard,compare,checkRow,journal);
-  let angle=0,current=null,historyKey='',nearActive=false,nearReady=false;
+  let angle=0,current=null,historyKey='',nearActive=false,nearReady=false,playAvailable=false,playing=false,playTarget=null;
   const setText=(n,s)=>{if(n.textContent!==s)n.textContent=s;};
   function showMessage(text){setText(note,text||'');}
+  function paintPlay(){
+   const workshop=current?.mode==='workshop',unfold=angle===90||angle>0&&playTarget===0;
+   if(label.hidden===workshop)label.hidden=!workshop;if(play.hidden!==workshop)play.hidden=workshop;
+   const disabled=workshop||!playAvailable;if(play.disabled!==disabled)play.disabled=disabled;
+   setText(play,playing?'暂停':unfold?'展开':'折叠');
+   const aria=playing?'暂停自动折展':unfold?'自动展开正方体':'自动折叠正方体';
+   if(play.getAttribute('aria-label')!==aria)play.setAttribute('aria-label',aria);
+   if(play.getAttribute('aria-pressed')!==String(playing))play.setAttribute('aria-pressed',String(playing));
+  }
+  function setPlayback(available,running,target=null){
+   playAvailable=available===true;playing=running===true;playTarget=target;paintPlay();
+  }
   function update(s={}){
    const n=s.angleDegrees;if(!Number.isFinite(n))return;
    current=s;
@@ -46,7 +60,7 @@
    angle=n>=90?90:Math.max(0,Math.floor(n));
    if(Number(input.value)!==angle)input.value=String(angle);
    const text=angle+'°';if(value.textContent!==text){value.textContent=text;input.setAttribute('aria-valuetext',angle+' 度');}
-   const active=s.mode==='workshop';area.hidden=!active;
+   const active=s.mode==='workshop';area.hidden=!active;paintPlay();
    // The default demonstration owns just its original slider and one
    // mode entry. A dormant workshop must not add hidden controls/text.
    if(active&&!el.contains(area))el.append(area);
@@ -74,7 +88,26 @@
    const key=JSON.stringify(s.history);
    if(key!==historyKey){historyKey=key;list.replaceChildren(...s.history.map(row=>{
       const n=make('li','布局 '+row.layoutNumber+' · '+row.pair.join('、')+'：猜'+(row.prediction==='adjacent'?'相邻':'相对')+'，折后'+(row.verdict==='adjacent'?'相邻':'相对'));
-      n.setAttribute('data-cube-layout',row.faces.map(f=>f.id+':'+f.x+','+f.y).join(';'));return n;
+      n.setAttribute('data-cube-layout',row.faces.map(f=>f.id+':'+f.x+','+f.y).join(';'));
+      // Show the saved six labelled squares, never the current folded scene.
+      const ns='http://www.w3.org/2000/svg',palette=['#f1eadc','#dceddd','#f6e2ce','#dcebed','#ebdfeb','#e4e9f7'],
+       l=Math.min(...row.faces.map(f=>f.x)),r=Math.max(...row.faces.map(f=>f.x)),
+       t=Math.min(...row.faces.map(f=>f.y)),b=Math.max(...row.faces.map(f=>f.y)),w=r-l+1,h=b-t+1,
+       svg=(tag,attrs)=>{const o=d.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))o.setAttribute(k,String(v));return o;};
+      const diagram=svg('svg',{'data-net-history-layout':row.layoutNumber,role:'img',
+       'aria-label':'保存布局 '+row.layoutNumber+'：'+row.faces.map(f=>f.id+'（'+f.x+'，'+f.y+'）').join('；'),
+       viewBox:'0 0 '+(w*32)+' '+(h*32),width:w*30,height:h*30,
+       style:'display:block;max-width:100%;height:auto;flex:none;margin:.18em 0'});
+      for(const f of row.faces){
+       const x=(f.x-l)*32,y=(f.y-t)*32,marked=row.pair.includes(f.id),
+        cell=svg('g',{'data-net-history-cell':f.id,'data-x':f.x,'data-y':f.y,'data-marked':marked}),
+        ink=svg('text',{x:x+16,y:y+16,'font-family':'Arial,sans-serif','font-size':20,'font-weight':700,
+          fill:'#183946','text-anchor':'middle','dominant-baseline':'central'});
+       ink.textContent=f.id;
+       cell.append(svg('rect',{x:x+1,y:y+1,width:30,height:30,rx:2,fill:palette['ABCDEF'.indexOf(f.id)],
+        stroke:marked?'#9f4226':'#8aaebb','stroke-width':marked?2.2:1.2}),ink);diagram.append(cell);
+      }
+      n.append(diagram);return n;
    }));}
   }
   input.addEventListener('input',()=>{
@@ -82,11 +115,11 @@
    if(input.disabled||raw===''||!Number.isInteger(n)||n<0||n>90){input.value=String(angle);return;}
    onAction('angle',n);
   });
-  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&typeof onExitFocus==='function'){e.preventDefault();e.stopPropagation();onExitFocus();}});
-  head.append(label,value,mode,input);el.append(head);parent.append(el);update({angleDegrees:0});
-  function setVisible(v){if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;}
+  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&typeof onExitFocus==='function'){e.preventDefault();e.stopPropagation();if(playing)onAction('fold-play',null);onExitFocus();}});
+  head.append(label,play,value,mode,input);el.append(head);parent.append(el);update({angleDegrees:0});
+  function setVisible(v){if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;if(!v)setPlayback(false,false);}
   function setObservation(active,ready=false){if(nearActive===!!active&&nearReady===!!ready)return;nearActive=!!active;nearReady=!!ready;if(current)update(current);}
-  return {element:el,update,setVisible,showMessage,setObservation};
+  return {element:el,update,setVisible,showMessage,setObservation,setPlayback};
  }
  const api=Object.freeze({build});if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceCubeControls=api;
 })(globalThis);

@@ -131,14 +131,14 @@
       return Number.isFinite(r)&&r>0?r:o.radius;
     }
 
-    // The supported small-bowel mesh has one most acute interior coil.
-    // Aim its aperture frames along a short, arc-symmetric chord so the
-    // inner strip stays open, without shrinking a ring or moving its centre.
-    // Keep the blend away from both shared organ joins.
-    function smallBendSweep(o,points,arcs){
+    // Aim the confirmed acute bowel turns along short, arc-symmetric chords.
+    // The rings keep their radii, centreline and opening. The previous most
+    // acute small-bowel turn retains its own blend; the additional three
+    // proven self-intersections are away from either shared organ join.
+    function bowelBendSweep(o,points,arcs,confirmed){
       const r=o.radius, extent=r*2.6,full=arcs.at(-1);
       let peak=1,apex=null;
-      for(let i=1;i<points.length;i++){
+      if(o.id==='small')for(let i=1;i<points.length;i++){
         const s=(arcs[i]+arcs[i-1])/2;
         if(s<=extent||full-s<=extent)continue;
         const a=routeFrames.get(o.points[i-1]),b=routeFrames.get(o.points[i]);
@@ -146,7 +146,9 @@
         const strain=b.tangent.distanceTo(a.tangent)*r/(arcs[i]-arcs[i-1]);
         if(strain>peak){peak=strain;apex=s;}
       }
-      if(apex===null)return null;
+      const apices=confirmed.map(i=>(arcs[i]+arcs[i+1])/2);
+      if(apex!==null)apices.push(apex);
+      if(!apices.length)return null;
       function at(s){
         if(s<=0)return points[0];
         if(s>=full)return points.at(-1);
@@ -155,7 +157,7 @@
         return points[lo].clone().lerp(points[hi],(s-arcs[lo])/(arcs[hi]-arcs[lo]));
       }
       return (s,tangent)=>{
-        const d=Math.abs(s-apex);
+        const d=Math.min(...apices.map(at=>Math.abs(s-at)));
         if(d>=extent)return null;
         const half=r*.85,w=1-T.MathUtils.smoothstep(d,r*.8,extent);
         const chord=at(s+half).clone().sub(at(s-half)).normalize();
@@ -180,6 +182,32 @@
       }
       return aims;
     }
+
+    // Use one arc-symmetric aperture frame through the joined pelvic
+    // bend: the immutable Core centreline and radii stay exactly as given.
+    // The short chord avoids reversing the inner wall as the route turns
+    // through this narrow junction. Both organs take the same shared frame.
+    const pelvicFrames=new Map();
+    if(colon&&rectum&&colon.points.at(-1)===rectum.points[0]){
+      const source=[...colon.points,...rectum.points.slice(1)],pts=source.map(V),arc=[0];
+      for(let i=1;i<pts.length;i++)arc.push(arc[i-1]+pts[i].distanceTo(pts[i-1]));
+      const joint=arc[colon.points.length-1],half=.12,extent=.33;
+      const at=s=>{
+        if(s<=0)return pts[0];if(s>=arc.at(-1))return pts.at(-1);
+        let a=0,b=arc.length-1;
+        while(a+1<b){const k=(a+b)>>1;if(arc[k]<=s)a=k;else b=k;}
+        return pts[a].clone().lerp(pts[b],(s-arc[a])/(arc[b]-arc[a]));
+      };
+      for(let i=0;i<source.length;i++){
+        const d=Math.abs(arc[i]-joint);if(d>=extent)continue;
+        const base=routeFrames.get(source[i])?.tangent;
+        const chord=at(arc[i]+half).clone().sub(at(arc[i]-half)).normalize();
+        if(base&&base.dot(chord)>0){
+          const blend=1-T.MathUtils.smoothstep(d,.10,extent);
+          pelvicFrames.set(source[i],base.clone().lerp(chord,blend).normalize());
+        }
+      }
+    }
     function buildShell(o){
       const group=G('digestive-organ-'+o.id,routeRig);group.userData.organId=o.id;
       const normalColour=new T.Color(o.color||palette[o.id]||0xca957c);
@@ -199,7 +227,8 @@
         joinedRectum=!!colon&&!!rectum&&colon.points.at(-1)===rectum.points[0];
       const points=o.points.map(V),n=points.length,arcs=[0];
       for(let i=1;i<n;i++)arcs.push(arcs[i-1]+points[i].distanceTo(points[i-1]));
-      const full=arcs[n-1]||1,segments=20,sweep=o.id==='small'?smallBendSweep(o,points,arcs):null,
+      const full=arcs[n-1]||1,segments=20,sweep=o.id==='small'?bowelBendSweep(o,points,arcs,[72,113]):
+        o.id==='large'?bowelBendSweep(o,points,arcs,[54]):null,
         approachAxes=joinedColon&&o===small?ilealSweep(o,arcs):null;
       const rings=[],cut=.80,phaseJitter=o.id==='large'?1:.45;
       for(let i=0;i<n;i++){
@@ -209,7 +238,7 @@
         if(tangent.lengthSq()<.1)tangent=new T.Vector3(0,-1,0);
         let f=basis?.normal.clone()||front.clone().addScaledVector(tangent,-front.dot(tangent)).normalize();
         if(f.lengthSq()<.1)f=new T.Vector3(0,1,0).addScaledVector(tangent,-tangent.y).normalize();
-        const smooth=approachAxes?.get(i)||sweep?.(arcs[i],tangent);
+        const smooth=pelvicFrames.get(o.points[i])||approachAxes?.get(i)||sweep?.(arcs[i],tangent);
         if(smooth){
           f.applyQuaternion(new T.Quaternion().setFromUnitVectors(tangent,smooth));
           tangent=smooth;
@@ -460,6 +489,36 @@
     }
     let selected=null, current, yaw=FRONT.yaw,pitch=FRONT.pitch, dead=false,lost=false,ready=false,sized=null,active=null,presented=null,parked=false;
     const touches=new Set();
+    // The route clock uses a stricter receipt than the general organ-pick
+    // surface: both parts of this one physical food marker must participate.
+    let routeDrawing=false,routeMask=0,routeFrame=-1,routeDirectMask=0,routeDirectFrame=-1;
+    const direct=renderer.renderBufferDirect;
+    if(typeof direct==='function')renderer.renderBufferDirect=function(c,s,g,m,part,group){
+      const i=part===bead?0:part===band?1:-1;
+      if(!routeDrawing||i<0||this!==renderer||s!==scene||c!==camera||g!==part.geometry||m!==part.material)
+        return direct.apply(this,arguments);
+      const before=renderer.info?.render?.triangles,f=renderer.info?.render?.frame,
+        out=direct.apply(this,arguments),after=renderer.info?.render?.triangles;
+      if(Number.isSafeInteger(f)&&renderer.info?.render?.frame===f&&Number.isFinite(before)&&after>before){
+        if(routeDirectFrame!==f){routeDirectFrame=f;routeDirectMask=0;}
+        routeDirectMask|=1<<i;
+      }
+      return out;
+    };
+    for(const [i,part] of [bead,band].entries()){
+      part.onAfterRender=(r,s,c,g,m,group)=>{
+        if(!routeDrawing||r!==renderer||s!==scene||c!==camera||g!==part.geometry||
+           m!==part.material||!part.visible||!marker.visible||m.visible===false||
+           m.colorWrite===false||!(m.opacity>0)||!part.layers.test(camera.layers))return;
+        const n=g.index?.count??g.attributes.position?.count??0,
+          lo=Math.max(g.drawRange.start,group?.start??0),
+          hi=Math.min(n,g.drawRange.start+g.drawRange.count,group?group.start+group.count:n),
+          f=renderer.info?.render?.frame;
+        if(!(hi-lo>=3)||!Number.isSafeInteger(f))return;
+        if(routeFrame!==f){routeFrame=f;routeMask=0;}
+        routeMask|=1<<i;
+      };
+    }
     const ray=new T.Raycaster(),occlusionRay=new T.Raycaster(), sightDir=new T.Vector3(),foodPos=new T.Vector3();
     let helperViewKey=null,helperObstacles=[];
     const standRight=new T.Vector3(),standUp=new T.Vector3(),standOrigin=new T.Vector3(),
@@ -601,12 +660,14 @@
       marker.userData.foregroundLayers=obstructions.size;
       clearStandAtBead();
       const before=renderer.info?.render?.frame;
-      renderer.render(scene,camera);
+      routeMask=0;routeFrame=-1;routeDirectMask=0;routeDirectFrame=-1;routeDrawing=true;
+      try{renderer.render(scene,camera);}finally{routeDrawing=false;}
       const frame=renderer.info?.render?.frame;
       if(!Number.isSafeInteger(before)||!Number.isSafeInteger(frame)||frame<=before||
          !(renderer.info?.render?.triangles>0)||renderer.getContext?.()!==gl||surface(dims(),gl)!==key)
         return suspendReceipt();
-      presented={gl,key,frame,current,yaw,pitch,world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
+      presented={gl,key,frame,current,yaw,pitch,world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone(),
+        routeComplete:routeFrame===frame&&routeMask===3&&routeDirectFrame===frame&&routeDirectMask===3};
       ready=true;return true;
     }
     function update(o={}){
@@ -665,45 +726,86 @@
           holdCapture(e.pointerId);e.preventDefault?.();return;
         }
       }else if(touches.size>0)return;
-      if(active||!hasPresented()||e.isPrimary===false||e.button!==0||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+      if(active||!hasPresented()||!['mouse','pen','touch'].includes(e.pointerType)||e.isPrimary!==true||e.button!==0||e.buttons!==1||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
       const rect=dims();
       if(!rectFields.every(k=>Number.isFinite(rect[k]))||rect.width<28||rect.height<28)return;
-      active={pointer:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,rect,organ:pick(e.clientX,e.clientY),drag:false};
+      active={pointer:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,rect,organ:pick(e.clientX,e.clientY),drag:false,stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null};
       holdCapture(e.pointerId);
+      if(canvas.hasPointerCapture?.(e.pointerId)!==true){releasePress();return;}
       e.preventDefault?.();
     }
-    function drag(press,x,y){
-      if(!press.drag&&Math.hypot(x-press.sx,y-press.sy)<DRAG)return false;
-      press.drag=true;
-      if(x!==press.x||y!==press.y){
-        if(rotate((press.x-x)*STEP,(y-press.y)*STEP))options.onOrbit?.();
-        press.x=x;press.y=y;
+    const ownsPress=press=>canvas.hasPointerCapture?.(press.pointer)===true&&samePressFrame(press);
+    const pressSample=(press,e,ending=false)=>e?.pointerId===press.pointer&&e.pointerType===press.kind&&e.isPrimary===true&&
+      [e.clientX,e.clientY].every(Number.isFinite)&&
+      (ending?e.button===0&&e.buttons===0:e.buttons===1&&(e.button===0||e.button===-1));
+    // A short outer move may contain a full orbit. Validate the whole
+    // same-hand packet first, then replay it in order; no returning swipe
+    // can become an answer, and no mixed-button prefix can move the rig.
+    function pressPacket(press,e,ending=false){
+      if(!ownsPress(press)||e.timeStamp!==undefined&&!Number.isFinite(e.timeStamp))return null;
+      const end=Number.isFinite(e.timeStamp)?e.timeStamp:null;
+      if(end!==null&&press.stamp!==null&&end<press.stamp)return false;
+      if(!pressSample(press,e,ending))return null;
+      let history;try{history=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+      if(!Array.isArray(history)||history.length&&end===null)return null;
+      let last=-Infinity;const path=[];
+      for(const [i,s] of history.entries()){
+        const terminal=ending&&i===history.length-1&&s?.button===0&&s.buttons===0&&s.timeStamp===end&&s.clientX===e.clientX&&s.clientY===e.clientY;
+        if(!pressSample(press,s,terminal)||!Number.isFinite(s.timeStamp)||s.timeStamp<last||s.timeStamp>end)return null;
+        last=s.timeStamp;
+        if(press.stamp===null||last>=press.stamp)path.push(s);
       }
+      const tail=path.at(-1);
+      if(!tail||tail.clientX!==e.clientX||tail.clientY!==e.clientY||tail.timeStamp!==end)path.push(e);
+      if(end!==null)press.stamp=end;
+      return path;
+    }
+    function replayPress(press,path,e){
+      if(active!==press||!ownsPress(press)){if(active===press)releasePress();return false;}
+      let a=yaw,b=pitch,moved=false;
+      for(const s of path){
+        if(!press.drag&&Math.hypot(s.clientX-press.sx,s.clientY-press.sy)<DRAG)continue;
+        press.drag=true;
+        if(s.clientX!==press.x||s.clientY!==press.y){
+          a=wrap(a+(press.x-s.clientX)*STEP);b=phase(b+(s.clientY-press.y)*STEP);
+          press.x=s.clientX;press.y=s.clientY;moved=true;
+        }
+      }
+      if(press.drag)e.preventDefault?.();
+      // The packet has one visible endpoint. Preserve the exact sequential
+      // angular updates and slop crossing, without a redraw per history sample.
+      if(moved){yaw=a;pitch=b;if(draw())options.onOrbit?.();}
+      if(active!==press||!ownsPress(press)){if(active===press)releasePress();return false;}
       return true;
     }
     function move(e){
-      if(!active||e.pointerId!==active.pointer||![e.clientX,e.clientY].every(Number.isFinite))return;
-      if(!samePressFrame(active)){releasePress();return;}
-      if(drag(active,e.clientX,e.clientY))e.preventDefault?.();
+      const press=active;if(!press||e.pointerId!==press.pointer)return;
+      const path=pressPacket(press,e);
+      if(path===false)return;
+      if(!path){releasePress();return;}
+      replayPress(press,path,e);
     }
-    function end(e,commit=false){
-      if(!active||e.pointerId!==active.pointer)return;
+    function end(e,commit=false,path=null){
+      const press=active;if(!press||e.pointerId!==press.pointer)return;
+      if(!commit||!path){releasePress();return;}
+      if(!replayPress(press,path,e))return;
       const was=releasePress();
-      if(!commit||![e.clientX,e.clientY].every(Number.isFinite)||!samePressFrame(was))return;
-      // The endpoint can arrive only with pointerup. Consume the final
-      // segment exactly once while this is still the same presented view.
-      if(drag(was,e.clientX,e.clientY)){e.preventDefault?.();return;}
+      if(was.drag||!samePressFrame(was))return;
       // A canvas is one DOM target, but its intersected organs are distinct
       // controls. A short slip across a seam cannot activate a second organ.
       const id=was.organ&&pick(e.clientX,e.clientY);
       if(id&&id===was.organ)options.onPick?.(id);
     }
     function finish(e,commit){
+      const press=active?.pointer===e.pointerId?active:null,
+        path=press&&commit?pressPacket(press,e,true):null;
+      if(path===false)return;
       const retired=touches.delete(e.pointerId);
-      end(e,commit);
+      end(e,commit,path);
       if(retired)releaseCapture(e.pointerId);
     }
-    const up=e=>finish(e,true),cancel=e=>finish(e,false),captureLost=e=>end(e,false);
+    const up=e=>finish(e,true),cancel=e=>finish(e,false),
+      captureLost=e=>{if(canvas.hasPointerCapture?.(e.pointerId)!==true)end(e,false);};
     // Captured groups normally end on the canvas; a genuine release outside
     // after capture loss must also retire its tracked id without answering.
     const outsideEnd=e=>{if(touches.has(e.pointerId)||active?.pointer===e.pointerId)finish(e,false);};
@@ -730,7 +832,8 @@
       for(const o of bag)o.dispose?.();bag.clear();targets.length=pickSurfaces.length=0;renderer.dispose?.();
     }
     update({t:0,guess:null});
-    return Object.freeze({update,rotate(dx,dy){releasePress();return rotate(dx,dy);},reset:()=>preset('front'),preset,dispose,getView,resize:draw,pick});
+    return Object.freeze({update,rotate(dx,dy){releasePress();return rotate(dx,dy);},reset:()=>preset('front'),preset,dispose,getView,resize:draw,pick,
+      hasRoutePresented:()=>hasPresented()&&presented.routeComplete});
   }
   // Mount a second view of the authored rig into an existing Three scene.
   // Its perspective eye and occluders come from the host, never another canvas.

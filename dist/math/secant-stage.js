@@ -121,6 +121,9 @@
     const theory=th?.exists?segment('tangent',th.tangent?.segment):'';
     svg+=observed+theory;
     const entries=[['A',p,C.a],['B',b,C.b]],markers=entries.filter(([,p])=>inside(p)).map(([,p])=>[x(p.x),y(p.y)]),off=[];
+    // Use a real filled hit disk. Some browsers miss the hollow diamond
+    // through a tiny circle with a thick, non-scaling transparent stroke.
+    const hitDisk=`r="${n(22/clientScale)}" fill="transparent" pointer-events="fill"`;
     const drawnLabels=[],grips=[],fs=small?16.8:20,half=fs*.52,asc=fs*.83,desc=fs*.22;
     // Leave the real curve and currently visible line strokes clear of the
     // letter ink, without moving the points or changing their graph data.
@@ -178,9 +181,9 @@
       if(i===0)svg+=`<circle cx="${n(X)}" cy="${n(Y)}" r="${s}" fill="#fffbe6" stroke="${hue}" stroke-width="2.35"/><circle cx="${n(X)}" cy="${n(Y)}" r="${s*.37}" fill="${hue}"/>`;
       else svg+=`<path d="M${n(X)} ${n(Y-s-1.9)}l${n(s+1.9)} ${n(s+1.9)}l${n(-s-1.9)} ${n(s+1.9)}l${n(-s-1.9)} ${n(-s-1.9)}Z" fill="none" stroke="${hue}" stroke-width="2.04"/>`;
       svg+=label(U,V,k,{size:fs,weight:800,color:hue,data:at('data-point-label',k)});
-      if(i===1)svg+=`<circle data-b-grip="${degenerate?'coincident':'true'}"${o.interactiveBase===true?' data-grip-kind="marker"':''} cx="${n(X)}" cy="${n(Y)}" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all" aria-hidden="true"/>`;
+      if(i===1)svg+=`<circle data-b-grip="${degenerate?'coincident':'true'}"${o.interactiveBase===true?' data-grip-kind="marker"':''} cx="${n(X)}" cy="${n(Y)}" ${hitDisk} aria-hidden="true"/>`;
       if(o.interactiveBase===true){
-        if(i===0)svg+=`<circle data-a-grip="true" data-grip-kind="marker" cx="${n(X)}" cy="${n(Y)}" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all" aria-hidden="true"/>`;
+        if(i===0)svg+=`<circle data-a-grip="true" data-grip-kind="marker" cx="${n(X)}" cy="${n(Y)}" ${hitDisk} aria-hidden="true"/>`;
         grips.push({k,U,V});
       }
       svg+='</g>';
@@ -219,7 +222,7 @@
     // B be selected individually even at h=0 without inventing a gap.
     if(grips.length){
       svg+='<g data-secant-letter-grips="true" aria-hidden="true">';
-      for(const {k,U,V} of grips)svg+=`<circle data-${k.toLowerCase()}-grip="label" data-grip-kind="label" cx="${n(U)}" cy="${n(V-(asc-desc)/2)}" r=".01" fill="transparent" stroke="transparent" stroke-width="44" vector-effect="non-scaling-stroke" pointer-events="all"/>`;
+      for(const {k,U,V} of grips)svg+=`<circle data-${k.toLowerCase()}-grip="label" data-grip-kind="label" cx="${n(U)}" cy="${n(V-(asc-desc)/2)}" ${hitDisk}/>`;
       svg+='</g>';
     }
     const pointsInView=!degenerate&&inside(p)&&inside(b),
@@ -277,12 +280,15 @@
     if(svg){for(const [k,v] of Object.entries(a))host.setAttribute?.(k,v);host.innerHTML=r.svg;}
     else host.innerHTML=`<svg xmlns="${NS}"${Object.entries(a).map(([k,v])=>at(k,v)).join('')}>${r.svg}</svg>`;
     function refreshCaption(){
-      if(!fin(r.spacing))return;
       const el=viewport(),next=fit(el);
       if(next===null||next===applied)return;
+      applied=next;
+      // Keep 44 CSS pixels across on a resize, including a true h=0.
+      for(const disk of el.querySelectorAll?.('[data-a-grip],[data-b-grip]')??[])
+        disk.setAttribute('r',String(n(22/next)));
+      if(!fin(r.spacing))return;
       const mark=el.querySelector?.('[data-near-coincident]')??el.querySelector?.('[data-observed-caption]');
       if(!mark)return;
-      applied=next;
       const distance=r.spacing*next,near=distance<3.5,caption=near?nearCaption:observedCaption;
       const theoryMark=el.querySelector?.('[data-theory-caption]'),note=r.theoryNoteFor(next);
       let changed=false;

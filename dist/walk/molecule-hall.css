@@ -1,5 +1,6 @@
 .molecule-hall-controls{display:grid;gap:4px;padding:8px;border:1px solid #c5d1c3;border-radius:12px;background:#f8f9ef;color:#253c32;box-shadow:0 4px 16px #20382b35;font-size:12px}
 .molecule-hall-controls[hidden],.molecule-hall-controls [hidden]{display:none!important}
+#live-bench-anchor>.molecule-hall-controls:not([hidden]){pointer-events:auto}
 .molecule-hall-status{font-weight:630;font-size:11px;color:#4c6151;text-align:center}
 .molecule-hall-readings{display:grid;gap:2px;font-variant-numeric:tabular-nums}
 .molecule-hall-readings output{padding:2px 4px;white-space:normal;overflow-wrap:normal;text-align:center}

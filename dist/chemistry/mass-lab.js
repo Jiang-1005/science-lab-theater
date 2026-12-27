@@ -137,35 +137,67 @@
     if(frame.hasPointerCapture?.(id))try{frame.releasePointerCapture(id);}catch(_){}
   }
   const zeroRect=()=>{const b=frame.getBoundingClientRect();return [b.left,b.top,b.width,b.height].join(',');};
+  const zeroPoint=e=>Number.isFinite(e?.clientX)&&Number.isFinite(e?.clientY);
+  const zeroTime=e=>Number.isFinite(e?.timeStamp)&&e.timeStamp>=0;
+  const zeroModifiers=e=>!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey;
+  function zeroIdentity(s,e){
+    return e?.pointerId===s.id&&e.pointerType===s.type&&e.isPrimary===true&&zeroPoint(e)&&zeroTime(e)&&zeroModifiers(e);
+  }
+  function zeroOwned(s){
+    return s.stage===stage&&view==='orbit'&&canZero()&&s.q===result&&s.rect===zeroRect()&&frame.hasPointerCapture?.(s.id)===true;
+  }
+  function zeroSamples(e){
+    try{const a=e.getCoalescedEvents?.()??[];return Array.isArray(a)?a:null;}catch(_){return null;}
+  }
+  // Validate the complete native sample sequence before consuming a motion
+  // or a final release. Event and coalesced clocks are separate; a delivered
+  // parent may be newer than the latest hardware sample in that event.
+  function zeroSequence(s,e,final){
+    if(!zeroIdentity(s,e)||e.timeStamp<s.at||e.button!==(final?0:-1)||e.buttons!==(final?0:1))return null;
+    const samples=zeroSamples(e);if(!samples)return null;
+    let at=s.sampleAt;
+    for(const p of samples){
+      if(!zeroIdentity(s,p)||p.timeStamp<at||p.timeStamp>e.timeStamp||
+         (p.type!==undefined&&p.type!==''&&p.type!=='pointermove')||p.button!==-1||p.buttons!==1)return null;
+      at=p.timeStamp;
+    }
+    return {samples,at:samples.length?at:e.timeStamp};
+  }
   function zeroDown(e){
     if(zeroPress){stopZero();return false;}
-    if(!stage||touches.size||view!=='orbit'||e.button!==0||e.isPrimary===false||e.ctrlKey||e.altKey||e.metaKey||!canZero()||
-       e.pointerType==='mouse'&&e.buttons!==1)return false;
+    if(!stage||touches.size||view!=='orbit'||!Number.isInteger(e.pointerId)||e.pointerId<0||
+       !['mouse','touch','pen'].includes(e.pointerType)||e.button!==0||e.buttons!==1||
+       e.isPrimary!==true||!zeroPoint(e)||!zeroTime(e)||!zeroModifiers(e)||!canZero())return false;
+    const samples=zeroSamples(e);if(!samples||samples.length)return false;
     const k=stage.zeroKeyAt?.(e.clientX,e.clientY);if(!k)return false;
-    zeroPress={id:e.pointerId,k,q:result,last:zeroRect(),x:e.clientX,y:e.clientY,mouse:e.pointerType==='mouse'};
-    stage.setZeroKeyPressed?.(k);queue();
-    try{frame.focus({preventScroll:true});frame.setPointerCapture(e.pointerId);}catch(_){}
-    e.preventDefault();return true;
+    try{
+      frame.focus({preventScroll:true});frame.setPointerCapture(e.pointerId);
+      if(frame.hasPointerCapture?.(e.pointerId)!==true){e.preventDefault();return true;}
+    }catch(_){e.preventDefault();return true;}
+    zeroPress={id:e.pointerId,type:e.pointerType,at:e.timeStamp,sampleAt:e.timeStamp,k,q:result,stage,rect:zeroRect(),x:e.clientX,y:e.clientY};
+    stage.setZeroKeyPressed?.(k);queue();e.preventDefault();return true;
   }
   function zeroMove(e){
     if(zeroPress?.id!==e.pointerId)return false;
-    const s=zeroPress;if(!canZero()||s.q!==result||s.last!==zeroRect()||frame.hasPointerCapture?.(s.id)===false){stopZero();return true;}
-    const samples=e.getCoalescedEvents?.()||[];
-    // A secondary mouse button joining this physical key retires the
-    // primary press, even if the chord is released before the last up.
-    // The previous reference remains valid; touch and pen keep their path.
-    if(s.mouse&&(e.buttons!==1||samples.some(p=>Number.isFinite(p.buttons)&&p.buttons!==1))){stopZero();return true;}
-    if([...samples,e].some(p=>Number.isFinite(p.clientX)&&Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)){
-      // A drag is camera manipulation, not a click, even when it returns onto the key.
+    const s=zeroPress,sequence=zeroSequence(s,e,false);
+    if(!zeroOwned(s)||!sequence){stopZero();return true;}
+    s.at=e.timeStamp;s.sampleAt=sequence.at;
+    if([...sequence.samples,e].some(p=>Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)){
+      // A genuine drag still hands back to the original camera path.
       zeroPress=null;stage?.setZeroKeyPressed?.(null);queue();touches.set(s.id,{x:s.x,y:s.y});return false;
-    }return true;
+    }
+    return true;
   }
   function zeroUp(e,kind){
     if(zeroPress?.id!==e.pointerId)return false;
-    const s=zeroPress,commit=kind==='pointerup'&&e.button===0&&(!s.mouse||e.buttons===0)&&e.isPrimary!==false&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&s.q===result&&s.last===zeroRect()&&canZero()&&
-      frame.hasPointerCapture?.(s.id)!==false&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<=6&&!(e.getCoalescedEvents?.()||[]).some(p=>Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)&&stage?.zeroKeyAt?.(e.clientX,e.clientY)===s.k;
+    const s=zeroPress;
+    if(kind==='lostpointercapture'&&frame.hasPointerCapture?.(s.id)===true)return true;
+    const sequence=kind==='pointerup'?zeroSequence(s,e,true):null,
+      commit=!!sequence&&zeroOwned(s)&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<=6&&
+        !sequence.samples.some(p=>Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)&&stage?.zeroKeyAt?.(e.clientX,e.clientY)===s.k;
     stopZero();if(commit)setZero();return true;
   }
+  window.addEventListener('pagehide',()=>stopZero());
   $('delta-set').addEventListener('click',setZero);
   $('delta-clear').addEventListener('click',()=>{if(!balanceRef||!canZero())return;stopZero();balanceRef=null;draw();panel();});
   function panel(){

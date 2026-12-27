@@ -109,6 +109,10 @@
       g.addColorStop(0,'rgba(44,97,81,.25)');g.addColorStop(.65,'rgba(49,103,88,.15)');g.addColorStop(1,'rgba(49,103,88,0)');
       c.fillStyle=g;c.fillRect(0,0,w,h);
     }),...clear}),0,-LOWER-.367,.043);shade.rotation.x=-H;shade.renderOrder=-20;
+    // The contact belongs to both closed cartridges geometrically, but
+    // has one visible interface sheet. Do not submit the two coincident
+    // translucent mating faces as extra layers over that same sheet.
+    const matedFace=basic('#ffffff',{...clear,visible:false});
     function cartridge(p,m,w,h,d){
       const g=new T.BoxGeometry(w,h,d,6,6,6),a=g.getAttribute('position'),n=g.getAttribute('normal'),v=V(),corner=V(),size=[w,h,d],
         r=DEPTH_ROLL;
@@ -136,8 +140,22 @@
       // coordinates, not the unrounded decimal half-height. Otherwise
       // the two actual faces leave a nanometric virtual gap whose
       // projection along a nearly grazing ray magnifies its endpoint.
-      const half=Math.fround(h*.5);
-      return mesh(vessel,keep(g),m,p,0,p==='medio-n1'?half:-half,0);
+      const half=Math.fround(h*.5),faceY=p==='medio-n1'?-half:half,
+        exterior=[],mating=[],index=g.index.array,origin=V(),edgeA=V(),edgeB=V();
+      for(let i=0;i<index.length;i+=3){
+        const j=index[i],k=index[i+1],l=index[i+2];
+        origin.fromBufferAttribute(a,j);
+        edgeA.fromBufferAttribute(a,k).sub(origin);
+        edgeB.fromBufferAttribute(a,l).sub(origin);
+        // The original quantized rounded stock duplicates a few stations.
+        // Drop only their zero-area triangles; keep every actual surface,
+        // including the rolled rims, at its exact original position.
+        if(edgeA.cross(edgeB).lengthSq()===0)continue;
+        (a.getY(j)===faceY&&a.getY(k)===faceY&&a.getY(l)===faceY?mating:exterior).push(j,k,l);
+      }
+      g.setIndex(exterior.concat(mating));g.clearGroups();
+      g.addGroup(0,exterior.length,0);g.addGroup(exterior.length,mating.length,1);
+      return mesh(vessel,keep(g),[m,matedFace],p,0,p==='medio-n1'?half:-half,0);
     }
     const lower=cartridge('medio-n2',lowMedium,BX*2,LOWER,DZ*2);
     const upper=cartridge('medio-n1',highMedium,BX*2,UPPER,DZ*2);
@@ -366,12 +384,13 @@
       -.020,.383,.0714,.020,.383,.0714,0,.567,.0714],3));
     mesh(grip,needleG,basic('#8a322a',{side:T.DoubleSide}),'fine red protractor index');
     gauge.visible=false;
-    let opticalFrame=null,observedFrame=null;
+    let opticalFrame=null,observedFrame=null,incidenceFrame=null;
+    const incidenceMeshes=[...grip.children.filter(m=>m.isMesh),beams.incident.beam,beams.incident.shine,beams.incident.pointer];
     function liveRect(){const r=canvas.getBoundingClientRect?.();
       return r&&[r.left,r.top,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0&&
         canvas.clientWidth>0&&canvas.clientHeight>0&&Math.abs(r.width-width)<1&&Math.abs(r.height-height)<1?r:null;}
     const sameRect=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
-    function captureOptic(solution,prior,frameBefore,gl,view){
+    function captureOptic(solution,prior,frameBefore,gl,view,draw,buffer,rawDpr){
       const rect=liveRect(),out=renderer.info?.render,ctx=renderer.getContext?.();
       if(!rect||canvas.hidden||canvas.ownerDocument?.hidden||!gl||gl!==ctx||gl.canvas!==canvas||gl.isContextLost?.()!==false||
           !Number.isFinite(frameBefore)||!(out?.frame>frameBefore)||!(out.triangles>0))return;
@@ -383,6 +402,8 @@
       const token=prior?.gl===gl&&sameRect(prior.rect,rect)&&prior.camera.equals(cam.matrixWorld)&&prior.lens.equals(cam.projectionMatrix)?
         prior:{gl,rect,camera:cam.matrixWorld.clone(),lens:cam.projectionMatrix.clone(),eye:cam.clone()};
       token.solution=solution;opticalFrame=token;
+      if(draw&&rawDpr===(root.devicePixelRatio||1)&&buffer[0]===gl.drawingBufferWidth&&buffer[1]===gl.drawingBufferHeight&&buffer[0]>0&&buffer[1]>0)
+        incidenceFrame={token,draw,gl,buffer,rawDpr,frame:out.frame};
     }
     function observationReady(solution,view){
       const t=observedFrame;
@@ -390,15 +411,158 @@
         t.solution===solution&&t.view===view&&t.dpr===(root.devicePixelRatio||1)&&sameRect(t.rect,liveRect())&&
         t.gl===renderer.getContext?.()&&t.gl.isContextLost?.()===false&&renderer.info?.render?.frame===t.frame);
     }
+    // The original physical cursor (including its two separate pads) and
+    // finite illustrative incident-ray meshes can own a grab. Bind their
+    // actual complete main-pass direct draw, not aggregate scene triangles.
+    const incidenceFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite','forceSinglePass'];
+    const incidenceSurface=mesh=>{
+      const g=mesh.geometry,m=mesh.material;
+      return {g,m,world:mesh.matrixWorld.clone(),layers:mesh.layers.mask,size:g.index?.count??g.attributes.position?.count??0,
+        position:g.attributes.position?.version,index:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,
+        fields:incidenceFields.map(k=>m[k])};
+    };
+    function sameIncidence(saved,mesh){
+      const g=mesh.geometry,m=mesh.material;
+      return !!(saved&&saved.g===g&&saved.m===m&&saved.world.equals(mesh.matrixWorld)&&saved.layers===mesh.layers.mask&&
+        saved.position===g.attributes.position?.version&&saved.index===g.index?.version&&
+        saved.size===(g.index?.count??g.attributes.position?.count??0)&&saved.start===g.drawRange.start&&saved.count===g.drawRange.count&&
+        incidenceFields.every((k,i)=>Object.is(saved.fields[i],m[k])));
+    }
+    const incidenceEye=()=>({world:cam.matrixWorld.clone(),projection:cam.projectionMatrix.clone(),layers:cam.layers.mask});
+    const sameIncidenceEye=f=>f.world.equals(cam.matrixWorld)&&f.projection.equals(cam.projectionMatrix)&&f.layers===cam.layers.mask;
+    const incidenceMainPass=()=>!renderer.getRenderTarget?.()&&!renderer.getScissorTest?.();
+    // Limit the mask observer to one physical surface. If another hook
+    // takes ownership, leave it intact. It may hand our wrapper back on
+    // a later frame, at which point we can restore the original descriptor.
+    const retiredMasks=new WeakMap();
+    function observeMask(gl){
+      const key='colorMask',own=()=>Object.getOwnPropertyDescriptor(gl,key);
+      const stale=retiredMasks.get(own()?.value);
+      if(stale&&!stale())return ()=>false;
+      const prior=own(),write=gl[key];
+      if(typeof write!=='function')return ()=>true;
+      if(prior&&!('value' in prior))return ()=>false;
+      let masked=false;
+      function watch(r,g,b,a){
+        if(this===gl&&!(r&&g&&b&&a))masked=true;
+        return write.apply(this,arguments);
+      }
+      const installed=prior?{...prior,value:watch}:{value:watch,configurable:true,writable:true,enumerable:false};
+      if(!Reflect.defineProperty(gl,key,installed))return ()=>false;
+      function release(){
+        const live=own();
+        if(live?.value!==watch||live.configurable!==installed.configurable||
+           live.writable!==installed.writable||live.enumerable!==installed.enumerable)return false;
+        return prior?Reflect.defineProperty(gl,key,prior):Reflect.deleteProperty(gl,key);
+      }
+      return ()=>{
+        if(!release()){retiredMasks.set(watch,release);return false;}
+        return !masked;
+      };
+    }
+    function drawIncidence(){
+      scene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
+      const frame={camera:incidenceEye(),surfaces:new Map(incidenceMeshes.map(m=>[m,incidenceSurface(m)])),drawn:new Map()};
+      const before=scene.onBeforeRender,after=scene.onAfterRender,direct=renderer.renderBufferDirect,previous=new Map();
+      // Object callbacks also surround skipped or partial renderBufferDirect
+      // calls. Attribute the actual renderer counters to the direct call
+      // for this exact physical mesh, and inspect the GL mask before the
+      // next material can change it, rather than inferring a draw from a
+      // successful scene or a callback alone.
+      if(typeof direct!=='function'){renderer.render(scene,cam);return null;}
+      const active=new Map(),tainted=new Set(),gl=renderer.getContext?.();
+      const stats=()=>{const t=renderer.info?.render;return t&&Number.isSafeInteger(t.frame)&&Number.isSafeInteger(t.calls)&&Number.isFinite(t.triangles)?
+        [t.frame,t.calls,t.triangles]:null;};
+      const sameStats=(a,b)=>!!(a&&b&&a.every((n,i)=>n===b[i]));
+      const colorMask=()=>{try{const m=gl?.getParameter?.(gl.COLOR_WRITEMASK);
+        return m?.length===4&&[0,1,2,3].every(i=>m[i]===true);}catch(_){return false;}};
+      let open=false,done=false,invalid=false;
+      const main=(owner,s,c)=>open&&!invalid&&owner===renderer&&s===scene&&c===cam&&incidenceMainPass()&&sameIncidenceEye(frame.camera)&&
+        gl===renderer.getContext?.()&&gl?.isContextLost?.()===false;
+      const complete=(mesh,g,m,group,saved)=>sameIncidence(saved,mesh)&&g===saved.g&&m===saved.m&&group===null&&
+        m.visible&&m.colorWrite&&m.opacity>0&&g.drawRange.start===0&&g.drawRange.count>=saved.size&&
+        Number.isInteger(saved.size)&&saved.size>=3&&saved.size%3===0;
+      const reject=mesh=>{tainted.add(mesh);active.delete(mesh);frame.drawn.delete(mesh);};
+      scene.onBeforeRender=function(owner,s,c,target){
+        before?.apply(this,arguments);
+        if(open||done||owner!==renderer||s!==scene||c!==cam||target!==null||!incidenceMainPass()||!sameIncidenceEye(frame.camera))invalid=true;
+        open=true;
+      };
+      scene.onAfterRender=function(owner,s,c){
+        done=open&&!invalid&&owner===renderer&&s===scene&&c===cam&&incidenceMainPass()&&sameIncidenceEye(frame.camera);open=false;
+        after?.apply(this,arguments);
+      };
+      renderer.renderBufferDirect=function(c,s,g,m,mesh,group){
+        const hold=active.get(mesh);
+        if(!hold)return direct.apply(this,arguments);
+        const saved=frame.surfaces.get(mesh),entry=stats();
+        const belongs=main(this,s,c)&&complete(mesh,g,m,group,saved)&&sameStats(hold.before,entry)&&!hold.direct;
+        const finish=observeMask(gl);
+        let result,channelsOK;
+        try{result=direct.apply(this,arguments);}
+        finally{channelsOK=finish();}
+        if(hold){
+          const exit=stats();
+          // Do not let another equally large scene draw fill a missing
+          // target: the exact original mesh/geometry/material direct call
+          // must submit a single complete triangle draw itself.
+          if(!channelsOK||!belongs||!main(this,s,c)||!complete(mesh,g,m,group,saved)||!exit||
+             exit[0]!==entry[0]||exit[1]-entry[1]!==1||exit[2]-entry[2]!==saved.size/3||!colorMask())reject(mesh);
+          else hold.direct=exit;
+        }
+        return result;
+      };
+      for(const mesh of incidenceMeshes){
+        const first=mesh.onBeforeRender,last=mesh.onAfterRender;previous.set(mesh,[first,last]);
+        mesh.onBeforeRender=function(owner,s,c,g,m,group){
+          first?.apply(this,arguments);
+          const saved=frame.surfaces.get(mesh),entry=stats();
+          if(this!==mesh||!main(owner,s,c)||!complete(mesh,g,m,group,saved)||!entry||tainted.has(mesh)||active.has(mesh)||frame.drawn.has(mesh))
+            reject(mesh);
+          else active.set(mesh,{before:entry,direct:null});
+        };
+        mesh.onAfterRender=function(owner,s,c,g,m,group){
+          const hold=active.get(mesh),saved=frame.surfaces.get(mesh);
+          const ok=this===mesh&&main(owner,s,c)&&!tainted.has(mesh)&&hold?.direct&&sameStats(hold.direct,stats())&&complete(mesh,g,m,group,saved);
+          active.delete(mesh);
+          last?.apply(this,arguments);
+          if(ok&&main(owner,s,c)&&complete(mesh,g,m,group,saved))frame.drawn.set(mesh,saved.size);
+          else reject(mesh);
+        };
+      }
+      try{renderer.render(scene,cam);}finally{
+        renderer.renderBufferDirect=direct;scene.onBeforeRender=before;scene.onAfterRender=after;
+        for(const [mesh,pair] of previous){mesh.onBeforeRender=pair[0];mesh.onAfterRender=pair[1];}
+      }
+      return done&&!invalid&&sameIncidenceEye(frame.camera)?frame:null;
+    }
+
+    function currentIncidence(token){
+      const f=incidenceFrame,p=observedFrame,gl=renderer.getContext?.();
+      return f&&p&&f.token===token&&opticalFrame===token&&p.solution===token.solution&&f.frame===p.frame&&
+        f.frame===renderer.info?.render?.frame&&f.gl===gl&&gl?.isContextLost?.()===false&&
+        f.buffer[0]===gl.drawingBufferWidth&&f.buffer[1]===gl.drawingBufferHeight&&f.rawDpr===(root.devicePixelRatio||1)&&
+        sameRect(token.rect,liveRect())&&sameIncidenceEye(f.draw.camera)&&incidenceMainPass()?f:null;
+    }
+    function drawnIncidence(f,mesh,hit){
+      const size=f?.draw.drawn.get(mesh);
+      if(!size||!sameIncidence(f.draw.surfaces.get(mesh),mesh))return false;
+      for(let n=mesh;n;n=n.parent)if(!n.visible)return false;
+      if(!hit)return true;
+      const face=hit.faceIndex*3;return Number.isInteger(hit.faceIndex)&&face>=0&&face+3<=size;
+    }
     function openIncidence(solution,x,y){
       const token=opticalFrame;
       if(!token||token.solution!==solution||!gauge.visible)return null;
-      const cursorRay=new T.Raycaster(),v=V();
+      const cursorRay=new T.Raycaster(),v=V();let held=null;
+      const valid=()=>!!held&&drawnIncidence(currentIncidence(token),held);
       function cast(x,y){
         const r=liveRect();if(dead||!gauge.visible||opticalFrame!==token||!sameRect(token.rect,r)||!Number.isFinite(x)||!Number.isFinite(y)||
           x<r.left||y<r.top||x>r.left+r.width||y>r.top+r.height||token.gl!==renderer.getContext?.()||
-          token.gl.isContextLost?.()!==false||!token.camera.equals(cam.matrixWorld)||!token.lens.equals(cam.projectionMatrix))return null;
-        cursorRay.setFromCamera({x:(x-r.left)/r.width*2-1,y:1-(y-r.top)/r.height*2},token.eye);return cursorRay;
+          token.gl.isContextLost?.()!==false||!token.camera.equals(cam.matrixWorld)||!token.lens.equals(cam.projectionMatrix)||
+          !(held?valid():currentIncidence(token)))return null;
+        cursorRay.setFromCamera({x:(x-r.left)/r.width*2-1,y:1-(y-r.top)/r.height*2},token.eye);
+        cursorRay.near=token.eye.near;cursorRay.far=token.eye.far;return cursorRay;
       }
       if(!cast(x,y))return null;
       function visible(n){for(;n;n=n.parent)if(!n.visible)return false;return true;}
@@ -407,7 +571,11 @@
       const opaque=h=>{const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;return o.isMesh&&m?.visible!==false&&m?.colorWrite!==false&&!m?.transparent;};
       const first=cursorRay.intersectObject(scene,true).find(h=>visible(h.object)&&(isSpriteCover(h.object)||inGroup(h.object,grip)||
         inGroup(h.object,beams.incident.g)||opaque(h)));
-      if(!first||!(inGroup(first.object,grip)||inGroup(first.object,beams.incident.g)))return null;
+      // Authored first ray wins even when that target was omitted; never
+      // substitute another same-name pad or a beam behind a missing part.
+      if(!first||!(inGroup(first.object,grip)||inGroup(first.object,beams.incident.g))||
+        !incidenceMeshes.includes(first.object)||!drawnIncidence(currentIncidence(token),first.object,first))return null;
+      held=first.object;
       function sample(x,y){
         if(!cast(x,y)||cursorRay.ray.direction.z>-.95)return null;
         const d=cursorRay.ray,t=(DZ+.112-d.origin.z)/d.direction.z;if(!(t>0))return null;
@@ -415,7 +583,7 @@
         if(r<1.05||r>6.65)return null;
         const a=Math.atan2(-v.x,v.y)*180/PI;return a< -25||a>115?null:a;
       }
-      const start=sample(x,y);return start===null?null:{start,sample};
+      const start=sample(x,y);return start===null?null:{start,sample,valid};
     }
     const dotted=group(rays,'critical-boundary-dashed');
     for(const z of [-.008,0,.008]){
@@ -890,7 +1058,7 @@
         incoming:pr(rays.incident),reflected:pr(rays.reflected),refracted:pr(rays.transmitted),raw};
     }
     function render(o={}){
-      const prior=opticalFrame;opticalFrame=null;observedFrame=null;
+      const prior=opticalFrame;opticalFrame=null;observedFrame=null;incidenceFrame=null;
       const q=o.solution??o.snapshot??o.model;
       if(dead||q?.ok!==true||!q.params)return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
@@ -927,7 +1095,9 @@
       badgeText(active.visibleState,active.rp,active.tp,gap);
       scene.userData={status:active.visibleState,angleMeasuredFromUnitNormal:true,finiteTwoBodies:true,
         criticalIsOnlyTangentReference:true,incomingN1Upper:true,coreToStageRotation:'Rx(pi)',noReportedInstrumentOrEnergeticEmitter:true};
-      const seq=renderer.info?.render?.frame,gl=renderer.getContext?.();renderer.render(scene,cam);captureOptic(q,prior,seq,gl,o.view);return true;
+      const seq=renderer.info?.render?.frame,gl=renderer.getContext?.(),buffer=[gl?.drawingBufferWidth,gl?.drawingBufferHeight],rawDpr=root.devicePixelRatio||1;
+      const drawn=gauge.visible?drawIncidence():(renderer.render(scene,cam),null);
+      captureOptic(q,prior,seq,gl,o.view,drawn,buffer,rawDpr);return true;
     }
     function project(id){
       if(dead||!active)return null;

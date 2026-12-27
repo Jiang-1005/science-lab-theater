@@ -46,7 +46,10 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
  const lensPicker=select('view','读尺视角',[]);
  wholeButton.hidden=scaleButton.hidden=lensPicker.hidden=true;
  const context=button('context','设置');
- row.append(primary,wholeButton,scaleButton,lensPicker,context);
+ const book=button('journal','手记','查看已核对的示数手记');book.hidden=true;
+ const review=make('section','force-meter-hall-journal'),reviewList=make('ol');review.id=id+'-journal';review.hidden=true;
+ set(review,'aria-label','此前已核对的示数手记');set(book,'aria-controls',review.id);review.append(reviewList);
+ row.append(primary,wholeButton,scaleButton,lensPicker,context,book);
  const setup=make('div','force-meter-hall-setup');setup.id=id+'-setup';setup.hidden=true;
  set(setup,'role','group');set(setup,'aria-label','量程、挂件与调零');
  const meter=select('meter','量程',rangeKeys.map(k=>[k,rangeText[k]]));
@@ -58,7 +61,8 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
  const raw=make('input');raw.type='text';raw.inputMode='decimal';raw.autocomplete='off';raw.maxLength=12;
  raw.placeholder='示数 N';set(raw,'aria-label','输入示数（牛）');set(raw,'data-force-field','answer');
  const submit=button('check','核对','核对示数');submit.type='submit';form.append(raw,submit);
- el.append(statuses,row,setup,form);parent.append(el);
+ el.append(statuses,row,setup,form,review);parent.append(el);
+ const emptyJournal=Object.freeze([]);let journal=emptyJournal,shownJournal=null;
  let state=null,panel='closed',grade=null,readToken=0;
  let camera={mode:'whole',available:[],active:false,busy:false},lensMenuKey=null;
 
@@ -81,6 +85,41 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
  }
  const sig=s=>s&&[s.meter,s.load,s.attached,s.outcome,s.calibrated,s.canAdjust,s.recordable,s.pending].join('|');
  const active=()=>!el.hidden&&!!state;
+ // Only the original immutable public entries produced by a correct check.
+ // Never look up a specimen's private force or promote this view to a reading.
+ function publicJournal(rows){
+  if(!Array.isArray(rows)||!Object.isFrozen(rows)||rows.length>8)return emptyJournal;
+  const seen=new Set();
+  for(const r of rows){
+   const [k,l]=typeof r?.key==='string'?r.key.split('|'):[];
+   const label=allowedLoads.find(([id])=>id===l)?.[1],m=rangeKeys.includes(k)?core.meters[k]:null;
+   if(!m||!label||!Object.isFrozen(r)||r.key!==k+'|'+l||seen.has(r.key)||r.label!==label||
+      r.range!==rangeText[k]||r.division!==m.division.toFixed(1)+' N'||typeof r.approx!=='boolean'||
+      typeof r.estimate!=='string'||!/^\d\.\d N$/.test(r.estimate)||Number.parseFloat(r.estimate)>m.max||
+      r.text!==label+' · '+r.range+' 表 · 每格 '+r.division+' · '+(r.approx?'约 ':'')+r.estimate)return emptyJournal;
+   seen.add(r.key);
+  }
+  return rows;
+ }
+ const canReview=()=>active()&&!state.pending&&!camera.active&&!camera.busy&&journal.length>0;
+ function paintJournal(){
+  const opened=panel==='journal';
+  book.hidden=!canReview()||(panel!=='closed'&&!opened);book.disabled=book.hidden;
+  text(book,opened?'返回':'手记'+journal.length);
+  set(book,'aria-label',opened?'收起手记，返回测力计操作':'查看已核对的示数手记，共 '+journal.length+' 条');
+  set(book,'aria-expanded',opened);review.hidden=!opened;
+  if(opened){
+   if(shownJournal!==journal){
+    reviewList.replaceChildren(...journal.map(r=>{
+     const li=make('li');set(li,'data-force-journal-key',r.key);
+     li.append(make('strong','',r.label),make('span','',r.range+' · 每格 '+r.division+' · '+(r.approx?'约 ':'')+r.estimate));return li;
+    }));
+    shownJournal=journal;
+   }
+   // A deliberate, read-only review replaces the controls just while open.
+   primary.hidden=context.hidden=wholeButton.hidden=scaleButton.hidden=lensPicker.hidden=true;
+  }else if(shownJournal){reviewList.replaceChildren();shownJournal=null;}
+ }
  const rejected=()=>state?.outcome==='overload';
  const canSetup=()=>!!state&&!state.attached&&!rejected()&&camera.mode==='whole';
  const canRead=()=>!!state&&state.recordable&&!state.pending&&!camera.busy&&
@@ -149,6 +188,7 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   const prevFocus=d.activeElement,whole=camera.mode==='whole';
   if(panel==='setup'&&!canSetup())panel='closed';
   if(panel==='read'&&!canRead()){panel='closed';cleanRead();}
+  if(panel==='journal'&&!canReview())panel='closed';
   setup.hidden=panel!=='setup';form.hidden=panel!=='read';
   set(el,'data-force-view',camera.mode);set(el,'data-force-inspection',camera.active);set(el,'data-force-detail',camera.active&&!whole);set(el,'data-force-panel',panel);
   const isPending=!!state?.pending,isRejection=rejected();
@@ -169,26 +209,29 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   }
   paintLens(isPending);
   raw.disabled=submit.disabled=!canRead()||panel!=='read';
+  paintJournal();
   const [s,tone]=shortStatus();set(statuses,'data-tone',tone);text(statuses,s);
   // Avoid an invisible keyboard trap when a real physical change closes a pane.
   if(!el.hidden&&prevFocus&&el.contains(prevFocus)){
-   const hidden=(setup.hidden&&setup.contains(prevFocus))||(form.hidden&&form.contains(prevFocus))||prevFocus.hidden||prevFocus.disabled;
+   const hidden=(setup.hidden&&setup.contains(prevFocus))||(form.hidden&&form.contains(prevFocus))||(review.hidden&&review.contains(prevFocus))||prevFocus.hidden||prevFocus.disabled;
    if(hidden){
     const preferred=prevFocus===wholeButton||prevFocus===scaleButton||prevFocus===lensPicker
-      ?[lensPicker,wholeButton,scaleButton,context,primary]:[context,wholeButton,lensPicker,scaleButton,primary];
+      ?[lensPicker,wholeButton,scaleButton,context,primary,book]:[context,wholeButton,lensPicker,scaleButton,primary,book];
     moveFocus(preferred.find(n=>!n.hidden&&!n.disabled));
    }
   }
  }
  function activatePanel(next,wantFocus){
-  if(next!=='read')cleanRead();panel=next;paint();
+  const prior=panel;if(next!=='read')cleanRead();panel=next;paint();
   if(wantFocus){
-   if(next==='setup')focus(meter);else if(next==='read')focus(raw);else moveFocus(context);
+   if(next==='setup')focus(meter);else if(next==='read')focus(raw);else if(next==='journal'||prior==='journal')moveFocus(!book.hidden?book:context);else moveFocus(context);
   }
  }
  function update(next,{pending=null}={}){
-  const s=normalize(next,pending);
-  if(sig(s)===sig(state))return !!state;
+  const s=normalize(next,pending),prior=journal;
+  journal=s?publicJournal(next.journal):emptyJournal;
+  // A newly accepted row must not invalidate a successful read form's token.
+  if(sig(s)===sig(state)){if(prior!==journal)paint();return !!state;}
   cleanRead();state=s;paint();return !!state;
  }
  function setLens({mode=camera.mode,available=camera.available,active:orbit=camera.active,busy=false}={}){
@@ -207,7 +250,7 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   if(el.contains(d.activeElement)){
    if(typeof onExitFocus==='function')onExitFocus();else d.activeElement?.blur?.();
   }
-  el.hidden=true;state=null;panel='closed';cleanRead();
+  el.hidden=true;state=null;panel='closed';journal=emptyJournal;cleanRead();
   camera={mode:'whole',available:[],active:false,busy:false};paint();
  }
  function requestLens(view){
@@ -225,6 +268,10 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   if(rejected())dispatch('clear');
   else if(state.attached)dispatch('detach');
   else dispatch('attach');
+ });
+ book.addEventListener('click',()=>{
+  if(book.hidden||book.disabled||!canReview())return;
+  if(panel==='closed')activatePanel('journal',true);else if(panel==='journal')activatePanel('closed',true);
  });
  context.addEventListener('click',()=>{
   if(!active()||context.hidden||state.pending)return;

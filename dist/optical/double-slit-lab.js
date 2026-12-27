@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {DoubleSlitCore:C,DoubleSlitStage:G,DoubleSlitEvidence:E,BuoyancyOrbit:O}=globalThis;
-  const labels='slit-canvas slit-diagram slit-viewport slit-view-tools slit-diagram-mode slit-orientation view-front view-top zoom-out zoom-in slit-wavelength slit-distance slit-gap slit-filter slit-width slit-width-wrap slit-filter-reading marker-a marker-b marker-a-value marker-b-value interval-count measured-wavelength measurement-diagnosis capture-slit reset-slit clear-slit-records record-count slit-log slit-evidence'.split(' ');
+  const labels='slit-canvas slit-diagram slit-viewport slit-view-tools slit-diagram-mode slit-profile-toggle slit-profile-box slit-profile-svg slit-orientation view-front view-top zoom-out zoom-in slit-wavelength slit-distance slit-gap slit-filter slit-width slit-width-wrap slit-filter-reading marker-a marker-b marker-a-value marker-b-value interval-count measured-wavelength measurement-diagnosis capture-slit reset-slit clear-slit-records record-count slit-log slit-evidence'.split(' ');
   const e=Object.fromEntries(labels.map(k=>[k,document.getElementById(k)]));
   if(Object.values(e).some(x=>!x))return;
   const canvas=e['slit-canvas'],svg=e['slit-diagram'],viewport=e['slit-viewport'];
@@ -10,7 +10,7 @@
   let solution=C?.initial?.(),records=[],notice='',invalidEdit=false,view='front',camera={...FRONT},stage=null,retained=null,drag=null,presented=false,paintedBasis=null,readFrom=null;
   const closeSlit=document.getElementById('near-aperture'),CLOSE_SLIT={azimuth:275,elevation:8,zoom:1};
   let gpuGeneration=0,clearPercent=100,slitFrom=null,paintedSolution=null,flatPaintedSolution=null,lastSightProblem='';
-  let retryFrame=null,retryBudget=0,retryEpoch=0;
+  let retryFrame=null,retryBudget=0,retryEpoch=0,profileWanted=false,shownProfile=null,profileBlurred=false;
   const JOURNAL_LIMIT=24;
   const text=(k,v)=>{const t=String(v??'');if(e[k].textContent!==t)e[k].textContent=t;};
   const show=(k,v)=>{e[k].hidden=!v;};
@@ -33,26 +33,30 @@
     const o=Array.from(select.options).find(t=>Number(t.value)===num);
     if(o)select.value=o.value;
   }
+  function modelContrast(q){
+    const high=q.filter?.max??C.intensityAt(q,0),low=q.filter?.min??C.intensityAt(q,q.spacingMm*.5),visibility=q.filter?.visibility??(high-low)/(high+low);
+    if(![high,low,visibility,q.spacingMm].every(Number.isFinite))return '';
+    return '模型：条纹间距 '+Number(q.spacingMm.toFixed(3))+' mm · 对比度 '+visibility.toFixed(3)+' · 亮峰 '+high.toFixed(4)+' / 暗谷 '+low.toFixed(4);
+  }
   function optics(){
     const q=solution,p=q.params;
     setOption(e['slit-wavelength'],p.wavelengthNm);setOption(e['slit-distance'],p.screenDistanceM);
     setOption(e['slit-gap'],p.slitGapMm);setOption(e['slit-filter'],q.filter?.percent??100);
     const filterReading=e['slit-filter-reading'],blocked=q.filter?.percent===0;
-    filterReading.hidden=!q.filter;
+    filterReading.hidden=false;
     show('slit-width-wrap',blocked);
     e['slit-width'].disabled=!blocked;
     setOption(e['slit-width'],q.diffraction?.widthMm??0);
     text('slit-filter-reading',q.diffraction?'中央亮带 '+read(q.diffraction.centralWidthMm)+' mm（相对各自峰值；首暗线 '
       +(q.diffraction.firstMinimaOnScreen.length?q.diffraction.firstMinimaOnScreen.map(x=>read(x)).join(' / ')+' mm':'在屏外')+'）':
-      blocked?'双缝条纹消失 · 相对光强 0.25（忽略单缝衍射）':q.filter?
-      '条纹间距 '+Number(q.spacingMm.toFixed(3))+' mm · 对比度 '+q.filter.visibility.toFixed(3)+' · 亮峰 '+q.filter.max.toFixed(4)+' / 暗谷 '+q.filter.min.toFixed(4):'');
+      blocked?'双缝条纹消失 · 相对光强 0.25（忽略单缝衍射）':modelContrast(q));
     e['interval-count'].disabled=blocked;setOption(e['interval-count'],p.intervals);
     text('slit-diagram-mode',q.diffraction?'二维视图 · 单缝衍射':blocked?'二维视图 · 无双缝条纹，刻度不变':'二维视图 · 同一条纹与刻度');
     for(const [id,pn] of [['marker-a','leftMm'],['marker-b','rightMm']]){
       e[id].value=String(p[pn]);text(id+'-value',read(p[pn]));
       e[id].setAttribute('aria-valuetext',Number(p[pn]).toFixed(2)+'毫米');
     }
-    refreshMeasurement(true);
+    refreshMeasurement(true);syncProfile();
   }
   function sightProblem(){
     if(invalidEdit||!solution?.measurement?.reliable)return '';
@@ -94,6 +98,82 @@
     show('clear-slit-records',records.length>0);
     try{E?.render(e['slit-evidence'],{solution:q,records:records.slice(),showResult:!invalidEdit&&!problem});}catch(_){}
   }
+  // Optional identical horizontal model cross-section, not detector data.
+  // Reuse the hall's 601 q.profile samples, axes, marks and normalization.
+  const profileNS='http://www.w3.org/2000/svg',profileSVG=(name,attrs={},value=null)=>{
+    const n=document.createElementNS(profileNS,name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(value!==null)n.textContent=value;return n;
+  };
+  function clearProfile(reason='off'){
+    const y=e['slit-profile-svg'];shownProfile=null;
+    if(y.children?.length)y.replaceChildren();y.hidden=true;y.setAttribute('hidden','');e['slit-profile-box'].hidden=true;y.setAttribute('data-profile-state',reason);
+    for(const k of ['data-frame','data-profile-points','data-profile-basis','data-profile-wavelength','data-profile-filter','data-profile-width','data-profile-source'])y.removeAttribute(k);
+  }
+  function flatProfilePainted(q,paper){
+    // The original SVG renderer may return success while a delayed or
+    // replaced gradient still describes earlier settings. Validate the
+    // actual authored visible paper against its own original E.model,
+    // including the true repeated period/normalization and ruler datum.
+    const m=E.model?.({solution:q}),near=(a,b,tol=1e-8)=>a!==null&&Number.isFinite(Number(a))&&Math.abs(Number(a)-b)<=tol;
+    if(!m?.ok||!paper||paper.hidden||paper.getAttribute('visibility')==='hidden'||paper.getAttribute('display')==='none')return false;
+    const x=Number(paper.getAttribute('x')),width=Number(paper.getAttribute('width'));
+    if(!Number.isFinite(x)||!(width>0))return false;
+    for(const [k,value] of [['a',m.left],['b',m.right]]){
+      const c=svg.querySelector('[data-double-slit-cursor="'+k+'"]');
+      if(!c||!near(c.getAttribute('data-mm'),value))return false;
+    }
+    const scale=C.screen;
+    for(const mm of [-15,-10,-5,0,5,10,15]){
+      const c=svg.querySelector('[data-double-slit-scale="'+mm+'"]');
+      if(!c||!near(c.getAttribute('x'),x+width*(mm-scale.minMm)/(scale.maxMm-scale.minMm),.000501))return false;
+    }
+    if(m.blocked&&!m.single)return paper.getAttribute('data-single-slit-blocked')==='true'&&paper.getAttribute('fill')===m.tint&&near(paper.getAttribute('opacity'),m.uniform);
+    if(Boolean(m.single)!==(paper.getAttribute('data-single-slit-diffraction')==='true'))return false;
+    const ref=/^url\(#([-\w]+)\)$/.exec(paper.getAttribute('fill')||''),gradient=ref&&svg.querySelector('#'+ref[1]);
+    if(!gradient||gradient.getAttribute('gradientUnits')!=='userSpaceOnUse')return false;
+    if(m.single){if(!near(gradient.getAttribute('x1'),x)||!near(gradient.getAttribute('x2'),x+width))return false;}
+    else if(gradient.getAttribute('spreadMethod')!=='repeat'||!near(gradient.getAttribute('x1'),m.center-m.period/2,.000006)||!near(gradient.getAttribute('x2'),m.center+m.period/2,.000006))return false;
+    const stops=gradient.querySelectorAll('stop');
+    return stops.length===m.stops.length&&Array.from(stops).every((node,i)=>near(node.getAttribute('offset'),m.stops[i].offset,.000006)&&near(node.getAttribute('stop-opacity'),m.stops[i].opacity)&&node.getAttribute('stop-color')===m.tint);
+  }
+  function profileReady(){
+    if(!profileWanted||invalidEdit||drag||profileBlurred||document.hidden||document.visibilityState==='hidden'||document.hasFocus?.()===false)return null;
+    if(stage){
+      if(view!=='screen'||!presented||canvas.hidden||paintedSolution!==solution||!sameScale(paintedBasis,basis())||stage.hasPresented?.(solution)!==true)return null;
+      const receipt=stage.profileObservation?.(solution);
+      return receipt?.solution===solution?{solution,frame:receipt.frame,source:'native'}:null;
+    }
+    const r=svg.getBoundingClientRect(),paper=svg.querySelector('[data-double-slit-screen="intensity"]');
+    if(svg.hidden||r.width<30||r.height<30||flatPaintedSolution!==solution||svg.getAttribute('data-double-slit-diagram')!=='ready'||!flatProfilePainted(solution,paper))return null;
+    return {solution,frame:null,source:'svg'};
+  }
+  function syncProfile(){
+    const b=e['slit-profile-toggle'],y=e['slit-profile-svg'];
+    b.hidden=!!stage&&view!=='screen';b.disabled=b.hidden||!profileWanted&&(invalidEdit||!!drag||!!stage&&!presented||!stage&&flatPaintedSolution!==solution);
+    b.setAttribute('aria-pressed',String(profileWanted));
+    if(b.hidden||!profileWanted){clearProfile('off');return;}
+    const r=profileReady();if(!r){clearProfile('await-visible-screen');b.title='等待当前可见光屏';return;}
+    if(shownProfile?.solution===r.solution&&shownProfile.frame===r.frame&&shownProfile.source===r.source)return;
+    const Q=r.solution,basis=Q.diffraction?'single-slit-peak':'unattenuated-double-peak',
+      title=Q.diffraction?'模型光强 · 单缝各自峰=1':'模型光强 · 双缝无减光峰=1',X=28,X1=308,Y=16,Y1=63,
+      xx=v=>X+(v+15)*(X1-X)/30,yy=v=>Y1-v*(Y1-Y),ink='#215b54';
+    const nodes=[profileSVG('title',{},title+'；横轴是原光屏的毫米位置，相对模型光强而非实物测量。'),profileSVG('text',{x:160,y:11,'text-anchor':'middle','font-size':10.5,'font-weight':700,fill:ink},title)];
+    for(const i of [0,.5,1]){nodes.push(profileSVG('line',{x1:X,x2:X1,y1:yy(i),y2:yy(i),stroke:i===0?'#657e73':'#d3e0d8','stroke-width':.65}));nodes.push(profileSVG('text',{x:24,y:yy(i)+3.6,'text-anchor':'end','font-size':10,fill:'#476a61'},String(i)));}
+    for(const mm of [-15,0,15]){nodes.push(profileSVG('line',{x1:xx(mm),x2:xx(mm),y1:Y1,y2:Y1+4,stroke:'#657e73','stroke-width':.7}));nodes.push(profileSVG('text',{x:xx(mm),y:Y1+15,'text-anchor':mm===15?'end':'middle','font-size':10.5,fill:'#476a61'},mm===15?'15 mm':String(mm)));}
+    const data=Q.profile.map(p=>xx(p.xMm)+','+yy(p.intensity)).join(' ');
+    nodes.push(profileSVG('polyline',{points:data,fill:'none',stroke:'#146e68','stroke-width':1.3,'stroke-linecap':'round','stroke-linejoin':'round','data-slit-intensity-curve':'601'}));
+    if(Q.filter?.percent!==0){
+      for(const [name,mm,color,dash] of [['A',Q.params.leftMm,'#9b5f26',''],['B',Q.params.rightMm,'#425b9b','3 2']]){const a=xx(mm);
+        nodes.push(profileSVG('line',{x1:a,x2:a,y1:Y,y2:Y1,stroke:color,'stroke-width':.85,'stroke-dasharray':dash,'data-profile-cursor':name,'data-mm':mm}));
+        nodes.push(profileSVG('text',{x:a+(a>X1-10?-3:3),y:name==='A'?Y+9:Y1-3,'text-anchor':a>X1-10?'end':'start','font-size':10,'font-weight':700,fill:color,stroke:'#fffdf1','stroke-width':2,'paint-order':'stroke'},name));}
+    }else if(Q.diffraction){for(const mm of Q.diffraction.firstMinimaOnScreen){const a=xx(mm);nodes.push(profileSVG('path',{d:'M'+(a-2.6)+' '+(Y1-4)+'L'+a+' '+Y1+' '+(a+2.6)+' '+(Y1-4),fill:'none',stroke:'#875629','stroke-width':1.35,'data-profile-first-minimum':mm}));}}
+    if(r.frame!==null)y.setAttribute('data-frame',String(r.frame));else y.removeAttribute('data-frame');
+    y.setAttribute('data-profile-source',r.source);y.setAttribute('data-profile-points','601');y.setAttribute('data-profile-basis',basis);y.setAttribute('data-profile-wavelength',String(Q.params.wavelengthNm));y.setAttribute('data-profile-filter',String(Q.filter?.percent??100));y.setAttribute('data-profile-width',String(Q.diffraction?.widthMm??0));
+    y.setAttribute('data-profile-state','active');y.setAttribute('aria-label',title+'；原屏横轴−15至15毫米，601模型点，非真实物理测量。');y.replaceChildren(...nodes);y.hidden=false;y.removeAttribute('hidden');e['slit-profile-box'].hidden=false;shownProfile=r;b.title=title;
+  }
+  function profileTools(flat){
+    for(const id of ['view-front','view-top','zoom-out','zoom-in','slit-orientation'])e[id].hidden=flat;
+    if(closeSlit)closeSlit.hidden=flat;
+  }
   function flattened(){
     try{flatPaintedSolution=E?.renderDiagram(svg,{solution})===true?solution:null;}catch(_){flatPaintedSolution=null;}
   }
@@ -119,16 +199,17 @@
     retireRetry();stopDrag(false);const old=stage;stage=null;presented=false;paintedBasis=null;paintedSolution=null;
     if(old){if(keep)retained=old;else try{old.destroy?.();}catch(_){}}
     if(document.activeElement===canvas||e['slit-view-tools'].contains(document.activeElement))e['marker-a'].focus();
-    canvas.hidden=true;canvas.tabIndex=-1;svgShow(true);show('slit-view-tools',false);show('slit-diagram-mode',true);flattened();refreshMeasurement();
+    canvas.hidden=true;canvas.tabIndex=-1;svgShow(true);show('slit-view-tools',true);profileTools(true);show('slit-diagram-mode',true);flattened();refreshMeasurement();syncProfile();
   }
   function draw(retrying=false){
     if(retrying!==true){retireRetry();retryBudget=6;}
     if(!solution?.ok)return;
-    if(!stage){flattened();refreshMeasurement();return;}
+    if(profileWanted)clearProfile('await-frame');
+    if(!stage){flattened();refreshMeasurement();syncProfile();return;}
     const frame=basis();
     if(drag?.target&&!heldAt(drag.basis,frame))stopDrag(false);
     try{
-      if(stage.render({solution,view,clearPercent,camera:{...camera,allowCrop:camera.zoom>1}})===false)no3d();
+      if(stage.render({solution,view,clearPercent,profileWanted:profileWanted&&!drag&&!profileBlurred,camera:{...camera,allowCrop:camera.zoom>1}})===false)no3d();
       else{
         presented=frame.width>=30&&frame.height>=30&&stage.hasPresented?.(solution)!==false;
         paintedBasis=presented?frame:null;paintedSolution=presented?solution:null;
@@ -144,6 +225,7 @@
         // must not erase the previously confirmed readout. A new optical
         // edit and the record handler still refresh the actual evidence gate.
         if(!document.hidden&&document.visibilityState!=='hidden')refreshMeasurement();
+        syncProfile();
       }
     }
     catch(_){no3d();}
@@ -164,7 +246,7 @@
   }
   function install(){
     if(!G||!O){no3d();return;}
-    svgShow(false);canvas.hidden=false;canvas.tabIndex=0;show('slit-view-tools',true);show('slit-diagram-mode',false);
+    svgShow(false);canvas.hidden=false;canvas.tabIndex=0;show('slit-view-tools',true);profileTools(false);show('slit-diagram-mode',false);
     try{stage=retained||G.create(canvas)||null;}catch(_){stage=null;}
     retained=null;
     if(!stage){no3d();return;}
@@ -186,6 +268,7 @@
     if(invalidEdit||!solution.measurement.reliable)return;
     if(sightProblem()){
       refreshMeasurement();
+      if(profileWanted)syncProfile();
       if(canRetry()&&(!presented||stage.hasPresented?.(solution)===false||!sameScale(paintedBasis,basis())))draw();
       return;
     }
@@ -236,9 +319,10 @@
     ['slit-gap','slitGapMm','change'],['slit-filter','filterPercent','change'],['slit-width','singleWidthMm','change'],['marker-a','leftMm','input'],['marker-b','rightMm','input'],['interval-count','intervals','change']]){
     e[id].addEventListener(event,()=>{stopDrag();adjust(key,e[id].value);});
   }
+  e['slit-profile-toggle'].addEventListener('click',()=>{if(e['slit-profile-toggle'].hidden||e['slit-profile-toggle'].disabled)return;profileWanted=!profileWanted;if(profileWanted)draw();else syncProfile();});
   e['capture-slit'].addEventListener('click',record);
   e['reset-slit'].addEventListener('click',()=>{
-    solution=C.initial();clearPercent=100;notice='';invalidEdit=false;optics();fixed('front',false);
+    profileWanted=false;solution=C.initial();clearPercent=100;notice='';invalidEdit=false;optics();fixed('front',false);
   });
   e['clear-slit-records'].addEventListener('click',()=>{
     if(!records.length)return;
@@ -261,6 +345,7 @@
     const id=drag.id,button=drag.source;drag=null;
     try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch(_){}
     if(button&&stage?.pressSource?.(false)&&redraw)draw();
+    else if(redraw&&profileWanted&&view==='screen'&&stage)draw();else if(profileWanted)syncProfile();
   }
   function sourceContact(d,w,released){
     if(!w.isPrimary||w.pointerType!==d.pointerType||!Number.isFinite(w.timeStamp)||w.timeStamp<d.at)return false;
@@ -270,7 +355,42 @@
       // A real key press is exclusively the current primary contact. A
       // secondary chord observed before release has already retired it.
       (!released&&(w.buttons!==1||w.button!==-1&&w.button!==0))||!stage.pickSource(w.clientX,w.clientY,true)){stopDrag();return false;}
+    // A packet can leave the real held key and return before its outer
+    // endpoint, or hide a secondary chord. Inspect that same hand's full
+    // ordered contact path without redrawing or changing wavelength.
+    let history;
+    try{history=typeof w.getCoalescedEvents==='function'?w.getCoalescedEvents():[];}catch(_){stopDrag();return false;}
+    if(!Array.isArray(history)){stopDrag();return false;}
+    let stamp=d.at;
+    for(let i=0;i<history.length;i++){
+      const s=history[i],terminal=released&&i===history.length-1&&s?.timeStamp===w.timeStamp&&
+        s.clientX===w.clientX&&s.clientY===w.clientY&&s.button===0&&s.buttons===0;
+      if(!s||s.pointerId!==d.id||s.pointerType!==d.pointerType||s.isPrimary!==true||
+        !Number.isFinite(s.timeStamp)||s.timeStamp<stamp||s.timeStamp>w.timeStamp||
+        ![s.clientX,s.clientY].every(Number.isFinite)||Math.hypot(s.clientX-d.x,s.clientY-d.y)>6||
+        (!terminal&&(s.buttons!==1||s.button!==-1&&s.button!==0))||
+        !stage.pickSource(s.clientX,s.clientY,true)){stopDrag();return false;}
+      stamp=s.timeStamp;
+    }
     d.at=w.timeStamp;return true;
+  }
+  function carriagePacket(d,w,released){
+    const valid=(s,terminal)=>s&&s.pointerId===d.id&&s.pointerType===d.pointerType&&s.isPrimary===true&&
+      Number.isFinite(s.timeStamp)&&s.timeStamp>=d.at&&s.timeStamp<=w.timeStamp&&
+      Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&!s.ctrlKey&&!s.altKey&&!s.metaKey&&
+      (terminal?s.button===0&&s.buttons===0:s.buttons===1&&[-1,0].includes(s.button));
+    if(!valid(w,released))return false;
+    let history;
+    try{history=typeof w.getCoalescedEvents==='function'?w.getCoalescedEvents():[];}catch(_){return false;}
+    if(!Array.isArray(history))return false;
+    let stamp=d.at;
+    for(let i=0;i<history.length;i++){
+      const s=history[i],terminal=released&&i===history.length-1&&s?.timeStamp===w.timeStamp&&
+        s.clientX===w.clientX&&s.clientY===w.clientY&&s.button===0&&s.buttons===0;
+      if(!valid(s,terminal)||s.timeStamp<stamp)return false;
+      stamp=s.timeStamp;
+    }
+    return true;
   }
   function slideCarriage(d,w){
     if(!stage?.carriagePresented?.(C.limits.screenDistanceM[d.index])||!presented||invalidEdit||document.hidden||canvas.hidden||
@@ -372,6 +492,7 @@
     // Neither the key nor the real shutter thumb can acquire a mixed-button
     // contact or turn it into an orbit or a deferred optical transaction.
     if((source||shutter)&&w.buttons!==1){w.preventDefault();return;}
+    if(cart&&(w.buttons!==1||w.ctrlKey||w.altKey||w.metaKey)){w.preventDefault();return;}
     drag={id:w.pointerId,x:w.clientX,y:w.clientY,moved:false,target,basis:target?basis():null,startTick:tick,lastTick:tick,pointerType:w.pointerType,at:w.timeStamp};
     if(target){canvas.focus({preventScroll:true});w.preventDefault();}
     try{canvas.setPointerCapture?.(w.pointerId);}catch(_){}
@@ -384,6 +505,7 @@
       const i=C.limits.screenDistanceM.indexOf(solution.params.screenDistanceM);
       Object.assign(drag,{carriage:true,at:w.timeStamp,origin:i,index:i,view});
     }
+    if(profileWanted)syncProfile();
   });
   canvas.addEventListener('pointermove',w=>{
     if(drag?.id!==w.pointerId)return;
@@ -402,7 +524,7 @@
     }
     if(drag.source){sourceContact(drag,w,false);w.preventDefault();return;}
     if(drag.carriage){if(!w.isPrimary||w.pointerType!==drag.pointerType||!Number.isFinite(w.timeStamp)||w.timeStamp<drag.at)return;
-      if(Number.isFinite(w.buttons)&&!(w.buttons&1)){stopDrag();return;}slideCarriage(drag,w);w.preventDefault();return;}
+      if(!carriagePacket(drag,w,false)){stopDrag();return;}slideCarriage(drag,w);w.preventDefault();return;}
     if(drag.target){cursorMotion(drag,w);w.preventDefault();return;}
     const d=drag;if(!freeOrbitContact(d,w))return;
     if(!d.moved&&Math.hypot(w.clientX-d.x,w.clientY-d.y)<4)return;
@@ -437,7 +559,7 @@
     if(drag.carriage){
       if(!Number.isFinite(w.timeStamp)||w.timeStamp<drag.at)return;
       if(k==='pointerup'&&(!w.isPrimary||w.pointerType!==drag.pointerType))return;
-      if(k==='pointerup'&&w.button===0&&w.buttons===0)slideCarriage(drag,w);
+      if(k==='pointerup'&&carriagePacket(drag,w,true))slideCarriage(drag,w);
     }else if(drag.target){
       if(!sameCursorContact(drag,w)||(k==='lostpointercapture'&&canvas.hasPointerCapture?.(w.pointerId)))return;
       if(k==='pointerup'&&w.button===0&&(!Number.isFinite(w.buttons)||w.buttons===0))cursorMotion(drag,w,true);
@@ -448,8 +570,9 @@
   });
   const cancelInstrument=()=>{if(drag)stopDrag();};
   canvas.addEventListener('blur',cancelInstrument);
-  globalThis.addEventListener?.('blur',cancelInstrument);
-  document.addEventListener?.('visibilitychange',()=>{if(document.hidden||document.visibilityState==='hidden'){retireRetry();cancelInstrument();}else if(stage&&(!presented||stage.hasPresented?.(solution)===false))draw();else refreshMeasurement();});
+  globalThis.addEventListener?.('blur',()=>{profileBlurred=true;cancelInstrument();if(profileWanted)syncProfile();});
+  globalThis.addEventListener?.('focus',()=>{profileBlurred=false;if(profileWanted)draw();});
+  document.addEventListener?.('visibilitychange',()=>{if(document.hidden||document.visibilityState==='hidden'){retireRetry();cancelInstrument();if(profileWanted)syncProfile();}else if(profileWanted||stage&&(!presented||stage.hasPresented?.(solution)===false))draw();else refreshMeasurement();});
   canvas.addEventListener('keydown',w=>{
     if(w.key==='Escape'&&drag?.target){w.preventDefault();stopDrag();return;}
     if(!stage)return;const dirs={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,15],ArrowDown:[0,-15]};

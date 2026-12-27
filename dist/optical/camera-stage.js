@@ -180,9 +180,77 @@
       geom.computeVertexNormals();return geom;
     })();
     const saddleY=-4.976,saddleHeight=.19;
+    // Two shallow, through-going bearing ways in the original bevelled
+    // carriage. Work in the plate's native coordinates: z becomes the
+    // installed height and +/- .89 is the fixed runner's transverse datum.
+    // Match the existing 24-sided .133 rail, including its actual crown.
+    // A small transverse relief eases insertion; the central crest retains
+    // its real bearing line. The upper seat and all untouched bevels stay.
+    function machineRailShoe(geo) {
+      const bottom=-.205,blend=-.125,r=.133,railAxis=-.29,relief=.004,
+        crown=railAxis+r-bottom,profile=[[0,crown],[relief,crown]];
+      for(let j=1;j<=6;j++){
+        const a=j*TAU/24,x=relief+r*Math.sin(a),rise=railAxis+r*Math.cos(a)-bottom,
+          prev=profile.at(-1);
+        if(rise<=0){
+          profile.push([prev[0]+(x-prev[0])*prev[1]/(prev[1]-rise),0]);break;
+        }
+        profile.push([x,rise]);
+      }
+      const cuts=[-.89,.89].flatMap(c=>profile.slice(1).flatMap(([x])=>[c-x,c+x])).sort((a,b)=>a-b);
+      const riseAt=y=>{
+        const x=Math.min(Math.abs(y-.89),Math.abs(y+.89));
+        for(let j=1;j<profile.length;j++){
+          const a=profile[j-1],b=profile[j];
+          if(x<=b[0])return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
+        }
+        return 0;
+      };
+      // Subdivide the actual old triangles at the profile stations, not
+      // a second stock laid on top. This keeps the rounded ends continuous
+      // with the relieved underside. Blend within the bottom .08 cm only.
+      const pos=geo.attributes.position,uv=geo.attributes.uv,xyz=[],tex=[],groups=[];
+      const vertex=i=>[pos.getX(i),pos.getY(i),pos.getZ(i),uv.getX(i),uv.getY(i)];
+      function clip(poly,y,side) {
+        const out=[];
+        for(let j=0;j<poly.length;j++){
+          const a=poly[j],b=poly[(j+1)%poly.length],ina=side*(a[1]-y)>=0,inb=side*(b[1]-y)>=0;
+          if(ina)out.push(a);
+          if(ina!==inb){
+            const t=(y-a[1])/(b[1]-a[1]);
+            if(t>0&&t<1){const p=a.map((v,k)=>v+(b[k]-v)*t);p[1]=y;out.push(p);}
+          }
+        }
+        return out;
+      }
+      function emit(a,b,c) {
+        const points=[a,b,c].map(p=>[p[0],p[1],p[2]+riseAt(p[1])*Math.max(0,(blend-p[2])/(blend-bottom))]),
+          ab=new T.Vector3(...points[1]).sub(new T.Vector3(...points[0])),
+          ac=new T.Vector3(...points[2]).sub(new T.Vector3(...points[0]));
+        if(ab.cross(ac).lengthSq()<1e-24)return;
+        for(let j=0;j<3;j++){xyz.push(...points[j]);tex.push(...[a,b,c][j].slice(3));}
+      }
+      for(const group of geo.groups){
+        const start=xyz.length/3;
+        for(let i=group.start;i<group.start+group.count;i+=3){
+          let pieces=[[vertex(i),vertex(i+1),vertex(i+2)]];
+          const lo=Math.min(...pieces[0].map(p=>p[1])),hi=Math.max(...pieces[0].map(p=>p[1]));
+          for(const y of cuts)if(lo<y&&y<hi)
+            pieces=pieces.flatMap(p=>Math.min(...p.map(q=>q[1]))<y&&y<Math.max(...p.map(q=>q[1]))?[clip(p,y,-1),clip(p,y,1)]:[p]);
+          for(const p of pieces)for(let j=1;j+1<p.length;j++)emit(p[0],p[j],p[j+1]);
+        }
+        groups.push([start,xyz.length/3-start,group.materialIndex]);
+      }
+      geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(tex,2));
+      geo.deleteAttribute('normal');geo.computeVertexNormals();
+      geo.clearGroups();for(const g of groups)geo.addGroup(...g);
+      geo.computeBoundingBox();geo.computeBoundingSphere();
+    }
     function rider(name,m) {
       const base=group(scene,name);
-      plate(base,riderWidth,2.69,.41,.16,m,0,-5.24,0,.044).rotation.x=-PI/2;
+      const shoe=plate(base,riderWidth,2.69,.41,.16,m,0,-5.24,0,.044);
+      machineRailShoe(shoe.geometry);shoe.rotation.x=-PI/2;
       plate(base,1.43,saddleHeight,2.55,.067,navy,0,saddleY,0,.029);
       for(const j of [-1,1]) {
         box(base,1.1,.32,.11,m,0,-5.548,1.32*j);
@@ -1003,17 +1071,28 @@
         acquire(){if(moving||!valid()||t.q!==q||current!==q)return false;moving=true;return true;},
         release(){moving=false;}};
     }
+    const apertureMeshes=[band,thumb,insert,bridge,tabTip];
     function apertureGrip(q,x,y){
-      const t=dialFrame;if(!t||t.q!==q||(activeView!=='orbit'&&activeView!=='pupil'))return null;
+      const t=dialFrame;if(!t||t.q!==q||current!==q||(activeView!=='orbit'&&activeView!=='pupil'))return null;
       const ray=new T.Raycaster(),v=new T.Vector3(),box=t.box;
-      const valid=()=>!dead&&painted&&dialFrame===t&&!canvas.hidden&&!canvas.ownerDocument?.hidden&&sameBox(rect(),box)&&t.eye.matrixWorld.equals(eye.matrixWorld)&&t.eye.projectionMatrix.equals(eye.projectionMatrix)&&
-        t.gl===renderer.getContext?.()&&t.gl.isContextLost?.()===false;
-      function aim(u,w){if(!valid()||!Number.isFinite(u)||!Number.isFinite(w)||u<box.left||w<box.top||u>box.left+box.width||w>box.top+box.height)return false;
-        ray.setFromCamera({x:(u-box.left)/box.width*2-1,y:1-(w-box.top)/box.height*2},t.eye);return true;}
+      let held=null;
+      const validFrame=()=>!dead&&painted&&dialFrame===t&&t.q===current&&!canvas.hidden&&!canvas.ownerDocument?.hidden&&sameBox(rect(),box)&&t.eye.matrixWorld.equals(eye.matrixWorld)&&t.eye.projectionMatrix.equals(eye.projectionMatrix)&&
+        t.gl===renderer.getContext?.()&&t.gl.isContextLost?.()===false?currentShutter(t):null;
+      // Follow the same original physical piece on every submitted frame.
+      // Its world transform may legitimately rotate with the pupil preview;
+      // another rotor piece or the rest of the painted bench cannot sign it.
+      const valid=()=>!!held&&drawnShutter(validFrame(),held);
+      function aim(u,w){if(!(held?valid():validFrame())||!Number.isFinite(u)||!Number.isFinite(w)||u<box.left||w<box.top||u>box.left+box.width||w>box.top+box.height)return false;
+        ray.setFromCamera({x:(u-box.left)/box.width*2-1,y:1-(w-box.top)/box.height*2},t.eye);
+        ray.near=t.eye.near;ray.far=t.eye.far;return true;}
       if(!aim(x,y)||Math.abs(ray.ray.direction.x)<.27)return null;
       const hit=ray.intersectObject(scene,true).find(h=>{for(let n=h.object;n;n=n.parent)if(!n.visible)return false;
         const m=Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex||0]:h.object.material;return m?.visible!==false&&!m?.transparent;});
-      let o=hit?.object;while(o&&o!==rotor)o=o.parent;if(!o)return null;
+      let o=hit?.object;while(o&&o!==rotor)o=o.parent;
+      // The authored foremost object wins the ray even if its draw is
+      // missing; do not pick through an omitted thumb to material behind it.
+      if(!o||!apertureMeshes.includes(hit.object)||!drawnShutter(validFrame(),hit.object,hit))return null;
+      held=hit.object;
       const sensorAt=(q.s-ray.ray.origin.x)/ray.ray.direction.x;if(sensorAt>=0&&sensorAt<hit.distance-.00001){
         ray.ray.at(sensorAt,v);if(Math.abs(v.y)<=half&&Math.abs(v.z)<=half)return null;
       }
@@ -1022,9 +1101,10 @@
         ray.ray.at(d,v);const r=Math.hypot(v.y,v.z);return r>R*.54&&r<R*1.52?Math.atan2(v.z,v.y):null;};
       const first=at(x,y);return first===null?null:{valid,at,first,cmPerRadian:.1/ringStep,acquire(){if(!valid()||moving)return false;moving=true;return true;},release(){moving=false;}};
     }
-    // The physical release has its own draw receipt. A successful scene
-    // frame or a visible sensor bitmap cannot authorize an omitted button.
-    const shutterMeshes=[releaseCap,plunger],shutterFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
+    // The physical release and aperture share a main-pass surface receipt.
+    // A successful scene frame or visible sensor bitmap cannot authorize an
+    // omitted button or rotor piece. Preserve separate first-ray ownership.
+    const shutterMeshes=[releaseCap,plunger],instrumentMeshes=[...shutterMeshes,...apertureMeshes],shutterFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
     const shutterSurface=mesh=>{
       const g=mesh.geometry,m=mesh.material;
       return {g,m,world:mesh.matrixWorld.clone(),layers:mesh.layers.mask,size:g.index?.count??g.attributes.position?.count??0,
@@ -1041,11 +1121,115 @@
     const shutterEye=()=>({world:eye.matrixWorld.clone(),projection:eye.projectionMatrix.clone(),layers:eye.layers.mask});
     const sameShutterEye=f=>f.world.equals(eye.matrixWorld)&&f.projection.equals(eye.projectionMatrix)&&f.layers===eye.layers.mask;
     const shutterMainPass=()=>!renderer.getRenderTarget?.()&&!renderer.getScissorTest?.();
+    // Only restore a method while we own its exact descriptor. A later
+    // hook may return the saved wrapper after this frame has finished.
+    const retiredMasks=new WeakMap();
+    const ownMask=gl=>Object.getOwnPropertyDescriptor(gl,'colorMask');
+    const sameMask=(a,b)=>a===b||!!(a&&b&&'value' in a&&'value' in b&&a.value===b.value&&
+      a.configurable===b.configurable&&a.enumerable===b.enumerable&&a.writable===b.writable);
+    function maskOwner(gl){
+      if(!gl)return null;
+      const stale=retiredMasks.get(ownMask(gl)?.value);
+      if(stale&&!stale())return null;
+      const prior=ownMask(gl);
+      if(prior&&!('value' in prior))return null;
+      const write=gl.colorMask;
+      return {prior,write,current:()=>sameMask(ownMask(gl),prior)&&gl.colorMask===write};
+    }
+    function observeMask(gl,owner){
+      const {prior,write}=owner;
+      if(typeof write!=='function')return ()=>!('colorMask' in gl);
+      let masked=false;
+      function watch(r,g,b,a){
+        if(this===gl&&!(r&&g&&b&&a))masked=true;
+        return write.apply(this,arguments);
+      }
+      const installed=prior?{...prior,value:watch}:{value:watch,configurable:true,writable:true,enumerable:false};
+      if(!Reflect.defineProperty(gl,'colorMask',installed))return ()=>false;
+      function release(){
+        if(!sameMask(ownMask(gl),installed))return false;
+        return prior?Reflect.defineProperty(gl,'colorMask',prior):Reflect.deleteProperty(gl,'colorMask');
+      }
+      return ()=>{
+        if(!release()){retiredMasks.set(watch,release);return false;}
+        return !masked;
+      };
+    }
+    // Count actual ordinary primitive entry points within this exact target
+    // direct call. The mask may already be false before the direct method
+    // starts, and may be restored before it returns.
+    const primitiveNames=['drawArrays','drawElements'],retiredPrimitives=new WeakMap();
+    function primitiveOwner(gl,name){
+      if(!gl)return null;
+      const own=()=>Object.getOwnPropertyDescriptor(gl,name);
+      const stale=retiredPrimitives.get(own()?.value);
+      if(stale&&!stale())return null;
+      const prior=own(),write=gl[name];
+      if(prior&&!('value' in prior)||typeof write!=='function')return null;
+      return {name,prior,write,current:()=>sameMask(own(),prior)&&gl[name]===write};
+    }
+    function observePrimitives(gl,owners,inspect){
+      let calls=0,completed=0,bad=false;
+      const borrowed=[];
+      function close(){
+        let restored=true;
+        for(const entry of borrowed.slice().reverse()){
+          if(!entry.release()){
+            retiredPrimitives.set(entry.watch,entry.release);
+            restored=false;
+          }
+        }
+        return restored&&!bad&&calls===1&&completed===1;
+      }
+      try{
+        for(const {name,prior,write,current} of owners){
+          if(!current())throw Error('primitive owner changed');
+          function watch(...args){
+            calls++;
+            try{if(!inspect(name,this,args))bad=true;}catch(_){bad=true;}
+            try{const result=Reflect.apply(write,this,args);completed++;return result;}
+            catch(error){bad=true;throw error;}
+          }
+          const installed=prior?{...prior,value:watch}:{value:watch,configurable:true,writable:true,enumerable:false};
+          const release=()=>{
+            try{
+              if(!sameMask(Object.getOwnPropertyDescriptor(gl,name),installed))return false;
+              return (prior?Reflect.defineProperty(gl,name,prior):Reflect.deleteProperty(gl,name))&&current();
+            }catch(_){return false;}
+          };
+          if(!Reflect.defineProperty(gl,name,installed))throw Error('primitive observer not installed');
+          borrowed.push({watch,release});
+          if(!sameMask(Object.getOwnPropertyDescriptor(gl,name),installed)||gl[name]!==watch)
+            throw Error('primitive observer changed');
+        }
+      }catch(_){bad=true;}
+      return close;
+    }
     function drawShutter(){
       scene.updateMatrixWorld(true);eye.updateMatrixWorld(true);
-      const frame={camera:shutterEye(),surfaces:new Map(shutterMeshes.map(m=>[m,shutterSurface(m)])),drawn:new Map()};
-      const before=scene.onBeforeRender,after=scene.onAfterRender,previous=new Map();
+      const frame={camera:shutterEye(),surfaces:new Map(instrumentMeshes.map(m=>[m,shutterSurface(m)])),drawn:new Map()};
+      const before=scene.onBeforeRender,after=scene.onAfterRender,direct=renderer.renderBufferDirect,previous=new Map();
+      // Object callbacks also surround skipped or partial renderBufferDirect
+      // calls. Attribute the actual renderer counters to the direct call
+      // for this exact physical mesh, and inspect the GL mask before the
+      // next material can change it, rather than inferring a draw from a
+      // successful scene or a callback alone.
+      if(typeof direct!=='function'){renderer.render(scene,eye);return null;}
+      const active=new Map(),tainted=new Set(),gl=renderer.getContext?.();
+      frame.mask=maskOwner(gl);
+      frame.primitives=primitiveNames.map(name=>primitiveOwner(gl,name));
+      const stats=()=>{const t=renderer.info?.render;return t&&Number.isSafeInteger(t.frame)&&Number.isSafeInteger(t.calls)&&Number.isFinite(t.triangles)?
+        [t.frame,t.calls,t.triangles]:null;};
+      const sameStats=(a,b)=>!!(a&&b&&a.every((n,i)=>n===b[i]));
+      const colorMask=()=>{try{const m=gl?.getParameter?.(gl.COLOR_WRITEMASK);
+        return m?.length===4&&[0,1,2,3].every(i=>m[i]===true);}catch(_){return false;}};
       let open=false,done=false,invalid=false;
+      const main=(owner,s,c)=>open&&!invalid&&owner===renderer&&s===scene&&c===eye&&shutterMainPass()&&sameShutterEye(frame.camera)&&
+        gl===renderer.getContext?.()&&gl?.isContextLost?.()===false;
+      const complete=(mesh,g,m,group,saved)=>sameShutter(saved,mesh)&&g===saved.g&&m===saved.m&&group===null&&
+        m.visible&&m.colorWrite&&m.opacity>0&&g.drawRange.start===0&&g.drawRange.count>=saved.size&&
+        Number.isInteger(saved.size)&&saved.size>=3&&saved.size%3===0;
+      const reject=mesh=>{tainted.add(mesh);active.delete(mesh);frame.drawn.delete(mesh);};
       scene.onBeforeRender=function(owner,s,c,target){
         before?.apply(this,arguments);
         if(open||done||owner!==renderer||s!==scene||c!==eye||target!==null||!shutterMainPass()||!sameShutterEye(frame.camera))invalid=true;
@@ -1055,21 +1239,68 @@
         done=open&&!invalid&&owner===renderer&&s===scene&&c===eye&&shutterMainPass()&&sameShutterEye(frame.camera);open=false;
         after?.apply(this,arguments);
       };
-      for(const mesh of shutterMeshes){
-        const prior=mesh.onAfterRender;previous.set(mesh,prior);
+      renderer.renderBufferDirect=function(c,s,g,m,mesh,group){
+        const hold=active.get(mesh);
+        if(!hold)return direct.apply(this,arguments);
+        const saved=frame.surfaces.get(mesh),entry=stats();
+        const belongs=main(this,s,c)&&complete(mesh,g,m,group,saved)&&sameStats(hold.before,entry)&&!hold.direct;
+        const primitiveCurrent=()=>frame.primitives.every(o=>o?.current());
+        if(!frame.mask?.current()||!primitiveCurrent()){invalid=true;return direct.apply(this,arguments);}
+        const finish=observeMask(gl,frame.mask);
+        const finishPrimitive=observePrimitives(gl,frame.primitives,(name,self,args)=>{
+          if(!belongs||self!==gl||!main(this,s,c)||!complete(mesh,g,m,group,saved)||!colorMask())return false;
+          const vp=gl.getParameter(gl.VIEWPORT),width=gl.drawingBufferWidth,height=gl.drawingBufferHeight;
+          if(gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||!vp||vp.length!==4||
+             vp[0]!==0||vp[1]!==0||vp[2]!==width||vp[3]!==height)return false;
+          if(gl.isEnabled(gl.SCISSOR_TEST)){
+            const box=gl.getParameter(gl.SCISSOR_BOX);
+            if(!box||box.length!==4||box[0]>0||box[1]>0||
+               box[0]+box[2]<width||box[1]+box[3]<height)return false;
+          }
+          if(args[0]!==gl.TRIANGLES)return false;
+          if(!g.index)return name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===saved.size;
+          const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[g.index.array.BYTES_PER_ELEMENT];
+          return name==='drawElements'&&args.length===4&&args[1]===saved.size&&type!==undefined&&args[2]===type&&args[3]===0;
+        });
+        let result,channelsOK,primitiveOK;
+        try{result=direct.apply(this,arguments);}
+        finally{
+          primitiveOK=finishPrimitive();
+          channelsOK=finish();
+          if(!frame.mask.current()||!primitiveCurrent())invalid=true;
+        }
+        if(hold){
+          const exit=stats();
+          // Do not let another equally large scene draw fill a missing
+          // target: the exact original mesh/geometry/material direct call
+          // must submit a single complete triangle draw itself.
+          if(!channelsOK||!primitiveOK||!belongs||!main(this,s,c)||!complete(mesh,g,m,group,saved)||!exit||
+             exit[0]!==entry[0]||exit[1]-entry[1]!==1||exit[2]-entry[2]!==saved.size/3||!colorMask())reject(mesh);
+          else hold.direct=exit;
+        }
+        return result;
+      };
+      for(const mesh of instrumentMeshes){
+        const first=mesh.onBeforeRender,last=mesh.onAfterRender;previous.set(mesh,[first,last]);
+        mesh.onBeforeRender=function(owner,s,c,g,m,group){
+          first?.apply(this,arguments);
+          const saved=frame.surfaces.get(mesh),entry=stats();
+          if(this!==mesh||!main(owner,s,c)||!complete(mesh,g,m,group,saved)||!entry||tainted.has(mesh)||active.has(mesh)||frame.drawn.has(mesh))
+            reject(mesh);
+          else active.set(mesh,{before:entry,direct:null});
+        };
         mesh.onAfterRender=function(owner,s,c,g,m,group){
-          prior?.apply(this,arguments);
-          const saved=frame.surfaces.get(mesh);
-          if(this!==mesh||!open||invalid||owner!==renderer||s!==scene||c!==eye||!shutterMainPass()||
-             !sameShutterEye(frame.camera)||!sameShutter(saved,mesh)||g!==saved.g||m!==saved.m||group!==null||
-             !m.visible||!m.colorWrite||!(m.opacity>0)||g.drawRange.start!==0||!(g.drawRange.count>=saved.size)||
-             !Number.isInteger(saved.size)||saved.size<3)return;
-          frame.drawn.set(mesh,saved.size);
+          const hold=active.get(mesh),saved=frame.surfaces.get(mesh);
+          const ok=this===mesh&&main(owner,s,c)&&!tainted.has(mesh)&&hold?.direct&&sameStats(hold.direct,stats())&&complete(mesh,g,m,group,saved);
+          active.delete(mesh);
+          last?.apply(this,arguments);
+          if(ok&&main(owner,s,c)&&complete(mesh,g,m,group,saved))frame.drawn.set(mesh,saved.size);
+          else reject(mesh);
         };
       }
       try{renderer.render(scene,eye);}finally{
-        scene.onBeforeRender=before;scene.onAfterRender=after;
-        for(const [mesh,fn] of previous)mesh.onAfterRender=fn;
+        renderer.renderBufferDirect=direct;scene.onBeforeRender=before;scene.onAfterRender=after;
+        for(const [mesh,pair] of previous){mesh.onBeforeRender=pair[0];mesh.onAfterRender=pair[1];}
       }
       return done&&!invalid&&sameShutterEye(frame.camera)?frame:null;
     }
@@ -1077,7 +1308,8 @@
       const f=shutterFrame,p=observationFrame,gl=renderer.getContext?.();
       return f&&p&&p.dial===t&&f.dial===t&&f.frame===p.frame&&f.frame===renderer.info?.render?.frame&&
         f.gl===gl&&gl?.isContextLost?.()===false&&f.buffer[0]===gl.drawingBufferWidth&&f.buffer[1]===gl.drawingBufferHeight&&
-        f.dpr===(root.devicePixelRatio||1)&&sameShutterEye(f.draw.camera)&&shutterMainPass()?f:null;
+        f.dpr===(root.devicePixelRatio||1)&&sameShutterEye(f.draw.camera)&&shutterMainPass()&&f.draw.mask?.current()&&
+        f.draw.primitives?.every(o=>o?.current())?f:null;
     }
     function drawnShutter(f,mesh,hit){
       const size=f?.draw.drawn.get(mesh);

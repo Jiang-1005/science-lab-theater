@@ -168,6 +168,9 @@
           if(s.pointerId!==d.id||s.pointerType!==d.type||!s.isPrimary||s.buttons!==1||
             ![-1,0].includes(s.button)||!(time<=s.timeStamp&&s.timeStamp<=e.timeStamp)||
             !Number.isFinite(s.clientX)||!Number.isFinite(s.clientY))return false;
+          // The existing physical lease also rejects a sample outside the
+          // exposed canvas. Coalescing must not hide that lost path.
+          if(d.grip.sample(s.clientX,s.clientY)===null)return false;
           time=s.timeStamp;
         }
       }catch{return false}

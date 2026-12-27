@@ -150,7 +150,27 @@
       sameSurface(d.rect,surfaceRect())&&state.mode!=='end';
   }
   function sameHandEvent(d,e){
-    return d.id===e.pointerId&&e.pointerType===d.type&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&e.timeStamp>=d.stamp;
+    return d.id===e.pointerId&&e.pointerType===d.type&&Number.isFinite(e.timeStamp)&&e.timeStamp>=d.stamp;
+  }
+  // One physical handle or lifted puck belongs to a single primary input.
+  // Validate the entire packet before previewing, changing its target or dropping.
+  function physicalSample(d,e,terminal=false){
+    return !!e&&e.pointerId===d.id&&e.pointerType===d.type&&e.isPrimary===true&&
+      Number.isFinite(d.id)&&['mouse','touch','pen'].includes(d.type)&&
+      [e.clientX,e.clientY,e.timeStamp].every(Number.isFinite)&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
+      (terminal?e.button===0&&e.buttons===0:e.buttons===1&&[-1,0].includes(e.button));
+  }
+  function physicalPacket(d,e,terminal=false){
+    if(!physicalSample(d,e,terminal))return false;
+    let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+    if(!Array.isArray(samples))return false;
+    let prior=-Infinity;
+    for(const s of samples){
+      const ending=terminal&&s?.button===0&&s.buttons===0&&s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY;
+      if(!physicalSample(d,s,ending)||s.timeStamp<prior||s.timeStamp>e.timeStamp)return false;
+      prior=s.timeStamp;
+    }
+    return true;
   }
   // A lifted 250 g puck is only a preview. It changes the physical load when
   // the same primary grip releases onto the original visible supporting face.
@@ -158,7 +178,6 @@
     return !!d&&canLoad()&&document.visibilityState!=='hidden'&&currentHand(d)&&
       d.mass===state.mass&&d.surface===state.surface&&d.x===state.x&&d.hand===state.hand;
   }
-  const modifiedWeight=e=>e.ctrlKey||e.altKey||e.metaKey;
   function pointerStart(e){
     if(weightPointer!==null){if(e.pointerId!==weightPointer)stop();return;}
     if(drag){if(e.pointerId!==drag.id&&e.pointerType==='touch'&&drag.type==='touch')stop();return;}
@@ -169,8 +188,7 @@
       const shown=handPresentation,id=e.pointerId;
       // holdPuck found the actual top piece. If capture or the presented scene
       // cannot be verified, restore THIS piece before any frame or mass change.
-      let good=currentWeight(shown)&&e.isPrimary===true&&e.buttons===1&&!modifiedWeight(e)&&
-        Number.isFinite(id)&&Number.isFinite(e.timeStamp)&&['mouse','touch','pen'].includes(e.pointerType);
+      let good=currentWeight(shown)&&physicalPacket({id,type:e.pointerType},e);
       if(good)try{viewport.setPointerCapture(id);good=ownsHand(id);if(good)viewport.focus({preventScroll:true});}
       catch(_){good=false;}
       if(!good||!ownsHand(id)||!currentWeight(shown)){
@@ -180,8 +198,8 @@
       weightPointer=id;weightGrip={...shown,id,type:e.pointerType,stamp:e.timeStamp};queue();
     }else if(hit&&state.mode!=='end'){
       const shown=handPresentation;
-      if(!shown||!currentHand(shown)||shown.hand!==state.hand||e.isPrimary!==true||e.buttons!==1||
-        !Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||!['mouse','touch','pen'].includes(e.pointerType)||e.ctrlKey||e.altKey||e.metaKey)return;
+      if(!shown||!currentHand(shown)||shown.hand!==state.hand||
+        !physicalPacket({id:e.pointerId,type:e.pointerType},e))return;
       try{viewport.setPointerCapture(e.pointerId);if(!ownsHand(e.pointerId))return;viewport.focus({preventScroll:true});}
       catch(_){try{if(ownsHand(e.pointerId))viewport.releasePointerCapture(e.pointerId);}catch(__){}return;}
       if(!ownsHand(e.pointerId)||!currentHand(shown)){try{if(ownsHand(e.pointerId))viewport.releasePointerCapture(e.pointerId);}catch(_){}return;}
@@ -205,15 +223,13 @@
       const g=weightGrip;
       if(!currentWeight(g)||!ownsHand(g.id)){stop();return;}
       if(!sameHandEvent(g,e))return;
-      const ended=s=>s.buttons!==1||![-1,0].includes(s.button)||modifiedWeight(s);
-      if(ended(e)||e.getCoalescedEvents?.().some(s=>sameHandEvent(g,s)&&ended(s))||
-         !Number.isFinite(p.x)||!Number.isFinite(p.y)){stop();return;}
+      if(!physicalPacket(g,e)){stop();return;}
       g.stamp=e.timeStamp;scene.movePuck(p.x,p.y);queue();e.preventDefault();return;
     }
     if(drag?.id===e.pointerId){
       if(!currentHand(drag)||!ownsHand(drag.id)){stop();return;}
       if(!sameHandEvent(drag,e))return;
-      if(e.buttons!==1||![-1,0].includes(e.button)||e.ctrlKey||e.altKey||e.metaKey||!Number.isFinite(p.x)||!Number.isFinite(p.y)){stop();return;}
+      if(!physicalPacket(drag,e)){stop();return;}
       drag.stamp=e.timeStamp;dragTo(p);e.preventDefault();return;
     }
     if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
@@ -231,8 +247,7 @@
       if(e?.type==='lostpointercapture'&&ownsHand(weightPointer))return;
       if(commit&&currentWeight(weightGrip)&&ownsHand(weightPointer)){
         if(!sameHandEvent(weightGrip,e))return;
-        if(e.button===0&&e.buttons===0&&!modifiedWeight(e)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY))
-          mass=scene.dropPuck?.(e.clientX,e.clientY);
+        if(physicalPacket(weightGrip,e,true))mass=scene.dropPuck?.(e.clientX,e.clientY);
       }
       release.push(weightPointer);weightPointer=null;weightGrip=null;scene?.cancelPuck?.();queue();
     }
@@ -243,7 +258,7 @@
       if(e?.type==='lostpointercapture'&&ownsHand(drag.id))return;
       if(commit&&currentHand(drag)&&ownsHand(drag.id)){
         if(!sameHandEvent(drag,e))return;
-        const p=point(e);if(e.button===0&&e.buttons===0&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&Number.isFinite(p.x)&&Number.isFinite(p.y))dragTo(p);
+        if(physicalPacket(drag,e,true))dragTo(point(e));
       }
       release.push(drag.id);drag=null;scene?.endDrag?.();queue();
     }

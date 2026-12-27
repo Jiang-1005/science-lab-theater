@@ -23,7 +23,10 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
  for(const x of [-11.70,11.70])for(const z of [-5.84,5.84]){
   const p=V(x*scale,0,z*scale).applyAxisAngle(V(0,1,0),-Math.PI/2);
   block('cell | solid floor bearing',p.x,.018,p.z,.087,.036,.087,pad);
-  block('cell | steel upright',p.x,.412,p.z,.046,.752,.046,steel);
+  // The existing bearing is .048 m thick and its top is TOP. Seat the
+  // steel end against its underside; keep the original .036 m floor datum.
+  const uprightBottom=.036,uprightTop=TOP-.048;
+  block('cell | steel upright',p.x,(uprightBottom+uprightTop)*.5,p.z,.046,uprightTop-uprightBottom,.046,steel);
   block('cell | actual heel-cap bearing',p.x,TOP-.024,p.z,.065,.048,.065,oak);
  }
  // Rear side bracing outside the clear vertical specimen bay.
@@ -129,6 +132,34 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
  function suspend(){const was=near;retire();near=false;sectionMode=false;blankFitPending=false;root.classList.remove('cell-hall-near');if(was&&!disposed)model.prepare({state,camera:basePose(),selected:pointed?'nucleus':chosen},400,300);data(false);hideLabels();}
  function park(){parked=true;suspend();}function resume(){parked=false;resetReceipt();data(false);}function adjustLayout(){retire();data(false);}
  function activate(){if(!mounted(station))return false;parked=false;controls.setVisible(true);return true;}
+ // A successfully installed nucleus may be wholly outside a teacher's
+ // chosen close view. Report only a proven complete crop (including the
+ // real controls), never move the user's free camera or infer absence.
+ let nucleusWindow=null;
+ function nucleusOutside(p){
+  const sample=rig.getObjectByName('sample-'+state.sample),c=p?.cam,s=p?.surface;
+  if(!sample||!c||!s||!state.placed.includes('nucleus'))return false;
+  const bounds=[Infinity,-Infinity,Infinity,-Infinity,Infinity,-Infinity],r=s.r,
+    key=[s.key,...p.pose,...p.matrix].join('|'),nodes=['front-nucleus','front-nucleolus'].map(name=>sample.getObjectByName(name));
+  if(nucleusWindow?.state===state&&nucleusWindow.key===key&&nodes.every((n,i)=>n?.geometry===nucleusWindow.geometry[i]))return nucleusWindow.out;
+  for(const node of nodes){
+   const g=node?.geometry;
+   if(!node||!shown(node)||!g?.attributes?.position?.count)return false;
+   // The two real vertex sets form a conservative rectangular projection
+   // of the native solid. Cache only this unchanged state/camera/surface.
+   const pos=g.attributes.position,v=V();for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i).applyMatrix4(node.matrixWorld).project(c);const px=r.left+(v.x+1)*r.width*.5,py=r.top+(1-v.y)*r.height*.5;
+    if(!finite(px,py,v.z))return false;
+    bounds[0]=Math.min(bounds[0],px);bounds[1]=Math.max(bounds[1],px);
+    bounds[2]=Math.min(bounds[2],py);bounds[3]=Math.max(bounds[3],py);
+    bounds[4]=Math.min(bounds[4],v.z);bounds[5]=Math.max(bounds[5],v.z);
+   }
+  }
+  const l=Math.max(bounds[0],r.left),right=Math.min(bounds[1],r.right),
+    t=Math.max(bounds[2],r.top),b=Math.min(bounds[3],r.bottom);
+  const out=l>right||t>b||bounds[4]>1||bounds[5]<-1||[rect(main.querySelector('.topbar')),s.p].some(o=>o&&l>=o.left&&right<=o.right&&t>=o.top&&b<=o.bottom);
+  nucleusWindow={state,key,geometry:nodes.map(n=>n.geometry),out};return out;
+ }
  function data(received,editable=false){const ready=received&&near;work.hidden=!near;nearButton.disabled=!near&&!valid();text(nearButton,near?'返回漫游':'近看');attr(nearButton,'aria-pressed',near);
   for(const [k,b] of Object.entries(sampleButtons)){b.disabled=!ready;attr(b,'aria-pressed',state.sample===k);}
   for(const [k,b] of Object.entries(partButtons)){b.disabled=!ready||state.sample==='cheek'&&!core.specimens.cheek.required.includes(k);attr(b,'aria-pressed',state.placed.includes(k));}
@@ -143,9 +174,13 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   let msg=core.specimens[state.sample].name+' · '+state.placed.length+' 件';
   if(sectionMode)msg+=' · 正看剖面';
   if(pointed)msg='已指认暴露的细胞核';
-  else if(assessment){msg=assessment.complete?'模型符合本例':(assessment.missing.length?'缺少 '+assessment.missing.map(k=>core.parts[k].name).join('、'):'')+(assessment.unexpected.length?'；多放 '+assessment.unexpected.map(k=>core.parts[k].name).join('、'):'');}
-  else if(sectionMode&&receipt.p.sectionMissed?.length)msg+=' · 此平面未切到：'+receipt.p.sectionMissed.map(k=>core.parts[k].name).join('、');
-  else if(receipt.p.sectionHidden?.length)msg+=' · 当前切深外：'+receipt.p.sectionHidden.map(k=>core.parts[k].name).join('、');
+  else {
+    if(assessment)msg=assessment.complete?'模型符合本例':(assessment.missing.length?'缺少 '+assessment.missing.map(k=>core.parts[k].name).join('、'):'')+(assessment.unexpected.length?'；多放 '+assessment.unexpected.map(k=>core.parts[k].name).join('、'):'');
+    if(sectionMode&&receipt.p.sectionMissed?.length)msg+=' · 此平面未切到：'+receipt.p.sectionMissed.map(k=>core.parts[k].name).join('、');
+    else if(receipt.p.sectionHidden?.length)msg+=' · 当前切深外：'+receipt.p.sectionHidden.map(k=>core.parts[k].name).join('、');
+    else if(chosen==='nucleus'&&!sectionMode&&!state.slice&&zoom>1&&nucleusOutside(receipt))
+      msg+=' · 细胞核已装入，当前视窗外；按 − 缩小查看';
+  }
   text(reading,msg);
  }
  function mutate(next,selected,keepCheck=false){if(!next?.ok)return false;const before=state;state=next.state;if(state.placed.length)blankFitPending=false;else if(before.sample!==state.sample||before.placed.length)blankFitPending=true;chosen=selected;pointed=false;if(!keepCheck)assessment=null;updateState();notice='';data(false);return true;}

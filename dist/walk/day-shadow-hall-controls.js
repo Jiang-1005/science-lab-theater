@@ -4,7 +4,7 @@
 function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayShadowEvidence}={}){
  if(!parent?.ownerDocument||typeof onAction!=='function'||typeof core?.solve!=='function'||typeof evidence?.reading!=='function')return null;
  const d=parent.ownerDocument,fields={},keys=['latitudeDeg','rodCm'],dirty=new Set();
- let q=core.solve(core.DEFAULTS),issue=null,looking=false,available=false,returning=false,layoutBlocked=false,focusFrom=null;
+ let q=core.solve(core.DEFAULTS),issue=null,looking=false,available=false,returning=false,layoutBlocked=false,focusFrom=null,playReady=false,playing=false;
  const node=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;return e;};
  const button=(txt)=>{const e=node('button','',txt);e.type='button';return e;};
  const text=(e,txt)=>{if(e.textContent!==txt)e.textContent=txt;};
@@ -18,6 +18,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    const title=String(v/60).padStart(2,'0')+':00',b=button(title);
    b.setAttribute('aria-label','地方真太阳时 '+title);b.addEventListener('click',()=>time(v));clock.append(b);return [b,v];
  });
+ const play=button('播放');play.hidden=true;play.disabled=true;play.setAttribute('data-day-play','');play.setAttribute('aria-label','播放日影的地方真太阳时');clock.append(play);
  const conditions=button('条件');conditions.setAttribute('aria-controls',form.id);conditions.setAttribute('aria-expanded','false');
  const inspect=button('看刻度');inspect.className='day-shadow-inspect-action';inspect.hidden=true;
  const actions=node('div','day-shadow-hall-actions');actions.append(conditions,inspect);
@@ -50,6 +51,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    paint();
  }
  function time(minutes){
+   if(playing)onAction('play-stop');
    const v=core.solve({...q.params,minutes});if(!v.ok){mark(v);return;}
    mark(null);if(v.params.minutes!==q.params.minutes)onAction('minutes',v.params.minutes);
  }
@@ -59,6 +61,16 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    form.hidden=!open;clock.hidden=open;conditions.setAttribute('aria-expanded',String(open));mark(null);
    if(open&&focus)fields.latitudeDeg.focus({preventScroll:true});
  }
+ function syncPlay(){
+   const show=looking&&!layoutBlocked;
+   play.hidden=!show;play.disabled=!show||!playing&&!playReady;
+   clock.classList.toggle('day-shadow-hall-clock-with-play',show);
+   text(play,playing?'暂停':'播放');play.setAttribute('aria-pressed',String(playing));
+   play.setAttribute('aria-label',playing?'暂停日影，保留最后已呈现时刻':'播放日影的地方真太阳时');
+ }
+ function setPlayback({available=false,running=false}={}){
+   const a=available===true,b=running===true;if(a===playReady&&b===playing)return;playReady=a;playing=b;syncPlay();
+ }
  function syncLook(){
    inspect.hidden=!available;
    text(inspect,looking?'回原位':'看刻度');
@@ -66,6 +78,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    inspect.title=layoutBlocked?'当前操作区遮住实验台，收起条件或扩大窗口后再看刻度。':'近看后可按住铜杆上下拖动调高度，拖空白处环看。';
    inspect.setAttribute('aria-label',layoutBlocked?'当前可见区域不足，收起条件或扩大窗口后看刻度':looking?'返回日影台原视角':'近看日影台的实际刻度');
    if(returning||layoutBlocked)inspect.setAttribute('aria-disabled','true');else inspect.removeAttribute('aria-disabled');
+   syncPlay();
  }
  function setInspection({available:a,active,blocked=false}){
    const restore=available&&a&&looking&&!active&&!blocked&&returning&&focusFrom===d.activeElement;
@@ -90,7 +103,8 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
  }
  inspect.title='近看后可按住铜杆上下拖动调高度，拖空白处环看。';
  inspect.addEventListener('click',()=>{if(el.hidden||!available||layoutBlocked)return;if(looking)backInspection();else onAction('inspect',true);});
- conditions.addEventListener('click',()=>toggle(form.hidden,true));
+ play.addEventListener('click',()=>{if(!play.hidden&&!play.disabled&&rodReady())onAction('play');});
+ conditions.addEventListener('click',()=>{if(playing)onAction('play-stop');toggle(form.hidden,true);});
  for(const type of ['input','change'])t.addEventListener(type,()=>time(t.value));
  form.addEventListener('submit',e=>{
    e.preventDefault();const next=core.solve({...q.params,latitudeDeg:fields.latitudeDeg.value,rodCm:fields.rodCm.value});
@@ -112,7 +126,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    const old=q;q=next;for(const k of keys)if(!dirty.has(k)||old.params[k]!==next.params[k])write(k);paint();return true;
  }
  paint();syncLook();
- return {element:el,update,setInspection,backInspection,rodReady,adjustRod,setVisible(v){if(!v){toggle(false);setInspection({available:false,active:false});}el.hidden=!v;}};
+ return {element:el,update,setInspection,backInspection,rodReady,adjustRod,setPlayback,isPlaying:()=>playing,setVisible(v){if(!v){setPlayback();toggle(false);setInspection({available:false,active:false});}el.hidden=!v;}};
 }
 const api=Object.freeze({build});
 if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceDayShadowHallControls=api;

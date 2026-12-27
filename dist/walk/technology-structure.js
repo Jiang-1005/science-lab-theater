@@ -101,7 +101,8 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  box(ww+.10,.081,.28,mx,lo-.035,Z-.083,oak,'full timber window sill');
  box(ww+.10,.09,.29,mx,hi+.041,Z-.074,oak,'full timber window head');
  for(const x of [L+.037,R-.037])box(.074,hh,.172,x,my,Z-.076,steel,'solid steel reveal jamb');
- put(new T.PlaneGeometry(ww-.145,hh-.034),clear,'single real tank display glazing',mx,my,Z-.099);
+ // Seat one ten millimetre glass slab in the original timber head, sill and jambs.
+ put(new T.BoxGeometry(ww-.145,hh-.006,.010),clear,'single real tank display glazing',mx,my,Z-.104);
  // Single offset timber gable. Roof skins are two fully closed folded prisms
  // with opposite underside normals and a connected ridge.
  function roofPlate(a,b){
@@ -148,7 +149,12 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  function highGable(a,b,dir){
   const z=dir*(Z-.06),base=3.34,top0=roofY(a)-.125,top1=roofY(b)-.125;
   const verts=dir>0?[a,base,z,b,base,z,b,top1,z,a,top0,z]:[a,base,z,a,top0,z,b,top1,z,b,base,z];
-  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setIndex([0,1,2,0,2,3]);geo.computeVertexNormals();put(geo,clear,'one outward transparent high end-light pane');
+  // Keep the original outward plane, close its thin inward shell, and let
+  // FrontSide submit only the entering interface from either observation side.
+  const inside=verts.map((v,i)=>i%3===2?v-dir*.010:v),indices=[0,1,2,0,2,3,4,6,5,4,7,6];
+  for(let i=0;i<4;i++){const j=(i+1)%4;indices.push(i,i+4,j+4,i,j+4,j);}
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute([...verts,...inside],3));geo.setIndex(indices);
+  const shell=geo.toNonIndexed();geo.dispose();shell.computeVertexNormals();put(shell,clear,'one outward transparent high end-light pane');
  }
  for(const z of [-Z+.05,Z-.05]){
    for(const x of [-3.7,-2.7,-1.75,-.85,.23,1.35,2.49,3.6]){

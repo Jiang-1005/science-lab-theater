@@ -360,7 +360,7 @@
         paper.scale.set(Math.max(.45,r*.91),Math.max(.27,r*.40),1);
         paper.position.y=H0;
         roofRim.position.y=H0+t-.041;
-        innerSheet.scale.set(r,r,1);innerLine.scale.set(r*.993,r*.993,1);
+        innerSheet.scale.set(r,r,1);
         ventGasket.position.y=H0+CUP_T;
       }
       const pipeHeight=Math.max(roofY+.6,OUTER_LEVEL+VENT_TOP_OFFSET)-roofY,
@@ -395,6 +395,11 @@
       innerWall.position.y=L*.5;innerWall.scale.set(r,L,r);
       innerSheet.position.y=innerLine.position.y=L;
       innerSheet.visible=innerLine.visible=L>0&&!wet;
+      // Centre the witness on the computed interface. Its outer edge meets
+      // the inner glass, and thin layers leave room on both sides of the mark.
+      // Two Float32 ulps cover the independently rounded wall and torus.
+      const {radius,tube}=torus.parameters,markR=r*(1-2**-22)/(radius+tube);
+      innerLine.scale.set(markR,markR,innerLine.visible?Math.min(1,L/(2*tube),airH/(2*tube)):1);
       innerSheet.userData={absoluteY:y+L,localHeightCm:L,realAirLiquidBoundary:L>0&&!wet,
         depthCm:g.interfaceDepth,fullHasNoInternalAirWaterInterface:wet};
       inside.userData={heightCm:L,volumeMl:g.waterVolume,waterBoundaryY:y+L,endingAtRoof:wet};
@@ -581,6 +586,115 @@
       badge.scale.set(cardW*pix,cardH*pix,1);
       scene.userData.wholeTankFraming=complete;scene.userData.eyeLevelRead=view==='read';
     }
+    // The same scrolled image can be gripped, but only its own complete,
+    // visible native index/carriage submission owns the actual pointer.
+    const gripDraws=new Map(),gripMeshes=new Set(),borrowedMethods=new WeakMap();
+    for(const part of [leg,carriage])part.traverse(n=>{if(n.isMesh)gripMeshes.add(n);});
+    const nativeGL=renderer.getContext?.(),nativeMethods=new Map(['drawArrays','drawElements'].map(n=>[n,nativeGL?.[n]]));
+    const own=(o,n)=>Object.getOwnPropertyDescriptor(o,n),
+      sameDescriptor=(a,b)=>a===undefined?b===undefined:!!b&&Reflect.ownKeys(a).length===Reflect.ownKeys(b).length&&Reflect.ownKeys(a).every(k=>a[k]===b[k]);
+    function restore(b){
+      if(!b||b.owner[b.name]!==b.wrapper||own(b.owner,b.name)?.value!==b.wrapper)return false;
+      try{
+        if(b.descriptor)Object.defineProperty(b.owner,b.name,b.descriptor);
+        else if(!Reflect.deleteProperty(b.owner,b.name))return false;
+        return b.owner[b.name]===b.original&&sameDescriptor(b.descriptor,own(b.owner,b.name));
+      }catch(_){return false;}
+    }
+    function retire(b){if(!b)return false;b.active=false;return restore(b);}
+    function clean(owner,name){
+      const seen=new Set();
+      for(;;){
+        const b=borrowedMethods.get(owner[name]);
+        if(!b||b.owner!==owner||b.name!==name)return true;
+        if(b.active||seen.has(b.wrapper)||!restore(b))return false;seen.add(b.wrapper);
+      }
+    }
+    function borrow(owner,name,call,expected=null){
+      if(!clean(owner,name))return null;
+      const original=owner[name],descriptor=own(owner,name);
+      if(typeof original!=='function'||expected&&original!==expected)return null;
+      const b={owner,name,original,descriptor,active:true,wrapper:null};
+      const wrapper=function(...args){
+        if(!b.active){if(owner[name]===wrapper)restore(b);return Reflect.apply(original,this,args);}
+        return call(original,this,args);
+      };
+      b.wrapper=wrapper;
+      try{
+        const d=descriptor&&Object.hasOwn(descriptor,'value')?{...descriptor,value:wrapper}:{value:wrapper,writable:true,configurable:true,enumerable:descriptor?.enumerable??false};
+        Object.defineProperty(owner,name,d);
+        if(owner[name]!==wrapper)return null;
+        borrowedMethods.set(wrapper,b);return b;
+      }catch(_){return null;}
+    }
+    function partStamp(n){
+      const g=n?.geometry,m=n?.material,d=g?.drawRange,a=g?.attributes,total=g?.index?.count??a?.position?.count;
+      if(!gripMeshes.has(n)||n.isInstancedMesh||!g?.isBufferGeometry||Array.isArray(m)||!m||
+         m.visible!==true||m.colorWrite!==true||m.depthTest!==true||m.depthWrite!==true||m.transparent!==false||
+         m.opacity!==1||m.wireframe||!Number.isSafeInteger(total)||total<=0||total%3||d?.start!==0||!(d.count>=total)||!a?.position)return null;
+      let member=false;
+      for(let o=n;o;o=o.parent){if(o.visible===false)return null;if(o===leg||o===carriage)member=true;}
+      if(!member||!n.layers.test(cam.layers))return null;
+      return {n,g,m,total,index:g.index,iv:g.index?.version,ia:g.index?.array,start:d.start,count:d.count,parent:n.parent,layers:n.layers.mask,eyeLayers:cam.layers.mask,
+        attributes:Object.entries(a).map(([k,v])=>[k,v,v.version,v.array,v.count]),world:n.matrixWorld.clone(),
+        ink:[m.version,m.side,m.alphaTest,m.alphaHash,m.opacity,m.color?.getHex()].join('|')};
+    }
+    function samePart(p){
+      const q=partStamp(p.n);
+      return !!q&&p.world.equals(q.world)&&Object.keys(p).every(k=>k==='world'||k==='attributes'||p[k]===q[k])&&
+        p.attributes.length===q.attributes.length&&p.attributes.every((a,i)=>a.every((v,j)=>v===q.attributes[i][j]));
+    }
+    function paintedPrimitive(gl,p,width,height,invoke){
+      const guards=[];let valid=true,calls=0,completed=0,value,returned=false;
+      function primitive(name,original,self,args){
+        calls++;
+        try{
+          const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[p.index?.array?.BYTES_PER_ELEMENT],
+            full=p.index?name==='drawElements'&&args.length===4&&args[1]===p.total&&type!==undefined&&args[2]===type&&args[3]===0:
+              name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===p.total,
+            vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+          if(self!==gl||args[0]!==gl.TRIANGLES||!full||renderer.getContext?.()!==gl||gl.isContextLost?.()!==false||
+             renderer.getRenderTarget?.()!==null||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||
+             !vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==width||vp[3]!==height||
+             !mask||mask.length!==4||!Array.from(mask).every(x=>x===true))valid=false;
+          if(gl.isEnabled(gl.SCISSOR_TEST)){
+            const s=gl.getParameter(gl.SCISSOR_BOX);
+            if(!s||s.length!==4||s[0]>0||s[1]>0||s[0]+s[2]<width||s[1]+s[3]<height)valid=false;
+          }
+        }catch(_){valid=false;}
+        let done=false;try{const r=Reflect.apply(original,self,args);done=true;return r;}
+        finally{if(done)completed++;else valid=false;}
+      }
+      try{
+        for(const name of ['drawArrays','drawElements']){
+          const b=borrow(gl,name,(original,self,args)=>primitive(name,original,self,args),nativeMethods.get(name));
+          if(!b){valid=false;break;}guards.push(b);
+        }
+        value=invoke();returned=true;
+      }finally{for(const b of guards.reverse())if(!retire(b))valid=false;}
+      return {value,valid:returned&&valid&&calls===1&&completed===1};
+    }
+    function drawDepthWitness(gl,width,height,enabled){
+      if(!enabled||gl!==nativeGL||!gl||typeof gl.getParameter!=='function'||typeof gl.isEnabled!=='function'){
+        renderer.render(scene,cam);return;
+      }
+      const receipt=borrow(renderer,'renderBufferDirect',(original,self,args)=>{
+        const [c,s,g,m,n,group]=args,p=partStamp(n),invoke=()=>Reflect.apply(original,self,args);
+        if(self!==renderer||s!==scene||c!==cam||!p||p.g!==g||p.m!==m||group)return invoke();
+        const world=c.matrixWorld.clone(),lens=c.projectionMatrix.clone(),before=renderer.info.render.calls,
+          result=paintedPrimitive(gl,p,width,height,invoke),after=renderer.info.render.calls;
+        if(result.valid&&after===before+1&&samePart(p)&&world.equals(c.matrixWorld)&&lens.equals(c.projectionMatrix))
+          gripDraws.set(n,{p,frame:renderer.info.render.frame,world,lens});
+        return result.value;
+      });
+      try{renderer.render(scene,cam);}
+      finally{if(!retire(receipt))gripDraws.clear();}
+    }
+    function gripPresented(n){
+      const d=depthReceipt,draw=gripDraws.get(n);
+      return !!d&&!!draw&&draw.frame===d.frame&&draw.frame===renderer.info.render.frame&&samePart(draw.p)&&
+        draw.world.equals(cam.matrixWorld)&&draw.lens.equals(cam.projectionMatrix);
+    }
     function render(o={}){
       const q=o.solution??o.snapshot??o.model,
         mode=(o.mode??o.condition)==='open'||(o.mode??o.condition)==='vented'?'open':'sealed',g=q?.[mode];
@@ -601,16 +715,17 @@
       // the physical depth indicator. Automatic refitting mid-drag would turn
       // screen displacement into a different number of centimetres.
       if(!o.holdDepthFrame||resized||!depthReceipt)frame(o);
-      depthReceipt=null;
+      depthReceipt=null;gripDraws.clear();
+      const scrollX=root.scrollX,scrollY=root.scrollY;
       const gl=renderer.getContext?.(),rect=canvas.getBoundingClientRect?.(),counter=renderer.info?.render?.frame,
         width=canvas.width,height=canvas.height,bufferW=gl?.drawingBufferWidth,bufferH=gl?.drawingBufferHeight;
-      renderer.render(scene,cam);
+      drawDepthWitness(gl,bufferW,bufferH,o.view!=='top'&&!scene.userData.waterClose);
       if(rect&&rect.width>1&&rect.height>1&&!canvas.hidden&&!root.document.hidden&&
         [width,height,bufferW,bufferH].every(n=>Number.isFinite(n)&&n>1)&&!gl.isContextLost?.()&&
         canvas.width===width&&canvas.height===height&&gl.drawingBufferWidth===bufferW&&gl.drawingBufferHeight===bufferH&&
         Number.isFinite(counter)&&renderer.info?.render?.frame>counter&&renderer.info?.render?.triangles>0){
         depthReceipt={solution:q,rect:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},
-          width,height,bufferW,bufferH,gl};
+          width,height,bufferW,bufferH,gl,scrollX,scrollY,frame:renderer.info.render.frame};
       }
       return true;
     }
@@ -618,13 +733,16 @@
       const d=depthReceipt,r=canvas.getBoundingClientRect?.();
       return !!d&&d.solution===solution&&!root.document.hidden&&!canvas.hidden&&
         canvas.width===d.width&&canvas.height===d.height&&d.gl.drawingBufferWidth===d.bufferW&&
-        d.gl.drawingBufferHeight===d.bufferH&&!d.gl.isContextLost?.()&&
-        !!r&&['left','top','width','height'].every(k=>Math.abs(r[k]-d.rect[k])<.1);
+        d.gl.drawingBufferHeight===d.bufferH&&!d.gl.isContextLost?.()&&d.gl===renderer.getContext?.()&&
+        renderer.info.render.frame===d.frame&&renderer.getRenderTarget?.()===null&&!!r&&['width','height'].every(k=>Math.abs(r[k]-d.rect[k])<.1)&&
+        (['left','top'].every(k=>Math.abs(r[k]-d.rect[k])<.1)||
+          (Math.abs(r.left+root.scrollX-d.rect.left-d.scrollX)<.1&&
+           Math.abs(r.top+root.scrollY-d.rect.top-d.scrollY)<.1));
     }
     const depthRay=new T.Raycaster();
     function depthGrip(solution,x,y){
       if(scene.userData.waterClose||!depthPresented(solution)||!Number.isFinite(x)||!Number.isFinite(y))return null;
-      const r=depthReceipt.rect,screen=point=>{
+      const r=canvas.getBoundingClientRect(),screen=point=>{
         const v=point.clone().project(cam);
         return {x:r.left+(v.x+1)*r.width*.5,y:r.top+(1-v.y)*r.height*.5};
       };
@@ -641,15 +759,15 @@
       const hit=depthRay.intersectObjects(solids,false)[0];if(!hit)return null;
       // Only actual moving cheeks, index bridge and instrument-carriage
       // metal may be held. A transparent bath is not an invisible handle.
-      let part=hit.object;
-      while(part&&part!==leg&&part!==carriage)part=part.parent;
-      if(!part)return null;
+      const n=hit.object;
+      if(!gripPresented(n))return null;
       const at=screen(hit.point),below=screen(hit.point.clone().add(new T.Vector3(0,-1,0))),
         dx=below.x-at.x,dy=below.y-at.y,norm=Math.hypot(dx,dy);
       // In a nearly overhead view the vertical motion is unobservable.
       if(norm<.75)return null;
-      return {dx,dy,norm};
+      return {dx,dy,norm,target:n};
     }
+    const depthGripPresented=(solution,target)=>depthPresented(solution)&&gripPresented(target);
     function project(id){
       if(dead||!world)return null;
       if(id==='outer')p3.set(world.r+1.17,0,0);
@@ -664,7 +782,7 @@
     }
     function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=former??'';}
-    return Object.freeze({render,project,depthGrip,depthPresented,canPaperFocus,canWaterFocus,destroy});
+    return Object.freeze({render,project,depthGrip,depthPresented,depthGripPresented,canPaperFocus,canWaterFocus,destroy});
   }
   return Object.freeze({create,defaults,outerLevel:OUTER_LEVEL,tankFloor:FLOOR,cupWallThickness:CUP_T});
 });

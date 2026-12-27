@@ -213,6 +213,153 @@
   for(const p of shots)if(!intersect(p))return stop('occluded-'+p.kind);
   return pass;
  }
+ // The geometry witness alone cannot certify that the same selected tray
+ // reached this particular canvas. Borrow only this renderer's own current
+ // primitive entries for the exact evidence meshes, during its one draw.
+ const nativeOwners=new WeakMap();
+ const own=(o,n)=>Object.getOwnPropertyDescriptor(o,n);
+ const sameDescriptor=(a,b)=>a===undefined?b===undefined:!!b&&Reflect.ownKeys(a).length===Reflect.ownKeys(b).length&&Reflect.ownKeys(a).every(k=>a[k]===b[k]);
+ function restoreNative(r){
+  if(!r||r.owner[r.name]!==r.wrapper||own(r.owner,r.name)?.value!==r.wrapper)return false;
+  try{
+   if(r.descriptor)Object.defineProperty(r.owner,r.name,r.descriptor);
+   else if(!Reflect.deleteProperty(r.owner,r.name))return false;
+   return r.owner[r.name]===r.original&&sameDescriptor(r.descriptor,own(r.owner,r.name));
+  }catch(_){return false;}
+ }
+ function retireNative(r){if(!r)return false;r.active=false;return restoreNative(r);}
+ function cleanNative(owner,name){
+  const seen=new Set();
+  for(;;){
+   const r=nativeOwners.get(owner[name]);
+   if(!r||r.owner!==owner||r.name!==name)return true;
+   if(r.active||seen.has(r.wrapper)||!restoreNative(r))return false;
+   seen.add(r.wrapper);
+  }
+ }
+ function borrowNative(owner,name,call){
+  if(!cleanNative(owner,name))return null;
+  const original=owner[name],descriptor=own(owner,name);
+  if(typeof original!=='function')return null;
+  const r={owner,name,original,descriptor,active:true,wrapper:null};
+  const wrapper=function(...args){
+   if(!r.active){
+    if(owner[name]===wrapper)restoreNative(r);
+    return Reflect.apply(original,this,args);
+   }
+   return call(original,this,args);
+  };
+  r.wrapper=wrapper;
+  try{
+   const d=descriptor&&Object.hasOwn(descriptor,'value')?{...descriptor,value:wrapper}:{value:wrapper,writable:true,configurable:true,enumerable:descriptor?.enumerable??false};
+   Object.defineProperty(owner,name,d);
+   if(owner[name]!==wrapper)return null;
+   nativeOwners.set(wrapper,r);return r;
+  }catch(_){return null;}
+ }
+ const inkKey=m=>[m.visible,m.colorWrite,m.depthTest,m.depthWrite,m.transparent,m.opacity,m.side,m.wireframe,m.forceSinglePass,m.alphaTest,m.color?.getHex()].join('|');
+ function selectedPart(o){
+  const g=o.geometry,m=o.material,d=g?.drawRange,a=g?.attributes,total=g?.index?.count??a?.position?.count;
+  if(!o.isMesh||o.isInstancedMesh||!g?.isBufferGeometry||Array.isArray(m)||!m||
+     m.visible!==true||m.colorWrite!==true||m.wireframe||!Number.isFinite(m.opacity)||!(m.opacity>0)||
+     !Number.isSafeInteger(total)||total<=0||total%3||d?.start!==0||!(d?.count>=total)||!a?.position)return null;
+  const attributes=Object.entries(a).map(([k,p])=>[k,p,p.version,p.array,p.count]);
+  const index=g.index;
+  return {o,parent:o.parent,g,m,ink:inkKey(m),version:m.version,map:m.map,mapVersion:m.map?.version,world:o.matrixWorld.clone(),
+   total,start:d.start,count:d.count,index,iv:index?.version,ia:index?.array,attributes};
+ }
+ function sameSelected(p){
+  const q=selectedPart(p.o);
+  return !!q&&p.world.equals(q.world)&&Object.keys(p).every(k=>k==='world'||k==='attributes'||p[k]===q[k])&&
+   q.attributes.length===p.attributes.length&&q.attributes.every((a,i)=>a.length===p.attributes[i].length&&a.every((v,j)=>v===p.attributes[i][j]));
+ }
+ function nativePrimitive(t,p,invoke){
+  const {renderer,gl,w,h}=t,borrowed=[];
+  let valid=true,calls=0,completed=0,value,returned=false;
+  function atPrimitive(name,original,self,args){
+   calls++;
+   try{
+    const bytes=p.index?.array?.BYTES_PER_ELEMENT,type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[bytes];
+    const primitive=p.index?name==='drawElements'&&args.length===4&&args[1]===p.total&&type!==undefined&&args[2]===type&&args[3]===0:
+      name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===p.total;
+    const vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+    if(self!==gl||args[0]!==gl.TRIANGLES||!primitive||renderer.getContext?.()!==gl||gl.isContextLost?.()!==false||
+       renderer.getRenderTarget?.()!==null||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||
+       !vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==w||vp[3]!==h||
+       !mask||mask.length!==4||!Array.from(mask).every(x=>x===true))valid=false;
+    if(gl.isEnabled(gl.SCISSOR_TEST)){
+     const b=gl.getParameter(gl.SCISSOR_BOX);
+     if(!b||b.length!==4||b[0]>0||b[1]>0||b[0]+b[2]<w||b[1]+b[3]<h)valid=false;
+    }
+   }catch(_){valid=false;}
+   let done=false;
+   try{const result=Reflect.apply(original,self,args);done=true;return result;}
+   finally{if(done)completed++;else valid=false;}
+  }
+  try{
+   for(const name of ['drawArrays','drawElements']){
+    const b=borrowNative(gl,name,(original,self,args)=>atPrimitive(name,original,self,args));
+    if(!b){valid=false;break;}borrowed.push(b);
+   }
+   value=invoke();returned=true;
+  }finally{for(const b of borrowed.reverse())if(!retireNative(b))valid=false;}
+  return {value,valid:returned&&valid&&calls===1&&completed===1};
+ }
+ function captureSelectedDraw(T,{renderer,scene,camera,mount:m,mountAPI=g.ScienceSeedMount,group,side}={}){
+  try{
+   const gl=renderer?.getContext?.(),app=m?.apparatus,root=app?.root,tray=app?.trays?.[group],box=tray?.root,stamp=app?.frame,meta=box?.userData;
+   const frame=renderer?.info?.render?.frame,w=gl?.drawingBufferWidth,h=gl?.drawingBufferHeight;
+   if(!keys.includes(group)||!['front','back'].includes(side)||mountAPI?.isCertified?.(m)!==true||
+      !scene?.isScene||!camera?.isOrthographicCamera||!gl||gl.isContextLost?.()!==false||typeof gl.getParameter!=='function'||typeof gl.isEnabled!=='function'||
+      renderer.getRenderTarget?.()!==null||gl.canvas!==renderer.domElement||!Number.isSafeInteger(frame)||!(w>0&&h>0)||
+      !stamp||stamp.counts?.[group]!==meta?.germinated||!Number.isInteger(meta.total)||meta.total<1||meta.total>30||
+      meta.observed!==(meta.germinated!==null)||!under(root,scene)||!shown(box)||box.parent!==root||tray.seeds?.parent!==box)return null;
+   const sign=side==='front'?1:-1,expected=[],badges=box.children.filter(n=>n.isMesh&&n.material?.map?.isCanvasTexture&&n.material.map.image?.width===240&&n.material.map.image?.height===176);
+   const badge=badges.find(n=>Math.sign(n.position.z)===sign);
+   if(badges.length!==2||!badge||badges[0].material.map!==badges[1].material.map)return null;
+   expected.push(badge);
+   for(let i=0;i<30;i++){
+    const seed=tray.seeds.children[i],sprout=seed?.getObjectByName('root-'+group+'-'+(i+1)),known=meta.observed&&i<meta.total,grown=known&&i<meta.germinated;
+    if(seed?.name!=='seed-'+group+'-'+(i+1)||sprout?.parent!==seed||seed.visible!==known||sprout.visible!==grown)return null;
+    if(known)expected.push(seed.getObjectByName('mung-bean'));
+    if(grown)expected.push(sprout.getObjectByName('radicle'),sprout.getObjectByName('radicle-tip'));
+   }
+   if(!meta.observed)expected.push(tray.substrate);
+   if(new Set(expected).size!==expected.length)return null;
+   root.updateWorldMatrix(true,true);camera.updateWorldMatrix(true,false);
+   const parts=new Map();
+   for(const o of expected){
+    if(!o||!under(o,box)||!shown(o)||!o.layers.test(camera.layers))return null;
+    const part=selectedPart(o);if(!part)return null;parts.set(o,part);
+   }
+   const t={renderer,gl,w,h,frame,scene,camera,world:camera.matrixWorld.clone(),projection:camera.projectionMatrix.clone(),layers:camera.layers.mask};
+   const seen=new Set();let invalid=false,finished=false;
+   const still=()=>app.frame===stamp&&box.userData===meta&&shown(box)&&under(root,scene)&&
+    renderer.getContext?.()===gl&&gl.isContextLost?.()===false&&gl.drawingBufferWidth===w&&gl.drawingBufferHeight===h&&
+    camera.matrixWorld.equals(t.world)&&camera.projectionMatrix.equals(t.projection)&&camera.layers.mask===t.layers;
+   const receipt=borrowNative(renderer,'renderBufferDirect',(direct,self,args)=>{
+    const [eye,actual,g0,m0,o,range]=args,p=parts.get(o);
+    // Shadow/other-camera draws may legitimately coexist. Only an exact
+    // main eye and world draw can satisfy the current selected evidence.
+    if(!p||eye!==camera||actual!==scene)return Reflect.apply(direct,self,args);
+    const before=renderer.info?.render?.triangles,ok=self===renderer&&still()&&
+     renderer.info?.render?.frame===frame+1&&renderer.getRenderTarget?.()===null&&
+     g0===p.g&&m0===p.m&&range===null&&Number.isSafeInteger(before)&&sameSelected(p);
+    const native=nativePrimitive(t,p,()=>Reflect.apply(direct,self,args));
+    if(!ok||!native.valid||renderer.info?.render?.triangles-before!==p.total/3||!sameSelected(p)||!still())invalid=true;
+    else seen.add(o);
+    return native.value;
+   });
+   if(!receipt)return null;
+   return F({finish(){
+    if(finished)return false;finished=true;
+    const released=retireNative(receipt);
+    try{return released&&!invalid&&seen.size===parts.size&&renderer.info?.render?.frame===frame+1&&
+     renderer.getRenderTarget?.()===null&&still()&&Array.from(parts.values()).every(sameSelected);}
+    catch(_){return false;}
+   }});
+  }catch(_){return null;}
+ }
  function check(T,opts){try{return readable(T,opts);}catch(_){return stop('unproven');}}
- return F({check});
+ return F({check,captureSelectedDraw});
 });

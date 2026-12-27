@@ -498,8 +498,12 @@
       verticalDelta=along/s;
     }else if(!h.moved&&Math.abs(e.clientY-h.y)<1){if(end)releaseSample(false);return;}
     h.moved=true;
-    const y=Math.max(a.water-a.travel,Math.min(a.park,a.bottom+verticalDelta)),
-      percent=y>=a.water?0:Math.min(100,Math.max(1,Math.round(100*(a.water-y)/a.travel)));
+    let y=Math.max(a.water-a.travel,Math.min(a.park,a.bottom+verticalDelta));
+    // Only arithmetic roundoff at the projected water plane is equality.
+    // A real positive or negative travel keeps the original 0/1% boundary.
+    const contactRoundoff=16*Number.EPSILON*Math.max(1,Math.abs(a.water),Math.abs(a.bottom),Math.abs(a.park),Math.abs(verticalDelta));
+    if(Math.abs(y-a.water)<=contactRoundoff)y=a.water;
+    const percent=y>=a.water?0:Math.min(100,Math.max(1,Math.round(100*(a.water-y)/a.travel)));
     h.air=percent===0?y:null;h.next={percent};e.preventDefault();
     if(end){paint();releaseSample();}else repaint();
   }

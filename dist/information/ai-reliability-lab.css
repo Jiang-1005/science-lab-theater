@@ -14,7 +14,7 @@ a{color:#205f58;text-underline-offset:4px}
 #reliability-canvas,#reliability-diagram{width:100%;height:100%;display:block}
 #reliability-canvas{touch-action:none;cursor:grab}
 #reliability-canvas:active{cursor:grabbing}
-.view{display:flex;gap:6px;align-items:center;border-top:1px solid var(--border);padding:6px 10px}
+.view{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid var(--border);padding:6px 10px}
 #reliability-orientation,#diagram-status{color:var(--quiet);font-size:.83rem;margin:0 0 0 5px}
 #diagram-status{padding:8px 10px}
 .toolbar,.predict{display:flex;align-items:center;gap:6px}

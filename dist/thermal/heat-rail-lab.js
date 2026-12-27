@@ -16,6 +16,7 @@
   const ease=(n,d=1)=>Number(n.toFixed(d));
   // A reference is a teacher-marked, presented pair, never a replay prediction.
   let reference=null, goal=null, trial=0, observed=null;
+  const referenceHits=new WeakMap(),comparisonViews=new WeakMap();
   const sel=k=>k==='steel'?'不锈钢':C.MATERIALS[k].label;
   function presented(){
     return !document.hidden&&observed?.q===q&&observed.frame===frame&&observed.surface===(stage||diagram)&&
@@ -32,7 +33,7 @@
     out.hidden=e['heat-memory-clear'].hidden=!reference;
     const status=e['heat-reference-status'];
     if(!reference){set(out,'');set(status,'');return;}
-    const r=reference,b=r.params,now=q.params;
+    const r=matchingReference(time),b=r.params,now=q.params;
     set(out,'参照 '+r.clock+' s：A '+sel(b.materialA)+' '+ease(b.distA*100)+' cm · '+r.a+'°C；B '+sel(b.materialB)+' '+ease(b.distB*100)+' cm · '+r.b+'°C。'+
       '\n热端 '+b.bathC+'°C，初温 '+b.startC+'°C，目标 '+b.targetC+'°C。');
     const diff=[];
@@ -50,6 +51,7 @@
       const z=E.reading(q,frame);
       if(z.a==='—'||z.b==='—')return;
       reference={trial,time,clock:clockText(time),params:{...q.params},a:z.a,b:z.b};
+      referenceHits.set(reference,[q.a.hitSec,q.b.hitSec]);
     }else{
       if(running||time>=reference.time)return;
       goal=reference.time;running=true;last=performance.now();again();
@@ -73,7 +75,7 @@
     if(time>=q.limitSec)return '120 秒内，两边都没到 '+targetText()+'。';
     return '两点同距 '+ease(q.a.dist*100)+' cm，谁先到 '+targetText()+'？';
   }
-  function clockText(t){
+  function clockText(t,otherHits=[]){
     // Keep the normal tenth unless it would cross either probe's target
     // event or show a reset/finished frame that has not been observed.
     if(t>0&&t<.05)return '＜0.1';
@@ -82,10 +84,24 @@
     for(let digits=1;digits<=3;digits++){
       label=t.toFixed(digits);
       const v=Number(label);
-      if((v===q.limitSec)===(t===q.limitSec)&&matches(v,q.a.hitSec)&&matches(v,q.b.hitSec))return label;
+      if((v===q.limitSec)===(t===q.limitSec)&&matches(v,q.a.hitSec)&&matches(v,q.b.hitSec)&&
+         otherHits.every(hit=>matches(v,hit)))return label;
     }
     return (t<Number(label)?'＜':'＞')+label;
   }
+  // The actual reference time is unchanged. At that precise common time
+  // both existing displays use one rounding that respects both experiments.
+  // Keep the saved observation and its original label, and cache only the
+  // optional more precise display copy for this time and crossing context.
+  function matchingReference(at){
+    if(!reference||at!==reference.time)return reference;
+    const clock=clockText(at,referenceHits.get(reference)??[]);
+    if(clock===reference.clock)return reference;
+    let display=comparisonViews.get(reference);
+    if(display?.clock!==clock){display={...reference,clock};comparisonViews.set(reference,display);}
+    return display;
+  }
+  function displayClock(at){return reference&&at===reference.time?matchingReference(at).clock:clockText(at);}
   function labels(){
     const z=E.reading(q,frame),hits=[];
     for(const k of ['a','b']){
@@ -101,7 +117,7 @@
     set(delta,q.sameDistance?'同距温差 A−B：'+(gap===0?'0.0':(gap>0?'+':'−')+
       (magnitude<.1?'＜0.1':magnitude.toFixed(1)))+'°C':'');
     set(note,readNote(...hits));attr(note,'mismatch',!q.sameDistance);
-    set(e['heat-time'],'模拟 '+clockText(time)+' / '+q.limitSec+' 秒');
+    set(e['heat-time'],'模拟 '+displayClock(time)+' / '+q.limitSec+' 秒');
     attr(viewport,'time',time);attr(viewport,'running',running);attr(viewport,'speed',rate);memoryLabels();
   }
   function bathSummary(available=shown&&stage?.stageState?.bathFocusAvailable===true){
@@ -246,7 +262,7 @@
     if(!measurable()){shown=false;observed=null;endDrag();bathSummary(false);memoryLabels();return false;}
     if(!stage&&!restoreRetained()){flatten(sample);mark(sample);if(sample===frame)memoryLabels();return true;}
     try{
-      const active=stage,ok=active.render(q,sample,{...camera,allowCrop:camera.zoom>1,clockLabel:clockText(sample.t),clockRunning:running&&sample.t<q.limitSec&&(goal===null||sample.t<goal),reference,probeFocus,clockFocus});
+      const active=stage,ok=active.render(q,sample,{...camera,allowCrop:camera.zoom>1,clockLabel:displayClock(sample.t),clockRunning:running&&sample.t<q.limitSec&&(goal===null||sample.t<goal),reference:matchingReference(sample.t),probeFocus,clockFocus});
       if(stage===active){
         if(ok===false)fallback(active.stageState.presentationBlocked===true);
         else{
@@ -368,7 +384,7 @@
     return [r.left,r.top,r.width,r.height];
   };
   canvas.addEventListener('pointerdown',p=>{
-    if((drag?.clock||drag?.probe||drag?.clockFace)&&drag.id!==p.pointerId){clockTap=null;endDrag();return;}
+    if((drag?.clock||drag?.probe||drag?.clockFace||drag?.bath)&&drag.id!==p.pointerId){clockTap=null;endDrag();return;}
     if(drag||!p.isPrimary||p.button!==0)return;
     const box=inputBox();
     // If the box collapsed and recovered before observation, refresh it; this
@@ -389,7 +405,7 @@
       drag.clock={stage,model:q,running,kind:p.pointerType,time:p.timeStamp,lap:hit.lap===true,material:hit.material??null,reference};
     }
     if(hit.probe){
-      if(p.isPrimary!==true||p.buttons!==1||!Number.isFinite(p.pointerId)||!Number.isFinite(p.timeStamp)){endDrag();return;}
+      if(p.isPrimary!==true||p.buttons!==1||p.ctrlKey||p.altKey||p.metaKey||!Number.isFinite(p.pointerId)||!Number.isFinite(p.timeStamp)){endDrag();return;}
       drag.probeLease={kind:p.pointerType,time:p.timeStamp};
     }
     if(hit.bath){
@@ -401,12 +417,52 @@
     try{canvas.setPointerCapture(p.pointerId);}catch(_){if(drag?.clock||drag?.probe||drag?.bath||drag?.clockFace){clockTap=null;endDrag();}}
     if(drag?.clock&&canvas.hasPointerCapture&&!canvas.hasPointerCapture(p.pointerId)||(drag?.probe||drag?.bath||drag?.clockFace)&&!canvas.hasPointerCapture?.(p.pointerId)){clockTap=null;endDrag();}
   });
+  function probePacket(p,owner){
+    if(!owner||!canvas.hasPointerCapture?.(p.pointerId))return null;
+    const up=p.type==='pointerup',owned=e=>!!e&&e.pointerId===p.pointerId&&e.pointerType===owner.kind&&
+      e.isPrimary===true&&Number.isFinite(e.timeStamp)&&e.timeStamp>=owner.time&&e.timeStamp<=p.timeStamp,
+      buttons=(e,terminal=false)=>terminal?e.button===0&&e.buttons===0:e.buttons===1&&[-1,0].includes(e.button),
+      coordinates=e=>Number.isFinite(e.clientX)&&Number.isFinite(e.clientY),
+      modified=e=>e.ctrlKey||e.altKey||e.metaKey;
+    if(!owned(p)||!coordinates(p)||modified(p)||!buttons(p,up))return null;
+    // A probe moves the actual measurement and resets a heat trial. Every
+    // sample must own that displacement. A foreign historical sample may
+    // still be ignored for the existing separate, non-moving face tap.
+    let history;
+    try{history=typeof p.getCoalescedEvents==='function'?p.getCoalescedEvents():[];}catch(_){return null;}
+    if(!Array.isArray(history))return null;
+    let previous=owner.time,complete=true;
+    for(let i=0;i<history.length;i++){
+      const e=history[i],end=up&&i===history.length-1&&e?.timeStamp===p.timeStamp&&
+        e.clientX===p.clientX&&e.clientY===p.clientY&&e.button===0&&e.buttons===0;
+      if(!e||!coordinates(e)||!Number.isFinite(e.timeStamp)||!buttons(e,end))return null;
+      if(!owned(e)){complete=false;continue;}
+      if(modified(e)||e.timeStamp<previous)return null;
+      previous=e.timeStamp;
+    }
+    return {history,complete};
+  }
   function move(p){
     if(drag?.id!==p.pointerId)return;
     const box=inputBox();
     if(!box||box.some((v,i)=>v!==drag.box[i])){clockTap=null;endDrag();return;}
     const x=p.clientX-drag.x,y=p.clientY-drag.y,probe=drag.probe;
-    if(!Number.isFinite(x+y))return;
+    if(!Number.isFinite(x+y)){if(drag.bath||probe)endDrag();return;}
+    const packet=probe?probePacket(p,drag.probeLease):null,probeHistory=packet?.history;
+    let probeValue=null,probeIntent=false;
+    if(probe){
+      if(!packet){endDrag();return;}
+      const delta=probe.delta(x,y),[min,max]=C.LIMITS[probe.key];
+      if(!Number.isFinite(delta)){endDrag();return;}
+      probeIntent=drag.moved||Math.hypot(x,y)>=4||Math.abs(delta)>=.004;
+      // Snap absolute displacement, not each event, to the slider's 0.5 cm grid.
+      probeValue=Math.max(min,Math.min(max,Math.round((probe.start+delta)*200)/200));
+      if(!packet.complete)drag.probeRetired=true;
+      // The old harmless back/near tap can survive unrelated history. It
+      // must never regain distance authority on a subsequent movement.
+      if(drag.probeRetired&&(drag.moved||(!drag.back&&!drag.focus)||
+        probeIntent&&probeValue!==q.params[probe.key])){endDrag();return;}
+    }
     if(drag.clockFace){
       const f=drag.clockFace;if(p.pointerType!==f.kind||Number.isFinite(p.timeStamp)&&p.timeStamp<f.time)return;
       const previous=f.time,own=e=>e.pointerId===p.pointerId&&e.pointerType===p.pointerType&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&e.timeStamp>=previous&&e.timeStamp<=p.timeStamp;
@@ -443,37 +499,49 @@
       // primary hand owns its captured press. A dial token alone cannot
       // authorize a delayed or unrelated release to change the experiment.
       if(!owner||p.pointerType!==owner.kind||p.isPrimary!==true||!Number.isFinite(p.timeStamp)||p.timeStamp<owner.time||
-         !canvas.hasPointerCapture?.(p.pointerId)||(up?p.button!==0||p.buttons!==0:invalidMove(p)||p.getCoalescedEvents?.().some(invalidMove))){endDrag();return;}
-      owner.time=p.timeStamp;
-      const a=b.angle(p.clientX,p.clientY);
-      if(b.model!==q||time!==0||running||!b.dial.owns(b.lease)||!Number.isFinite(a)){endDrag();return;}
-      const delta=Math.atan2(Math.sin(a-b.previous),Math.cos(a-b.previous));
-      if(Math.abs(delta)>1.68){endDrag();return;}
-      b.previous=a;b.setting=Math.max(40,Math.min(80,b.setting+delta*30/Math.PI));
+         !canvas.hasPointerCapture?.(p.pointerId)||(up?p.button!==0||p.buttons!==0:invalidMove(p))){endDrag();return;}
+      if(b.model!==q||time!==0||running||!b.dial.owns(b.lease)){endDrag();return;}
+      // Integrate the actual angular path, not only its delivered endpoint.
+      // The original mechanical stop is applied at every legal segment.
+      // Paint one final preview only after the whole packet is qualified.
+      let history;try{history=p.getCoalescedEvents?.()??[];}catch(_){endDrag();return;}
+      if(!Array.isArray(history)){endDrag();return;}
+      let stamp=-Infinity;
+      const path=[];
+      for(const s of history){
+        if(!s||s.pointerId!==p.pointerId||s.pointerType!==owner.kind||s.isPrimary!==true||invalidMove(s)||
+           ![s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)||s.timeStamp<stamp||s.timeStamp>p.timeStamp){endDrag();return;}
+        stamp=s.timeStamp;
+        if(stamp>=owner.time)path.push(s);
+      }
+      path.push(p);
+      let previous=b.previous,setting=b.setting;
+      for(const s of path){
+        const a=b.angle(s.clientX,s.clientY);
+        if(!Number.isFinite(a)){endDrag();return;}
+        const delta=Math.atan2(Math.sin(a-previous),Math.cos(a-previous));
+        if(Math.abs(delta)>1.68){endDrag();return;}
+        previous=a;setting=Math.max(40,Math.min(80,setting+delta*30/Math.PI));
+      }
+      owner.time=p.timeStamp;b.previous=previous;b.setting=setting;
       if(!b.dial.aim(b.lease,Math.round(b.setting))){endDrag();return;}
       render();return;
     }
     // A brush is never a delayed tap, even if the final point returns.
     // Coalesced movement from this same hand still owns its real excursion.
-    if(drag.back&&(Math.hypot(x,y)>=4||p.type==='pointermove'&&p.getCoalescedEvents?.().some(e=>
+    const someSample=f=>probe?probeHistory.some(f):p.getCoalescedEvents?.().some(f);
+    if(drag.back&&(Math.hypot(x,y)>=4||(p.type==='pointermove'||probe)&&someSample(e=>
       e.pointerId===p.pointerId&&e.pointerType===p.pointerType&&e.isPrimary===true&&
       Number.isFinite(e.timeStamp)&&e.timeStamp<=p.timeStamp&&(!drag.probeLease||e.timeStamp>=drag.probeLease.time)&&
       Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=4)))drag.back=null;
     if(drag.focus&&(p.ctrlKey||p.metaKey||p.altKey||p.shiftKey||Math.hypot(x,y)>=4||
-      p.getCoalescedEvents?.().some(e=>e.pointerId===p.pointerId&&e.pointerType===p.pointerType&&e.isPrimary===true&&
+      someSample(e=>e.pointerId===p.pointerId&&e.pointerType===p.pointerType&&e.isPrimary===true&&
         Number.isFinite(e.timeStamp)&&e.timeStamp<=p.timeStamp&&(!drag.probeLease||e.timeStamp>=drag.probeLease.time)&&
         Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=4)))drag.focus=null;
     if(probe){
-      const owner=drag.probeLease,up=p.type==='pointerup',invalidMove=e=>e.buttons!==1||![-1,0].includes(e.button);
-      if(!owner||p.pointerType!==owner.kind||p.isPrimary!==true||!Number.isFinite(p.timeStamp)||p.timeStamp<owner.time||
-         !canvas.hasPointerCapture?.(p.pointerId)||(up?p.button!==0||p.buttons!==0:invalidMove(p)||p.getCoalescedEvents?.().some(invalidMove))){endDrag();return;}
-      owner.time=p.timeStamp;
-      const delta=probe.delta(x,y);
-      if(!drag.moved&&Math.hypot(x,y)<4&&Math.abs(delta)<.004)return;
-      const [min,max]=C.LIMITS[probe.key];
-      // Snap absolute displacement, not each event, to the slider's 0.5 cm grid.
-      const value=Math.max(min,Math.min(max,Math.round((probe.start+delta)*200)/200));
-      if(value!==q.params[probe.key]){drag.moved=true;parameter(probe.key,value);}
+      drag.probeLease.time=p.timeStamp;
+      if(!probeIntent)return;
+      if(probeValue!==q.params[probe.key]){drag.moved=true;parameter(probe.key,probeValue);}
       return;
     }
     if(!drag.moved&&Math.hypot(x,y)<4)return;

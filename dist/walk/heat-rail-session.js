@@ -32,10 +32,10 @@
    bathC:range('bathC',1),startC:range('startC',1),targetC:choices(core.TARGETS),
    speed:choices(speedValues)
   });
-  let solution,frame,reading,state,running=false,speed=10;
+  let solution,frame,reading,state,running=false,speed=10,repeat=null,referenceTime=null;
   function publish(error=null){
    const t=frame.t,limitSec=solution.limitSec;
-   state=Object.freeze({params:solution.params,solution,frame,reading,t,limitSec,running,speed,done:t===limitSec,error});
+   state=Object.freeze({params:solution.params,solution,frame,reading,t,limitSec,running,speed,done:t===limitSec,error,...(referenceTime===null?{}:{referenceTime})});
    return state;
   }
   function select(next,t,keepRunning,error=null){
@@ -59,7 +59,29 @@
    return k==='targetC'?select(next,frame.t,running):select(next,0,false);
   }
 
+  // A selected journal time is a goal, not an instantaneous seek. The host
+  // confirms each real delivered two-gauge frame before another may advance.
+  function beginRepeat(target){
+   if(repeat||running||state.error||!Number.isFinite(target)||target<=frame.t||target>solution.limitSec)return null;
+   referenceTime=null;repeat={target,last:frame.t,pending:true};running=true;return publish();
+  }
+  function confirmRepeat(delivered){
+   if(!repeat||!repeat.pending||delivered!==state)return null;
+   repeat.last=frame.t;repeat.pending=false;
+   if(frame.t!==repeat.target)return state;
+   referenceTime=repeat.target;repeat=null;running=false;return publish();
+  }
+  function cancelRepeat(){
+   if(!repeat)return null;
+   const t=repeat.last;repeat=null;referenceTime=null;return select(solution,t,false);
+  }
   function dispatch(action,value){
+   if(repeat){
+    if(!fields.includes(action)&&!['run','toggle','pause','reset','speed'].includes(action))return state;
+    const cancelled=cancelRepeat();
+    if(['run','toggle','pause'].includes(action))return cancelled;
+   }
+   if(referenceTime!==null){referenceTime=null;publish(state.error);}
    if(fields.includes(action))return change(action,value);
    switch(action){
     case 'run':
@@ -87,13 +109,16 @@
 
   function tick(seconds){
    if(!running||!Number.isFinite(seconds)||seconds<=0)return state;
-   const limit=solution.limitSec,remaining=limit-frame.t;
+   if(repeat?.pending)return state;
+   const limit=repeat?.target??solution.limitSec,remaining=limit-frame.t;
    const t=seconds>=remaining/speed?limit:Math.min(limit,frame.t+speed*seconds);
-   return t===frame.t?state:select(solution,t,true,state.error);
+   if(t===frame.t)return state;
+   if(repeat)repeat.pending=true;
+   return select(solution,t,true,state.error);
   }
 
   select(defaults,0,false);
-  return Object.freeze({getState:()=>state,dispatch,tick,controls});
+  return Object.freeze({getState:()=>state,dispatch,tick,controls,beginRepeat,confirmRepeat,cancelRepeat,repeating:()=>!!repeat});
  }
  return Object.freeze({create});
 });

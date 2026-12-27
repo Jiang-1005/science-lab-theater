@@ -71,7 +71,7 @@
     html+=arrow(cLeft,cy,cRight,cy,C.cold,{head:small?10:13,width:small?5:6.5,shaft:small?1.45:1.75,data:att('data-advance','conceptual')});
     if(!small||F>16)html+=text((cLeft+cRight)*.5,cy+19,'锋面推进',{size:small?12.5:15.5,color:C.cold});
     html+='</g>';
-    const tickPad=small?20:23;
+    const tickPad=small?20:23,locatorNearTick=Math.abs(F-Math.round(F/10)*10)<=1;
     for(let km=0;km<=60;km+=10){
       const P=x(km);
       html+=line(P,gB,P,gB+6,{data:att('data-ground-km',km)});
@@ -79,7 +79,10 @@
     }
     html+=text(R+(small?29:40),gB+tickPad,'km',{size:fs,color:C.mute});
     const labelY=small?213:239,subtitleY=small?234:262;
-    html+=line(X,gB+7,X,labelY-14,{color:'#7a9a9f',dash:'4 4',width:1.22,data:att('data-shared-front-locator','same-x')});
+    // Keep the shared x and original dashed phase; clip only the short
+    // numeral band, without painting over the axis or using a glyph mask.
+    if(locatorNearTick)html+=`<defs><clipPath id="${id}-locator-clearance" clipPathUnits="userSpaceOnUse"><rect x="0" y="${n(gB+tickPad+3.5)}" width="${w}" height="${n(h-gB-tickPad-3.5)}"/></clipPath></defs>`;
+    html+=line(X,gB+7,X,labelY-14,{color:'#7a9a9f',dash:'4 4',width:1.22,data:att('data-shared-front-locator','same-x')+(locatorNearTick?att('clip-path',`url(#${id}-locator-clearance)`):'')});
     html+=text(L,labelY,'锋面剖面',{size:name,weight:800,anchor:'start'});
     html+=text(R,labelY,`竖向夸张`,{size:small?15.2:19,weight:760,anchor:'end',color:C.mute,data:att('data-vertical-exaggeration','true')});
     // Keep the common-lift reading beside the section heading, not over

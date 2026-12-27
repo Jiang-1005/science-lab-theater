@@ -771,9 +771,60 @@
       shape.fixedSectionCut=true;
       shape.preserveWholeAnchor=preserveWholeAnchor;
     }
+    // The plant's Z cut is the far face when looking through the base.
+    // Keep each transparent skin around its contents, including when a
+    // neighbouring layer is out. The isolated flat cut retains its own pass.
+    function plantFilms(parts,nucleolus){
+      function skin(p){
+        const node=k=>p.parent.getObjectByName(k+'-'+p.parent.name),
+          rear=node('rear'),front=node('front'),base=node('base-film'),lid=node('face-film'),
+          cutOrder=p.cap.renderOrder;
+        return (positive,section,far,near)=>{
+          rear.renderOrder=far;front.renderOrder=near;
+          base.renderOrder=positive?far:near;lid.renderOrder=positive?near:far;
+          p.cap.renderOrder=section?cutOrder:lid.renderOrder;
+          p.rim.renderOrder=lid.renderOrder+.01;
+        };
+      }
+      function socket(p){
+        // The socket normals point inwards. Split the original two-sided
+        // draw without duplicating the surface or changing its two end caps.
+        const q=p.cavity,near=at(q,new T.Mesh(stock,keep(q.material.clone()))),
+          base=q.getObjectByName('cavity-back-'+p.parent.name),lid=q.getObjectByName('cavity-front-'+p.parent.name);
+        q.material=keep(q.material.clone());q.material.side=T.FrontSide;
+        near.material.side=T.BackSide;near.name='near-'+q.name;
+        return (positive,section,a,b)=>{
+          near.geometry=q.geometry;q.renderOrder=a;near.renderOrder=b;
+          if(base){base.renderOrder=positive?a:b;lid.renderOrder=positive?b:a;}
+        };
+      }
+      const shell=[skin(parts.wall),socket(parts.wall),skin(parts.membrane),socket(parts.membrane),skin(parts.cytoplasm)];
+      const v=parts.vacuole.shape,body=(p,inside)=>({s:p.shape,outer:skin(p),inside,depth:0});
+      const bodies=[body(parts.vacuole,[socket(parts.cytoplasm)]),body(parts.nucleus,[skin(nucleolus)]),
+        ...parts.chloroplast.children.map(p=>body(p.envelope,p.loops.map(skin)))];
+      return (positive,eye,section)=>{
+        shell.forEach((draw,i)=>draw(positive,section,i,24-i));
+        // In unit-vacuole coordinates each pair of these authored solids
+        // separates along its centre difference. Transform the view vector
+        // too, so that overlapping projections follow that same separating
+        // plane on a full orbit. A cut only removes material.
+        const x=eye[8]/(v.rx*v.rx),y=eye[9]/(v.ry*v.ry),z=eye[10]/(v.rz*v.rz);
+        for(const p of bodies)p.depth=p.s.x*x+p.s.y*y+p.s.z*z;
+        bodies.sort((a,b)=>a.depth-b.depth);
+        bodies.forEach(({outer,inside},i)=>{
+          const a=5+i*15/bodies.length;
+          outer(positive,section,a,a+.8);
+          // Lamellae occupy disjoint Z intervals in each plastid.
+          inside.forEach((draw,j)=>{
+            const b=a+.1+.2*(positive?j:inside.length-1-j);
+            draw(positive,section,b,b+.1);
+          });
+        });
+      };
+    }
     function buildSample(key){
       const d=modelDef[key],g=group(scene,'sample-'+key),points=contour(d),
-        rim=standalone&&!d.animal?refinedPlantContour(d,points):points;
+        rim=!d.animal?refinedPlantContour(d,points):points;
       const wall=shellOutline(d,rim,1,1);
       const membrane=d.animal?wall:shellOutline(d,rim,.953,.924),innerMem=d.animal?shellOutline(d,rim,.982,.956):shellOutline(d,rim,.944,.910);
       // The cytoplasm fills the membrane up to its inner surface. Otherwise
@@ -788,6 +839,19 @@
       if(membrane!==wall)fixedSectionSkin(membrane,14,true);
       fixedSectionSkin(cyto,14,true);
       fixedSectionSkin(nuc,14);
+      if(standalone){
+        // Preserve the original 15 axial stations and 36 angular stations.
+        // The two end bands have the largest silhouette chord at a real
+        // close view. Bisect only their ellipsoid angles. Both the retained
+        // nucleus skin and its existing cytoplasm hole use this one profile.
+        const rings=nuc.sliceProfile,angle=z=>Math.asin(clamp((z-nuc.z)/nuc.rz,-1,1));
+        const middle=(a,b)=>{
+          const z=nuc.z+nuc.rz*Math.sin((angle(a.z)+angle(b.z))*.5);
+          return {z,rim:section(nuc,z,true)};
+        };
+        nuc.sliceProfile=[rings[0],middle(rings[0],rings[1]),...rings.slice(1,-1),
+          middle(rings.at(-2),rings.at(-1)),rings.at(-1)];
+      }
       if(vac){
         // One fixed solid: retain each original band and cut the exact profile at
         // every native knife detent. The cytoplasm cavity shares this same skin.
@@ -840,7 +904,7 @@
             r.lid.renderOrder=r.cut.renderOrder=fromFront?r.near:r.far;
           }
         };
-      }
+      }else if(standalone)orderFaces=plantFilms(parts,innerNuc);
       const stageGrip=group(guide,'guide-'+key);
       // A neutral platform and thin working alignment paths are clearly not
       // a biological wall. The cradles are manufactured physical supports.
@@ -853,7 +917,7 @@
         seatMesh.name='specimen-cradle-seat';
         const first=stageGrip.children.length;
         for(const z of [-2.9,2.9])fastener(stageGrip,s*(pedSpan+.84),seat+.004,z,.079);
-        if(standalone&&d.animal)cradles.push({x,original:seat,baseMesh,seatMesh,baseHeight:footTop-base,
+        if(d.animal)cradles.push({x,original:seat,baseMesh,seatMesh,baseHeight:footTop-base,
           baseCentre:baseMesh.position.y,fasteners:stageGrip.children.slice(first).map(node=>({node,y:node.position.y})),delta:0});
       }
       const scaffold=at(stageGrip,new T.LineLoop(withData(anchorSurface(points,0,ground,0,d.rx*1.023,d.rz*1.30).map(([x,y,z])=>[x,ground+.032,y-ground])),
@@ -914,7 +978,7 @@
         const cytosol=placed.has('nucleus')?(withPlastids?holes.both:holes.nucleus):(withPlastids?holes.plastids:null);
         for(const id of s.ids)s.parts[id].tune(cut,placed.has(id),marked===id,
           id==='cytoplasm'?cytosol:id==='nucleus'?holes.nucleolus:null);
-        if(standalone&&s.d.animal)followCheekCradle(s,actual);
+        if(s.d.animal)followCheekCradle(s,actual);
         // Only the independent direct point can expose the existing
         // vacuole/plastid contours on the isolated planar section pass.
         // Ordinary assembly and both shared room section consumers retain
@@ -1043,7 +1107,61 @@
       // Protect the selected model, not a translucent shell or a decoration.
       return {left:left-3,right:right+3,top:top-3,bottom:bottom+3};
     }
-    function keepDetailUncovered(labels,target){
+    // First-point captions may not take away another exposed cut. Project
+    // the original cap triangles once, subtract the existing opaque cards,
+    // then forbid their remaining vertical bands within each card's column.
+    // A card can reuse previously covered space, never newly cover tissue.
+    function openCutBands(labels,caps){
+      const rects=labels.map(n=>[n.x-n.w*.5,n.x+n.w*.5,n.row-n.h*.5,n.row+n.h*.5]),
+        bands=new Map(labels.map(n=>[n,[]])),pieces=[];
+      const clip=(poly,axis,value,sign)=>{
+        const out=[];let a=poly[poly.length-1];if(!a)return out;
+        let f=sign*(a[axis]-value);
+        for(const b of poly){
+          const g=sign*(b[axis]-value);
+          if((f>=0)!==(g>=0)){const t=f/(f-g);out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}
+          if(g>=0)out.push(b);a=b;f=g;
+        }
+        return out;
+      };
+      const area=p=>{let a=0;for(let i=0;i<p.length;i++){const u=p[i],v=p[(i+1)%p.length];a+=u[0]*v[1]-u[1]*v[0];}return Math.abs(a)*.5;},
+        valid=p=>p.length>2&&area(p)>1e-7,
+        insideRect=(p,r)=>clip(clip(clip(clip(p,0,r[0],1),0,r[1],-1),1,r[2],1),1,r[3],-1),
+        subtract=(poly,r)=>{
+          if(!valid(insideRect(poly,r)))return [poly];
+          const mid=clip(clip(poly,0,r[0],1),0,r[1],-1);
+          return [clip(poly,0,r[0],-1),clip(poly,0,r[1],1),clip(mid,1,r[2],-1),clip(mid,1,r[3],1)].filter(valid);
+        };
+      eyeClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      for(const cap of caps){
+        cap.updateWorldMatrix(true,false);
+        const g=cap.geometry,p=g.attributes.position,index=g.index,screen=[];
+        if(!p?.count||!index?.count)continue;
+        for(let i=0;i<p.count;i++){
+          toModel(surfacePoint.fromBufferAttribute(p,i).applyMatrix4(cap.matrixWorld)).applyMatrix4(eyeClip);
+          screen.push([(surfacePoint.x+1)*width*.5,(1-surfacePoint.y)*height*.5]);
+        }
+        for(let i=0;i+2<index.count;i+=3){
+          const tri=insideRect([screen[index.getX(i)],screen[index.getX(i+1)],screen[index.getX(i+2)]],[0,width,0,height]);
+          if(!valid(tri))continue;
+          let free=[tri];for(const r of rects){free=free.flatMap(p=>subtract(p,r));if(!free.length)break;}
+          pieces.push(...free);
+        }
+      }
+      for(const node of labels){
+        const spans=bands.get(node),left=node.x-node.w*.5,right=node.x+node.w*.5;
+        for(const poly of pieces){
+          const p=clip(clip(poly,0,left,1),0,right,-1);if(!valid(p))continue;
+          spans.push([Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[1]))]);
+        }
+        spans.sort((a,b)=>a[0]-b[0]);let j=0;
+        for(const s of spans){if(j&&s[0]<=spans[j-1][1]+1e-7)spans[j-1][1]=Math.max(spans[j-1][1],s[1]);else spans[j++]=s;}
+        spans.length=j;
+      }
+      return bands;
+    }
+    function keepDetailUncovered(labels,target,protectedCaps=null){
+      const bands=protectedCaps?.length&&labels.some(n=>n.x+n.w*.5>target.left&&n.x-n.w*.5<target.right&&n.row+n.h*.5>target.top&&n.row-n.h*.5<target.bottom)?openCutBands(labels,protectedCaps):null;
       for(const side of [-1,1]){
         const column=labels.filter(node=>node.side===side).sort((a,b)=>a.row-b.row);
         if(!column.length)continue;
@@ -1061,7 +1179,8 @@
           let best=Infinity,at=-1;
           for(let y=lo;y<=hi;y++){
             if(prior&&y-pitch>=lo&&prior[y-pitch]<best){best=prior[y-pitch];at=y-pitch;}
-            if(!prior||at>=0){
+            const blocked=bands?.get(node)?.some(([a,b])=>y+half>a+1e-7&&y-half<b-1e-7);
+            if((!prior||at>=0)&&!blocked){
               costs[y]=overlap(node,y)*1e6+(y-node.row)**2+(prior?best:0);
               from[y]=at;
             }
@@ -1070,7 +1189,13 @@
         }
         let row=lo;
         for(let y=lo+1;y<=hi;y++)if(prior[y]<prior[row])row=y;
-        for(let i=column.length-1;i>=0;i--){column[i].row=row;row=rows[i][row];}
+        if(!Number.isFinite(prior[row]))continue;
+        const next=Array(column.length);
+        for(let i=column.length-1;i>=0;i--){next[i]=row;row=rows[i][row];}
+        // On first pointing, keep the original column if the nucleus cannot
+        // be cleared without losing another exposed section.
+        if(bands&&column.some((n,i)=>overlap(n,next[i])>1e-7))continue;
+        for(let i=0;i<column.length;i++)column[i].row=next[i];
       }
     }
     function freeSectionCaptions(labels){
@@ -1120,7 +1245,7 @@
         if(best){node.row=best.row;node.edge=best.edge;}
       }
     }
-    function cameraFrame(rig,view,protectExposedNucleus=false){
+    function cameraFrame(rig,view,protectExposedNucleus=false,addedNucleus=false){
       const centre=[0,.511,0],r={azimuth:finite(rig?.azimuth,standard.azimuth),elevation:finite(rig?.elevation,standard.elevation)};
       if(view==='front'||view==='side'){camera.position.set(0,.511,37);camera.up.set(0,1,0);}
       else {
@@ -1143,8 +1268,43 @@
       const zoom=clamp(finite(rig?.zoom,1),.72,2.5);
       const fr=Math.max(((rx-lx)*.5+.33+(visibleTags.length?.65:0))/aspect,(ry-ly)*.5+.27)/zoom;
       camera.top=fr;camera.bottom=-fr;camera.right=fr*aspect;camera.left=-fr*aspect;camera.updateProjectionMatrix();
+      // A newly placed nucleus is an explicit teacher action. If its
+      // actual retained body lies wholly outside the chosen high-magnification
+      // window, reveal it by the smallest camera-plane translation. Keep
+      // angle and scale, and do not recenter a partially visible body.
+      if(standalone&&addedNucleus&&zoom>1){
+        const body=backs.get(scene.userData.sample)?.parts.nucleus?.parent;
+        if(body?.visible){
+          const bounds=[Infinity,-Infinity,Infinity,-Infinity],v=new T.Vector3();
+          body.updateWorldMatrix(true,true);
+          body.traverseVisible(n=>{
+            if(!n.isMesh||n.material?.visible===false||!n.geometry?.attributes?.position?.count)return;
+            const pos=n.geometry.attributes.position;
+            for(let i=0;i<pos.count;i++){
+              toModel(v.fromBufferAttribute(pos,i).applyMatrix4(n.matrixWorld)).applyMatrix4(camera.matrixWorldInverse);
+              bounds[0]=Math.min(bounds[0],v.x);bounds[1]=Math.max(bounds[1],v.x);
+              bounds[2]=Math.min(bounds[2],v.y);bounds[3]=Math.max(bounds[3],v.y);
+            }
+          });
+          const [l,r,b,t]=bounds,X=fr*aspect;
+          if(bounds.every(Number.isFinite)&&(l>X||r<-X||b>fr||t<-fr)){
+            // One CSS pixel of space beyond the actual new body.
+            const margin=2*fr/height,fit=(lo,hi,half)=>{
+              const low=hi-half+margin,high=lo+half-margin;
+              return low<=high?clamp(0,low,high):null;
+            };
+            const x=fit(l,r,X),y=fit(b,t,fr);
+            if(x!==null&&y!==null){
+              const right=new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0),
+                up=new T.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
+              camera.position.addScaledVector(right,x).addScaledVector(up,y);
+              camera.updateMatrixWorld(true);
+            }
+          }
+        }
+      }
       const eye=camera.matrixWorld.elements,down=-eye[9],below=down>.035;
-      backs.get(scene.userData.sample)?.orderFaces?.(eye[10]>=0);
+      backs.get(scene.userData.sample)?.orderFaces?.(eye[10]>=0,eye,view==='front');
       for(const mark of wholeOutlineMarks)mark.trace(camera);
       insert.visible=!below;
       guide.visible=!below;
@@ -1177,7 +1337,7 @@
         }
         labels.push({tag,anchor,side,x:(x+camera.right)*unitPx,w:w*unitPx,h:hh*unitPx,row});
       }
-      let target=detail&&modelWindow(detail);
+      let target=detail&&modelWindow(detail),protectedCaps=null;
       // A teacher can point to an actually exposed nucleus without having
       // selected it first. In the narrow shared 3D classroom, a caption
       // can otherwise completely hide that evidence even though the cap
@@ -1187,11 +1347,18 @@
         const specimen=backs.get(scene.userData.sample);
         if(specimen&&hasCap(specimen.parts.nucleus)){
           const exposed=[specimen.parts.nucleus,specimen.innerNuc].filter(hasCap).map(p=>modelWindow(p.cap)).filter(Boolean);
-          if(exposed.length)target={left:Math.min(...exposed.map(x=>x.left)),right:Math.max(...exposed.map(x=>x.right)),
-            top:Math.min(...exposed.map(x=>x.top)),bottom:Math.max(...exposed.map(x=>x.bottom))};
+          if(exposed.length){
+            target={left:Math.min(...exposed.map(x=>x.left)),right:Math.max(...exposed.map(x=>x.right)),
+              top:Math.min(...exposed.map(x=>x.top)),bottom:Math.max(...exposed.map(x=>x.bottom))};
+            if(standalone){
+              const plastids=specimen.parts.chloroplast?.children||[];
+              protectedCaps=[specimen.parts.vacuole,...plastids.flatMap(p=>[p.envelope,...p.loops])]
+                .filter(p=>p&&hasCap(p)).map(p=>p.cap);
+            }
+          }
         }
       }
-      if(target)keepDetailUncovered(labels,target);
+      if(target)keepDetailUncovered(labels,target,protectedCaps);
       freeSectionCaptions(labels);
       for(const {tag,anchor,side,x,w,h,row,edge} of labels){
         const xW=x/unitPx-camera.right,y=fr-row/unitPx,wW=w/unitPx;
@@ -1221,7 +1388,10 @@
       width=w;height=h;
       const next=JSON.stringify([o.state.sample,o.state.placed instanceof Set?[...o.state.placed]:o.state.placed,o.state.slice,o.state.labels,o.selected,sectionView,standalone?o.pointPart:null]);
       if(next!==signature){signature=next;tune(o.state,o.selected,sectionView,o.pointPart);}
-      cameraFrame(o.camera,sectionView?'front':o.view,!standalone&&!sectionView&&o.protectExposedNucleus===true);
+      // The standalone orbit also accepts a first tap on the exposed nucleus.
+      // Reserve its cut before selection. Shared hosts still opt in explicitly.
+      cameraFrame(o.camera,sectionView?'front':o.view,!sectionView&&(standalone?!o.selected:o.protectExposedNucleus===true),
+        standalone&&!sectionView&&o.state.slice===0&&o.addedNucleus===true);
       const view=worldCamera();
       prepared=Object.freeze({owner:scene,camera:view,sectionView,
         sectionHidden,sectionMissed,underView:scene.userData.underView,referenceCutDepth:scene.userData.referenceCutDepth,

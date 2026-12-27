@@ -130,12 +130,96 @@
         scale.tex.needsUpdate=true;
       }
       const wheel=G('heat-rail | rotating setpoint wheel',node);wheel.position.z=.358;
-      lathe('heat-rail | fluted thermoset knob',wheel,[[0,-.158],[.388,-.158],[.468,-.132],[.506,-.075],[.514,.141],[.488,.188],[.455,.213],[0,.213]],dark,64);
-      const verts=[],tris=[]; // one rounded rubber grip with real raised axial fluting
-      const rings=[[-.077,.494],[-.047,.520],[.116,.520],[.147,.496]],N=96;
-      for(const [z,r] of rings)for(let j=0;j<=N;j++){const a=j*2*Math.PI/N,rr=r+(1-Math.cos(24*a))*.016;verts.push(Math.cos(a)*rr,Math.sin(a)*rr,z);}
-      for(let i=0;i<rings.length-1;i++)for(let j=0;j<N;j++){const k=i*(N+1)+j,n=k+N+1;tris.push(k,k+1,n,n,k+1,n+1);}
-      const gripG=new T.BufferGeometry();gripG.setAttribute('position',new T.Float32BufferAttribute(verts,3));gripG.setIndex(tris);gripG.computeVertexNormals();
+      // An actual closed rubber sleeve on a turned hard core, rather
+      // than a single open ribbed sheet occupying the original knob.
+      // Preserve the visible envelope of the old two surfaces, including
+      // the narrow grooves where the hard body used to show through.
+      const z0=-.077,z1=.147,boreR=.482,coreR=boreR-.0005;
+      const hardProfile=[[-.158,.388],[-.132,.468],[-.075,.506],[.141,.514],[.188,.488],[.213,.455]];
+      const softProfile=[[z0,.494],[-.047,.520],[.116,.520],[z1,.496]],oldSides=96;
+      function hardRadius(z){
+        for(let i=1;i<hardProfile.length;i++){
+          const [za,ra]=hardProfile[i-1],[zb,rb]=hardProfile[i];
+          if(z<=zb)return ra+(rb-ra)*(z-za)/(zb-za);
+        }
+        return hardProfile.at(-1)[1];
+      }
+      const hardKnob=lathe('heat-rail | fluted thermoset knob',wheel,[[0,-.158],[.388,-.158],[.468,-.132],
+        [hardRadius(z0),z0],[coreR,z0],[coreR,z1],[hardRadius(z1),z1],[.488,.188],[.455,.213],[0,.213]],dark,64);
+      // Remove the lathe's collapsed apex petals without changing its
+      // original visible outer faces or the two hard seating shoulders.
+      const hk=hardKnob.geometry,hi=hk.index,hp=hk.attributes.position,trim=[];
+      const v0=new T.Vector3(),v1=new T.Vector3(),v2=new T.Vector3();
+      for(let i=0;i<hi.count;i+=3){
+        const a=hi.getX(i),b=hi.getX(i+1),c=hi.getX(i+2);
+        v0.fromBufferAttribute(hp,a);v1.fromBufferAttribute(hp,b).sub(v0);
+        v2.fromBufferAttribute(hp,c).sub(v0);
+        if(v1.cross(v2).lengthSq()>1e-20)trim.push(a,b,c);
+      }
+      hk.setIndex(trim);
+      // The old soft sides are actual triangulated polygons. Evaluate
+      // their radial section, including the diagonal in each original
+      // quad, rather than replacing the flutes by a smooth cylinder.
+      const turn=2*Math.PI,softStep=turn/oldSides,hardStep=turn/64,
+        cross=(a,b)=>a[0]*b[1]-a[1]*b[0],
+        mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],
+        point=(r,a)=>[r*Math.cos(a),r*Math.sin(a)],
+        flutes=(r,a)=>r+(1-Math.cos(24*a))*.016;
+      function softRadius(z,a){
+        let k=1;
+        while(k<softProfile.length-1&&z>softProfile[k][0])k++;
+        const [za,ra]=softProfile[k-1],[zb,rb]=softProfile[k],t=(z-za)/(zb-za),
+          j=Math.min(oldSides-1,Math.floor(a/softStep)),al=j*softStep,ar=(j+1)*softStep,
+          p=point(flutes(ra,al),al),q=point(flutes(ra,ar),ar),
+          r=point(flutes(rb,al),al),s=point(flutes(rb,ar),ar),d=point(1,a);
+        const section=[mix(p,r,t),mix(q,r,t),mix(q,s,t)];let best=0;
+        for(let i=0;i<2;i++){
+          const u=section[i],v=section[i+1],edge=[v[0]-u[0],v[1]-u[1]],den=cross(d,edge);
+          if(Math.abs(den)<1e-12)continue;
+          const f=cross(u,d)/den,h=cross(u,edge)/den;
+          if(f>=-1e-9&&f<=1+1e-9&&h>best)best=h;
+        }
+        return best||Math.max(...section.map(p=>Math.hypot(...p)));
+      }
+      const hardFacet=(z,a)=>hardRadius(z)*Math.cos(hardStep*.5)/
+        Math.cos(a-Math.floor(a/hardStep)*hardStep-hardStep*.5);
+      const outer=(z,a)=>Math.max(hardFacet(z,a),softRadius(z,a));
+      // Retain the original angular vertices, and capture the changeover
+      // from hard surface to the flutes at each of the real end stations.
+      const angles=Array.from({length:192},(_,i)=>i*turn/192),
+        zs=[z0,-.075,-.064,-.047,.035,.116,.126,.136,.141,z1];
+      for(const z of [z0,-.075,.141,z1])for(let i=0;i<192;i++){
+        let a=i*turn/192,b=(i+1)*turn/192-1e-12,fa=softRadius(z,a)-hardFacet(z,a),
+          fb=softRadius(z,b)-hardFacet(z,b);
+        if(fa*fb>=0)continue;
+        for(let j=0;j<20;j++){
+          const c=(a+b)*.5,f=softRadius(z,c)-hardFacet(z,c);
+          if(fa*f<=0){b=c;fb=f;}else{a=c;fa=f;}
+        }
+        angles.push((a+b)*.5);
+      }
+      angles.sort((a,b)=>a-b);const aa=angles.filter((a,i)=>!i||a-angles[i-1]>1e-7),N=aa.length;
+      const verts=[],tris=[];
+      function ringAt(z,r){
+        const start=verts.length/3;
+        for(const a of aa){const x=typeof r==='function'?r(z,a):r;verts.push(x*Math.cos(a),x*Math.sin(a),z);}
+        return start;
+      }
+      function joinRings(a,b,flip=false){
+        for(let j=0;j<N;j++){const k=(j+1)%N;
+          if(flip)tris.push(a+j,b+k,a+k,a+j,b+j,b+k);
+          else tris.push(a+j,a+k,b+k,a+j,b+k,b+j);
+        }
+      }
+      const outside=zs.map(z=>ringAt(z,outer));
+      for(let i=1;i<outside.length;i++)joinRings(outside[i-1],outside[i]);
+      joinRings(ringAt(z0,boreR),ringAt(z1,boreR),true);
+      // Separate the normals at the two true end rings: the soft outer
+      // sleeve has real thickness and meets the hard shoulders axially.
+      joinRings(ringAt(z0,boreR),ringAt(z0,outer));
+      joinRings(ringAt(z1,boreR),ringAt(z1,outer),true);
+      const gripG=new T.BufferGeometry();gripG.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+      gripG.setIndex(tris);gripG.computeVertexNormals();gripG.computeBoundingBox();gripG.computeBoundingSphere();
       mesh('heat-rail | knurled grip collar',wheel,gripG,rubber);
       B('heat-rail | raised enamel setting index',wheel,.064,.305,.034,.010,ivory,0,.282,.225);
       let selected=null,preview=null,lease=null;

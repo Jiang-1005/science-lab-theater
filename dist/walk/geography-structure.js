@@ -80,7 +80,9 @@ function build(T,parent,{w=9,d=6.2}={}){
  box(winW+.12,.085,.31,winX,win.minY-.045,Z-.098,ochre,'physical relief window sill');
  for(const x of [win.minX+.006,win.maxX-.006])box(.012,winH,.19,x,winY,Z-.064,slate,'solid side jamb of geology display aperture');
  for(const y of [win.minY+.006,win.maxY-.006])box(winW-.024,.012,.19,winX,y,Z-.064,slate,'solid header and base of geology display aperture');
- put(new T.PlaneGeometry(winW-.024,winH-.024),glass,'bounded outlook onto non-curricular relief display',winX,winY,win.planeZ);
+ const paneGeometry=new T.BoxGeometry(winW-.024,winH-.024,.010);
+ paneGeometry.translate(0,0,-.005);
+ put(paneGeometry,glass,'bounded outlook onto non-curricular relief display',winX,winY,win.planeZ);
  // Right-hand recess holds a solid contour model. Its levels describe a
  // schematic island with a saddle, not measured elevations or another bench.
  const sea=M(0x245765,.68),coast=M(0x87aa88,.77);
@@ -124,9 +126,10 @@ function build(T,parent,{w=9,d=6.2}={}){
  box(2.2,.023,.26,0,-.0035,Z-.03,ochre,'8mm near flush doorway sill');
  // Low stepped landform-inspired cap, no sawtooth or circular lantern.
  const roofData=[[-X-.12,step,4.13,4.38], [step,X+.12,4.56,4.72]],edge=Z+.125,thickness=.16;
- function fillCap(a,b,h0,h1,z){
-  const sh=new T.Shape();sh.moveTo(a,wallH);sh.lineTo(b,wallH);sh.lineTo(b,h1);sh.lineTo(a,h0);sh.closePath();
-  put(new T.ExtrudeGeometry(sh,{depth:D,bevelEnabled:false}),chalk,'solid closure between roof and wall',0,0,z);
+ function closure(a,b,bottom,topAt,z,depth,material,label){
+  const sh=new T.Shape();
+  sh.moveTo(a,bottom);sh.lineTo(b,bottom);sh.lineTo(b,topAt(b));sh.lineTo(a,topAt(a));sh.closePath();
+  put(new T.ExtrudeGeometry(sh,{depth,bevelEnabled:false}),material,label,0,0,z);
  }
  for(const [a,b,y0,y1] of roofData){
   const fold=edge-.004;
@@ -149,15 +152,15 @@ function build(T,parent,{w=9,d=6.2}={}){
    trim.rotation.z=tilt;
   }
   const hAt=x=>y0+(y1-y0)*(x-a)/(b-a)-thickness;
-  for(const z of [-Z,Z-D])fillCap(Math.max(a,-X),Math.min(b,X),hAt(Math.max(a,-X)),hAt(Math.min(b,X)),z);
+  const inside=-Z+D,clearSpan=d-2*D;
+  for(const z of [-Z,Z-D]){
+   closure(Math.max(a,-X),Math.min(b,X),wallH,hAt,z,D,chalk,'solid closure between roof and wall');
+  }
+  // Meet the pitched soffit along both edges, stopping at the end walls.
+  if(a< -X)closure(-X,-X+D,wallH,hAt,inside,clearSpan,chalk,'left internal side closure under roof');
+  if(b>X)closure(X-D,X,wallH,hAt,inside,clearSpan,chalk,'right internal side closure under roof');
+  if(a===step)closure(step,step+.15,roofData[0][3]-thickness,hAt,inside,clearSpan,slate,'solid lengthwise ledge closing the asymmetric roof step');
  }
- // Side closures stop precisely under the upper roof, rather than filling air
- // above the low roof. The lengthwise step riser sits on the lower roof cap.
- const leftH=4.13+(4.38-4.13)*.12/(step+X+.12)-thickness;
- box(D,leftH-wallH,d-D*2,-X+D/2,(wallH+leftH)/2,0,chalk,'left internal side closure under roof');
- const rightH=4.56+(4.72-4.56)*(X-step)/(X+.12-step)-thickness;
- box(D,rightH-wallH,d-D*2,X-D/2,(wallH+rightH)/2,0,chalk,'right internal side closure under roof');
- box(.15,.19,d,step+.075,4.305,0,slate,'solid lengthwise ledge closing the asymmetric roof step');
  return {root,footprint:{w,d},door:portal,aperture:opening,roof:{stepX:step,eaves:[4.13,4.72],thickness},entrySight:{x:0,z:-.65}};
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceGeographyStructure=api;

@@ -198,7 +198,7 @@ view.addEventListener('pointerdown',e=>{
    (!physicalButton(e)||e.button===0&&(!Number.isInteger(e.buttons)||e.buttons===1))){
   const plan=stage.pickAngle?.(live,e.clientX,e.clientY);if(plan){
    try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{plan.end(true);return;}
-   grip={id:e.pointerId,kind:e.pointerType,plan,x:e.clientX,y:e.clientY};e.preventDefault();return;
+   grip={id:e.pointerId,kind:e.pointerType,plan,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,startAngle:hyp.angle};e.preventDefault();return;
   }}
  if(!orbit)return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{}e.preventDefault();});
 function moveGrip(e,finish=false){if(!grip||grip.id!==e.pointerId)return false;
@@ -207,7 +207,10 @@ function moveGrip(e,finish=false){if(!grip||grip.id!==e.pointerId)return false;
    releaseGrip();return true;
  }
  grip.x=e.clientX;grip.y=e.clientY;
- const v=grip.plan.move(grip.x,grip.y);if(v!==null)applyAngle(String(v),true);return true;}
+ const v=grip.plan.move(grip.x,grip.y);
+ // The same actual pickup point restores the exact accepted decimal, not
+ // the nearest half-degree stop. A different point keeps the coarse step.
+ if(v!==null)applyAngle(grip.x===grip.startX&&grip.y===grip.startY?grip.startAngle:String(v),true);return true;}
 view.addEventListener('pointermove',e=>{if(moveGrip(e)){e.preventDefault();return;}const p=pointers.get(e.pointerId);if(!p)return;const d=spread();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.size===2){if(d>5)scale(spread()/d);}else turn((p.x-e.clientX)*.52,(p.y-e.clientY)*.45);});
 for(const event of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(event,e=>{
  if(grip?.id===e.pointerId){if(event==='pointerup')moveGrip(e,true);releaseGrip(event!=='pointerup');}pointers.delete(e.pointerId);

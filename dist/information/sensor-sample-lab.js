@@ -353,6 +353,15 @@
     try{canvas.setPointerCapture?.(e.pointerId);}catch(_){retireDrag();return;}
     if(canvas.hasPointerCapture&&!canvas.hasPointerCapture(e.pointerId))retireDrag();
   });
+  // A second touch outside the canvas ends its existing single-contact
+  // grip as well. Do not consume the outside control's own pointer event.
+  document.addEventListener('pointerdown',e=>{
+    const d=drag;
+    if(d?.kind==='touch'&&e.pointerType==='touch'&&e.isPrimary===false&&
+       Number.isInteger(e.pointerId)&&e.pointerId>=0&&e.pointerId!==d.id&&
+       Number.isFinite(e.timeStamp)&&(!Number.isFinite(d.time)||e.timeStamp>=d.time)&&
+       e.target&&!canvas.contains(e.target)&&canvas.hasPointerCapture?.(d.id)&&usableDrag(d))retireDrag();
+  },true);
   const singlePrimary=e=>!(Number.isInteger(e.buttons)&&e.buttons!==1||Number.isInteger(e.button)&&e.button>0);
   function moveOrbit(e){
     if(!sameEvent(drag,e))return;

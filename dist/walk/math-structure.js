@@ -18,8 +18,19 @@ function build(T,parent,{w=9,d=6.2}={}){
  facade(R,X,0,wallH,wall,'wall return beyond study window');
  facade(-doorHalf,doorHalf,doorHeight,wallH,wall,'solid lintel back over exact rectangular portal');
  for(const k of [-1,1]){
-  box(.174,2.55,.33,k*(doorHalf+.091),1.275,Z-.040,liner,'continuous rectangular reveal within the larger arcade');
-  box(.048,2.48,.044,k*(doorHalf+.034),1.28,Z+.038,bronze,'bronze seam strip outside opening');
+  // The original 48 mm bronze strip was entirely inside the stone
+  // reveal. Make the actual rectangular seat in its original solid
+  // front instead. Copper and stone meet flush on the same exterior
+  // plane; neither the old door width nor any collision limit changes.
+  const inner=doorHalf+.004,sl=doorHalf+.010,sr=doorHalf+.058,outer=doorHalf+.178,
+   rearZ=Z-.205,seatZ=Z+.081,faceZ=Z+.125,lo=.04,hi=2.52;
+  const reveal=(a,b,y0,y1,z0,z1,material,name)=>box(b-a,y1-y0,z1-z0,k*(a+b)/2,(y0+y1)/2,(z0+z1)/2,material,name);
+  reveal(inner,outer,0,doorHeight,rearZ,seatZ,liner,'continuous rectangular reveal within the larger arcade');
+  reveal(inner,sl,0,doorHeight,seatZ,faceZ,liner,'stone front rebate | opening edge');
+  reveal(sr,outer,0,doorHeight,seatZ,faceZ,liner,'stone front rebate | outer return');
+  reveal(sl,sr,0,lo,seatZ,faceZ,liner,'stone front rebate | bottom closure');
+  reveal(sl,sr,hi,doorHeight,seatZ,faceZ,liner,'stone front rebate | top closure');
+  reveal(sl,sr,lo,hi,seatZ,faceZ,bronze,'bronze seam strip outside opening');
  }
  box(2.20,.024,.28,0,-.004,Z-.04,foot,'8mm near-flush slab threshold');
  box(2.34,.12,.34,0,2.61,Z-.043,liner,'rectangular stone transom below arch crown');
@@ -27,7 +38,12 @@ function build(T,parent,{w=9,d=6.2}={}){
  box(ww+.13,.08,.32,cx,Sill-.034,Z-.09,foot,'integral study-window sill');
  for(const x of [L+.004,R-.004])box(.008,hh,.145,x,cy,Z-.071,bronze,'8mm steel-alloy window jamb');
  for(const y of [Sill+.004,Head-.004])box(ww-.016,.008,.145,cx,y,Z-.071,bronze,'8mm steel-alloy window head');
- put(new T.PlaneGeometry(ww-.016,hh-.016),glass,'single pane over genuine study-window aperture',cx,cy,Z-.089);
+ // The old visible outer face remains in its original plane. A real
+ // thin physical sheet adds the inward face and four closed edges,
+ // seated 2 mm inside each existing rebate without changing the sill.
+ const studyGlazing=new T.BoxGeometry(ww-.012,hh-.012,.010);
+ studyGlazing.translate(0,0,-.005);
+ put(studyGlazing,glass,'single pane over genuine study-window aperture',cx,cy,Z-.089);
  // Voussoirs follow a closed, continuous barrel/parabolic outline, not an
  // engineering certification. A backing ring makes each exposed raked seam physical.
  const half=2.125,spring=1.72,rise=2.03,thick=.38,archDepth=.34,front=Z+.106,rear=front-archDepth;

@@ -286,8 +286,8 @@
       let X=0,Y=0,Z=0,n=0;
       for(const atom of shown)if(!atom.degenerate){X+=atom.g.position.x;Y+=atom.g.position.y;Z+=atom.g.position.z;n++;}
       if(n){X/=n;Y/=n;Z/=n;}
-      const goal=[X,Y,Z];
-      if(view==='plane'&&ruler.visible){
+      const goal=[X,Y,Z],planeRead=view==='plane'&&ruler.visible;
+      if(planeRead){
         camera.position.set(X,Y,Z).addScaledVector(faceNormal,28);camera.up.copy(faceUp);
       }else if(view==='top'){camera.position.set(X,Y+28,Z);camera.up.set(0,0,-1);}
       else if(view==='front'||view==='side'){camera.position.set(X+(view==='side'?28:0),Y,Z+(view==='side'?0:28));camera.up.set(0,1,0);}
@@ -311,18 +311,20 @@
       const labelW=clamp(W*.145,44,68),labelH=labelW*.485,pad=W<420?12:18,
         widthAvail=labelShown?Math.max(W*.56,W-2*(labelW+pad+11)):W*.935,
         heightAvail=He*(He<440?.87:.83),
-        zoom=clamp(finite(c.zoom,1),.65,2.52),
+        // An explicit angle inspection has its own full-fit lens. The
+        // user's free-orbit zoom/crop remains unchanged for the return.
+        zoom=planeRead?1:clamp(finite(c.zoom,1),.65,2.52),crop=!planeRead&&c.allowCrop,
         marginFit=Math.max((R-L)*He/(2*widthAvail),(U-B)*He/(2*heightAvail),
           shown.length===1?1.09:shown.length===2?1.07:.91),
         minFull=Math.max((R-L)/(2*as*(labelShown?.86:.97)),(U-B)/(2*.96),.75),
-        F=c.allowCrop?marginFit/zoom:Math.max(minFull,marginFit/zoom),
+        F=crop?marginFit/zoom:Math.max(minFull,marginFit/zoom),
         cx=(L+R)*.5,cy=(B+U)*.5;
       if(!Number.isFinite(F)||F<=0)return false;
       move.set(matrix[0]*cx+matrix[1]*cy,matrix[4]*cx+matrix[5]*cy,matrix[8]*cx+matrix[9]*cy);
       camera.position.add(move);camera.updateMatrixWorld(true);
       camera.top=F;camera.bottom=-F;camera.right=F*as;camera.left=-F*as;camera.updateProjectionMatrix();
       camera.getWorldQuaternion(camRot);
-      return {F,labelW,labelH,worldPerPx:2*F/He,aspect:as,cropped:c.allowCrop===true};
+      return {F,labelW,labelH,worldPerPx:2*F/He,aspect:as,cropped:crop===true};
     }
     function adjust(rail,low,high,spacing){
       rail.sort((a,b)=>a.py-b.py || a.n.id.localeCompare(b.n.id,undefined,{numeric:true}));

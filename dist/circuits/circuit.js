@@ -786,6 +786,24 @@ function physicalTap(hit){
  if(p.t==='S'&&hit.operateSwitch===true){p.closed=!p.closed;$('hint').textContent=p.closed?'开关已闭合。':'开关已断开。';}
  refresh();
 }
+// Own just the existing status area, without replacing a subsequent
+// connection, mode, or context-loss message supplied by its controller.
+const nodeSpaceHints={
+ blocked:'此处器材会相互穿过，已保留上一个位置。拖到空处可继续。',
+ stopped:'此处空间不足，已保留上一个位置。'
+};
+let nodeSpaceHintBefore=null;
+function physicalNodeConstraint(status){
+ const hint=$('hint');if(!hint)return;
+ const own=hint.textContent===nodeSpaceHints.blocked||hint.textContent===nodeSpaceHints.stopped;
+ if(Object.hasOwn(nodeSpaceHints,status)){
+   if(!own)nodeSpaceHintBefore=hint.textContent;
+   hint.textContent=nodeSpaceHints[status];
+ }else{
+   if(own&&nodeSpaceHintBefore!==null)hint.textContent=nodeSpaceHintBefore;
+   nodeSpaceHintBefore=null;
+ }
+}
 function physicalDrag(phase,hit,p){
  if(phase==='start'){
    if(!p||joining)return;
@@ -824,7 +842,7 @@ initialize('series');
 const physicalCanvas=$('circuit-physical-canvas');
 if(physicalCanvas&&globalThis.CircuitPhysical){
  try{workbench=globalThis.CircuitPhysical.create({
-  canvas:physicalCanvas,inputActive,onTap:physicalTap,onDrag:physicalDrag,
+  canvas:physicalCanvas,inputActive,onTap:physicalTap,onDrag:physicalDrag,onNodeConstraint:physicalNodeConstraint,
   onMove:()=>{if(joining){cancelJoin();refreshBoard();}},
   onLost:()=>{available=false;changeView('diagram',document.activeElement===physicalCanvas);$('hint').textContent='实物视图暂不可用，已保留原理图和当前接线。';},
   onRestored:()=>{available=true;changeView(wantsPhysical?'physical':'diagram');}

@@ -172,7 +172,10 @@
     // The top flange belongs to the insulating sleeve, not to the winding
     // or to the steel floating inside the bore. Keep the lower seat fixed.
     const shoulder=flangeY[1]-flangeDepth*.5+.004;
-    const sleeveGeo=hollow(1.53,1.90,1.28,1.62,.224,.096,shoulder-foot);
+    // Seat each turn on the front and back flats. The nine-sided wire's
+    // inner surface lies at |z| = .992 to .9954. Relieve the corners and
+    // retain side clearance for the two lead splices and the original bore.
+    const sleeveGeo=hollow(1.53,1.992,1.28,1.62,.296,.096,shoulder-foot);
     const rimGeo=hollow(1.79,2.21,1.28,1.62,.25,.096,flangeDepth);
     function coil(side,x,wire,insulator){
       const support=group('transformer-'+side+'-bobbin',model,[x,0,0]);

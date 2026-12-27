@@ -54,12 +54,16 @@ const activeCamera=()=>{
   if(local==='center')return {...camera,zoom:inspectionZoom,allowCrop:false};
   if(local)return {...secondInspectionCamera,allowCrop:false};
   if(mode!=='place')return camera;
-  // A level view collapses the real horizontal drop disks to a line, or to
-  // an unusably thin sliver. Tilt only the placement view and keep its side
-  // (and the exact free-orbit pose) instead of enlarging invisible hit areas.
-  const horizon=180*Math.round(camera.elevation/180),edge=camera.elevation-horizon;
-  if(view==='orbit'&&Math.abs(edge)<=2)
-    return {...camera,elevation:horizon+(edge<0?-37:37),allowCrop:false};
+  // The physical source tray accepts a returned chromosome on its upper
+  // face only. In explicit placement mode reflect a below-table orbit
+  // across the nearest horizon, preserving its horizontal direction and
+  // the stored free pose. At the horizon use the original safe magnitude.
+  if(view==='orbit'){
+    const horizon=180*Math.round(camera.elevation/180),edge=camera.elevation-horizon,
+      upperSign=Math.cos(horizon*Math.PI/180)>=0?1:-1,
+      elevation=horizon+upperSign*(Math.abs(edge)<=2?37:Math.abs(edge));
+    if(elevation!==camera.elevation)return {...camera,elevation,allowCrop:false};
+  }
   // Every real destination must still fit while placing; the inspection
   // zoom and requested pose remain available upon returning to orbit.
   return camera.allowCrop?{...camera,allowCrop:false}:camera;

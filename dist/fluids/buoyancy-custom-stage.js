@@ -136,7 +136,8 @@
     const bevel=.215,slab=box(deckShell,-3.54,-1.075,0,22.96,.45,14.57,slate,bevel);
     const solidCore=new T.Box3().setFromObject(slab,true).expandByScalar(-bevel),slabY=slab.position.y;
     box(deckShell,-3.54,-.873,0,23.03,.144,14.62,teal,.063);
-    box(deckShell,-3.54,-.594,0,23.12,.487,14.72,white,.228);
+    const forceWorktop=box(deckShell,-3.54,-.594,0,23.12,.487,14.72,white,.228);
+    const forceWorktopCore=new T.Box3().setFromObject(forceWorktop,true).expandByScalar(-.228),forceWorktopY=forceWorktop.position.y;
     box(deckShell,-3.54,-1.304,0,20.14,.083,12.88,ice,.041);
     for(const z of [-3.8,0,3.8])box(deckShell,-3.54,-1.383,z,18.57,.126,.277,slate,.058);
     for(const x of [-12.69,-5.27,2.12,5.75])box(deckShell,x,-1.382,0,.281,.12,11.78,slate,.058);
@@ -363,10 +364,13 @@
     const watermark=flat('#fff',{map:pointerTex,depthWrite:false,transparent:true});
     const baseline=flat('#fff',{map:oldLevelMap,depthWrite:false,transparent:true});
     const gauges=[],arrows=[],walls=[];
+    const numbered=[];
+    let stepCm;
     function drawRuler(H){
       const c=sideMark.image.getContext('2d'),W=328,h=1600;
       c.clearRect(0,0,W,h);
       const step=H<=12?.5:1,major=H<=9?1:H<=16?2:4,scale=h/H;
+      numbered.length=0;stepCm=step;
       const labelSize=Math.min(106,scale*.83);
       let firstInk=Infinity,firstBottom=-Infinity,secondInk=Infinity;
       for(let i=0;i*step<=H;i++){
@@ -374,6 +378,7 @@
         c.fillStyle='#efffff';c.fillRect(128-len,y-5,len,10);
         c.fillStyle='#145063';c.fillRect(128-len,y-(big?4:2.5),len,big?8:5);
         if(big&&v>=1&&v<H-.3){
+          numbered.push(v);
           print(c,String(v),218,y,labelSize,'#f1ffff',179);
           const ink=c.measureText(String(v));
           const ascent=Number.isFinite(ink.actualBoundingBoxAscent)?ink.actualBoundingBoxAscent:labelSize*.5;
@@ -669,15 +674,15 @@
               // Keep the actual engraved end tick and calibrated pointer
               // exactly where they are. Long numerals at the end of the
               // tape need a small inward offset, not a cropped digit.
-              c.font='bold 115px Arial,"Microsoft YaHei","PingFang SC",sans-serif';
+              c.font='bold 146px Arial,"Microsoft YaHei","PingFang SC",sans-serif';
               const half=Math.min(161,c.measureText(label).width)*.5,edge=8+half;
               if(x<edge)labelX+=Math.ceil(edge-x);
               else if(x>w-edge)labelX-=Math.ceil(x-(w-edge));
             }
-            print(c,label,labelX,73,115,c.fillStyle,161);
+            print(c,label,labelX,67,146,c.fillStyle,161);
           }
         }
-        print(c,milli?'mN':'N',w*.5-sign*3.176*units,108,milli?106:121,'#176b63',145);
+        print(c,milli?'mN':'N',w*.5-sign*3.176*units,104,milli?132:145,'#176b63',145);
         map.needsUpdate=true;
       }
       meter.userData={range:max,markStep:max/50,engravedUnit:max<.2?'mN':'N'};
@@ -802,6 +807,89 @@
       }else rulerLabel.visible=false; // The original adjacent numeric force note still explicitly labels the ruler.
       ruler.userData.labelVisible=rulerLabel.visible;
     }
+    // A short unheaded hairline associates a displaced N label with the
+    // middle of its reference bar, never with either measured endpoint.
+    const keyLine=add(ruler,new T.Line(own(new T.BufferGeometry().setFromPoints([
+      new T.Vector3(),new T.Vector3(1,1,1)
+    ])),own(new T.LineBasicMaterial({color:'#486674',transparent:true,depthTest:false,depthWrite:false}))));
+    keyLine.renderOrder=16;keyLine.visible=false;
+    // Project the active tank face into the orthographic eye plane. A
+    // sprite can cover both level witnesses even when the arrow it names
+    // is far from them. Preserve every force and reference-bar endpoint.
+    function clearLevelMarks(pixel){
+      keyLine.visible=false;
+      const wall=walls[gauges.findIndex(g=>g.visible)];
+      if(!wall)return;
+      const {ruler:face,mark,datum}=wall,H=face.scale.y,eye=camera.matrixWorldInverse;
+      face.parent.updateWorldMatrix(true,true);
+      const screen=[camera.left,camera.bottom,camera.right,camera.top];
+      const overlaps=(a,b)=>a[0]<b[2]-1e-7&&a[2]>b[0]+1e-7&&a[1]<b[3]-1e-7&&a[3]>b[1]+1e-7;
+      const pad=(r,d)=>[r[0]-d,r[1]-d,r[2]+d,r[3]+d];
+      const centre=o=>o.getWorldPosition(new T.Vector3()).applyMatrix4(eye);
+      const project=(o,x,y0,y1,z)=>{
+        const box=new T.Box3(new T.Vector3(-x,y0,-z),new T.Vector3(x,y1,z));
+        box.applyMatrix4(new T.Matrix4().multiplyMatrices(eye,o.matrixWorld));
+        return [box.min.x,box.min.y,box.max.x,box.max.y];
+      };
+      const column=pad(project(face,.5,-.5,.5,0),pixel),bands=[];
+      for(const witness of [mark,datum]){
+        if(!witness.visible)continue;
+        const y=witness.position.y,near=numbered.reduce((a,b)=>Math.abs(y-b)<Math.abs(y-a)?b:a,numbered[0]??y);
+        const lo=Math.max(0,Math.min(y-stepCm,near-.5)),hi=Math.min(H,Math.max(y+stepCm,near+.5));
+        bands.push(pad(project(witness,.5,-.5,.5,0),4*pixel),
+          pad(project(face,.5,lo/H-.5,hi/H-.5,0),4*pixel));
+      }
+      if(!bands.some(b=>overlaps(screen,b)))return;
+      const notes=[];
+      forces.traverseVisible(o=>{
+        if(!o.isSprite)return;
+        const p=centre(o),x=o.scale.x*.5,y=o.scale.y*.5;
+        notes.push({o,box:[p.x-x,p.y-y,p.x+x,p.y+y]});
+      });
+      if(!notes.some(n=>bands.some(b=>overlaps(n.box,b))))return;
+      // Unit-radius, unit-length shaft, arrowhead and reference meshes.
+      // Screen bounds include their caps, including through a pole.
+      const obstacles=bands.slice();
+      forces.traverseVisible(o=>{if(o.isMesh)obstacles.push(pad(project(o,1,-.5,.5,1),pixel));});
+      for(const item of notes){
+        const {o,box:r}=item;
+        if(!overlaps(r,screen)||!bands.some(b=>overlaps(r,b)))continue;
+        const avoid=obstacles.concat(notes.filter(n=>n!==item).map(n=>pad(n.box,4*pixel)));
+        const target=centre(o.parent),side=Math.sign(r[0]+r[2]-2*target.x);
+        const xs=new Set([0,column[0]-r[2],column[2]-r[0]]),ys=new Set([0]);
+        for(const b of avoid){
+          xs.add(b[0]-r[2]).add(b[2]-r[0]);ys.add(b[1]-r[3]).add(b[3]-r[1]);
+        }
+        let best=null;
+        for(const dx of xs)for(const dy of ys){
+          const q=[r[0]+dx,r[1]+dy,r[2]+dx,r[3]+dy];
+          if(q[0]<screen[0]+pixel||q[1]<screen[1]+pixel||q[2]>screen[2]-pixel||q[3]>screen[3]-pixel)continue;
+          if(avoid.some(b=>overlaps(q,b)))continue;
+          const crosses=(q[0]+q[2]-2*target.x)*side<0;
+          // Keep the numeric key on the reference side of the weight.
+          const misplaced=o===rulerLabel&&q[0]<target.x+2*pixel;
+          // Nearby free space beside the entire scale beats hiding another
+          // numeral. A distant label, however, can be mistaken for another force.
+          const score=dx*dx+dy*dy+(crosses||misplaced?o.scale.x**2:0)+(overlaps(q,column)?o.scale.y**2*1.6:0);
+          if(!best||score<best.score)best={dx,dy,score,q};
+        }
+        if(!best)continue;
+        const shift=new T.Vector3(best.dx,best.dy,0).applyQuaternion(camera.quaternion);
+        o.position.copy(o.parent.worldToLocal(o.getWorldPosition(new T.Vector3()).add(shift)));
+        item.box=best.q;
+      }
+      const key=notes.find(n=>n.o===rulerLabel);
+      if(!key)return;
+      const p=centre(rulerRod),[l,b,,t]=key.box,y=clamp(p.y,b,t);
+      // Draw only into a clear gap. At steep angles the marks win.
+      if(l-p.x<2*pixel||Math.abs(y-p.y)<5*pixel||Math.hypot(l-p.x,y-p.y)>rulerLabel.scale.x*.67)return;
+      const link=[p.x,Math.min(y,p.y),l+3*pixel,Math.max(y,p.y)];
+      if(bands.some(a=>overlaps(a,link))||notes.some(n=>n!==key&&overlaps(n.box,link)))return;
+      keyLine.position.copy(rulerRod.position);
+      const dest=new T.Vector3(link[2],y,p.z).applyMatrix4(camera.matrixWorld);
+      keyLine.scale.copy(ruler.worldToLocal(dest).sub(keyLine.position));
+      keyLine.visible=true;
+    }
     function vector(name,colour,caption,sign,lateral){
       const g=group(forces,name),mat=flat(colour,{transparent:true,depthWrite:false,depthTest:false});
       const shaft=rod(g,0,0,0,.096,1,mat),head=mesh(g,new T.ConeGeometry(1,1,22),mat);
@@ -876,6 +964,34 @@
     }
     batch(deckShell);batch(footplate);batch(mastBase);batch(mastRails);batch(mastCrown);
     batch(carriage,[grip]);batch(grip);batch(meter,[head,spring,...marks.map((_,i)=>meter.getObjectByName('scale-'+[-1,1][i]))]);
+    const forceMaterials=new Set(),forceDeck=[],forceSight=new T.Raycaster(),
+      forceView=new T.Vector3(),forcePoint=new T.Vector3(),
+      forceCoverPlanes=[[solidCore,slabY],[forceWorktopCore,forceWorktopY]];
+    forces.traverse(o=>{if(o.material)forceMaterials.add(o.material);});
+    deck.traverse(o=>{if(o.isMesh&&!o.material.transparent&&o.material.depthWrite!==false)forceDeck.push(o);});
+    function forceBehindDeck(){
+      // Preserve the legible diagram from ordinary measuring views. Only
+      // from below, when the whole real block projects through the solid
+      // interior of either real solid bevelled deck layer, let its depth
+      // occlude the diagram. The lower inset slab also serves the grip test.
+      camera.getWorldDirection(forceView).negate();
+      if(forceView.y>=-1e-8)return false;
+      deck.updateWorldMatrix(true,true);block.updateWorldMatrix(true,false);
+      const covered=forceCoverPlanes.some(([core,planeY])=>{
+        for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [-.5,.5]){
+          block.localToWorld(forcePoint.set(x,y,z));
+          const d=(planeY-forcePoint.y)/forceView.y;
+          if(!(d>0)||!core.containsPoint(deckShell.worldToLocal(forcePoint.addScaledVector(forceView,d))))return false;
+        }
+        return true;
+      });
+      if(!covered)return false;
+      forceSight.set(block.getWorldPosition(forcePoint),forceView);
+      return forceSight.intersectObjects(forceDeck,false).length>0;
+    }
+    // Only these original printed surfaces can open the read-only close view.
+    const meterTargets=[];
+    meter.traverse(o=>{const im=o.material?.map?.image;if(o.isMesh&&((im?.width===624&&im.height===160)||(im?.width===1280&&im.height===218)))meterTargets.push(o);});
     let width=1,height=1,dpr=0,dead=false,framed=false,locked=null,previous=null;
     let dimensions=null,geometryKey='',mast=baseMast,liftOffset=10.8,topOfMast=25.04,canLift=true;
     const tmp=new T.Vector3(),cursor=new T.Vector2(),cast=new T.Raycaster();
@@ -1005,9 +1121,14 @@
     }
     function frame(rig,view,vectors){
       const side=view==='side',azimuth=side?0:finite(rig?.azimuth,331),
-        elevation=side?0:finite(rig?.elevation,25),zoom=side?1:clamp(finite(rig?.zoom,1),.72,3.2);
+        elevation=side?0:finite(rig?.elevation,25),zoom=side?1:clamp(finite(rig?.zoom,1),.72,3.2),close=!side&&rig?.focusMeter===true;
       const {W,D,H,bw,bd,bh,high,low}=dimensions,L=mast-3.11,R=W*.5+2.10;
-      const target=[(L+R)*.5,(high+liftOffset+1.98)*.5,0],ratio=width/height;
+      // Frame the actual moving engraved plates, LCD and needle, not a
+      // copy. Keep the full-bench swept bounds unchanged outside this view.
+      let focusBox=null;
+      if(close){meter.updateWorldMatrix(true,true);focusBox=new T.Box3();
+        for(const part of [...meterTargets,head])focusBox.union(new T.Box3().setFromObject(part,true));}
+      const target=close?focusBox.getCenter(new T.Vector3()).toArray():[(L+R)*.5,(high+liftOffset+1.98)*.5,0],ratio=width/height;
       const radius=111,shot=orbit.pose({azimuth,elevation},target,radius),look=orbit.angles({azimuth,elevation});
       camera.position.set(...shot.position);camera.up.set(...shot.up);camera.lookAt(...target);
       camera.updateMatrixWorld(true);
@@ -1021,6 +1142,8 @@
           left=Math.min(left,px);right=Math.max(right,px);bottom=Math.min(bottom,py);top=Math.max(top,py);
         }
       }
+      if(close)bound(focusBox.min.x,focusBox.max.x,focusBox.min.y,focusBox.max.y,focusBox.min.z,focusBox.max.z);
+      else{
       const p=D*.5+1.45;
       bound(L,R,-1.66,.91,-p,p);
       bound(-W*.5-.43,W*.5+.43,0,H+.15,-D*.5-.43,D*.5+.43);
@@ -1032,12 +1155,13 @@
       const fz=vectors?Math.max(4.8,bw*.5,bd*.5):bd*.5;
       bound(-fx,fx,vectors?Math.min(-3.49,low+bh*.5-forceExtent-1.39):low,
         Math.max(high+bh+.9,vectors?high+bh*.5+forceExtent+1.56:high+bh+.9),-fz,fz);
-      const margin=.96+.026*Math.max(W,D,topOfMast);
+      }
+      const margin=close?Math.max(.085,.012*(focusBox.max.x-focusBox.min.x)):.96+.026*Math.max(W,D,topOfMast);
       const span=Math.max((right-left+2*margin)/ratio,top-bottom+2*margin)*.5/zoom;
       const u=(left+right)*.5,v=(bottom+top)*.5;
       camera.left=u-span*ratio;camera.right=u+span*ratio;camera.top=v+span;camera.bottom=v-span;
       camera.updateProjectionMatrix();
-      baseShade.visible=look.elevation>0;canLift=Math.abs(look.elevation)<=82;
+      baseShade.visible=look.elevation>0;canLift=!close&&Math.abs(look.elevation)<=82;
       const nearest=((Math.round(look.azimuth/90)%4)+4)%4;
       for(let k=0;k<4;k++)gauges[k].visible=nearest===k&&Math.abs(look.elevation)<82;
       forces.rotation.y=azimuth*PI/180;
@@ -1049,7 +1173,7 @@
     // an input lease instead checks the real opaque orange handle itself.
     const nativeGripParts=[];
     grip.traverse(o=>{if(opaque(o))nativeGripParts.push(o);});
-    let gripReceipt=null,gripAttempt=null;
+    let gripReceipt=null,gripAttempt=null,meterReceipt=null;
     const sameList=(a,b)=>a.length===b.length&&a.every((n,i)=>n===b[i]);
     function gripSurface(drawing=false){
       const gl=renderer.getContext?.(),state=renderer.info?.render,b=canvas.getBoundingClientRect?.();
@@ -1073,6 +1197,44 @@
         if(r&&owns(args)&&a.state.frame===a.frame+1&&a.state.calls>r[0]&&a.state.triangles>r[1])a.painted=true;
       };
     }
+    // A close view is only opened from a real printed surface submitted
+    // to the same frame, scene, camera and drawing buffer. This never
+    // authorizes the separate block/grip or notebook observation.
+    for(const part of meterTargets){
+      const oldBefore=part.onBeforeRender,oldAfter=part.onAfterRender;
+      const owns=args=>args[0]===renderer&&args[1]===scene&&args[2]===camera&&args[3]===part.geometry&&args[4]===part.material;
+      part.onBeforeRender=function(...args){
+        oldBefore?.apply(this,args);const a=gripAttempt;
+        if(a&&owns(args)&&a.state.frame===a.frame+1)a.meterDraws.set(part,[a.state.calls,a.state.triangles]);
+      };
+      part.onAfterRender=function(...args){
+        oldAfter?.apply(this,args);const a=gripAttempt,r=a?.meterDraws.get(part);
+        if(r&&owns(args)&&a.state.frame===a.frame+1&&a.state.calls>r[0]&&a.state.triangles>r[1])
+          a.meterPainted.set(part,{geometry:part.geometry,material:part.material,matrix:part.matrixWorld.elements.slice(),
+            position:part.geometry.attributes.position,index:part.geometry.index,range:[part.geometry.drawRange.start,part.geometry.drawRange.count]});
+      };
+    }
+    const solidMaterial=m=>m&&m.visible!==false&&!m.transparent&&m.depthWrite!==false&&m.colorWrite!==false&&m.opacity>0;
+    function pickInstrument(x,y,model){
+      const p=meterReceipt,s=gripSurface();
+      if(!p)return null;
+      if(!s||p.solution!==model?.solution||p.rig!==model.camera||p.view!==model.view||p.vectors!==model.vectors||
+        p.gl!==s.gl||p.state!==s.state||p.frame!==s.frame||!sameList(p.layout,s.layout)||p.key!==geometryKey||
+        !sameList(p.pose,camera.matrixWorld.elements)||!sameList(p.projection,camera.projectionMatrix.elements)||
+        s.gl.drawingBufferWidth!==canvas.width||s.gl.drawingBufferHeight!==canvas.height){meterReceipt=null;return null;}
+      if(![x,y].every(Number.isFinite))return null;
+      const r=rect();cursor.set(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height);
+      if(Math.abs(cursor.x)>1||Math.abs(cursor.y)>1)return null;
+      cast.setFromCamera(cursor,camera);
+      const solids=[];scene.traverseVisible(o=>{if(o.isMesh&&[].concat(o.material||[]).some(solidMaterial))solids.push(o);});
+      const hit=cast.intersectObjects(solids,false).find(h=>solidMaterial(Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex]:h.object.material));
+      const a=hit&&p.parts.get(hit.object),part=hit?.object;
+      if(!a||Math.abs(hit.point.clone().project(camera).z)>1)return null;
+      if(a.geometry!==part.geometry||a.material!==part.material||
+        a.position!==part.geometry.attributes.position||a.index!==part.geometry.index||!sameList(a.matrix,part.matrixWorld.elements)||
+        !sameList(a.range,[part.geometry.drawRange.start,part.geometry.drawRange.count])){meterReceipt=null;return null;}
+      return meter.worldToLocal(camera.position.clone()).z<0?'rear':'front';
+    }
     function currentGrip(){
       const p=gripReceipt,s=gripSurface();
       return p&&s&&p.gl===s.gl&&p.state===s.state&&p.frame===s.frame&&sameList(p.layout,s.layout)&&
@@ -1092,7 +1254,7 @@
     }
     let forceExtent=3.9;
     function render({solution:q,camera:rig,view='orbit',vectors=false}={}){
-      gripReceipt=null;
+      gripReceipt=meterReceipt=null;
       if(dead)return;
       if(!q||q.ok!==true||![q.width,q.depth,q.height,q.blockWidth,q.blockDepth,q.blockHeight,
         q.bottom,q.waterline,q.initialWaterline,q.mass,q.density,q.weight,q.tension,q.buoyancy,q.immersed,q.volume].every(Number.isFinite))
@@ -1135,9 +1297,13 @@
       forceExtent=arrow.extent;forceScale=arrow.worldPerNewton;
       const pixel=frame(rig,view,!!vectors);
       forces.visible=!!vectors;
-      if(vectors){showW(q.weight,pixel);showT(q.tension,pixel);showB(q.buoyancy,pixel);forceRuler(arrow,pixel);}
+      if(vectors){
+        showW(q.weight,pixel);showT(q.tension,pixel);showB(q.buoyancy,pixel);forceRuler(arrow,pixel);clearLevelMarks(pixel);
+        const occluded=forceBehindDeck();
+        for(const material of forceMaterials)material.depthTest=occluded;
+      }
       const before=gripSurface(true);
-      gripAttempt=before?{...before,draws:new Map(),painted:false}:null;
+      gripAttempt=before?{...before,draws:new Map(),painted:false,meterDraws:new Map(),meterPainted:new Map()}:null;
       try{renderer.render(scene,camera);}
       finally{
         const a=gripAttempt;gripAttempt=null;const after=gripSurface(true);
@@ -1146,6 +1312,11 @@
            after.gl.drawingBufferWidth===canvas.width&&after.gl.drawingBufferHeight===canvas.height)
           gripReceipt={...after,key:geometryKey,solution:q,rig,view,vectors,pose:camera.matrixWorld.elements.slice(),
             projection:camera.projectionMatrix.elements.slice(),handle:grip.matrixWorld.elements.slice()};
+        if(a?.meterPainted.size&&after&&a.gl===after.gl&&a.state===after.state&&after.frame===a.frame+1&&
+           sameList(a.layout,after.layout)&&canvas.width>1&&canvas.height>1&&
+           after.gl.drawingBufferWidth===canvas.width&&after.gl.drawingBufferHeight===canvas.height)
+          meterReceipt={...after,key:geometryKey,solution:q,rig,view,vectors,pose:camera.matrixWorld.elements.slice(),
+            projection:camera.projectionMatrix.elements.slice(),parts:a.meterPainted};
       }
     }
     function drawRestored(model){
@@ -1188,7 +1359,7 @@
       owned.forEach(a=>a.dispose());owned.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=originalBackground;
     }
-    return Object.freeze({render,drawRestored,pick,project,handlePosition,verticalDelta,destroy,takeGrip,validGrip,revokeGrip(){gripReceipt=null;},
+    return Object.freeze({render,drawRestored,pick,pickInstrument,project,handlePosition,verticalDelta,destroy,takeGrip,validGrip,revokeGrip(){gripReceipt=meterReceipt=null;},
       beginDrag(){locked=rail();},endDrag(){locked=null;}});
   }
   return Object.freeze({create,meterRange});

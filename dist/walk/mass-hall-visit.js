@@ -105,6 +105,29 @@ function install({T,scene,renderer,camera,canvas,viewport,controlsHost,document:
     camera.setViewOffset(layout[2],layout[3],0,(layout[3]-visibleHeight)/2,layout[2],layout[3]);
   }
   camera.fov=Math.max(16,2*Math.atan(slope)*180/Math.PI);camera.near=.018;camera.far=Math.max(30,old.far);
+  // A tall portrait viewport can need an excessive FOV even for the
+  // original unobstructed orbit. Keep its exact sight direction and find
+  // the least retreat that just fits the actual envelope at the old limit.
+  // Other valid orbit poses, and the separate dual-face lens, are untouched.
+  if(which==='orbit'&&camera.fov>112){
+   const limit=Math.tan(112*Math.PI/360),start=camera.position.clone();
+   let extra=0;
+   for(const p of points){const c=p.clone().applyMatrix4(camera.matrixWorldInverse);
+    extra=Math.max(extra,c.z+Math.abs(c.x)/(camera.aspect*pad*limit),c.z+Math.abs(c.y)/(pad*limit));}
+   if(!(extra>0)||!Number.isFinite(extra)){viewRefusal='portrait retreat';restoreCamera(old);return false;}
+   const end=start.clone().addScaledVector(offset.clone().normalize(),extra+1e-6),
+    door=owner.station.door;
+   if(door?.classify(end)!=='inside'){viewRefusal='portrait outside original room';restoreCamera(old);return false;}
+   const meshes=blockers(),distance=start.distanceTo(end);
+   for(const [a,b] of [[start,end],[end,start]]){
+    ray.set(a,b.clone().sub(a).normalize());ray.far=distance-1e-7;
+    if(ray.intersectObjects(meshes,false).length){viewRefusal='portrait retreat obstruction';restoreCamera(old);return false;}
+   }
+   camera.position.copy(end);camera.updateMatrixWorld(true);slope=0;
+   for(const p of points){const c=p.clone().applyMatrix4(camera.matrixWorldInverse);if(c.z>=-.02){viewRefusal='near plane';restoreCamera(old);return false;}
+    slope=Math.max(slope,Math.abs(c.y)/(-c.z*pad),Math.abs(c.x)/(-c.z*camera.aspect*pad));}
+   camera.fov=Math.max(16,2*Math.atan(slope)*180/Math.PI);
+  }
   if(camera.fov>(which==='orbit'?112:137)){viewRefusal='lens field '+camera.fov.toFixed(2);restoreCamera(old);return false;}camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
   if(which==='orbit'){
    const meshes=blockers();
@@ -228,8 +251,28 @@ function install({T,scene,renderer,camera,canvas,viewport,controlsHost,document:
   ray.setFromCamera(new T.Vector2((e.clientX-layout[0])/layout[2]*2-1,1-(e.clientY-layout[1])/layout[3]*2),camera);ray.far=Infinity;
   let hit=ray.intersectObjects(blockers(),false)[0]?.object;for(let n=hit;n&&within(n,trial.root);n=n.parent)if(n.userData?.linkedZeroKey)return n.userData.linkedZeroKey;return null;
  }
- function pointerDown(e){if(!actual()||history||gesture||e.button!==0||e.isPrimary===false)return false;const k=hitKey(e);if(!k&&mode!=='orbit')return false;
-  gesture={id:e.pointerId,kind:k?'key':'orbit',key:k,x:e.clientX,y:e.clientY,angle};
+ // A physical zero key owns a short, uninterrupted primary press. Check
+ // every actual coalesced point, not just the outer event that can return
+ // to the key after a drag. The independent orbit gesture is unchanged.
+ function keyPacket(g,e,phase){
+  const plain=p=>p&&p.pointerId===g.id&&p.pointerType===g.pointerType&&p.isPrimary===true&&
+   !p.altKey&&!p.ctrlKey&&!p.metaKey&&!p.shiftKey&&
+   [p.clientX,p.clientY,p.timeStamp].every(Number.isFinite)&&Math.hypot(p.clientX-g.x,p.clientY-g.y)<=9;
+  const held=p=>plain(p)&&(p.button===-1||p.button===0)&&p.buttons===1;
+  if(!Number.isFinite(g.id)||!['mouse','pen','touch'].includes(g.pointerType)||!Number.isFinite(g.lastTime)||
+    !plain(e)||e.timeStamp<g.lastTime||
+    (phase==='down'?(e.button!==0||e.buttons!==1):phase==='up'?(e.button!==0||e.buttons!==0):!held(e)))return false;
+  let packet;try{packet=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+  if(!Array.isArray(packet))return false;
+  let last=g.lastTime;
+  for(const p of packet){if(!held(p)||p.timeStamp<last||p.timeStamp>e.timeStamp)return false;last=p.timeStamp;}
+  return true;
+ }
+ function pointerDown(e){
+  if(gesture?.kind==='key'){if(!Number.isFinite(e.timeStamp)||e.timeStamp>=gesture.lastTime){releaseGesture();revoke();}return false;}
+  if(!actual()||history||gesture||e.button!==0||e.isPrimary===false)return false;const k=hitKey(e);if(!k&&mode!=='orbit')return false;
+  const g={id:e.pointerId,kind:k?'key':'orbit',key:k,x:e.clientX,y:e.clientY,angle,pointerType:e.pointerType,lastTime:e.timeStamp};
+  if(k&&!keyPacket(g,e,'down'))return false;gesture=g;
   try{viewport.setPointerCapture(e.pointerId);if(viewport.hasPointerCapture?.(e.pointerId)!==true)throw Error('pointer capture not held');}
   catch(_){releaseGesture();return false;}
   if(k)trial.key(token,k);return true;}
@@ -238,10 +281,12 @@ function install({T,scene,renderer,camera,canvas,viewport,controlsHost,document:
    const old=angle,desired=(gesture.angle+(e.clientX-gesture.x)*.33+36000)%360;
    const step=((desired-angle+540)%360)-180;angle=(old+Math.max(-15,Math.min(15,step))+360)%360;
    if(!aim(mode,true))angle=old;revision++;revoke();
-  }
-  else if(Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>9){releaseGesture();revoke();}return true;}
+  }else if(!viewport.hasPointerCapture?.(gesture.id)||!keyPacket(gesture,e,'move')){releaseGesture();revoke();}
+  else gesture.lastTime=e.timeStamp;return true;}
  function pointerEnd(e){if(!gesture||e.pointerId!==gesture.id)return false;
-  const g=gesture,commit=g.kind==='key'&&e.type==='pointerup'&&viewport.hasPointerCapture?.(g.id)===true&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<=9&&hitKey(e)===g.key;releaseGesture();if(commit)return zero(true);revoke();return true;}
+  const g=gesture;
+  if(g.kind==='key'&&(Number.isFinite(e.timeStamp)&&e.timeStamp<g.lastTime||e.type==='lostpointercapture'&&viewport.hasPointerCapture?.(g.id)))return false;
+  const commit=g.kind==='key'&&e.type==='pointerup'&&viewport.hasPointerCapture?.(g.id)===true&&keyPacket(g,e,'up')&&hitKey(e)===g.key;releaseGesture();if(commit)return zero(true);revoke();return true;}
  for(const [k,input]of Object.entries(fields))input.addEventListener('input',()=>{if(!change(k,input.value))sync();});
  const actions={turnLeft:()=>turn(-15),turnRight:()=>turn(15),pair:()=>chooseView('pair'),orbit:()=>chooseView('orbit'),zero:()=>zero(false),absolute,record:save,history:()=>{if(!mounted)return;history=!history;notice='';revoke();},return:()=>requestReturn?requestReturn('return'):deactivate()};
  for(const [k,b]of Object.entries(buttons))b.addEventListener('click',()=>{if(!b.disabled&&b.getAttribute('aria-disabled')!=='true')actions[k]();});

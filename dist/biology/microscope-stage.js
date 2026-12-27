@@ -564,18 +564,43 @@
     }
     batch(focus);
     const carriage=group(focus,'slide-carriage');
+    // A formed spring rests on the brass foot and the higher steel runner.
+    // Keep both lands flat. The bend starts beyond the foot and ends before
+    // the runner, leaving the glass clear throughout the carriage travel.
+    const runnerY=.094,runnerH=.151,runnerTop=runnerY+runnerH/2;
+    function springProfile(){
+      const spring=new T.Shape(),corner=.010,bevel=.006;
+      const halfWidth=.136/2-bevel,halfHeight=.058/2-bevel;
+      const a=halfWidth-corner,b=halfHeight-corner;
+      spring.moveTo(-a,-halfHeight);spring.lineTo(a,-halfHeight);
+      spring.quadraticCurveTo(halfWidth,-halfHeight,halfWidth,-b);
+      spring.lineTo(halfWidth,b);spring.quadraticCurveTo(halfWidth,halfHeight,a,halfHeight);
+      spring.lineTo(-a,halfHeight);spring.quadraticCurveTo(-halfWidth,halfHeight,-halfWidth,b);
+      spring.lineTo(-halfWidth,-b);spring.quadraticCurveTo(-halfWidth,-halfHeight,-a,-halfHeight);
+      const finger=new T.ExtrudeGeometry(spring,{depth:.69,steps:16,curveSegments:2,
+        bevelThickness:bevel,bevelSize:bevel,bevelSegments:2});
+      finger.rotateY(HALF);finger.translate(1.06,0,0);
+      // Lift each complete cross-section together, preserving the stock gauge.
+      const strip=finger.attributes.position,sole=new T.Box3().setFromBufferAttribute(strip).min.y;
+      for(let i=0;i<strip.count;i++){
+        const u=clamp((strip.getX(i)-1.21)/.41,0,1);
+        const seat=buttonTop+(runnerTop-buttonTop)*u*u*(3-2*u);
+        strip.setY(i,strip.getY(i)-sole+seat);
+      }
+      finger.computeVertexNormals();
+      return finger;
+    }
+    const finger=springProfile();
     box(carriage,0,.135,-.918,3.828,.107,.196,ink,.026);
     for(const sign of [-1,1]) {
       const x=sign*1.715;
-      box(carriage,x,.094,-.206,.132,.151,1.476,steel,.037);
+      box(carriage,x,runnerY,-.206,.132,runnerH,1.476,steel,.037);
       // The runner's side stop meets the straight slide edge below its bevel,
       // never projecting into the glass. Keep its outside face and top edge.
       box(carriage,sign*(slideHalfWidth+slideStopWidth/2),.1165,.471,slideStopWidth,.172,.168,blue,.020);
       screw(carriage,x,.188,-.937,.062);
-      // Two spring fingers, tight against the edge of the glass.
-      box(carriage,sign*1.394,.114,.045,.628,.058,.136,chrome,.026);
-      // The brass pressure foot bears on the glass instead of projecting
-      // through it. Keep its existing upper engagement with the spring.
+      // Rotate the shared profile so the batched triangles retain their winding.
+      mesh(carriage,finger,chrome,0,0,.045).rotation.y=sign<0?PI:0;
       block(carriage,sign*1.105,(glassTop+buttonTop)/2,.045,.076,buttonTop-glassTop,gold);
     }
     const slideParts=new Set();

@@ -209,17 +209,41 @@
     const pick=scene.apertureGrip?.(q,p.x,p.y);if(!pick)return false;
     try{viewport.setPointerCapture(e.pointerId);if(!viewport.hasPointerCapture(e.pointerId))return false;}catch(_){return false;}
     if(!pick.acquire()){try{viewport.releasePointerCapture(e.pointerId);}catch(_){}return false;}
-    dial={id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,p,base:q,raw:q.paramsExact.a,pick,moved:false};
+    dial={id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,p,base:q,raw:q.paramsExact.a,pick,moved:false,at:pick.first,arc:0};
     lab.dataset.grip='a';viewport.classList.add('active');viewport.focus({preventScroll:true});sync();e.preventDefault();return true;
   }
   function moveDial(e,up){
     const h=dial;if(!h||e.pointerId!==h.id)return;
     if(dirty||cameraPending||!h.pick.valid()||!e.isPrimary||e.pointerType!==h.kind||!viewport.hasPointerCapture(h.id)||e.ctrlKey||e.metaKey||e.altKey||
       !Number.isFinite(e.timeStamp)||e.timeStamp<h.stamp||(up?e.buttons!==0||e.button!==0:e.buttons!==1||![-1,0].includes(e.button))){endDial();return;}
-    const at=h.pick.at(e.clientX,e.clientY);if(at===null){endDial();return;}
-    h.stamp=e.timeStamp;
-    if(h.moved||Math.hypot(e.clientX-h.p.x,e.clientY-h.p.y)>=(h.kind==='touch'?2.3:1)){
-      h.moved=true;const dt=at-h.pick.first,d=Math.atan2(Math.sin(dt),Math.cos(dt))*h.pick.cmPerRadian;
+    // Continue along this hand's actual angular path, rather than choosing
+    // a new shortest route from the initial copper grip after ±π. Preserve
+    // the absolute working arc and exact return-to-origin, including beyond
+    // a stop; intermediate gestures are not separately painted or recorded.
+    let history;try{history=e.getCoalescedEvents?.()??[];}catch(_){endDial();return;}
+    if(!Array.isArray(history)){endDial();return;}
+    let stamp=h.stamp;
+    for(let i=0;i<history.length;i++){
+      const s=history[i],lastRelease=up&&i===history.length-1&&s?.timeStamp===e.timeStamp&&
+        s.clientX===e.clientX&&s.clientY===e.clientY&&s.button===0&&s.buttons===0;
+      if(!s||s.pointerId!==h.id||s.pointerType!==h.kind||s.isPrimary!==true||s.ctrlKey||s.metaKey||s.altKey||
+        ![s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)||s.timeStamp<stamp||s.timeStamp>e.timeStamp||
+        (!lastRelease&&(s.buttons!==1||![-1,0].includes(s.button)))){endDial();return;}
+      stamp=s.timeStamp;
+    }
+    const principal=x=>Math.atan2(Math.sin(x),Math.cos(x));
+    let {at,arc,moved}=h;
+    for(const s of [...history,e]){
+      const next=h.pick.at(s.clientX,s.clientY);if(next===null){endDial();return;}
+      arc+=principal(next-at);at=next;
+      moved=moved||Math.hypot(s.clientX-h.p.x,s.clientY-h.p.y)>=(h.kind==='touch'?2.3:1);
+    }
+    // Reuse the old exact principal-angle calculation on its original
+    // branch; only the witnessed winding count changes the displacement.
+    const relative=principal(at-h.pick.first),turns=Math.round((arc-relative)/(2*Math.PI));
+    Object.assign(h,{at,arc,moved,stamp:e.timeStamp});
+    if(moved){
+      const d=(relative+turns*2*Math.PI)*h.pick.cmPerRadian;
       h.raw=Math.abs(d)<.005?h.base.paramsExact.a:String(Math.round(clamp(h.base.a+d,...C.limits.a)*100)/100);
     }
     e.preventDefault();

@@ -83,7 +83,14 @@ details summary{cursor:pointer}.console details{margin-top:.15rem;font-size:.83r
 }
 
 /* Normal desktop: keep witnesses by the switch instead of below the entire wiring area. */
+.meter-guided .view-status{display:contents}
 @media(min-width:631px) and (min-height:431px){
+  /* Reserve the same toolbar space when the view changes. Keep instructions off the printed terminals. */
+  .meter-guided .view-status{
+    display:grid;justify-items:end;align-content:center;margin-left:auto;
+    width:13rem;max-width:100%;text-align:right;line-height:1.25
+  }
+  .meter-guided .view-status .stage-note{position:static;padding:0;background:none}
   .meter-guided .bench{
     grid-template-columns:minmax(0,1fr) minmax(238px,min(29vw,355px));
     grid-template-areas:"board actions" "board dials" "board result" "wires setup";

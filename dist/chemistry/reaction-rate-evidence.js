@@ -279,9 +279,18 @@ function drawableSpan(m){
         const kind=m.mode==='product'?'secant':'average';
         push('<g data-rx-span-overlay="'+k+'" data-rx-kind="'+kind+'"><title>'+groupName[k]+'：'+esc(win.from)+' 到 '+esc(win.to)+' 秒的手存点'+(kind==='secant'?'连线':'区间均速')+'</title>');
         line(x1,y1,x2,y2,ink[k],'stroke-width="'+(k==='beta'?3.0:1.55)+'" stroke-dasharray="6 2 1 2" data-rx-span-line="'+k+'"');
-        for(const [cx,cy]of [[x1,y1],[x2,y2]]){
-          if(k==='alpha')push('<rect x="'+round(cx-2.7)+'" y="'+round(cy-2.7)+'" width="5.4" height="5.4" stroke="'+ink[k]+'" stroke-width="1.3" fill="#fbfefe"/>');
-          else push('<path d="M'+round(cx)+' '+round(cy-3.4)+'l3.4 3.4 -3.4 3.4 -3.4 -3.4z" stroke="'+ink[k]+'" stroke-width="1.3" fill="#fbfefe"/>');
+        for(const [j,[cx,cy]]of [[x1,y1],[x2,y2]].entries()){
+          const other=win.groups[k==='alpha'?'beta':'alpha'],otherY=other.mean===null?Infinity:y(m.mode==='product'?(j===0?other.fromP:other.toP):other.mean);
+          const overlap=Math.abs(cy-otherY)<2.7+3.4;
+          // Keep both saved endpoints centered on the same actual values.
+          // Near the left scale, leave the foreground interior open instead
+          // of growing the outer diamond into the existing tick lettering.
+          const outer=Math.min(5.4,4.05+cx-L);
+          if(k==='alpha')push('<rect x="'+round(cx-2.7)+'" y="'+round(cy-2.7)+'" width="5.4" height="5.4" stroke="'+ink[k]+'" stroke-width="1.3" fill="'+(overlap&&outer<5.4?'none':'#fbfefe')+'"/>');
+          else{
+            const r=overlap?round(outer):3.4;
+            push('<path d="M'+round(cx)+' '+round(cy-r)+'l'+r+' '+r+' -'+r+' '+r+' -'+r+' -'+r+'z" stroke="'+ink[k]+'" stroke-width="1.3" fill="#fbfefe"/>');
+          }
         }
         push('</g>');
       }

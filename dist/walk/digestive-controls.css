@@ -201,3 +201,10 @@
  color:inherit;border:1px solid #c2d2c9;border-radius:7px;background:#eef6f1;font:inherit;white-space:nowrap}
 .digestive-hall-bolus[aria-pressed=true]{border-color:#246958;background:#d3eade}
 .digestive-hall-bolus[hidden]{display:none!important}
+
+/* Replace the existing "食团在" title cell, preserving the original organ
+   readout, navigation row and actual optical control footprints. */
+.digestive-hall-play{box-sizing:border-box;min-inline-size:44px;min-block-size:32px;padding:2px 3px;color:inherit;border:1px solid #c2d2c9;border-radius:7px;background:#eef6f1;font:inherit;white-space:nowrap}
+.digestive-hall-play[aria-pressed=true]{border-color:#246958;background:#d3eade}
+.digestive-hall-play:disabled{opacity:.48}
+@media(max-width:650px),(pointer:coarse){.digestive-hall-play{min-block-size:44px}}

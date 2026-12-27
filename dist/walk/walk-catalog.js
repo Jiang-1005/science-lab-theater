@@ -2,6 +2,16 @@
   'use strict';
   const school=['小学','初中','高中'], stages=['primary','middle','high'];
   const years=['','一年级','二年级','三年级','四年级','五年级','六年级','七年级','八年级','九年级','高一','高二','高三'];
+  // Teachers commonly use spoken junior-high names or Arabic grade numerals.
+  // Canonicalize only recognized qualifier tokens, not arbitrary topic text.
+  const gradeAliases=new Map([
+    ['初一','七年级'],['初二','八年级'],['初三','九年级'],
+    ['高1','高一'],['高2','高二'],['高3','高三'],
+    ...years.slice(1,10).map((name,i)=>[`${i+1}年级`,name])
+  ]);
+  // Older course names and the full academic labels are common teacher queries.
+  // Keep the authored subject keys and all actual placement metadata unchanged.
+  const subjectAliases=new Map([['信息技术','信息科技'],['生物学','生物'],['物理学','物理'],['地理学','地理']]);
   const normalize=value=>String(value??'').toLocaleLowerCase('zh-CN');
   const stageFor=g=>stages[g<=6?0:g<=9?1:2];
   const stageKey=s=>s==='junior'?'middle':s==='senior'?'high':s;
@@ -36,14 +46,33 @@
       return href;
     } catch(_){return null;}
   }
-  function findWithPlacements(catalog,subject='',grade=0,query=''){
+  // Strict search stays primary. For explicit classroom phrasing only,
+  // remove the action wrapper, keeping every concrete topic and qualifier.
+  // This is not semantic search: unknown terms and conflicting grades
+  // continue to produce no match instead of guessing a different apparatus.
+  function teacherWords(query){
+    const raw=normalize(query).trim();
+    const parts=raw.split(/[，,、；;。！？!?]/u).map(x=>x.trim()).filter(Boolean);
+    let changed=parts.length>1;
+    const out=parts.flatMap(part=>{
+      const m=part.match(/^用([^，。]{2,20})观察([^，。]{2,24})$/u);
+      if(m){changed=true;return [m[1],m[2]];}
+      const n=part.match(/^用([^，。]{2,24})做实验$/u);
+      if(n){changed=true;return [n[1]];}
+      const v=part.match(/^能拖([^的，。]{2,16})的([^，。]{2,24})$/u);
+      if(v){changed=true;return [v[1],v[2]];}
+      return [part];
+    });
+    return changed?out.join(' '):null;
+  }
+  function findWithPlacements(catalog,subject='',grade=0,query='',allowTeacherPhrase=true){
     const value=Number(grade);
     if(value!==0&&(!Number.isInteger(value)||value<1||value>12))return [];
     const scope=value?stageFor(value):'';
     const labels=new Map((catalog?.subjects||[]).map(s=>[s.id,s.label]));
     const editionLabels=[...new Set((catalog?.items||[]).flatMap(i=>i.placements||[i]).map(p=>String(p.gradeLabel||'').match(/^([\u4e00-\u9fff]{2,6}版)\s/u)?.[1]).filter(Boolean))].map(normalize);
-    const qualifiers=new Set([...labels.values(),...school,...years.slice(1),...editionLabels].map(normalize));
-    const words=queryWords(query,qualifiers);
+    const qualifiers=new Set([...labels.values(),...school,...years.slice(1),...gradeAliases.keys(),...subjectAliases.keys(),...editionLabels].map(normalize));
+    const words=queryWords(query,qualifiers).map(word=>gradeAliases.get(word)||subjectAliases.get(word)||word);
     const requestedYears=words.map(w=>years.indexOf(w)).filter(g=>g>0);
     if(requestedYears.length>1&&new Set(requestedYears).size>1)return [];
     if(value&&requestedYears.some(g=>g!==value))return [];
@@ -79,6 +108,11 @@
     });
     // Exact authored year/band before a stage-only alternative. No grade
     // data is invented; the original placement label is still displayed.
+    if(!matches.length&&allowTeacherPhrase){
+      const phrase=teacherWords(query);
+      if(phrase&&queryWords(phrase,qualifiers).some(w=>!qualifiers.has(w)))
+        return findWithPlacements(catalog,subject,grade,phrase,false);
+    }
     return requestedYears.length?matches.sort((a,b)=>Number((b.placement.grades||[]).map(Number).includes(requestedYears[0]))-Number((a.placement.grades||[]).map(Number).includes(requestedYears[0]))):matches;
   }
   function find(catalog,subject='',grade=0,query=''){

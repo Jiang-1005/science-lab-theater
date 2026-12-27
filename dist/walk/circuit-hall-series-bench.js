@@ -110,6 +110,61 @@
      const g=part(x.t==='E'?supply.source(b.length,{volts:x.v,readoutSide:'rear'}):pass.resistor(b.length,{ohms:x.r}),x.id+' | original component','part',x.id);
      g.position.set(b.mid.x,0,b.mid.z);g.rotation.y=b.yaw;
      if(x.t==='E')sourceGroup=g;
+     else {
+      // The fixed series table uses axial components with flexible leads,
+      // just like the original compare table. Seat the actual round
+      // ceramics on two narrow nonconductive cradles, clear of every band.
+      // Keep this mechanical pair outside the electrical target group.
+      const body=g.getObjectByName('circuit-resistor-ceramic'),length=g.userData.length,
+        span=Math.min(length*.69,1.08),r=Math.min(.186,length*.166),
+        width=span*.052,locations=[-span*.160,span*.160],halfZ=r*.61;
+      if(body?.geometry?.attributes?.position&&span>0){
+       body.updateMatrix();const pos=body.geometry.attributes.position,lower=[],p=new T.Vector3();
+       // Use the existing faceted cylinder itself, not an ideal larger
+       // circular cut that might leave its true bottom edge unsupported.
+       for(let i=0;i<pos.count;i++){
+        p.fromBufferAttribute(pos,i).applyMatrix4(body.matrix);
+        if(Math.abs(p.x-span*.3775)<1e-5&&p.y<=body.position.y+1e-7&&
+           Math.abs(Math.hypot(p.y-body.position.y,p.z)-r)<1e-5)lower.push({z:p.z,y:p.y});
+       }
+       lower.sort((a,b)=>a.z-b.z);const ring=lower.filter((v,i)=>!i||Math.abs(v.z-lower[i-1].z)>1e-7);
+       function surface(z){
+        for(let j=1;j<ring.length;j++)if(z>=ring[j-1].z-1e-7&&z<=ring[j].z+1e-7){
+         const a=ring[j-1],b=ring[j];return {z,y:a.y+(b.y-a.y)*(z-a.z)/(b.z-a.z)};
+        }
+        return null;
+       }
+       const first=surface(-halfZ),last=surface(halfZ),bands=g.children.filter(o=>o.name.startsWith('circuit-resistor-band-')).map(o=>{
+        o.updateMatrix();const v=o.geometry.attributes.position;let lo=Infinity,hi=-Infinity;
+        for(let i=0;i<v.count;i++){p.fromBufferAttribute(v,i).applyMatrix4(o.matrix);lo=Math.min(lo,p.x);hi=Math.max(hi,p.x);}
+        return [lo,hi];
+       });
+       if(first&&last&&locations.every(center=>bands.every(([lo,hi])=>center+width*.5+.002<lo||center-width*.5-.002>hi))){
+        const baseY=.035,baseW=.19,baseD=.32,corner=.018,halfW=baseW*.5,halfD=baseD*.5,footprint=new T.Shape();
+        footprint.moveTo(-halfW+corner,-halfD);footprint.lineTo(halfW-corner,-halfD);
+        footprint.quadraticCurveTo(halfW,-halfD,halfW,-halfD+corner);footprint.lineTo(halfW,halfD-corner);
+        footprint.quadraticCurveTo(halfW,halfD,halfW-corner,halfD);footprint.lineTo(-halfW+corner,halfD);
+        footprint.quadraticCurveTo(-halfW,halfD,-halfW,halfD-corner);footprint.lineTo(-halfW,-halfD+corner);
+        footprint.quadraticCurveTo(-halfW,-halfD,-halfW+corner,-halfD);footprint.closePath();
+        const footGeo=new T.ExtrudeGeometry(footprint,{depth:baseY,bevelEnabled:false,curveSegments:4});footGeo.rotateX(-Math.PI/2);
+        const profile=[first,...ring.filter(v=>v.z>-halfZ&&v.z<halfZ),last],upper=new T.Shape();
+        upper.moveTo(-first.z,baseY);upper.lineTo(-last.z,baseY);
+        for(const v of [...profile].reverse())upper.lineTo(-v.z,v.y);
+        upper.closePath();
+        const saddleGeo=new T.ExtrudeGeometry(upper,{depth:width,bevelEnabled:false});saddleGeo.rotateY(Math.PI/2);saddleGeo.translate(-width*.5,0,0);
+        const footMat=new T.MeshStandardMaterial({color:0xe4e1cf,roughness:.55,metalness:0}),
+         saddleMat=new T.MeshStandardMaterial({color:0x56655b,roughness:.84,metalness:0});
+        shapes.push(footGeo,saddleGeo);materials.push(footMat,saddleMat);
+        const seat=new T.Group();seat.name=x.id+' | mechanical insulating cradle pair';
+        seat.userData.mechanicalSupportOnly=true;seat.position.copy(g.position);seat.quaternion.copy(g.quaternion);board.add(seat);
+        for(const center of locations){
+         const foot=new T.Mesh(footGeo,footMat),pad=new T.Mesh(saddleGeo,saddleMat);
+         foot.name=x.id+' | rounded ceramic seating foot';pad.name=x.id+' | compliant ceramic-contact saddle';
+         for(const o of [foot,pad]){o.position.x=center;o.userData.mechanicalSupportOnly=true;seat.add(o);}
+        }
+       }
+      }
+     }
     }
     lead(term.a,b.left,b,x.id+' | terminal A lead',{a:true},c);
     lead(b.right,term.b,b,x.id+' | terminal B lead',{b:true},c);

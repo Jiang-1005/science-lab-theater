@@ -235,7 +235,12 @@ function moveProbeTo(e,prior){
     if(!drag.moved&&Math.hypot(e.clientX-x,e.clientY-y)<(e.pointerType==='touch'?5:3))return;
     const angle=drag.turn.angleAt(e.clientX,e.clientY);if(angle===null)return;
     drag.moved=true;
-    if(angle!==result.probes[key].angle)applyInputs({...raw,[drag.key]:String(angle)},{reset:true,soft:true});
+    // The same noncentral physical bearing returns to the original exact
+    // setting, not the integer detent used for other hand positions.
+    if(e.clientX===x&&e.clientY===y){
+      const original=drag.initial[drag.key];
+      if(raw[drag.key]!==original)applyInputs({...raw,[drag.key]:original},{reset:true,soft:true});
+    }else if(angle!==result.probes[key].angle)applyInputs({...raw,[drag.key]:String(angle)},{reset:true,soft:true});
     return;
   }
   const dy=stage?.verticalDelta?.(x,y,e.clientX,e.clientY);

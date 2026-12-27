@@ -582,8 +582,11 @@
     }
     shoulders.setAttribute('position',new T.Float32BufferAttribute(shoulderVertices,3));shoulders.computeVertexNormals();
     mesh(drainCollar,shoulders,phong('#93aebc','#dfecf0',104,{side:T.DoubleSide}));
+    // Preserve the .049 pickup throat below the hose end. The annular
+    // shoulder seats the real tube at its unchanged .066 start; a wider
+    // upper bore and a small entry bevel clear the .062 outer wall.
     mesh(drainCollar,profile([[.049,.055],[.082,.055],[.087,.069],[.078,.104],
-      [.064,.116],[.049,.116],[.049,.055]],axis,60),chrome);
+      [.068,.116],[.0645,.116],[.0635,.110],[.0635,.066],[.049,.066],[.049,.055]],axis,60),chrome);
     const stem=drainIntake+.066,outlet=dockFloor+.458;
     const tubeCurve=new T.CatmullRomCurve3([
       [intakeX,stem,intakeZ],[intakeX,drainIntake+.275,intakeZ],[intakeX,1.93,intakeZ],

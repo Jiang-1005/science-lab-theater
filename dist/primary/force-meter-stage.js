@@ -472,12 +472,26 @@
       sticker(knurlMap),0,-1.867,0);knurl.renderOrder=2;
     const insignia=texture(320,145);
     const loadTag=sticker(insignia);
+    // Back each end of the flat badge with a chamfered saddle. Cut the
+    // underside to the barrel, seating just below its faceted knurl.
+    const saddle=new T.Shape();
+    saddle.moveTo(.34,1.484);
+    for(let i=0;i<=12;i++){
+      const x=.34+.71*i/12;
+      saddle.lineTo(x,Math.sqrt(weightParts[0].r**2-x*x)-.006);
+    }
+    saddle.lineTo(1.091,1.445);saddle.lineTo(1.079,1.484);saddle.closePath();
+    const backing=own(new T.ExtrudeGeometry(saddle,{depth:.784,bevelSegments:3,bevelSize:.008,bevelThickness:.038}));
+    backing.translate(0,0,-.392);backing.rotateX(HALF);
     for(let i=0;i<2;i++){
       const c=group(payload,'badge-'+i);c.rotation.y=PI*i;
       box(c,0,-1.814,1.54,1.976,.954,.105,ivory,.082);
       face(c,0,-1.812,1.608,1.83,.849,loadTag,4);
-      rod(c,-.99,-1.814,1.539,.083,.133,bright,'z');
-      rod(c,.99,-1.814,1.539,.083,.133,bright,'z');
+      for(const sign of [-1,1]){
+        const seat=mesh(c,backing,gunmetal,0,-1.814,0);
+        seat.scale.x=sign;seat.name=sign<0?'badge-anchor-left':'badge-anchor-right';
+        rod(c,sign*.99,-1.814,1.539,.083,.133,bright,'z');
+      }
     }
     const glosses={matte:gloss('#a5bac5','#b9d1e0',23)};
     const references={force1_2:'A',force2_1:'B',force2:'C',force2_01:'D',force5:'E',force5_01:'F'};
@@ -657,6 +671,12 @@
     }
     scene.add(kit.root);
     const {zero,hook,tray,payload,scale}=kit.anchors,{stand,deck,load,stash}=kit.parts;
+    // Free carrying lifts the specimen's actual sole over the tray lip.
+    // Measure the existing solids once in this standalone source frame;
+    // neither the seated tray pose nor the exact hook pose uses this floor.
+    const trayTop=new T.Box3().setFromObject(tray,true).max.y,
+      soleDrop=payload.getWorldPosition(new T.Vector3()).y-new T.Box3().setFromObject(payload,true).min.y,
+      carryFloor=trayTop+soleDrop+.006;
     // Inspect only an existing front/reverse printed plaque of this single specimen.
     // The casting, eye, hook, tray and both decals remain the original meshes.
     const printedTags=[0,1].map(i=>payload.getObjectByName('badge-'+i)?.children.find(o=>
@@ -737,6 +757,16 @@
         for(let p=o;p;p=p.parent)if(!p.visible)return false;
         return true;
       };
+      // Before carrying, an actual exposed weight belongs to the pickup,
+      // even when its upper/lower face is nearer the hook or tray's halo.
+      // Keep the existing air margins and carried drop targets; do not
+      // tunnel through any nearer opaque part of this real apparatus.
+      if(!dragging&&payload.parent.visible&&ray.intersectObject(payload,true).some(opaque)){
+        const front=ray.intersectObject(kit.root,true).find(opaque);
+        for(let part=front?.object;part;part=part.parent){
+          if(part===payload){answer='pickup';break;}
+        }
+      }
       if(answer==='zero'&&zero.userData.editable){
         // A fixed front-facing obstruction owns the gesture. Keep the
         // enlarged knob target in free air and on its genuinely exposed edge.
@@ -941,7 +971,7 @@
       camera.getWorldDirection(viewDir);
       dragPlane.setFromNormalAndCoplanarPoint(viewDir,anchorStart);
       if(ray.ray.intersectPlane(dragPlane,dragPt)){
-        kit.preview({position:[dragPt.x,dragPt.y+1.79,dragPt.z]});
+        kit.preview({position:[dragPt.x,Math.max(dragPt.y+1.79,carryFloor),dragPt.z]});
       }
     }
     function render({solution,state,camera:rig,view='orbit',selectedLoad,drag}={}){

@@ -209,9 +209,26 @@
     if(d?.power){
       if(pointer!==d||!canvas.hasPointerCapture?.(d.id)||stage!==d.stage||!drawn||q!==d.lease||
         view!==d.view||!sameBox(d.box,bounds())||canvas.hidden||document.hidden){stopDial();return;}
-      if(!w.isPrimary||w.pointerType!==d.kind||!Number.isFinite(w.timeStamp)||w.timeStamp<d.time)return;
-      if(w.ctrlKey||w.metaKey||w.shiftKey||w.altKey||Math.hypot(w.clientX-d.x,w.clientY-d.y)>5||
-        (w.type==='pointermove'&&w.buttons!==1)){stopDial();return;}
+      // A short rocker tap is a path, not just its latest pointer coordinate.
+      // The browser may deliver several moves in one event. Reject a
+      // swept-out contact or invalid intermediate sample before changing I/O.
+      const terminal=w.type==='pointerup',valid=(s,up=false)=>!!s&&s.pointerId===d.id&&
+        s.isPrimary===true&&s.pointerType===d.kind&&Number.isFinite(s.timeStamp)&&s.timeStamp>=d.time&&
+        Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&
+        !s.ctrlKey&&!s.metaKey&&!s.shiftKey&&!s.altKey&&Math.hypot(s.clientX-d.x,s.clientY-d.y)<=5&&
+        (up?s.button===0&&s.buttons===0: s.buttons===1&&[-1,0].includes(s.button));
+      if(!valid(w,terminal)){stopDial();return;}
+      let batch;
+      try{batch=typeof w.getCoalescedEvents==='function'?w.getCoalescedEvents():[];}
+      catch(_){stopDial();return;}
+      if(!Array.isArray(batch)){stopDial();return;}
+      let previous=d.time;
+      for(let i=0;i<batch.length;i++){
+        const s=batch[i],end=terminal&&i===batch.length-1&&s?.timeStamp===w.timeStamp&&
+          s.clientX===w.clientX&&s.clientY===w.clientY&&s.button===0&&s.buttons===0;
+        if(!valid(s,end)||s.timeStamp<previous||s.timeStamp>w.timeStamp){stopDial();return;}
+        previous=s.timeStamp;
+      }
       d.time=w.timeStamp;
       if(w.type==='pointerup'&&w.button===0&&w.buttons===0){
         const hit=stage.pickPower?.(w.clientX,w.clientY,q),wanted=d.power.powered;
@@ -236,15 +253,39 @@
     if(!w.isPrimary||w.pointerType!==d.kind||!Number.isFinite(w.timeStamp)||w.timeStamp<d.time||
       !Number.isFinite(w.clientX)||!Number.isFinite(w.clientY))return;
     if(w.ctrlKey||w.shiftKey||w.metaKey||w.altKey||(w.type==='pointermove'&&w.buttons!==1)){stopDial();return;}
-    const a=stage.selectorCoords?.(w.clientX,w.clientY,q.params.u1);if(a==null){d.reacquire=true;return;}
-    if(d.reacquire){d.last=a;d.time=w.timeStamp;d.reacquire=false;return;}
-    const delta=Math.atan2(Math.sin(a-d.last),Math.cos(a-d.last));
-    if(Math.abs(delta)>5*Math.PI/6){d.last=a;d.time=w.timeStamp;return;}
-    // The three positions have physical end stops, not an indefinitely winding control.
-    d.travel=Math.max(0,Math.min(2,d.travel+delta/(55*Math.PI/180)));d.last=a;d.time=w.timeStamp;
-    if(!d.travelled&&Math.hypot(w.clientX-d.x,w.clientY-d.y)>=2)d.travelled=true;
-    if(!d.travelled||Math.abs(d.travel-d.index)<.58)return;
-    const i=Math.round(d.travel);if(i!==d.index){d.index=i;apply({u1:2+2*i},d);}
+    // Preserve the mechanical stop and detent hysteresis on every real
+    // ordered sample; a coalesced gesture can pass a stop and reverse before
+    // its final point. Authorize the whole batch before altering a setting.
+    let batch;try{batch=w.getCoalescedEvents?.()??[];}catch(_){stopDial();return;}
+    if(!Array.isArray(batch)){stopDial();return;}
+    let previous=d.time;
+    for(let i=0;i<batch.length;i++){
+      const s=batch[i],release=w.type==='pointerup'&&i===batch.length-1&&s?.timeStamp===w.timeStamp&&
+        s.clientX===w.clientX&&s.clientY===w.clientY&&s.button===0&&s.buttons===0;
+      if(!s||s.pointerId!==d.id||s.pointerType!==d.kind||s.isPrimary!==true||s.ctrlKey||s.shiftKey||s.metaKey||s.altKey||
+        ![s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)||s.timeStamp<previous||s.timeStamp>w.timeStamp||
+        (!release&&(s.buttons!==1||![-1,0].includes(s.button)))){stopDial();return;}
+      previous=s.timeStamp;
+    }
+    if(batch.length&&(w.type==='pointermove'&&![-1,0].includes(w.button)||w.pointerId!==d.id||w.isPrimary!==true)){stopDial();return;}
+    // The physical angular plane is stationary. Work through the same
+    // three virtual detents against the last actual certified stage, and
+    // render only the final change, not fictitious intermediate readings.
+    let {last,time,reacquire,travel,travelled,index}=d;
+    for(const s of [...batch,w]){
+      const a=stage.selectorCoords?.(s.clientX,s.clientY,q.params.u1);
+      if(a==null){reacquire=true;continue;}
+      if(reacquire){last=a;time=s.timeStamp;reacquire=false;continue;}
+      const delta=Math.atan2(Math.sin(a-last),Math.cos(a-last));
+      if(Math.abs(delta)>5*Math.PI/6){last=a;time=s.timeStamp;continue;}
+      // The three positions have physical end stops, not an indefinitely winding control.
+      travel=Math.max(0,Math.min(2,travel+delta/(55*Math.PI/180)));last=a;time=s.timeStamp;
+      if(!travelled&&Math.hypot(s.clientX-d.x,s.clientY-d.y)>=2)travelled=true;
+      if(travelled&&Math.abs(travel-index)>=.58)index=Math.round(travel);
+    }
+    const changed=index!==d.index;
+    Object.assign(d,{last,time,reacquire,travel,travelled,index});
+    if(changed)apply({u1:2+2*index},d);
   }
   canvas.addEventListener('pointerdown',w=>{
     // A second contact ends a manual adjustment; it must not turn the voltage

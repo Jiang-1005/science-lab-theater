@@ -196,6 +196,11 @@
     if(pageAway)return;
     finish(false);if(active){stop();labels();draw();return;}
     if(q.angleDeg>=720)return;
+    // A saved ruler is a stationary comparison, not the new moving wheel.
+    // Restore the teacher's existing camera and present it before starting.
+    if(readRule==='saved'){
+      readRule=null;if(!draw()){labels();return;}
+    }
     const start=q.angleDeg,goal=(Math.floor(start/360)+1)*360;
     const now=performance.now();
     active={start,goal,clock:now,last:now,waiting:!canPresent(),ms:Math.max(140,1700*(goal-start)/360)};
@@ -256,9 +261,15 @@
     if(!canReadRule())return;
     finish(false,false);
     const prior=compareParked,rule=readRule;
-    readRule=!readRule?'live':readRule==='live'&&distinctReference()?'saved':null;
+    const next=!readRule?'live':readRule==='live'&&distinctReference()?'saved':null;
+    const paused=next==='saved'&&!!active;
+    // The fixed saved clip cannot witness ongoing wheel motion. Freeze the
+    // last presented model here; the tracking live ruler can still run.
+    if(paused)stop();
+    readRule=next;
     if(readRule==='saved')compareParked=false;
     if(!draw()&&prior&&!compareParked){compareParked=prior;readRule=rule;labels();}
+    if(paused)labels();
   });
   // A teacher may push the real axle from one contact to the next without
   // lifting a finger. Beyond the visible runway the camera follows the hand;
@@ -274,8 +285,31 @@
   // alone does not prove possession (a mouse chord, reused pointer or a
   // delayed event after lost capture can otherwise keep rolling the wheel).
   const gripOwned=d=>!!d?.grip&&canvas.hasPointerCapture?.(d.id)===true&&canPresent()&&stage?.gripReady(d.grip);
-  const gripEvent=(d,p,up=false)=>gripOwned(d)&&p.pointerType===d.kind&&p.isPrimary===true&&
-    (up?p.button===0&&p.buttons===0:p.buttons===1);
+  const gripSample=(d,p,up=false)=>p?.pointerId===d.id&&p.pointerType===d.kind&&p.isPrimary===true&&
+    Number.isFinite(p.clientX)&&Number.isFinite(p.clientY)&&
+    (up?p.button===0&&p.buttons===0:p.buttons===1&&(p.button===-1||p.button===0));
+  const gripEvent=(d,p,up=false)=>gripOwned(d)&&gripSample(d,p,up);
+  // A coalesced pointer packet is an ordered path, not just its last point.
+  // Qualify the complete packet before any virtual wheel movement. Earlier
+  // valid prefix samples may be supplied again; don't replay them backwards.
+  function gripPacket(d,p,up){
+    if(!gripEvent(d,p,up))return null;
+    if(p.timeStamp!==undefined&&!Number.isFinite(p.timeStamp))return null;
+    const end=Number.isFinite(p.timeStamp)?p.timeStamp:null;
+    if(end!==null&&d.stamp!==null&&end<d.stamp)return false;
+    let history;try{history=p.getCoalescedEvents?.()??[];}catch(_){return null;}
+    if(!Array.isArray(history)||history.length&&end===null)return null;
+    let last=-Infinity;const path=[];
+    for(const s of history){
+      if(!gripSample(d,s)||!Number.isFinite(s.timeStamp)||s.timeStamp<last||s.timeStamp>end)return null;
+      last=s.timeStamp;
+      if(d.stamp===null||last>=d.stamp)path.push(s);
+    }
+    const tail=path.at(-1);
+    if(tail?(tail.clientX!==p.clientX||tail.clientY!==p.clientY||tail.timeStamp!==end):(!up||d.x!==p.clientX||d.y!==p.clientY))path.push(p);
+    if(end!==null)d.stamp=end;
+    return path;
+  }
   function armCarry(d){
     if(!gripOwned(d)){finish(false);return;}
     const pressure=stage?.edgePressure?.(d.grip,d.x,d.y)||0,dir=Math.sign(pressure);
@@ -317,7 +351,7 @@
     if(!stage||readRule||!presented||drag||!canPresent()||!p.isPrimary||p.button!==0)return;
     const grip=!active&&observed===q?stage.beginWheel?.(p.clientX,p.clientY,q,p.pointerType==='touch'):null;
     if(grip&&(!['mouse','touch','pen'].includes(p.pointerType)||p.buttons!==1))return;
-    drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,grip,base:q};
+    drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,grip,base:q,stamp:Number.isFinite(p.timeStamp)?p.timeStamp:null};
     try{canvas.setPointerCapture(p.pointerId);}catch(_){}
     if(!canvas.hasPointerCapture?.(p.pointerId)){finish(false);return;}
     compareButton();
@@ -327,37 +361,46 @@
       p.preventDefault();keepButton();
     }
   });
-  function move(p,up=false){
+  function moveGrip(d,p,up){
+    const path=gripPacket(d,p,up);
+    if(path===false)return false;
+    if(!path){finish(false);return false;}
+    const before=q;let carryReady=false;
+    for(const s of path){
+      const x=s.clientX-d.x,y=s.clientY-d.y;
+      if(!d.moved&&Math.hypot(x,y)<4)continue;
+      // Keep the original frozen geometry and per-point rim/axle tests.
+      // A captured roll leaving the canvas freezes its last visible distance.
+      const [l,t,w,h]=d.grip.bounds;
+      if(!d.grip.spin&&stage?.gripReady(d.grip)&&
+        (s.clientX<l||s.clientX>l+w||s.clientY<t||s.clientY>t+h)){stopCarry();carryReady=false;continue;}
+      const a=stage?.wheelAngle(d.grip,s.clientX,s.clientY);
+      if(a==null){finish(false);return false;}
+      d.moved=true;d.x=s.clientX;d.y=s.clientY;carryReady=true;
+      if(a!==q.angleDeg){const n=modelValue('angleDeg',a);if(n.ok)q=n;}
+    }
+    // The native wheel observes the final state of this same input packet;
+    // no intermediate fictitious frame or per-sample extra render is needed.
+    if(q!==before){labels();draw();}
+    if(drag===d&&carryReady)armCarry(d);
+    return drag===d;
+  }
+  function move(p){
     if(drag?.id!==p.pointerId)return;
-    if(drag.grip&&!gripEvent(drag,p,up)){finish(false);return;}
+    if(drag.grip){moveGrip(drag,p,false);return;}
     // Empty-space orbit still belongs to the captured pointer, not a
     // recycled or late movement after capture has been lost.
-    if(!drag.grip&&(canvas.hasPointerCapture?.(drag.id)!==true||p.isPrimary===false||
+    if(canvas.hasPointerCapture?.(drag.id)!==true||p.isPrimary===false||
        p.pointerType!==undefined&&p.pointerType!==drag.kind||
-       (drag.kind==='mouse'||drag.kind==='pen')&&Number.isFinite(p.buttons)&&p.buttons!==1)){finish(false);return;}
+       (drag.kind==='mouse'||drag.kind==='pen')&&Number.isFinite(p.buttons)&&p.buttons!==1){finish(false);return;}
     const x=p.clientX-drag.x,y=p.clientY-drag.y;
     if(!drag.moved&&Math.hypot(x,y)<4)return;
-    if(drag.grip){
-      // Capture can deliver an ordinary release outside this canvas. Freeze
-      // the last visible roll there: no off-screen measurement or edge drive.
-      // Cancellation, loss of the drawn surface or lost capture still abort.
-      const [l,t,w,h]=drag.grip.bounds;
-      if(!drag.grip.spin&&stage?.gripReady(drag.grip)&&
-        (p.clientX<l||p.clientX>l+w||p.clientY<t||p.clientY>t+h)){stopCarry();return;}
-      const a=stage?.wheelAngle(drag.grip,p.clientX,p.clientY);
-      if(a==null){finish(false);return;}
-      drag.moved=true;drag.x=p.clientX;drag.y=p.clientY;
-      if(a!==q.angleDeg){const n=modelValue('angleDeg',a);if(n.ok){q=n;labels();draw();}}
-      if(drag?.grip)armCarry(drag);
-    }else{drag.x=p.clientX;drag.y=p.clientY;drag.moved=true;turn(-x*Math.PI/300,y*Math.PI/300);}
+    drag.x=p.clientX;drag.y=p.clientY;drag.moved=true;turn(-x*Math.PI/300,y*Math.PI/300);
   }
   canvas.addEventListener('pointermove',move);
   canvas.addEventListener('pointerup',p=>{
     if(drag?.id!==p.pointerId)return;
-    if(drag.grip){
-      if(!gripEvent(drag,p,true)){finish(false);return;}
-      if(drag.x!==p.clientX||drag.y!==p.clientY)move(p,true);
-    }
+    if(drag.grip&&!moveGrip(drag,p,true))return;
     finish(true);
   });
   for(const kind of ['pointercancel','lostpointercapture'])canvas.addEventListener(kind,p=>{

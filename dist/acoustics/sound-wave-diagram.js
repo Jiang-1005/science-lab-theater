@@ -123,7 +123,7 @@
       const icon=L+badge+(compact?9:13),l=compact?19:26;
       s+=line(icon,bcy,icon+l,bcy,{color:co,width:2.6,dash});
       s+=tx(icon+l+(compact?7:10),hy,`${timbre?'基频 ':flat?'设置 ':''}${freq} Hz`,{size:compact?15.3:20.4,weight:740,color:co,anchor:'start'});
-      s+=tx(R,hy,timbre?`RMS ≈ ${o.signal.rms.toFixed(4)}`:`相对振幅 ${amp}`,{anchor:'end',size:compact?13.9:18.5,color:co,weight:700});
+      s+=tx(R,hy,timbre?`周期 RMS ≈ ${o.signal.rms.toFixed(4)}`:`相对振幅 ${amp}`,{anchor:'end',size:compact?13.9:18.5,color:co,weight:700});
       for(let t=1;t<16;t++){
         const x=ms(W*t/16),major=t%4===0;
         s+=line(x,T,x,B,{color:major?C.major:C.minor,width:major?1.035:.76});
@@ -170,12 +170,12 @@
           '<circle data-clock-sample="'+key+'" data-index="'+pin+'" cx="'+num(px)+'" cy="'+num(py)+'" r="'+(compact?3.5:4.5)+'" fill="'+co+'" stroke="#fffdf2" stroke-width="1.5"/></g>';
       }
       s+='</g>';
-      desc.push(timbre?`${name}轨基频 ${freq} 赫兹，频谱成分 ${o.signal.partials.map(p=>p.frequency).join('、')} 赫兹，数字均方根约 ${o.signal.rms.toFixed(4)}，细尺标出一个周期。`:
+      desc.push(timbre?`${name}轨基频 ${freq} 赫兹，频谱成分 ${o.signal.partials.map(p=>p.frequency).join('、')} 赫兹，整周期数字均方根约 ${o.signal.rms.toFixed(4)}，细尺标出一个周期。`:
         `${name}轨频率设置 ${freq} 赫兹，相对振幅 ${amp}${flat?'，是零振幅直线，不能由此观察音调':tiny?'，波形贴近零线，振幅非零':ruler?'，细尺标出一个周期':''}。`);
     }
 
     if(timbre)s+=spectrum(state,d,compact);
-    const footer=timbre?'数字 RMS 相同，不代表听起来一样响':nearZero.length?`${nearZero.join('、')} 轨贴近零线，振幅非零`:'相对振幅，不是声压级';
+    const footer=timbre?'整周期 RMS 相同；非窗内统计、非响度':nearZero.length?`${nearZero.join('、')} 轨贴近零线，振幅非零`:'相对振幅，不是声压级';
     s+=tx(L,h-11,footer,{anchor:'start',size:r?.footer??(compact?12.95:16.6),color:C.mute,
       data:nearZero.length?attr('data-near-zero-tracks',nearZero.join(',')):''});
     return{html:s,title:`共享 0 到 ${W} 毫秒横轴、${timbre?'负0.15到正0.15':'负1到正1'}的相对振幅纵轴。${desc.join('')}`,ms:W};

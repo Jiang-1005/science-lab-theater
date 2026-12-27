@@ -1,0 +1,45 @@
+/* Isolated native collision controls. The host retains its actual canvas
+   and chooses a free observation rectangle from these real DOM bounds. */
+#collision-hall-controls[hidden],#collision-hall-conditions[hidden]{display:none!important}
+#collision-hall-controls{position:fixed;right:18px;bottom:18px;width:296px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 84px);overflow:auto;overscroll-behavior:contain;z-index:10;box-sizing:border-box;padding:9px;border:1px solid #bfd2c9;border-radius:12px;background:#f9fbf6;color:#254852;box-shadow:0 8px 26px #153c442b;font-size:12px;line-height:1.4;pointer-events:auto}
+#collision-hall-controls button,#collision-hall-controls input,#collision-hall-controls select{font:inherit;min-height:34px;box-sizing:border-box;border:1px solid #bdcec7;border-radius:7px;background:#fff;color:#254852;padding:4px 7px;min-width:0}
+#collision-hall-controls button{font-weight:650;background:#eaf2eb;white-space:nowrap;cursor:pointer}
+#collision-hall-controls button[aria-pressed=true]{background:#d5e8df;border-color:#75998e}
+#collision-hall-controls button:disabled{opacity:.46;cursor:default}
+#collision-hall-controls :focus-visible{outline:2px solid #4d867d;outline-offset:2px}
+#collision-hall-controls input[aria-invalid=true]{border-color:#b63e2c}
+.collision-hall-top{display:flex;justify-content:space-between;gap:6px;margin-bottom:6px}
+#collision-hall-conditions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:7px}
+#collision-hall-conditions label{display:grid;gap:2px;font-size:11px;min-width:0}
+#collision-hall-conditions input{width:100%;font-variant-numeric:tabular-nums}
+#collision-hall-apply{background:#236967!important;color:#fff!important}
+.collision-hall-transport,.collision-hall-journal-tools{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:5px 0}
+#collision-hall-time-form{display:flex;gap:5px;margin:5px 0}
+#collision-hall-time-form input{flex:1;font-variant-numeric:tabular-nums}
+.collision-hall-readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:6px}
+.collision-hall-meter{display:grid;gap:2px;background:#edf3ee;border-radius:6px;padding:4px;min-width:0;font-size:10px}
+.collision-hall-meter output{font-size:12px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+[data-collision-phase]{grid-column:1/-1;font-weight:650;color:#285b58}
+[data-collision-status]{display:block;min-height:1.2em;font-size:11px;color:#486469;margin:4px 0}
+#collision-hall-journal{border-top:1px solid #ccd9d1;padding-top:5px}
+#collision-hall-journal summary{font-weight:700;cursor:pointer;min-height:28px}
+.collision-hall-journal-tools select{max-width:100%}
+@media(max-width:650px){
+ #collision-hall-controls{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:min(43dvh,330px);padding:7px}
+ #collision-hall-controls button,#collision-hall-controls input,#collision-hall-controls select{min-height:34px;font-size:12px}
+ #collision-hall-conditions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ #collision-hall-controls .collision-hall-top{position:sticky;top:-7px;background:#f9fbf6;z-index:1;padding:4px 0}
+}
+
+.collision-hall-rail-active{touch-action:none}
+
+@media(min-width:651px){#collision-hall-controls[data-view-mode=rail-expanded]{width:224px}}
+
+/* Only the real visual-only mode reduces the control footprint. */
+#collision-hall-controls[data-view-mode=orbit] #collision-hall-conditions,
+#collision-hall-controls[data-view-mode=orbit] .collision-hall-transport,
+#collision-hall-controls[data-view-mode=orbit] #collision-hall-time-form,
+#collision-hall-controls[data-view-mode=orbit] .collision-hall-readout,
+#collision-hall-controls[data-view-mode=orbit] #collision-hall-journal,
+#collision-hall-controls[data-view-mode=orbit] #collision-hall-settings{display:none!important}
+#collision-hall-controls[data-view-mode=orbit]{max-height:124px}

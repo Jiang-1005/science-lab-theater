@@ -221,6 +221,89 @@
     }
     arrowProfile.closePath();
     const arrowDie=new T.ExtrudeGeometry(arrowProfile,{depth:.015,bevelEnabled:false});
+    // The moving gate has an open rear channel for the fixed spine and its
+    // raised marks. Retain the original moulded front, sides and bevel; cut
+    // only the material swept by that channel and close its three new faces.
+    const gateSlotHalf=.130,gateSlotFront=-.038;
+    function gateChannelStock(){
+      const stock=mould(.71,.244,.213,.107);tracked.add(stock);
+      const source=stock.attributes,triangles=[],positions=[],normals=[],uvs=[];
+      for(let i=0;i<source.position.count;i+=3){
+        const vertices=[];
+        for(let k=0;k<3;k++){const j=i+k;vertices.push([
+          source.position.getX(j),source.position.getY(j),source.position.getZ(j),
+          source.normal.getX(j),source.normal.getY(j),source.normal.getZ(j),source.uv.getX(j),source.uv.getY(j)]);}
+        triangles.push(vertices);
+      }
+      const cut=(a,b,axis,value)=>{const t=(value-a[axis])/(b[axis]-a[axis]),v=a.map((c,i)=>c+(b[i]-c)*t);v[axis]=value;return v;};
+      function clip(poly,axis,value,greater){
+        const out=[];
+        for(let i=0;i<poly.length;i++){
+          const a=poly[i],b=poly[(i+1)%poly.length],A=greater?a[axis]>=value:a[axis]<=value,B=greater?b[axis]>=value:b[axis]<=value;
+          if(A)out.push(a);if(A!==B)out.push(cut(a,b,axis,value));
+        }
+        return out;
+      }
+      function tri(a,b,c){
+        const u=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]),v=new T.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]);
+        if(u.cross(v).lengthSq()<1e-20)return;
+        for(const p of [a,b,c]){positions.push(...p.slice(0,3));normals.push(...p.slice(3,6));uvs.push(...p.slice(6,8));}
+      }
+      function fan(p){for(let i=1;i+1<p.length;i++)tri(p[0],p[i],p[i+1]);}
+      function outer(poly,x){
+        // Add the common corner of the two cutting planes to the existing
+        // outer edge itself. A conforming fan avoids a hanging T-junction.
+        const p=[];let split=false;
+        for(let i=0;i<poly.length;i++){
+          const a=poly[i],b=poly[(i+1)%poly.length];p.push(a);
+          if(a[0]===x&&b[0]===x&&(a[2]-gateSlotFront)*(b[2]-gateSlotFront)<0){
+            p.push(cut(a,b,2,gateSlotFront));split=true;
+          }
+        }
+        if(!split){fan(p);return;}
+        const center=p[0].map((_,i)=>p.reduce((sum,q)=>sum+q[i],0)/p.length);
+        for(let i=0;i<p.length;i++)tri(center,p[i],p[(i+1)%p.length]);
+      }
+      for(const t of triangles){
+        outer(clip(t,0,-gateSlotHalf,false),-gateSlotHalf);outer(clip(t,0,gateSlotHalf,true),gateSlotHalf);
+        fan(clip(clip(clip(t,0,-gateSlotHalf,true),0,gateSlotHalf,false),2,gateSlotFront,true));
+      }
+      // Get the cut boundary from the original tessellation, not an assumed
+      // square profile: this preserves its real rounded top/bottom lips.
+      function section(axis,value,u,v){
+        const points=new Map(),add=p=>{const key=p.slice(0,3).map(x=>Math.round(x*1e8)).join(',');if(!points.has(key))points.set(key,p);};
+        for(const t of triangles)for(let i=0;i<3;i++){
+          const a=t[i],b=t[(i+1)%3];
+          if(a[axis]===value)add(a);
+          if((a[axis]<value&&b[axis]>value)||(a[axis]>value&&b[axis]<value))add(cut(a,b,axis,value));
+        }
+        const p=[...points.values()],U=p.reduce((s,q)=>s+q[u],0)/p.length,V=p.reduce((s,q)=>s+q[v],0)/p.length;
+        return p.sort((a,b)=>Math.atan2(a[v]-V,a[u]-U)-Math.atan2(b[v]-V,b[u]-U));
+      }
+      function wall(poly,normal,reverse){
+        const p=poly.map(q=>[...q.slice(0,3),...normal,0,0]);if(reverse)p.reverse();
+        const center=p[0].map((_,i)=>p.reduce((s,q)=>s+q[i],0)/p.length);
+        for(let i=0;i<p.length;i++)tri(center,p[i],p[(i+1)%p.length]);
+      }
+      wall(clip(section(0,-gateSlotHalf,1,2),2,gateSlotFront,false),[1,0,0],false);
+      wall(clip(section(0,gateSlotHalf,1,2),2,gateSlotFront,false),[-1,0,0],true);
+      wall(clip(clip(section(2,gateSlotFront,0,1),0,-gateSlotHalf,true),0,gateSlotHalf,false),[0,0,-1],true);
+      const out=new T.BufferGeometry();out.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      out.setAttribute('normal',new T.Float32BufferAttribute(normals,3));out.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
+      out.computeBoundingBox();out.computeBoundingSphere();return out;
+    }
+    const gateStock=gateChannelStock();
+    // Captive guide jaws: their outer legs clear the widest brass datum,
+    // and their narrow return lips wrap behind the spine with clearance.
+    // They are visual mechanical parts of this ideal teaching model only.
+    const gateHooks=[-1,1].flatMap(sign=>[-.078,.078].map(y=>{
+      const outline=[[.138,-.080],[.181,-.080],[.181,-.245],[.024,-.245],[.024,-.216],[.138,-.216]];
+      const shape=new T.Shape(outline.map(([x,z])=>new T.Vector2(sign*x,-z)));
+      // Two separated bearing ears leave the centre of the existing grip
+      // clear even from the rear oblique classroom view.
+      const geo=new T.ExtrudeGeometry(shape,{depth:.036,bevelEnabled:false,steps:1});
+      geo.rotateX(-Math.PI/2);geo.translate(0,y-.018,0);return geo;
+    }));
     function makePendulum(id,x,surface,accent){
       const station=group('pendulum-station-'+id,rig,[x,0,0]);
       box('pendulum-suspension-clamp',station,.783,.597,.844,.188,olive,0,11.942,-1.025);
@@ -254,7 +337,7 @@
       // Housing stays behind the swing. Its visible datum reaches the actual
       // plumb plane from below the largest bob, so orbit can't shift the mark
       // sideways relative to the center crossing or make it touch the ball.
-      box('pendulum-gate-body',gate,.71,.244,.213,.107,olive,0,0,-.98);
+      mesh('pendulum-gate-body',gate,gateStock,olive,[0,0,-.98]);
       const toe=-r0(.50)-.20;
       link('pendulum-gate-drop',gate,[0,-.10,-.98],[0,toe,-.98],.031,slotMat);
       link('pendulum-gate-toe',gate,[0,toe,-.98],[0,toe,0],.031,slotMat);
@@ -310,6 +393,7 @@
       box('pendulum-plaque-inset',sign,1.386,.966,.031,.128,shadeFor(id),0,0,.100);
       const label=lettering('pendulum-plaque-letter-'+id,sign,id,1.312,.893,{pos:[0,0,.119]},accent);
       lettering('pendulum-plaque-reverse-'+id,sign,id,1.312,.893,{pos:[0,0,-.099],angle:[0,Math.PI,0]},accent);
+      for(const geo of gateHooks)mesh('pendulum-gate-rear-guide-hook',gate,geo,olive,[0,0,-.98]);
       return{id,station,pivot,eye,rod,rodPos,rodBack,rodSpan:null,bob,ferrule,gate,sign,label,lastKey:null};
     }
     function shadeFor(id){return id==='A'?copper:jade;}

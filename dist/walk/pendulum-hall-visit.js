@@ -110,8 +110,9 @@ function install({T,scene,mount,prism,lens,circuit,buoy,acceleration,renderer,ca
         Math.abs(p.x-f.xM*localPerM)>1e-9||Math.abs(p.y+f.downM*localPerM)>1e-9||Math.abs(p.z)>1e-9)return null;
      const theta=Math.atan2(p.x,-p.y);
      if(Math.abs(theta-f.thetaRad)>1e-10)return null;
-     const degrees=Math.round(theta*1800/Math.PI)/10;
-     out[k]=(degrees>0?'+':degrees<0?'−':'')+Math.abs(degrees).toFixed(1)+'°';
+     const ticks=theta*1800/Math.PI,degrees=Math.round(ticks)/10;
+     const nearZero=ticks!==0&&Math.abs(ticks)<.5;
+     out[k]=nearZero?(ticks>0?'+':'−')+'＜0.05°':ticks===-.5?'−0.05°':(degrees>0?'+':degrees<0?'−':'')+Math.abs(degrees).toFixed(1)+'°';
    }
    return out;
  }

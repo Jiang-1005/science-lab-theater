@@ -179,26 +179,55 @@ function installFrontGrip(canvas,volume){
  const staleContact=(g,e)=>!!g&&g.id===e.pointerId&&(
    (g.type&&e.pointerType&&g.type!==e.pointerType)||
    (Number.isFinite(g.stamp)&&Number.isFinite(e.timeStamp)&&e.timeStamp<g.stamp));
+ // The sloping instrument and ordinary viewport share the initial
+ // press. Keep the order of real samples when deciding that first move.
+ function contactPath(g,e){
+   const end=Number.isFinite(e.timeStamp)?e.timeStamp:null;
+   if(e.isPrimary===false||e.timeStamp!==undefined&&end===null||e.type==='pointermove'&&
+      (Number.isFinite(e.buttons)&&e.buttons!==1||Number.isFinite(e.button)&&e.button!==-1&&e.button!==0))return null;
+   let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+   if(!Array.isArray(samples)||samples.length&&end===null)return null;
+   const path=[];let stamp=-Infinity;
+   for(const p of samples){
+     if(!p||p.pointerId!==g.id||p.pointerType!==g.type||p.isPrimary!==true||
+        p.buttons!==1||(p.button!==-1&&p.button!==0)||
+        ![p.clientX,p.clientY,p.timeStamp].every(Number.isFinite)||p.timeStamp<stamp||p.timeStamp>end)return null;
+     stamp=p.timeStamp;
+     if(!Number.isFinite(g.stamp)||stamp>=g.stamp)path.push(p);
+   }
+   path.push(e);
+   if(end!==null)g.stamp=end;
+   return path;
+ }
  function move(e){
    const g=active;
    if(!g||e.pointerId!==g.id)return;
    const pathGrip=g.kind==='lift'||g.kind==='dew';
-   if(!canvas.hasPointerCapture?.(g.id)||!fits(g.box)||!inside(e,g.box)||(pathGrip?
+   if(!canvas.hasPointerCapture?.(g.id)||!fits(g.box)||(!pathGrip&&!inside(e,g.box))||(pathGrip?
       (g.saved.condition!==committed||dirty||live.params[g.field??'lift']!==g.applied||g.kind==='dew'&&!shown()):live.params.front!==g.applied)){finish(true);return;}
    if(pathGrip){
-     const dx=e.clientX-g.px,dy=e.clientY-g.py;
-     if(!g.moved){
-       if(Math.hypot(dx,dy)<3)return;
-       if(Math.abs(dx*g.ux+dy*g.uy)<.7*Math.abs(dy*g.ux-dx*g.uy)){
-         // The generic orbit got the genuine pointerdown. A crosswise sweep
-         // on the small marker is its gesture, not a (spurious) lift change.
-         active=null;canvas.style.cursor=g.cursor;ordinary.add(g.id);return true;
+     const path=contactPath(g,e);
+     if(!path){finish(true);return;}
+     let a=null;
+     for(const p of path){
+       if(!inside(p,g.box)){finish(true);return;}
+       const dx=p.clientX-g.px,dy=p.clientY-g.py;
+       if(!g.moved){
+         if(Math.hypot(dx,dy)<3)continue;
+         if(Math.abs(dx*g.ux+dy*g.uy)<.7*Math.abs(dy*g.ux-dx*g.uy)){
+           // The generic orbit got the genuine pointerdown. A crosswise sweep
+           // on the small marker is its gesture, not a (spurious) lift change.
+           active=null;canvas.style.cursor=g.cursor;ordinary.add(g.id);return true;
+         }
+         g.nativePending=false;view?.setActive(true); // disarm only the parked orbit contact
        }
-       g.nativePending=false;view?.setActive(true); // disarm only the parked orbit contact
+       aim({clientX:p.clientX+g.ox,clientY:p.clientY+g.oy},g.box,g.camera);
+       a=pathCoordinate(ray.ray,g);if(a===null){finish(true);return;}
+       g.moved=true;
      }
-     aim({clientX:e.clientX+g.ox,clientY:e.clientY+g.oy},g.box,g.camera);
-     const a=pathCoordinate(ray.ray,g);if(a===null){finish(true);return;}
-     g.moved=true;const delta=(a-g.at)*g.metresPerUnit;
+     if(a===null)return;
+     // The final absolute number is still the original physical model.
+     const delta=(a-g.at)*g.metresPerUnit;
      if(g.kind==='dew'){dewSet(g,delta);return;}
      const lo=C.limits.lift[0],hi=C.limits.lift[1];
      // Exact starting digits are returned on cancellation or when moved back
@@ -321,6 +350,13 @@ function installFrontGrip(canvas,volume){
    try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId)){ordinary.add(e.pointerId);return;}}catch{ordinary.add(e.pointerId);return;}
    active=g;canvas.style.cursor='grabbing';canvas.focus({preventScroll:true});stopEvent(e);
  },true);
+ // A second finger elsewhere on the lesson also ends a single-touch
+ // measuring grip. Do not consume the outside control's own event.
+ document.addEventListener('pointerdown',e=>{
+   const g=active;
+   if(g?.type==='touch'&&e.pointerType==='touch'&&Number.isInteger(e.pointerId)&&
+      e.pointerId!==g.id&&canvas.hasPointerCapture?.(g.id)&&!canvas.contains(e.target))finish(true);
+ },true);
  canvas.addEventListener('pointermove',e=>{
    if(!active||e.pointerId!==active.id)return;
    if(staleContact(active,e)){stopEvent(e);return;}
@@ -328,8 +364,8 @@ function installFrontGrip(canvas,volume){
    // Chords can arrive as pointermove (including coalesced samples), so
    // a later clean pointerup must not commit that changed grip.
    const auxiliary=p=>Number.isInteger(p.buttons)&&p.buttons!==1||Number.isInteger(p.button)&&p.button>0;
-   const mouseOrPen=active.type==='mouse'||active.type==='pen';
-   if(Number.isFinite(e.buttons)&&!(e.buttons&1)||mouseOrPen&&(auxiliary(e)||e.getCoalescedEvents?.().some(auxiliary))){finish(true);stopEvent(e);return;}
+   const mouseOrPen=active.type==='mouse'||active.type==='pen',pathGrip=active.kind==='lift'||active.kind==='dew';
+   if(Number.isFinite(e.buttons)&&!(e.buttons&1)||mouseOrPen&&(auxiliary(e)||!pathGrip&&e.getCoalescedEvents?.().some(auxiliary))){finish(true);stopEvent(e);return;}
    if(!move(e))stopEvent(e);
  },true);
  canvas.addEventListener('pointerup',e=>{

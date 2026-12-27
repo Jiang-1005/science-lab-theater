@@ -3,7 +3,7 @@
 const $=id=>document.getElementById('lf-'+id),C=globalThis.LinearFunctionCore,
  D=globalThis.LinearFunctionDiagram,E=globalThis.LinearFunctionEvidence;
 const modes=['coefficients','points'],fieldIds={coefficients:['k','b','x'],points:['x1','y1','x2','y2']};
-const coefficientGraphNote='点坐标纸可移动探针，也能在右侧精确填 x。横、纵每格一样长。';
+const coefficientGraphNote='竖拖 b 平移直线，点坐标纸读 x；也可精确输入。横、纵每格一样长。';
 const defaults={coefficients:{k:'2',b:'1',x:'2'},points:{x1:'-2',y1:'5',x2:'2',y2:'-3',x:'2'}};
 const radios=[...document.querySelectorAll('input[name="lf-guess"]')],paper=$('diagram');
 const selected={coefficients:{...defaults.coefficients},points:{...defaults.points}};
@@ -32,7 +32,7 @@ function options(){
  const a=current.probe;
  return {mode,current,reference:r,points:current.points,probe:mode==='coefficients'&&a?{...a,referenceY:refProbe?.ok?refProbe.y:null}:null,
     solution:current,revealed:reveal(),checked:reveal(),prediction:guess,showMethod:$('method').checked&&!dirty,
-    showProbe:mode==='coefficients',interactivePoints:mode==='points'&&!dirty,comparison:r?C.compare(current,r,selected[mode].x):null,
+    showProbe:mode==='coefficients',interactiveIntercept:mode==='coefficients'&&!dirty,interactivePoints:mode==='points'&&!dirty,comparison:r?C.compare(current,r,selected[mode].x):null,
     probeVisibility:{current:a?.inViewport===true,reference:refProbe?.inViewport===true}};
 }
 function draw(){
@@ -136,8 +136,9 @@ paper.addEventListener('pointerdown',e=>{
  if(pointDrag){if(e.pointerId!==pointDrag.id)retirePointDrag();return;}
  if(dirty||e.button!==0||e.isPrimary===false)return;
  if(mode==='points'){
-  if(!visiblePage()||lastDrawn!==current||!Number.isFinite(e.pointerId)||
-   ((e.pointerType==='mouse'||e.pointerType==='pen')&&Number.isFinite(e.buttons)&&e.buttons!==1))return;
+  if(!visiblePage()||lastDrawn!==current||![e.pointerId,e.timeStamp,e.clientX,e.clientY].every(Number.isFinite)||
+   e.isPrimary!==true||!['mouse','pen','touch'].includes(e.pointerType)||
+   ((e.pointerType==='mouse'||e.pointerType==='pen')&&e.buttons!==1))return;
   const p=paperPoint(e,true),side=p&&pointHandle(e,p);
   if(!side)return;
   try{paper.setPointerCapture(e.pointerId);if(paper.hasPointerCapture?.(e.pointerId)!==true)return;}catch(_){return;}
@@ -147,6 +148,27 @@ paper.addEventListener('pointerdown',e=>{
   e.preventDefault();return;
  }
  if(mode!=='coefficients')return;
+ const grip=paper.contains(e.target)&&e.target?.closest?.('[data-intercept-grip]');
+ if(grip){
+  if(!visiblePage()||lastDrawn!==current||!Number.isFinite(e.pointerId)||e.isPrimary!==true||
+   !['mouse','pen','touch'].includes(e.pointerType)||((e.pointerType==='mouse'||e.pointerType==='pen')&&e.buttons!==1))return;
+  const p=paperPoint(e,true),group=grip.closest?.('[data-intercept-point]');
+  if(!p||!group||Number(group.getAttribute('data-world-y'))!==current.b.value||Number(group.getAttribute('data-world-x'))!==0)return;
+  // The actual authored circle/label must contain the registered sample.
+  // An old or synthetic event merely naming the handle is insufficient.
+  const px=p.pose[6]+(p.realX+6)*p.pose[10],py=p.pose[7]+(6-p.realY)*p.pose[10],kind=grip.getAttribute('data-intercept-grip'),n=(o,k)=>Number(o?.getAttribute(k));
+  if(kind==='center'){
+   if(Math.hypot(px-n(grip,'cx'),py-n(grip,'cy'))>n(grip,'r')+1.01)return;
+  }else if(kind==='label'){
+   const face=grip.querySelector('rect');if(!face||px<n(face,'x')-.7||px>n(face,'x')+n(face,'width')+.7||py<n(face,'y')-.7||py>n(face,'y')+n(face,'height')+.7)return;
+  }else return;
+  try{paper.setPointerCapture(e.pointerId);if(paper.hasPointerCapture?.(e.pointerId)!==true)return;}catch(_){return;}
+  const z=selected.coefficients;
+  pointDrag={intercept:true,gripKind:kind,id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,origin:p,
+   x:e.clientX,y:e.clientY,slop:e.pointerType==='touch'?8:4,engaged:false,
+   original:current.b.value,inputB:z.b,k:z.k,probeX:z.x,reference,current};
+  e.preventDefault();return;
+ }
  const point=paperPoint(e);
  if(point)graphPress={id:e.pointerId,x:e.clientX,y:e.clientY,slop:e.pointerType==='touch'?8:5,pose:point.pose};
 });
@@ -160,9 +182,58 @@ function dragPoint(e,ending=false){
  const wrong=mouse&&(ending?
    (Number.isFinite(e.button)&&e.button!==0)||(Number.isFinite(e.buttons)&&e.buttons!==0):
    Number.isFinite(e.buttons)&&e.buttons!==1);
- if(!visiblePage()||mode!=='points'||dirty||e.isPrimary===false||wrong||paper.hasPointerCapture?.(h.id)!==true){retirePointDrag();return;}
+ if(!visiblePage()||mode!==(h.intercept?'coefficients':'points')||dirty||e.isPrimary===false||wrong||paper.hasPointerCapture?.(h.id)!==true){retirePointDrag();return;}
+ if(h.intercept){
+  const z=selected.coefficients;
+  // No authority after an external edit or a missing draw. Our own
+  // queued frame may still be pending while a single valid drag moves.
+  if(h.current!==current||h.reference!==reference||z.k!==h.k||z.x!==h.probeX||!lastDrawn){retirePointDrag();return;}
+  if(e.isPrimary!==true||e.pointerType!==h.kind||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)){retirePointDrag();return;}
+  let samples=[];try{samples=e.getCoalescedEvents?.()??[];}catch(_){retirePointDrag();return;}
+  if(!Array.isArray(samples)){retirePointDrag();return;}
+  let stamp=h.stamp;
+  for(const sample of samples){
+   if(!sample||sample.pointerId!==h.id||sample.pointerType!==h.kind||sample.isPrimary!==true||
+      !Number.isFinite(sample.clientX)||!Number.isFinite(sample.clientY)||!Number.isFinite(sample.timeStamp)||
+      (mouse&&sample.buttons!==1)||
+      (Number.isFinite(stamp)&&sample.timeStamp<stamp)||
+      (Number.isFinite(e.timeStamp)&&sample.timeStamp>e.timeStamp)){
+    retirePointDrag();return;
+   }
+   if(Number.isFinite(sample.timeStamp))stamp=sample.timeStamp;
+  }
+  const p=paperPoint(e,true);if(!p||!samePose(h.origin.pose,p.pose)){retirePointDrag();return;}
+  if(!h.engaged&&Math.abs(e.clientY-h.y)<h.slop)return;
+  h.engaged=true;
+  const tick=v=>Math.max(-24,Math.min(24,Math.round(v*4))),next=tick(h.original+p.realY-h.origin.realY);
+  const b=next===tick(h.original)?h.inputB:String(next/4);
+  if(z.b===b)return;
+  const input={...z,b},solution=C.solve(shape('coefficients',input));if(!solution.ok)return;
+  selected.coefficients=input;current=solution;h.current=solution;fill();clearGuess();write('input-note','');refresh(true);return;
+ }
+ // The same primary contact owns every sample in a two-point drag.
+ // A later button chord must not turn an invalid historical segment into
+ // a new A/B observation. Valid repeated older samples cannot roll back
+ // the last applied point; a genuinely newer same-contact packet can.
+ if(e.isPrimary!==true||e.pointerType!==h.kind||
+    ![e.clientX,e.clientY,e.timeStamp].every(Number.isFinite)||
+    (mouse&&(ending?e.button!==0||e.buttons!==0:e.buttons!==1))){retirePointDrag();return;}
+ let samples=[];try{samples=e.getCoalescedEvents?.()??[];}catch(_){retirePointDrag();return;}
+ if(!Array.isArray(samples)){retirePointDrag();return;}
+ let tail=-Infinity;
+ for(const sample of samples){
+  if(!sample||sample.pointerId!==h.id||sample.pointerType!==h.kind||sample.isPrimary!==true||
+     ![sample.clientX,sample.clientY,sample.timeStamp].every(Number.isFinite)||
+     (mouse&&sample.buttons!==1)||sample.timeStamp<tail||sample.timeStamp>e.timeStamp){
+   retirePointDrag();return;
+  }
+  tail=sample.timeStamp;
+ }
  const p=paperPoint(e,true);
  if(!p||!samePose(h.origin.pose,p.pose)){retirePointDrag();return;}
+ // staleDrag compares this lease to the last usable main packet; the
+ // ordered prefix above may include already-applied historical samples.
+ h.stamp=e.timeStamp;
  if(!h.engaged&&Math.hypot(e.clientX-h.x,e.clientY-h.y)<h.slop)return;
  h.engaged=true;
  // Move relative to the held point (no jump from a nearby letter), snap
@@ -182,8 +253,13 @@ function dragPoint(e,ending=false){
 paper.addEventListener('pointermove',e=>dragPoint(e));
 paper.addEventListener('pointerup',e=>{
  const h=pointDrag;if(!h||h.id!==e.pointerId||staleDrag(h,e))return;
- if(h.engaged)dragPoint(e,true);
+ if(h.engaged||(h.intercept&&Math.abs(e.clientY-h.y)>=h.slop))dragPoint(e,true);
+ // A stationary click on the true crossing remains the original x probe
+ // observation, not a b edit. The distinct label is an edit grip only.
+ const tap=h.intercept&&!h.engaged&&h.gripKind==='center'&&pointDrag===h&&visiblePage()&&lastDrawn===current&&h.current===current&&h.reference===reference&&!dirty&&mode==='coefficients'&&e.isPrimary===true&&e.pointerType===h.kind&&e.button===0&&e.buttons===0&&paper.hasPointerCapture?.(h.id)===true&&Math.hypot(e.clientX-h.x,e.clientY-h.y)<=h.slop;
+ const at=tap?paperPoint(e,true):null;
  if(pointDrag===h)retirePointDrag();
+ if(at&&samePose(h.origin.pose,at.pose))graphPress={id:h.id,x:h.x,y:h.y,slop:h.slop,pose:h.origin.pose};
 });
 const endPointDrag=e=>{if(pointDrag?.id===e.pointerId&&!staleDrag(pointDrag,e))retirePointDrag();};
 for(const type of ['pointercancel','lostpointercapture'])paper.addEventListener(type,endPointDrag);
@@ -213,6 +289,10 @@ paper.addEventListener('click',e=>{
 $('full').addEventListener('click',async()=>{write('full-note','');try{if(document.fullscreenElement)await document.exitFullscreen();else await $('lab').requestFullscreen();}catch{write('full-note','当前浏览器不允许全屏，可以直接投屏或放大页面。');}});
 $('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
 document.addEventListener('fullscreenchange',()=>{graphPress=null;retirePointDrag();lastDrawn=null;const now=document.fullscreenElement===$('lab');$('exit-full').hidden=!now;if(now){inFull=true;$('exit-full').focus();}else if(inFull){inFull=false;$('full').focus();}queue();});
-if(typeof ResizeObserver==='function')new ResizeObserver(queue).observe($('diagram'));else window.addEventListener('resize',queue);
+const resized=()=>{
+ const h=pointDrag;if(h?.intercept){const p=paperPoint({clientX:h.x,clientY:h.y},true);if(!p||!samePose(h.origin.pose,p.pose))retirePointDrag();}
+ queue();
+};
+if(typeof ResizeObserver==='function')new ResizeObserver(resized).observe($('diagram'));else window.addEventListener('resize',resized);
 fill();refresh();
 })();

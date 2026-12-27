@@ -9,7 +9,8 @@ const init={bundles:2,loose:13},home={azimuth:329,elevation:44,zoom:1,allowCrop:
 const store=E.create(), sticks=new Set();
 const stage=S.create(canvas);
 let state=C.initial(init),model=C.model(state),selectedBundle=null,transition=null,camera={...home},
-    orbit=null,view=stage?'orbit':'tips',mode='orbit',drag=null,ready=false,contextLost=false,generation=0;
+    orbit=null,view=stage?'orbit':'tips',mode='orbit',drag=null,ready=false,contextLost=false,generation=0,transfer=null,
+    resetShowsDraft=false,resetAfterDraft=false;
 function allSelected(){return new Set(selectedBundle?[...sticks,selectedBundle]:sticks);}
 function dirty(){return normal(numBundles.value)!==String(model.bundleCount)||normal(numLoose.value)!==String(model.looseCount);}
 function status(message){$('status').textContent=message;}
@@ -20,6 +21,10 @@ function removeValidity(){
 function syncNumbers(){numBundles.value=String(model.bundleCount);numLoose.value=String(model.looseCount);}
 function cleanChoice(){endDrag();sticks.clear();selectedBundle=null;}
 function repaintStage(){
+  if(transfer){
+    if(!sameTransferSurface(transfer.surface))cancelMoving('画面位置改变，已取消转移；原小棒与数量保留。');
+    return;
+  }
   const previous=document.activeElement,revision=generation;
   let available=false;
   if(stage&&!contextLost){
@@ -27,7 +32,9 @@ function repaintStage(){
     // fallback and pointer ownership change only on a usable new frame.
     canvas.hidden=false;
     try{
-      available=stage.render({state:model,model,camera,view,selected:allSelected(),selectedBundle,selectedBundleId:selectedBundle,showSelection:true})===true
+      // Count the whole tray end-on without losing the teacher's orbit zoom.
+      const frameCamera=view==='tips'?home:camera;
+      available=stage.render({state:model,model,camera:frameCamera,view,selected:allSelected(),selectedBundle,selectedBundleId:selectedBundle,showSelection:true})===true
         &&!contextLost&&generation===revision;
     }catch{}
   }
@@ -54,16 +61,21 @@ function repaintStage(){
 }
 function draw(){
   model=C.model(state);repaintStage();
-  const d=dirty(),n=sticks.size;
-  $('selected-now').textContent=selectedBundle?'选中第 '+(model.bundles.findIndex(b=>b.id===selectedBundle)+1)+' 捆':'选中 '+n+' 根';
+  const d=dirty(),n=sticks.size,t=transfer;
+  resetShowsDraft=d;
+  const resetLabel=d?'还原输入':'恢复示例';
+  if($('reset').textContent!==resetLabel)$('reset').textContent=resetLabel;
+  $('selected-now').textContent=t?'正在移动原十根':selectedBundle?'选中第 '+(model.bundles.findIndex(b=>b.id===selectedBundle)+1)+' 捆':'选中 '+n+' 根';
   const standard=model.digits?'十位 '+model.digits.tens+'，个位 '+model.digits.ones:'散棒还未整理，不能直接当个位。';
-  $('live').innerHTML='<div><strong>'+model.bundleCount+'</strong>捆</div><div><strong>'+model.looseCount+
-        '</strong>根散棒</div><div><strong data-pv-total="'+model.total+'">'+model.total+'</strong>根，一共有这么多。<p class="hint">'+standard+'</p></div>';
-  $('bundle').disabled=d||!n;$('unbundle').disabled=d||!selectedBundle;
-  $('fill').disabled=d||!model.canBundle;$('clear-pick').disabled=!selectedBundle&&!n;
-  $('save').disabled=d;$('clear-notes').disabled=store.getRecords().length===0;
-  E.renderBoard(board,{solution:model,selected:allSelected(),selectedBundle,selectedBundleId:selectedBundle,interactive:!d});
-  E.render($('evidence'),{solution:model,transition,records:store.getRecords(),showMethod:true});
+  $('live').innerHTML='<div><strong>'+model.bundleCount+'</strong>'+(t?'原摆法 · ':'')+'捆</div><div><strong>'+model.looseCount+
+        '</strong>'+(t?'原摆法 · ':'')+'根散棒</div><div><strong data-pv-total="'+model.total+'">'+model.total+'</strong>根，一共有这么多。<p class="hint">'+(t?'移动中，合计不变；完成后可记下。':standard)+'</p></div>';
+  $('bundle').disabled=t?t.action.kind!=='bundle':d||!n;$('unbundle').disabled=t?t.action.kind!=='unbundle':d||!selectedBundle;
+  $('bundle').textContent=t?.action.kind==='bundle'?'完成扎捆':'扎成一捆';$('unbundle').textContent=t?.action.kind==='unbundle'?'完成拆捆':'拆开这一捆';
+  $('fill').disabled=!!t||d||!model.canBundle;$('clear-pick').disabled=!t&&!selectedBundle&&!n;
+  $('clear-pick').textContent=t?'取消移动':'清掉选择';
+  $('save').disabled=!!t||d;$('clear-notes').disabled=!!t||store.getRecords().length===0;
+  E.renderBoard(board,{solution:model,selected:allSelected(),selectedBundle,selectedBundleId:selectedBundle,interactive:!t&&!d});
+  E.render($('evidence'),{solution:model,transition:t?null:transition,records:store.getRecords(),showMethod:true});
 }
 function showError(action){
   const field=action.field==='bundles'?numBundles:action.field==='loose'?numLoose:null;
@@ -71,7 +83,7 @@ function showError(action){
   if(field){field.setAttribute('aria-invalid','true');field.focus();}
 }
 function choose(kind,id,selectOnly=false){
-  if(dirty())return false;
+  if(transfer||dirty())return false;
   if(kind==='loose'){
     if(!model.loose.includes(id))return false;
     selectedBundle=null;if(sticks.has(id)&&!selectOnly)sticks.delete(id);else sticks.add(id);
@@ -89,12 +101,70 @@ function commitArrangement(next,action=null){
   const before=model;state=next;model=C.model(state);
   transition=action?{before,after:model,action}:null;
 }
-function transform(action){
-  if(!action.ok){status(action.message||'这一步还做不了。');draw();return false;}
+function applyTransform(action){
   commitArrangement(action.state,action);
   cleanChoice();syncNumbers();
   status(action.kind==='bundle'?'扎成了一捆，根数没有变。':'拆开这一捆，还是原来的十根。');
   draw();return true;
+}
+const reduce=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
+function transferSurface(){
+  const b=canvas.getBoundingClientRect();const a=[b.left,b.top,b.width,b.height];
+  return a.every(Number.isFinite)&&a[2]>0&&a[3]>0?a:null;
+}
+function sameTransferSurface(a){const b=transferSurface();return a&&b&&b.every((x,i)=>Math.abs(x-a[i])<.25);}
+function cancelMoving(message='已取消移动；原来的小棒和选择都保留。'){
+  if(!transfer)return false;
+  const t=transfer;transfer=null;if(t.raf!==null)cancelAnimationFrame(t.raf);
+  stage?.cancelTransfer?.();
+  status(message);draw();return true;
+}
+function finishMoving(t){
+  if(transfer!==t)return false;
+  if(t.raf!==null)cancelAnimationFrame(t.raf);t.raf=null;
+  if(document.hidden||contextLost||dirty()||state!==t.before||!sameTransferSurface(t.surface)||
+     !stage.drawTransfer(1,{camera,view})){
+    cancelMoving('移动没有完整呈现，原来十根和记录保留；可重新操作。');return false;
+  }
+  transfer=null;
+  const ok=applyTransform(t.action),from=t.focusFrom;
+  if(ok&&from&&from.disabled){
+    const f=document.activeElement;
+    if(!f||f===from||f===document.body||f===document.documentElement){
+      const ten=$('fill');(ten.disabled?$('form').parentElement.querySelector('summary'):ten)?.focus();
+    }
+  }
+  return ok;
+}
+function tickMoving(t,ts){
+  if(transfer!==t)return;
+  t.raf=null;
+  if(!Number.isFinite(ts)||ts<t.last||ts-t.last>160||document.hidden||contextLost||
+     dirty()||state!==t.before||!sameTransferSurface(t.surface)){
+    cancelMoving('移动已暂停并复原，根数不变。');return;
+  }
+  t.last=ts;
+  if(reduce()||ts-t.start>=820){finishMoving(t);return;}
+  if(!stage.drawTransfer((ts-t.start)/820,{camera,view})){
+    cancelMoving('移动没有完整呈现，原来十根和记录保留；可重新操作。');return;
+  }
+  t.raf=requestAnimationFrame(now=>tickMoving(t,now));
+}
+function transform(action,focusFrom=null){
+  if(!action.ok){status(action.message||'这一步还做不了。');draw();return false;}
+  // The original direct action remains for reduced motion and the actual
+  // flat fallback; the scene transfer is optional and never writes early.
+  if(!ready||reduce()||!stage?.beginTransfer)return applyTransform(action);
+  const surface=transferSurface(),start=performance.now(),after=C.model(action.state);
+  endDrag();orbit?.cancel();
+  if(!surface||!Number.isFinite(start)||!stage.beginTransfer(model,after,action)){
+    status('原小棒仍在。可重新操作，或在下方盘里完成。');draw();return false;
+  }
+  const t={action,before:state,surface,start,last:start,raf:null,focusFrom};transfer=t;
+  if(!stage.drawTransfer(0,{camera,view})){cancelMoving('移动没有完整呈现，原来的小棒保留。');return false;}
+  status(action.kind==='bundle'?'移动这十根去成捆；可直接完成或取消。':'拆开原十根再放回散棒盘；可直接完成或取消。');
+  draw();if(transfer===t)t.raf=requestAnimationFrame(now=>tickMoving(t,now));
+  return true;
 }
 board.addEventListener('click',e=>{
   const r=e.target.closest('[data-place-value-stick]'),b=e.target.closest('[data-place-value-bundle]');
@@ -117,6 +187,7 @@ function bindTransform(id,action){
   from.addEventListener('pointerdown',endKey);
   from.addEventListener('click',e=>{
     const ticket=key;endKey();
+    if(transfer){if((id==='bundle')===(transfer.action.kind==='bundle'))finishMoving(transfer);return;}
     if(dirty())return;
     const event=ticket?.down.key===' '?ticket.up:ticket?.down;
     const elapsed=e.timeStamp-(event?.timeStamp??NaN);
@@ -125,7 +196,7 @@ function bindTransform(id,action){
       !e.sourceCapabilities?.firesTouchEvents&&e.target===from&&document.activeElement===from&&!from.disabled&&
       ticket?.state===state&&event&&activationKey(ticket.down)&&activationKey(event)&&elapsed>=0&&elapsed<=1000;
     const result=action();
-    if(!result||!transform(result)||!follow||!from.disabled)return;
+    if(!result||!transform(result,follow?from:null)||!follow||!from.disabled)return;
     const focused=document.activeElement;
     if(focused&&focused!==from&&focused!==document.body&&focused!==document.documentElement)return;
     const ten=$('fill');
@@ -135,12 +206,12 @@ function bindTransform(id,action){
 bindTransform('bundle',()=>C.bundle(state,[...sticks]));
 bindTransform('unbundle',()=>selectedBundle?C.unbundle(state,selectedBundle):null);
 $('fill').addEventListener('click',()=>{
-  if(dirty()||!model.canBundle)return;
+  if(transfer||dirty()||!model.canBundle)return;
   const a=[...sticks],wanted=[...a,...model.loose.filter(id=>!sticks.has(id))].slice(0,10);
   cleanChoice();for(const id of wanted)sticks.add(id);
   status('用快捷方式选好了十根；也可以在盘中自己选。');draw();
 });
-$('clear-pick').addEventListener('click',()=>{cleanChoice();status('已取消选择，小棒不变。');draw();});
+$('clear-pick').addEventListener('click',()=>{if(transfer){cancelMoving();return;}cleanChoice();status('已取消选择，小棒不变。');draw();});
 function endDrag(){
   ghost.hidden=true;drop.dataset.dropping='false';
   if(!drag)return;
@@ -148,11 +219,12 @@ function endDrag(){
   try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch{}
 }
 function configDraft(){
+  if(transfer)cancelMoving();
   endDrag();removeValidity();status(dirty()?'输入未应用，先前摆好的小棒仍在。':'输入已与小棒盘一致。');draw();
 }
 numBundles.addEventListener('input',configDraft);numLoose.addEventListener('input',configDraft);
 $('form').addEventListener('submit',e=>{
-  e.preventDefault();removeValidity();
+  e.preventDefault();if(transfer)cancelMoving();removeValidity();
   const result=C.configure(state,{bundles:normal(numBundles.value),loose:normal(numLoose.value)});
   if(!result.ok){showError(result);draw();return;}
   const changed=result.state!==state;
@@ -162,26 +234,38 @@ $('form').addEventListener('submit',e=>{
   cleanChoice();syncNumbers();
   status(changed?'已经摆好新一组小棒。捆一捆再数。':'数没变，小棒还在原位。');draw();
 });
-$('reset').addEventListener('click',()=>{
-  endDrag();commitArrangement(C.initial(init));cleanChoice();syncNumbers();removeValidity();
+// A dirty setup is only an input draft. Restore it without changing the
+// physical arrangement or the teacher's last observation. A repeated key
+// or multi-click must not turn that same action into a reset of the example.
+$('reset').addEventListener('keydown',e=>{
+  if(resetAfterDraft&&e.repeat&&(e.key==='Enter'||e.key===' '))e.preventDefault();
+});
+$('reset').addEventListener('click',e=>{
+  if(dirty()||resetShowsDraft){
+    syncNumbers();removeValidity();resetAfterDraft=true;
+    status('已还原输入，原小棒、选择和记录不变。');draw();return;
+  }
+  if(resetAfterDraft&&e.detail>1)return;
+  resetAfterDraft=false;
+  if(transfer)cancelMoving();endDrag();commitArrangement(C.initial(init));cleanChoice();syncNumbers();removeValidity();
   status('回到两捆和十三根散棒；记录没有删。');draw();
 });
 $('save').addEventListener('click',()=>{
-  if(dirty())return;const r=store.record(model,{transition});
+  if(transfer||dirty())return;const r=store.record(model,{transition});
   $('note-status').textContent=r.ok?'已经记下这一组。':r.code==='duplicate'?'这一组已经记过。':
     r.code==='full'?'已记满 '+E.MAX_RECORDS+' 组，原记录保留。清空后可继续记录。':'这次未保存。';draw();
 });
-$('clear-notes').addEventListener('click',()=>{store.clear();$('note-status').textContent='已清空手动记录。';draw();});
-function switchView(next){if(ready){endDrag();orbit?.cancel();view=next;repaintStage();}}
-function switchMode(next){if(ready){endDrag();orbit?.cancel();mode=next;repaintStage();}}
+$('clear-notes').addEventListener('click',()=>{if(transfer)return;store.clear();$('note-status').textContent='已清空手动记录。';draw();});
+function switchView(next){if(transfer)cancelMoving();if(ready){endDrag();orbit?.cancel();view=next;repaintStage();}}
+function switchMode(next){if(transfer)cancelMoving();if(ready){endDrag();orbit?.cancel();mode=next;repaintStage();}}
 $('orbit').addEventListener('click',()=>switchView('orbit'));
 $('tips').addEventListener('click',()=>switchView('tips'));
 $('turn').addEventListener('click',()=>switchMode('orbit'));
 $('pick').addEventListener('click',()=>switchMode('pick'));
-$('yaw').addEventListener('click',()=>orbit?.turn(30,0));
-$('pitch').addEventListener('click',()=>orbit?.turn(0,30));
-$('view-reset').addEventListener('click',()=>{endDrag();orbit?.cancel();camera={...home};repaintStage();});
-if(stage&&O)orbit=O.mount(canvas,{getCamera:()=>camera,onCamera:c=>{camera=c;repaintStage();},enabled:()=>ready&&view==='orbit'&&mode==='orbit'});
+$('yaw').addEventListener('click',()=>{if(transfer)cancelMoving();orbit?.turn(30,0);});
+$('pitch').addEventListener('click',()=>{if(transfer)cancelMoving();orbit?.turn(0,30);});
+$('view-reset').addEventListener('click',()=>{if(transfer)cancelMoving();endDrag();orbit?.cancel();camera={...home};repaintStage();});
+if(stage&&O)orbit=O.mount(canvas,{getCamera:()=>camera,onCamera:c=>{camera=c;repaintStage();},enabled:()=>!transfer&&ready&&view==='orbit'&&mode==='orbit'});
 function dragSurface(){
   const read=element=>{
     const b=element.getBoundingClientRect(),r=[b.left,b.top,b.width,b.height];
@@ -202,6 +286,7 @@ function insideDrop(x,y){
   const b=drop.getBoundingClientRect();return x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom;
 }
 canvas.addEventListener('pointerdown',e=>{
+  if(transfer)return;
   if(drag){
     // A mixed primary contact or an additional touch cannot finish the
     // original one-piece selection. Keep all earlier selected pieces.
@@ -211,12 +296,17 @@ canvas.addEventListener('pointerdown',e=>{
     return;
   }
   if(!ready||dirty()||mode!=='pick'||document.hidden||canvas.hidden||!e.isPrimary||e.button!==0||
-    (e.buttons!==undefined&&e.buttons!==1))return;
+    (e.buttons!==undefined&&e.buttons!==1)||(e.timeStamp!==undefined&&!Number.isFinite(e.timeStamp)))return;
   const surface=dragSurface();if(!surface)return;
   const grab=stage.pick(e.clientX,e.clientY);if(!grab)return;
   try{canvas.setPointerCapture(e.pointerId);if(canvas.hasPointerCapture?.(e.pointerId)===false)return;}catch{return;}
-  drag={pointer:e.pointerId,kind:e.pointerType,grab,x:e.clientX,y:e.clientY,surface,moved:false};canvas.focus?.({preventScroll:true});e.preventDefault();
+  drag={pointer:e.pointerId,kind:e.pointerType,grab,x:e.clientX,y:e.clientY,surface,moved:false,stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null};canvas.focus?.({preventScroll:true});e.preventDefault();
 });
+// A second touch outside the canvas does not reach its down handler.
+// Retire only the held pick; the external target keeps its own input.
+window.addEventListener('pointerdown',e=>{
+  if(drag?.kind==='touch'&&e.pointerType==='touch'&&e.pointerId!==drag.pointer&&!canvas.contains(e.target))endDrag();
+},true);
 function ownedDrag(e,up=false){
   if(!drag||e.pointerId!==drag.pointer)return false;
   // A stale drop must not select the tenth rod after focus or capture is lost.
@@ -227,8 +317,29 @@ function ownedDrag(e,up=false){
     canvas.hasPointerCapture?.(drag.pointer)===false){endDrag();return false;}
   return keepDragSurface();
 }
+// A coalesced packet is a path, not merely its last position. A valid
+// same-contact excursion must stay a drag even if it ends at the grasp.
+function rememberDrag(e,up=false){
+  if(!ownedDrag(e,up))return false;
+  const d=drag,end=Number.isFinite(e.timeStamp)?e.timeStamp:null;
+  if((e.timeStamp!==undefined&&end===null)||![e.clientX,e.clientY].every(Number.isFinite)){endDrag();return false;}
+  if(end!==null&&d.stamp!==null&&end<d.stamp){if(up)endDrag();return false;}
+  let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){endDrag();return false;}
+  if(!Array.isArray(samples)||samples.length&&end===null){endDrag();return false;}
+  let stamp=-Infinity,moved=d.moved;
+  for(const s of samples){
+    if(!s||s.pointerId!==d.pointer||s.pointerType!==d.kind||s.isPrimary!==true||
+       s.buttons!==1||(s.button!==-1&&s.button!==0)||
+       ![s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)||s.timeStamp<stamp||s.timeStamp>end){endDrag();return false;}
+    stamp=s.timeStamp;
+    if(d.stamp===null||stamp>=d.stamp)moved=moved||Math.hypot(s.clientX-d.x,s.clientY-d.y)>=5;
+  }
+  d.moved=moved||Math.hypot(e.clientX-d.x,e.clientY-d.y)>=5;
+  if(end!==null)d.stamp=end;
+  return true;
+}
 canvas.addEventListener('pointermove',e=>{
-  if(!ownedDrag(e)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+  if(!rememberDrag(e))return;
   if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){
     if(drag.moved){ghost.hidden=true;drop.dataset.dropping='false';}
     return;
@@ -241,7 +352,7 @@ canvas.addEventListener('pointermove',e=>{
   drop.dataset.dropping=String(insideDrop(e.clientX,e.clientY));
 });
 canvas.addEventListener('pointerup',e=>{
-  if(!ownedDrag(e,true))return;
+  if(!rememberDrag(e,true))return;
   const d=drag,distance=Math.hypot(e.clientX-d.x,e.clientY-d.y),land=insideDrop(e.clientX,e.clientY);
   endDrag();
   if(distance<5){
@@ -255,12 +366,16 @@ canvas.addEventListener('keydown',e=>{
   // Cancel only the currently uncommitted pick; keep all earlier selections.
   if(e.key==='Escape'&&drag&&!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){endDrag();e.preventDefault();}
 });
-function suspendPick(){endDrag();orbit?.cancel();}
+document.addEventListener('keydown',e=>{
+  if(transfer&&e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&
+     !e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){cancelMoving();e.preventDefault();}
+});
+function suspendPick(){if(transfer)cancelMoving();endDrag();orbit?.cancel();}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendPick();});
 window.addEventListener('blur',suspendPick);
 window.addEventListener('pagehide',suspendPick);
 canvas.addEventListener('webglcontextlost',e=>{
-  e.preventDefault();contextLost=true;generation++;endDrag();orbit?.cancel();repaintStage();
+  e.preventDefault();contextLost=true;generation++;if(transfer)cancelMoving();endDrag();orbit?.cancel();repaintStage();
 });
 canvas.addEventListener('webglcontextrestored',()=>{
   // Three restores this same renderer. Keep the wooden meshes, previous view,

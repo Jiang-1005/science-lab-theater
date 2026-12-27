@@ -139,15 +139,24 @@
       c.restore();
       map.needsUpdate=true;
     }
+    // These identities are the original physical card and its two printed
+    // sheets, not names or a global scene triangle count.
+    const facesForDraw=new Map();
+    function registerFaceMesh(o){
+      const g=o.geometry,m=o.material,map=m.map??null;
+      facesForDraw.set(o,{g,m,map,image:map?.image,index:g.index,position:g.attributes.position,
+        limit:g.index?.count??g.attributes.position.count});
+    }
     function piece(id){
       const g=add(scaffold,new T.Group());g.name='face-'+id;
       const body=add(g,new T.Group());body.name='body-'+id;
       const cardboard=add(body,new T.Mesh(panel,mat(style[id][2])));cardboard.name='slab-'+id;cardboard.userData.faceId=id;
-      const maps=[],folds={};
+      registerFaceMesh(cardboard);const maps=[],folds={},sheets=[];
       for(const s of [1,-1]){
         const map=tex(512,512);maps.push(map);
         const o=add(body,new T.Mesh(faceSheet,flat('#fff',{map,transparent:true,alphaTest:.62,depthWrite:true})),0,0,s*FACE_Z);
         o.name=(s>0?'inside-':'outside-')+id;o.rotation.y=s>0?0:PI;o.userData.faceId=id;
+        registerFaceMesh(o);sheets.push(o);
         for(const [side,dx,dy] of [['right',1,0],['left',-1,0],['top',0,1],['bottom',0,-1]]){
           // Keep the inlay entirely on the flat face beyond the printed
           // border, and well away from the true bevel/contact line.
@@ -164,7 +173,7 @@
           (folds[side]??=[]).push(mark);
         }
       }
-      const meta={id,g,body,cardboard,maps,folds,lastInk:null};inkMats[id]=meta;
+      const meta={id,g,body,cardboard,maps,sheets,folds,lastInk:null};inkMats[id]=meta;
       return meta;
     }
     const pieces=IDS.map(piece);
@@ -265,9 +274,32 @@
     // content size changes their mapping. Pointer ownership still checks
     // the absolute rectangle at both ends of a held gesture.
     const sameSurface=(a,b)=>!!a&&!!b&&a.gl===b.gl&&a.info===b.info&&a.w===b.w&&a.h===b.h&&a.box[2]===b.box[2]&&a.box[3]===b.box[3];
+    const eye=new T.Matrix4(),projection=new T.Matrix4(),view=new T.Matrix4(),unprojection=new T.Matrix4();
+    const sameView=()=>eye.equals(camera.matrixWorld)&&projection.equals(camera.projectionMatrix)&&
+      view.equals(camera.matrixWorldInverse)&&unprojection.equals(camera.projectionMatrixInverse);
+    function sameFaceMesh(o,identity,g,m){
+      return g===identity.g&&m===identity.m&&o.geometry===g&&o.material===m&&g.index===identity.index&&
+        g.attributes.position===identity.position&&(g.index?.count??g.attributes.position.count)===identity.limit&&
+        Number.isSafeInteger(identity.limit)&&identity.limit>=3&&identity.limit%3===0&&
+        g.drawRange.start===0&&g.drawRange.count>=identity.limit&&m.visible!==false&&m.colorWrite===true&&
+        m.wireframe!==true&&m.opacity===1&&(m.map??null)===identity.map&&identity.map?.image===identity.image;
+    }
+    function visibleOwner(o){
+      for(let n=o;n;n=n.parent){
+        if(!n.visible)return false;
+        if(n===scene)return camera.layers.test(o.layers);
+      }
+      return false;
+    }
+    function ownsFaceMesh(o){
+      const hit=receipt?.faces.get(o),identity=facesForDraw.get(o);
+      return !!hit&&!!identity&&visibleOwner(o)&&sameFaceMesh(o,identity,o.geometry,o.material)&&
+        hit.world.equals(o.matrixWorld)&&identity.index?.version===hit.indexVersion&&
+        identity.position.version===hit.positionVersion&&identity.map?.version===hit.mapVersion;
+    }
     function presented(){
       const next=stamp();
-      if(sameSurface(receipt,next)&&receipt.frame===next.frame)return true;
+      if(sameSurface(receipt,next)&&receipt.frame===next.frame&&sameView())return true;
       receipt=null;return false;
     }
     const visibleFrustum=new T.Frustum(),viewProjection=new T.Matrix4();
@@ -298,19 +330,81 @@
       }
       fit(o.camera,edge);
       const before=stamp();if(!before)return false;
-      renderer.render(scene,camera);
+      // A frame counter alone can describe a different scene or eye.
+      // Bind this receipt to the actual scene callback, even for a legal
+      // empty view. Preserve any observer installed on this scene.
+      eye.copy(camera.matrixWorld);projection.copy(camera.projectionMatrix);
+      view.copy(camera.matrixWorldInverse);unprojection.copy(camera.projectionMatrixInverse);
+      const previous=scene.onAfterRender,local=Object.prototype.hasOwnProperty.call(scene,'onAfterRender');
+      let completed=null,count=0;
+      const shown=new Map(),hooks=[];
+      const drawOwns=(r,s,c)=>r===renderer&&s===scene&&c===camera&&sameView()&&
+        sameSurface(before,stamp())&&r.info?.render?.frame===before.frame+1;
+      scene.updateMatrixWorld(true);
+      scene.onAfterRender=function(r,s,c){
+        ++count;
+        if(this===scene&&r===renderer&&s===scene&&c===camera&&sameView())completed=stamp();
+        previous.apply(this,arguments);
+      };
+      try{
+        // An actual scene can draw all other cards but omit this one.
+        // Pair the native object callbacks and count this object's complete
+        // primitive submission. Detached/culled objects yield no receipt.
+        for(const [mesh,identity] of facesForDraw){
+          if(!visibleOwner(mesh))continue;
+          const world=mesh.matrixWorld.clone(),oldBefore=mesh.onBeforeRender,oldAfter=mesh.onAfterRender,
+            ownBefore=Object.prototype.hasOwnProperty.call(mesh,'onBeforeRender'),
+            ownAfter=Object.prototype.hasOwnProperty.call(mesh,'onAfterRender');
+          const snapshot={world,indexVersion:identity.index?.version,positionVersion:identity.position.version,mapVersion:identity.map?.version};
+          const whole=(g,m)=>visibleOwner(mesh)&&sameFaceMesh(mesh,identity,g,m)&&world.equals(mesh.matrixWorld)&&
+            identity.index?.version===snapshot.indexVersion&&identity.position.version===snapshot.positionVersion&&
+            identity.map?.version===snapshot.mapVersion;
+          let start=null,calls=0;
+          hooks.push([mesh,oldBefore,oldAfter,ownBefore,ownAfter]);
+          mesh.onBeforeRender=function(r,s,c,g,m,group){
+            oldBefore.apply(this,arguments);start=null;++calls;
+            if(calls!==1){shown.delete(mesh);return;}
+            if(this===mesh&&group==null&&drawOwns(r,s,c)&&whole(g,m)&&Number.isSafeInteger(r.info.render.triangles))
+              start=r.info.render.triangles;
+          };
+          mesh.onAfterRender=function(r,s,c,g,m,group){
+            oldAfter.apply(this,arguments);
+            if(this===mesh&&calls===1&&start!==null&&group==null&&drawOwns(r,s,c)&&whole(g,m)&&
+               r.info.render.triangles-start===identity.limit/3)shown.set(mesh,snapshot);
+            else shown.delete(mesh);
+            start=null;
+          };
+        }
+        renderer.render(scene,camera);
+      }finally{
+        if(local)scene.onAfterRender=previous;
+        else delete scene.onAfterRender;
+        for(const [mesh,b,a,lb,la] of hooks){
+          if(lb)mesh.onBeforeRender=b;else delete mesh.onBeforeRender;
+          if(la)mesh.onAfterRender=a;else delete mesh.onAfterRender;
+        }
+      }
       const after=stamp(),n=after?.info.triangles;
       // A submitted blank view is legitimate only where the actual
       // current viewport contains no mesh for Three to draw.
-      if(!sameSurface(before,after)||after.frame!==before.frame+1||
+      if(count!==1||!sameSurface(before,completed)||!sameSurface(completed,after)||
+         completed.frame!==before.frame+1||after.frame!==completed.frame||!sameView()||
          !Number.isSafeInteger(n)||n<0||(n===0&&expectsGeometry()))return false;
-      receipt=after;return true;
+      receipt={...after,faces:shown};return true;
     }
     function pick(x,y){
       if(!presented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
       const q=canvas.getBoundingClientRect?.();if(!q?.width||!q?.height||x<q.left||x>q.left+q.width||y<q.top||y>q.top+q.height)return null;
       ray.setFromCamera(ndc.set(2*(x-q.left)/q.width-1,1-2*(y-q.top)/q.height),camera);
-      return ray.intersectObjects(active,false)[0]?.object.userData.faceId??null;
+      const first=ray.intersectObjects(active,false)[0],mesh=first?.object;
+      if(!mesh||!ownsFaceMesh(mesh))return null;
+      const face=inkMats[mesh.userData.faceId];
+      if(!face||face.cardboard!==mesh)return null;
+      // A ray that reaches the printed sheet in front of its slab must
+      // also own that same sheet's draw. A genuine bevel/side hit may be
+      // slab-only. Never fall through an unsubmitted foreground card.
+      const sheet=ray.intersectObjects(face.sheets,false)[0];
+      return sheet&&sheet.distance<first.distance&&!ownsFaceMesh(sheet.object)?null:face.id;
     }
     function projectFace(id){
       const o=inkMats[id]?.g;if(!presented()||!o?.visible)return null;

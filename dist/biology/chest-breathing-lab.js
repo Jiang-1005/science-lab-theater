@@ -365,7 +365,11 @@
     }
     if(!axis||dirty||drag||grip.hidden||grip.disabled||e.button!==0||e.isPrimary===false||e.ctrlKey||!Number.isFinite(e.pointerId)||
       (e.buttons!==undefined&&(!Number.isInteger(e.buttons)||!(e.buttons&1))))return;
-    if(!sameGripSurface(axis.surface,gripSurface()))return;
+    // Reproject only for a new grab. Held pointers retain their original surface.
+    if(!sameGripSurface(axis.surface,gripSurface())){
+      locateGrip();
+      if(!axis||grip.hidden||!sameGripSurface(axis.surface,gripSurface()))return;
+    }
     const rect=grip.getBoundingClientRect(),radius=Math.min(rect.width,rect.height)/2;
     if(!(radius>0)||Math.hypot(e.clientX-rect.left-rect.width/2,e.clientY-rect.top-rect.height/2)>radius||
       !stage?.gripHit(e.clientX,e.clientY))return;

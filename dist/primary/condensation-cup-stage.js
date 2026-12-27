@@ -701,17 +701,37 @@
       const b=inputRect();return !!b&&b.every((v,i)=>Math.abs(v-held.box[i])<.25)&&
         (!held.captured||canvas.hasPointerCapture?.(held.id));
     }
-    function sample(held,e){
+    // A physical cup or section is selected only by the same primary
+    // contact that began the gesture. A merged packet can revoke that
+    // authority even when its terminal coordinates look like a short tap.
+    function contactSample(held,e,terminal=false){
+      return !!e&&Number.isFinite(held.id)&&e.pointerId===held.id&&
+        ['mouse','pen','touch'].includes(held.type)&&e.pointerType===held.type&&e.isPrimary===true&&
+        [e.clientX,e.clientY,e.timeStamp].every(Number.isFinite)&&e.timeStamp>=held.stamp&&
+        !e.ctrlKey&&!e.altKey&&!e.metaKey&&
+        (terminal?e.button===0&&e.buttons===0:e.buttons===1&&[0,-1].includes(e.button));
+    }
+    function contactPacket(held,e,terminal=false){
+      if(!contactSample(held,e,terminal))return null;
+      try{
+        const path=e.getCoalescedEvents?.()??[];
+        if(!Array.isArray(path))return null;
+        let prior=held.stamp;
+        for(const p of path){
+          const ending=terminal&&p?.button===0&&p.buttons===0&&p.timeStamp===e.timeStamp&&
+            p.clientX===e.clientX&&p.clientY===e.clientY;
+          if(!contactSample(held,p,ending)||p.timeStamp<prior||p.timeStamp>e.timeStamp)return null;
+          prior=p.timeStamp;
+        }
+        return path;
+      }catch(_){return null;}
+    }
+    function sample(held,e,path){
       // Retain the original endpoint-based orbit. A merged contact may have
       // visited a distant point and returned; that is not a short tap.
-      if(!held.dragged&&!held.tapRevoked){
-        try{
-          const path=e.getCoalescedEvents?.()??[];
-          if(path.some(p=>!Number.isFinite(p.clientX)||!Number.isFinite(p.clientY)||Math.hypot(p.clientX-held.x,p.clientY-held.y)>=DRAG))
-            held.tapRevoked=true;
-        }catch(_){held.tapRevoked=true;}
-      }
-      if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+      if(!held.dragged&&!held.tapRevoked&&
+        path.some(p=>Math.hypot(p.clientX-held.x,p.clientY-held.y)>=DRAG))held.tapRevoked=true;
+      held.stamp=e.timeStamp;
       if(!held.dragged&&Math.hypot(e.clientX-held.x,e.clientY-held.y)<DRAG)return;
       const dx=e.clientX-held.lastX,dy=e.clientY-held.lastY;
       held.dragged=true;held.lastX=e.clientX;held.lastY=e.clientY;
@@ -721,9 +741,10 @@
     function finish(e,cancel=false){
       if(!session||session.id!==e.pointerId)return;
       const valid=owns(session),held=retire();
-      if(cancel||!valid||e.isPrimary===false||Number.isFinite(e.button)&&e.button!==0||Number.isFinite(e.buttons)&&e.buttons!==0)return;
+      if(cancel||!valid)return;
+      const packet=contactPacket(held,e,true);if(packet===null)return;
       // A fast last segment can arrive only on the legitimate pointerup.
-      sample(held,e);
+      sample(held,e,packet);
       if(held.dragged||held.tapRevoked)return;
       const hit=surfaceHit(e.clientX,e.clientY);if(hit){
         if(sectionId)sizeSection(!sectionClose,hit.point);
@@ -735,15 +756,16 @@
       // remaining finger must begin a new gesture; never turn it into a pick.
       if(session&&e.pointerId!==session.id){retire();return;}
       // A tablet barrel/eraser or mouse chord does not own a cup tap.
-      if(dead||suspended||doc?.hidden||!presented||session||e.isPrimary===false||e.button!==0||
-        Number.isFinite(e.buttons)&&e.buttons!==1)return;
-      if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
+      if(dead||suspended||doc?.hidden||!presented||session||e.button!==0)return;
+      const owner={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp};
+      if(contactPacket(owner,e)===null)return;
       const box=inputRect();if(!box)return;
-      session={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false,tapRevoked:false,box,captured:false};
+      session={...owner,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false,tapRevoked:false,box,captured:false};
       try{canvas.setPointerCapture?.(e.pointerId);session.captured=!!canvas.hasPointerCapture?.(e.pointerId);}catch{}
     });
     listen('pointermove',e=>{if(session?.id===e.pointerId){
-      if(!owns(session)||e.isPrimary===false||Number.isFinite(e.buttons)&&e.buttons!==1)retire();else sample(session,e);
+      const packet=owns(session)?contactPacket(session,e):null;
+      if(packet===null)retire();else sample(session,e,packet);
     }});
     listen('pointerup',e=>finish(e));listen('pointercancel',e=>finish(e,true));
     listen('lostpointercapture',e=>finish(e,true));

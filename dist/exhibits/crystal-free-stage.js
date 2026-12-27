@@ -137,7 +137,7 @@
       inspectionRig=group('crystal-inspection',model),labelRig=embedded?null:group('crystal-marks',scene);
     inspectionRig.visible=false;let previousInspection=null;
     const label={};let lastW=0,lastH=0,lastDpr=0,lastScale=null,hasFrame=false,destroyed=false,current=null,key='',currentColors='';
-    let atomNodes=[],pieces=[],mergedFrame=null,currentFrameData=null;const ids=new Map();
+    let atomNodes=[],pieces=[],mergedFrame=null,currentFrameData=null;const ids=new Map();let shareBadgeMemo=null;
     function badge(el){
       const doc=root.document;if(!doc?.createElement)return null;
       const c=doc.createElement('canvas');c.width=164;c.height=64;const ctx=c.getContext?.('2d');
@@ -169,6 +169,41 @@
       }
       return Array.from(named.values());
     }
+    // Always derive visible rods from the original lattice, never from the previous cut.
+    const sliceSkins=new Map(),edgeCuts=new WeakMap();
+    function fitEdges(out,scale,cut) {
+      const key=cut?cut.normal.join(',')+'|'+cut.constant:null;
+      if(edgeCuts.get(out)===key)return;
+      edgeCuts.set(out,key);
+      const {reference,segments}=out.userData,base=reference?refFrame:nearFrame;
+      const radius=(reference?.014:.0065)*scale;
+      let count=0,trimSkin=false;
+      for(const e of segments){
+        vecA.fromArray(e.a).multiplyScalar(scale);vecB.fromArray(e.b).multiplyScalar(scale);
+        if(cut){
+          const {axis,plane,normal}=cut,sign=normal[axis];
+          const a=(vecA.getComponent(axis)-plane)*sign,b=(vecB.getComponent(axis)-plane)*sign;
+          if(a<0&&b<0)continue;
+          if(a===b&&a<radius)trimSkin=true;
+          if(a<0)vecA.setComponent(axis,plane);
+          if(b<0)vecB.setComponent(axis,plane);
+        }
+        dummy.position.copy(vecA).lerp(vecB,.5);move.subVectors(vecB,vecA);
+        const len=move.length();if(!len)continue;
+        dummy.quaternion.setFromUnitVectors(Y,move.multiplyScalar(1/len));
+        dummy.scale.set(radius,len,radius);dummy.updateMatrix();out.setMatrixAt(count++,dummy.matrix);
+      }
+      // A parallel edge on the section is valid. Trim its thickness only, including in picking.
+      if(trimSkin){
+        if(!sliceSkins.has(base)){
+          const skin=track(base.clone());skin.side=T.DoubleSide;skin.clippingPlanes=[new T.Plane()];
+          sliceSkins.set(base,skin);
+        }
+        out.material=sliceSkins.get(base);
+        out.material.clippingPlanes[0].setComponents(...cut.normal,cut.constant);
+      }else out.material=base;
+      out.count=count;out.instanceMatrix.needsUpdate=true;out.computeBoundingBox();out.computeBoundingSphere();
+    }
     function makeFrame(parent,cells,origin,scale,groupName) {
       const g=group(groupName,parent),es=frameEdges(cells,origin);
       for(const primary of [false,true]){
@@ -176,14 +211,7 @@
         const out=new T.InstancedMesh(rodGeo,primary?refFrame:nearFrame,found.length);
         out.name=primary?'reference-cell-edges':'periodic-cell-edges';
         out.userData={reference:primary,segments:found.map(({a,b})=>({a:a.slice(),b:b.slice()}))};
-        const radius=(primary?.014:.0065)*scale;
-        found.forEach((e,i)=>{
-          vecA.fromArray(e.a).multiplyScalar(scale);vecB.fromArray(e.b).multiplyScalar(scale);
-          dummy.position.copy(vecA).lerp(vecB,.5);move.subVectors(vecB,vecA);
-          const len=move.length();dummy.quaternion.setFromUnitVectors(Y,move.multiplyScalar(1/len));
-          dummy.scale.set(radius,len,radius);dummy.updateMatrix();out.setMatrixAt(i,dummy.matrix);
-        });
-        out.instanceMatrix.needsUpdate=true;out.computeBoundingBox();out.computeBoundingSphere();g.add(out);
+        fitEdges(out,scale,null);g.add(out);
       }return g;
     }
     function cache(side){const k=side.join(',');
@@ -284,6 +312,10 @@
       let contribution=null;
       if(mode||previousInspection){
         contribution=Inspect.update({T,renderer,inspectionRig,atomNodes,q,mode,scale:q.a*UNIT,palette,ballScale,previousMode:previousInspection});
+        if(mode?.mode==='slice'||previousInspection?.mode==='slice'){
+          const cut=mode?.mode==='slice'?Inspect.sliceSpec?.(mode,q.a*UNIT):null;
+          frameRig.traverse(o=>{if(o.isInstancedMesh)fitEdges(o,q.a*UNIT,cut);});
+        }
         if(!mode)inspectionRig.clear();
       }
       previousInspection=mode;
@@ -452,6 +484,100 @@
           if(inspection.keep==='high'?coordinate<inspection.plane:coordinate>inspection.plane)continue;
         }
         onScreen.push({n,p,clip,radius});
+      }
+      // Keep the one label near the reference owner, not the outer lattice.
+      // Reserve actual swept rail/sector envelopes *relative to that owner*,
+      // so the chosen safe offset follows the same physical piece smoothly
+      // throughout splitting/recombining rather than jumping between slots.
+      if(pieces.length){
+        const ref=onScreen.find(o=>o.n.primary);
+        if(!ref)return;
+        const s=label[ref.n.el];if(!s)return;
+        const w=clamp(ref.radius*density*1.56,36,50),h=w*64/164;
+        const primary=pieces.find(p=>p.p.primary);if(!primary)return;
+        const signature=[q.structure,q.aExact,ref.n.g.userData.siteId,ref.radius,rs.width,rs.height,
+          ...model.matrixWorld.elements,...cam.matrixWorld.elements,...cam.projectionMatrix.elements].join('|');
+        if(shareBadgeMemo?.signature!==signature){
+          const point=p=>{const v=model.localToWorld(V(p)).project(cam);
+            return [(v.x+1)*rs.width*.5,(1-v.y)*rs.height*.5];};
+          const origin=point(ZERO),tip=point(primary.displacement),travel=[tip[0]-origin[0],tip[1]-origin[1]],
+            unit=q.a*UNIT,shapes=[],hw=w/2,hh=h/2;
+          // A translated rod segment sweeps its convex quadrilateral; a
+          // translating whole sphere bounds its true capped sector. The
+          // same separations also protect the projected rounded rail skin.
+          function envelope(points,pad){
+            const sorted=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+            const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+            const side=list=>{const result=[];for(const p of list){
+              while(result.length>1&&cross(result.at(-2),result.at(-1),p)<=1e-9)result.pop();
+              result.push(p);
+            }return result;};
+            const lo=side(sorted),hi=side(sorted.slice().reverse()),hull=lo.slice(0,-1).concat(hi.slice(0,-1));
+            if(!hull.length)hull.push(sorted[0]);
+            const axes=[[1,0],[0,1]];
+            for(let i=0;i<hull.length;i++){
+              const a=hull[i],b=hull[(i+1)%hull.length],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+              if(len>1e-8)axes.push([-dy/len,dx/len]);
+            }
+            shapes.push(axes.map(([a,b])=>{
+              const v=points.map(p=>a*p[0]+b*p[1]),margin=pad+Math.abs(a)*hw+Math.abs(b)*hh;
+              return [a,b,Math.min(...v)-margin,Math.max(...v)+margin];
+            }));
+          }
+          function rails(frame,delta){
+            for(const rod of frame.children){
+              const data=rod.userData.segments;if(!data)continue;
+              const pad=(rod.userData.reference?.014:.0065)*unit*density+2.5;
+              for(const {a,b} of data){
+                const p=mul(a,unit),r=mul(b,unit);
+                envelope([point(p),point(r),point(add(p,delta)),point(add(r,delta))],pad);
+              }
+            }
+          }
+          if(mergedFrame)rails(mergedFrame,ZERO);
+          for(const p of pieces){
+            const relative=sub(p.displacement,primary.displacement);
+            rails(p.frame,relative);
+            envelope([origin,point(relative)],p.node.radius*p.node.radiusMultiplier*density+3);
+          }
+          const within=(x,y)=>x>=hw+5&&x<=rs.width-hw-5&&y>=hh+5&&y<=rs.height-hh-5;
+          const valid=(x,y)=>within(x,y)&&within(x+travel[0],y+travel[1])&&
+            shapes.every(shape=>shape.some(([a,b,min,max])=>a*x+b*y<min||a*x+b*y>max));
+          let slot=null;
+          // A few pixels of radial quantisation keep the choice stable and
+          // bias equal-distance slots to the upper-right rather than hiding
+          // the ion or moving its label to the far edge of the lattice.
+          const nearLimit=Math.max(140,Math.min(rs.width,rs.height)*.45);
+          for(let r=0;r<=nearLimit&&!slot;r+=3){
+            const count=r?Math.max(12,Math.ceil(2*Math.PI*r/5)):1;
+            for(let i=0;i<count;i++){
+              const angle=-Math.PI/3+i*2*Math.PI/count,x=origin[0]+r*Math.cos(angle),y=origin[1]+r*Math.sin(angle);
+              if(valid(x,y)){slot=[x,y];break;}
+            }
+          }
+          // In a cramped or heavily zoomed viewport, do not cover a
+          // physical object merely to force the symbol to remain visible.
+          if(!slot){
+            let best=Infinity;
+            for(let y=hh+5;y<=rs.height-hh-5;y+=10)for(let x=hw+5;x<=rs.width-hw-5;x+=10){
+              const d=Math.hypot(x-origin[0],y-origin[1]);
+              if(d<best&&valid(x,y)){slot=[x,y];best=d;}
+            }
+            if(slot){
+              const [sx,sy]=slot;
+              for(let y=sy-9;y<=sy+9;y+=2)for(let x=sx-9;x<=sx+9;x+=2){
+                const d=Math.hypot(x-origin[0],y-origin[1]);
+                if(d<best&&valid(x,y)){slot=[x,y];best=d;}
+              }
+            }
+          }
+          shareBadgeMemo={signature,offset:slot?[slot[0]-origin[0],slot[1]-origin[1]]:null};
+        }
+        const offset=shareBadgeMemo.offset;if(!offset)return;
+        s.position.set(ref.clip.x+2*offset[0]/rs.width,ref.clip.y-2*offset[1]/rs.height,ref.clip.z).unproject(cam);
+        s.scale.set(w/density,h/density,1);s.visible=true;
+        s.userData.siteId=ref.n.g.userData.siteId;
+        return;
       }
       const verifyCut=model.userData.mode==='cut';
       const labelRight=verifyCut?new T.Vector3().setFromMatrixColumn(cam.matrixWorld,0):null,

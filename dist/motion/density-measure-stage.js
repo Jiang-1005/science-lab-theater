@@ -202,22 +202,62 @@
     for(const [r0,t,y,m] of [[R+.14,.09,.38,green],[R+.082,.099,.516,silver],[R+.098,.063,.625,lip]]){
       ring(tube,'open-cylinder-cradle',r0,t,m,0,y);
     }
-    const baseVessel=lathe([[0,FLOOR-.320],[R+.026,FLOOR-.320],[R+.13,FLOOR-.252],
-      [R+.135,FLOOR-.104],[R,FLOOR],[0,FLOOR]]);
-    mesh(tube,baseVessel,footglass,'cylinder-clear-bottom').renderOrder=10;
+    // The wall and heel are two finishes on the boundary of one glass
+    // vessel, not intersecting closed shells. Keep the outer union of the
+    // former profiles: their two linear heel segments meet at this datum.
+    const heelSlope=(.135-.13)/(.252-.104),wallSlope=(.137-.121)/(.226-.157),
+      heelJoin=(.121+wallSlope*.226-.13-heelSlope*.252)/(heelSlope-wallSlope),
+      heelRadius=R+.13+heelSlope*(heelJoin+.252);
     const glassVariants=new Map();
+    let baseVessel=null;
     function glassModel(capacity){
       if(glassVariants.has(capacity))return glassVariants.get(capacity);
       const top=rim(capacity),y0=FLOOR;
-      // The maximum valid fill reaches the straight inner wall. Turn
-      // the inner lip outward only above that wet seating line.
-      const g=lathe([[R,y0],[R,top+.003],[R+.017,top+.016],[R+.052,top+.028],
-        [R+.101,top+.035],[R+.141,top-.013],[R+.157,top-.104],
-        [R+.137,top-.202],[R+.137,y0-.157],[R+.121,y0-.226],
-        [R+.058,y0-.260],[R,y0]]);
-      glassVariants.set(capacity,g);return g;
+      // The maximum valid fill reaches the original straight inner wall.
+      // Neither the wet floor nor the mouth/lip is moved. The two material
+      // meshes retain common seam vertices/normals and no internal end caps.
+      const full=lathe([[0,y0-.320],[R+.026,y0-.320],[R+.13,y0-.252],
+        [heelRadius,y0+heelJoin],[R+.137,y0-.157],[R+.137,top-.202],
+        [R+.157,top-.104],[R+.141,top-.013],[R+.101,top+.035],[R+.052,top+.028],
+        [R+.017,top+.016],[R,top+.003],[R,y0],[0,y0]]),
+        points=full.parameters.points,cols=points.length,segments=full.parameters.segments,
+        faces=full.index.array;
+      // The fixed heel also serves the other capacity. Use the same unit
+      // normal at each material seam instead of averaging a variable-length
+      // neighbouring wall segment into the static bottom's shading.
+      const heelN=new T.Vector2(1,-heelSlope).normalize()
+        .add(new T.Vector2(1,-wallSlope).normalize()).normalize(),
+        floorN=new T.Vector2(-1,1).normalize(),normals=full.getAttribute('normal');
+      for(let j=0;j<=segments;j++){
+        const a=j*TAU/segments,s=Math.sin(a),c=Math.cos(a);
+        normals.setXYZ(j*cols+3,heelN.x*s,heelN.y,heelN.x*c);
+        normals.setXYZ(j*cols+12,floorN.x*s,floorN.y,floorN.x*c);
+      }
+      normals.needsUpdate=true;
+      function part(first,last,others=[]){
+        const selected=[...Array.from({length:last-first+1},(_,i)=>first+i),...others],
+          remap=new Map(),g=new T.BufferGeometry(),indices=[];
+        for(let j=0;j<=segments;j++)for(const row of selected)remap.set(j*cols+row,remap.size);
+        for(const [name,attribute] of Object.entries(full.attributes)){
+          const data=new attribute.array.constructor(remap.size*attribute.itemSize);
+          for(const [from,to] of remap)for(let k=0;k<attribute.itemSize;k++)data[to*attribute.itemSize+k]=attribute.array[from*attribute.itemSize+k];
+          g.setAttribute(name,new T.BufferAttribute(data,attribute.itemSize,attribute.normalized));
+        }
+        const axis=i=>points[i%cols].x===0?1:0;
+        for(let i=0;i<faces.length;i+=3){
+          const a=remap.get(faces[i]),b=remap.get(faces[i+1]),c=remap.get(faces[i+2]);
+          if(a!==undefined&&b!==undefined&&c!==undefined&&axis(faces[i])+axis(faces[i+1])+axis(faces[i+2])<2)indices.push(a,b,c);
+        }
+        g.setIndex(indices);g.computeBoundingBox();g.computeBoundingSphere();return keep(g);
+      }
+      if(!baseVessel)baseVessel=part(0,3,[12,13]);
+      const wallPart=part(3,12);
+      full.dispose();assets.delete(full);
+      glassVariants.set(capacity,wallPart);return wallPart;
     }
-    const wall=mesh(tube,glassModel(200),glass,'cylinder-glass-wall');wall.renderOrder=12;
+    const firstWall=glassModel(200);
+    mesh(tube,baseVessel,footglass,'cylinder-clear-bottom').renderOrder=10;
+    const wall=mesh(tube,firstWall,glass,'cylinder-glass-wall');wall.renderOrder=12;
     const mouth=ring(tube,'cylinder-lip',R+.076,.029,lip,0,rim(200)+.005);mouth.renderOrder=15;
     const lowerBorder=ring(tube,'cylinder-foot-edge',R+.103,.025,lip,0,FLOOR-.09);lowerBorder.renderOrder=14;
     const liquid=group(tube,'cylinder-liquid');
@@ -249,8 +289,10 @@
       verts.needsUpdate=true;dishGeometry.computeVertexNormals();dishGeometry.computeBoundingBox();dishGeometry.computeBoundingSphere();
     }
     rebuildDish(0);
-    function setLiquid(q,size){
-      const y=level(q.cylinderReading),top=y+DISH,space=top-FLOOR,hasSample=q.immersion>0;
+    function setLiquid(q,size,air=null){
+      // At an actual 0% first contact the liquid-solid face replaces the
+      // air-liquid cap beneath the flat sample, without displacing water.
+      const y=level(q.cylinderReading),top=y+DISH,space=top-FLOOR,hasSample=q.immersion>0||air===y;
       liquidWall.position.y=FLOOR+space*.5;liquidWall.scale.y=space;
       dishMesh.position.y=centralRing.position.y=y;outerRing.position.y=top;
       rebuildDish(hasSample?size.radius:0);
@@ -346,11 +388,11 @@
     const sample=group(rig,'density-sample'),sampleShape=mesh(sample,cyl,[sampleBody,sampleEnd,sampleEnd],'solid-sample-cylinder');
     const engraving=keep(new T.RingGeometry(.70,.716,N));
     const faceRings=[1,-1].map(k=>{const n=mesh(sample,engraving,sampleDark,'sample-face-tool-mark',0,k*.5);n.rotation.x=-k*H;return n;});
-    const sampleBadge=map(270,65,(c,w,h)=>{
+    const sampleBadge=map(160,84,(c,w,h)=>{
       c.fillStyle='#d49c73';c.fillRect(0,0,w,h);c.strokeStyle='#a76b44';c.strokeRect(2,2,w-4,h-4);
-      ink(c,'固体样品',w*.5,h*.5,39,'#653e30',w*.86);
+      ink(c,'样品',w*.5,h*.5,62,'#653e30',w*.86);
     });
-    const decal=keep(new T.CylinderGeometry(1,1,1,28,1,true,-.262,.524));
+    const decal=keep(new T.CylinderGeometry(1,1,1,28,1,true,-.44,.88));
     const decalInk=simple('#fff',{map:sampleBadge,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     const sampleTitles=[1,-1].map(k=>{const n=mesh(sample,decal,decalInk,'specimen-nameplate');if(k<0)n.rotation.y=PI;return n;});
     const pedestal=group(tube,'sample-support',POST_OFFSET,0,-.63);
@@ -414,7 +456,11 @@
           a.scale.set(size.radius,size.radius,1);
           a.position.y=(a.position.y>0?.5:-.5)*size.height;
         }
-        for(const label of sampleTitles)label.scale.set(size.radius+.002,Math.min(.264,size.height*.32),size.radius+.002);
+        // Keep the existing curved nameplate proportionate to the real specimen.
+        // The short name stays upright on both sides without extending beyond
+        // either end face, even for the smallest legal solid.
+        const labelHeight=Math.min(size.height*.57,size.radius*.47);
+        for(const label of sampleTitles)label.scale.set(size.radius+.002,labelHeight,size.radius+.002);
       }
       sample.userData={location:dry?'scale':park?(Number.isFinite(air)&&bottom<Rim+.43?'suspended-in-air':'raised-over-rim'):'cylinder',volumeCm3:q.params.volume,
         radiusCm:size.radius,heightCm:size.height,massG:q.params.mass,bottomY:bottom,topY:top,
@@ -537,6 +583,89 @@
       return !!(a&&b&&b.gl===a.gl&&b.rect.width===a.rect.width&&b.rect.height===a.rect.height&&
         b.bufferWidth===a.bufferWidth&&b.bufferHeight===a.bufferHeight);
     }
+    // Bind measurement readiness to the actual scene pass and the
+    // measurement-bearing geometry submitted by that pass. A renderer
+    // frame containing unrelated geometry is not a liquid or scale draw.
+    // Respect the real frustum: an existing oblique/top/cropped view does
+    // not acquire a new requirement to draw objects outside its camera.
+    const witnessParts=[sampleShape,...massFaces.values(),liquidWall,dishMesh,centralRing,outerRing,
+      ...rulers,...indicator.children.filter(o=>o.isMesh)],dryParts=new Set(massFaces.values());
+    const proofFrustum=new T.Frustum(),proofMatrix=new T.Matrix4(),proofViewport=new T.Vector4();
+    let pendingDraw=null;
+    function inScene(o){
+      for(let n=o;n;n=n.parent){if(n.visible===false)return false;if(n===scene)return true;}
+      return false;
+    }
+    function itemsFor(q){
+      proofFrustum.setFromProjectionMatrix(proofMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      const items=new Map();
+      for(const part of witnessParts){
+        if(dryParts.has(part)&&q.phase!=='awaiting-mass'||!inScene(part)||!part.layers.test(camera.layers)||
+           !proofFrustum.intersectsObject(part))continue;
+        const geo=part.geometry,total=geo.index?.count??geo.attributes.position.count,range=geo.drawRange,
+          pose=part.matrixWorld.clone(),position=geo.attributes.position,version=position.version;
+        const groups=Array.isArray(part.material)?geo.groups:[null];
+        for(const group of groups){
+          const mat=group===null?part.material:part.material[group.materialIndex];
+          const start=Math.max(0,range.start,group?.start??0),
+            end=Math.min(total,range.start+range.count,group?group.start+group.count:total);
+          if(!mat||mat.visible===false||mat.colorWrite===false||end-start<3)continue;
+          if(!items.has(part))items.set(part,[]);
+          items.get(part).push({geo,mat,group,pose,position,version,done:false,first:null,submitted:false});
+        }
+      }
+      return items;
+    }
+    function currentDraw(p,owner,world,eye){
+      const s=surfaceStamp();
+      if(!p||owner!==renderer||world!==scene||eye!==camera||!sameSurface(p.before,s)||
+         s.frame!==p.before.frame+1||!p.eye.equals(camera.matrixWorld)||
+         !p.inverse.equals(camera.matrixWorldInverse)||!p.lens.equals(camera.projectionMatrix))return false;
+      if(typeof renderer.getCurrentViewport==='function'){
+        const v=renderer.getCurrentViewport(proofViewport);
+        if(v.x!==0||v.y!==0||v.z!==s.bufferWidth||v.w!==s.bufferHeight)return false;
+      }
+      return true;
+    }
+    function itemFor(part,p,geo,mat,group){
+      const item=p.items.get(part)?.find(i=>i.geo===geo&&i.mat===mat&&i.group===(group??null));
+      return item&&part.geometry===geo&&item.position===geo.attributes.position&&item.version===item.position.version&&
+        item.pose.equals(part.matrixWorld)&&mat.colorWrite!==false&&mat.visible!==false?item:null;
+    }
+    const counters=()=>{
+      const r=renderer.info?.render;
+      return Number.isSafeInteger(r?.calls)&&Number.isFinite(r?.triangles)?[r.calls,r.triangles]:null;
+    };
+    // Three's actual draw method is the submission boundary; a pair of
+    // callbacks surrounding an unrelated or skipped draw is not sufficient.
+    // Controlled older geometry adapters without this method still have
+    // to establish both callbacks and the positive per-item counters.
+    const direct=renderer.renderBufferDirect,hasDirect=typeof direct==='function';
+    if(hasDirect)renderer.renderBufferDirect=function(eye,world,geo,mat,part,group){
+      const p=pendingDraw,i=currentDraw(p,this,world,eye)?itemFor(part,p,geo,mat,group):null,
+        b=i?.first?counters():null;
+      const result=direct.apply(this,arguments);
+      const c=b?counters():null;
+      if(b&&c&&currentDraw(p,this,world,eye)&&itemFor(part,p,geo,mat,group)===i&&
+         c[0]>b[0]&&c[1]>b[1])i.submitted=true;
+      return result;
+    };
+    for(const part of witnessParts){
+      part.onBeforeRender=(owner,world,eye,geo,mat,group)=>{
+        const p=pendingDraw;if(!currentDraw(p,owner,world,eye))return;
+        const i=itemFor(part,p,geo,mat,group);if(i&&!i.done)i.first=counters();
+      };
+      part.onAfterRender=(owner,world,eye,geo,mat,group)=>{
+        const p=pendingDraw;if(!currentDraw(p,owner,world,eye))return;
+        const i=itemFor(part,p,geo,mat,group),c=counters();
+        if(i?.first&&c&&c[0]>i.first[0]&&c[1]>i.first[1]&&(!hasDirect||i.submitted))i.done=true;
+        if(i)i.first=null;
+      };
+    }
+    scene.onAfterRender=(owner,world,eye)=>{
+      const p=pendingDraw;
+      if(currentDraw(p,owner,world,eye)&&[...p.items.values()].every(list=>list.every(i=>i.done)))p.done=true;
+    };
     // The normal bench and front grip consume the same actual submission,
     // never the scene just prepared in CPU memory for an unsubmitted draw.
     function presented(q){
@@ -612,17 +741,26 @@
       if(q!==snapshot){
         snapshot=q;
         const s=sampleSize(q.params.volume);
-        setRuler(q.params.capacity);setLiquid(q,s);drawMass(q,q.phase==='awaiting-mass');
+        setRuler(q.params.capacity);setLiquid(q,s,air);drawMass(q,q.phase==='awaiting-mass');
         indicator.position.y=guide.position.y=readY;
         indicator.userData={ml:q.cylinderReading,y:readY,meniscusLowestEdge:true};
       }
-      if(q!==old||air!==oldAir){setSample(q,sampleSize(q.params.volume),air);oldAir=air;}
+      if(q!==old||air!==oldAir){
+        const s=sampleSize(q.params.volume);
+        if(q===old&&(air===readY)!==(oldAir===readY))setLiquid(q,s,air);
+        setSample(q,s,air);oldAir=air;
+      }
       frame(o,q);
       scene.userData={phase:q.phase,readMode:o.view||'orbit',sharedCm:true,noOverflow:true,liquidVolumeMl:q.params.water};
+      scene.updateMatrixWorld(true);
       const before=surfaceStamp();shownFrame=null;
-      renderer.render(scene,camera);
+      const receipt=before?{before,eye:camera.matrixWorld.clone(),inverse:camera.matrixWorldInverse.clone(),
+        lens:camera.projectionMatrix.clone(),items:itemsFor(q),done:false}:null;
+      pendingDraw=receipt;
+      try{renderer.render(scene,camera);}finally{pendingDraw=null;}
       const after=surfaceStamp();
-      if(sameSurface(before,after)&&after.frame===before.frame+1&&renderer.info.render.triangles>0){
+      if(receipt?.done&&currentDraw(receipt,renderer,scene,camera)&&sameSurface(before,after)&&
+        after.frame===before.frame+1&&renderer.info.render.triangles>0){
         shownFrame={...after,q,front:o.view==='front',orbit:o.view==='orbit',eye:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
       }
       return true;

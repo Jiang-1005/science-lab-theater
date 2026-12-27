@@ -131,6 +131,20 @@
   }
   function stateMatches(a){const t=lesson.state();return !!a&&a.solution===solution&&a.revision===t.revision&&a.dirty===t.dirty&&a.seenA===t.seenA&&a.seenB===t.seenB&&
     a.records.length===t.records.length&&a.records.every((v,i)=>v===t.records[i]);}
+  // Catalogue travel may discover this exact installed table without
+  // borrowing a local optical/teaching receipt. It only describes a safe
+  // standing goal and aim; ordinary draw/read guards remain the owners.
+  function routeWitness(){
+   const r=court.root,s=Factory.site,currentSolids=court.solids();
+   if(dead||!s||r.parent!==scene||r.position.x!==s.x||r.position.y!==0||r.position.z!==s.z||
+      solids.length!==currentSolids.length||!solids.every((v,i)=>campus.colliders.includes(v)&&
+        ['minX','maxX','minZ','maxZ'].every(k=>v[k]===currentSolids[i][k])))return null;
+   const live=o=>{if(!o||scene.getObjectById(o.id)!==o)return false;for(let n=o;n;n=n.parent){if(n.visible===false)return false;if(n===r)return true;}return false;};
+   if(!live(r)||!live(model)||!faces.every(o=>live(o)&&o.isMesh&&o.geometry?.attributes?.position?.count>2))return null;
+   const aim=faces[0].getWorldPosition(P()).add(faces[1].getWorldPosition(P())).multiplyScalar(.5);
+   const goal=Object.freeze({x:s.x,z:s.z+2.15});
+   return [aim.x,aim.y,aim.z,goal.x,goal.z].every(Number.isFinite)?Object.freeze({root:r,goal,aim}):null;
+  }
   function finderSafe(menu=false){return !dead&&!conditionDraft&&!conditionRecovery&&!reader.active()&&!image&&!press&&!powerPress&&!review.open&&scope(menu)&&nearArea()&&doc?.hasFocus?.()!==false&&
     !lesson.state().dirty&&renderer.info?.render?.triangles>0;}
   function finderOffer(){
@@ -436,7 +450,7 @@
    }
    panelPaint();return true;
   }
-  return Object.freeze({down,move,end,back,retire,dispose:close,abandon,refresh,tick,ordinary,keyboard,owns,held,claimed,finderOffer,requestFinder,cancelFinder,finderFrame,prepareFinder,root:court.root,
+  return Object.freeze({down,move,end,back,retire,dispose:close,abandon,refresh,tick,ordinary,keyboard,owns,held,claimed,routeWitness,finderOffer,requestFinder,cancelFinder,finderFrame,prepareFinder,root:court.root,
     snapshot:()=>({solution,phase:reader.phase(),face:reader.focusId(),image,holding:!!(press||powerPress),preview:powerPress?.preview??null,teaching:lesson.state(),signCount,drawCount})});
  }
  return Object.freeze({install});

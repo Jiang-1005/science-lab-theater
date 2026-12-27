@@ -41,7 +41,7 @@ function chargeData(fixed){
 let retainedStage=null,contextEpoch=0,restoreFrame=0,returnFocus=null;
 let retryable=false,retried=false,retryAt=0;
 const inputs=new Map();let ruler=null,phTap=null;
-const canReadScale=()=>stage?.supportsVolumeRead===true&&result.params.factor<=10&&
+const canReadScale=()=>stage?.supportsVolumeRead===true&&
   viewport.clientWidth>=270&&viewport.clientHeight>=145;
 try{stage=globalThis.WeakAcidStage?.create(canvas)??null;}catch(_){}
 const num=(n)=>digits.format(n);
@@ -161,13 +161,14 @@ function draw(){
   if(view==='volume-read'&&stage&&!ready)view=readReturn;
   if(view==='aliquot-read'&&stage&&(!particles||!stage.supportsAliquotRead))view=readReturn;
   const fixed=view==='front'||!stage,close=view==='volume-read'&&ready,
+    highClose=close&&result.params.factor>10,
     aliquotReady=!!stage?.supportsAliquotRead&&particles&&!fixed,aliquotClose=aliquotReady&&view==='aliquot-read';
   canvas.hidden=fixed;side.hidden=!fixed;
   viewport.dataset.view=aliquotClose?'aliquot-read':phClose?'ph-read':close?'volume-read':fixed?'data':'orbit';
   viewport.style.touchAction=close||phClose||aliquotClose?'pan-y':'';
   const chargeBoard=boardMode!=='aliquot',boardDesc=boardMode==='stock'?'原液电荷':boardMode==='diluted'?'稀释液电荷':'等体积酸根';
   chargeData(fixed);
-  const label=aliquotClose?(chargeBoard?boardDesc+'量板，按 Esc 回原视角。':'等体积取样的酸根相对量，按 Esc 回原视角。'):phClose?'原液和稀释液的模型 pH 对比尺，按 Esc 回原视角。':close?'同尺近看原液和稀释液液位。按 Esc 回原视角。':fixed?dataLabel:orbitLabel;
+  const label=aliquotClose?(chargeBoard?boardDesc+'量板，按 Esc 回原视角。':'等体积取样的酸根相对量，按 Esc 回原视角。'):phClose?'原液和稀释液的模型 pH 对比尺，按 Esc 回原视角。':highClose?'原液和稀释液同倍率局部读尺，画面高度不能直接比较。按 Esc 回原视角。':close?'同尺近看原液和稀释液液位。按 Esc 回原视角。':fixed?dataLabel:orbitLabel;
   if(readScale){
     readScale.hidden=!ready;readScale.disabled=!ready;
     readScale.setAttribute('aria-pressed',String(close));
@@ -185,14 +186,14 @@ function draw(){
   $('orbit').disabled=!stage;$('view-reset').disabled=!stage;$('particles').disabled=fixed||close||phClose;
   $('orbit').setAttribute('aria-pressed',String(!fixed&&!close&&!phClose&&!aliquotClose));$('front').setAttribute('aria-pressed',String(fixed));
   const a=O.angles(camera);
-  tell('angle',aliquotClose?(chargeBoard?boardDesc:'等体积 · A⁻ 对比'):phClose?'同尺 · 模型 pH':close?'同尺度 · 0–10 V₀':fixed?'正面数据':Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°');
+  tell('angle',aliquotClose?(chargeBoard?boardDesc:'等体积 · A⁻ 对比'):phClose?'同尺 · 模型 pH':highClose?'同倍率 · 局部读尺':close?'同尺度 · 0–10 V₀':fixed?'正面数据':Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°');
   const fallback=retainedStage?'3D 暂不可用，仍可改参数与记录。':'本设备显示数值和证据图；仍可改参数与记录。';
   const note=result.stock.alpha===null?'纯水参照：弱酸电离比例不适用。'+(stage?'':retainedStage?fallback:'仍可改参数与记录。')
     :!stage?fallback
     :fixed?'只比较同一份酸在不同相对体积下的读数。'
     :particles&&chargeBoard?'点台前量板近看同一样本的正负电荷；上方 40 格仍只表示弱酸电离比例。':particles?'上方 40 格看已电离的比例；点击台前的双条板，比较两份等体积样本含有多少酸根。'
     :close?'同一份弱酸，同尺近看液位；容器颜色不代表浓度。':'同一份弱酸，点右筒刻度或拖游标改倍数，点台中模型尺近看 pH；容器颜色不代表浓度。';
-  tell('view-note',aliquotClose&&chargeBoard?'上条 H₃O⁺ 为本样本 100%，下条是 A⁻ 与 OH⁻ 的相对电荷；不同样本条长不能直接比较浓度。':aliquotClose?(result.stock.anion>0?'同取等体积，条长比较所含酸根，原液为 1。不是电离百分比。':'纯水参照：两份样本均无酸根，不能用原液作相对量的分母。'):phClose?'橙色原液、青色稀释液，共用同一条 pH 刻度。<7 是极接近 7 的酸性；=7 是纯水参照。两者都是计算值。':note);
+  tell('view-note',aliquotClose&&chargeBoard?'上条 H₃O⁺ 为本样本 100%，下条是 A⁻ 与 OH⁻ 的相对电荷；不同样本条长不能直接比较浓度。':aliquotClose?(result.stock.anion>0?'同取等体积，条长比较所含酸根，原液为 1。不是电离百分比。':'纯水参照：两份样本均无酸根，不能用原液作相对量的分母。'):phClose?'橙色原液、青色稀释液，共用同一条 pH 刻度。<7 是极接近 7 的酸性；=7 是纯水参照。两者都是计算值。':highClose?'同倍率局部分窗，可对应不同高度。只按刻度比较，不直接比较画面高度。':note);
   if(!fixed){
     try{
       const active=stage,ok=active.render({result,camera:{...camera,zoom},view:aliquotClose?'aliquot-read':phClose?'ph-read':close?'volume-read':'orbit',showParticles:particles,boardMode});

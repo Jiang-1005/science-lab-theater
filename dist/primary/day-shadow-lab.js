@@ -1,12 +1,12 @@
 (() => {
   'use strict';
   const {DayShadowCore:C,DayShadowStage:G,DayShadowEvidence:E}=globalThis;
-  const ids='shadow-viewport shadow-canvas shadow-diagram shadow-note shadow-length shadow-direction shadow-altitude view-tools solar-time solar-time-value rod-height rod-height-value latitude latitude-value latitude-summary time-9 time-12 time-15 record-shadow records-shadow records-count record-list clear-records compare-marks view-front view-top view-light view-ruler zoom-in zoom-out'.split(' ');
+  const ids='shadow-viewport shadow-canvas shadow-diagram shadow-note shadow-length shadow-direction shadow-altitude view-tools solar-time solar-time-value rod-height rod-height-value latitude latitude-value latitude-summary time-9 time-12 time-15 time-play record-shadow records-shadow records-count record-list clear-records compare-marks view-front view-top view-light view-ruler zoom-in zoom-out'.split(' ');
   const e=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   const canvas=e['shadow-canvas'],viewport=e['shadow-viewport'],diag=e['shadow-diagram'],note=e['shadow-note'],tools=e['view-tools'];
   if(!C||!E||!canvas||!viewport||!e['solar-time']){if(note)note.textContent='教具未完整加载，请刷新。';return;}
   const M=Math.PI,wrap=x=>((x%(2*M))+2*M)%(2*M),inc=M/12,front={yaw:-.30,pitch:.56,zoom:1,...G?.FRONT_VIEW};
-  let q=C.solve(C.DEFAULTS),camera={...front},stage=null,retained=null,presented=false,drag=null,records=[],comment='',reframe=0,evidence='pending',boardCompare=false,viewName='front',compareReturn=null,restoreLens=null;
+  let q=C.solve(C.DEFAULTS),camera={...front},stage=null,retained=null,presented=false,drag=null,records=[],comment='',reframe=0,evidence='pending',boardCompare=false,viewName='front',compareReturn=null,restoreLens=null,playback=null;
   const set=(el,x)=>{const s=String(x??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,x)=>{const s=String(x??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
   const safeText='杆不动。比较 09:00、12:00 和 15:00。';
@@ -15,17 +15,17 @@
     ruler:'尺身挡住了影尖，移动尺端或收尺后再记录。',instrument:'台面时刻盘挡住了影尖。换个角度或切到俯视，再记录。',pending:'等待当前影子显示，暂不能记录。'};
   function updateNote(){
     const alias=records.some((a,i)=>records.slice(0,i).some(b=>a.shadow.lengthCm!==b.shadow.lengthCm&&E.reading(a).length===E.reading(b).length));
-    set(note,(hints[evidence]||(comment||(rulerOpen?'拖橙色尺壳量影；双击尺壳近看刻度。':safeText)))+(alias?' 影长保留两位小数，部分相同显示值是舍入所致。':''));
+    set(note,(hints[evidence]||(comment||(rulerOpen?(rulerHintOutside()?'尺端在画面外。收尺后再展开可继续量影；R 近看保留原尺。':'拖橙色尺壳量影；双击尺壳近看刻度。'):safeText)))+(alias?' 影长保留两位小数，部分相同显示值是舍入所致。':''));
   }
   function syncJournal(){
     const exists=records.some(row=>row.params.minutes===q.params.minutes),b=e['record-shadow'],
       blocked=evidence!=='visible'&&evidence!=='diagram';
-    b.disabled=exists||records.length>=3||evidence==='pending';
-    set(b,records.length>=3?'已记 3 条':exists?'这一刻已记录':evidence==='pending'?'等待画面':blocked?(evidence==='ruler'?'收尺看影尖':'俯视看影尖'):'记下这一刻');
+    b.disabled=!!playback||exists||records.length>=3||evidence==='pending';
+    set(b,playback?'暂停后记录':records.length>=3?'已记 3 条':exists?'这一刻已记录':evidence==='pending'?'等待画面':blocked?(evidence==='ruler'?'收尺看影尖':'俯视看影尖'):'记下这一刻');
     e['compare-marks'].hidden=!stage||records.length<2;
     e['compare-marks'].setAttribute('aria-pressed',String(boardCompare));
     set(e['compare-marks'],boardCompare?'返回原视角':'俯看已记落点');
-    updateNote();
+    playLabel();updateNote();
   }
   // Re-check at the moment of recording as layout or the tab may have become
   // hidden since the previously presented camera frame.
@@ -56,17 +56,36 @@
       for(const value of [rec.timeLabel,ind.length+' cm',ind.direction]){
         const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell);
       }
+      const action=document.createElement('td'),remove=document.createElement('button');
+      remove.type='button';remove.textContent='移除';
+      remove.setAttribute('aria-label','移除 '+rec.timeLabel+' 的记录');
+      remove.setAttribute('data-shadow-remove',String(rec.params.minutes));
+      remove.addEventListener('click',()=>{
+        // A stale detached row cannot remove a later record of the same time.
+        if(document.hidden||e['records-shadow'].hidden||!e['records-shadow'].open||!records.includes(rec)||!e['record-list'].contains(row))return;
+        const focus=document.activeElement===remove,at=Array.from(e['record-list'].children).indexOf(row);
+        pausePlayback();releaseOrbit();
+        records=records.filter(item=>item!==rec);
+        if(boardCompare&&records.length<2)leaveComparison();
+        comment='已移除 '+rec.timeLabel+' 的记录。';
+        showRecords();labels();draw();
+        if(focus){
+          const buttons=e['record-list'].querySelectorAll('[data-shadow-remove]');
+          (buttons[Math.min(at,buttons.length-1)]??(e['record-shadow'].disabled?e['solar-time']:e['record-shadow'])).focus();
+        }
+      });
+      action.appendChild(remove);row.appendChild(action);
       return row;
     });
     e['record-list'].replaceChildren(...rows);
   }
   // Immutable, teacher-confirmed readings only. Plane coordinates are the
   // measured centimetres of the existing rig (+east x, +north -z).
-  function arrange(rows,flat=false){
+  function arrange(rows,flat=false,readable=0){
     const a=rows.map(r=>({time:r.timeLabel,x:r.shadow.eastCm,n:r.shadow.northCm})).sort((a,b)=>a.x-b.x);
     if(!a.length)return a;
     const spread=Math.max(a.at(-1).x-a[0].x,...a.map(p=>Math.abs(p.x)));
-    const hw=flat?6.8:Math.min(8.5,1.66+.063*spread),hh=hw*.345,sep=2*hw+(flat?1.1:.40);
+    const hw=flat?6.8:Math.max(Math.min(8.5,1.66+.063*spread),readable),hh=hw*.345,sep=2*hw+(flat?1.1:.40);
     // Separate the *labels*, never spread the measured points. Pool only
     // overlapping neighbours; leaders stay in east-west order.
     const blocks=[];
@@ -101,11 +120,20 @@
   function confirmedInk(scene,T){
     if(!records.length){if(inkBoard)releaseInk();return null;}
     const rig=scene.getObjectByName('day-shadow-apparatus');
-    if(inkBoard&&inkBoard.rig===rig&&inkBoard.rows===records)return inkBoard;
+    // A cluster of far-end observations may share a comparison with the
+    // live tip at the opposite end of the day. Keep the same measured
+    // points, but allow their existing time slips enough printable area.
+    const xs=records.map(r=>r.shadow.eastCm),far=Math.max(...xs.map(Math.abs)),near=Math.min(...xs.map(Math.abs)),
+      opposite=xs.every(x=>x*q.shadow.eastCm<0),
+      // The outer board strip has room for larger slips; keep the central
+      // compass and centimetre scales clear in closer observations.
+      readable=boardCompare&&records.length>1&&opposite&&far>=26&&near>=.72*far&&records[0].shadow.northCm>=9
+        ?Math.min(10.25,1.66+.166*far):0;
+    if(inkBoard&&inkBoard.rig===rig&&inkBoard.rows===records&&inkBoard.readable===readable)return inkBoard;
     releaseInk();
     if(!rig)return null;
-    const group=new T.Group(),owned=[],points=arrange(records);
-    inkBoard={rig,rows:records,group,points,owned};
+    const group=new T.Group(),owned=[],points=arrange(records,false,readable);
+    inkBoard={rig,rows:records,group,points,owned,readable};
     group.name='day-shadow-confirmed-marks';rig.add(group);
     const own=x=>(owned.push(x),x);
     const mat=hex=>own(new T.MeshBasicMaterial({color:hex,side:T.FrontSide}));
@@ -193,7 +221,7 @@
     try{if(canvas.hasPointerCapture(held.id))canvas.releasePointerCapture(held.id);}catch(_){}
   }
   function fallback(keep=false){
-    releaseOrbit();const old=stage;stage=null;presented=false;shot=null;parts=null;
+    pausePlayback();releaseOrbit();const old=stage;stage=null;presented=false;shot=null;parts=null;
     if(!keep){releaseInk();releaseTimeDial();releaseSunGuide();dropRuler();leaveRulerFocus(false);}
     if(old){if(keep)retained=old;else try{old.dispose();}catch(_){}}
     if(document.activeElement===canvas||tools.contains(document.activeElement))e['solar-time'].focus();
@@ -228,7 +256,7 @@
     }else recentRulerTap=at;
   }
   function focusRuler(){
-    if(!stage||!presented||!rulerOpen||!rulerKit||!shot)return;
+    pausePlayback();if(!stage||!presented||!rulerOpen||!rulerKit||!shot)return;
     releaseOrbit();
     if(rulerFocus){leaveRulerFocus(true);draw();return;}
     const b=canvas.getBoundingClientRect(),a=shot;
@@ -470,6 +498,143 @@
   }
 
   let shot=null,parts=null;
+  function rulerHintOutside(){
+    const a=shot,b=canvas.getBoundingClientRect();
+    return !!(stage&&presented&&evidence==='visible'&&!playback&&!rulerFocus&&rulerOpen&&a?.rulerOutside&&
+      a.frame===q&&a.scene===rulerScene&&a.w===b.width&&a.h===b.height&&
+      !document.hidden&&!canvas.hidden&&stage.hasPresented?.(q)===true);
+  }
+  // The original measuring reel can leave a newly fitted view. Confirm
+  // its whole moving assembly is outside one clip plane, not merely its
+  // centre or a partly exposed edge. This is a hint, not a new input gate.
+  function reelEntirelyOutside(scene,view,T){
+    const moving=rulerKit?.moving;
+    if(!rulerOpen||rulerScene!==scene||!moving?.visible||!rulerKit.root.visible||
+       scene.getObjectById(moving.id)!==moving)return false;
+    moving.updateWorldMatrix(true,true);
+    const clip=(objects)=>{
+      const points=[];
+      for(const o of objects){
+        if(!o.isMesh||!o.geometry)continue;
+        const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();
+        const b=g.boundingBox;
+        for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z])
+          points.push(new T.Vector3(x,y,z).applyMatrix4(o.matrixWorld).project(view));
+      }
+      return points.length>0&&points.every(v=>Number.isFinite(v.x+v.y+v.z))&&
+        ['x','y','z'].some(k=>points.every(v=>v[k]<-1)||points.every(v=>v[k]>1));
+    };
+    const casing=moving.getObjectByName('day-shadow-ruler-case'),parts=[];
+    if(!casing?.visible||!clip([casing]))return false;
+    moving.traverseVisible(o=>{if(o.isMesh)parts.push(o);});
+    return clip(parts);
+  }
+  function watchRulerHint(renderer,scene,view,T){
+    if(playback||drag?.pick||rulerFocus||!reelEntirelyOutside(scene,view,T))return null;
+    const board=scene.getObjectByName('day-shadow-ground-reference'),g=board?.geometry,m=board?.material;
+    if(!board?.isMesh||!g?.index||!m||m.colorWrite===false||m.visible===false)return null;
+    const before=renderer.info?.render?.frame,gl=renderer.getContext?.(),world=view.matrixWorld.clone(),
+      projection=view.projectionMatrix.clone(),vp=new T.Vector4(),boardStart=board.onBeforeRender,
+      boardEnd=board.onAfterRender,sceneEnd=scene.onAfterRender;
+    let first=null,boardSeen=false,sceneSeen=false;
+    function actual(owner,origin,eye){
+      const v=renderer.getCurrentViewport?.(vp);
+      return owner===renderer&&origin===scene&&eye===view&&Number.isFinite(before)&&
+        renderer.info?.render?.frame===before+1&&renderer.domElement===canvas&&gl?.canvas===canvas&&
+        renderer.getContext?.()===gl&&!gl.isContextLost?.()&&!document.hidden&&!canvas.hidden&&
+        gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height&&canvas.width>0&&canvas.height>0&&
+        renderer.getRenderTarget?.()===null&&renderer.getScissorTest?.()===false&&
+        v&&v.x===0&&v.y===0&&v.z===canvas.width&&v.w===canvas.height&&
+        world.equals(view.matrixWorld)&&projection.equals(view.projectionMatrix)&&reelEntirelyOutside(scene,view,T);
+    }
+    const beforeHook=function(owner,origin,eye,geometry,material,...args){
+      boardStart?.call(this,owner,origin,eye,geometry,material,...args);
+      first=this===board&&geometry===g&&material===m&&actual(owner,origin,eye)?renderer.info.render.triangles:null;
+    };
+    const boardHook=function(owner,origin,eye,geometry,material,...args){
+      boardEnd?.call(this,owner,origin,eye,geometry,material,...args);
+      const mask=gl?.getParameter?.(gl.COLOR_WRITEMASK);
+      if(Number.isFinite(first)&&this===board&&geometry===g&&material===m&&board.geometry===g&&board.material===m&&
+         board.visible&&m.visible!==false&&m.colorWrite!==false&&g.drawRange.start===0&&
+         g.drawRange.count>=g.index.count&&(renderer.info.render.triangles-first)*3===g.index.count&&
+         (mask===undefined||mask?.length===4&&mask.every(Boolean))&&actual(owner,origin,eye))boardSeen=true;
+    };
+    const sceneHook=function(owner,origin,eye,...args){
+      sceneEnd?.call(this,owner,origin,eye,...args);
+      sceneSeen=this===scene&&boardSeen&&actual(owner,origin,eye);
+    };
+    board.onBeforeRender=beforeHook;board.onAfterRender=boardHook;scene.onAfterRender=sceneHook;
+    return {finish(){
+      if(board.onBeforeRender===beforeHook)board.onBeforeRender=boardStart;
+      if(board.onAfterRender===boardHook)board.onAfterRender=boardEnd;
+      if(scene.onAfterRender===sceneHook)scene.onAfterRender=sceneEnd;
+      return sceneSeen&&actual(renderer,scene,view)&&renderer.info.render.triangles>0;
+    }};
+  }
+  function sweepLens(p,scene,view,T){
+    if(p.scene&&p.scene!==scene||p.view&&p.view!==view||!samePlaySurface(p))return false;
+    if(p.lens){view.copy(p.lens,false);view.updateMatrixWorld(true);return true;}
+    const rig=scene.getObjectByName('day-shadow-apparatus');
+    if(!rig)return false;
+    view.updateMatrixWorld(true);rig.updateWorldMatrix(true,true);
+    // Compare every time in one actual lens. Equinox north coordinate stays
+    // constant, while the x extrema are the two exact core endpoints.
+    const ends=C.LIMITS.minutes.map(minutes=>C.solve({...q.params,minutes}));
+    if(!ends.every(a=>a?.ok))return false;
+    const lowX=Math.min(-11.4,...ends.map(a=>a.shadow.eastCm-.84)),
+      highX=Math.max(11.4,...ends.map(a=>a.shadow.eastCm+.84)),
+      lowZ=Math.min(-11.4,...ends.map(a=>-a.shadow.northCm-.84)),highZ=11.4;
+    let lx=view.left,rx=view.right,ly=view.bottom,ry=view.top;
+    const rim=.35; // margin on actual model bounds, never on an already fitted lens
+    for(const x of [lowX,highX])for(const y of [-.30,q.params.rodCm+.43])for(const z of [lowZ,highZ]){
+      const v=rig.localToWorld(new T.Vector3(x,y,z)).applyMatrix4(view.matrixWorldInverse);
+      lx=Math.min(lx,v.x-rim);rx=Math.max(rx,v.x+rim);ly=Math.min(ly,v.y-rim);ry=Math.max(ry,v.y+rim);
+    }
+    if(lx<view.left-1e-9||rx>view.right+1e-9||ly<view.bottom-1e-9||ry>view.top+1e-9){
+      const r=canvas.getBoundingClientRect(),a=r.width/r.height,hh=Math.max((rx-lx)/(2*a),(ry-ly)/2);
+      const cx=(lx+rx)/2,cy=(ly+ry)/2;
+      view.left=cx-a*hh;view.right=cx+a*hh;view.top=cy+hh;view.bottom=cy-hh;view.updateProjectionMatrix();
+    }
+    p.scene=scene;p.view=view;p.lens=view.clone(false);return true;
+  }
+  function renderSweep(p,renderer,scene,view,render,T){
+    p.receipt=null;
+    const live=['day-shadow-cast','day-shadow-tip-open-ink','day-shadow-time-thumb-pad'].map(n=>scene.getObjectByName(n));
+    if(live.some(o=>!o?.isMesh||!o.geometry?.attributes?.position||o.geometry.drawRange.count===0))return render(scene,view);
+    scene.updateMatrixWorld(true);view.updateMatrixWorld(true);
+    const world=view.matrixWorld.clone(),projection=view.projectionMatrix.clone(),gl=renderer.getContext?.(),before=renderer.info?.render?.frame,viewport=new T.Vector4();
+    function surface(){
+      const v=renderer.getCurrentViewport?.(viewport);
+      return playback===p&&p.expected===q&&samePlaySurface(p)&&!document.hidden&&!canvas.hidden&&
+        renderer.domElement===canvas&&gl?.canvas===canvas&&renderer.getContext?.()===gl&&!gl.isContextLost?.()&&
+        gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height&&canvas.width>0&&canvas.height>0&&
+        renderer.getRenderTarget?.()===null&&renderer.getScissorTest?.()===false&&
+        v&&v.x===0&&v.y===0&&v.z===canvas.width&&v.w===canvas.height&&
+        view.matrixWorld.equals(world)&&view.projectionMatrix.equals(projection);
+    }
+    if(!Number.isFinite(before)||!surface())return render(scene,view);
+    const seen=new Set(),hooks=[],end=scene.onAfterRender;let sceneEnded=false;
+    for(const o of live){
+      const g=o.geometry,m=o.material,mt=o.matrixWorld.clone(),range={...g.drawRange},old=o.onAfterRender;
+      const hook=function(owner,origin,camera,geometry,material,...rest){
+        old?.call(this,owner,origin,camera,geometry,material,...rest);
+        if(owner===renderer&&origin===scene&&camera===view&&geometry===g&&material===m&&o.geometry===g&&o.material===m&&
+          o.matrixWorld.equals(mt)&&g.drawRange.start===range.start&&g.drawRange.count===range.count&&scene.getObjectById(o.id)===o&&
+          surface()&&renderer.info.render.frame===before+1)seen.add(o);
+      };
+      hooks.push({o,old,hook});o.onAfterRender=hook;
+    }
+    const sceneHook=function(owner,origin,camera,...rest){
+      end?.call(this,owner,origin,camera,...rest);
+      sceneEnded=owner===renderer&&origin===scene&&camera===view&&seen.size===live.length&&surface()&&renderer.info.render.frame===before+1;
+    };
+    scene.onAfterRender=sceneHook;
+    let result;
+    try{result=render(scene,view);}
+    finally{if(scene.onAfterRender===sceneHook)scene.onAfterRender=end;for(const h of hooks)if(h.o.onAfterRender===h.hook)h.o.onAfterRender=h.old;}
+    if(sceneEnded&&surface()&&renderer.info.render.frame===before+1&&renderer.info.render.triangles>0)p.receipt=q;
+    return result;
+  }
   function makePageStage(){
     const T=globalThis.THREE,opts={standaloneCompassScale:true,onError:()=>fallback()};
     if(T?.WebGLRenderer){
@@ -499,9 +664,15 @@
             modelTimeDial(scene,T);presentRuler(scene,T);
             const layer=confirmedInk(scene,T);if(boardCompare)fitConfirmed(view,layer,T);
             if(rulerFocus&&rulerKit&&!grip)rulerKit.inspect(view,canvas.getBoundingClientRect(),rulerZoom);
+            const p=playback,expected=p?.expected===q;
+            const fit=expected&&sweepLens(p,scene,view,T);
             modelSunGuide(scene,view,T);
-            const result=render(scene,view),r=canvas.getBoundingClientRect();
-            shot={scene,view,renderer:this,frame:q,w:r.width,h:r.height};return result;
+            const hint=!fit&&watchRulerHint(this,scene,view,T);
+            let result,rulerOutside=false;
+            try{result=fit?renderSweep(p,this,scene,view,render,T):render(scene,view);}
+            finally{if(hint)rulerOutside=hint.finish();}
+            const r=canvas.getBoundingClientRect();
+            shot={scene,view,renderer:this,frame:q,w:r.width,h:r.height,rulerOutside};return result;
           };
         }
       };
@@ -558,8 +729,68 @@
     if(!stage){fallback();return;}
     tools.hidden=false;diag.hidden=true;attr(viewport,'renderMode','3d');draw();
   }
+  function playSurface(){
+    const n=stage?canvas:diag,b=n.getBoundingClientRect();
+    return !n.hidden&&[b.left,b.top,b.width,b.height].every(Number.isFinite)&&b.width>=30&&b.height>=30?{n,left:b.left,top:b.top,width:b.width,height:b.height}:null;
+  }
+  function samePlaySurface(p){
+    const r=playSurface(),s=p.surface;
+    return r&&s&&r.n===s.n&&r.width===s.width&&r.height===s.height&&r.left===s.left&&r.top===s.top;
+  }
+  function playLabel(){
+    const e0=e['time-play'];if(e0){e0.setAttribute('aria-pressed',String(!!playback));set(e0,playback?'暂停日影':'播放日影');
+      e0.disabled=!playback&&(document.hidden||(stage?!presented:evidence!=='diagram'));}
+  }
+  function pausePlayback(){
+    if(!playback)return;
+    const p=playback;playback=null;
+    if(p.raf!==null)cancelAnimationFrame(p.raf);
+    playLabel();syncJournal();
+  }
+  function showPlaybackFrame(p,next){
+    const before=q;
+    if(playback!==p||stage!==p.stage||!samePlaySurface(p)||document.hidden||!next?.ok)return false;
+    p.expected=next;p.receipt=null;q=next;draw();
+    const flat=stage===null&&diag.querySelector('[data-day-shadow-tip]');
+    const valid=playback===p&&stage===p.stage&&samePlaySurface(p)&&!document.hidden&&
+      (stage?presented&&stage.hasPresented?.(next)===true&&p.receipt===next:
+        evidence==='diagram'&&flat&&Number(flat.getAttribute('data-east-cm'))===next.shadow.eastCm&&Number(flat.getAttribute('data-north-cm'))===next.shadow.northCm);
+    p.expected=null;
+    if(!valid){
+      q=before;pausePlayback();labels();draw();return false;
+    }
+    if(before!==next)comment='';labels();return true;
+  }
+  function advancePlayback(p,t){
+    if(playback!==p)return;
+    p.raf=null;
+    if(!Number.isFinite(t)||t<p.last||t-p.last>400||document.hidden||stage!==p.stage||
+       !samePlaySurface(p)||(stage&&(!presented||!stage.hasPresented?.(q)))){pausePlayback();return;}
+    p.last=t;
+    if(t-p.step>=150){
+      const minute=Math.min(C.LIMITS.minutes[1],Math.floor(q.params.minutes/5)*5+5),
+        next=C.solve({...q.params,minutes:minute});
+      if(!showPlaybackFrame(p,next)){pausePlayback();return;}
+      p.step=t;
+      if(minute===C.LIMITS.minutes[1]){pausePlayback();return;}
+    }
+    p.raf=requestAnimationFrame(now=>advancePlayback(p,now));
+  }
+  function startPlayback(){
+    if(playback){pausePlayback();return;}
+    if(document.hidden||typeof requestAnimationFrame!=='function'||
+      (stage?(!presented||!stage.hasPresented?.(q)):currentEvidence()!=='diagram'))return;
+    releaseOrbit();if(boardCompare)leaveComparison();if(rulerFocus)leaveRulerFocus(true);
+    const surface=playSurface(),now=performance.now();if(!surface||!Number.isFinite(now))return;
+    const p={stage,surface,last:now,step:now,raf:null,scene:null,view:null,lens:null,expected:null,receipt:null};
+    playback=p;playLabel();syncJournal();
+    const next=q.params.minutes===C.LIMITS.minutes[1]?C.solve({...q.params,minutes:C.LIMITS.minutes[0]}):q;
+    if(!showPlaybackFrame(p,next)){pausePlayback();return;}
+    p.raf=requestAnimationFrame(t=>advancePlayback(p,t));
+  }
+  e['time-play']?.addEventListener('click',startPlayback);
   function apply(k,raw,fromRod=false){
-    if(!fromRod&&drag?.pick)releaseOrbit();if(rulerFocus)leaveRulerFocus(true);
+    pausePlayback();if(!fromRod&&drag?.pick)releaseOrbit();if(rulerFocus)leaveRulerFocus(true);
     const next=C.solve({...q.params,[k]:raw});
     if(!next?.ok){labels();return;}
     if(boardCompare)leaveComparison();
@@ -573,7 +804,7 @@
   for(const [id,key] of inputs)e[id].addEventListener('input',()=>apply(key,e[id].value));
   for(const hour of [9,12,15])e['time-'+hour].addEventListener('click',()=>apply('minutes',hour*60));
   e['record-shadow'].addEventListener('click',()=>{
-    if(records.length>=3||records.some(r=>r.params.minutes===q.params.minutes))return;
+    if(playback)return;if(records.length>=3||records.some(r=>r.params.minutes===q.params.minutes))return;
     evidence=currentEvidence();syncJournal();
     if(evidence==='pending')return;
     // First click recovers a real, north-up observation; never log on its
@@ -585,24 +816,24 @@
     comment=morning&&noon&&afternoon?'9 点和 15 点一样长，但方向不同；正午最短。':'记下 '+q.timeLabel+' 的影子。';
     labels();draw();
   });
-  e['clear-records'].addEventListener('click',()=>{if(boardCompare)leaveComparison();records=[];comment='';showRecords();labels();draw();e['record-shadow'].focus();});
+  e['clear-records'].addEventListener('click',()=>{pausePlayback();if(boardCompare)leaveComparison();records=[];comment='';showRecords();labels();draw();e['record-shadow'].focus();});
   function pressed(which){viewName=which;e['view-front'].setAttribute('aria-pressed',String(which==='front'));e['view-top'].setAttribute('aria-pressed',String(which==='top'));}
   function leaveComparison(){
     const back=compareReturn;releaseOrbit();compareReturn=null;boardCompare=false;restoreLens=null;reframe++;
     if(back){camera={...back.pose};pressed(back.name);restoreLens=back;}
   }
   function fixed(which,keep=true,compare=false){
-    releaseOrbit();leaveRulerFocus(false);restoreLens=null;if(!compare)compareReturn=null;
+    pausePlayback();releaseOrbit();leaveRulerFocus(false);restoreLens=null;if(!compare)compareReturn=null;
     boardCompare=compare;reframe++;camera={...front,zoom:keep?camera.zoom:front.zoom};
     if(which==='top'){camera.yaw=0;camera.pitch=M/2;}pressed(which);draw();
   }
   // Explicit camera commands own the new view, rather than unexpectedly
   // restoring an old comparison snapshot. The comparison toggle itself,
   // time/condition edits, and clearing observations return to its caller.
-  function turn(dx,dy){if(!stage)return;leaveRulerFocus(false);restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,yaw:wrap(camera.yaw+dx),pitch:wrap(camera.pitch+dy)};pressed('orbit');draw();}
-  function zoom(n){if(!stage)return;releaseOrbit();if(rulerFocus){rulerZoom=Math.max(.73,Math.min(1.40,rulerZoom+n));draw();return;}restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,zoom:Math.max(.73,Math.min(1.55,Math.round((camera.zoom+n)*100)/100))};draw();}
+  function turn(dx,dy){pausePlayback();if(!stage)return;leaveRulerFocus(false);restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,yaw:wrap(camera.yaw+dx),pitch:wrap(camera.pitch+dy)};pressed('orbit');draw();}
+  function zoom(n){pausePlayback();if(!stage)return;releaseOrbit();if(rulerFocus){rulerZoom=Math.max(.73,Math.min(1.40,rulerZoom+n));draw();return;}restoreLens=null;if(boardCompare){boardCompare=false;compareReturn=null;reframe++;}camera={...camera,zoom:Math.max(.73,Math.min(1.55,Math.round((camera.zoom+n)*100)/100))};draw();}
   e['compare-marks'].addEventListener('click',()=>{
-    if(!stage||records.length<2)return;
+    pausePlayback();if(!stage||records.length<2)return;
     if(boardCompare){leaveComparison();draw();return;}if(rulerFocus){leaveRulerFocus(true);draw();}
     const box=canvas.getBoundingClientRect(),back=shot;
     if(!presented||document.hidden||canvas.hidden||!back||back.frame!==q||box.width!==back.w||box.height!==back.h)return;
@@ -612,13 +843,13 @@
   });
   e['view-front'].addEventListener('click',()=>fixed('front'));e['view-top'].addEventListener('click',()=>fixed('top'));
   e['view-light']?.addEventListener('click',()=>{
-    if(!stage||!presented)return;
+    pausePlayback();if(!stage||!presented)return;
     releaseOrbit();lightGuide=!lightGuide;
     e['view-light'].setAttribute('aria-pressed',String(lightGuide));draw();
   });
   e['zoom-out'].addEventListener('click',()=>zoom(-.15));e['zoom-in'].addEventListener('click',()=>zoom(.15));
   function toggleRuler(value){
-    if(!stage||!presented||!globalThis.DayShadowRuler)return;
+    pausePlayback();if(!stage||!presented||!globalThis.DayShadowRuler)return;
     releaseOrbit();recentRulerTap=nativeDoubleSuppressed=null;if(!value)leaveRulerFocus(true);
     if(value&&rulerKit&&shot){
       // The teacher's placed length persists between ordinary folds. If a later
@@ -641,7 +872,7 @@
   }
   e['view-ruler']?.addEventListener('click',()=>toggleRuler(!rulerOpen));
   e['view-ruler']?.addEventListener('keydown',p=>{
-    if(!rulerOpen||!rulerKit||!stage||!presented||p.altKey||p.ctrlKey||p.metaKey||p.isComposing)return;
+    pausePlayback();if(!rulerOpen||!rulerKit||!stage||!presented||p.altKey||p.ctrlKey||p.metaKey||p.isComposing)return;
     if(p.key==='r'||p.key==='R'){p.preventDefault();focusRuler();return;}
     if(p.key==='Escape'){p.preventDefault();if(rulerFocus&&!drag){leaveRulerFocus(true);draw();return;}if(drag?.mode==='ruler'){releaseOrbit();draw();}else toggleRuler(false);return;}
     if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(p.key))return;
@@ -657,6 +888,7 @@
     if(!drag&&rulerOpen&&e.button===0&&pickRuler(q,e.clientX,e.clientY)){e.preventDefault?.();focusRuler();}
   });
   canvas.addEventListener('pointerdown',p=>{
+    pausePlayback();
     // A second touch cannot continue a single-contact rod edit: changing
     // the measurement condition disposes its old observations immediately.
     // Retire the original grip just as for the measuring ruler; never roll
@@ -668,9 +900,9 @@
     if(!stage||!presented||document.hidden||drag||!p.isPrimary||p.button!==0)return;
     const pick=pickRuler(q,p.clientX,p.clientY)||pickTime(q,p.clientX,p.clientY)||pickRod(q,p.clientX,p.clientY),rect=canvas.getBoundingClientRect();
     if(!pick?.ruler)recentRulerTap=null;
-    if(pick?.ruler&&p.buttons!==1)return;
+    if(pick&&!pick.clock&&p.buttons!==1)return;
     drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,mode:pick?.ruler?'ruler':pick?.clock?'clock':pick?'undecided':'orbit',original:pick?.ruler?{...rulerSetting}:null,
-      pick,startHeight:q.params.rodCm,slop:p.pointerType==='touch'?6:4,sameSurface(){
+      pick,rodPath:!!pick&&!pick.clock&&!pick.ruler,lastStamp:Number.isFinite(p.timeStamp)?p.timeStamp:null,startHeight:q.params.rodCm,slop:p.pointerType==='touch'?6:4,sameSurface(){
         const s=canvas.getBoundingClientRect();return !document.hidden&&!canvas.hidden&&s.left===rect.left&&s.top===rect.top&&s.width===rect.width&&s.height===rect.height;
       }};
     try{canvas.setPointerCapture(p.pointerId);}catch(_){}
@@ -724,12 +956,42 @@
     if(endpoint||(!drag.moved&&Math.hypot(x,y)<4))return;
     drag.x=p.clientX;drag.y=p.clientY;drag.moved=true;turn(-x*M/300,y*M/300);
   }
-  canvas.addEventListener('pointermove',p=>moveGrip(p));
+  // The rod/orbit boundary belongs to the first qualifying physical sample,
+  // not the final coordinate of a coalesced delivery. Validate the whole
+  // packet before any measurement can discard the teacher's observations.
+  function moveGripPath(p,endpoint=false){
+    const d=drag;
+    if(!d?.rodPath||d.id!==p.pointerId){moveGrip(p,endpoint);return;}
+    const time=Number.isFinite(p.timeStamp)?p.timeStamp:null;
+    const valid=(s,up)=>s&&s.pointerId===d.id&&s.pointerType===d.kind&&s.isPrimary===true&&
+      Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&
+      (up?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===-1||s.button===0||s.button===undefined));
+    if(!valid(p,endpoint)||!canvas.hasPointerCapture?.(d.id)||!presented||!d.sameSurface()||
+      (d.pick&&!d.pick.valid(q))||(p.timeStamp!==undefined&&time===null)){releaseOrbit();return;}
+    if(time!==null&&d.lastStamp!==null&&time<d.lastStamp)return;
+    let samples;try{samples=p.getCoalescedEvents?.()??[];}catch(_){releaseOrbit();return;}
+    if(!Array.isArray(samples)||samples.length&&time===null){releaseOrbit();return;}
+    let previous=-Infinity;const path=[];
+    for(const s of samples){
+      const up=endpoint&&s?.button===0&&s?.buttons===0&&s?.timeStamp===time&&s.clientX===p.clientX&&s.clientY===p.clientY;
+      if(!valid(s,up)||(!up&&s.button!==-1&&s.button!==0)||!Number.isFinite(s.timeStamp)||s.timeStamp<previous||s.timeStamp>time){releaseOrbit();return;}
+      previous=s.timeStamp;
+      if((d.lastStamp===null||s.timeStamp>=d.lastStamp)&&!up)path.push(s);
+    }
+    const last=path.at(-1);
+    if(!last||endpoint||last.timeStamp!==time||last.clientX!==p.clientX||last.clientY!==p.clientY)path.push(p);
+    if(time!==null)d.lastStamp=time;
+    for(const s of path){
+      if(drag!==d)break;
+      moveGrip(s,endpoint&&s===p);
+    }
+  }
+  canvas.addEventListener('pointermove',p=>moveGripPath(p));
   for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,p=>{
     if(!drag||drag.id!==p.pointerId)return;
     // A lost event for an earlier grip may arrive after a fresh capture.
     if(name==='lostpointercapture'&&canvas.hasPointerCapture?.(p.pointerId))return;
-    if(name==='pointerup'&&drag?.id===p.pointerId&&drag.pick)moveGrip(p,true);
+    if(name==='pointerup'&&drag?.id===p.pointerId&&(drag.pick||drag.rodPath))moveGripPath(p,true);
     const refit=name==='pointerup'&&['rod','clock'].includes(drag?.mode)&&stage&&presented&&
       ['rod','tip'].some(k=>stage.project?.(k)?.visible===false);
     const tapCase=name==='pointerup'&&drag?.mode==='ruler'&&drag.commitRuler&&drag.rulerTap&&p.pointerType==='touch';
@@ -739,10 +1001,11 @@
     if(refit){reframe++;draw();}
   });
   canvas.addEventListener('blur',releaseOrbit);
-  globalThis.addEventListener?.('blur',releaseOrbit);
-  globalThis.addEventListener?.('pagehide',releaseOrbit);
-  document.addEventListener?.('visibilitychange',()=>{if(document.hidden)releaseOrbit();draw();});
+  globalThis.addEventListener?.('blur',()=>{pausePlayback();releaseOrbit();});
+  globalThis.addEventListener?.('pagehide',()=>{pausePlayback();releaseOrbit();});
+  document.addEventListener?.('visibilitychange',()=>{if(document.hidden){pausePlayback();releaseOrbit();}draw();});
   canvas.addEventListener('keydown',p=>{
+    if(p.key==='Escape'&&playback){p.preventDefault();pausePlayback();return;}
     if(!stage||p.defaultPrevented||p.isComposing||p.altKey||p.ctrlKey||p.metaKey)return;
     if(p.key==='Escape'&&drag?.mode==='ruler'){p.preventDefault();releaseOrbit();draw();return;}if((p.key==='r'||p.key==='R')&&rulerOpen){p.preventDefault();focusRuler();return;}if(p.key==='Escape'&&rulerFocus){p.preventDefault();leaveRulerFocus(true);draw();return;}
     const moves={ArrowLeft:[-inc,0],ArrowRight:[inc,0],ArrowUp:[0,inc],ArrowDown:[0,-inc]};
@@ -750,7 +1013,7 @@
     else if(moves[p.key]){p.preventDefault();releaseOrbit();turn(...moves[p.key]);}
     else if(['+','=','-'].includes(p.key)){p.preventDefault();zoom(p.key==='-'?-.15:.15);}
   });
-  canvas.addEventListener('webglcontextlost',p=>{p.preventDefault();fallback(true);});
+  canvas.addEventListener('webglcontextlost',p=>{p.preventDefault();pausePlayback();fallback(true);});
   canvas.addEventListener('webglcontextrestored',()=>{if(typeof requestAnimationFrame==='function')requestAnimationFrame(install);else setTimeout(install,0);});
   if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(draw);ro.observe(viewport);ro.observe(canvas);}
   showRecords();labels();install();

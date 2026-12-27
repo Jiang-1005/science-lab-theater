@@ -6,6 +6,7 @@
   if(Object.values(e).some(v=>!v))return;
   const canvas=e['reliability-canvas'], svg=e['reliability-diagram'], box=e['reliability-viewport'];
   const front={azimuth:0,elevation:28,zoom:1}, top={azimuth:0,elevation:90,zoom:1};
+  const closeViews=['a','b'].map(tool=>[tool,document.getElementById('view-'+tool)]);
   let camera={...front}, view='front', stage=null, retained=null, pointer=null, cacheKey='', deferredFrame=false;
   let solution=null, selected=null, predicted=null, revealed=false, drawn=false, drawnSize=null,pageAway=false,overviewChoice=null;
   const weightBase={missCost:3,blockCost:1};
@@ -70,7 +71,8 @@
     const out=e['reliability-orientation'];
     out.dataset.azimuth=String(Math.round(wrap(camera.azimuth))%360);
     out.dataset.elevation=String(Math.round(wrap(camera.elevation+180)-180));
-    say('reliability-orientation',view==='front'?'正面':view==='top'?'俯视':'自由视角');
+    say('reliability-orientation',view==='front'?'正面':view==='top'?'俯视':view==='inspect'?'正对仪表':'自由视角');
+    for(const [tool,button] of closeViews)button?.setAttribute('aria-pressed',String(camera.instrument===tool));
     e['view-front'].setAttribute('aria-pressed',String(view==='front'));
     e['view-top'].setAttribute('aria-pressed',String(view==='top'));
   }
@@ -206,6 +208,11 @@
   });
   e['view-front'].addEventListener('click',()=>setView('front'));
   e['view-top'].addEventListener('click',()=>setView('top'));
+  for(const [tool,button] of closeViews)button?.addEventListener('click',()=>{
+    const pose=stage?.inspectionPose?.(tool);
+    if(!pose||pageAway||document.hidden)return;
+    stopPress();camera={...pose};view='inspect';poseLabel();paintScene();
+  });
   const layout=()=>{const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height];};
   const sameLayout=(a,b)=>a.every((v,i)=>Number.isFinite(v)&&Number.isFinite(b[i])&&Math.abs(v-b[i])<.5);
   const canPress=()=>{

@@ -1,0 +1,7 @@
+/* Real two-cart seat: existing ordinary walker stays available until the
+   visitor explicitly enters the same-scene near controls. */
+#collision-hall-entry[hidden]{display:none!important}
+#collision-hall-entry{position:fixed;right:22px;top:136px;z-index:3;min-height:42px;padding:0 13px;border:1px solid #bfd2c9;border-radius:10px;background:#f6faf4;color:#244b52;font-weight:700;box-shadow:0 4px 14px #153c4425;cursor:pointer}
+#collision-hall-entry:disabled{opacity:.6;cursor:default}
+#viewport.collision-hall-near~.touch-controls,#viewport.collision-hall-near~.keys,#viewport.collision-hall-near~.statusWidget{display:none!important}
+@media(max-width:650px){#collision-hall-entry{right:10px;top:106px;min-height:36px;font-size:12px}}

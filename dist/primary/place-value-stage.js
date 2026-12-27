@@ -54,16 +54,24 @@
       }
     }
   }
-  function create(canvas){
-    const T=root.THREE,O=root.BuoyancyOrbit;
-    if(!T||!O||!canvas||!root.document?.createElement)return null;
-    let renderer;
-    try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
-    renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xeaf2e8,0);
-    if(renderer.shadowMap)renderer.shadowMap.enabled=false;
-    const old=canvas.style?.background;
-    if(canvas.style)canvas.style.background='radial-gradient(ellipse at 45% 29%,#fffcef 0%,#f4f8ed 57%,#e3efe5 100%)';
-    const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.05,160),assets=new Set();
+  function create(canvas){return assemble(canvas,null);}
+  function assemble(canvas,apparatus){
+    const T=apparatus?.THREE??root.THREE,O=root.BuoyancyOrbit;
+    if(!T||(!apparatus&&(!O||!canvas||!root.document?.createElement)))return null;
+    const assets=apparatus?.assets??new Set();
+    let renderer,old,scene,cam;
+    if(apparatus){
+      // A detached, ordinary group is only a construction parent.  The
+      // visitor's hall owns the one real scene, eye, renderer and lights.
+      scene=new T.Group();
+    }else{
+      try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
+      renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xeaf2e8,0);
+      if(renderer.shadowMap)renderer.shadowMap.enabled=false;
+      old=canvas.style?.background;
+      if(canvas.style)canvas.style.background='radial-gradient(ellipse at 45% 29%,#fffcef 0%,#f4f8ed 57%,#e3efe5 100%)';
+      scene=new T.Scene();cam=new T.OrthographicCamera(-1,1,1,-1,.05,160);
+    }
     const keep=o=>{assets.add(o);return o;};
     const put=(p,n,x=0,y=0,z=0)=>{p.add(n);n.position.set(x,y,z);return n;};
     const group=(p,id,x=0,y=0,z=0)=>{const o=put(p,new T.Group(),x,y,z);o.name=id;return o;};
@@ -71,10 +79,10 @@
     const basic=(c,o={})=>keep(new T.MeshBasicMaterial({color:c,...o}));
     const satin=(c,o={})=>keep(new T.MeshPhongMaterial({color:c,specular:'#adbaa5',shininess:25,...o}));
     const font='Arial, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
-    function tile(w,h,draw){const c=root.document.createElement('canvas');c.width=w;c.height=h;if(draw)draw(c.getContext('2d'),w,h);return c;}
+    function tile(w,h,draw){const c=apparatus?apparatus.makeCanvas():root.document.createElement('canvas');c.width=w;c.height=h;if(draw)draw(c.getContext('2d'),w,h);return c;}
     function map(w,h,paint){
       const n=keep(new T.CanvasTexture(tile(w,h,paint)));n.colorSpace=T.SRGBColorSpace;n.generateMipmaps=false;
-      n.minFilter=T.LinearFilter;n.anisotropy=Math.min(renderer.capabilities?.getMaxAnisotropy?.()||1,8);return n;
+      n.minFilter=T.LinearFilter;n.anisotropy=apparatus?apparatus.maxAnisotropy:Math.min(renderer.capabilities?.getMaxAnisotropy?.()||1,8);return n;
     }
     function type(c,v,x,y,size,fill,max){
       c.font='700 '+size+'px '+font;c.textBaseline='middle';c.textAlign='center';c.fillStyle=fill;c.fillText(v,x,y,max);
@@ -87,9 +95,11 @@
     }))));
     studio.colorSpace=T.SRGBColorSpace;studio.needsUpdate=true;
     const alloy=(c,r=.20,o={})=>satin(c,{envMap:studio,combine:T.MixOperation,reflectivity:r,...o});
-    scene.add(new T.HemisphereLight(0xfbfff0,0xd7dbbd,1.61));
-    put(scene,new T.DirectionalLight(0xffedcf,1.79),-17,26,17);
-    put(scene,new T.DirectionalLight(0xdcefe4,.68),20,8,-19);
+    if(!apparatus){
+      scene.add(new T.HemisphereLight(0xfbfff0,0xd7dbbd,1.61));
+      put(scene,new T.DirectionalLight(0xffedcf,1.79),-17,26,17);
+      put(scene,new T.DirectionalLight(0xdcefe4,.68),20,8,-19);
+    }
     const clear={transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true},
       beam=alloy('#b4cec2',.20,{...clear,opacity:.33}),
       sheet=alloy('#cfded3',.16,{...clear,opacity:.153}),
@@ -129,7 +139,19 @@
           if(j<steps){if(f>0)idx.push(p,p+j+1,p+j+2);else idx.push(p,p+j+2,p+j+1);}
         }
       }
-      const o=keep(new T.BufferGeometry());o.setAttribute('position',new T.Float32BufferAttribute(a,3));o.setAttribute('uv',new T.Float32BufferAttribute(uv,2));o.setIndex(idx);o.computeVertexNormals();return o;
+      const o=keep(new T.BufferGeometry());o.setAttribute('position',new T.Float32BufferAttribute(a,3));o.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      // The wrapped grain needs its two UV seam vertices. Shade the same
+      // continuous barrel surface as one physical vertex, without merging
+      // the separately authored flat end-grain caps or changing the mesh.
+      const stride=steps+1,capStart=contour.length*stride;
+      o.setIndex(idx.map(k=>k<capStart&&k%stride===steps?k-steps:k));
+      o.computeVertexNormals();
+      const normal=o.getAttribute('normal');
+      for(let i=0;i<contour.length;i++){
+        const first=i*stride,last=first+steps;
+        normal.setXYZ(last,normal.getX(first),normal.getY(first),normal.getZ(first));
+      }
+      o.setIndex(idx);return o;
     }
     const fullStick=woodGeometry();
     // Keep the woven strand surfaces outside the real rod bodies, without
@@ -166,6 +188,21 @@
       g.addColorStop(0,'rgba(58,94,72,.30)');g.addColorStop(.65,'rgba(58,94,72,.13)');g.addColorStop(1,'rgba(58,94,72,0)');
       c.fillStyle=g;c.fillRect(0,0,w,h);
     }),shadowInk=basic('#fff',{map:shadowMap,transparent:true,depthWrite:false});
+    // Four broad, chamfered pedestal seats carry the original tray pads
+    // above the hanging nameplate. There is no long rail spanning the clear
+    // underside; its original rods remain countable through the open middle.
+    // The existing trays are transparent acrylic. Make their substantial
+    // elevation seats in the same class of material so oblique underside
+    // observation can still see and select the original rods through them.
+    const pedestalAcrylic=alloy('#b9d3c5',.24,{...clear,opacity:.153,shininess:64}),
+      siliconeSole=alloy('#739d8d',.08,{...clear,opacity:.14,shininess:12});
+    const pedestalSection=new T.Shape();
+    [[-.36,-1.075],[-.41,-1.045],[-.41,-.390],[-.35,-.330],
+      [.35,-.330],[.41,-.390],[.41,-1.045],[.36,-1.075]].forEach(([x,y],i)=>
+      i?pedestalSection.lineTo(x,y):pedestalSection.moveTo(x,y));
+    pedestalSection.closePath();
+    const pedestalGeometry=keep(new T.ExtrudeGeometry(pedestalSection,{depth:.80,bevelEnabled:false,steps:1}));
+    pedestalGeometry.translate(0,0,-.40);
     const rig=group(scene,'place-value-instrument'),trays=group(rig,'open-teaching-trays'),
       bundles=group(rig,'bundled-sticks'),loose=group(rig,'loose-sticks');
     function board(id,title,hue,pastel){
@@ -177,12 +214,15 @@
       }),paint=basic('#fff',{map:texture});
       const floorY=-.129,floorHeight=.175,floorTop=floorY+floorHeight*.5;
       const bottom=block(b,1,floorHeight,1,sheet,0,floorY,0);bottom.name='clear-tray-floor-'+id;bottom.renderOrder=4;
-      const shadow=tile3(b,1,1,shadowInk,0,-.39,0);shadow.rotation.x=-HALF;shadow.renderOrder=-20;shadow.name='soft-background-shadow';
+      const shadow=tile3(b,1,1,shadowInk,0,-1.18,0);shadow.rotation.x=-HALF;shadow.renderOrder=-20;shadow.name='soft-background-shadow';
       const bars={x:[block(b,.135,.168,1,beam,0,0,0),block(b,.135,.168,1,beam,0,0,0)],
         z:[block(b,1,.168,.111,beam,0,0,0),block(b,1,.168,.111,beam,0,0,0)]};
       const feet=[];for(const sx of [-1,1])for(const sz of [-1,1]){
-        const q=group(b,'tray-corner-'+id);
-        block(q,.61,.315,.53,cream,0,-.103,0);block(q,.50,.105,.49,dark,0,-.287,0);feet.push({sx,sz,q});
+        const q=group(b,'tray-corner-'+id),seat=group(b,'removable-tray-pedestal-'+id);
+        block(q,.61,.315,.53,cream,0,-.103,0);block(q,.50,.105,.49,dark,0,-.287,0);
+        const body=mesh(seat,pedestalGeometry,pedestalAcrylic,0,0,0),pad=block(seat,.78,.095,.76,siliconeSole,0,-1.1025,0);
+        body.name='chamfered-tray-pedestal-'+id;pad.name='pedestal-rubber-'+id;
+        feet.push({sx,sz,q,seat});
       }
       const rails=[],shelfZ=id==='bundle'?1.97:1.75;
       for(let i=0;i<6;i++){
@@ -217,7 +257,7 @@
           a.position.x=s*x;a.scale.z=depth;
           d.position.z=s*z;d.scale.x=spec.width;
         }
-        for(const q of feet){q.q.position.x=q.sx*(x-.27);q.q.position.z=q.sz*(z-.28);}
+        for(const f of feet){f.q.position.x=f.sx*(x-.27);f.q.position.z=f.sz*(z-.28);f.seat.position.copy(f.q.position);}
         for(const [i,r] of rails.entries()){
           r.g.visible=i<spec.rows;if(!r.g.visible)continue;
           const y=spec.y+(spec.rows-1-i)*spec.heightStep-(id==='bundle'?spacing*.5+R+.044:R+.044);
@@ -239,7 +279,8 @@
     }
     const shells={bundle:board('bundle','成捆','#466e66','#e3eee0'),loose:board('loose','散棒','#936143','#f4e9d9')};
     const rods=new Map(),bundlesNow=new Map(),looseNow=new Map(),halos=new Map();
-    let snapshot=null,layout=null,fitting=[],drawn=false,dead=false,w=1,h=1,pixels=0;
+    let snapshot=null,layout=null,fitting=[],drawn=false,dead=false,w=1,h=1,pixels=0,moving=null;
+    const flight=group(rig,'actual-ten-rod-transfer');
     const selectSet=x=>Array.isArray(x)?new Set(x):x&&typeof x.has==='function'?x:null;
     function stick(id){
       if(rods.has(id))return rods.get(id);
@@ -306,7 +347,8 @@
         if(halos.has(id)){halos.get(id).removeFromParent();halos.delete(id);}
       }
       for(const [id,o] of bundlesNow)if(!active.has(id)){o.g.removeFromParent();bundlesNow.delete(id);}
-      scene.userData={total:q.total,actualMeshCount:rods.size,pedagogical:true,modelOnly:true,noHiddenExtras:true};
+      const inventory={total:q.total,actualMeshCount:rods.size,pedagogical:true,modelOnly:true,noHiddenExtras:true};
+      if(apparatus)Object.assign(rig.userData,inventory);else scene.userData=inventory;
     }
     function selection(ids,bundleId){
       for(const mark of halos.values())mark.visible=false;
@@ -314,6 +356,58 @@
       if(ids)for(const [id,r] of looseNow)if(ids.has(id)){
         const mark=outline(id);mark.visible=true;mark.position.copy(r.position);
       }
+    }
+    if(apparatus){
+      // The exact geometry authored above is the only model.  No second
+      // renderer, scene, camera, gesture or journal authority is allocated.
+      rig.removeFromParent();rig.visible=false;
+      // The independent backdrop shadow is not a physical part. A mounted
+      // tabletop and the hall's own lighting already supply its ground.
+      for(const tray of Object.values(shells))tray.shadow.visible=false;
+      const retainMeshes=()=>rig.traverse(o=>{if(o.isMesh)o.userData.keepInstanceTransform=true;});
+      retainMeshes();
+      let state=null,current=null,requestedVisible=false;
+      // Success means the authored model was prepared, never that a hall
+      // renderer has presented it or any observation is authorised.
+      function applyState(next,options={}){
+        if(dead||!options||typeof options!=='object')return false;
+        const q=apparatus.core.model(next);
+        if(q?.ok!==true)return false; // only a real state of the original Core
+        place(q);
+        if(options.showSelection===false)selection(null,null);
+        else selection(selectSet(options.selected),options.selectedBundle??options.selectedBundleId);
+        retainMeshes();state=next;current=q;rig.visible=requestedVisible;return true;
+      }
+      function setVisible(visible){
+        if(dead)return false;requestedVisible=visible===true;rig.visible=requestedVisible&&!!current;return rig.visible;
+      }
+      function localBounds(){
+        if(dead||!current)return null;
+        rig.updateWorldMatrix(true,true);
+        const det=rig.matrixWorld.determinant();
+        if(!Number.isFinite(det)||det===0)return null;
+        const inv=rig.matrixWorld.clone().invert(),out=new T.Box3().makeEmpty(),m=new T.Matrix4();
+        function take(n){
+          if(!n.visible)return;
+          if(n.isMesh&&n.geometry?.attributes?.position&&n.name!=='soft-background-shadow'){
+            const g=n.geometry;
+            if(!g.boundingBox)g.computeBoundingBox();
+            if(g.boundingBox&&!g.boundingBox.isEmpty())out.union(g.boundingBox.clone().applyMatrix4(m.multiplyMatrices(inv,n.matrixWorld)));
+          }
+          for(const child of n.children)take(child);
+        }
+        // Even a hidden mounted apparatus has a measurable physical local
+        // envelope, without showing its unloaded scene or a fake inventory.
+        for(const child of rig.children)take(child);
+        return out.isEmpty()?null:Object.freeze({min:Object.freeze(out.min.toArray()),max:Object.freeze(out.max.toArray())});
+      }
+      function dispose(){
+        if(dead)return;dead=true;rig.visible=false;rig.removeFromParent();rig.clear();
+        assets.forEach(a=>a.dispose());assets.clear();rods.clear();bundlesNow.clear();looseNow.clear();halos.clear();
+        state=null;current=null;requestedVisible=false;
+      }
+      return Object.freeze({root:rig,applyState,setVisible,localBounds,
+        getState:()=>state,getModel:()=>current,rod:id=>dead?null:rods.get(id)??null,dispose});
     }
     const aim=[0,0,0],shift=new T.Vector3(),forward=new T.Vector3(),p0=new T.Vector3(),
       ray=new T.Raycaster(),ndc=new T.Vector2();
@@ -328,7 +422,7 @@
       cam.lookAt(...aim);cam.updateMatrixWorld(true);
       const m=cam.matrixWorldInverse.elements;
       let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
-      for(const b of fitting)for(const x of [b.x-b.w*.5,b.x+b.w*.5])for(const y of [-1.18,b.y])
+      for(const b of [...fitting,...(o.motionBounds??[])])for(const x of [b.x-b.w*.5,b.x+b.w*.5])for(const y of [-1.18,b.y])
         for(const z of [-b.d*.5,b.d*.5]){
           const a=m[0]*x+m[4]*y+m[8]*z+m[12],v=m[1]*x+m[5]*y+m[9]*z+m[13];
           left=Math.min(left,a);right=Math.max(right,a);bottom=Math.min(bottom,v);top=Math.max(top,v);
@@ -346,7 +440,7 @@
     function render(o={}){
       drawn=false;
       const q=o.model??(o.state?.ok?o.state:root.PlaceValueCore?.model(o.state));
-      if(dead||contextMissing()||q?.ok!==true||!Array.isArray(q.bundles)||!Array.isArray(q.loose))return false;
+      if(dead||moving||contextMissing()||q?.ok!==true||!Array.isArray(q.bundles)||!Array.isArray(q.loose))return false;
       const r=canvas.getBoundingClientRect?.();
       // A retained backing store is not a visible counting surface.
       if(!Number.isFinite(r?.width)||!Number.isFinite(r?.height)||r.width<=0||r.height<=0)return false;
@@ -366,10 +460,133 @@
       drawn=issued&&!contextMissing()&&after?.width===r.width&&after.height===r.height;
       return drawn;
     }
+    const smooth=t=>t*t*(3-2*t);
+    function positions(q){
+      const l=arrangement(q.bundles.length,q.loose.length),out=new Map();
+      q.bundles.forEach((c,i)=>{const a=position(l.bundle,i);c.stickIds.forEach((id,j)=>
+        out.set(id,new T.Vector3(a[0]+(j%5-2)*spacing,a[1]+(Math.floor(j/5)-.5)*spacing,a[2])));});
+      q.loose.forEach((id,i)=>out.set(id,new T.Vector3(...position(l.loose,i))));return out;
+    }
+    function bindings(id,visible){
+      const b=bundlesNow.get(id);
+      if(b)for(const n of b.g.children)if(n!==b.halo&&!n.userData.physicalStick)n.visible=visible;
+    }
+    function restoreArrangement(q){
+      snapshot=null;place(q);
+      for(const id of bundlesNow.keys())bindings(id,true);
+      selection(null,null);drawn=false;
+    }
+    function beginTransfer(before,after,action){
+      if(dead||moving||!drawn||contextMissing()||snapshot!==layoutKey(before)||
+        !before?.ok||!after?.ok||before.total!==after.total||!action?.ok||
+        !['bundle','unbundle'].includes(action.kind)||action.stickIds?.length!==10)return false;
+      const ids=Array.from(action.stickIds),leg=positions(after);
+      if(new Set(ids).size!==10||leg.size!==rods.size||
+        !ids.every(id=>rods.has(id)&&leg.has(id)))return false;
+      const tied=(action.kind==='bundle'?after:before).bundles.find(b=>b.id===action.bundleId);
+      if(!tied||tied.stickIds.some((id,i)=>id!==ids[i]))return false;
+      rig.updateWorldMatrix(true,true);
+      const p=[...rods.values()].map(r=>rig.worldToLocal(r.getWorldPosition(new T.Vector3())));
+      const all=[...p,...leg.values()];
+      const lift=Math.max(...all.map(v=>v.y+R),...fitting.map(b=>b.y))+1.55;
+      const paths=ids.map((id,i)=>({id,rod:rods.get(id),
+        source:rig.worldToLocal(rods.get(id).getWorldPosition(new T.Vector3())),
+        target:leg.get(id),lane:lift+i*(spacing+.095)}));
+      // Start and target rods are the same identities already in this scene.
+      // At the high horizontal phase the real cylinders occupy distinct y
+      // lanes; the ordering keeps the two rows apart during tying/untying.
+      const x0=Math.min(...all.map(v=>v.x))-1.25,x1=Math.max(...all.map(v=>v.x))+1.25;
+      const span=Math.max(...all.map(v=>Math.abs(v.z)))+L*.5+1.35;
+      // Both real tray bounds are part of the camera envelope from the
+      // first flight frame. Switching which rack can receive the sticks
+      // at the high point must not move the teacher's ongoing camera.
+      const targetBounds=Object.values(arrangement(after.bundles.length,after.loose.length)).map(spec=>{
+        const depth=(spec.rows-1)*spec.depthStep+L+1.22;
+        return{x:spec.x,w:spec.width+.82,d:depth+2.13,y:spec.y+(spec.rows-1)*spec.heightStep+.94};
+      });
+      moving={before,after,kind:action.kind,id:action.bundleId,paths,placed:false,
+        bounds:[...fitting.map(v=>({...v})),...targetBounds,{x:(x0+x1)/2,w:x1-x0,d:span*2,y:paths.at(-1).lane+R+.75}]};
+      selection(null,null);
+      if(moving.kind==='unbundle')bindings(moving.id,false);
+      for(const a of paths){
+        flight.add(a.rod);a.rod.position.copy(a.source);
+        Object.assign(a.rod.userData,{kind:'moving',bundleId:null,slot:null});
+      }
+      drawn=false;return true;
+    }
+    function cancelTransfer(){
+      if(!moving)return false;
+      const q=moving.before;moving=null;restoreArrangement(q);return true;
+    }
+    const vec=new T.Vector3(),viewport=new T.Vector4();
+    function drawTransfer(t,o={}){
+      const m=moving;
+      if(!m||dead||contextMissing()||root.document.hidden||canvas.hidden||!Number.isFinite(t))return false;
+      const r=canvas.getBoundingClientRect?.();
+      if(!r||!Number.isFinite(r.width)||!Number.isFinite(r.height)||r.width<=0||r.height<=0)return false;
+      const W=canvas.clientWidth||r.width,H=canvas.clientHeight||r.height,p=Math.min(root.devicePixelRatio||1,W>=860?1.46:1.67);
+      if(w!==W||h!==H||p!==pixels){w=W;h=H;pixels=p;renderer.setPixelRatio(p);renderer.setSize(w,h,false);}
+      t=clamp(t,0,1);const final=t>=1;
+      if(final){restoreArrangement(m.after);}
+      else{
+        if(t>=.68&&!m.placed){
+          // All moving rods are high above the two racks when the layout
+          // adapts to the new counts. Hide the new bindings until rods land.
+          snapshot=null;place(m.after);m.placed=true;
+          if(m.kind==='bundle')bindings(m.id,false);
+          for(const a of m.paths){
+            flight.add(a.rod);
+            Object.assign(a.rod.userData,{kind:'moving',bundleId:null,slot:null});
+          }
+          selection(null,null);
+        }
+        for(const a of m.paths){
+          if(t<.30){const k=smooth(t/.30);vec.set(a.source.x,a.source.y+(a.lane-a.source.y)*k,a.source.z);}
+          else if(t<.68){const k=smooth((t-.30)/.38);vec.set(a.source.x+(a.target.x-a.source.x)*k,a.lane,a.source.z+(a.target.z-a.source.z)*k);}
+          else{const k=smooth((t-.68)/.32);vec.set(a.target.x,a.lane+(a.target.y-a.lane)*k,a.target.z);}
+          a.rod.position.copy(vec);
+        }
+        scene.userData={...scene.userData,transferring:true,total:m.before.total,actualMeshCount:rods.size};
+      }
+      fit({...o,camera:{...(o.camera??{}),allowCrop:false},motionBounds:final?[]:m.bounds});
+      cam.updateMatrixWorld(true);scene.updateMatrixWorld(true);
+      const gl=renderer.getContext?.(),counter=renderer.info?.render?.frame,projection=cam.projectionMatrix.clone(),world=cam.matrixWorld.clone();
+      const surface=()=>{const a=canvas.getBoundingClientRect?.(),v=renderer.getCurrentViewport?.(viewport);
+        return a&&a.left===r.left&&a.top===r.top&&a.width===r.width&&a.height===r.height&&!canvas.hidden&&!root.document.hidden&&
+          renderer.domElement===canvas&&renderer.getContext?.()===gl&&gl?.canvas===canvas&&!gl.isContextLost?.()&&
+          canvas.width===Math.floor(w*pixels)&&canvas.height===Math.floor(h*pixels)&&
+          gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height&&renderer.getPixelRatio?.()===pixels&&
+          renderer.getRenderTarget?.()===null&&renderer.getScissorTest?.()===false&&
+          v&&v.x===0&&v.y===0&&v.z===canvas.width&&v.w===canvas.height&&
+          cam.matrixWorld.equals(world)&&cam.projectionMatrix.equals(projection);
+      };
+      if(!Number.isFinite(counter)||!surface())return false;
+      const seen=new Set(),hooks=[],end=scene.onAfterRender;let sceneEnded=false;
+      for(const a of m.paths){
+        const rod=a.rod,g=rod.geometry,mat=rod.material,mt=rod.matrixWorld.clone(),before=rod.onAfterRender;
+        const hook=function(owner,origin,eye,geometry,material,...rest){
+          before?.call(this,owner,origin,eye,geometry,material,...rest);
+          if(owner===renderer&&origin===scene&&eye===cam&&geometry===g&&material===mat&&rod.geometry===g&&rod.material===mat&&
+             scene.getObjectById(rod.id)===rod&&rod.matrixWorld.equals(mt)&&surface()&&renderer.info.render.frame===counter+1)seen.add(rod);
+        };
+        hooks.push({rod,before,hook});rod.onAfterRender=hook;
+      }
+      const sceneHook=function(owner,origin,eye,...rest){
+        end?.call(this,owner,origin,eye,...rest);
+        sceneEnded=owner===renderer&&origin===scene&&eye===cam&&seen.size===10&&surface()&&renderer.info.render.frame===counter+1;
+      };
+      scene.onAfterRender=sceneHook;
+      try{renderer.render(scene,cam);}catch(_){return false;}
+      finally{if(scene.onAfterRender===sceneHook)scene.onAfterRender=end;for(const h of hooks)if(h.rod.onAfterRender===h.hook)h.rod.onAfterRender=h.before;}
+      if(!sceneEnded||!surface()||renderer.info.render.frame!==counter+1||renderer.info.render.calls<=0)return false;
+      drawn=false;
+      if(final){moving=null;drawn=true;}
+      return true;
+    }
     function isVisible(o){for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;}
     function project(id){
       const n=looseNow.get(id)??bundlesNow.get(id)?.grip;
-      if(!n||!drawn||dead||contextMissing()||!isVisible(n))return null;
+      if(!n||moving||!drawn||dead||contextMissing()||!isVisible(n))return null;
       n.getWorldPosition(p0).project(cam);
       return{x:(p0.x+1)*w*.5,y:(1-p0.y)*h*.5};
     }
@@ -393,7 +610,7 @@
     }
     function pick(x,y){
       const r=canvas.getBoundingClientRect?.();
-      if(!drawn||dead||contextMissing()||!r?.width||!r?.height||!Number.isFinite(x)||!Number.isFinite(y)||
+      if(moving||!drawn||dead||contextMissing()||!r?.width||!r?.height||!Number.isFinite(x)||!Number.isFinite(y)||
         x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
       const hit=intersect(x,y,r);
       if(hit===occupied)return null;
@@ -415,7 +632,14 @@
       dead=true;assets.forEach(a=>a.dispose());assets.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=old??'';
     }
-    return Object.freeze({render,pick,project,destroy});
+    return Object.freeze({render,pick,project,beginTransfer,drawTransfer,cancelTransfer,destroy});
   }
-  return Object.freeze({create,defaults,stickLength:L,stickRadius:R});
+  function createApparatus({THREE=root.THREE,makeCanvas=()=>root.document?.createElement?.('canvas'),
+      core=root.PlaceValueCore,maxAnisotropy=1}={}){
+    if(!THREE?.Group||typeof makeCanvas!=='function'||typeof core?.model!=='function')return null;
+    const assets=new Set(),cap=Number.isFinite(maxAnisotropy)?Math.max(1,Math.min(8,maxAnisotropy)):1;
+    try{return assemble(null,{THREE,makeCanvas,core,maxAnisotropy:cap,assets});}
+    catch(_){assets.forEach(a=>a.dispose?.());assets.clear();return null;}
+  }
+  return Object.freeze({create,createApparatus,defaults,stickLength:L,stickRadius:R});
 });

@@ -268,8 +268,15 @@
       line(x(n),T,x(n),B,'#d6e8e9',.84,'data-water-time-tick="'+n+'"');text(x(n),B+16,n,11,'middle');
     }
     line(L,y(m.p.target),R,y(m.p.target),'#769091',1,'stroke-dasharray="2 3" data-water-target="'+m.p.target+'"');
-    if(eventRequested)line(tEvent,T,tEvent,B,ink.event,2.1,'stroke-opacity=".62" stroke-dasharray="6 4" data-water-disturbance-time="'+m.event+'"');
-    if(m.lines)for(const k of groups){
+    // A teacher can stop precisely at the requested disturbance. Keep
+    // the orange dash visible below the unchanged, coincident purple
+    // cursor. Butt caps in that composite avoid lengthening the dash
+    // into the purple anti-aliased gaps. Distinct times keep the old ink.
+    if(eventRequested){
+      const together=cmp(m.time,m.event)===0;
+      line(tEvent,T,tEvent,B,ink.event,together?4.2:2.1,'stroke-opacity=".62" stroke-dasharray="6 4" '+(together?'stroke-linecap="butt" ':'')+'data-water-disturbance-time="'+m.event+'"');
+    }
+    if(m.lines)for(const k of ['feedback','open']){
       const r=m.lines[k];
       if(r.length<2)continue;
       const d=drawn(r).map((p,i)=>(i?'L':'M')+px(x(p.t))+' '+px(y(p.h))).join(' ');

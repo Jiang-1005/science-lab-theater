@@ -196,8 +196,8 @@
         ends.a?.limit ?? Infinity, ends.b?.limit ?? Infinity);
       // Blend back into the planned arch near each jack, with zero change
       // of tangent at both ends. Keep the crossing and arrow spans intact.
-      const blend = u => {
-        const s = Math.min(1, u*Math.max(2, flat/.62));
+      const blend = (u,end) => {
+        const s = end?.fan ? clamp((u*Math.max(2,flat/.62)-.8)/1.7,0,1) : Math.min(1, u*Math.max(2, flat/.62));
         return 1-s*s*(3-2*s);
       };
       // Smoothstep avoids a kink as the sheath leaves each vertically seated
@@ -209,8 +209,16 @@
           const u = t*t*(3-2*t), ease = 16*t*t*(1-t)*(1-t);
           out.copy(A).addScaledVector(delta,u).addScaledVector(normal,bending*ease)
             .setY(A.y+delta.y*u+4*rise*t*(1-t));
-          if (ends.a) out.addScaledVector(ends.a,blend(u));
-          if (ends.b) out.addScaledVector(ends.b,blend(1-u));
+          // A cluster of four to six same-side classroom leads keeps its
+          // separate molded sleeves before the visual arches converge.
+          const fan=(e,q,s)=>{
+            const b=blend(q,e);
+            if(!e.fan){out.addScaledVector(e,b);return;}
+            const f=clamp(s/.065,0,1),gain=1+1.8*f*f*(3-2*f);
+            out.x+=e.x*b*gain;out.y+=e.y*b;out.z+=e.z*b*gain;
+          };
+          if (ends.a) fan(ends.a,u,t);
+          if (ends.b) fan(ends.b,1-u,1-t);
           return out;
         }
       }

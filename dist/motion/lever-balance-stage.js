@@ -313,7 +313,7 @@
       const collar=block(seat,1.20,.40,1.50,swatch,0,BEAM_Y+.995,0,.134);collar.name='carriage-grip-'+id;
       block(seat,.835,.30,.91,colored,0,BEAM_Y+1.225,0,.099);
       for(const z of [-.42,.42])bolt(seat,0,BEAM_Y+1.224,z,.122);
-      block(hanger,.421,2.29,.338,steel,0,BEAM_Y-.162,0,.071).name='sliding-hanger-stem';
+      block(hanger,.421,2.113,.338,steel,0,BEAM_Y-.0735,0,.071).name='sliding-hanger-stem';
       ring(hanger,.37,.091,swatch,0,BEAM_Y-1.47,0,HALF).name='hanging-eye-'+id;
       // Shape the bow through the open weight eye. Its upper surface
       // carries the eye on the gravity line rather than on the stem.

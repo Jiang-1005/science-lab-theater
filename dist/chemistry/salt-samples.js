@@ -139,15 +139,29 @@
     function render(display,data,rig,width,height,dpr){
       const {position,up}=root.BuoyancyOrbit.pose(rig,[0,0,0],8);
       pose.position.set(...position);pose.up.set(...up);
-      pose.quaternion.setFromRotationMatrix(new T.Matrix4().lookAt(pose.position,new T.Vector3(),pose.up)).invert();
+      const rotation=new T.Matrix4().lookAt(pose.position,new T.Vector3(),pose.up);
+      pose.quaternion.setFromRotationMatrix(rotation).invert();
       const aspect=width/height;
       const half=Math.max(4.35,2.32*aspect);
       camera.left=-half;camera.right=half;camera.top=half/aspect;camera.bottom=-camera.top;
       camera.updateProjectionMatrix();
+      // Enlarge the actual two boxes only as far as their rotated envelopes
+      // fit their own halves of this unchanged parallel comparison view.
+      const m=rotation.makeRotationFromQuaternion(pose.quaternion).elements,
+        {width:boxW,height:boxH,depth:boxD}=box.parameters,
+        extentX=(Math.abs(m[0])*boxW+Math.abs(m[4])*boxH+Math.abs(m[8])*boxD)*.5,
+        extentY=(Math.abs(m[1])*boxW+Math.abs(m[5])*boxH+Math.abs(m[9])*boxD)*.5,
+        inset=Math.min(half,half/aspect)*.02,
+        safe=Math.min((half*.5-inset)/extentX,(half/aspect-inset)/extentY),
+        requested=rig?.zoom||1,
+        // Preserve the old normal/shrinking scale. Map the existing full
+        // zoom input to the safe range so reversing at its end responds.
+        zoom=Math.max(.72,Math.min(safe,requested<=1.04?requested:
+          1.04+(safe-1.04)*Math.min(1,(requested-1.04)/(3.2-1.04))));
       for(const [i,{group,fill}] of cells.entries()){
         group.position.x=(i?1:-1)*half*.5;
         group.quaternion.copy(pose.quaternion);
-        group.scale.setScalar(Math.max(.72,Math.min(1.04,rig?.zoom||1)));
+        group.scale.setScalar(zoom);
         fill(i?data.b:data.a);
       }
       scene.userData={basis:data.basis,gramsPerSymbol:data.step};

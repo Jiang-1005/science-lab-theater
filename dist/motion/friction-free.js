@@ -23,7 +23,7 @@
   function sync(){
     const q=presentedState, k=q.mode==='end'?'end':(recordedWindow?measurement:presentedWindow)?'steady':q.mode==='sliding'?'sliding':'rest';
     const label=bands[k];text('state',dirty?'参数未应用':label);el('state').dataset.kind=dirty?'rest':k;
-    const status=dirty?'参数未应用，保留原读数。':k==='end'?'到达台端，不测摩擦。':q.staticBlocked&&k==='rest'?'在量程内不能启动。':q.mode==='sliding'&&q.pull<.005?'木块在动，但没有可测拉力，不记录。':'';
+    const status=dirty?'参数未应用，保留原读数。':k==='end'?(scene&&vectors&&q.stopReaction < -1e-6?'台端不测摩擦；挡板力朝起点 '+force(-q.stopReaction)+'。':'到达台端，不测摩擦。'):q.staticBlocked&&k==='rest'?'在量程内不能启动。':q.mode==='sliding'&&q.pull<.005?'木块在动，但没有可测拉力，不记录。':'';
     const horizontal=q.pull+q.friction;
     const resultant=vectors&&!dirty&&k!=='end'?'水平合力：'+(horizontal===0?'0.00 N':(horizontal>0?'朝台端 ':'朝起点 ')+force(Math.abs(horizontal))):'';
     text('status',[status,resultant].filter(Boolean).join(' '));
@@ -241,10 +241,27 @@
   function ownsPointer(id){
     try{return viewport.hasPointerCapture?.(id)===true;}catch(_){return false;}
   }
+  // A captured handle is owned by one primary input. Bad packets must
+  // stop at the last integrated legal sample, not start another pull.
+  function pullSample(d,s,ending=false){
+    return Number.isFinite(d.id)&&s?.pointerId===d.id&&s.pointerType===d.source&&
+      ['mouse','pen','touch'].includes(d.source)&&s.isPrimary===true&&
+      [s.clientX,s.clientY].every(Number.isFinite)&&!s.ctrlKey&&!s.metaKey&&!s.altKey&&
+      (ending?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===0||s.button===-1));
+  }
+  function pullPacket(d,e,ending=false){
+    if(!pullSample(d,e,ending))return false;
+    try{
+      const samples=e.getCoalescedEvents?.()??[];
+      return Array.isArray(samples)&&samples.every(s=>pullSample(d,s,ending&&s?.button===0&&s.buttons===0&&
+        s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY));
+    }catch(_){return false;}
+  }
   function pointerStart(e){
     if(e.button!==0||!canPresent()||drag||orbitPointers.size>=2||!Number.isFinite(e.pointerId)||orbitPointers.has(e.pointerId)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
     const p=point(e), hit=scene?(!orbitPointers.size&&scene.pick?.(p.x,p.y)):e.target.closest?.('[data-grip]');
     const pull=hit&&!dirty&&state.mode!=='end';
+    if(pull&&!pullPacket({id:e.pointerId,source:e.pointerType},e))return;
     if(!pull&&(!scene||view!=='orbit'))return;
     // Do not claim a physical or camera gesture before the UA grants capture.
     // Failed capture must leave the current hand, assisted mode and orbit alone.
@@ -252,7 +269,7 @@
     if(!ownsPointer(e.pointerId))return;
     try{viewport.focus({preventScroll:true});}catch(_){}
     if(pull){
-      drag={id:e.pointerId,p,target:state.hand,moved:false};auto=false;syncAuto();retireWindow();scene?.beginDrag?.();
+      drag={id:e.pointerId,source:e.pointerType,p,target:state.hand,moved:false};auto=false;syncAuto();retireWindow();scene?.beginDrag?.();
     }else orbitPointers.set(e.pointerId,p);
     viewport.classList.add('active');e.preventDefault();
   }
@@ -266,6 +283,7 @@
     if(Math.abs(next-target)>1e-10)manual(next);
   }
   function pointerMove(e){
+    if(drag?.id===e.pointerId&&!pullPacket(drag,e)){pauseExperiment();return;}
     const p=point(e);
     if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
     if(drag?.id!==e.pointerId&&!orbitPointers.has(e.pointerId))return;
@@ -302,6 +320,7 @@
       // Normal release matches a range input: accept its last physical
       // coordinate and allow the ongoing solver to settle after release.
       if(drag?.id===id){
+        if(!pullPacket(drag,e,true)){pauseExperiment();return;}
         const p=point(e);if(Number.isFinite(p.x)&&Number.isFinite(p.y))dragTo(p);
       }
       releaseGestures(id);queue();
@@ -360,6 +379,9 @@
   el('auto').addEventListener('click',()=>{if(dirty||!canPresent()||state.mode==='end')return;releaseGestures();auto=!auto;syncAuto();retireWindow();begin();});
   el('reset').addEventListener('click',reinitialize);
   el('vectors').addEventListener('change',e=>{vectors=e.target.checked;lastPlot=-1;queue();});
+  // The folded evidence pane can have zero width. Refit its existing graph
+  // on reveal even when the physics clock is already stopped.
+  el('evidence').addEventListener('toggle',e=>{if(e.target===e.currentTarget&&e.target.open){lastPlot=-1;queue();}});
   el('record').addEventListener('click',record);
   el('clear').addEventListener('click',()=>{
     rows=[];

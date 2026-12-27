@@ -445,6 +445,14 @@
       bore.name='ideal-pore-through-gauge';
       const halfSleeve=.091,guideY=.77;
       sleeve(rack,'diameter-plug-guide',.052,.107,halfSleeve,dark,guideY);
+      // Keep the fixed guide housing and its stop face. A fitted insert
+      // stays concentric with the existing interchangeable thin shaft.
+      const guideSegments=112,entry=.0028,linerRows=[
+        [.041,-halfSleeve],[.052,-halfSleeve],[.052,halfSleeve],
+        [.041,halfSleeve],[.0382,halfSleeve-.007],
+        [.0382,-halfSleeve+.007],[.041,-halfSleeve]
+      ],linerGeo=own(new T.LatheGeometry(linerRows.map(p=>new T.Vector2(...p)),guideSegments));
+      mesh(rack,linerGeo,bright,0,guideY,0).name='diameter-plug-centering-bushing';
       tube(rack,frame,[[outer-.038,0,0],[outer+.075,.16,0],[outer+.084,.54,0],
         [outer-.05,.70,0],[.33,guideY,0],[.103,guideY,0]],.046,24).name='diameter-plug-yoke';
       const plunger=group(rack,'batch-a-diameter-plunger'),plug=mesh(plunger,
@@ -494,6 +502,18 @@
         // their direction. No frame-by-frame tessellation or texture repaint.
         plug.scale.set(g,1,g);plunger.position.y=sample.passes?(guideY+halfSleeve)-(1.555-.051):faceY;
         const sh=Math.min(.036,g*.49,r*.43);shaft.scale.x=shaft.scale.z=sh;
+        // Fit the sleeve to this shaft, not to the calibrated teaching bore.
+        // Retain the original outer ring, axial faces and thumb-stop travel.
+        const linerInner=sh+Math.min(.0035,Math.max(.00065,sh*.10)),
+          linerPosition=linerGeo.attributes.position;
+        for(let j=0;j<=guideSegments;j++){
+          const th=j*TAU/guideSegments,si=Math.sin(th),co=Math.cos(th),i=j*linerRows.length;
+          for(const k of [0,3,4,5,6]){
+            const rad=linerInner+([0,3,6].includes(k)?entry:0);
+            linerPosition.setXYZ(i+k,rad*si,linerRows[k][1],rad*co);
+          }
+        }
+        linerPosition.needsUpdate=true;
         const c=legends.image.getContext('2d');
         c.fillStyle='#25463f';c.fillRect(0,0,384,112);
         const heading=chosen?sample.id.toUpperCase()+' 批 · '+({smaller:'小于孔，通过',equal:'等孔径，截留',larger:'大于孔，截留'})[sample.relation]:'A 批等径量规';
@@ -733,10 +753,46 @@
           idx.push(k,l,k+skin,l,l+skin,k+skin);
         }
       }
+      // The floor clip collapses part of both bore skins into the
+      // same plane. Replace only that coincident patch by its original
+      // annular material boundary. Reuse every vertex and boundary edge,
+      // including the mouth's end rim; the glass floor remains the floor.
+      let draw=idx;
+      if(inside){
+        const flat=[],keep=[],onFloor=i=>verts[i*3+1]===lineFloor;
+        for(let i=0;i<idx.length;i+=3){
+          const tri=idx.slice(i,i+3);
+          (tri.every(onFloor)?flat:keep).push(...tri);
+        }
+        function boundary(faces){
+          const edges=new Map(),key=(a,b)=>a<b?a+':'+b:b+':'+a;
+          for(let i=0;i<faces.length;i+=3)for(let j=0;j<3;j++){
+            const a=faces[i+j],b=faces[i+(j+1)%3],k=key(a,b),prior=edges.get(k);
+            if(prior){
+              if(prior.length!==2||prior[0]!==b||prior[1]!==a)return null;
+              edges.set(k,[]);
+            }else edges.set(k,[a,b]);
+          }
+          return new Map([...edges.values()].filter(e=>e.length).map(e=>e));
+        }
+        const border=boundary(flat),loop=[];
+        if(border&&border.size>=3){
+          let i=border.keys().next().value;
+          while(border.has(i)&&!loop.includes(i)){loop.push(i);i=border.get(i);}
+          if(i===loop[0]&&loop.length===border.size){
+            const contour=loop.map(i=>new T.Vector2(Math.fround(verts[3*i]),Math.fround(verts[3*i+2])));
+            const triangles=T.ShapeUtils.triangulateShape(contour,[]),patch=triangles.flatMap(t=>t.map(i=>loop[i]));
+            const test=boundary(patch),reverse=test?.get(loop[0])===loop.at(-1);
+            if(reverse)for(let i=0;i<patch.length;i+=3)[patch[i+1],patch[i+2]]=[patch[i+2],patch[i+1]];
+            const closed=boundary(patch),same=closed&&closed.size===border.size&&[...border].every(([a,b])=>closed.get(a)===b);
+            if(same)draw=keep.concat(patch);
+          }
+        }
+      }
       const geom=own(new T.BufferGeometry());
       geom.setAttribute('position',new T.Float32BufferAttribute(verts,3));
       geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-      geom.setIndex(idx);geom.computeVertexNormals();
+      geom.setIndex(draw);geom.computeVertexNormals();
       return geom;
     }
     const tint=texture(8,128,(c,w,h)=>{

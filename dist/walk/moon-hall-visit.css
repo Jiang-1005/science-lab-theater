@@ -1,0 +1,8 @@
+/* Native Moon mode uses the existing viewport and same control host.
+ * Free/high-side panels are measured before the actual camera fit. */
+main[data-moon-hall-view] #live-bench-anchor{left:50%;bottom:8px;width:min(560px,calc(100% - 16px));transform:translateX(-50%);pointer-events:none}
+main[data-moon-hall-view] #live-bench-anchor>.moon-hall-controls{pointer-events:auto}
+main[data-moon-hall-view] .touch-controls,main[data-moon-hall-view] .movement,main[data-moon-hall-view] .keys,main[data-moon-hall-view]>.statusWidget{visibility:hidden!important}
+main[data-moon-hall-view] #live-bench-anchor>.moon-hall-controls{max-height:min(320px,calc(100vh - 200px));overflow:auto;overscroll-behavior:contain}
+@media(max-width:650px){main[data-moon-hall-view] #live-bench-anchor{bottom:6px}
+ main[data-moon-hall-view] #live-bench-anchor>.moon-hall-controls{max-height:min(44vh,calc(100vh - 160px))}}

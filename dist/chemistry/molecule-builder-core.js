@@ -346,7 +346,7 @@
               });
             }
           }
-        }else if(num>=6&&atoms.every(a=>a.element==='C')&&pairSome(crossesOutsideBall)){
+        }else if(num>=5&&atoms.every(a=>a.element==='C')&&pairSome(crossesOutsideBall)){
           // Only two all-single carbon rings sharing one real edge. Remove
           // that shared segment temporarily to follow the outer perimeter;
           // it becomes the one interior chord, never another connection.
@@ -365,9 +365,113 @@
                 prev=here;here=next;
               }while(here!==u&&here!==undefined&&sequence.length<num);
               const split=sequence.indexOf(v);
-              if(here===u&&sequence.length===num&&new Set(sequence).size===num&&split>=3&&num-split>=3)
+              // The five-carbon triangle and quadrilateral have respective
+              // perimeter arcs of two and three edges across the shared bond.
+              // Keep the existing larger-ring condition and every clean draft.
+              const separatedRings=num===5?split>=2&&num-split>=2:split>=3&&num-split>=3;
+              if(here===u&&sequence.length===num&&new Set(sequence).size===num&&separatedRings)
                 assign(sequence);
+            }else if(num===7){
+              // Three internally disjoint single-bond paths of lengths
+              // 2, 3, 3 between nonadjacent carbon junctions. A topology
+              // sketch only: the middle path and the two outer paths must
+              // not draw false junctions. No conformation or angle implied.
+              const paths=[],seen=new Set([u,v]);let valid=true;
+              for(const start of links[u]){
+                const path=[];let prev=u,here=start;
+                while(here!==v&&here!==undefined&&!seen.has(here)&&links[here].length===2){
+                  path.push(here);seen.add(here);
+                  const next=links[here].find(j=>j!==prev);prev=here;here=next;
+                }
+                if(here!==v){valid=false;break;}
+                paths.push(path);
+              }
+              if(valid&&seen.size===num&&paths.map(p=>p.length).sort().join(',')==='1,2,2'){
+                const middle=paths.find(p=>p.length===1)[0],outside=paths.filter(p=>p.length===2);
+                const dx=points[v][0]-points[u][0],dy=points[v][1]-points[u][1],length=Math.hypot(dx,dy),
+                  x=dx/length,y=dy/length;
+                const sideScore=p=>p.reduce((sum,i)=>sum-y*points[i][0]+x*points[i][1],0);
+                outside.sort((a,b)=>sideScore(b)-sideScore(a)||a[0]-b[0]);
+                const place=(i,h,k)=>{points[i]=[x*h-y*k,y*h+x*k,0];};
+                place(u,-1.25,0);place(v,1.25,0);place(middle,0,0);
+                outside.forEach((path,j)=>{
+                  const side=j===0?1:-1;
+                  place(path[0],-.55,side*1.22);place(path[1],.55,side*1.22);
+                });
+              }
             }
+          }
+        }
+      }
+    }
+    // One terminal branch on a 5–7 member all-carbon draft ring, with at
+    // most one double ring edge. Creation-order slots can weld unrelated
+    // shafts or let two incident shafts meet outside their shared ball.
+    // This is a graph layout only: no bond angles, lengths or molecule match.
+    if(groups.length===1&&num>=6&&atoms.every(a=>a.element==='C')){
+      const links=matrix.map(row=>row.flatMap((n,i)=>n?[i]:[])),
+        leaves=links.flatMap((ns,i)=>ns.length===1?[i]:[]),hubs=links.flatMap((ns,i)=>ns.length===3?[i]:[]);
+      const edges=[];matrix.forEach((row,i)=>row.forEach((n,j)=>{if(n&&i<j)edges.push([i,j,n]);}));
+      if(leaves.length===1&&hubs.length===1&&links[leaves[0]][0]===hubs[0]&&
+          matrix[leaves[0]][hubs[0]]===1&&links.every(ns=>ns.length>=1&&ns.length<=3)&&
+          edges.length===num&&edges.every(e=>e[2]<=2)&&edges.filter(e=>e[2]===2).length<=1){
+        const leaf=leaves[0],hub=hubs[0],sub=(a,b)=>a.map((x,i)=>x-b[i]),add=(a,b,t=1)=>a.map((x,i)=>x+b[i]*t),
+          dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),dist=(a,b)=>Math.hypot(...sub(a,b)),unit=a=>a.map(x=>x/Math.hypot(...a)),
+          cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+        // Use an interior witness in the stage's actual finite cylinders,
+        // with its original inset and inscribed faceting radius. Do not
+        // rearrange a draft just because two screen projections intersect.
+        let ratio=1;
+        for(let i=0;i<num;i++)for(let j=i+1;j<num;j++)ratio=Math.min(ratio,dist(points[i],points[j])*.795/.77);
+        const R=.385*ratio,ref=[Math.sin(340*Math.PI/180)*Math.cos(17*Math.PI/180),Math.sin(17*Math.PI/180),
+          Math.cos(340*Math.PI/180)*Math.cos(17*Math.PI/180)],rods=[];
+        for(const [i,j,order] of edges){
+          const u=unit(sub(points[j],points[i])),n=unit(cross(u,ref)),rad=R*(order===1?.278:.175);
+          for(const offset of order===1?[0]:[-.367*R,.367*R]){
+            const inset=Math.min(Math.sqrt(R*R-offset*offset)*.859,Math.sqrt(Math.max(0,(.99*R)**2-(Math.abs(offset)+rad)**2))),
+              a=add(add(points[i],n,offset),u,inset),b=add(add(points[j],n,offset),u,-inset);
+            rods.push({i,j,a,b,u,len:dist(a,b),r:rad*Math.cos(Math.PI/32)*.999});
+          }
+        }
+        const nearest=(r,p)=>add(r.a,r.u,Math.max(0,Math.min(r.len,dot(sub(p,r.a),r.u)))),
+          inside=(r,p)=>{const t=dot(sub(p,r.a),r.u);return t>1e-5&&t<r.len-1e-5&&dist(p,add(r.a,r.u,t))<r.r-1e-5;},
+          containsBoth=(a,b,p)=>inside(a,p)&&inside(b,p)&&points.every(y=>dist(p,y)>R*1.005),
+          witness=(a,b,p,q)=>containsBoth(a,b,add(p,sub(q,p),a.r/(a.r+b.r)));
+        const overlap=(a,b)=>{
+          if(a.i===b.i&&a.j===b.j)return false;
+          const uv=dot(a.u,b.u),v=sub(a.a,b.a),den=1-uv*uv;
+          if(den>1e-10){
+            const x=(uv*dot(b.u,v)-dot(a.u,v))/den,y=(dot(b.u,v)-uv*dot(a.u,v))/den;
+            if(witness(a,b,add(a.a,a.u,x),add(b.a,b.u,y)))return true;
+          }
+          // An incident overlap may begin outside the shared ball even
+          // though its nearest axes meet inside. Sample its short collar.
+          const shared=[a.i,a.j].find(i=>i===b.i||i===b.j);
+          if(shared!==undefined)for(const [p,q] of [[a,b],[b,a]]){
+            const t=dot(sub(points[shared],p.a),p.u),sign=shared===p.i?1:-1;
+            const lateral=[-p.u[1],p.u[0],0];
+            for(let k=0;k<=76;k++){
+              const x=add(p.a,p.u,t+sign*R*(.90+k*.02));
+              if(witness(p,q,x,nearest(q,x)))return true;
+              for(const side of [-1,1])if(containsBoth(p,q,add(x,lateral,side*p.r*.997)))return true;
+            }
+          }
+          return false;
+        };
+        if(rods.some((a,i)=>rods.slice(i+1).some(b=>overlap(a,b)))){
+          const ring=[],walk=new Set();let here=hub,prev=leaf;
+          while(here!==undefined&&!walk.has(here)){
+            walk.add(here);ring.push(here);
+            const next=links[here].find(j=>j!==prev&&j!==leaf);prev=here;here=next;
+          }
+          if(here===hub&&ring.length===num-1){
+            // Use the broad horizontal side of the existing diagram, with
+            // the terminal branch outside the ring. The creation slots and
+            // cyclic order fix the orientation independently of bond order.
+            const phase=hub*2*Math.PI/num-Math.PI/2,nextPhase=ring[1]*2*Math.PI/num-Math.PI/2,
+              side=Math.cos(phase)<-1e-8?-1:1,direction=Math.sin(nextPhase-phase)<-1e-8?-1:1;
+            ring.forEach((i,j)=>{const t=(side>0?0:Math.PI)+direction*j*2*Math.PI/ring.length;points[i]=[radius*Math.cos(t),radius*Math.sin(t),0];});
+            points[leaf]=[side*(radius+1.20),0,0];
           }
         }
       }

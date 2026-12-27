@@ -279,13 +279,30 @@
         };
         markers=result.markers;
       }else if(b.annotation){
+        // An enabled session can start with just one visible structure.
+        // Acquire only a kind that has never had an anchor. A previously
+        // identified nucleus or wall remains that same specimen point
+        // even while it is out of view or the image is not readable.
         const nucleus=b.annotation.nucleus;
-        if(nucleus&&result.retained){
+        if(!nucleus){
+          const first=result.markers.find(m=>m.kind==='nucleus');
+          if(first){
+            b.annotation.nucleus={file:first.file,row:first.row,
+              x:fx-(first.x-d/2)*pitch,y:fy+(first.y-d/2)*pitch};
+            markers.push(first);
+          }
+        }else if(result.retained){
           const x=(fx-nucleus.x)/pitch,y=(nucleus.y-fy)/pitch;
           if(x*x+y*y<d*d*.16)markers.push({kind:'nucleus',x:d/2+x,y:d/2+y});
         }
         const wall=b.annotation.wall;
-        if(wall){
+        if(!wall){
+          const first=result.markers.find(m=>m.kind==='wall');
+          if(first){
+            b.annotation.wall={x:fx-(first.x-d/2)*pitch,y:fy+(first.y-d/2)*pitch};
+            markers.push(first);
+          }
+        }else{
           const x=(fx-wall.x)/pitch,y=(wall.y-fy)/pitch;
           if(x*x+y*y<d*d*.16)markers.push({kind:'wall',x:d/2+x,y:d/2+y});
         }

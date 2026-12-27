@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
@@ -14,6 +15,22 @@ function files(folder) {
   });
 }
 const paths = files(root);
+// The science campus must be discoverable from the teaching landing page,
+// and every content-addressed walk bundle must be referenced by its true digest.
+const home = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+for (const href of ['walk/index.html', 'plaza/index.html']) {
+  assert(home.includes('href="' + href + '"'), 'missing homepage access to ' + href);
+  assert(fs.existsSync(path.join(root, href)), 'missing local route ' + href);
+}
+const walkHtml = fs.readFileSync(path.join(root, 'walk/index.html'), 'utf8');
+const bootRefs = [...walkHtml.matchAll(/src="\.\/walk-bootstrap-([a-f0-9]{16})\.js"/g)];
+assert.equal(bootRefs.length, 1, 'one exact deferred walk bootstrap expected');
+const boot = 'walk-bootstrap-' + bootRefs[0][1] + '.js';
+const matches = fs.readdirSync(path.join(root, 'walk')).filter(n => /^walk-bootstrap-[a-f0-9]{16}\.js$/.test(n));
+assert.deepEqual(matches, [boot], 'obsolete bootstrap must not be present in release');
+const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'walk', boot))).digest('hex');
+assert.equal(digest.slice(0,16), bootRefs[0][1], 'walk bootstrap name must match content');
+console.log('Homepage routes and content-addressed walk bootstrap verified.');
 const scripts = paths.filter(p => /\.(c?js)$/.test(p));
 for (const p of scripts) {
   // All bundled runtime scripts use classic JS/CJS wrappers. This checks syntax, not browser execution.

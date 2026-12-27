@@ -49,7 +49,9 @@
     const el=(tag,text)=>{const n=d.createElement(tag);if(text)n.textContent=text;return n;};
     const element=el('section');element.hidden=true;element.className='digestive-hall-controls';element.setAttribute('aria-label','消化道操作');
     const head=el('div');head.className='digestive-hall-head';
-    const s=el('span','食团在');s.className='digestive-hall-label';
+    // Reuse the existing title cell; no extra teaching toolbar or timer.
+    const s=el('button','播放');s.type='button';s.className='digestive-hall-label digestive-hall-play';s.disabled=true;
+    s.addEventListener('click',()=>{if(!s.disabled)onAction('digestive-play');});
     const organ=el('strong');organ.setAttribute('role','status');
     head.append(s,organ);
     const slider=el('input');slider.type='range';slider.min='0';slider.max='10000';slider.step='1';slider.value='0';
@@ -102,6 +104,22 @@
     head.append(choose);element.append(head,scrub||slider,row,feedback);parent.append(element);
     const scopeLargeType=largeTypeScope(parent,element);
     const assign=(n,v)=>{if(n.textContent!==v)n.textContent=v;};
+    let playAvailable=false,playing=false,progress=0;
+    function paintPlayback(){
+      const replay=progress===1,text=playing?'暂停':replay?'重播':'播放',
+       aria=playing?'暂停食团路线演示':replay?'从口腔重播食团路线（非真实消化时长）':'连续演示食团路线（非真实消化时长）';
+      assign(s,text);if(s.disabled===playAvailable)s.disabled=!playAvailable;
+      if(s.getAttribute('aria-label')!==aria)s.setAttribute('aria-label',aria);
+      if(s.getAttribute('aria-pressed')!==String(playing))s.setAttribute('aria-pressed',String(playing));
+      if(s.title!==aria)s.title=aria;
+    }
+    function setPlayback(available,running){playAvailable=available===true;playing=running===true;paintPlayback();}
+    paintPlayback();
+    element.addEventListener('keydown',e=>{
+      if(playing&&e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+        onAction('digestive-play');
+      }
+    });
     let day=null;
     function setDayShadowAvailable(show){
       show=show===true&&!element.hidden;
@@ -115,7 +133,7 @@
     }
     function setVisible(show){
       if(!show){
-        setDayShadowAvailable(false);setRear(false);setBolus(false);
+        setDayShadowAvailable(false);setRear(false);setBolus(false);setPlayback(false,false);
         choose.open=false;
         if(element.contains(d.activeElement))onExitFocus?.();
       }
@@ -124,6 +142,7 @@
     }
     function update(state){
       if(!state||!Number.isFinite(state.t)||state.t<0||state.t>1)return;
+      progress=state.t;paintPlayback();
       const name=state.t===1?'消化道出口':labels.get(state.organId)||'';
       assign(organ,name);
       if(slider.value!==tick(state.t))slider.value=tick(state.t);
@@ -135,7 +154,7 @@
       const comment=state.comment||'';
       assign(feedback,comment);feedback.hidden=!comment;
     }
-    return Object.freeze({element,setVisible,update,setDayShadowAvailable,setRear,setBolus});
+    return Object.freeze({element,setVisible,update,setDayShadowAvailable,setRear,setBolus,setPlayback});
   }
   return Object.freeze({build});
 });

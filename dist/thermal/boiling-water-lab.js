@@ -397,6 +397,9 @@
   canvas.addEventListener('pointerdown',e=>{
     if(dialPress){if(e.pointerId!==dialPress.key){endDial(false);drawScene();}return;}
     if(e.button!==0||e.isPrimary===false||Number.isFinite(e.buttons)&&e.buttons!==1||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    // Scrolling moves an otherwise idle canvas. Submit once at its new
+    // origin before a fresh press, never during a captured dial gesture.
+    if(!frame&&!pageAway&&!document.hidden&&!canvas.hidden&&stage?.originMoved?.(q))drawScene();
     const hit=pick(e);if(!hit)return;
     controls?.cancel?.();canvas.focus?.({preventScroll:true});
     dialPress={key:e.pointerId,id:hit.id,prep:!dialFocus,start:[e.clientX,e.clientY],q,travel:0,preview:dialFocus?hit.w:null,

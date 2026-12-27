@@ -43,6 +43,43 @@
     }
     const geom={round:unitBox(),box:new T.BoxGeometry(1,1,1),post:new T.CylinderGeometry(.5,.5,1,20),
       screw:new T.CylinderGeometry(.5,.5,1,12),washer:new T.TorusGeometry(.42,.08,7,20),saddle:unitSaddle()};
+    // Preserve every original bevel/back triangle, replacing only the front
+    // cap with five shallow blind cosmetic grooves. The dark floor is part of
+    // the same closed panel; the cabinet behind it remains a solid model.
+    function ventPanel(){
+      const a=geom.round.attributes.position,out=[],byPoint=new Map();
+      for(let i=0;i<a.count;i+=3){
+        const p=[0,1,2].map(j=>[a.getX(i+j),a.getY(i+j),a.getZ(i+j)]);
+        if(p.every(v=>Math.abs(v[2]-.5)<1e-7)){
+          for(const [x,y] of p)byPoint.set(x+','+y,new T.Vector2(x,y));
+        }else out.push(...p.flat());
+      }
+      const outline=[...byPoint.values()].sort((u,v)=>Math.atan2(u.y,u.x)-Math.atan2(v.y,v.x));
+      const loops=Array.from({length:5},(_,i)=>outline.map(p=>new T.Vector2((i-2)*.091/.52+p.x*.103,p.y*.585)));
+      const xyz=(p,z)=>[p.x,p.y,z];
+      const fill=(border,holes,z)=>{const pts=[...border,...holes.flat()];
+        for(const [i,j,k] of T.ShapeUtils.triangulateShape(border.slice(),holes.map(h=>h.slice()))){
+          const a=pts[i],b=pts[j],c=pts[k],cross=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+          const tri=cross>0?[a,b,c]:[a,c,b];out.push(...tri.flatMap(p=>xyz(p,z)));
+        }
+      };
+      const wall=(top,bottom,hi,lo)=>{for(let i=0;i<top.length;i++){
+        const j=(i+1)%top.length;
+        out.push(...xyz(top[i],hi),...xyz(top[j],hi),...xyz(bottom[j],lo),
+          ...xyz(top[i],hi),...xyz(bottom[j],lo),...xyz(bottom[i],lo));
+      }};
+      fill(outline,loops,.5);
+      const recessed=loops.map((loop,i)=>loop.map(p=>new T.Vector2((i-2)*.091/.52+(p.x-(i-2)*.091/.52)*.91,p.y*.94)));
+      const darkStart=out.length/3;
+      loops.forEach((loop,i)=>wall(loop,recessed[i],.5,.32));
+      recessed.forEach(loop=>{wall(loop,loop,.32,.06);fill(loop,[],.06);});
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(out,3));
+      g.addGroup(0,darkStart,0);g.addGroup(darkStart,out.length/3-darkStart,1);
+      g.computeVertexNormals();g.computeBoundingSphere();
+      return g;
+    }
+    geom.vent=ventPanel();
     // Retain the original engraved +/- stencil widths. Fold that ink
     // onto the actual faceted upper surface of the existing round shroud;
     // a flat raised block over a curved casing was floating off its housing.
@@ -151,14 +188,13 @@
         const screw=cylinder('source-recessed-bottom-fastener',ink.metal,device,a*.64,bottom-.016,b*.69,Math.min(.038,width*.03),.012,false,geom.screw);
         flat('source-captive-fastener-slot',ink.inset,screw,0,-.52,0,.66,.069,.155,false);
       }
-      // A few recessed grilles drawn as physical channels in a narrow panel,
-      // not a texture that goes blank on the rear of the instrument.
+      // Actual blind channels on both faces of the same virtual housing.
+      // Reversing the symmetric panel puts its recesses outward on each side.
       for(const z of [-1,+1]){
         const h=.135*s+.015;
-        round(z<0?'source-rear-vent-panel':'source-front-vent-panel',ink.seam,device,0,top-.245,z*(depth/2+.004),width*.52,h,plate);
-        for(let i=-2;i<=2;i++){
-          round('source-recessed-vent',ink.dark,device,i*width*.091,top-.245,z*(depth/2+plate*.71),width*.052,h*.57,plate*.60,false);
-        }
+        const q=makeMesh(z<0?'source-rear-vent-panel':'source-front-vent-panel',geom.vent,[ink.seam,ink.dark],
+          device,0,top-.245,z*(depth/2+.004),width*.52,h,plate);
+        if(z<0)q.rotation.y=Math.PI;
       }
       // Fasteners are visible from either shoulder. They are not controls.
       for(const x of [-1,+1]){
@@ -215,6 +251,15 @@
         const symbol=new T.Mesh(positive?geom.positiveInk:geom.negativeInk,ink.legend);
         symbol.name='source-polarity-symbol-'+key;symbol.scale.setScalar(r);
         symbol.userData.text=positive?'+':'-';stamp.add(symbol);
+
+        // The wiring handles can cover the curved terminal print from above.
+        // Repeat each polarity in enamel on its own side of the cabinet roof.
+        const span=Math.min(width*.18,depth*.28),stroke=span*.30;
+        const x=dir*Math.max(width*.14,mw/2+stroke*.8),z=-side*depth*.15;
+        const mark=(dz,w,d)=>flat('source-case-polarity-'+key,positive?ink.plusDark:ink.minusDark,
+          device,x,top+.001,z+dz,w,.002,d,false);
+        mark(0,span,stroke);
+        if(positive)for(const end of [-1,1])mark(end*(span+stroke)/4,stroke,(span-stroke)/2);
       }
       owned.add(device);
       return device;

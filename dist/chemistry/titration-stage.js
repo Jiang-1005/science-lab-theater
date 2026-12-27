@@ -129,9 +129,9 @@
       if(!rings.has(key))rings.set(key,keep(new T.TorusGeometry(r,t,12,N)));
       const n=mesh(p,rings.get(key),m,id,x,y,z);n.rotation.x=-H;return n;
     }
+    const bandOffset=.082,bandHalf=.030;
     function buretteClamp(p,id,r,t,m,y){
-      if(!mounted)return ring(p,id,r,t,m,0,y);
-      const key='native-clamp:'+r+':'+t;
+      const key='clamp:'+r+':'+t;
       if(!rings.has(key)){
         // The side and rear bearings still take the real bracket load.
         // Leave the frontal, eye-level sector open; do not hide a whole
@@ -139,15 +139,31 @@
         // Cut along the original angular grid so the surviving cushion
         // vertices seat on exactly the same original glass facets.
         const step=TAU/N,gap=Math.ceil(N*70/360),start=N*.75+gap,length=N-2*gap,cols=length+1,radial=12,
-          shell=new T.TorusGeometry(r,t,radial,N),pos=shell.getAttribute('position'),normal=shell.getAttribute('normal'),
+          shell=mounted?new T.TorusGeometry(r,t,radial,N):null,
+          pos=shell?.getAttribute('position'),normal=shell?.getAttribute('normal'),
           ps=[],ns=[],tex=[],idx=[];
-        for(let j=0;j<=radial;j++)for(let i=0;i<=length;i++){
-          const at=j*(N+1)+(start+i)%N;
-          ps.push(pos.getX(at),pos.getY(at),pos.getZ(at));ns.push(normal.getX(at),normal.getY(at),normal.getZ(at));
-          tex.push(i/length,j/radial);
-          if(j>0&&i>0){
-            const a=cols*j+i-1,b=a-cols,c=b+1,d=a+1;
-            idx.push(a,b,d,b,c,d);
+        // Studio: a broad, flat bearing on the glass with a steel band
+        // seated against its underside. Three samples round each corner.
+        const band=id==='burette-retaining-band',fillet=band ? .009 : .014,
+          lo=band?-bandHalf:bandHalf-bandOffset,hi=band?bandHalf:.077;
+        for(let j=0;j<=radial;j++){
+          const corner=Math.floor(j/3)%4,a=(corner+(j%3)/2)*H,dr=Math.cos(a),dz=Math.sin(a),
+            radius=r+(corner===0||corner===3?1:-1)*(t-fillet)+fillet*dr,
+            height=(corner<2?hi-fillet:lo+fillet)+fillet*dz;
+          for(let i=0;i<=length;i++){
+            const column=(start+i)%N;
+            if(mounted){
+              const at=j*(N+1)+column;
+              ps.push(pos.getX(at),pos.getY(at),pos.getZ(at));ns.push(normal.getX(at),normal.getY(at),normal.getZ(at));
+            }else{
+              const c=Math.cos(column*step),s=Math.sin(column*step);
+              ps.push(radius*c,radius*s,height);ns.push(dr*c,dr*s,dz);
+            }
+            tex.push(i/length,j/radial);
+            if(j>0&&i>0){
+              const a=cols*j+i-1,b=a-cols,c=b+1,d=a+1;
+              idx.push(a,b,d,b,c,d);
+            }
           }
         }
         for(const side of [0,1]){
@@ -161,7 +177,7 @@
             if(side)idx.push(k,next,cur);else idx.push(k,cur,next);
           }
         }
-        shell.dispose();
+        shell?.dispose();
         const g=new T.BufferGeometry();
         g.setAttribute('position',new T.Float32BufferAttribute(ps,3));
         g.setAttribute('normal',new T.Float32BufferAttribute(ns,3));
@@ -265,9 +281,8 @@
     rod(rack,'stand-base-porcelain',1.16,.299,ceramic,0,.266);
     rod(rack,'stand-post-socket',.514,.410,jade,0,.55);
     rod(rack,'stand-stainless-post',.136,BTOP-.14,steel,0,(BTOP+.42)/2);
-    // Standalone studio optical sections retain their original hardware
-    // visibility rule. Native classroom clamps instead have a real front
-    // opening while the rear and side supports remain on the apparatus.
+    // Both full views have an open sight sector. Only the optical
+    // sections isolate the glass and liquid from the supports.
     const holders=[rack];
     function showHolders(enabled){for(const part of holders)part.visible=enabled;}
     for(const y of [16.14,21.64]){
@@ -287,8 +302,8 @@
       // Keep the outside seat and height. The compressed cushion must
       // bear on the glass (BR + .143), not cut into it. Local Z is up.
       const yoke=buretteClamp(pipe,'burette-cushion-yoke',BR+.1935,.0505,dark,y);
-      yoke.scale.z=.077/.0505;
-      holders.push(yoke,buretteClamp(pipe,'burette-retaining-band',BR+.196,.033,steel,y-.082));
+      if(mounted)yoke.scale.z=.077/.0505;
+      holders.push(yoke,buretteClamp(pipe,'burette-retaining-band',BR+.196,.033,steel,y-bandOffset));
       // Connect the fixed scale through its middle, clear of both sliders.
       holders.push(prism(pipe,'burette-scale-lug',.102,.08,.04,steel,1.374,y,.158));
     }
@@ -297,7 +312,7 @@
     // left an open annular path around the outlet, beside the central bore.
     const jointY=BOTTOM-.705,innerSeat=[.14,jointY],outerSeat=[.222,jointY];
     const tubeWall=lathe(pipe,'burette-wall',[innerSeat,[.288,BOTTOM-.52],[.60,BOTTOM-.355],
-      [BR-.055,BOTTOM-.176],[BR,BOTTOM+(mounted ? .075 : BDISH)],[BR,BTOP-.095],[BR+.025,BTOP-.018],[BR+.075,BTOP+.021],
+      [BR-.055,BOTTOM-.176],[BR,BOTTOM+BDISH],[BR,BTOP-.095],[BR+.025,BTOP-.018],[BR+.075,BTOP+.021],
       [BR+.135,BTOP-.026],[BR+.162,BTOP-.110],[BR+.143,BTOP-.205],
       [BR+.143,BOTTOM+.030],[BR+.097,BOTTOM-.19],[.711,BOTTOM-.382],
       [.403,BOTTOM-.56],outerSeat],glass);
@@ -397,9 +412,9 @@
     // A primed outlet stays wet; its static stock never enters the numeric
     // ledger. Only its plug-shaped parcel turns, on the original rotor.
     // Open-ended skins meet without painting a false air/liquid interface.
-    // The native hall keeps its independent, previously audited presentation.
+    // Both native views reuse this same primed schematic stock.
     let reserve=null,turningWet=null,closedWetFaces=null,rangeEndSurface=null;
-    if(!mounted){
+    {
       reserve=group(pipe,'liquid-below-last-graduation');
       const tubeCell=(name,rows,parent=reserve)=>{
         const ps=[],idx=[];
@@ -456,10 +471,11 @@
       [FN+.171,NECK_TOP-.035],[FN+.144,NECK_TOP-.130],[FN+.143,SHOULDER],
       [FR-.012,FB+.390],[FR+.114,FB+.019],[FR+.065,FB-.196],
       [FR-.010,FB-.273],[FR,FB]],glass);fWall.renderOrder=12;
-    // The receiving flask is one piece of glass: no inner, sealed heel
-    // floating beneath its liquid floor. Keep the native hall's old mesh,
-    // and keep the same calibrated inner cone, outer foot and shared rim.
-    if(!mounted){
+    // The same physical receiving flask serves the standalone and the
+    // mounted classroom view. Both use one contiguous glass heel, not an
+    // interior return wall and an overlapping second exterior sleeve.
+    // The calibrated inner cone, outer foot and shared rim remain unchanged.
+    {
       const g=fWall.geometry,slots=g.parameters.points.length-1,strip=slots*6,
         indices=g.getIndex().array,open=[];
       // Omit the legacy closing strip from the outside heel back through
@@ -468,11 +484,9 @@
       for(let i=0;i<N;i++)open.push(...indices.subarray(i*strip,(i+1)*strip-6));
       g.setIndex(open);
     }
-    const floorSection=mounted?[[0,FB-.275],[FR-.011,FB-.275],[FR+.069,FB-.187],
-      [FR+.074,FB-.074],[FR,FB],[0,FB]]:
-      [[FR-.010,FB-.273],[FR-.011,FB-.275],[0,FB-.275],[0,FB],[FR,FB]];
+    const floorSection=[[FR-.010,FB-.273],[FR-.011,FB-.275],[0,FB-.275],[0,FB],[FR,FB]];
     const fFloor=lathe(flask,'flask-clear-bottom',floorSection,floorGlass);fFloor.renderOrder=10;
-    if(!mounted){
+    {
       // One glancing highlight along the actual pressed outer bevel, not a
       // ghost highlight from the deleted return wall. The zero-radius link
       // between the two floor centres has no area and contributes no normal.
@@ -740,7 +754,9 @@
         visibleH=Math.max(He*.78,He-cardSpace-14),visibleW=mainWidth*.91,
         base=Math.max((r-l)*He/(2*visibleW),(t-b)*He/(2*visibleH),1.5),
         safe=Math.max((r-l)/(2*aspect*.970),(t-b)*He/(2*(visibleH+5)),1.4),
-        zoom=clamp(finite(c.zoom,1),.65,2.55),f=eye?base:(c.allowCrop?base/zoom:Math.max(safe,base/zoom)),
+        // Locked whole-apparatus views fit the complete original instrument.
+        // Keep the user's free close-up and the separate meniscus view intact.
+        zoom=clamp(finite(c.zoom,1),.65,2.55),f=eye||view==='front'||view==='side'||view==='top'?base:(c.allowCrop?base/zoom:Math.max(safe,base/zoom)),
         fitX=(l+r)*.5,fitY=(b+t)*.5-cardSpace*f/He,
         lift=eye?0:fitY,offset=fitY-lift;
       shift.set(m[0]*fitX+m[1]*lift,m[4]*fitX+m[5]*lift,m[8]*fitX+m[9]*lift);

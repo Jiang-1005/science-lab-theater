@@ -20,6 +20,8 @@
   const coach=Coach?.create();
   const on=(node,event,fn)=>node.addEventListener(event,fn);
   const txt=(node,value)=>{const s=String(value);if(node.textContent!==s)node.textContent=s;};
+  const normalOcclusionNote=els['occlusion-note'].textContent;
+  const sampleWindowNote=(outside=false)=>txt(els['occlusion-note'],outside?'血样在当前视野外；将观察倍率调低（如1×）查看。':normalOcclusionNote);
   const options=sel=>{
     for(const id of C.route) {
       const option=document.createElement('option');option.value=id;txt(option,labelById.get(id));sel.append(option);
@@ -46,8 +48,12 @@
     aorticCusps.setAttribute('aria-label',mode==='aortic-window'?
       closed?'主动脉瓣当前关闭，按下观察打开':'主动脉瓣当前打开，按下观察关闭':'观察主动脉瓣的打开和关闭');
   }
-  let aorticFocus=false;
-  const chooseFraming=()=>aorticFocus=state.q.activeInView&&(state.q.edge.from==='aorta'||state.q.edge.to==='aorta');
+  let aorticFocus=false,bodyFocus=false,pulmonaryFocus=false;
+  const chooseFraming=()=>{
+    aorticFocus=state.q.activeInView&&(state.q.edge.from==='aorta'||state.q.edge.to==='aorta');
+    bodyFocus=state.q.activeInView&&state.q.edge.id==='bodyCapillaries:venaCavae';
+    pulmonaryFocus=state.q.activeInView&&state.q.edge.id==='lungCapillaries:pulmonaryVeins';
+  };
 
   // Read the media preference once per change, so a repaint cannot observe a
   // half-updated preference between the previous framebuffer and the event.
@@ -72,12 +78,14 @@
     reducedVisual=next;paintScene();
   }
   function paintScene(){
-    if(!stage)return;
-    const progress=sceneProgress();
+    if(!stage){sampleWindowNote();return;}
+    const progress=sceneProgress(),checkWindow=mode==='section'&&!state.play.running&&!document.hidden&&state.q.activeInView&&
+      state.q.edge.id==='aorta:bodyCapillaries'&&state.q.params.zoom>=1.5;
     try {
-      if(stage.render({solution:state.q,view:cameraName,camera,mode,progress,aorticFocus,aorticClosed:closed})===false)fallback();
+      if(stage.render({checkSampleWindow:checkWindow,solution:state.q,view:cameraName,camera,mode,progress,aorticFocus,bodyFocus:bodyFocus&&!state.play.running,pulmonaryFocus:pulmonaryFocus&&!state.play.running,proximalFocus:!state.play.running&&(cameraName==='front'||cameraName==='rear'),aorticClosed:closed})===false)fallback();
       else {
         lastSceneProgress=progress;
+        sampleWindowNote(checkWindow&&stage.trackedSampleOutside?.(state.q.edge.id)===true);
         if(mode!=='chambers'&&mode!=='aortic-window'&&state.q.activeInView&&!document.hidden&&els.heart.clientWidth>=32&&els.heart.clientHeight>=32)
           lastVisibleScene={edge:state.q.edge.id,fraction:progress};
       }
@@ -108,7 +116,7 @@
     els.angles.hidden=!on;els['occlusion-note'].hidden=!on;
   }
   function fallback(keep=false){
-    releaseGesture();const old=stage;stage=null;lastSceneProgress=null;lastVisibleScene=null;
+    releaseGesture();const old=stage;stage=null;lastSceneProgress=null;lastVisibleScene=null;sampleWindowNote();
     // The 2D activity remains operable. Restore the corresponding trace layer
     // if a learner acts while WebGL cannot present the exterior.
     leaveAortic();mode='section';previousCut='section';
@@ -149,6 +157,7 @@
     // Keep the teacher's chosen framing steady through the automatic circuit.
     if(result.ok&&(['startAt','next','back'].includes(action.type)||
       (action.type==='settings'&&('zoom' in action.patch||'view' in action.patch))))chooseFraming();
+    else if(result.ok&&state.q.edge.id!==was?.edge.id){bodyFocus=false;pulmonaryFocus=false;}
     if(result.ok&&(state.q.edge.id!==was?.edge.id||['startAt','next','back','reset'].includes(action.type))){
       motionFence=null;lastVisibleScene=null;
     }

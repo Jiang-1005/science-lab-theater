@@ -23,6 +23,23 @@ function build(T,parent){
  const yokeR=.789;
  ring('closed solid bronze yoke',yokeR,.047,C,brass);
  ring('bronze yoke thin surrounding lip',yokeR+.030,.010,C,fine);
+ // Fixed equinox sunlight direction, not a modeled lamp or light beam.
+ // Two small museum indicators attach to the unchanged yoke and point
+ // toward the day-facing (+X) hemisphere. They stay put while geography
+ // rotates. Keep the hardware in the original thin yoke footprint;
+ // nothing touches the globe or covers equatorial observation markers.
+ const sunlightInk=mat('#e6bd58',.45,.12);
+ const inward=new T.Vector3(-1,0,0),axisUp=new T.Vector3(0,1,0);
+ function keepSolar(o){o.quaternion.setFromUnitVectors(axisUp,inward);o.userData.keepInstanceTransform=true;o.userData.fixedSunlightDirection=true;return o;}
+ for(const dy of [-.58,.58]){
+   const lab=dy<0?'lower':'upper',tail=Math.sqrt(yokeR*yokeR-dy*dy),
+    tip=Math.sqrt(R*R-dy*dy)+.127,headLen=.052,shaftLen=tail-tip-headLen;
+   // The closed collar is embedded in the existing bronze annulus;
+   // the actual copper-colored shaft overlaps it, not a floating arrow.
+   keepSolar(cyl('fixed sunlight '+lab+' yoke seat',tail-.006,C+dy,0,.019,.019,.042,fine,16));
+   keepSolar(cyl('fixed sunlight '+lab+' direction shaft',(tail+tip+headLen)/2,C+dy,0,.010,.010,shaftLen,sunlightInk,16));
+   keepSolar(part('fixed sunlight '+lab+' direction head',new T.ConeGeometry(.026,headLen,20),sunlightInk,tip+headLen/2,C+dy));
+ }
  // Separate opaque caps share the exact same meridian subdivisions: x=0
  // is a great circle through the center and perpendicular to modeled sunlight.
  const half=(n,m,phi)=>{

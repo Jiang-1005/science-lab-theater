@@ -10,7 +10,29 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
   const active=new T.Group();active.name='live dual water effects (actual solved state)';root.add(active);
   const anchor=new T.Object3D();anchor.name='live physical water bench approach anchor';anchor.position.set(0,1.09,.356);root.add(anchor);
   const flowInk=new T.MeshPhysicalMaterial({color:'#a4d2d5',roughness:.29,metalness:0,opacity:.47,transparent:true,depthWrite:false,clearcoat:.26});
-  const streamGeo=new T.CylinderGeometry(1,1,1,12,1,true);
+  // Independent open jets. The pump and water level still come only from Core.
+  const sectors=12,layers=24;
+  function shapeJet(e,q,length){
+    if(e.jetRate===q&&e.jetLength===length)return;
+    const {position,normal}=e.stream.geometry.attributes;
+    // Same illustrative effective outlet as the standalone bench. Q is cm³/s.
+    // Recover fall in cm from THIS vessel; the visible mouth width stays enlarged.
+    const fall=length*80/(e.brim-e.bottom),a=.48+.25*Math.sqrt(q/300),v0=q/(Math.PI*a*a);
+    // Steady free fall, neglecting air drag and breakup. The radius ratio is
+    // sqrt(v0/v) by continuity. Concentrate sections near the steepest change.
+    for(let i=0;i<=layers;i++){
+      const u=(i/layers)**3,v=Math.hypot(v0,Math.sqrt(2*980.665*fall*u));
+      const k=i===0?1:Math.sqrt(v0/v);
+      const slope=Math.atan2(.5*980.665*fall*k,v*v),radial=Math.cos(slope),ny=-Math.sin(slope);
+      for(let j=0;j<=sectors;j++){
+        const p=i*(sectors+1)+j,x=position.getX(j),z=position.getZ(j);
+        position.setXYZ(p,x*k,.5-u,z*k);
+        normal.setXYZ(p,x*radial,ny,z*radial);
+      }
+    }
+    position.needsUpdate=normal.needsUpdate=true;
+    e.jetRate=q;e.jetLength=length;
+  }
   const B=(o)=>{o.geometry.computeBoundingBox();return o.geometry.boundingBox;};
   const hold=(o)=>{
     // Stay an actual separately pickable runtime object. Preserve newly
@@ -59,7 +81,10 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
     wall=side.reduce((a,b)=>direction*b.position.x>direction*a.position.x?b:a),
     outside=wall.position.x+direction*B(wall).max.x,span=brim-bottom;
    const strip=new T.Group();strip.name=key+' real paired glass height rule';root.add(strip);
-   strip.position.set(outside+direction*(glassGap+width*.5),bottom,front.position.z+.020);
+   // The original plate front was flush with the steel cradle. Move
+   // the whole 7 mm blade clear, retaining 3 mm behind its lower end.
+   const standOff=.010;
+   strip.position.set(outside+direction*(glassGap+width*.5),bottom,front.position.z+.020+standOff);
    const put=(name,g,m,x,y,z=0)=>{
     const obj=new T.Mesh(g,m);obj.name=name;obj.position.set(x,y,z);strip.add(obj);return obj;
    };
@@ -67,12 +92,12 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
     new T.BoxGeometry(width,span+lower+upper,depth),
     [metal,metal,metal,metal,printFace(direction>0,span),printFace(direction<0,span)],0,(span+upper-lower)*.5);
    body.userData={axis:'heightCm',zeroY:bottom,limitY:brim,limitCm:80,ends:[0,80]};
-   // The shoe spans just the clearance from the glass to the blade.
-   // Both vertical contact faces meet; neither solid pierces the other.
+   // Lengthen each shoe toward the blade only. Keep the back edge and
+   // the original glass contact fixed while the plate moves forward.
    for(const y of [.036,span-.045]){
     put(key+' ruler mounting shoe touching original glass',
-     new T.BoxGeometry(glassGap,.022,.028),metal,
-     -direction*(width*.5+glassGap*.5),y,-.012);
+     new T.BoxGeometry(glassGap,.022,.028+standOff),metal,
+     -direction*(width*.5+glassGap*.5),y,-.012-standOff*.5);
    }
    let target=null;
    if(key==='feedback'){
@@ -107,7 +132,7 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
       hold(o);o.userData.liveWaterTank=key;pickables.push(o);
     }
     const ruler=measure(key,bottom,brim,front,side);
-    const stream=new T.Mesh(streamGeo,flowInk);
+    const stream=new T.Mesh(new T.CylinderGeometry(1,1,1,sectors,layers,true),flowInk);
     stream.name=key+' physical inlet water column';
     stream.visible=false;stream.renderOrder=model.renderOrder+.25;
     hold(stream);active.add(stream);
@@ -272,6 +297,7 @@ function build(T,parent,{display,makeCanvas=()=>global.document?.createElement?.
         const r=Math.min(.011,.0042+.0058*Math.sqrt(flow[i]/300));
         e.stream.position.set(e.nozzle.position.x,(e.outlet+liquidY)*.5,e.nozzle.position.z);
         e.stream.scale.set(r,length,r);
+        shapeJet(e,flow[i],length);
       }
       readouts[e.key]=Object.freeze({heightCm:h[i],liquidY,brimY:e.brim,bottomY:e.bottom,inflowOn,inflowRate:Number.isFinite(flow[i])?flow[i]:null});
     });

@@ -233,7 +233,7 @@
     const hit=stage.frequencyPoint?.(ev.clientX,ev.clientY,true,undefined,view);if(!hit)return;
     if(!canvas.setPointerCapture)return;
     try{canvas.setPointerCapture(ev.pointerId);if(canvas.hasPointerCapture?.(ev.pointerId)===false)return;}catch(_){return;}
-    freqDrag={id:ev.pointerId,mouse:ev.pointerType==='mouse',x:ev.clientX,y:ev.clientY,at:hit.angle,rect:hit.rect,planeY:hit.planeY,starting:hit.onScale?Math.max(350,Math.min(1100,350+(hit.angle+3*Math.PI/4)*750/(1.5*Math.PI))):q.params.frequency,delta:0,dragged:false,onScale:hit.onScale};
+    freqDrag={id:ev.pointerId,kind:ev.pointerType,sampleAt:Number.isFinite(ev.timeStamp)?ev.timeStamp:null,mouse:ev.pointerType==='mouse',x:ev.clientX,y:ev.clientY,at:hit.angle,rect:hit.rect,planeY:hit.planeY,starting:hit.onScale?Math.max(350,Math.min(1100,350+(hit.angle+3*Math.PI/4)*750/(1.5*Math.PI))):q.params.frequency,delta:0,dragged:false,onScale:hit.onScale};
     canvas.focus?.({preventScroll:true});ev.preventDefault?.();
   });
   function moveDial(ev,finish){
@@ -246,18 +246,44 @@
     const wrongMouse=t.mouse&&(finish
       ? (ev.button??0)!==0||(Number.isFinite(ev.buttons)&&ev.buttons!==0)
       : (Number.isFinite(ev.button)&&ev.button!==-1&&ev.button!==0)||(Number.isFinite(ev.buttons)&&ev.buttons!==1));
-    if(!dialUsable()||wrongMouse||ev.isPrimary===false||(!finish&&ev.buttons===0)||canvas.hasPointerCapture?.(t.id)===false){releaseDial();return;}
-    const h=stage.frequencyPoint?.(ev.clientX,ev.clientY,false,t.planeY,view);
-    if(!h||!h.rect.every((n,i)=>n===t.rect[i])){releaseDial();return;}
-    const delta=Math.atan2(Math.sin(h.angle-t.at),Math.cos(h.angle-t.at));
-    t.delta+=delta;t.at=h.angle;
-    t.dragged=t.dragged||Math.hypot(ev.clientX-t.x,ev.clientY-t.y)>3;
-    if(t.onScale&&!t.dragged&&finish){
-      applyDial(t.starting);
-    }else if(t.dragged){
-      const requested=t.starting+t.delta*750/(1.5*Math.PI);applyDial(requested);
-      if(requested<350||requested>1100){t.starting=q.params.frequency;t.delta=0;}
+    const wrongOwner=(t.kind&&t.kind!==ev.pointerType)||
+      (t.sampleAt!==null&&(!Number.isFinite(ev.timeStamp)||ev.timeStamp<t.sampleAt));
+    if(!dialUsable()||wrongMouse||wrongOwner||ev.isPrimary===false||(!finish&&ev.buttons===0)||canvas.hasPointerCapture?.(t.id)===false){releaseDial();return;}
+    // A coarse delivery can contain the same hand's real turn past a stop
+    // and its return. Qualify the whole ordered path before allowing it to
+    // alter the live setting; a foreign or stale sample is not a grip.
+    let history;try{history=ev.getCoalescedEvents?.()??[];}catch(_){releaseDial();return;}
+    if(!Array.isArray(history)){releaseDial();return;}
+    let stamp=t.sampleAt??-Infinity;
+    if(history.length&&(!Number.isFinite(ev.timeStamp)||ev.isPrimary!==true||ev.pointerType!==t.kind||ev.ctrlKey||ev.metaKey||ev.altKey)){
+      releaseDial();return;
     }
+    for(let i=0;i<history.length;i++){
+      const s=history[i],lastRelease=finish&&i===history.length-1&&s?.timeStamp===ev.timeStamp&&
+        s.clientX===ev.clientX&&s.clientY===ev.clientY&&s.button===0&&s.buttons===0;
+      if(!s||s.pointerId!==t.id||s.pointerType!==t.kind||s.isPrimary!==true||s.ctrlKey||s.metaKey||s.altKey||
+         ![s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)||s.timeStamp<stamp||s.timeStamp>ev.timeStamp||
+         (!lastRelease&&(![-1,0].includes(s.button)||s.buttons!==1))){releaseDial();return;}
+      stamp=s.timeStamp;
+    }
+    // Apply the existing mechanical stop at each real angular segment.
+    // Only the final qualified value is drawn; these samples are not
+    // separate simulated measurements or presented intermediate frames.
+    let {at,delta,starting,dragged}=t,requested=null;
+    for(const p of [...history,ev]){
+      const h=stage.frequencyPoint?.(p.clientX,p.clientY,false,t.planeY,view);
+      if(!h||!h.rect.every((n,i)=>n===t.rect[i])){releaseDial();return;}
+      delta+=Math.atan2(Math.sin(h.angle-at),Math.cos(h.angle-at));at=h.angle;
+      dragged=dragged||Math.hypot(p.clientX-t.x,p.clientY-t.y)>3;
+      if(dragged){
+        requested=starting+delta*750/(1.5*Math.PI);
+        if(requested<350||requested>1100){starting=requested<350?350:1100;delta=0;}
+      }
+    }
+    if(t.onScale&&!dragged&&finish)requested=starting;
+    Object.assign(t,{at,delta,starting,dragged});
+    if(Number.isFinite(ev.timeStamp))t.sampleAt=ev.timeStamp;
+    if(requested!==null)applyDial(requested);
     ev.preventDefault?.();if(finish)releaseDial();
   }
   canvas.addEventListener('pointermove',ev=>moveDial(ev,false));

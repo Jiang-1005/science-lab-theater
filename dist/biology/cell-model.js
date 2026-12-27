@@ -5,7 +5,7 @@
   if(!C||!O)return;
   const area=$('viewport'),canvas=$('canvas'),spatial=document.querySelectorAll('button[data-part]');
   const pointer=new Map(), base=()=>({azimuth:326,elevation:28}), pointSlop=4;
-  let pointPress=null, pointedPart=null;
+  let pointPress=null, pointedPart=null, addedNucleus=false;
   const say=(id,t)=>{const e=$(id);if(e.textContent!==t)e.textContent=t;};
   let state=C.initial(), pose=base(), zoom=1, scene=null, mode='orbit', queued=0, chosen=null, check=null, showNotes=false, lastDrawing='';
 
@@ -109,7 +109,7 @@
     }else{
       try{
         const selected=pointedPart??chosen,
-          frame=scene.render({state,camera:{...pose,zoom:section?1:zoom},view:section?'section':undefined,selected,pointPart:pointedPart}),
+          frame=scene.render({state,camera:{...pose,zoom:section?1:zoom},view:section?'section':undefined,selected,pointPart:pointedPart,addedNucleus:!section&&addedNucleus}),
           hidden=section?frame?.sectionMissed:frame?.sectionHidden;
         if(!frame){pendingDiagram();return;}
         waiting3D=false;retry3D=0;
@@ -127,12 +127,12 @@
   function schedule(){retry3D=0;requestDraw();}
   function fallBack(){
     try{scene?.destroy();}catch(_){}
-    scene=null;pointFrame=null;pointedPart=null;release();lastDrawing='';schedule();
+    scene=null;pointFrame=null;pointedPart=null;addedNucleus=false;release();lastDrawing='';schedule();
   }
   function adopt(r,notice,resetCheck=true){
     if(!r?.ok){say('placement-status',r?.message??'本次操作没有修改模型。');return false;}
     const changed=r.state!==state;
-    state=r.state;pointedPart=null;if(resetCheck)check=null;
+    state=r.state;pointedPart=null;addedNucleus=false;if(resetCheck)check=null;
     // The old visible specimen cannot accompany a newly applied logical
     // assembly even if its scheduled RAF has not executed yet. Keep the
     // current control layout; only a subsequent valid frame reveals 3D.
@@ -164,11 +164,12 @@
   for(const btn of spatial)btn.addEventListener('click',()=>{
     const id=btn.dataset.part, removing=state.placed.includes(id);chosen=removing?null:id;
     const update=(removing?C.remove:C.put)(state,id);
-    adopt(update,(removing?'已取出':'已放入')+name(id)+'。');
+    if(adopt(update,(removing?'已取出':'已放入')+name(id)+'。'))
+      addedNucleus=!removing&&id==='nucleus'&&mode==='orbit'&&state.slice===0;
   });
   $('slice').addEventListener('input',()=>adopt(C.configureView(state,{slice:Number($('slice').value)}),null,false));
   $('labels').addEventListener('change',()=>adopt(C.configureView(state,{labels:$('labels').checked}),null,false));
-  $('notes').addEventListener('change',()=>{showNotes=$('notes').checked;if(showNotes){mode='evidence';pointedPart=null;release();}lastDrawing='';schedule();});
+  $('notes').addEventListener('change',()=>{showNotes=$('notes').checked;if(showNotes){mode='evidence';pointedPart=null;addedNucleus=false;release();}lastDrawing='';schedule();});
   $('check').addEventListener('click',()=>{
     const q=C.assess(state);if(!q?.ok)return;
     check=q;feedback();schedule();say('placement-status','');
@@ -178,10 +179,10 @@
     for(const id of state.placed){const r=C.remove(temp,id);if(r.ok)temp=r.state;}
     chosen=null;adopt({ok:true,state:temp},'已清空当前样本。');
   });
-  const turn=(x,y)=>{if(x||y)pointedPart=null;pose=O.turn(pose,x,y);schedule();};
+  const turn=(x,y)=>{if(x||y){pointedPart=null;addedNucleus=false;}pose=O.turn(pose,x,y);schedule();};
   const scale=f=>{
     const next=Math.max(.78,Math.min(2.35,zoom*f));
-    if(next!==zoom)pointedPart=null;
+    if(next!==zoom){pointedPart=null;addedNucleus=false;}
     zoom=next;schedule();
   };
   const distance=()=>{const p=[...pointer.values()];return p.length===2?Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y):0;};
@@ -319,19 +320,19 @@
     else if(e.key==='ArrowRight')turn(-n,0);
     else if(e.key==='+'||e.key==='=')scale(1.12);
     else if(e.key==='-')scale(1/1.12);
-    else if(e.key==='Home'){pointedPart=null;pose=base();zoom=1;schedule();}
+    else if(e.key==='Home'){pointedPart=null;addedNucleus=false;pose=base();zoom=1;schedule();}
     else return;e.preventDefault();
   });
   $('orbit').addEventListener('click',()=>{if(scene){
     if(mode==='section'){pointedPart=null;release();}
-    mode='orbit';schedule();
+    mode='orbit';addedNucleus=false;schedule();
   }});
-  $('evidence-view').addEventListener('click',()=>{mode='evidence';pointedPart=null;release();lastDrawing='';schedule();});
+  $('evidence-view').addEventListener('click',()=>{mode='evidence';pointedPart=null;addedNucleus=false;release();lastDrawing='';schedule();});
   $('section-view').addEventListener('click',()=>{
     if(!scene||state.slice===0||mode==='section'&&!waiting3D)return;
-    mode='section';pointedPart=null;release();schedule();
+    mode='section';pointedPart=null;addedNucleus=false;release();schedule();
   });
-  $('reset-view').addEventListener('click',()=>{if(mode==='section')mode='orbit';pointedPart=null;release();pose=base();zoom=1;schedule();});
+  $('reset-view').addEventListener('click',()=>{if(mode==='section')mode='orbit';pointedPart=null;addedNucleus=false;release();pose=base();zoom=1;schedule();});
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();contextLost=true;fallBack();
   });

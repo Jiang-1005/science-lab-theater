@@ -192,11 +192,14 @@
       const gripX = reach * .69;
       block(hinge, 'insulating-grip-collar', 'rubber', gripX, .067 * u, 0,
         .200 * u, .088 * u, .239 * u, true);
-      block(hinge, 'insulating-grip', 'grip', gripX, .145 * u, 0,
-        .249 * u, .105 * u, .269 * u, true);
+      // A broad insulating paddle gives the raised knife a graspable end face.
+      // Keep its foot on the original collar and leave the contact tip clear.
+      const gripBottom = .0925 * u, gripHeight = .194 * u;
+      block(hinge, 'insulating-grip', 'grip', gripX, gripBottom + gripHeight / 2, 0,
+        .394 * u, gripHeight, .458 * u, true);
       for (let i = -1; i <= 1; i++) {
-        block(hinge, 'grip-ridge', 'gripLighter', gripX + i * .056 * u, .198 * u, 0,
-          .027 * u, .016 * u, .186 * u, true);
+        block(hinge, 'grip-ridge', 'gripLighter', gripX + i * .097 * u, gripBottom + gripHeight, 0,
+          .045 * u, .026 * u, .338 * u, true);
       }
       // Only these moving surfaces are the teacher's touch target. Keep
       // the hinge pivot, fixed jaws and non-graspable collar observational.

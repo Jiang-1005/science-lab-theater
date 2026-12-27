@@ -152,7 +152,7 @@ function refresh(){
    dashes({status:'idle',key:track});
  $('apply').disabled=!dirty;
  const timbre=Boolean(solution.timbre);
- text('f-label',timbre?'基频':'频率');text('a-label',timbre?'数字 RMS':'相对振幅');
+ text('f-label',timbre?'基频':'频率');text('a-label',timbre?'整周期 RMS':'相对振幅');
  for(const k of keys){
    const t=solution.tracks[k];
    text(k+'-fread',printable(t.frequency)+' Hz');
@@ -163,7 +163,7 @@ function refresh(){
  let why;
  if(timbre){
    const current=solution.tracks.b.signal,ratio=current.thirdRatio;
-   why=ratio>0?'基频和周期没变。B 的 1320 Hz 振幅是其基频的 '+ratio*100+'%；两轨数字 RMS 相同。'+
+   why=ratio>0?'基频和周期没变。B 的 1320 Hz 振幅是其基频的 '+ratio*100+'%；两轨整周期 RMS 相同，不是按当前时窗估算，也不保证等响。'+
      (current.thirdPhase===180?' 反相改变了波形，不改变这条谐波的振幅。':''):
      '这时两轨都是 440 Hz 纯音。给 B 加入三次谐波，比较同一周期内的波形。';
  }else{

@@ -369,15 +369,37 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,renderer,canvas
    eye.position.copy(cam);eye.up.copy(up);eye.lookAt(target);eye.updateMatrixWorld(true);
    // Expand only for the real donor arrow geometry, never rescale its SI lengths.
    // The normal close ruler framing remains the minimum.
-   let width=.62,height=.30;if(mount.vectorsOn){model.vectors.updateWorldMatrix(true,true);
-     model.vectors.traverseVisible(o=>{if(!o.isMesh||!o.geometry)return;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b=o.geometry.boundingBox;
-       for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
-         const p=o.localToWorld(V(x,y,z)).applyMatrix4(eye.matrixWorldInverse);width=Math.max(width,2*(Math.abs(p.x)+.012));height=Math.max(height,2*(Math.abs(p.y)+.012));}
-     });}
-   const metres=Math.max(width/a.width,height/a.height),
-     dx=(a.left+a.right-s.r.left-s.r.right)/2,dy=(a.top+a.bottom-s.r.top-s.r.bottom)/2;
-   eye.left=(-s.r.width/2-dx)*metres;eye.right=(s.r.width/2-dx)*metres;
-   eye.top=(s.r.height/2+dy)*metres;eye.bottom=(-s.r.height/2+dy)*metres;eye.updateProjectionMatrix();eye.updateMatrixWorld(true);return eye;
+   let width=.62,height=.30,loX=-.31,hiX=.31,loY=-.15,hiY=.15,midX=0,midY=0;
+   const envelope=o=>{
+     if(!o.isMesh||!o.geometry)return;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b=o.geometry.boundingBox;
+     for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+       const p=o.localToWorld(V(x,y,z)).applyMatrix4(eye.matrixWorldInverse);
+       width=Math.max(width,2*(Math.abs(p.x)+.012));height=Math.max(height,2*(Math.abs(p.y)+.012));
+       loX=Math.min(loX,p.x-.012);hiX=Math.max(hiX,p.x+.012);
+       loY=Math.min(loY,p.y-.012);hiY=Math.max(hiY,p.y+.012);
+     }
+   };
+   if(mount.vectorsOn){model.vectors.updateWorldMatrix(true,true);model.vectors.traverseVisible(envelope);}
+   let metres=Math.max(width/a.width,height/a.height);
+   // The symmetric arrow envelope can consume the last fraction of a
+   // short display's real 0.1 m tick spacing. Keep the original minimum
+   // ruler rectangle and every actual visible cart and arrow mesh inside
+   // the free area. Only when the unchanged 20 px gate would fail, use a
+   // shifted joint envelope if it really fits at readable scale.
+   const p0=carrier.localToWorld(V(frame.x,0,0)).applyMatrix4(eye.matrixWorldInverse),
+     p1=carrier.localToWorld(V(frame.x+.1,0,0)).applyMatrix4(eye.matrixWorldInverse),
+     stepX=p1.x-p0.x,stepY=p1.y-p0.y,
+     readLimit=Math.min(Math.hypot(stepX,stepY),Math.hypot(stepX*s.ratioX,stepY*s.ratioY))/20;
+   if(mount.vectorsOn&&Number.isFinite(readLimit)&&readLimit>0&&metres>readLimit){
+     model.cart.updateWorldMatrix(true,true);model.cart.traverseVisible(envelope);
+     const fit=Math.max((hiX-loX)/a.width,(hiY-loY)/a.height),goal=readLimit*.985;
+     if(Number.isFinite(fit)&&fit<=goal){
+       metres=goal;midX=(loX+hiX)*.5;midY=(loY+hiY)*.5;
+     }
+   }
+   const dx=(a.left+a.right-s.r.left-s.r.right)/2,dy=(a.top+a.bottom-s.r.top-s.r.bottom)/2;
+   eye.left=(-s.r.width/2-dx)*metres+midX;eye.right=(s.r.width/2-dx)*metres+midX;
+   eye.top=(s.r.height/2+dy)*metres+midY;eye.bottom=(-s.r.height/2+dy)*metres+midY;eye.updateProjectionMatrix();eye.updateMatrixWorld(true);return eye;
  }
  function layoutVectorCaptions(cam,s){
    const a=freeArea(s),r=s.r;if(!a||!cam.isOrthographicCamera)return false;

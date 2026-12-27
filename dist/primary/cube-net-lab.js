@@ -183,7 +183,12 @@ function activate(x,y){
 function layoutButton(x,y){
  const b=document.createElement('button');b.type='button';b.dataset.coordinate='第 '+(y+4)+' 行第 '+(x+4)+' 列';b.dataset.cell=icon(x,y);
  b.tabIndex=x===0&&y===0?0:-1;
- b.addEventListener('click',()=>{if(!suppressTileClick)activate(x,y);});
+ b.addEventListener('click',e=>{
+  const keyboard=e.detail===0&&!e.pointerType;
+  if((suppressTileClick||dragTile?.active||dragTile?.cancelled)&&!keyboard||e.pointerType&&e.isPrimary===false)return;
+  if(keyboard&&dragTile)cancelTile();
+  activate(x,y);
+ });
  b.addEventListener('focus',()=>{for(const n of cells.values())n.tabIndex=n===b?0:-1;});
  b.addEventListener('keydown',e=>{
  const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
@@ -195,18 +200,46 @@ function layoutButton(x,y){
 }
 for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)layoutButton(x,y);
 grid.addEventListener('pointerdown',e=>{
- if(e.isPrimary===false)return;
  // A rejected grip which left the board may never receive a terminal
  // event. A new primary contact must not revive that abandoned drag.
- if(dragTile?.cancelled&&!ownsTile(dragTile))dragTile=null;
- const b=e.target.closest?.('button[data-cell]');if(!b||edit!=='make'||dragTile||(e.pointerType==='mouse'&&e.button!==0))return;
+ if(dragTile?.cancelled&&!ownsTile(dragTile)&&e.isPrimary!==false)dragTile=null;
+ if(dragTile){
+  const d=dragTile;
+  if(d.pointer===e.pointerId&&(d.kind!==e.pointerType||e.isPrimary===false||e.button!==0||(e.buttons!==undefined&&e.buttons!==1))||
+     d.kind==='touch'&&e.pointerType==='touch'&&d.pointer!==e.pointerId)cancelTile();
+  return;
+ }
+ if(e.isPrimary===false||(e.button!==undefined&&e.button!==0)||(e.buttons!==undefined&&e.buttons!==1)||
+    ![e.clientX,e.clientY].every(Number.isFinite)||(e.timeStamp!==undefined&&!Number.isFinite(e.timeStamp)))return;
+ const b=e.target.closest?.('button[data-cell]');if(!b||edit!=='make')return;
  const f=faces.find(p=>icon(p.x,p.y)===b.dataset.cell);
- if(f)dragTile={id:f.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,active:false,cell:b,frame:tileFrame(b)};
+ if(f)dragTile={id:f.id,pointer:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,active:false,moved:false,stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null,cell:b,frame:tileFrame(b)};
 });
+// A tile's whole, ordered single-contact path owns an edit. The last
+// point alone cannot revive a chorded or abandoned grip.
+function rememberTile(d,e,up=false){
+ const end=Number.isFinite(e.timeStamp)?e.timeStamp:null;
+ if(e.pointerId!==d.pointer||e.pointerType!==d.kind||e.isPrimary===false||
+    (e.buttons!==undefined&&e.buttons!==(up?0:1))||
+    (e.button!==undefined&&(up?e.button!==0:e.button!==-1&&e.button!==0))||
+    ![e.clientX,e.clientY].every(Number.isFinite)||(e.timeStamp!==undefined&&end===null)){cancelTile();return false;}
+ if(end!==null&&d.stamp!==null&&end<d.stamp){if(up)cancelTile();return false;}
+ let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){cancelTile();return false;}
+ if(!Array.isArray(samples)||samples.length&&end===null){cancelTile();return false;}
+ let stamp=-Infinity,moved=d.moved;
+ for(const s of samples){
+  if(!s||s.pointerId!==d.pointer||s.pointerType!==d.kind||s.isPrimary!==true||s.buttons!==1||
+     (s.button!==-1&&s.button!==0)||![s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)||s.timeStamp<stamp||s.timeStamp>end){cancelTile();return false;}
+  stamp=s.timeStamp;
+  if(d.stamp===null||stamp>=d.stamp)moved=moved||movedTile(d,s);
+ }
+ d.moved=moved||movedTile(d,e);if(end!==null)d.stamp=end;return true;
+}
 grid.addEventListener('pointermove',e=>{
  const d=dragTile;if(!d||d.pointer!==e.pointerId||d.cancelled)return;
  if(!sameTileFrame(d)||d.active&&!ownsTile(d)){cancelTile();return;}
- if(!d.active&&movedTile(d,e)){
+ if(!rememberTile(d,e))return;
+ if(!d.active&&d.moved){
    try{grid.setPointerCapture(e.pointerId);}catch{}
    // setPointerCapture() returning is not proof of ownership. A failed
    // or superseded acquisition must never authorize a new face position.
@@ -221,12 +254,13 @@ grid.addEventListener('pointermove',e=>{
 });
 function endTile(e,commit){
  const d=dragTile;if(!d||d.pointer!==e.pointerId)return;
+ const packet=commit&&!d.cancelled?rememberTile(d,e,true):false;
  dragTile=null;grid.querySelector('.dropping')?.classList.remove('dropping');
  if(!commit)return;
  // The final sample can arrive without another move or observer callback.
- const stale=d.cancelled||!sameTileFrame(d)||d.active&&!ownsTile(d);
+ const stale=!packet||d.cancelled||!sameTileFrame(d)||d.active&&!ownsTile(d);
  // A fast drag may deliver its first qualifying coordinates on pointerup.
- if(!d.active&&!movedTile(d,e)&&!stale)return;
+ if(!d.active&&!d.moved&&!stale)return;
  suppressTileClick=true;setTimeout(()=>{suppressTileClick=false;},0);
  if(stale)return;
  const b=document.elementFromPoint?.(e.clientX,e.clientY)?.closest?.('button[data-cell]');
@@ -280,7 +314,8 @@ $('save').addEventListener('click',()=>{
  const {selected:pair,prediction:guess,verdict}=currentEvidence;
  const signature=copy(faces).sort((a,b)=>a.id.localeCompare(b.id)).map(f=>f.id+':'+f.x+','+f.y).join(';');
  if(!savedLayoutNumbers.has(signature))savedLayoutNumbers.set(signature,savedLayoutNumbers.size+1);
- const layoutNumber=savedLayoutNumbers.get(signature), entry={pair:[...pair],prediction:guess,verdict,verified:true,layoutNumber};
+ const layoutNumber=savedLayoutNumbers.get(signature), entry={pair:[...pair],prediction:guess,verdict,verified:true,layoutNumber,
+   layout:Object.freeze(copy(faces).map(f=>Object.freeze(f)))};
  const comparable=xs=>[...xs].sort().join('');
  if(!history.some(h=>h.layoutNumber===layoutNumber&&comparable(h.pair)===comparable(entry.pair)&&h.prediction===guess&&h.verdict===verdict))history=[entry,...history].slice(0,6);
  note('这组预测与结果已留作对照。');refresh();
@@ -305,17 +340,39 @@ function pickCurrent(x,y){
   f.camera===camera&&f.mode===mode&&!canvas.hidden&&!document.hidden?(stage.pick?.(x,y)??null):null;
 }
 const tapSlop=5;
-function leftTapRegion(p,e){
+// The whole same-hand sample packet must qualify a possible 3D mark.
+const markSample=(p,e,up=false)=>e?.pointerId===p.id&&e.pointerType===p.kind&&e.isPrimary===true&&
+ [e.clientX,e.clientY].every(Number.isFinite)&&
+ (up?e.button===0&&e.buttons===0:e.buttons===1&&(e.button===-1||e.button===0));
+function markPacket(p,e,up=false){
+ if(view.hasPointerCapture?.(p.id)!==true||e.timeStamp!==undefined&&!Number.isFinite(e.timeStamp))return null;
+ const end=Number.isFinite(e.timeStamp)?e.timeStamp:null;
+ if(end!==null&&p.stamp!==null&&end<p.stamp)return false;
+ if(!markSample(p,e,up))return null;
+ let history;try{history=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+ if(!Array.isArray(history)||history.length&&end===null)return null;
  const far=q=>Math.hypot(q.clientX-p.startX,q.clientY-p.startY)>=tapSlop;
- if(far(e))return true;
- // Even a coalesced orbit can leave and return to the same screen point.
- try{return !!e.getCoalescedEvents?.().some(far);}catch{return false;}
+ let last=-Infinity,left=far(e);
+ for(const [i,s] of history.entries()){
+  const terminal=up&&i===history.length-1&&s?.button===0&&s.buttons===0&&s.timeStamp===end&&s.clientX===e.clientX&&s.clientY===e.clientY;
+  if(!markSample(p,s,terminal)||!Number.isFinite(s.timeStamp)||s.timeStamp<last||s.timeStamp>end)return null;
+  last=s.timeStamp;
+  if(p.stamp===null||last>=p.stamp)left=left||far(s);
+ }
+ if(end!==null)p.stamp=end;
+ return {left};
+}
+function revokeMark(id){
+ pointers.delete(id);
+ try{if(view.hasPointerCapture?.(id))view.releasePointerCapture(id);}catch{}
 }
 view.addEventListener('pointerdown',e=>{
  if(mode!=='orbit'||!stage||canvas.hidden||pointers.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
  const face=edit==='mark'&&!pointers.size&&e.isPrimary!==false?pickCurrent(e.clientX,e.clientY):null;
- pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,two:pointers.size>0,face,
-  orbited:false,kind:e.pointerType,rect:face?markRect():null});
+ if(face&&(!['mouse','pen','touch'].includes(e.pointerType)||e.isPrimary!==true||e.button!==0||e.buttons!==1||
+    ![e.clientX,e.clientY].every(Number.isFinite)||e.timeStamp!==undefined&&!Number.isFinite(e.timeStamp)))return;
+ pointers.set(e.pointerId,{id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,two:pointers.size>0,face,
+  orbited:false,kind:e.pointerType,rect:face?markRect():null,stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null});
  if(pointers.size===2)for(const p of pointers.values())p.two=true;
  try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{}
  if(face&&view.hasPointerCapture?.(e.pointerId)!==true)pointers.delete(e.pointerId);
@@ -323,7 +380,12 @@ view.addEventListener('pointerdown',e=>{
 });
 view.addEventListener('pointermove',e=>{
  const p=pointers.get(e.pointerId);if(!p)return;
- if(p.face&&(view.hasPointerCapture?.(e.pointerId)!==true||e.pointerType!==p.kind||e.isPrimary===false||
+ let packet=null;
+ if(p.face&&!p.two){
+  packet=markPacket(p,e);
+  if(packet===false)return;
+  if(!packet){revokeMark(e.pointerId);return;}
+ }else if(p.face&&(view.hasPointerCapture?.(e.pointerId)!==true||e.pointerType!==p.kind||e.isPrimary===false||
     (e.pointerType==='mouse'&&Number.isFinite(e.buttons)&&e.buttons!==1))){
   pointers.delete(e.pointerId);return;
  }
@@ -332,17 +394,20 @@ view.addEventListener('pointermove',e=>{
  else if(p.face&&!p.two&&!p.orbited){
   // A possible mark owns a small stationary tap region. Once a real
   // orbit leaves it, the gesture can never turn into a mark by returning.
-  if(!leftTapRegion(p,e))return;
+  if(!packet.left)return;
   p.orbited=true;turn((p.startX-e.clientX)*.55,(p.startY-e.clientY)*.46);
  }else turn(dx*.55,dy*.46);
 });
 view.addEventListener('pointerup',e=>{
- const p=pointers.get(e.pointerId);pointers.delete(e.pointerId);
+ const p=pointers.get(e.pointerId),packet=p?.face&&!p.two?markPacket(p,e,true):null;
+ if(packet===false)return;
+ if(p?.face&&!p.two&&!packet){revokeMark(e.pointerId);return;}
+ pointers.delete(e.pointerId);
  // Folding can carry an entirely different real panel under a still pointer.
  // Keep a mark for the same physical panel only, not for the release pixel.
  if(p?.face&&!p.two&&!p.orbited&&edit==='mark'&&e.button===0&&(!Number.isFinite(e.buttons)||e.buttons===0)&&e.isPrimary!==false&&e.pointerType===p.kind&&
     view.hasPointerCapture?.(e.pointerId)===true&&markRect().every((x,i)=>Number.isFinite(x)&&x===p.rect[i])&&
-    !leftTapRegion(p,e)){
+    !packet.left){
   const id=pickCurrent(e.clientX,e.clientY);if(id===p.face&&faces.some(f=>f.id===id))pick(id);
  }
 });

@@ -528,6 +528,104 @@
     }
     const tmp=new T.Vector3(),cast=new T.Raycaster(),cursor=new T.Vector2();
     const rect=()=>canvas.getBoundingClientRect?.()||{left:0,top:0,width,height};
+    // Actual immutable opaque envelopes of the original three physical assemblies.
+    // Ignore translucent shadow decals and the interchangeable pucks; the latter
+    // have their own exact axial transfer envelope, independent of current mass.
+    function coverageCloud(g,omit=null){
+      const inv=g.matrixWorld.clone().invert(),p=new T.Vector3(),a=[];
+      g.traverse(o=>{
+        if(!o.isMesh||o.material.transparent||o.material.depthWrite===false||omit&&belongs(o,omit))return;
+        const b=o.geometry.attributes.position,m=inv.clone().multiply(o.matrixWorld);
+        for(let i=0;i<b.count;i++){p.fromBufferAttribute(b,i).applyMatrix4(m);a.push(p.x,p.y,p.z);}
+      });
+      return Float64Array.from(a);
+    }
+    const coverage=[[block,coverageCloud(block,weights)],[hand,coverageCloud(hand)],[tray,coverageCloud(tray,parked)]];
+    const puckCloud=coverageCloud(pucks[0]);
+    let puckRadius=0,puckLow=Infinity,puckHigh=-Infinity;
+    for(let i=0;i<puckCloud.length;i+=3){puckRadius=Math.max(puckRadius,Math.hypot(puckCloud[i],puckCloud[i+2]));
+      puckLow=Math.min(puckLow,puckCloud[i+1]);puckHigh=Math.max(puckHigh,puckCloud[i+1]);}
+    const coverageOrigin=new T.Vector3();
+    function coverageBounds(matrix,q){
+      const bounds=[];
+      for(const [g,a] of coverage){
+        g.getWorldPosition(coverageOrigin);
+        const tx=matrix[0]*coverageOrigin.x+matrix[4]*coverageOrigin.y+matrix[8]*coverageOrigin.z+matrix[12],
+          ty=matrix[1]*coverageOrigin.x+matrix[5]*coverageOrigin.y+matrix[9]*coverageOrigin.z+matrix[13];
+        let l=Infinity,r=-Infinity,b=Infinity,t=-Infinity;
+        for(let i=0;i<a.length;i+=3){
+          const x=matrix[0]*a[i]+matrix[4]*a[i+1]+matrix[8]*a[i+2]+tx,
+            y=matrix[1]*a[i]+matrix[5]*a[i+1]+matrix[9]*a[i+2]+ty;
+          if(x<l)l=x;if(x>r)r=x;if(y<b)b=y;if(y>t)t=y;
+        }
+        bounds.push({l,r,b,t});
+      }
+      // The original placeHeld() is piecewise quadratic. Bound its true swept
+      // puck (both directions and all three heights), including the stationary
+      // stacks, by testing every piece endpoint and the derivative roots.
+      const cut=[0,.044,.22,.78,.956,1];
+      function axis(k,from,to){
+        const mx=matrix[k],my=matrix[k+4],mz=matrix[k+8],off=matrix[k+12],
+          dx=to[0]-from[0],dy=to[1]-from[1],dz=to[2]-from[2],top=Math.max(from[1],to[1])+.055;
+        const p0=mx*from[0]+my*from[1]+mz*from[2]+off,p1=mx*dx+my*dy+mz*dz;
+        let lo=Math.min(p0,p0+p1),hi=Math.max(p0,p0+p1);
+        for(let j=0;j<cut.length-1;j++){
+          const a=cut[j],b=cut[j+1];
+          const [ra,rb]=j===1?[0,1/.22]:j===3?[1/.22,-1/.22]:j===2?[1,0]:[.2,0];
+          const k0=p0+my*(top-from[1])*ra,
+            k1=p1+my*((top-from[1])*rb-dy*ra),k2=-my*dy*rb,
+            vertex=k2!==0?-k1/(2*k2):null;
+          for(const t of vertex!==null&&vertex>a&&vertex<b?[a,b,vertex]:[a,b]){
+            const value=k0+t*(k1+t*k2);lo=Math.min(lo,value);hi=Math.max(hi,value);
+          }
+        }
+        const rim=puckRadius*Math.hypot(mx,mz);
+        return [lo-rim+Math.min(my*puckLow,my*puckHigh),hi+rim+Math.max(my*puckLow,my*puckHigh)];
+      }
+      for(let i=0;i<3;i++){
+        const a=[q.x,.147+i*.037,0],b=[tray.position.x,-.013+(2-i)*.037,tray.position.z];
+        for(const [from,to] of [[a,b],[b,a]]){
+          const [l,r]=axis(0,from,to),[bottom,top]=axis(1,from,to);
+          bounds.push({l,r,b:bottom,t:top});
+        }
+      }
+      return bounds;
+    }
+    let coverageCache=null;
+    function fitCoverage(baseSpan,aspect,matrix,q){
+      const note=canvas.parentElement?.querySelector?.('.scene-note'),nr=note?.getBoundingClientRect?.(),cr=rect();
+      const hasNote=!!nr&&nr.width>0&&nr.height>0&&cr.width>0&&cr.height>0&&
+        [nr.left,nr.right,nr.top,cr.left,cr.top,cr.width,cr.height].every(Number.isFinite);
+      const noteBounds=hasNote?[nr.left-cr.left,nr.right-cr.left,nr.top-cr.top,cr.width,cr.height]:[];
+      const key=[baseSpan,aspect,height,q.x,q.hand,...matrix,...noteBounds];
+      if(coverageCache&&key.every((v,i)=>v===coverageCache.key[i])&&key.length===coverageCache.key.length)return coverageCache.value;
+      const bounds=coverageBounds(matrix,q),margin=2*baseSpan/height;
+      // One baseline CSS pixel at a fitted boundary prevents clipping from
+      // floating-point rounding. Already-in-frame views do not move.
+      for(const b of bounds){b.l-=margin;b.r+=margin;b.b-=margin;b.t+=margin;}
+      const top=Math.max(...bounds.map(b=>b.t)),bottom=Math.min(...bounds.map(b=>b.b));
+      const left=hasNote?clamp((nr.left-cr.left)/cr.width,0,1)*2-1:2,
+        right=hasNote?clamp((nr.right-cr.left)/cr.width,0,1)*2-1:2,
+        noteTop=hasNote?clamp((nr.top-cr.top-3)/cr.height,.05,1):1;
+      let span=Math.max(baseSpan,(top-bottom)/2,...bounds.map(b=>Math.max(-b.l,b.r)/aspect)),upper;
+      // Translate the original vertical field before increasing it. Only
+      // assemblies whose true horizontal envelopes overlap the actual note
+      // receive the additional note clearance. No global bottom reservation.
+      for(let i=0;i<=bounds.length;i++){
+        upper=bottom+span;let next=span;const width=span*aspect;
+        for(const b of bounds){
+          if(!hasNote||b.r<left*width||b.l>right*width)continue;
+          upper=Math.min(upper,b.b+span*(2*noteTop-1));
+          next=Math.max(next,(top-b.b)/(2*noteTop));
+        }
+        if(next<=span+1e-12)break;
+        span=next;
+      }
+      const lower=top-span;
+      const value={span,offset:clamp(0,lower,Math.max(lower,upper))};
+      coverageCache={key,value};return value;
+    }
+
     let width=1,height=1,dpr=0,dead=false,moving=false,locked=null,framing=null,lastModel='';
     function project(x,y=0,z=0) {
       tmp.set(x,y,z).project(camera);
@@ -650,10 +748,15 @@
       const ex=(left+right)*.5,ey=.186,ez=.132;
       const halfWidth=Math.abs(matrix[0])*ex+Math.abs(matrix[4])*ey+Math.abs(matrix[8])*ez;
       const halfHeight=Math.abs(matrix[1])*ex+Math.abs(matrix[5])*ey+Math.abs(matrix[9])*ez;
-      const span=Math.max(.219,.414/aspect,(halfWidth+.026)/aspect,halfHeight+.024)/zoom;
-      framing=moving&&locked?locked:{mid,span};
+      let span=Math.max(.219,.414/aspect,(halfWidth+.026)/aspect,halfHeight+.024),offset=0;
+      const near=clamp(1-(q.x-root.FrictionCore.START_X)/blockWidth,0,1);
+      if(!side&&near>0&&!lifting&&!(moving&&locked)){
+        const fit=fitCoverage(span,aspect,matrix,q),blend=near*near*(3-2*near);
+        span+=blend*(fit.span-span);offset=blend*fit.offset;
+      }
+      framing=moving&&locked?locked:lifting&&framing?framing:{mid,span:span/zoom,offset:offset/zoom};
       camera.position.x+=framing.mid-mid;camera.updateMatrixWorld(true);
-      camera.top=framing.span;camera.bottom=-framing.span;
+      camera.top=framing.offset+framing.span;camera.bottom=framing.offset-framing.span;
       camera.left=-framing.span*aspect;camera.right=framing.span*aspect;
       camera.updateProjectionMatrix();
       baseShadow.visible=camera.position.y>=0;

@@ -29,7 +29,7 @@
   }
   let data={...Core.defaults},q=Core.solve(data),bounds=Core.presets(data),camera={...START},stage,view='orbit';
   let rows=[],vectors=false,drawID=0,holding=null,dirty=false,waterMode=false,waterDirty=false,previousArrowScale='';
-  let parked=null,contextEpoch=0,restorePending=false,sideWitness=null,pageActive=true;const turns=new Map();
+  let parked=null,contextEpoch=0,restorePending=false,sideWitness=null,pageActive=true,meterOverview=null;const turns=new Map();
   try{stage=globalThis.BuoyancyCustomStage?.create(canvas)??null;}catch(_){}
   if(!stage)view='side';
   function hideError(){id('error').hidden=true;for(const k of fields)id(k).removeAttribute('aria-invalid');}
@@ -56,7 +56,7 @@
     return sizes;
   }
   function controls(){
-    id('record').disabled=dirty||waterDirty||!id('bottom-error').hidden||!recordRect();
+    id('record').disabled=!!meterOverview||dirty||waterDirty||!id('bottom-error').hidden||!recordRect();
     id('draft-flag').hidden=!dirty;
     id('tune-water').disabled=dirty;
     id('water-number').disabled=dirty;
@@ -131,8 +131,9 @@
     id('orbit').disabled=id('view-reset').disabled=!stage;
     id('orbit').setAttribute('aria-pressed',String(three));id('side').setAttribute('aria-pressed',String(!three));
     t('angle',three?Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°':stage?'固定正侧':'2D 正侧');
-    t('hint',three?(Math.abs(a.elevation)>82?'拖画面环视 · 用滑块升降':'拖画面环视 · 拖橙色拉柄升降'):stage?'正侧固定 · 点自由 3D 环视':'3D 未启用 · 正侧可操作');
-    const al=three?'自定义浮力实验台，用方向键从上下左右环视；拖橙色拉柄或用滑块升降物块。':'浮力正侧测量图，用滑块或者拖升降柄改变高度。';
+    t('view-reset',meterOverview?'返回全景':'复位视角');
+    t('hint',three?(meterOverview?'近看测力计 · Esc 返回全景记录 · 滑块升降':Math.abs(a.elevation)>82?'拖画面环视 · 用滑块升降 · 双击表面近看':'拖画面环视 · 拖橙色拉柄升降 · 双击表面近看'):stage?'正侧固定 · 点自由 3D 环视':'3D 未启用 · 正侧可操作');
+    const al=three?(meterOverview?'同一测力计近看，用滑块改变高度；Escape 返回原全景后记录。':'自定义浮力实验台，用方向键从上下左右环视；拖橙色拉柄或用滑块升降物块；双击实际测力计表面近看。'):'浮力正侧测量图，用滑块或者拖升降柄改变高度。';
     if(surface.getAttribute('aria-label')!==al)surface.setAttribute('aria-label',al);
   }
   function tryRestore(){
@@ -168,7 +169,7 @@
     sideWitness=null;
     if(restored)return;
     try{stage.render({solution:q,camera,view,vectors});}
-    catch(_){try{stage.destroy();}catch(__){}stage=null;view='side';drop();stamp();drawSide();}
+    catch(_){leaveMeter(false);try{stage.destroy();}catch(__){}stage=null;view='side';drop();stamp();drawSide();}
   }
   function queue(){if(!drawID)drawID=requestAnimationFrame(paint);}
   function apply(next,{draft=false,water=false}={}){
@@ -244,6 +245,7 @@
     return (m[1]==='-'?'-':'')+decimal;
   }
   function record(){
+    if(meterOverview){t('observation-status','返回全景后再记录。');return;}
     if(dirty||waterDirty||!id('bottom-error').hidden)return;
     if(!observeForRecord()){controls();t('observation-status','当前测量画面未呈现，本次未记录。');return;}
     const conditions=Object.fromEntries(Object.keys(Core.defaults).map(k=>[k,recordedCondition(k)]));
@@ -257,7 +259,24 @@
     for(const r of rows){const tr=document.createElement('tr');for(const a of r.col){const c=document.createElement('td');c.textContent=a;tr.append(c);}target.append(tr);}
     id('journal').hidden=false;t('observation-status','已记录当前参数和读数');
   }
-  function mode(next){drop();view=stage||parked?next:'side';stamp();queue();}
+  function leaveMeter(redraw=true){
+    if(!meterOverview)return false;
+    const pointers=[...turns.keys(),...(holding?[holding.id]:[])];drop();
+    for(const pointer of pointers)try{if(surface.hasPointerCapture(pointer))surface.releasePointerCapture(pointer);}catch(_){}
+    camera=meterOverview;meterOverview=null;stage?.revokeGrip?.();
+    if(redraw){stamp();queue();}
+    return true;
+  }
+  function meterDoubleClick(e){
+    if(!pageActive||document.hidden||document.hasFocus?.()===false||!stage||view!=='orbit'||holding||turns.size||dirty||waterDirty||
+      e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    const face=stage.pickInstrument?.(e.clientX,e.clientY,{solution:q,camera,view,vectors});
+    if(!face)return;
+    e.preventDefault();if(leaveMeter())return;
+    meterOverview=camera;camera={...camera,azimuth:face==='rear'?180:0,elevation:0,zoom:1,focusMeter:true};
+    surface.focus({preventScroll:true});stamp();queue();
+  }
+  function mode(next){drop();leaveMeter(false);view=stage||parked?next:'side';stamp();queue();}
   function rotate(x,y){if(holding)drop();camera=Orbit.turn(camera,x,y);stamp();queue();}
   function currentLift(side){
     if(!pageActive||document.hidden||document.hasFocus?.()===false)return null;
@@ -406,10 +425,11 @@
     drop(e);
   }
   id('orbit').addEventListener('click',()=>mode('orbit'));id('side').addEventListener('click',()=>mode('side'));
-  id('view-reset').addEventListener('click',()=>{camera={...START};mode('orbit');});
+  id('view-reset').addEventListener('click',()=>{if(leaveMeter())return;camera={...START};mode('orbit');});
   id('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){t('setting-state','当前浏览器不允许全屏。');}});
   id('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
   document.addEventListener('fullscreenchange',()=>{if(holding)drop();id('exit').hidden=!document.fullscreenElement;queue();});
+  surface.addEventListener('dblclick',meterDoubleClick);
   surface.addEventListener('pointerdown',start);surface.addEventListener('pointermove',move);
   for(const k of ['pointerup','pointercancel','lostpointercapture'])surface.addEventListener(k,end);
   window.addEventListener('blur',()=>{drop();stage?.revokeGrip?.();sideWitness=null;});
@@ -419,6 +439,7 @@
   window.addEventListener('pageshow',()=>{pageActive=true;drop();stage?.revokeGrip?.();sideWitness=null;queue();});
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();contextEpoch++;restorePending=false;
+    leaveMeter(false);
     if(stage){
       const focus=document.activeElement,spins=[...turns.keys()];
       drop();for(const pointer of spins)try{
@@ -435,7 +456,7 @@
     restorePending=true;queue();
   });
   document.addEventListener('visibilitychange',()=>{stage?.revokeGrip?.();sideWitness=null;if(document.hidden)drop();else queue();controls();});
-  surface.addEventListener('keydown',e=>{if(!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(d){rotate(...d);e.preventDefault();}});
+  surface.addEventListener('keydown',e=>{if(!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==='Escape'&&leaveMeter()){e.preventDefault();return;}const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(d){rotate(...d);e.preventDefault();}});
   surface.addEventListener('wheel',e=>{if(!stage||view!=='orbit'||document.activeElement!==surface||e.ctrlKey)return;if(holding)drop();camera=Zoom.magnify(camera,Math.exp(-Math.max(-180,Math.min(180,e.deltaY))*.0017));e.preventDefault();queue();},{passive:false});
   new ResizeObserver(()=>{if(holding&&!sameLayout(holding.layout,gestureLayout(holding.side?svg:canvas)))drop();controls();queue();}).observe(surface);
   assign();clearWater();stamp();queue();

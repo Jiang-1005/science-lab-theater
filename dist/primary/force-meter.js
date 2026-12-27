@@ -8,7 +8,7 @@
   const range={two:'0–2 N',five:'0–5 N'};
   if(!Core||!Evidence||!Orbit||!Zoom){note.textContent='测力计未加载完整，请重开这页。';return;}
   let state=Core.initial(),q=Core.solve(state),stage=null,view='orbit',camera={...Zoom.DEFAULT,...proto};
-  let frame=0,drag=null,show=false,rows=[],parked=null,webglEpoch=0,viewBeforeLoss='orbit',presented=null;
+  let frame=0,drag=null,show=false,rows=[],parked=null,webglEpoch=0,viewBeforeLoss='orbit',presented=null,scaleClose=false;
   const pointers=new Map();
   let massViewBack=null,tagDown=null,tagTap=null,lastTagAction=null;
   function leaveMassView(){
@@ -120,13 +120,15 @@
     if(!explain.hidden)reword(explain,readout());
     id('orbit').disabled=id('view-reset').disabled=!stage;
     id('orbit').setAttribute('aria-pressed',String(view==='orbit'));
-    id('side').setAttribute('aria-pressed',String(view==='side'));
+    // The front button becomes a direct view action once the teacher is on the front.
+    if(view==='side')id('side').removeAttribute('aria-pressed');else id('side').setAttribute('aria-pressed','false');
+    reword(id('side'),view==='side'?(scaleClose?'返回整表':'近看刻度'):'正面读针');
     const actual=Orbit.angles(camera);
-    reword(id('angle'),stage?(view==='orbit'?Math.round(actual.azimuth)%360+'° · 俯仰 '+Math.round(actual.elevation)+'°':'固定正面'):'2D 正面');
+    reword(id('angle'),stage?(view==='orbit'?Math.round(actual.azimuth)%360+'° · 俯仰 '+Math.round(actual.elevation)+'°':scaleClose?'正面刻度近看':'固定正面'):scaleClose?'2D 刻度近看':'2D 正面');
     const physical=!!stage&&view==='orbit';canvas.hidden=!physical;svg.toggleAttribute('hidden',physical);
     const hint=id('hint');
-    if(hint)reword(hint,physical?(massViewBack?'挂件铭牌 · 双击牌或按 Esc 返回':Math.abs(actual.elevation)>82?'拖画面环视 · 用按钮操作挂件':'拖挂件上钩 · 双击铭牌近看'):(stage?'固定正面 · 适合读针':'3D 未启用 · 正面可操作'));
-    const label=physical?(massViewBack?'挂件铭牌近观。方向键环视；再次双击铭牌、按回车或 Esc 返回原机位。':'弹簧测力计观察台。拖画面或用方向键环视；挂件可拖到挂钩。双击可见的铭牌，或按回车近看。'):'弹簧测力计正面。用选表、调零、挂上和取下按钮操作。';
+    if(hint)reword(hint,physical?(massViewBack?'挂件铭牌 · 双击牌或按 Esc 返回':Math.abs(actual.elevation)>82?'拖画面环视 · 用按钮操作挂件':'拖挂件上钩 · 双击铭牌近看'):(scaleClose?'刻度近看 · 返回整表可拖动调零':stage?'固定正面 · 适合读针':'3D 未启用 · 正面可操作'));
+    const label=physical?(massViewBack?'挂件铭牌近观。方向键环视；再次双击铭牌、按回车或 Esc 返回原机位。':'弹簧测力计观察台。拖画面或用方向键环视；挂件可拖到挂钩。双击可见的铭牌，或按回车近看。'):scaleClose?'弹簧测力计刻度近看。用选表、调零、挂上和取下按钮操作；返回整表或按 Esc 查看挂件及拖动调零。':'弹簧测力计正面。用选表、调零、挂上和取下按钮操作。';
     if(node.getAttribute('aria-label')!==label)node.setAttribute('aria-label',label);
   }
   function emit(){
@@ -152,7 +154,7 @@
     }
     const delivered=surface();
     if(!pageActive()||visit!==pageEpoch||!measurable()){presented=null;sync();return;}
-    if(delivered===svg)Evidence.render(svg,q,{showReading:false,interactiveZero:!q.loaded});
+    if(delivered===svg)Evidence.render(svg,q,{showReading:false,interactiveZero:!q.loaded&&!scaleClose,scaleClose});
     if(!pageActive()||visit!==pageEpoch||!measurable()){presented=null;sync();return;}
     // A removal preview keeps the last static force, but no longer
     // depicts that hanging sample. It must not certify an observation.
@@ -191,18 +193,40 @@
     reword(msg,words);msg.hidden=false;
   }
   function rotate(x,y){camera=Orbit.turn(camera,x,y);sync();queue();}
-  function mode(next){leaveMassView();release();if(parked)viewBeforeLoss=next;view=stage?next:'side';sync();queue();}
+  function mode(next){leaveMassView();release();if(parked)viewBeforeLoss=next;view=stage?next:'side';scaleClose=false;sync();queue();}
+  function setScaleClose(next){
+    if(!pageActive()||view!=='side'||scaleClose===next)return;
+    release();presented=null;scaleClose=next;sync();queue();
+  }
+  // The zero handle has one primary captured contact. An extra button in
+  // any sample disqualifies the packet, including a seemingly ordinary end.
+  const zeroSample=(d,s,ending=false)=>s?.pointerId===d.id&&s.pointerType===d.source&&
+    ['mouse','pen','touch'].includes(d.source)&&s.isPrimary===true&&
+    [s.clientX,s.clientY].every(Number.isFinite)&&
+    (ending?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===0||s.button===-1));
+  function zeroPacket(d,e,ending=false){
+    if(!zeroSample(d,e,ending))return false;
+    try{
+      const samples=e.getCoalescedEvents?.()??[];
+      return Array.isArray(samples)&&samples.every(s=>zeroSample(d,s,ending&&s?.button===0&&s.buttons===0&&
+        s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY));
+    }catch(_){return false;}
+  }
   function start(e){
     beginTag(e);
     if(!pageActive()||e.button!==0||drag||pointers.size>=2)return;
-    const p=[e.clientX,e.clientY],kind=view==='side'?(!q.loaded&&e.target.closest?.('[data-zero]')?'zero':null):stage&&!pointers.size?stage.pick?.(...p):null;
+    const p=[e.clientX,e.clientY],kind=view==='side'?(!scaleClose&&!q.loaded&&e.target.closest?.('[data-zero]')?'zero':null):stage&&!pointers.size?stage.pick?.(...p):null;
     if(kind==='pickup'&&(!q.loaded||q.attached)){
       if(e.isPrimary===false||Number.isFinite(e.buttons)&&e.buttons!==1)return;
       const rect=zeroRect();if(!rect)return;
       drag={id:e.pointerId,kind:'pickup',remove:!!q.attached,fullscreen:ownFullscreen(),x:p[0],y:p[1],
         source:e.pointerType,surface:surface(),rect,camera,state:q,specimen:selectedLoad()};
     }
-    else if(kind==='zero'&&!q.loaded)drag={id:e.pointerId,kind:'zero',x:p[0],y:p[1],anchor:p,originTrim:q.trim,detents:0,source:e.pointerType,surface:surface(),rect:zeroRect(),camera};
+    else if(kind==='zero'&&!q.loaded){
+      const lease={id:e.pointerId,kind:'zero',x:p[0],y:p[1],anchor:p,originTrim:q.trim,detents:0,source:e.pointerType,surface:surface(),rect:zeroRect(),camera};
+      if(!lease.rect||!zeroPacket(lease,e))return;
+      drag=lease;
+    }
     else if(view==='orbit'&&stage)pointers.set(e.pointerId,p);else return;
     try{node.focus({preventScroll:true});node.setPointerCapture(e.pointerId);}catch(_){}
     if(drag&&node.hasPointerCapture?.(e.pointerId)!==true){release();return;}
@@ -233,9 +257,7 @@
     const p=[e.clientX,e.clientY],rect=zeroRect();
     if(!pageActive()||q.loaded||d.surface!==surface()||!rect||!d.rect||
        !rect.every((n,i)=>n===d.rect[i])||(view==='orbit'&&camera!==d.camera)||
-       node.hasPointerCapture?.(d.id)!==true||e.pointerType!==d.source||e.isPrimary===false||
-       (ending?e.button!==0: e.pointerType==='mouse'&&Number.isFinite(e.buttons)&&e.buttons!==1)||
-       !p.every(Number.isFinite))return false;
+       node.hasPointerCapture?.(d.id)!==true||!zeroPacket(d,e,ending))return false;
     const raw=view==='side'?Evidence.zeroDelta?.(svg,d.anchor[1],p[1]):stage?.zeroDelta?.(...d.anchor,...p);
     if(!Number.isFinite(raw))return false;
     const n=Math.trunc(raw+Math.sign(raw)*1e-8);
@@ -294,7 +316,7 @@
   id('read-form').addEventListener('submit',checkReading);
   id('reveal').addEventListener('change',e=>{show=canRead()&&e.target.checked;sync();queue();});
   id('clear').addEventListener('click',()=>{rows=[];id('log').replaceChildren();id('journal').hidden=true;(canRead()?id('read-input'):q.loaded?id('detach'):id('attach')).focus();});
-  id('orbit').addEventListener('click',()=>mode('orbit'));id('side').addEventListener('click',()=>mode('side'));
+  id('orbit').addEventListener('click',()=>mode('orbit'));id('side').addEventListener('click',()=>{if(view==='side')setScaleClose(!scaleClose);else mode('side');});
   id('view-reset').addEventListener('click',()=>{if(leaveMassView()){sync();queue();return;}camera={...Zoom.DEFAULT,...proto};mode('orbit');});
   id('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){reword(note,'当前浏览器不允许全屏。');}});
   id('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
@@ -314,6 +336,10 @@
     if(a&&t>=a.time&&t-a.time<460&&Math.hypot(e.clientX-a.x,e.clientY-a.y)<=12){e.preventDefault();return;}
     const tag=stage.tagAt?.(e.clientX,e.clientY,q,camera,selectedLoad());
     if(tag&&toggleMassView(tag)){lastTagAction={time:t,x:e.clientX,y:e.clientY};e.preventDefault();}
+  });
+  window.addEventListener('keydown',e=>{
+    if(view==='side'&&scaleClose&&pageActive()&&e.key==='Escape'&&!e.repeat&&!e.defaultPrevented&&!e.isComposing&&
+       !e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();setScaleClose(false);}
   });
   window.addEventListener('blur',()=>release());
   function retirePageObservation(){

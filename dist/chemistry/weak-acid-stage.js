@@ -64,6 +64,25 @@
       skin=phong('#97d8d0',{transparent:true,opacity:.58,side:T.DoubleSide,forceSinglePass:true,depthWrite:false,specular:'#e0fff9',shininess:143}),
       wetEdge=metal('#74b7b0',.26,{transparent:true,opacity:.48,depthWrite:false,side:T.DoubleSide,forceSinglePass:true}),
       inkNotch=base('#375e60',{transparent:true,opacity:.43,depthWrite:false});
+    // The middle heel accent belongs to the existing solid glass. Its old
+    // closed torus mostly lay inside that wall, adding an overlapping
+    // translucent volume. Retain its original height, finish and color on
+    // the actual exterior surface below the calibrated wet floor.
+    glass.customProgramCacheKey=()=> 'weak-acid-heel-surface-polish-v1';
+    glass.onBeforeCompile=shader=>{
+      shader.uniforms.weakHeelY={value:BASE-.17};
+      shader.uniforms.weakHeelAlpha={value:lipShade.opacity};
+      shader.uniforms.weakHeelTint={value:lipShade.color};
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nvarying float vWeakHeelY;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvWeakHeelY = position.y;');
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nvarying float vWeakHeelY;\nuniform float weakHeelY;\nuniform float weakHeelAlpha;\nuniform vec3 weakHeelTint;')
+        .replace('#include <alphamap_fragment>','#include <alphamap_fragment>\n'
+          +'float heelPolish = 1.0-smoothstep(0.010,0.028,abs(vWeakHeelY-weakHeelY));\n'
+          +'diffuseColor.a = mix(diffuseColor.a,weakHeelAlpha,heelPolish);\n'
+          +'diffuseColor.rgb = mix(diffuseColor.rgb,weakHeelTint,heelPolish);');
+    };
     // The wetted glass interface uses the same neutral solution tint.
     // Keep it faint and under-facing so it cannot become a second surface line.
     const wetBaseInk=keep(fluid.clone());
@@ -122,9 +141,9 @@
     function rulerCanvas(c,w,h,rear,mode){
       c.fillStyle='#edf6f1';c.fillRect(0,0,w,h);c.strokeStyle='#9dbdb7';c.lineWidth=3;c.strokeRect(2,2,w-4,h-4);
       const centre=rear?w*.47:w*.54;
-      const close=mode==='read',compact=mode!==false;
-      for(let i=0;i<=100;i+=(close&&i<10?1:5)){
-        const low=close&&i<=10,y=h*(.937-.869*i/100),major=i%25===0||(low&&i%5===0),mid=i%10===0;
+      const fullClose=mode==='read-all',close=mode==='read'||fullClose,compact=mode!==false;
+      for(let i=0;i<=100;i+=(fullClose||close&&i<10?1:5)){
+        const low=close&&(fullClose||i<=10),y=h*(.937-.869*i/100),major=i%25===0||(low&&i%5===0),mid=i%10===0;
         const a=rear?centre-(major?1.0:mid?.72:.47)*w*.39:centre+(major?1.0:mid?.72:.47)*w*.39;
         c.strokeStyle=major?'#416468':'#658285';
         c.lineWidth=low?(major?5:3.3):compact?(major?8:7):(major?4:2.5);c.beginPath();c.moveTo(centre,y);c.lineTo(a,y);c.stroke();
@@ -182,7 +201,6 @@
       const sheath=mesh(glassObject,wallGeo,glass);sheath.name=key+'-glass-wall';sheath.renderOrder=9;
       const bottom=mesh(glassObject,diskGeo,thickGlass);bottom.name=key+'-glass-bottom';bottom.renderOrder=7;
       ring(glassObject,R+.101,.075,lip,0,rim-.065,0).renderOrder=10;
-      ring(glassObject,R+.093,.028,lipShade,0,BASE-.17,0).renderOrder=10;
       ring(glassObject,R+.137,.018,lip,0,BASE-.07,0).renderOrder=10;
       // Small level marks on the glass do not replace the independent common scale.
       for(const a of [-.59,PI+.60])for(let v=0;v<=100;v+=10){
@@ -314,22 +332,53 @@
     }
     // Independent mirrored runners stay separate even at exactly equal pH.
     // The thin centre tips meet the *same* calibrated horizontal ordinate.
-    const arrow=pointerPart([[.404,0],[.657,-.108],[.708,-.108],[.708,-.154],[1.38,-.154],
-      [1.427,-.097],[1.427,.097],[1.38,.154],[.708,.154],[.708,.108],[.657,.108]],.051);
+    const vane=new T.Shape(),sight=new T.Path();
+    vane.moveTo(.404,0).lineTo(.657,-.108).lineTo(.708,-.108).lineTo(.708,-.154)
+      .lineTo(1.38,-.154).lineTo(1.427,-.097).lineTo(1.427,.097).lineTo(1.38,.154)
+      .lineTo(.708,.154).lineTo(.708,.108).lineTo(.657,.108).closePath();
+    // A through sight reveals the actual graduation at coincidence on either face.
+    sight.absarc(.534,0,.025,HALF,-HALF,false);
+    sight.absarc(.662,0,.025,-HALF,HALF,false).closePath();vane.holes.push(sight);
+    const arrow=keep(new T.ExtrudeGeometry(vane,{depth:.051,bevelEnabled:false,curveSegments:6}));
+
+    // The old block occupied the outer .0185 of the rail. Only the two
+    // rolling surfaces meet that edge. Their pins run through both cheeks.
+    const bridge=plate(.290,.231,.034,.352,.008),rollerR=.082,axleX=1.029+.101/2+rollerR;
+    const cheek=new T.Shape(),stations=[-.304,.304];
+    cheek.absarc(0,stations[0],.048,PI,TAU,false);
+    cheek.absarc(0,stations[1],.048,0,PI,false).closePath();
+    for(const y of stations){
+      const seat=new T.Path();seat.absarc(0,y,.024,0,TAU,false);cheek.holes.push(seat);
+    }
+    const jaw=keep(new T.ExtrudeGeometry(cheek,{depth:.024,bevelThickness:.003,
+      bevelSize:.003,bevelSegments:1,curveSegments:6}));jaw.translate(0,0,-.012);
+    const turn=profile=>keep(new T.LatheGeometry(profile.map(p=>new T.Vector2(...p)),16).rotateX(HALF));
+    const wheel=turn([[.021,-.14],[.069,-.14],[rollerR,-.128],[rollerR,.128],
+      [.069,.14],[.021,.14],[.021,-.14]]);
+    const pin=turn([[0,-.19],[.023,-.19],[.031,-.184],[.031,-.175],[.019,-.175],
+      [.019,.175],[.031,.175],[.031,.184],[.023,.19],[0,.19]]);
+    const bronze=metal('#b58c55',.22);
     const carriages={};
     function markFor(p){return p===7?'=7':p<7&&Math.round(p*100)===700?'<7':p.toFixed(2);}
     for(const [key,sign] of [['stock',-1],['diluted',1]]){
       const c=group(phTrack,key+'-model-ph-index'),tint=phMark[key],label=inkMap(340,94);
       // A single U-shaped carriage bridges the faces outside the *solid*
       // guide rail. Both tapered tips and their reading windows move together.
-      box(c,.334,.251,.457,tint,sign*1.228,0,0).name='ph-runner-crosspiece';
+      mesh(c,bridge,tint,sign*1.241,0,0).name='ph-runner-crosspiece';
+      for(const z of [-.160,.160])mesh(c,jaw,steel,sign*axleX,0,z).name='ph-bearing-cheek';
+      for(const y of stations){
+        const bearing=mesh(c,wheel,dark,sign*axleX,y,0);
+        bearing.name='ph-track-roller';
+        const axle=mesh(c,pin,bronze,sign*axleX,y,0);
+        axle.name='ph-roller-pin';
+      }
       for(const side of [-1,1]){
         const n=mesh(c,arrow,tint,0,0,side>0?.181:-.232);n.scale.x=sign;n.name='ph-index-tip';
         const face=plane(c,.656,.211,base('#fff',{map:label}),sign*1.065,0,side*.235);
         face.rotation.y=side<0?PI:0;face.name='ph-index-value';
       }
       const n=key==='stock'?1:2;
-      for(let j=0;j<n;j++)box(c,.072,.104,.408,warm,sign*(1.353-j*.141),.160,0).name='ph-index-notch';
+      for(let j=0;j<n;j++)box(c,.060,.104,.408,warm,sign*(1.353-j*.106),.160,0).name='ph-index-notch';
       carriages[key]={c,label,last:''};
     }
     function setPH(q){
@@ -617,7 +666,7 @@
       // not stretched and nothing from the cylinders or rulers is copied.
       const gap=3,l=Math.floor((w-gap)/2),r=w-gap-l,
         scale=Math.min((Math.min(l,r)-12)/2.16,(h-55)/1.48,107),
-        fr=h/(2*scale),cy=BASE+5*HEIGHT/CAP;
+        fr=h/(2*scale),baseCentre=BASE+5*HEIGHT/CAP;
       const tiles=[['stock',0,l],['diluted',l+gap,r]];
       renderer.setScissorTest(false);
       renderer.setViewport(0,0,w,h);
@@ -626,7 +675,13 @@
       try{
         for(const [key,left,width] of tiles){
           const cup=cups[key],v=variants[key],cx=v.x+v.side*2.45,
-            labelW=Math.min(width-15,222),labelH=Math.min(41,h*.181);
+            labelW=Math.min(width-15,222),labelH=Math.min(41,h*.181),
+            volume=model.data.relativeVolumes[key];
+          // Preserve both low-volume crops at their common original datum.
+          // Above that range, shift only the right crop if its real liquid
+          // level and adjacent absolute graduations would otherwise clip.
+          const margin=Math.min(fr*.7,8*HEIGHT/CAP),
+            cy=key==='diluted'&&volume>10?Math.max(baseCentre,BASE+HEIGHT*volume/CAP+margin-fr):baseCentre;
           camera.position.set(cx,cy,28);camera.up.set(0,1,0);camera.lookAt(cx,cy,0);camera.updateMatrixWorld(true);
           camera.left=-width/(2*scale);camera.right=-camera.left;camera.top=fr;camera.bottom=-fr;
           camera.updateProjectionMatrix();
@@ -637,7 +692,7 @@
           renderer.setScissor(left,0,width,h);
           // Both actual crops must submit; a cleared but blank half is
           // not an observed comparison even if the other half drew.
-          if(!submit(gl))return false;
+          if(!submit(gl)||!(renderer.info?.render?.triangles>0))return false;
         }
       }finally{
         for(const c of Object.values(cups))c.label.visible=true;
@@ -733,8 +788,8 @@
       if(ww!==w||hh!==h||d!==dpr){w=ww;h=hh;dpr=d;renderer.setPixelRatio(d);renderer.setSize(w,h,false);}
       const initial=surface();if(!(initial?.width>1&&initial.height>1)||!contextReady(gl)||!sameContext(renderer.getContext?.(),gl))return refuse();
       const q=input.result,drawSamples=!!input.showParticles,
-        close=input.view==='volume-read'&&supportsVolumeRead&&w>=270&&h>=145&&q.params?.factor<=10;
-      if(!model.apply(input,close?'read':w<540||h<400,close))return refuse();
+        close=input.view==='volume-read'&&supportsVolumeRead&&w>=270&&h>=145;
+      if(!model.apply(input,close?(q.params?.factor>10?'read-all':'read'):w<540||h<400,close))return refuse();
       scene.userData=model.data;
       const phClose=input.view==='ph-read',aliquotClose=drawSamples&&input.view==='aliquot-read';
       if(aliquotClose){

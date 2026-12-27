@@ -311,6 +311,24 @@
       if(i%10===0)uc.fillText(String(Math.abs(i/10)),p,59);
     }
     flat(rail,44.5,.76,solid('#ffffff',{map:texture(upper)}),2,topStrip.position.y+.024,0,-PI/2).name='bench-ruler-top';
+    // Fold under the fixed F / 2F cheeks (bottom -6.6475 cm) before
+    // returning to the ruler at |z|=1.182. Both tips share the rider datum.
+    const shoeFace=indexShoeZ+indexShoeDepth/2, bladeZ=indexShoeZ+.048;
+    const section=[[shoeFace,-6.227],[1.385,-6.227],[1.385,-6.686],[1.344,-6.727],
+      [1.222,-6.727],[1.213,-6.736],[1.196,-6.874],[1.190,-6.874],
+      [1.190,-6.736],[1.227,-6.699],[1.328,-6.699],[shoeFace,-6.6705]];
+    const blankIndex=new T.Shape(section.map(([z,y])=>new T.Vector2(z-bladeZ,y+6.407)));
+    const blade=new T.ExtrudeGeometry(blankIndex,{depth:.176,bevelEnabled:false});
+    blade.translate(0,0,-.088);blade.rotateY(-PI/2);
+    const edge=blade.attributes.position, enamelColors=[],amber=new T.Color('#ffbb42'),red=new T.Color('#ad3119');
+    for(let i=0;i<edge.count;i++){
+      const y=edge.getY(i)-6.407;
+      if(y< -6.82)edge.setX(i,edge.getX(i)/11);
+      (y< -6.73?red:amber).toArray(enamelColors,3*i);
+    }
+    blade.computeVertexNormals();
+    blade.setAttribute('color',new T.Float32BufferAttribute(enamelColors,3));
+    const indexEnamel=solid(0xffffff,{vertexColors:true});
     // Two real round ways support and guide each carriage. The original
     // flat foot remains at the same vertical datum; fit a pair of machined
     // open-bottom saddles underneath it rather than a decorative bar through
@@ -351,7 +369,9 @@
       for(const sign of [-1,1]){
         const z=indexShoeZ*sign;
         box(g,.94,.22,indexShoeDepth,paint,0,-6.346,z).name=sign<0?'carriage-index-shoe-back':'carriage-index-shoe-front';
-        box(g,.073,.36,.044,solid('#ffbb42'),0,-6.407,z+.048*sign,false).name=sign<0?'carriage-index-back':'carriage-index-front';
+        const index=mesh(g,blade,indexEnamel,0,-6.407,bladeZ*sign,false);
+        index.name=sign<0?'carriage-index-back':'carriage-index-front';
+        if(sign<0)index.rotation.y=PI;
       }
       rod(g,.52,.15,dark,0,-5.736,0);
       rod(g,.43,.11,paint,0,-5.607,0);
@@ -997,7 +1017,22 @@
     }
     const emitterSample=apparatus.root.getObjectByName('sampled-object-tip');
     let viewer=null,apertureStop=null,activeCamera=eye,lastObserver=false;
-    let width=1,height=1,ratio=0,disposed=false,submitted=null,heightDraw=null;
+    let width=1,height=1,ratio=0,disposed=false,submitted=null,heightDraw=null,heightPermit=null;
+    const heightOverlay=new Map();
+    function restoreHeightOverlay(){
+      for(const [part,visible] of heightOverlay)part.visible=visible;
+      heightOverlay.clear();
+    }
+    function clearHeightOverlay(){
+      // The physical focal rail plaques are also descendants of "rays".
+      // Keep those solids, the guide lines and all instrument surfaces.
+      // Only the explanatory incident/outgoing shaft meshes leave a
+      // dedicated ruler read, just as other observation modes separate
+      // their teaching ink from the actual measurement instrument.
+      for(const part of rays.children)if(part.isMesh&&/^(?:incoming|outgoing)-[0-2]$/.test(part.name)){
+        heightOverlay.set(part,part.visible);part.visible=false;
+      }
+    }
     const v3=new T.Vector3();
     function project(x,y=0,z=0) {
       v3.set(x,y,z).project(activeCamera);
@@ -1139,7 +1174,27 @@
       const startScale=(eye.top-eye.bottom)/r.height,fit=gaugeFit(gaugeBounds(),r),
         minScale=Math.max(.012,2*fit.half/r.height);
       if(!(startScale>minScale*1.04))return null;
-      return {point:heightGauge.worldToLocal(hit.point.clone()).toArray(),startScale,minScale,scale:startScale,anchorX:2*x-1,anchorY:1-2*y};
+      const focus={point:heightGauge.worldToLocal(hit.point.clone()).toArray(),startScale,minScale,scale:startScale,anchorX:2*x-1,anchorY:1-2*y};
+      // The controller copies the focus settings while retaining this exact
+      // native contact point. Only that physical reading intent may clear
+      // teaching overlays. No new pickup region or reading authority.
+      heightPermit={point:focus.point,coordinates:focus.point.slice(),startScale,minScale,anchorX:focus.anchorX,anchorY:focus.anchorY,
+        gl,dpr:f.dpr,box:r,orientation:eye.quaternion.clone()};
+      return focus;
+    }
+    function heightReading(camera,view,inspection,observer,gl){
+      const p=heightPermit,f=camera?.heightFocus,r=heightBox();
+      const owns=!!(p&&f&&f.point===p.point&&Array.isArray(f.point)&&f.point.length===3&&
+        f.point.every((x,i)=>x===p.coordinates[i])&&f.startScale===p.startScale&&f.minScale===p.minScale&&
+        f.anchorX===p.anchorX&&f.anchorY===p.anchorY&&Number.isFinite(f.scale)&&f.scale>=p.minScale&&f.scale<p.startScale&&
+        gl===p.gl&&p.dpr===(root.devicePixelRatio||1)&&sameHeightSize(r,p.box)&&r.left===p.box.left&&r.top===p.box.top&&
+        !canvas.hidden&&!canvas.ownerDocument?.hidden&&!root.document.hidden);
+      if(!owns||view!=='orbit'){heightPermit=null;return false;}
+      // A temporary screen/eye inspection already has its own optical
+      // display contract. The controller can return to the same ruler.
+      if(inspection||observer)return false;
+      if(Math.abs(eye.quaternion.dot(p.orientation))<1-1e-10){heightPermit=null;return false;}
+      return true;
     }
     // An optical surface inspection, not a second drawing or a refocus.
     // Set the eye between glass and screen, looking into the actual receiving
@@ -1354,8 +1409,9 @@
     function render({camera=defaultCamera,view='orbit',state,solution,screen:reading,evidence=false,guides=false,holdFrame=false,fitFirst=false,fitVirtualHome=false,inspection=null,observer=null}={}){
       submitted=null;heightDraw=null;
       if(disposed)return;
+      restoreHeightOverlay();
       const gl=renderer.getContext?.();
-      if(!contextLive(gl))return;
+      if(!contextLive(gl)){heightPermit=null;return;}
       const q=solution?.solution||solution||root.ImagingCore?.solve(state);
       if(!q||![q.f,q.u,q.s,q.h].every(Number.isFinite)||!Array.isArray(q.rays))throw new TypeError('Expected a finite ImagingCore snapshot');
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
@@ -1365,7 +1421,7 @@
       if(resized){
         width=w;height=h;ratio=pr;renderer.setPixelRatio(pr);renderer.setSize(w,h,false);
       }
-      if(!contextReady(gl)){ratio=0;return;}
+      if(!contextReady(gl)){ratio=0;heightPermit=null;return;}
       if(inspection?.rule&&evidence)layRule(inspection.ruleAt);else if(rule)rule.visible=false;
       activeCamera=eye;
       if(lastObserver){lens.visible=true;emitterSample.visible=!!evidence;apertureStop.visible=false;}
@@ -1373,7 +1429,10 @@
       const updated=apparatus.update({solution:q,screen:reading||solution?.screen,evidence,guides});
       if(updated.bodyChanged||wasObserver!==!!observer)renderer.shadowMap.needsUpdate=true;
       if(observer&&q.kind==='virtual'&&evidence){
-        observeThrough(q,!!observer.bare);lastObserver=true;submit(activeCamera,gl);return;
+        heightReading(camera,view,inspection,observer,gl);
+        observeThrough(q,!!observer.bare);lastObserver=true;
+        if(!submit(activeCamera,gl))heightPermit=null;
+        return;
       }
       // Do not zoom or re-centre under a moving hand. Refit when it lets go.
       // Coloured teaching rays are not opaque objects in front of the film.
@@ -1381,12 +1440,20 @@
       apparatus.parts.rays.visible=!!evidence&&!inspection;
       const fitted=inspection?readFilm(q,inspection):
         (!holdFrame||resized)?frame(q,camera,view,evidence,guides,fitFirst,fitVirtualHome):undefined;
-      if(!submit(eye,gl,view==='orbit'&&!inspection?q:null))return;
+      // A rear-side ray is a teaching construction, not an opaque
+      // obstruction to the actual height ruler in its dedicated reading
+      // view. The untouched apparatus and the solved optics still own the
+      // same positions and measurements. Restore the ordinary rays on exit.
+      if(heightReading(camera,view,inspection,observer,gl))clearHeightOverlay();
+      if(!submit(eye,gl,view==='orbit'&&!inspection?q:null)){
+        heightPermit=null;restoreHeightOverlay();return;
+      }
       return fitted;
     }
     function destroy(){
       if(disposed)return;
       disposed=true;
+      restoreHeightOverlay();heightPermit=null;
       apparatus.dispose();
       resources.forEach(o=>o.dispose());resources.clear();
       key.shadow.dispose?.();scene.clear();renderer.dispose();

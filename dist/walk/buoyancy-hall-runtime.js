@@ -995,6 +995,22 @@ function install({T,scene,campus,prism,lens,circuit,core,donor,orbit,tableFactor
    return true;
  }
  function ordinaryDraw(){buoyancyFinder=null;nearImage=false;if(!baseScope()&&receipt)invalid();if(pressureMode)retirePressure();}
+ // Standard buoyancy's actual lift is a primary, single-hand measurement.
+ // Qualify every sample before changing the donor; a bad packet must not
+ // advance a real reading beyond the last submitted physical position.
+ function liftSample(g,e,s,terminal=false){return !!e&&e.pointerId===g.id&&e.pointerType===g.type&&e.isPrimary===true&&
+   Number.isFinite(e.timeStamp)&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
+   (terminal?e.button===0&&e.buttons===0:e.buttons===1&&[-1,0].includes(e.button))&&inSurface(e.clientX,e.clientY,s);}
+ function liftPacket(g,e,s,terminal=false){
+   if(!liftSample(g,e,s,terminal))return false;
+   let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+   if(!Array.isArray(samples))return false;
+   let prior=-Infinity;for(const p of samples){
+     if(!liftSample(g,p,s)||p.timeStamp<prior||p.timeStamp>e.timeStamp)return false;
+     prior=p.timeStamp;
+   }
+   return true;
+ }
  function pointerDown(e){
    buoyancyFinder=null;if(pressureMode)return pressurePointerDown(e);
    if(!baseScope()||!near&&!valid({observedOnly:false}))return nearImage;
@@ -1004,7 +1020,8 @@ function install({T,scene,campus,prism,lens,circuit,core,donor,orbit,tableFactor
    if(!s||!r||!valid({observedOnly:false})||!inSurface(e.clientX,e.clientY,s))return near;
    const token=model.beginSharedGrip(r.ticket,e.clientX,e.clientY,[scene],s.r);
    if(token){
-     if(!capture(e)){model.endSharedGrip(token);return true;}
+     if(!['mouse','pen','touch'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||
+       !liftPacket({id:e.pointerId,type:e.pointerType},e,s)||!capture(e)){model.endSharedGrip(token);return true;}
      grip={token,id:e.pointerId,type:e.pointerType,time:e.timeStamp,bottom:q.bottom,lastDraw:q,surface:s.key,gl:s.gl,pose:r.pose};return true;
    }
    if(!near)return false;
@@ -1014,10 +1031,9 @@ function install({T,scene,campus,prism,lens,circuit,core,donor,orbit,tableFactor
  function sample(e,terminal){
    if(!grip||e.pointerId!==grip.id)return false;
    const g=grip;
-   if(!Number.isFinite(e.timeStamp)||e.timeStamp<g.time||e.pointerType!==g.type)return true;
+   if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.time)return true;
    const s=surface();
-   if(!s||s.key!==g.surface||s.gl!==g.gl||!root.hasPointerCapture?.(g.id)||!e.isPrimary||
-      (terminal?e.button!==0||e.buttons!==0:e.buttons!==1)||!inSurface(e.clientX,e.clientY,s)){
+   if(!s||s.key!==g.surface||s.gl!==g.gl||!root.hasPointerCapture?.(g.id)||!liftPacket(g,e,s,terminal)){
      endGrip(true);return true;
    }
    const delta=model.sharedGripDelta(g.token,e.clientX,e.clientY,s.r);

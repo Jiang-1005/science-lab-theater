@@ -389,14 +389,17 @@ canvas.addEventListener('pointerdown',e=>{
     value:solution.params.target,exactValue:solution.paramsExact.target,moved:false,status:$('param-status').textContent};
   canvas.focus?.({preventScroll:true});e.preventDefault();
 });
+function targetSample(d,e){
+  return typeof d.grip.sampleExact==='function'?d.grip.sampleExact(e.clientX,e.clientY):
+    (()=>{const value=d.grip.sample(e.clientX,e.clientY);return value===null?null:String(value);})();
+}
 function slideTarget(e){
   const d=targetDrag;if(!d||d.id!==e.pointerId||staleTarget(e))return false;
   if(!canSetTarget()||solution!==d.base||!canvas.hasPointerCapture?.(d.id)||!d.grip.valid()){
     finishTarget(false);return false;
   }
   if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<(d.type==='touch'?2:1))return true;
-  const exact=typeof d.grip.sampleExact==='function'?d.grip.sampleExact(e.clientX,e.clientY):
-    (()=>{const value=d.grip.sample(e.clientX,e.clientY);return value===null?null:String(value);})();
+  const exact=targetSample(d,e);
   if(exact===null||!Number.isFinite(Number(exact))){finishTarget(false);return false;}
   d.moved=true;
   if(exact!==d.exactValue){
@@ -414,7 +417,19 @@ canvas.addEventListener('pointermove',e=>{
     Number.isFinite(s.button)&&s.button>0;
   const owned=s=>s.pointerId===d.id&&s.pointerType===d.type&&Number.isFinite(s.timeStamp)&&
     (!Number.isFinite(d.stamp)||s.timeStamp>=d.stamp)&&s.timeStamp<=e.timeStamp;
-  if(invalid(e)||e.getCoalescedEvents?.().some(s=>owned(s)&&invalid(s))){finishTarget(false);return;}
+  // The exact physical grip also rejects samples that leave its canvas.
+  // A merged event must not conceal a departure that separate moves
+  // would cancel. Preserve the first real crossing of the grab slop.
+  let moved=d.moved;
+  if(invalid(e)||e.getCoalescedEvents?.().some(s=>{
+    if(!owned(s))return false;
+    if(invalid(s))return true;
+    if(!moved&&Math.hypot(s.clientX-d.x,s.clientY-d.y)<(d.type==='touch'?2:1))return false;
+    moved=true;
+    const exact=targetSample(d,s);
+    return exact===null||!Number.isFinite(Number(exact));
+  })){finishTarget(false);return;}
+  d.moved=moved;
   if(slideTarget(e))e.preventDefault();
 });
 canvas.addEventListener('pointerup',e=>{

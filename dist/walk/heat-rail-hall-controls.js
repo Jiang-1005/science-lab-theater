@@ -78,10 +78,10 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
  const save=button('记录','record-save'),history=button('对照','record-history');
  attr(save,'aria-label','暂停后保存当前双轨模型读数');attr(history,'aria-label','查看同刻双轨的模型记录');
  save.disabled=history.disabled=true;
- const recordPanel=node('section','heat-rail-hall-history'),choose=node('select'),result=node('output','heat-rail-hall-observation'),clear=button('清空','record-clear'),returnButton=button('返回','record-return');
+ const recordPanel=node('section','heat-rail-hall-history'),choose=node('select'),result=node('output','heat-rail-hall-observation'),clear=button('清空','record-clear'),returnButton=button('返回','record-return'),repeat=button('同刻复测','record-repeat');
  let clearArmed=false;
  attr(choose,'aria-label','选择一条同刻双轨记录');attr(recordPanel,'aria-label','双轨模型记录，非实测');attr(result,'aria-live','polite');
- const journalHead=node('div','heat-rail-hall-history-actions');journalHead.append(choose,clear,returnButton);recordPanel.append(journalHead,result);
+ const journalHead=node('div','heat-rail-hall-history-actions');journalHead.append(choose,clear,returnButton,repeat);recordPanel.append(journalHead,result);
  recordPanel.hidden=true;
  function renderRecords(){
   const all=recordStatus?.rows||[],last=all.at(-1),current=choose.value;
@@ -102,6 +102,8 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    text(result,String(Number(row.timeSec.toFixed(3)))+' s · 热端 '+q.bathC+'°C · 初温 '+q.startC+'°C · 目标 '+q.targetC+'°C\n'+label('A')+'\n'+label('B')+'\n'+(row.pairedDistance?'同距、同刻；非材料因果结论':'不同距，不比较材料快慢')+' · 原模型，非实测');
   }else text(result,'记录已清空。');
   clear.disabled=!all.length;
+  repeat.disabled=!row||!state||state.running||!(row.timeSec>state.t);
+  attr(repeat,'aria-description',repeat.disabled?'先从较早时刻开始（可重来）':'按当前条件实跑至所选记录时刻，暂停后自行记录');
  }
  function hideJournal(returnFocus=false){
   if(panel!=='history')return;
@@ -115,7 +117,7 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
     Object.entries(fields).every(([k,v])=>{const raw=v.input.value;return raw!==''&&(k.startsWith('material')?raw===state.params[k]:Number(raw)===state.params[k]);});
  }
  function recordHudMatches(s){
-  return state===s&&recordFieldsApplied()&&time.getAttribute('data-heat-time')===String(s.t)&&time.textContent===clock(s.t,s.limitSec)+' s'&&
+  return state===s&&recordFieldsApplied()&&time.getAttribute('data-heat-time')===String(s.t)&&time.textContent===clock(s.t,s.limitSec,s.referenceTime)+' s'&&
     ['a','b'].every(k=>rows[k].meta.textContent===core.MATERIALS[s.params['material'+k.toUpperCase()]].label+' · '+cm(s.frame[k].xM)&&rows[k].sample.textContent===s.reading[k]+'°C'&&rows[k].row.getAttribute('data-heat-c')===String(s.frame[k].tempC)&&
     rows[k].row.getAttribute('data-heat-m')===String(s.frame[k].xM)&&rows[k].row.getAttribute('data-heat-threshold-status')===s.frame[k].status);
  }
@@ -126,6 +128,13 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
  choose.addEventListener('change',()=>{clearArmed=false;text(clear,'清空');renderRecords();});
  clear.addEventListener('click',()=>{if(panel!=='history'||clear.disabled||!shown()||state.running)return;
   if(!clearArmed){clearArmed=true;text(clear,'确认清空');return;}clearArmed=false;text(clear,'清空');onAction('heat-record-clear');renderRecords();});
+ repeat.addEventListener('click',()=>{
+  if(panel!=='history'||!shown()||repeat.disabled)return;
+  const row=recordStatus?.rows?.find(r=>String(r.id)===choose.value);
+  if(!row||!(row.timeSec>state.t))return;
+  hideJournal();onAction('heat-record-repeat',row.id);
+  if(!el.hidden)run.focus({preventScroll:true});
+ });
  returnButton.addEventListener('click',()=>hideJournal(true));
  actions.append(run,reset,tab,parameters,inspect,save,history);el.append(readings,setup,actions,recordPanel);parent.append(el);
 
@@ -138,7 +147,8 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    const {input,read}=fields[k];value(input,p[k]);
    if(read){const label=fieldText(k,p);text(read,label);attr(input,'aria-valuetext',label.replace(' cm',' 厘米').replace('°C',' 摄氏度'));}
  }
- function clock(t,limit){
+ function clock(t,limit,referenceTime){
+   if(referenceTime===t)return String(Number(t.toFixed(3)));
    if(t>0&&t<.05)return '＜0.1';
    const v=t.toFixed(1);
    return t<limit&&Number(v)>=limit?'＜'+limit:v;
@@ -164,7 +174,8 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    attr(pair,'data-heat-comparison',ready?(paired?'same':'different'):'');
    attr(pair,'aria-label',ready?(paired?'两轨同距，可以控制距离比较材料':'两轨不同距，不比较材料快慢'):'尚无距离读数');
    if(ready){
-     attr(time,'data-heat-time',frame.t);text(time,clock(frame.t,state.limitSec)+' s');
+     attr(time,'data-heat-time',frame.t);text(time,clock(frame.t,state.limitSec,state.referenceTime)+' s');
+     attr(time,'aria-label',state.referenceTime===frame.t?'已到同刻复测时间':'模拟时间');
      if(sync)for(const k of Object.keys(fields))syncField(k,p);
    }else{time.removeAttribute('data-heat-time');text(time,'—');}
    const rate=ready?state.speed:10;

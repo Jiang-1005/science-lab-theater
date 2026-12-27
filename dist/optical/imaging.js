@@ -398,6 +398,24 @@
  function axisPrimary(ev,type=ev.pointerType){
   return type==='mouse'||type==='pen'?ev.buttons===1:!Number.isFinite(ev.buttons)||!!(ev.buttons&1);
  }
+ function axisPacket(owner,ev,released){
+  const valid=(s,last)=>s&&s.pointerId===owner.id&&s.pointerType===owner.type&&s.isPrimary===true&&
+   Number.isFinite(s.timeStamp)&&s.timeStamp>=owner.at&&s.timeStamp<=ev.timeStamp&&
+   Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&!s.ctrlKey&&!s.altKey&&!s.metaKey&&
+   (last?s.button===0&&s.buttons===0:s.buttons===1&&[-1,0].includes(s.button));
+  if(!valid(ev,released))return false;
+  let history;
+  try{history=typeof ev.getCoalescedEvents==='function'?ev.getCoalescedEvents():[];}catch(_){return false;}
+  if(!Array.isArray(history))return false;
+  let stamp=owner.at;
+  for(let i=0;i<history.length;i++){
+   const s=history[i],last=released&&i===history.length-1&&s?.timeStamp===ev.timeStamp&&
+    s.clientX===ev.clientX&&s.clientY===ev.clientY&&s.button===0&&s.buttons===0;
+   if(!valid(s,last)||s.timeStamp<stamp)return false;
+   stamp=s.timeStamp;
+  }
+  return true;
+ }
  function start(ev){
   if(ev.button!==0||observer)return;
   if(inspection){
@@ -442,8 +460,9 @@
    // pointer lease. Do not reinterpret a rejected grip as camera motion.
    if(axis){
     const key=axis.part==='height'?'h':axis.part==='object'?'u':'s';
-    if(pending||!presentationReady()||!Number.isFinite(ev.pointerId)||ev.isPrimary===false||
-      ![ev.clientX,ev.clientY].every(Number.isFinite)||!axisPrimary(ev)||
+    if(pending||!presentationReady()||!Number.isFinite(ev.pointerId)||ev.isPrimary!==true||
+      !Number.isFinite(ev.timeStamp)||ev.ctrlKey||ev.altKey||ev.metaKey||
+      ![ev.clientX,ev.clientY].every(Number.isFinite)||ev.buttons!==1||
       (key==='h'&&(pendingParameters||invalidPosition))){ev.preventDefault();return;}
     pointer={id:ev.pointerId,type:ev.pointerType,start:point(ev),last:point(ev),axis,rect:gripRect(),key,value:state[key],at:ev.timeStamp};
     lab.dataset.grip=axis.part;
@@ -493,7 +512,7 @@
     if(gripFrameChanged()||document.hidden||canvas.hidden||canvas.getAttribute?.('hidden')!==null||
       canvas.style.visibility==='hidden'||!stage||stage.hasPresented?.()===false||
       !viewport.hasPointerCapture?.(ev.pointerId)||(pointer.key==='h'&&(pendingParameters||invalidPosition))||
-      (ev.type==='pointermove'&&!axisPrimary(ev,pointer.type||ev.pointerType))){stop();return;}
+      !axisPacket(pointer,ev,ev.type==='pointerup')){stop();return;}
     if(![ev.clientX,ev.clientY].every(Number.isFinite))return;
     // A stale sample cannot rewind the last genuine actual carriage motion
     // or cancel a still-current held hand, even between painted frames.

@@ -256,7 +256,7 @@
     const clock=opts.standaloneClock===true?makeClock():null;
 
 
-    const ruler=G('heat-rail-shared-ruler',rig);
+    const ruler=G('heat-rail-shared-ruler',rig),riders={};
     if(opts.nativeRulerNearFace===true){
       // In the low, native front eye the old central insert was wholly
       // hidden under the front rail, including its exact 0/22 cm endpoints.
@@ -274,6 +274,26 @@
         if(fascia)B('heat-rail-front-ruler-saddle',ruler,.340,.154,1.19,.046,pewter,x,.20,3.365);
         else B('heat-rail-front-ruler-saddle',ruler,.340,.214,.137,.046,pewter,x,.394,2.705);
       const scale=print('heat-rail-ruler-print',face,LENGTH,fascia?.594:.962,880,160,[0,0,.0548]),c=scale.ctx;
+      if(fascia){
+        // Slant views can reverse the apparent order of the probes. Couple
+        // two opposing edge indices to their actual stations on this scale.
+        // The noses meet the print edges without covering any numerals.
+        const point=new T.Shape();
+        point.moveTo(0,.297);point.lineTo(.089,.348);point.lineTo(-.089,.348);point.closePath();
+        const nose=new T.ExtrudeGeometry(point,{depth:.010,bevelEnabled:false});
+        for(const [id,sign,ink] of [['A',-1,'#105946'],['B',1,'#25496d']]){
+          const clip=riders[id]=G('heat-rail-ruler-index-'+id,face);
+          const enamel=M(ink,{metalness:.08});
+          B('heat-rail-ruler-rider-'+id,clip,.316,.178,.124,.031,enamel,0,sign*.418,.004);
+          const tip=mesh('heat-rail-ruler-tip-'+id,clip,nose,enamel,[0,0,.055]);
+          if(sign<0)tip.rotation.z=Math.PI;
+          const key=print('heat-rail-ruler-id-'+id,clip,.264,.160,132,80,[0,sign*.418,.0668]);
+          if(key.ctx){
+            key.ctx.fillStyle=ink;key.ctx.fillRect(0,0,132,80);
+            write(key.ctx,id,66,72,93,'#ffffff',900,'center',110);key.tex.needsUpdate=true;
+          }
+        }
+      }
       if(c){
         // Fixed drafting glyphs, independent of installed fonts or
         // maxWidth implementation. Stroke widths are cut into this face
@@ -304,12 +324,27 @@
         };
         c.fillStyle='#e6eade';c.fillRect(0,0,880,160);
         c.fillStyle='#d6dfd1';c.fillRect(0,0,880,47);
+        // Half-centimetres match the existing detents. Short witness marks
+        // on the opposite rim keep A readable independently of B.
+        if(fascia){
+          scale.tex.anisotropy=4;
+          c.fillStyle='#b4c8bc';
+          for(let i=1;i<44;i++){
+            const x=i*20;
+            // Stay clear of the engraved numbers and the cm inscription.
+            if(x>30&&(x<90||x>135)&&Math.abs(x-Math.round(x/200)*200)>30&&x<828)
+              c.fillRect(x-1,8,2,148);
+          }
+          c.fillStyle='#345951';
+          for(let i=1;i<44;i+=2)c.fillRect(i*20-1.5,0,3,16);
+          for(let i=0;i<=44;i++)c.fillRect(i*20-1.5,i%2?153:149,3,i%2?7:11);
+        }
         for(let cm=0;cm<=22;cm++){
           const px=cm/22*880,major=cm%5===0||cm===22;
-          c.fillStyle='#345951';const stroke=major?3:2;
-          c.fillRect(px-stroke*.5,0,stroke,major?44:cm%2===0?26:15);
+          c.fillStyle='#345951';const stroke=fascia?(major?5:4):major?3:2;
+          c.fillRect(px-stroke*.5,0,stroke,major?44:fascia?29:cm%2===0?26:15);
           if(major){
-            const n=String(cm),glyphWidth=22,span=n.length*glyphWidth+(n.length-1)*6;
+            const n=String(cm),glyphWidth=fascia&&cm>=20?18:22,span=n.length*glyphWidth+(n.length-1)*6;
             const left=cm===0?9:cm===22?873-span:px-span*.5-(cm===20?4:0);
             engraving(n,left,53,glyphWidth,91,6,6,'#24483e');
           }
@@ -483,6 +518,30 @@
         label.ctx.fillStyle=inkTone;label.ctx.fillRect(0,0,220,172);
         write(label.ctx,id,110,124,123,'#f8f5df',890,'center',160);label.tex.needsUpdate=true;
       }
+      // A real two-sided lane identity, printed onto the already mounted
+      // plate's flat rear cap. The original front plane, ink and physical
+      // mount remain exact. The back is a true outward face, not a mirrored
+      // translucent sign or a camera-facing label. Draft the two letters at
+      // the full safe cap height so a narrow rear orbit can tell A and B.
+      // Only the exposed portion of the same rear cap. The lower edge
+      // stays above the real stock's top at 1.899 model units; the
+      // existing bearing/inscription front need not move.
+      const backLabel=print('heat-rail-letter-rear-'+id,tag,.695,.465,220,148,[0,.044,-.1555],[0,Math.PI,0]);
+      if(backLabel.ctx){
+        const c=backLabel.ctx;c.fillStyle=inkTone;c.fillRect(0,0,220,148);
+        c.strokeStyle='#f8f5df';c.lineWidth=17;c.lineCap='round';c.lineJoin='round';c.beginPath();
+        if(id==='A'){
+          c.moveTo(47,132);c.lineTo(110,16);c.lineTo(173,132);
+          c.moveTo(70,88);c.lineTo(150,88);
+        }else{
+          c.moveTo(65,132);c.lineTo(65,16);c.lineTo(121,16);
+          c.quadraticCurveTo(165,16,165,45);c.quadraticCurveTo(165,74,121,74);
+          c.lineTo(65,74);c.moveTo(121,74);c.quadraticCurveTo(174,74,174,103);
+          c.quadraticCurveTo(174,132,125,132);c.lineTo(65,132);
+        }
+        c.stroke();backLabel.tex.needsUpdate=true;
+      }
+      Object.assign(backLabel.node.userData,{physicalBackLabel:true,railId:id});
       let selector=null;
       if(opts.standaloneMaterialSelector===true){
         // Physical sample/selector on the existing A/B end-marker post.
@@ -551,6 +610,7 @@
       side.bar.material=metals[material];
       side.bar.userData.materialId=material;
       side.p.position.x=f.xM*SCALE;
+      if(riders[side.id])riders[side.id].position.x=side.p.position.x-LENGTH/2;
       side.p.userData.xM=f.xM;side.p.userData.tempC=f.tempC;side.p.userData.status=f.status;
       const g=side.gauge,node=g.node;
       Object.assign(node.userData,{tempC:f.tempC,status:f.status,xM:f.xM});
@@ -683,7 +743,17 @@
         for(let i=0;i<a.count;i++){vec.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld);grow(vec.clone().add(shift.set(-.5,0,0)));grow(vec.clone().add(shift.set(.5,0,0)));}
       });
       for(const x of [left,right])for(const y of [-.297,.297])grow(ruler.localToWorld(new T.Vector3(x-LENGTH/2,y,0)));
-      const m=bound.getCenter(new T.Vector3()),offset=new T.Vector3(m.x+(one?.1:0),m.y,0).applyQuaternion(test.quaternion);
+      const m=bound.getCenter(new T.Vector3());
+      // The A-only front view tightly frames the former lower edge.
+      // Re-centre its existing margins on the shoe, with no zoom change.
+      const shoe=one==='A'&&rig.getObjectByName('heat-rail-ruler-rider-A');
+      if(shoe){
+        const p=shoe.geometry.attributes.position;
+        let low=bound.min.y;
+        for(let i=0;i<p.count;i++)low=Math.min(low,vec.fromBufferAttribute(p,i).applyMatrix4(shoe.matrixWorld).applyMatrix4(test.matrixWorldInverse).y);
+        m.y+=(low-bound.min.y)/2;
+      }
+      const offset=new T.Vector3(m.x+(one?.1:0),m.y,0).applyQuaternion(test.quaternion);
       test.position.add(offset);test.updateMatrixWorld(true);
       const aspect=r.width/r.height;let h=Math.max(((bound.max.x-bound.min.x)/2+.18)/aspect,(bound.max.y-bound.min.y)/2+.18);
       test.left=-h*aspect;test.right=h*aspect;test.bottom=-h;test.top=h;test.updateProjectionMatrix();
@@ -774,7 +844,7 @@
           if(cm%5===0||cm===22){
             // Use the original etched-number texture's actual digit area,
             // not a separate float label or the stroke at its tick.
-            const text=String(cm),span=text.length*22+(text.length-1)*6,
+            const text=String(cm),span=text.length*(cm>=20?18:22)+(text.length-1)*6,
               start=cm===0?9:cm===22?873-span:cm/22*880-span*.5-(cm===20?4:0),
               xx=(start+span*.5)/880*LENGTH-LENGTH*.5,y1=.594*(.5-53/160),y2=.594*(.5-144/160),
               a=projection(ruler.localToWorld(new T.Vector3(xx,y1,0)),test,r),b=projection(ruler.localToWorld(new T.Vector3(xx,y2,0)),test,r);

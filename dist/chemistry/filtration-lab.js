@@ -19,12 +19,22 @@
   const journal=E?.create?.(), saveReceipt='已保存此刻三处的物料。', failedReceipt='这次没有新增记录，可能已存过或已满。';
   let duplicateProgress=null;
   let settlingSeek=false,pumpPress=null,receiverOut=false,gaugeChoice='overview';
+  let receiverCamera=null,receiverView=null;
   let pageParked=false,retiringInactiveSample=false;
   const pageInactive=()=>pageParked||document.hidden;
   let selectedParticles=at('particles').checked;
   const examining=()=>gaugeChoice!=='overview'&&at('particles').checked&&q?.initial?.containsParticles;
-  const seenView=()=>examining()?gaugeView:view;
-  const seenCamera=()=>examining()?gaugeCamera:camera;
+  // The extracted sample can borrow a complete view without overwriting the
+  // teacher's earlier close-up. Its own free camera remains fully adjustable.
+  const benchCamera=()=>receiverCamera||camera,benchView=()=>receiverCamera?receiverView:view;
+  const seenView=()=>examining()?gaugeView:benchView();
+  const seenCamera=()=>examining()?gaugeCamera:benchCamera();
+  function setBenchCamera(next){if(receiverCamera)receiverCamera=next;else camera=next;}
+  function setBenchView(next){if(receiverCamera)receiverView=next;else view=next;}
+  function dockReceiver(){
+    receiverOut=false;
+    if(receiverCamera){cancelGestures();receiverCamera=null;receiverView=null;syncView();}
+  }
   function syncView(){
     const current=seenView();
     for(const v of views)at(v).setAttribute('aria-pressed',String(v===current));
@@ -42,7 +52,7 @@
   function noStage(message='当前设备未能开启 3D；进度与物料记录仍可用。',recoverable=false){
     clearPumpPress();
     if(frame){cancelAnimationFrame(frame);frame=0;}
-    receiverOut=false;syncDrawer(true);syncGauge(true);
+    dockReceiver();syncDrawer(true);syncGauge(true);
     const previous=stage;stage=null;
     if(recoverable){if(previous)parkedStage=previous;}
     else{previous?.destroy?.();parkedStage?.destroy?.();parkedStage=null;}
@@ -139,9 +149,9 @@
         return;
       }
       const next=C.solve({...params,progress:String(t*5/6)});
-      if(next.ok){receiverOut=false;q=next;updateCheckState();locks();draw();}
+      if(next.ok){dockReceiver();q=next;updateCheckState();locks();draw();}
     },
-    onStatus(s){clearPumpPress();running=s.running;if(running)receiverOut=false;syncDrawer();at('run').textContent=running?'暂停过滤':'开始过滤';presentStage();}
+    onStatus(s){clearPumpPress();running=s.running;if(running)dockReceiver();syncDrawer();at('run').textContent=running?'暂停过滤':'开始过滤';presentStage();}
   });
   transport.setSpeed(10);
   function clear(msg,targets=[]){
@@ -164,11 +174,17 @@
   at('receiver-slide').addEventListener('click',()=>{
     if(!stage||dirty||running||pageInactive()||!q.filtrate.containsLiquid)return;
     clearPumpPress();
-    // Pulling this real carrier should be visible, not move it silently
-    // outside the selected mineral-gauge crop. Restore the saved general
-    // observation (including its view and camera) for this explicit action.
+    // Pulling this real carrier must not move it silently outside either
+    // the selected gauge crop or an inherited free-view magnification.
     if(examining()){cancelGestures();gaugeChoice='overview';syncGauge();}
-    receiverOut=!receiverOut;syncDrawer();presentStage();
+    if(receiverOut)dockReceiver();
+    else{
+      receiverOut=true;
+      if(camera.allowCrop===true&&camera.zoom>1){
+        cancelGestures();receiverCamera={...camera,zoom:1,allowCrop:false};receiverView=view;
+      }
+    }
+    syncDrawer();syncView();presentStage();
   });
   // Choosing an already-applied batch is an observation, never a new sample.
   // Neither the transport nor the evidence store participates.
@@ -204,7 +220,7 @@
     settlingSeek=true;
     try{transport.pause();transport.seek(n.params.progress*6/5);}
     finally{settlingSeek=false;}
-    receiverOut=false;q=n;updateCheckState();locks();draw();return true;
+    dockReceiver();q=n;updateCheckState();locks();draw();return true;
   }
   const lists=()=>({water:at('water').value,salt:at('salt').value,mineral:at('mineral').value,pore:at('pore').value,
     diameters:['d1','d2','d3'].map(x=>at(x).value)});
@@ -223,7 +239,7 @@
     transport.pause();
     const res=C.solve({...next,progress});
     if(!res.ok){invalid(at('error'),inputFor(res.field),res.message);return false;}
-    receiverOut=false;params=configOf(res);
+    dockReceiver();params=configOf(res);
     transport.seek(res.params.progress*6/5);q=res;dirty=false;checked=false;
     syncFields();clear(at('error'),fields.map(at));clear(at('seek-error'),[at('progress-exact')]);
     at('param-status').textContent=retains?'只改孔径；保留同一进度作对照。':'已应用，从 0% 开始。';
@@ -278,8 +294,8 @@
     }
     transport.start();
   });
-  const orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,
-    onCamera(c){clearPumpPress();camera=c;nextStage();},enabled:()=>Boolean(stage)&&!pageInactive()&&!examining()&&view==='orbit'});
+  const orbit=stage&&Orbit?.mount(canvas,{getCamera:benchCamera,
+    onCamera(c){clearPumpPress();setBenchCamera(c);nextStage();},enabled:()=>Boolean(stage)&&!pageInactive()&&!examining()&&benchView()==='orbit'});
   const gaugeOrbit=stage&&Orbit?.mount(canvas,{getCamera:()=>gaugeCamera,homePose:gaugeHome,
     onCamera(c){clearPumpPress();gaugeCamera=c;nextStage();},enabled:()=>Boolean(stage)&&!pageInactive()&&examining()&&gaugeView==='orbit'});
   function cancelGestures(){orbit?.cancel();gaugeOrbit?.cancel();}
@@ -362,12 +378,12 @@
   window.addEventListener('blur',clearPumpPress);
   for(const name of views)at(name).addEventListener('click',()=>{
     if(pageInactive())return;
-    clearPumpPress();cancelGestures();if(examining())gaugeView=name;else view=name;
+    clearPumpPress();cancelGestures();if(examining())gaugeView=name;else setBenchView(name);
     syncView();nextStage();
   });
   at('yaw').addEventListener('click',()=>activeOrbit()?.turn(30,0));
   at('pitch').addEventListener('click',()=>activeOrbit()?.turn(0,30));
-  at('view-reset').addEventListener('click',()=>{if(pageInactive())return;clearPumpPress();cancelGestures();if(examining())gaugeCamera={...gaugeHome};else camera={...camBase};nextStage();});
+  at('view-reset').addEventListener('click',()=>{if(pageInactive())return;clearPumpPress();cancelGestures();if(examining())gaugeCamera={...gaugeHome};else setBenchCamera({...camBase});nextStage();});
   at('particles').addEventListener('change',()=>{
     if(pageInactive()){at('particles').checked=selectedParticles;return;}
     selectedParticles=at('particles').checked;clearPumpPress();cancelGestures();syncGauge();nextStage();

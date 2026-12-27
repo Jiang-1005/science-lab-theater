@@ -7,7 +7,7 @@
 })(globalThis,(root)=>{
   'use strict';
   const PI=Math.PI,TAU=PI*2,H=PI/2,R=4.48,AREA=PI*R*R,BASE=1.19,SCALE=.45,
-    CURVE_MEAN=8/15,MAX_DELTA=180,RADIAL=108,VENT_ANGLE=.391,VENT_HALF=.070,VENT_H=.342,
+    CURVE_MEAN=8/15,MAX_DELTA=180,RADIAL=108,VENT_ANGLE=H+PI/24,VENT_HALF=.070,VENT_H=.342,
     SHAPE=Object.freeze([[0,0],[.028,.48],[.088,.80],[.175,.968],[.274,1],[.46,.994],
       [.60,.971],[.746,.892],[.844,.795],[.92,.664],[.963,.486],[.982,.277],[1,.124],[1,0]].map(Object.freeze)),
     UNIT=PI*SHAPE.slice(1).reduce((s,[y,r],i)=>{
@@ -66,7 +66,7 @@
   const membraneAmplitude=delta=>-SCALE*delta/(AREA*CURVE_MEAN);
   const membraneHeight=(r,d)=>BASE+membraneAmplitude(d)*(1-clamp(r/R,0,1)**4)**2;
   const shoulder=v=>BASE+10.56+(v-300)*SCALE/AREA;
-  const domeLift=1.23,mouthAbove=2.43,ventBy=b=>BASE+.62*(b-BASE);
+  const domeLift=1.23,mouthAbove=2.43,ventBy=b=>BASE+.24*(b-BASE);
   const bellCap=(shoulderY)=>shoulderY+domeLift;
   function bagDimensions(modelLungVolume){
     const k=Math.cbrt(modelLungVolume/160),rx=Math.min(1.80,1.55*k),rz=Math.min(3.02,2.62*k),
@@ -233,10 +233,54 @@
     }
     const glassOuter=barrel('bell-body',out,true),glassInner=barrel('bell-interior-surface',R,false);
     const collars=[];
-    const capSurface=turned(top,'bell-dome-wall',[[R,0],[R-.024,.21],[R-.234,.51],[R-.659,.77],[R-1.237,.98],
+    const domeProfile=[[R,0],[R-.024,.21],[R-.234,.51],[R-.659,.77],[R-1.237,.98],
       [R-2.106,1.143],[.49,domeLift],[.423,domeLift+.076],[.398,domeLift+.133],[.514,domeLift+.198],
       [.71,domeLift+.184],[R-2.08,1.245],[R-1.18,1.087],[R-.602,.871],[R-.152,.585],
-      [out,.269],[out,0],[R,0]],glass);
+      [out,.269],[out,0],[R,0]];
+    // Refine only the smooth shoulder bands of the same two glass meridians.
+    // Retain their original stations and the original volume of every band.
+    // The mouth-facing shoulders, seat and the closed skirt are untouched.
+    // Keep the inner band at the original minimum glass thickness intact.
+    function roundedDomeRun(source,first=1){
+      const spans=source.slice(1).map(([r,y],i)=>({h:r-source[i][0],s:(y-source[i][1])/(r-source[i][0])})),
+        tangent=source.map((_,i)=>{
+          if(i<=first||i>=5)return spans[Math.max(0,i-1)].s;
+          const {h:a,s:u}=spans[i-1],{h:b,s:v}=spans[i];
+          return u*v>0?3*(a+b)/((2*b+a)/u+(b+2*a)/v):0;
+        }),result=[];
+      // For a linear meridian segment the signed revolved volume divided
+      // by pi is dy*(r0*r0+r0*r1+r1*r1)/3. The correction has zero
+      // displacement and slope at both retained stations.
+      function integral(points){
+        let sum=0;
+        for(let i=1;i<points.length;i++){
+          const [r0,y0]=points[i-1],[r1,y1]=points[i];
+          sum+=(y1-y0)*(r0*r0+r0*r1+r1*r1)/3;
+        }
+        return sum;
+      }
+      for(let i=0;i<spans.length;i++){
+        const [r0,y0]=source[i],[r1,y1]=source[i+1],{h}=spans[i];
+        if(i<first||i>=5){result.push(source[i]);continue;}
+        const steps=i>=3?12:8;
+        function band(fit){
+          return Array.from({length:steps+1},(_,j)=>{
+            if(!j||j===steps)return source[i+(j?1:0)];
+            const u=j/steps,u2=u*u,u3=u2*u;
+            return [r0+h*u,(2*u3-3*u2+1)*y0+(u3-2*u2+u)*h*tangent[i]+
+              (-2*u3+3*u2)*y1+(u3-u2)*h*tangent[i+1]+fit*16*u2*(1-u)**2];
+          });
+        }
+        const zero=integral(band(0)),goal=integral([source[i],source[i+1]]),
+          fit=(goal-zero)/(integral(band(1))-zero);
+        result.push(...band(fit).slice(0,-1));
+      }
+      result.push(source[source.length-1]);return result;
+    }
+    const capSurface=turned(top,'bell-dome-wall',[
+      ...roundedDomeRun(domeProfile.slice(0,7).reverse(),2).reverse(),
+      ...domeProfile.slice(7,10),...roundedDomeRun(domeProfile.slice(10,16)),
+      ...domeProfile.slice(16)],glass);
     capSurface.renderOrder=12;
     ring(top,'upper-rounded-flange',out+.029,.086,optical,0,.103).renderOrder=15;
     ring(top,'dome-heel-seam',R-.185,.025,optical,0,.49).renderOrder=14;
@@ -491,7 +535,16 @@
         for(let j=0;j<ye.length;j++)for(let i=0;i<col;i++){
           const a=arcs[i];p.setXYZ(j*col+i,r*Math.cos(a),ye[j],r*Math.sin(a));
         }
-        p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+        p.needsUpdate=true;g.computeVertexNormals();
+        // The first and last columns are one physical glass seam. Match
+        // only their own normals on each skin, not the vent or other rows.
+        const n=g.attributes.normal;
+        for(let j=0;j<ye.length;j++){
+          const a=j*col,b=a+col-1,x=n.getX(a)+n.getX(b),y=n.getY(a)+n.getY(b),z=n.getZ(a)+n.getZ(b),
+            length=Math.hypot(x,y,z);
+          if(length>0){n.setXYZ(a,x/length,y/length,z/length);n.setXYZ(b,x/length,y/length,z/length);}
+        }
+        n.needsUpdate=true;g.computeBoundingBox();g.computeBoundingSphere();
       }
       top.position.y=upper; valve.position.set(ventNormal.x*portBase,ventY,ventNormal.z*portBase);
       airway.position.y=bellCap(upper)+1.065;
@@ -581,11 +634,14 @@
       if(dead||canvas.hidden||root.document?.hidden||!gl||gl.isContextLost?.()||renderer.domElement!==canvas||
          (gl.canvas&&gl.canvas!==canvas)||!rect||![rect.left,rect.top,rect.width,rect.height].every(Number.isFinite)||
          rect.width<=1||rect.height<=1||dw<=1||dh<=1||gl.drawingBufferWidth!==dw||gl.drawingBufferHeight!==dh)return null;
-      return {gl,key:[rect.left,rect.top,rect.width,rect.height,dw,dh].join('/')};
+      // A page scroll moves the same drawing in client space. Keep the
+      // exact client bounds during a draw and the document bounds afterwards.
+      const bounds=(x,y)=>[x,y,rect.width,rect.height,dw,dh].join('/');
+      return {gl,key:bounds(rect.left,rect.top),page:bounds(rect.left+(root.scrollX||0),rect.top+(root.scrollY||0))};
     }
     function hasPresented(){
       const p=presented,k=surface();
-      if(!p||!k||p.gl!==k.gl||p.key!==k.key||renderer.info?.render?.frame!==p.frame||
+      if(!p||!k||p.gl!==k.gl||p.page!==k.page||renderer.info?.render?.frame!==p.frame||
          !(renderer.info?.render?.triangles>0)||!cam.matrixWorld.equals(p.world)||!cam.projectionMatrix.equals(p.lens)){
         presented=null;return false;
       }

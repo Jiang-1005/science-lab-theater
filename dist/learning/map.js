@@ -6,7 +6,7 @@ const EXHIBITS = [
  {subject:'physics',section:'运动与相互作用',name:'静摩擦从哪里变成滑动？',level:'demo',what:'同一箱体，对照 20° 和 35°。',evidence:'驱动力 vs 静摩擦上限；这里的静、动系数分开。',url:'../exhibits/incline.html?show=1'},
  {subject:'physics',section:'光学',name:'棱镜色散与屏上落点',level:'demo',what:'同一块棱镜和屏，只改变入射角。',evidence:'红紫落点间距、两面折射角。',url:'../exhibits/optics.html?show=1&cue=compare'},
  {subject:'physics',section:'光学',name:'透镜、反射、折射、遮挡',level:'lab',what:'自由布置光源、透镜、镜与屏，自行构造光路。',evidence:'同一模型的焦点、反射角和落点改变量。',url:'../optical/index.html'},
- {"subject":"physics","section":"初中物理 · 凸透镜成像","name":"凸透镜成像","level":"lab","what":"改变物距、焦距或物高，比较独立光具座上的成像。","evidence":"在同一模型中区分实像、虚像以及物距、像距和焦距。","url":"../optical/imaging.html","aliases":["凸透镜","成像","焦距","实像","虚像","物距","像距"]},
+ {"subject":"physics","section":"初中物理 · 凸透镜成像","name":"凸透镜成像","level":"lab","what":"改变物距、焦距或物高，比较独立光具座上的成像。","evidence":"在同一模型中区分实像、虚像以及物距、像距和焦距。","url":"../optical/imaging.html","aliases":["凸透镜","成像","焦距","实像","虚像","物距","像距","光屏"]},
  {subject:'physics',section:'电学',name:'可改接线的低压直流电路',level:'lab',what:'重接电源、开关和电阻；区分断路、串联、并联。',evidence:'节点电压、支路电流、功率；不模拟真实设备安全。',url:'../circuits/index.html'},
  {subject:'physics',section:'运动与相互作用',name:'用测力计探究浮力',level:'lab',what:'升降悬挂的物块，或保持位置不变，只换液体。物块不触底，槽内液体不溢出。',evidence:'看液面和排液体积，用空气中的测力计读数减去液中静止时的读数，求浮力。',url:'../fluids/buoyancy-lab.html'},
  {subject:'physics',section:'运动与相互作用',name:'从液面量深度，再测压强',level:'lab',what:'改变水位、密度和探头朝向，比较两只同量程的表。',evidence:'同深不同方向、同底高不同液面；区分干探头、液面参考零与超量程。',url:'../fluids/pressure-lab.html'},

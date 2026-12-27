@@ -176,10 +176,43 @@
       [.915,.377,.80],[.935,.402,.72],[.955,.437,.58],[.982,.451,.36],[1.012,.441,.155],
       [1.032,.410,.047],[1.051,.387,0],[1.075,.387,0]
     ];
-    skin('sound-wave-paper-cone',driver,coreProfile,paper,true,[0x28373a,0x5c7471]);
+    // Keep the dome, its rolled adhesive joint and the pressed paper in one
+    // continuous radial surface. Subdivide only between original stations.
+    // The two shallow beads share the paper's local stroke and thickness.
     const paperDepth=.019;
     const rearProfile=coreProfile.map(([r,z,w])=>[r,z-paperDepth,w]);
-    skin('sound-wave-paper-cone-rear',driver,rearProfile,paper,false,[0x52635d,0x777b6a]);
+    const formed=[coreProfile[0],[.052,.2126,1],coreProfile[1],[.14,.187,1],
+      coreProfile[2],[.216,.130,1],[.235,.107,1],coreProfile[3]];
+    const domeEnd=formed.length-1;
+    function roll(i,points){
+      const [a,z,u]=coreProfile[i],[b,h,v]=coreProfile[i+1];
+      for(const [t,lift] of points)formed.push([a+(b-a)*t,z+(h-z)*t+lift,u+(v-u)*t]);
+      formed.push(coreProfile[i+1]);
+    }
+    // The glue builds up only on the front. Keep the underside seated
+    // along the original voice-coil former, including its two end rings.
+    roll(3,[[.10,.003],[.24,.008],[.43,.008],[.62,.002],[.70,0]]);
+    const jointEnd=formed.length-2;
+    formed.push(coreProfile[5],coreProfile[6]);
+    const bead=[[.15,0],[.28,.003],[.43,.012],[.57,.012],[.72,.003],[.85,0]];
+    roll(6,bead);formed.push(coreProfile[8]);roll(8,bead);
+    formed.push(...coreProfile.slice(10));
+    const cone=skin('sound-wave-paper-cone',driver,formed,paper,true,[0x28373a,0x5c7471]);
+    const satinCap=mat(0xe9cda0,.43,.23,{side:T.DoubleSide});
+    const adhesive=mat(0x221f1c,.54,.06,{side:T.DoubleSide});
+    const strip=6*cone.userData.radialSegments;
+    cone.material=[satinCap,adhesive,paper];
+    cone.geometry.addGroup(0,domeEnd*strip,0);
+    cone.geometry.addGroup(domeEnd*strip,(jointEnd-domeEnd)*strip,1);
+    cone.geometry.addGroup(jointEnd*strip,(formed.length-1-jointEnd)*strip,2);
+    const inside=formed.map(([r,z,w],i)=>{
+      if(i>domeEnd&&i<=jointEnd){
+        const [a,h]=coreProfile[3],[b,k]=coreProfile[4];
+        z=h+(k-h)*(r-a)/(b-a);
+      }
+      return [r,z-paperDepth,w];
+    });
+    skin('sound-wave-paper-cone-rear',driver,inside,paper,false,[0x52635d,0x777b6a]);
     skin('sound-wave-paper-edge',driver,[[.915,.358,.80],[.915,.377,.80]],paper,true,[0x374441,0x616756]);
     skin('sound-wave-clamped-surround',driver,surround,foam);
     const frameFront=ring('sound-wave-fixed-rim',driver,1.114,.079,.382,speakerAccent);
@@ -510,12 +543,44 @@
       new T.Vector2(0,.367)],52);
     const inner=mesh('sound-wave-mic-dark-acoustic-capsule',pickup,capsuleShape,textile);
     inner.rotation.x=Math.PI/2;
-    for(let j=0;j<cage.length;j++)ring('sound-wave-mic-grille-hoop-'+j,pickup,cage[j][1],.009,cage[j][0],grilleMat,48);
+    // Keep the acoustic lining and case. Seat the first exposed hoop on
+    // the rolled neck instead of burying it entirely inside that collar.
+    const seats=cage.slice();seats[0]=[-.117,.192];
+    const profile=seats.map(([z,r])=>v(r,0,z)),bow=new T.CatmullRomCurve3(profile);
+    for(let j=0;j<seats.length;j++)ring('sound-wave-mic-grille-hoop-'+j,pickup,seats[j][1],.009,seats[j][0],grilleMat,48);
+    // Weld each span into the flanks of the hoops. The contoured ends
+    // sit just inside the .009 round stock, including its faceted sides.
+    // Halve the wire count at each of the last two hoops. At the cap
+    // 36 wires had only .0051 pitch for .0134 diameter.
+    function guardWire(last){
+      const positions=[],normals=[],indices=[],wire=.0067;
+      function section(p,u,sign){
+        for(let k=0;k<8;k++){
+          const a=k*TAU/8,b=Math.sin(a),y=Math.cos(a);
+          const inset=sign*Math.sqrt(.0075**2-(wire*b)**2);
+          positions.push(p.x+u.x*inset-u.z*wire*b,wire*y,p.z+u.z*inset+u.x*wire*b);
+          normals.push(-u.z*b,y,u.x*b);
+        }
+      }
+      for(let j=0;j<last;j++){
+        const p=profile[j],q=profile[j+1],m=bow.getPoint((j+.5)/(profile.length-1)),start=positions.length/3;
+        section(p,m.clone().sub(p).normalize(),1);
+        section(m,q.clone().sub(p).normalize(),0);
+        section(q,q.clone().sub(m).normalize(),-1);
+        for(const base of [start,start+8])for(let k=0;k<8;k++){
+          const a=base+k,b=base+(k+1)%8;
+          indices.push(a,b,a+8,a+8,b,b+8);
+        }
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      g.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+      g.setIndex(indices);return g;
+    }
+    const wires=[guardWire(5),guardWire(6),guardWire(7)];
     for(let i=0;i<36;i++){
-      const t=i*TAU/36;
-      trace('sound-wave-mic-grille-woven-rib-'+i,pickup,
-        cage.map(([z,r],j)=>polar(r+.003*((j+i)%2?1:-1),t+.017*Math.sin(j*Math.PI*.23),z)),
-        .0067,grilleMat,13);
+      const rib=mesh('sound-wave-mic-grille-woven-rib-'+i,pickup,wires[i%2?0:i%4?1:2],grilleMat);
+      rib.rotation.z=i*TAU/36;
     }
     drum('sound-wave-mic-front-cap-pin',pickup,.029,.029,.019,.391,tin,20);
     const anchors = Object.freeze({

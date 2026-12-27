@@ -8,6 +8,7 @@
 })(globalThis,(root)=>{
   'use strict';
   const PI=Math.PI,HALF=PI*.5,TAU=PI*2,R=10.4,SUN=22.4;
+  const beamStart=18.95,framingWest=-13.05;
   const RADII=Object.freeze({earth:2.13,moon:1.18,sun:3.28});
   const defaults=Object.freeze({azimuth:28,elevation:39,zoom:1});
   const fin=(x,b)=>Number.isFinite(x)?x:b,clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
@@ -124,6 +125,52 @@
       }
     }
     c.putImageData(cap,0,0);
+  }
+
+  // Illustrative local crater relief, registered to the original albedo
+  // painter. Height is an artistic dimensionless field, not a lunar DEM;
+  // nothing here displaces the sphere or changes the Core's illumination.
+  function lunarReliefPaint(c,w,h){
+    const z=new Float32Array(w*h),rnd=(j,m)=>localNoise(j,m,14);
+    for(let i=0;i<162;i++){
+      const cx=rnd(i,71)*w,cy=(.055+.884*rnd(i,29))*h,r=.60+rnd(i,57)**5*23,ry=.89*r;
+      for(let y=Math.max(0,Math.floor(cy-ry));y<Math.min(h,Math.ceil(cy+ry));y++){
+        const vy=(y+.5-cy)/ry;
+        for(let x=Math.floor(cx-r);x<Math.ceil(cx+r);x++){
+          const q=Math.hypot((x+.5-cx)/r,vy);if(q>=1)continue;
+          const bowl=-.12*r*(1-smoother(clamp(q/.78,0,1))),
+            rim=.037*r*(q<=.89?smoother(clamp((q-.66)/.23,0,1)):1-smoother(clamp((q-.89)/.11,0,1)));
+          z[y*w+(x%w+w)%w]+=bowl+rim;
+        }
+      }
+    }
+    // Match the identical tangent-cap blend used by lunar albedo. The
+    // remap is on the height field before its metric-consistent gradient.
+    const old=z.slice(),wrap=i=>(i%w+w)%w,ix=(x,y)=>Math.max(0,Math.min(h-1,y))*w+wrap(x);
+    function sample(x,y){
+      const i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,l=old[ix(i,j)],r=old[ix(i+1,j)],p=old[ix(i,j+1)],q=old[ix(i+1,j+1)];
+      return (l+(r-l)*a)*(1-b)+(p+(q-p)*a)*b;
+    }
+    for(let y=0;y<h;y++){
+      const v=y/(h-1),d=Math.min(v,1-v);if(d>=.145)continue;
+      const pu=v<.5?.35:.45,pv=v<.5?.26:.74,radius=Math.sin(PI*d),mix=1-smoother(clamp((d-.07)/.075,0,1));
+      for(let x=0;x<w;x++){
+        const a=TAU*x/w,u=pu+radius*Math.cos(a)/(TAU*Math.sin(PI*pv)),t=pv+radius*Math.sin(a)/PI,j=y*w+x;
+        z[j]=old[j]+(sample(u*w,t*(h-1))-old[j])*mix;
+      }
+    }
+    const out=c.createImageData(w,h),scale=.65;
+    for(let y=0;y<h;y++){
+      const latitudeMetric=Math.sin(PI*y/(h-1)),pole=smoother(clamp(Math.min(y,h-1-y)/3,0,1)),ew=Math.max(latitudeMetric,.015);
+      for(let x=0;x<w;x++){
+        let du=(z[ix(x+1,y)]-z[ix(x-1,y)])*.5/ew*pole,dv=(z[ix(x,y-1)]-z[ix(x,y+1)])*.5*pole;
+        const l=Math.hypot(du,dv),bound=l>scale?scale/l:1;
+        du*=bound;dv*=bound;
+        const i=(y*w+x)*4,rx=Math.round(du/scale*127)+128,gy=Math.round(dv/scale*127)+128;
+        out.data[i]=rx;out.data[i+1]=gy;out.data[i+2]=(rx===128&&gy===128)?0:255;out.data[i+3]=255;
+      }
+    }
+    c.putImageData(out,0,0);
   }
   // Same project Natural Earth 1:110m physical land v4.1.0 minus lakes v5.0.0 (public domain).
   // https://www.naturalearthdata.com/downloads/110m-physical-vectors/
@@ -352,39 +399,39 @@
     }
     c.putImageData(img,0,0);
   }
-  function create(canvas){
-    const T=root.THREE,O=root.BuoyancyOrbit;
-    if(!T||!O||!canvas||!root.document?.createElement)return null;
-    let renderer;
-    try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
-    renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xf1f4e9,0);
-    if(renderer.shadowMap)renderer.shadowMap.enabled=false;
-    const saved=canvas.style?.background;
-    if(canvas.style)canvas.style.background='radial-gradient(ellipse at 58% 36%,#fffaf0 1%,#f1f7ef 58%,#dfeeea 100%)';
-    const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.036,130),assets=new Set();
+  // Renderer-neutral celestial apparatus. Callers own their scene, viewport,
+  // controls and presented-frame receipt. Only the apparatus's assets are
+  // disposed here; no renderer, camera, scene lights, or global handlers.
+  function buildApparatus(T,parent,{makeCanvas,maxAnisotropy=1,lunarRelief=false}={}){
+    if(!T||!parent?.isObject3D||typeof makeCanvas!=='function')return null;
+    const assets=new Set();
     const keep=a=>{assets.add(a);return a;};
     const put=(p,x,a=0,b=0,c=0)=>{p.add(x);x.position.set(a,b,c);return x;};
     const group=(p,n,a=0,b=0,c=0)=>{const x=put(p,new T.Group(),a,b,c);x.name=n;return x;};
     const mesh=(p,j,m,a,b,c)=>put(p,new T.Mesh(j,m),a,b,c);
     function tex(w,h,paint,mapped=false){
-      const doc=root.document.createElement('canvas');doc.width=w;doc.height=h;
+      const doc=makeCanvas();doc.width=w;doc.height=h;
       paint(doc.getContext('2d'),w,h);
       const m=keep(new T.CanvasTexture(doc));m.colorSpace=T.SRGBColorSpace;
       if(mapped)m.wrapS=T.RepeatWrapping;
       m.generateMipmaps=mapped;m.minFilter=mapped?T.LinearMipmapLinearFilter:T.LinearFilter;
-      m.anisotropy=Math.min(8,renderer.capabilities?.getMaxAnisotropy?.()||1);return m;
+      m.anisotropy=Math.min(8,maxAnisotropy||1);return m;
     }
     const globeTex=tex(512,256,earthPaint,true),lunarTex=tex(512,256,(c,w,h)=>texturePaint(c,w,h,'lunar'),true),
       hotTex=tex(512,256,(c,w,h)=>texturePaint(c,w,h,'solar'),true);
-    const sphere=keep(new T.SphereGeometry(1,80,56));
+    const localSun=lunarRelief===true?new T.Vector3(1,0,0):null;
+    const relief=localSun?tex(512,256,lunarReliefPaint,true):null;
+    if(relief)relief.colorSpace=T.NoColorSpace;
+    const sphere=keep(new T.SphereGeometry(1,80,56)),moonIndex=sphere.index,moonPositions=sphere.attributes.position,
+      moonIndexCount=moonIndex.count,moonPositionCount=moonPositions.count;
     const sunVector=new T.Vector3(1,0,0),raysVector=new T.Vector3(-1,0,0);
     const rawMoon=keep(new T.ShaderMaterial({
-      uniforms:{sunDirection:{value:sunVector},albedo:{value:lunarTex}},
+      uniforms:{sunDirection:{value:sunVector},albedo:{value:lunarTex},...(localSun?{localSunDirection:{value:localSun},craterSlope:{value:relief}}:{})},
       vertexShader:`
         varying vec2 moonUV;
-        varying vec3 worldSurfaceNormal;
+        varying vec3 worldSurfaceNormal;${localSun?'\n        varying vec3 localSurfaceNormal;':''}
         void main(){
-          moonUV=uv;
+          moonUV=uv;${localSun?'\n          localSurfaceNormal=normal;':''}
           worldSurfaceNormal=normalize(mat3(modelMatrix)*normal);
           gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.0);
         }`,
@@ -392,14 +439,14 @@
         uniform vec3 sunDirection;
         uniform sampler2D albedo;
         varying vec3 worldSurfaceNormal;
-        varying vec2 moonUV;
+        varying vec2 moonUV;${localSun?'\n        varying vec3 localSurfaceNormal;\n        uniform vec3 localSunDirection;\n        uniform sampler2D craterSlope;':''}
         void main(){
           vec3 n=normalize(worldSurfaceNormal);
           float lambert=max(0.0,dot(n,normalize(sunDirection)));
-          float direct=pow(lambert,0.58);
+          float direct=pow(lambert,0.58);${localSun?`\n          // Only a light-side texture modulation: the geometric terminator\n          // and its solved half-lit area are untouched.\n          if(lambert>0.0){\n            vec3 slopes=texture2D(craterSlope,moonUV).rgb;\n            if(slopes.b>0.0){\n              vec2 s=(slopes.rg*255.0-128.0)*(0.65/127.0);\n              vec3 base=normalize(localSurfaceNormal);\n              float a=moonUV.x*6.28318530718;\n              vec3 east=vec3(sin(a),0.0,cos(a));\n              vec3 north=normalize(cross(base,east));\n              vec3 detail=normalize(base-east*s.x-north*s.y);\n              float localLight=max(0.0,dot(detail,normalize(localSunDirection)));\n              float contrast=clamp(pow(localLight/max(lambert,0.001),0.58),0.76,1.24);\n              direct*=mix(1.0,contrast,smoothstep(0.025,0.22,lambert));\n            }\n          }`:''}
           vec3 al=texture2D(albedo,moonUV).rgb;
           vec3 dim=al*vec3(0.260,0.292,0.324)+vec3(0.014,0.025,0.037);
-          vec3 sunlight=al*vec3(0.94,0.90,0.82)*direct;
+          vec3 sunlight=al*vec3(0.94,0.90,0.82)*direct;${localSun?`\n          // The existing lunar albedo's maria/highlands have a broad\n          // contrast around its mean linear luminance. Keep it in the\n          // direct-light term, never paint illumination into the texture.\n          float terrain=dot(al,vec3(0.2126,0.7152,0.0722));\n          float broadContrast=clamp(1.0+(terrain-0.46)*1.45,0.82,1.15);\n          sunlight*=mix(1.0,broadContrast,smoothstep(0.025,0.22,lambert));`:''}
           gl_FragColor=vec4(dim+sunlight,1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -407,9 +454,6 @@
     }));
     const earthPaintMat=keep(new T.MeshPhongMaterial({map:globeTex,shininess:24,specular:'#547d78'})),
       solarMat=keep(new T.MeshBasicMaterial({map:hotTex,color:'#fff5db',toneMapped:false}));
-    const omni=put(scene,new T.DirectionalLight('#fff0cc',1.92),42,0,0);omni.name='parallel-sunlight';
-    omni.castShadow=false;scene.add(omni.target);
-    scene.add(new T.HemisphereLight('#f3fff5','#c9dfdf',1.30));
     function atmosphere(color,opacity,falloff){
       return keep(new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.FrontSide,toneMapped:false,
         uniforms:{shade:{value:new T.Color(color)},opacityAmount:{value:opacity},falloff:{value:falloff}},
@@ -431,9 +475,9 @@
           #include <colorspace_fragment>
         }`}));
     }
-    const rig=group(scene,'moon-phase-instrument'),solar=group(rig,'sun-body',SUN),
+    const rig=group(parent,'moon-phase-instrument'),solar=group(rig,'sun-body',SUN),
       earth=group(rig,'earth-body'),moon=group(rig,'moon-body'), orbit=group(rig,'orbit-guide'),
-      rays=group(rig,'parallel-rays'),badges=group(scene,'celestial-labels');
+      rays=group(rig,'parallel-rays');
     function world(p,n,r,m){
       const o=mesh(p,sphere,m);o.name=n;o.scale.setScalar(r);o.castShadow=false;o.receiveShadow=false;return o;
     }
@@ -518,7 +562,6 @@
     const illumination=keep(new T.MeshBasicMaterial({color:'#d8a54f',transparent:true,opacity:.41,depthWrite:false})),
       point=keep(new T.MeshBasicMaterial({color:'#8a6224',transparent:true,opacity:.94,depthWrite:false}));
     const shaft=keep(new T.CylinderGeometry(.044,.044,1,10)),tip=keep(new T.ConeGeometry(.174,.68,15));
-    const beamStart=18.95,framingWest=-13.05;
     // Direction symbols only: keep them outside the full lunar sweep.
     // Full length would put visible rays through the bodies, while stopping
     // them on a moving moon/earth would imply an eclipse shadow simulation.
@@ -531,6 +574,55 @@
       }
       g.userData={direction:[-1,0,0],simulation:false};
     }
+    let last=null,dead=false;
+    function update(q,o={}){
+      const g=q?.geometry;
+      if(dead||q?.ok!==true||g?.earthToMoon?.length!==3||g?.moonToSun?.length!==3)return false;
+      if(last!==q){
+        last=q;moon.position.fromArray(g.earthToMoon).multiplyScalar(R);
+        updateSweep(q);
+        // Ideal synchronous rotation, precisely the original +Z near side.
+        moon.rotation.y=Math.atan2(-g.earthToMoon[0],-g.earthToMoon[2]);
+      }
+      // The illumination in the shader is a *world* direction. A shared
+      // physical pedestal may rotate or scale the whole local model.
+      rig.updateWorldMatrix(true,false);
+      sunVector.fromArray(g.moonToSun).transformDirection(rig.matrixWorld);
+      if(localSun)localSun.copy(sunVector).applyQuaternion(moonBody.getWorldQuaternion(new T.Quaternion()).invert()).normalize();
+      raysVector.fromArray(g.rays??fixedLighting.map(x=>-x)).transformDirection(rig.matrixWorld);
+      moonBody.userData={solarDirection:sunVector.toArray(),litSurfaceFraction:.5,observerIndependent:true};
+      const qData={angle:q.params.angle,angleExact:q.angleExact,terrainIsIllustrative:true,distanceToScale:false,sizeToScale:false,
+        ordinaryMoonPhases:true,noOcclusionSimulation:true,rayDirection:raysVector.toArray()};
+      rig.userData=qData;
+      earth.visible=o.showEarth!==false;
+      angleGuide.visible=orbit.visible=o.showOrbit!==false;rays.visible=o.showRays!==false;
+      return true;
+    }
+    function dispose(){
+      if(dead)return;
+      dead=true;rig.removeFromParent();assets.forEach(a=>a.dispose());assets.clear();rig.clear();
+    }
+    return Object.freeze({root:rig,update,dispose,actors:Object.freeze({earth,moon,sun:solar}),moonBody,sphere,rawMoon,
+      moonIndex,moonPositions,moonIndexCount,moonPositionCount,angleGuide,orbit,rays,put,group,keep,tex});
+  }
+  function create(canvas){
+    const T=root.THREE,O=root.BuoyancyOrbit;
+    if(!T||!O||!canvas||!root.document?.createElement)return null;
+    let renderer;
+    try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
+    renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xf1f4e9,0);
+    if(renderer.shadowMap)renderer.shadowMap.enabled=false;
+    const saved=canvas.style?.background;
+    if(canvas.style)canvas.style.background='radial-gradient(ellipse at 58% 36%,#fffaf0 1%,#f1f7ef 58%,#dfeeea 100%)';
+    const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.036,130);
+    const omni=new T.DirectionalLight('#fff0cc',1.92);scene.add(omni);omni.position.set(42,0,0);omni.name='parallel-sunlight';
+    omni.castShadow=false;scene.add(omni.target);
+    scene.add(new T.HemisphereLight('#f3fff5','#c9dfdf',1.30));
+    const apparatus=buildApparatus(T,scene,{makeCanvas:()=>root.document.createElement('canvas'),
+      maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1});
+    const {moonBody,sphere,rawMoon,moonIndex,moonPositions,moonIndexCount,moonPositionCount,
+      angleGuide,orbit,rays,put,group,keep,tex}=apparatus,{earth,moon,sun:solar}=apparatus.actors;
+    const badges=group(scene,'celestial-labels');
     const actors={earth,moon,sun:solar},labels={},maps={};
     const font='Arial, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
     for(const id of Object.keys(actors)){
@@ -730,23 +822,106 @@
     let presented=null;
     function viewport(){
       const r=canvas.getBoundingClientRect?.();
-      return r&&[r.left,r.top,r.width,r.height].every(Number.isFinite)&&r.width>1&&r.height>1&&
-        canvas.clientWidth>1&&canvas.clientHeight>1&&Math.abs(r.width-width)<1&&Math.abs(r.height-height)<1?r:null;
+      if(!r||![r.left,r.top,r.width,r.height].every(Number.isFinite)||r.width<=1||r.height<=1||
+        !(canvas.clientWidth>1&&canvas.clientHeight>1&&Math.abs(r.width-width)<1&&Math.abs(r.height-height)<1))return null;
+      const {left,top,width:w,height:h}=r;
+      return {left,top,width:w,height:h,pageX:left+(root.scrollX??0),pageY:top+(root.scrollY??0)};
     }
-    const sameBox=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
+    // Scrolling the document moves the same rendered canvas. A new grip
+    // can start there, but a held grip must keep its original client box.
+    const sameSurface=(a,b)=>a&&b&&a.pageX===b.pageX&&a.pageY===b.pageY&&a.width===b.width&&a.height===b.height;
+    const sameBox=(a,b)=>sameSurface(a,b)&&a.left===b.left&&a.top===b.top;
+    // The general scene counter can stay positive when only the Moon is
+    // omitted. For a physical Moon grip, observe this exact mesh's one
+    // normal submission in the bundled Three renderer, not a later frame.
+    function watchMoon(gl,before){
+      const info=renderer.info,index=moonIndex,pos=moonPositions,count=moonIndexCount,
+        expected=moonBody.matrixWorld.clone(),eyeWorld=cam.matrixWorld.clone(),eyeProjection=cam.projectionMatrix.clone(),
+        undo=[],direct=[];
+      let good=true,sceneGood=true,submitted=null,sceneFrame=null,complete=false,world=null;
+      function witness(o,key,observe,restores=undo){
+        const old=Object.getOwnPropertyDescriptor(o,key),original=o[key];
+        if(typeof original!=='function'||old&&!Object.hasOwn(old,'value'))return false;
+        const wrap=function(...args){try{observe(this,args);}catch(_){good=false;}return original.apply(this,args);};
+        const desc=old?{...old,value:wrap}:{value:wrap,writable:true,configurable:true,enumerable:false};
+        try{Object.defineProperty(o,key,desc);}catch(_){return false;}
+        restores.push(()=>{
+          const now=Object.getOwnPropertyDescriptor(o,key);
+          if(!now||now.value!==wrap||now.writable!==desc.writable||now.configurable!==desc.configurable||now.enumerable!==desc.enumerable)return false;
+          try{if(old)Object.defineProperty(o,key,old);else delete o[key];}catch(_){return false;}
+          return o[key]===original;
+        });
+        return o[key]===wrap;
+      }
+      const original=()=>moonBody.geometry===sphere&&sphere.index===index&&index.count===count&&sphere.attributes.position===pos&&pos.count===moonPositionCount&&
+        moonBody.material===rawMoon&&rawMoon.visible&&rawMoon.colorWrite&&rawMoon.depthTest&&rawMoon.depthWrite&&
+        !rawMoon.transparent&&!rawMoon.wireframe&&sphere.drawRange.start===0&&sphere.drawRange.count>=count&&
+        moonBody.matrixWorld.equals(expected)&&scene.getObjectById(moonBody.id)===moonBody&&
+        (()=>{for(let o=moonBody;o;o=o.parent)if(!o.visible)return false;return true;})();
+      const matches=(self,args)=>self===moonBody&&args[0]===renderer&&args[1]===scene&&args[2]===cam&&
+        args[3]===sphere&&args[4]===rawMoon&&(!args[5]||args[5].start===0&&args[5].count>=count)&&
+        original()&&renderer.info===info&&renderer.getContext?.()===gl&&eyeWorld.equals(cam.matrixWorld)&&eyeProjection.equals(cam.projectionMatrix)&&renderer.getRenderTarget?.()===null;
+      const surface=()=>{
+        const mask=gl.getParameter(gl.COLOR_WRITEMASK),v=gl.getParameter(gl.VIEWPORT);
+        return gl.canvas===canvas&&gl.isContextLost?.()===false&&mask?.length===4&&mask.every(Boolean)&&gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&
+          gl.getParameter(gl.SCISSOR_TEST)===false&&v?.length===4&&v[0]===0&&v[1]===0&&
+          v[2]===gl.drawingBufferWidth&&v[3]===gl.drawingBufferHeight;
+      };
+      try{
+        good=good&&witness(scene,'onAfterRender',(self,args)=>{
+          if(self!==scene||args[0]!==renderer||args[1]!==scene||args[2]!==cam||sceneFrame!==null){good=false;sceneGood=false;}
+          else sceneFrame=info.render.frame;
+        });
+        good=good&&witness(moonBody,'onBeforeRender',(self,args)=>{
+          if(!good||direct.length||submitted!==null||complete||!matches(self,args)){good=false;return;}
+          world=moonBody.matrixWorld.clone();const frame=info.render.frame;
+          good=witness(info,'update',(counter,[n,mode,instances])=>{
+            if(counter!==info||submitted!==null||frame!==info.render.frame||mode!==gl.TRIANGLES||n!==count||
+              instances!==1||!matches(self,args)||!world.equals(moonBody.matrixWorld)||!surface())good=false;
+            else submitted=frame;
+          },direct);
+        });
+        good=good&&witness(moonBody,'onAfterRender',(self,args)=>{
+          const restore=direct.pop();
+          if(complete||!restore?.()||submitted!==info.render.frame||!matches(self,args))good=false;
+          else complete=true;
+        });
+      }catch(_){good=false;}
+      return ()=>{
+        if(direct.length)good=false;
+        let restored=true;
+        for(const restore of direct.reverse())if(!restore()){good=false;restored=false;}
+        for(const restore of undo.reverse())if(!restore()){good=false;restored=false;}
+        const moon=good&&complete&&submitted===sceneFrame&&sceneFrame===info?.render?.frame&&original()&&
+          eyeWorld.equals(cam.matrixWorld)&&eyeProjection.equals(cam.projectionMatrix);
+        // A whole-scene receipt is separate from the lunar grip. A cropped
+        // Moon can be legitimately omitted by Three's real view frustum.
+        let frame=false;
+        try{frame=restored&&sceneGood&&Number.isFinite(before)&&sceneFrame===before+1&&
+          sceneFrame===info?.render?.frame&&renderer.info===info&&renderer.domElement===canvas&&
+          renderer.getContext?.()===gl&&renderer.getRenderTarget?.()===null&&surface()&&
+          gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height&&
+          canvas.width>1&&canvas.height>1&&eyeWorld.equals(cam.matrixWorld)&&eyeProjection.equals(cam.projectionMatrix)&&!!viewport();}catch(_){}
+        return {frame,moon};
+      };
+    }
     function capture(q,view,prev,count,gl){
       const r=viewport(),n=renderer.info?.render;
       if(!r||!gl||gl!==renderer.getContext?.()||gl.canvas!==canvas||gl.isContextLost?.()!==false||
         !Number.isFinite(count)||!(n?.frame>count)||!(n.triangles>0))return;
-      const s=prev&&prev.view===view&&prev.gl===gl&&sameBox(prev.r,r)&&prev.pose.equals(cam.matrixWorld)&&prev.lens.equals(cam.projectionMatrix)?
+      const s=prev&&prev.view===view&&prev.gl===gl&&sameSurface(prev.r,r)&&prev.pose.equals(cam.matrixWorld)&&prev.lens.equals(cam.projectionMatrix)?
         prev:{r,view,gl,pose:cam.matrixWorld.clone(),lens:cam.projectionMatrix.clone(),camera:cam.clone()};
       s.q=q;presented=s;
     }
     function grabMoon(q,x,y){
-      const s=presented;if(!s||s.q!==q)return null;
+      const s=presented,down=viewport();
+      if(!s||s.q!==q||!sameSurface(s.r,down))return null;
+      const inBand=p=>{const r=Math.hypot(p.x,p.z);return r>=R*.40&&r<=R*1.78;};
+      const heading=p=>Math.atan2(-p.z,p.x)*180/PI;
+      let offset=null;
       const pick=new T.Raycaster(),point=new T.Vector3(),map=(x,y)=>{
         const r=viewport();
-        if(dead||s!==presented||!sameBox(s.r,r)||s.gl!==renderer.getContext?.()||s.gl.isContextLost?.()!==false||
+        if(dead||s!==presented||!sameBox(down,r)||s.gl!==renderer.getContext?.()||s.gl.isContextLost?.()!==false||
           !s.pose.equals(cam.matrixWorld)||!s.lens.equals(cam.projectionMatrix)||![x,y].every(Number.isFinite)||
           x<r.left||y<r.top||x>r.left+r.width||y>r.top+r.height)return null;
         pick.setFromCamera({x:2*(x-r.left)/r.width-1,y:1-2*(y-r.top)/r.height},s.camera);
@@ -755,47 +930,59 @@
         // In that view the sky remains an orbit control, never a guessed phase.
         if(Math.abs(direction.y)<.26)return null;
         const t=-origin.y/direction.y;if(!(t>0))return null;
-        pick.ray.at(t,point);const radial=Math.hypot(point.x,point.z);
-        if(radial<R*.40||radial>R*1.78)return null;
-        return Math.atan2(-point.z,point.x)*180/PI;
+        pick.ray.at(t,point);
+        if(!inBand(point))return null;
+        if(offset){point.sub(offset);if(!inBand(point))return null;}
+        return heading(point);
       };
-      const angle=map(x,y);if(angle===null)return null;
+      if(map(x,y)===null)return null;
       const painted=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;
         return o.parent!==angleGuide&&o.material?.visible!==false&&(o.isSprite&&o.material.depthTest===false||o.isMesh&&!o.material.transparent);};
       const hit=pick.intersectObject(scene,true).find(h=>painted(h.object));
-      return hit?.object===moonBody?{angle,map}:null;
+      if(hit?.object!==moonBody)return null;
+      // With a fixed orthographic camera the projection onto the orbit
+      // plane is affine. Keep the grip displacement from the original
+      // lunar centre, even as later previews move the sphere.
+      const center=moonBody.getWorldPosition(new T.Vector3());
+      offset=point.clone().sub(center);
+      return {angle:heading(center),map};
     }
+    const frameFrustum=new T.Frustum(),frameMatrix=new T.Matrix4();
     function render(o={}){
       const q=o.solution??o.snapshot,g=q?.geometry;
       const prior=presented;presented=null;
-      if(dead||q?.ok!==true||g?.earthToMoon?.length!==3||g?.moonToSun?.length!==3)return;
+      if(dead||q?.ok!==true||g?.earthToMoon?.length!==3||g?.moonToSun?.length!==3)return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,
         h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,dpr=Math.min(root.devicePixelRatio||1,w>=860?1.45:1.65);
       if(w!==width||h!==height||dpr!==dpr0){width=w;height=h;dpr0=dpr;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);}
-      if(last!==q){
-        last=q;moon.position.fromArray(g.earthToMoon).multiplyScalar(R);
-        updateSweep(q);
-        // Ideal synchronous rotation: keep the same physical face toward
-        // Earth, retaining the opening 90° albedo alignment (local +Z).
-        // The shader still tests world-space normals against parallel Sun.
-        moon.rotation.y=Math.atan2(-g.earthToMoon[0],-g.earthToMoon[2]);
-        // Sun direction is ideal and parallel, not the vector to the mesh.
-        sunVector.fromArray(g.moonToSun).normalize();
-        raysVector.fromArray(g.rays??fixedLighting.map(x=>-x)).normalize();
-        moonBody.userData={solarDirection:sunVector.toArray(),litSurfaceFraction:.5,observerIndependent:true};
-        scene.userData={angle:q.params.angle,angleExact:q.angleExact,terrainIsIllustrative:true,distanceToScale:false,sizeToScale:false,
-          ordinaryMoonPhases:true,noOcclusionSimulation:true,rayDirection:raysVector.toArray()};
-      }
-      earth.visible=labels.earth.visible=o.showEarth!==false;
-      angleGuide.visible=orbit.visible=o.showOrbit!==false;rays.visible=o.showRays!==false;
-      fit(o);const before=renderer.info?.render?.frame,gl=renderer.getContext?.();renderer.render(scene,cam);capture(q,o.view,prior,before,gl);
+      if(!apparatus.update(q,o))return false;
+      if(last!==q){last=q;scene.userData={...apparatus.root.userData};}
+      labels.earth.visible=o.showEarth!==false;
+      fit(o);scene.updateMatrixWorld(true);
+      frameFrustum.setFromProjectionMatrix(frameMatrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+      const moonInFrame=!moonBody.frustumCulled||frameFrustum.intersectsObject(moonBody),
+        before=renderer.info?.render?.frame,gl=renderer.getContext?.(),done=watchMoon(gl,before);
+      let witnessed;
+      try{renderer.render(scene,cam);}finally{witnessed=done();}
+      if(witnessed.moon)capture(q,o.view,prior,before,gl);
+      if(last!==q||scene.userData.angleExact!==q.angleExact||!witnessed.frame||moonInFrame&&!witnessed.moon)return false;
+      if(Number.isFinite(renderer.info?.render?.triangles)&&renderer.info.render.triangles>0)return true;
+      // Only a genuinely empty cropped view can have no triangle to submit.
+      let expected=false;
+      scene.traverseVisible(o=>{
+        if(expected||o.material?.visible===false)return;
+        if(o.isSprite&&(!o.frustumCulled||frameFrustum.intersectsSprite(o)))expected=true;
+        else if(o.isMesh&&o.geometry?.drawRange?.count!==0&&
+           (!o.frustumCulled||frameFrustum.intersectsObject(o)))expected=true;
+      });
+      return !expected;
     }
     function destroy(){
       if(dead)return;
-      dead=true;assets.forEach(a=>a.dispose());assets.clear();scene.clear();renderer.dispose();
+      dead=true;apparatus.dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=saved??'';
     }
     return Object.freeze({render,destroy,grabMoon});
   }
-  return Object.freeze({create,orbitRadius:R,radii:RADII,defaults,shadeValue});
+  return Object.freeze({create,buildApparatus,orbitRadius:R,radii:RADII,defaults,shadeValue});
 });

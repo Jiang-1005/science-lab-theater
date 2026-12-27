@@ -404,6 +404,27 @@ function meterFrame(){
 }
 function meterTapOwns(t,e,up=false){return t&&e.pointerType===t.kind&&e.isPrimary===true&&Number.isFinite(e.timeStamp)&&e.timeStamp>=t.time&&stageBox.hasPointerCapture?.(e.pointerId)===true&&
   (up?e.buttons===0&&e.button===0:e.buttons===1&&[-1,0].includes(e.button));}
+// A physical dial tap is an entire short held path, not just two nearby
+// endpoints. A real ordered drag may leave and return in one browser event.
+function meterTapPath(t,e,up=false){
+  if(!meterTapOwns(t,e,up)||e.pointerId!==t.id||!point(e)||e.ctrlKey||e.metaKey||e.altKey)return null;
+  let batch;try{batch=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+  if(!Array.isArray(batch))return null;
+  let previous=t.time,swept=false,held=null;
+  const threshold=t.kind==='touch'?6:4;
+  const observe=s=>{held=s;if(Math.hypot(s.clientX-t.x,s.clientY-t.y)>=threshold)swept=true;};
+  for(let i=0;i<batch.length;i++){
+    const s=batch[i],release=up&&i===batch.length-1&&s?.timeStamp===e.timeStamp&&s.clientX===e.clientX&&
+      s.clientY===e.clientY&&s.button===0&&s.buttons===0;
+    if(!s||s.pointerId!==t.id||s.pointerType!==t.kind||s.isPrimary!==true||!point(s)||
+      s.ctrlKey||s.metaKey||s.altKey||!Number.isFinite(s.timeStamp)||s.timeStamp<previous||s.timeStamp>e.timeStamp||
+      (!release&&(s.buttons!==1||![-1,0].includes(s.button))))return null;
+    previous=s.timeStamp;if(!release)observe(s);
+  }
+  // A release position alone is not an observed drag sample.
+  if(!up)observe(e);
+  return {swept,held};
+}
 stageBox.addEventListener('pointerdown',e=>{
   if(pageAway||document.hidden||view!=='orbit'||!owns3D()||!point(e)||!Number.isFinite(e.pointerId)||
     pointers.has(e.pointerId)||pointers.size>=2||e.button!==0||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -450,8 +471,8 @@ stageBox.addEventListener('pointerdown',e=>{
 stageBox.addEventListener('pointermove',e=>{
   const prev=pointers.get(e.pointerId);if(!prev||!point(e))return;
   if(meterTap?.id===e.pointerId){
-    const m=meterTap;if(!meterTapOwns(m,e)||!meterFrame()){cancelPointers();return;}
-    if(Math.hypot(e.clientX-m.x,e.clientY-m.y)<(m.kind==='touch'?6:4))return;
+    const m=meterTap,path=meterTapPath(m,e);if(!path||!meterFrame()){cancelPointers();return;}
+    m.time=e.timeStamp;if(!path.swept)return;
     meterTap=null;if(meterReturn){cancelPointers();return;}
   }
   const d=distance();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -476,7 +497,12 @@ for(const t of ['pointerup','pointercancel','lostpointercapture'])stageBox.addEv
   if(t!=='pointerup'){cancelPointers();return;}
   if(meterTap?.id===e.pointerId){
     const m=meterTap;meterTap=null;
-    const accepted=meterTapOwns(m,e,true)&&point(e)&&Math.hypot(e.clientX-m.x,e.clientY-m.y)<(m.kind==='touch'?6:4)&&meterFrame()&&stage.meterFace?.(e.clientX,e.clientY)===m.face;
+    const path=meterTapPath(m,e,true),current=path&&meterFrame(),owner=m.epoch===meterEpoch&&meterReturn===m.close&&camera===m.cam;
+    const accepted=current&&owner&&!path.swept&&Math.hypot(e.clientX-m.x,e.clientY-m.y)<(m.kind==='touch'?6:4)&&stage.meterFace?.(e.clientX,e.clientY)===m.face;
+    // As on ordinary separated moves, a swept full-bench contact orbits
+    // from the original tap point to the last actual held sample. A close
+    // instrument stays put; neither turns a drag or a release into a tap.
+    if(current&&owner&&path.swept&&!m.close&&path.held)turn((m.x-path.held.clientX)*.5,(m.y-path.held.clientY)*.4);
     pointers.delete(e.pointerId);delete stageBox.dataset.gesture;release(e.pointerId);
     if(accepted&&m.epoch===meterEpoch&&meterReturn===m.close&&camera===m.cam&&meterFrame())toggleMeter(m.face);
     return;

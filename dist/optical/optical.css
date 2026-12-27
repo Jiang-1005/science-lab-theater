@@ -129,6 +129,12 @@ html:not(.lesson-embedded) body.optics-workbench:not(.is-showcase) .bench:not(:f
   html:not(.lesson-embedded) body.optics-workbench:not(.is-showcase) .bench:not(:fullscreen) #viewport{
    height:clamp(325px,calc(83vw + 7vh),510px)
   }
+  /* When a focus reading contracts to one line at the bottom of the
+     page, browser scroll clamping would move the bench under a held hand.
+     Reserve two lines and the existing 20px padding plus 1px border. */
+  html:not(.lesson-embedded) .optics-workbench:not(.is-showcase) .bench:not(:fullscreen):has([data-preset="focus"][aria-pressed="true"]) #workbench-observation{
+    min-height:calc(2lh + 21px)
+  }
   .optics-workbench .toolbar .toolgroup{width:100%;row-gap:4px}
   .optics-workbench #optical-bench .toolbar .optical-view-tabs button{padding-inline:6px}
   .optics-workbench #optical-bench > .presets{padding-inline:7px}

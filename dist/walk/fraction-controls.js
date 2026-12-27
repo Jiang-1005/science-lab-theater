@@ -27,7 +27,7 @@ function build({parent,onAction,onExitFocus}={}){
  const selection=row(),select=make('select');select.setAttribute('aria-label','选择一块实际分数条');selection.append(select);
  const placement=row(),toA=button('放甲','move',()=>({id:current?.selection,track:'a',start:0})),
    toB=button('放乙','move',()=>({id:current?.selection,track:'b',start:0})),
-   bank=button('收回','move',()=>({id:current?.selection,track:'bank',start:null})),
+   bank=make('button','收回'),
    left=button('←','shift',-1,'所选条左移一格'),right=button('→','shift',1,'所选条右移一格');
  placement.append(toA,toB,bank,left,right);
  const checkRow=row(),checkA=button('检查甲','check','a'),checkB=button('检查乙','check','b');
@@ -38,9 +38,31 @@ function build({parent,onAction,onExitFocus}={}){
    add=button('加条','add',()=>size.value),remove=button('移除','remove'),reset=button('重摆','reset');
  materialRow.append(size,add,remove,reset);material.append(summary,materialRow);
  el.append(head,viewTools,whole,selection,placement,checkRow,status,readings,material);parent.append(el);
- let current=null,dirty=false,presented=false,gesture=false,wholePresented={a:false,b:false},view={mode:'overview',track:'a',cell:3,row:0,minCell:2,maxCell:14,maxRow:0},optionsKey='';
+ let current=null,dirty=false,shrinkDraft=null,presented=false,gesture=false,wholePresented={a:false,b:false},view={mode:'overview',track:'a',cell:3,row:0,minCell:2,maxCell:14,maxRow:0},optionsKey='';
  const sync=()=>{if(current){a.value=String(current.board.a);b.value=String(current.board.b);}};
  const selected=()=>current?.board.pieces.find(p=>p.id===current.selection);
+ const asInt=v=>/^[+-]?\d+(?:\.0+)?$/.test(v.trim())&&Number.isSafeInteger(Number(v))?Number(v):null;
+ const wholeInt=v=>{const n=asInt(v);return n!==null&&n>=2&&n<=16?n:null;};
+ // Corrections belong only to a refused, still-current explicit shrink.
+ // Returning a selected conflict never applies the draft or moves another strip.
+ const matchesShrink=()=>!!(dirty&&shrinkDraft&&a.value===shrinkDraft.raw.a&&b.value===shrinkDraft.raw.b);
+ const conflicts=(p,target)=>!!(p&&(['a','b'].includes(p.track))&&p.start+p.length>target[p.track]);
+ const mayReturn=p=>matchesShrink()&&presented&&!gesture&&conflicts(p,shrinkDraft.target);
+ function shrinkNotice(){
+   if(!matchesShrink())return;
+   if(current.board.pieces.some(p=>conflicts(p,shrinkDraft.target)))
+     setText(status,'新长度放不下原色条。选中超出长度的条，再点收回。');
+   else{shrinkDraft=null;setText(status,'已收回冲突条；现在可以应用整条长度。');}
+ }
+ bank.type='button';
+ bank.addEventListener('click',()=>{
+   const p=selected(),corrective=dirty&&mayReturn(p);
+   if(bank.disabled||!p||p.track==='bank'||dirty&&!corrective)return;
+   const before=current.board,r=onAction('move',{id:p.id,track:'bank',start:null});
+   if(corrective&&r===current&&r.board!==before&&r.board.pieces.find(x=>x.id===p.id)?.track==='bank'){
+     shrinkNotice();refresh();
+   }
+ });
  function evidence(s){
    const e=s.evidence,c=e?.comparison,f=e?.feedback,lines=[];
    if(c?.readings?.length)for(const q of c.readings){
@@ -60,7 +82,7 @@ function build({parent,onAction,onExitFocus}={}){
    const p=selected(),board=current.board;
    apply.disabled=revert.disabled=!dirty;
    const can=!!p&&!dirty;
-   toA.disabled=toB.disabled=!can;bank.disabled=!can||p.track==='bank';
+   toA.disabled=toB.disabled=!can;bank.disabled=!p||p.track==='bank'||(!can&&!mayReturn(p));
    left.disabled=!can||p.track==='bank'||p.start<=0;
    right.disabled=!can||p.track==='bank'||p.start+p.length>=board[p.track];
    remove.disabled=!can;add.disabled=dirty||board.pieces.length>=12;reset.disabled=false;
@@ -76,25 +98,29 @@ function build({parent,onAction,onExitFocus}={}){
  function update(s){
    if(s?.kind!=='fraction'||!s.board)return;
    if(current!==s)presented=false;
-   const old=current;current=s;if(!dirty||old?.epoch!==s.epoch){dirty=false;sync();}
+   const old=current;current=s;if(!dirty||old?.epoch!==s.epoch){dirty=false;shrinkDraft=null;sync();}
    const key=JSON.stringify(s.board.pieces);
    if(optionsKey!==key){optionsKey=key;select.replaceChildren(option('选择一块色条',''));
      for(const p of s.board.pieces)select.append(option(p.id.toUpperCase()+' · '+p.length+' 格 · '+(p.track==='bank'?'材料':p.track==='a'?'甲':'乙'),p.id));}
-   select.value=s.selection??'';setText(summary,'材料 '+s.board.pieces.length+'/12');setText(status,s.message||'');evidence(s);refresh();
+   select.value=s.selection??'';setText(summary,'材料 '+s.board.pieces.length+'/12');setText(status,s.message||'');evidence(s);shrinkNotice();refresh();
  }
- for(const n of [a,b])n.addEventListener('input',()=>{dirty=true;onAction('draft',true);refresh();});
+ for(const n of [a,b])n.addEventListener('input',()=>{dirty=true;shrinkDraft=null;onAction('draft',true);setText(status,'先应用新的整条长度。当前板面仍保留上一次。');refresh();});
  apply.addEventListener('click',()=>{
    if(!dirty)return;
-   const raw={a:a.value,b:b.value},r=onAction('configure',raw);
-   // The model owns failed shrinks and invalid values. Keep the draft when
-   // it did not become the actual integer whole, so the teacher can fix it.
-   const asInt=v=>/^[+-]?\d+(?:\.0+)?$/.test(v.trim())&&Number.isSafeInteger(Number(v))?Number(v):null;
+   const raw={a:a.value,b:b.value},target={a:wholeInt(raw.a),b:wholeInt(raw.b)},before=current.board;
+   shrinkDraft=null;
+   const r=onAction('configure',raw);
+   // The model owns failed shrinks and invalid values. Only a real refusal
+   // with the exact old board and a valid, protruding strip grants correction.
    if((r?.board??current?.board)?.a===asInt(raw.a)&&(r?.board??current?.board)?.b===asInt(raw.b)){
      dirty=false;sync();onAction('draft',false);
+   }else if(r===current&&r.board===before&&target.a!==null&&target.b!==null&&
+     before.pieces.some(p=>conflicts(p,target))){
+     shrinkDraft={raw,target};shrinkNotice();
    }
    refresh();
  });
- function restoreDraft(){if(!dirty)return false;dirty=false;sync();onAction('draft',false);setText(status,'未应用的长度已还原。');refresh();return true;}
+ function restoreDraft(){if(!dirty)return false;dirty=false;shrinkDraft=null;sync();onAction('draft',false);setText(status,'未应用的长度已还原。');refresh();return true;}
  revert.addEventListener('click',restoreDraft);
  select.addEventListener('change',()=>onAction('select',select.value||null));
  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey){

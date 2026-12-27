@@ -21,8 +21,12 @@
     // Use the same presented bob displacements as the rods, never the settings.
     for(const [el,bob] of [[signedA,f?.a],[signedReading,f?.b]]){
       if(!el||!bob||!Number.isFinite(bob.xM)||!Number.isFinite(bob.downM)||!(bob.downM>0))continue;
-      const d=Math.round(Math.atan2(bob.xM,bob.downM)*1800/Math.PI)/10;
-      set(el,(d>0?'+':d<0?'−':'')+Math.abs(d).toFixed(1)+'°');
+      const ticks=Math.atan2(bob.xM,bob.downM)*1800/Math.PI,d=Math.round(ticks)/10;
+      // The signed readout keeps the actual side of the lowest point even
+      // when its magnitude rounds to zero at a tenth of a degree. A true
+      // zero remains 0.0°, including the exact counted gate.
+      const nearZero=ticks!==0&&Math.abs(ticks)<.5;
+      set(el,nearZero?(ticks>0?'+':'−')+'＜0.05°':ticks===-.5?'−0.05°':(d>0?'+':d<0?'−':'')+Math.abs(d).toFixed(1)+'°');
     }
   }
   const set=(el,s)=>{s=String(s??'');if(el.textContent!==s)el.textContent=s;};
@@ -57,11 +61,28 @@
     }
     set(note,a.track.id+' 摆长 '+a.want.toFixed(2)+' m；松开设定，点开始计时。');
   }
+  function validSetupPacket(a,p,up){
+    const valid=(s,terminal)=>s&&s.pointerId===a.id&&s.pointerType===a.kind&&s.isPrimary===true&&
+      Number.isFinite(s.timeStamp)&&s.timeStamp>=a.t&&s.timeStamp<=p.timeStamp&&
+      Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&!s.ctrlKey&&!s.altKey&&!s.metaKey&&
+      (terminal?s.buttons===0&&s.button===0:s.buttons===1&&[-1,0].includes(s.button));
+    if(!valid(p,up))return false;
+    let history;
+    try{history=typeof p.getCoalescedEvents==='function'?p.getCoalescedEvents():[];}catch(_){return false;}
+    if(!Array.isArray(history))return false;
+    let stamp=a.t;
+    for(let i=0;i<history.length;i++){
+      const s=history[i],terminal=up&&i===history.length-1&&s?.timeStamp===p.timeStamp&&
+        s.clientX===p.clientX&&s.clientY===p.clientY&&s.button===0&&s.buttons===0;
+      if(!valid(s,terminal)||s.timeStamp<stamp)return false;
+      stamp=s.timeStamp;
+    }
+    return true;
+  }
   function moveLength(p,up){
     const a=lengthHold;if(!a||a.id!==p.pointerId)return;
     if(a.stage!==stage||a.start!==solution||!presented||!drawable()||simTime!==0||running||
-      !canvas.hasPointerCapture?.(a.id)||p.isPrimary!==true||p.pointerType!==a.kind||
-      !Number.isFinite(p.timeStamp)||p.timeStamp<a.t||(up?p.buttons!==0||p.button!==0:p.buttons!==1||![-1,0].includes(p.button))){abortLength(true);return;}
+      !canvas.hasPointerCapture?.(a.id)||!validSetupPacket(a,p,up)){abortLength(true);return;}
     const seen=a.preview.params[a.track.key],heldStop=a.moved&&a.want===seen&&(seen===.2||seen===1.2)?seen:null;
     const length=a.track.lengthAt(p.clientX,p.clientY,heldStop);if(length===null){abortLength(true);return;}
     a.t=p.timeStamp;
@@ -106,8 +127,7 @@
   function moveRelease(p,up){
     const a=releaseHold;if(!a||a.id!==p.pointerId)return;
     if(a.stage!==stage||a.start!==solution||!presented||!drawable()||simTime!==0||running||
-      !canvas.hasPointerCapture?.(a.id)||p.isPrimary!==true||p.pointerType!==a.kind||
-      !Number.isFinite(p.timeStamp)||p.timeStamp<a.t||(up?p.buttons!==0||p.button!==0:p.buttons!==1||![-1,0].includes(p.button))){abortRelease(true);return;}
+      !canvas.hasPointerCapture?.(a.id)||!validSetupPacket(a,p,up)){abortRelease(true);return;}
     const theta=a.track.angleAt(p.clientX,p.clientY);if(theta===null){abortRelease(true);return;}
     a.t=p.timeStamp;
     const travel=Math.hypot(p.clientX-a.x,p.clientY-a.y);

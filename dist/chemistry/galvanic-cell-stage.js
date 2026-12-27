@@ -139,6 +139,36 @@
     }
     const bowl=cupPart([3,4,5,6,7,8,9,10,11,12]),bottom=cupPart([0,1,2,3,12,13]);
     wholeCup.dispose();
+    // The rolled mouth and curved heel already belong to the closed cup.
+    // Polish their real external/peripheral surfaces without embedding
+    // another closed transparent solid. The lower coat follows the old
+    // heel's meridian on the actual skin, including its narrow outer sole.
+    for(const cupSurface of [glass,floorGlass]){
+      cupSurface.customProgramCacheKey=()=> 'galvanic-single-cup-polish-v2';
+      cupSurface.onBeforeCompile=shader=>{
+        shader.uniforms.galvCupRadius={value:R};
+        shader.uniforms.galvCupLipY={value:LIP-.037};
+        shader.uniforms.galvCupHeelY={value:FR-.16};
+        shader.uniforms.galvCupPolishAlpha={value:glint.opacity};
+        shader.uniforms.galvCupPolishTint={value:glint.color};
+        shader.vertexShader=shader.vertexShader
+          .replace('#include <common>','#include <common>\nvarying vec3 vGalvCupPoint;')
+          .replace('#include <begin_vertex>','#include <begin_vertex>\nvGalvCupPoint = position;');
+        shader.fragmentShader=shader.fragmentShader
+          .replace('#include <common>','#include <common>\nvarying vec3 vGalvCupPoint;\nuniform float galvCupRadius;\nuniform float galvCupLipY;\nuniform float galvCupHeelY;\nuniform float galvCupPolishAlpha;\nuniform vec3 galvCupPolishTint;')
+          .replace('#include <alphamap_fragment>','#include <alphamap_fragment>\n'
+            +'float rimRadius = length(vGalvCupPoint.xz);\n'
+            +'float lipPolish = 1.0-smoothstep(0.033,0.082,abs(vGalvCupPoint.y-galvCupLipY));\n'
+            +'float heelDistance = length(vec2(rimRadius-(galvCupRadius+0.079),vGalvCupPoint.y-galvCupHeelY));\n'
+            +'float heelPolish = (1.0-smoothstep(0.13,0.22,heelDistance))*smoothstep(galvCupRadius-0.20,galvCupRadius-0.08,rimRadius);\n'
+            +'float coat = galvCupPolishAlpha * max(lipPolish,heelPolish);\n'
+            +'if (coat > 0.0) {\n'
+            +'  float combined = diffuseColor.a + coat*(1.0-diffuseColor.a);\n'
+            +'  diffuseColor.rgb = mix(diffuseColor.rgb,galvCupPolishTint,coat/max(combined,0.000001));\n'
+            +'  diffuseColor.a = combined;\n'
+            +'}');
+      };
+    }
     const ids=new Map(),labels={};
     const topPoint={zinc:null,copper:null};
     // An insulated clip has a genuine folded metal jaw on each exposed face.
@@ -242,8 +272,6 @@
       supportElectrode(work,cfg);
       mesh(beaker,bowl,glass,'glass-wall-'+k).renderOrder=13;
       mesh(beaker,bottom,floorGlass,'clear-bottom-'+k).renderOrder=11;
-      ring(beaker,'folded-open-lip',R+.091,.044,glint,0,LIP-.037).renderOrder=16;
-      ring(beaker,'glass-heel',R+.079,.032,glint,0,FR-.16).renderOrder=14;
       const film=alloy(cfg.glass,.183,{...clear,opacity:.292,shininess:84}),
         ftop=alloy(cfg.glass,.195,{...clear,opacity:.51,shininess:111}),
         levelInk=simple(k==='zinc'?'#599e94':'#5599af',{...clear,opacity:.72});
@@ -311,23 +339,25 @@
       [-4.07,Y_SWITCH,Z_SWITCH],[-2.51,Y_SWITCH,Z_SWITCH],[-1.37,Y_SWITCH,Z_SWITCH],A]);
     const rightCurve=curve([B,[1.32,Y_SWITCH,Z_SWITCH],[2.16,Y_SWITCH,Z_SWITCH],[3.78,Y_SWITCH,Z_SWITCH],
       [5.28,10.48,-2.10],[5.81,9.68,-1.20],[C[0],8.99,-.47],C]);
-    tube(loop,'external-wire-from-zinc',leftCurve,.112,jacket,100);
+    // The ideal path still reaches A and B. Only the visible insulating jackets
+    // end on the outer faces of the two fixed terminal blocks.
+    const lugFace=.340;
     // The insulated leads physically stop at two different socket bores.
     // Only the conceptual conduction path runs through the instrument.
     const loadX=2.87,loadHalf=.695;
-    function beforeCopper(x){
-      let lo=0,hi=3/7; // the first sweep passes both load ports before the return bend
-      for(let j=0;j<29;j++){const mid=(lo+hi)*.5;if(rightCurve.getPoint(mid).x<x)lo=mid;else hi=mid;}
+    function crossing(path,x,lo,hi){
+      for(let j=0;j<29;j++){const mid=(lo+hi)*.5;if(path.getPoint(mid).x<x)lo=mid;else hi=mid;}
       return(lo+hi)*.5;
     }
-    const limits=[beforeCopper(loadX-loadHalf-.145),beforeCopper(loadX+loadHalf+.145)];
-    function sliceRight(a,b){
+    const limits=[-1,1].map(side=>crossing(rightCurve,loadX+side*loadHalf+side*.145,0,3/7));
+    function sectionOf(path,a,b){
       return new class extends T.Curve{
-        getPoint(t,out=new T.Vector3()){return rightCurve.getPoint(a+(b-a)*t,out);}
+        getPoint(t,out=new T.Vector3()){return path.getPoint(a+(b-a)*t,out);}
       }();
     }
-    tube(loop,'external-wire-to-load',sliceRight(0,limits[0]),.112,jacket,47);
-    tube(loop,'external-wire-to-copper',sliceRight(limits[1],1),.112,jacket,86);
+    tube(loop,'external-wire-from-zinc',sectionOf(leftCurve,0,crossing(leftCurve,AP-lugFace,6/7,1)),.112,jacket,100);
+    tube(loop,'external-wire-to-load',sectionOf(rightCurve,crossing(rightCurve,BP+lugFace,0,1/7),limits[0]),.112,jacket,47);
+    tube(loop,'external-wire-to-copper',sectionOf(rightCurve,limits[1],1),.112,jacket,86);
     const ePath=new T.CurvePath();
     ePath.add(leftCurve);ePath.add(new T.LineCurve3(vec(A),vec(B)));ePath.add(rightCurve);
     const directionGuide=group(loop,'electronic-route-zinc-to-copper');
@@ -336,9 +366,8 @@
     block(switchBed,'molded-switch-porcelain',3.01,.238,1.30,ice,0,0);
     block(switchBed,'switch-edge',3.10,.085,1.41,green,0,-.162);
     block(switchBed,'switch-carved-track',2.28,.067,.412,silk,0,.134);
-    // Separate insulating seats between the porcelain bed and each terminal.
-    // Both ends overlap by ~.01; a tap on the seat must not move the blade.
-    for(const x of [AP,BP])rod(switchBed,'switch-ceramic-standoff',.17,.26,ice,x,.239);
+    // The ceramic feet carry the brass plinths, below the swept hinge.
+    for(const x of [AP,BP])rod(switchBed,'switch-ceramic-standoff',.17,.140,ice,x,.179);
     const anchorSupport=group(loop,'open-switch-rear-support',0,0,-4.09);
     for(const x of [-2.24,2.24]){
       block(anchorSupport,'switch-support-foot',1.22,.23,1.26,ice,x,-.05);
@@ -346,12 +375,35 @@
       block(anchorSupport,'upper-support-chock',.52,.385,.473,green,x,Y_SWITCH-.588);
       spindle(anchorSupport,'switch-arch-connect',.071,steel,[x,Y_SWITCH-.61,0],[x*.643,Y_SWITCH-.60,1.615]);
     }
-    const fixedLeft=rod(loop,'wire-fixed-zinc-terminal',.266,.135,brass,AP,Y_SWITCH-.058,Z_SWITCH),
-      fixedRight=rod(loop,'wire-receiving-contact',.271,.139,brass,BP,Y_SWITCH-.055,Z_SWITCH);
-    ring(loop,'stand-off-contact-gold',.223,.025,ochre,BP,Y_SWITCH+.011,Z_SWITCH);
+    const fixedLeft=rod(loop,'wire-fixed-zinc-terminal',.266,.082,brass,AP,Y_SWITCH-.193,Z_SWITCH),
+      fixedRight=rod(loop,'wire-receiving-contact',.146,.0855,steel,BP,Y_SWITCH-.10925,Z_SWITCH);
+    rod(loop,'stand-off-contact-gold',.271,.082,brass,BP,Y_SWITCH-.193,Z_SWITCH);
+    for(const [x,sign] of [[AP,-1],[BP,1]]){
+      mouldedStrip(loop,'switch-cable-lug',.18,.304,.264,brass,x+sign*(lugFace-.09),Y_SWITCH,Z_SWITCH,.024);
+    }
     const blade=group(loop,'wire-moving-blade',AP,Y_SWITCH,Z_SWITCH);
-    block(blade,'external-switch-metal-lever',BP-AP,.133,.306,brass,(BP-AP)*.5,0,0);
-    block(blade,'reinforced-switch-tip',.277,.079,.250,steel,(BP-AP)-.013,.02,0);
+    // A perforated eye rotates between two fixed cheeks. Their contact faces
+    // are at z = ±.153; the pin passes through all three bores along Z.
+    function pierced(shape,depth){
+      const bore=new T.Path();bore.absarc(0,0,.058,0,TAU,true);shape.holes.push(bore);
+      return keep(new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:28}));
+    }
+    const cheek=new T.Shape(),eye=new T.Shape();
+    cheek.absarc(0,0,.132,0,PI,false);cheek.lineTo(-.132,-.152);cheek.lineTo(.132,-.152);cheek.closePath();
+    eye.absarc(0,0,.114,H,3*H,false);eye.lineTo(.05,-.114);eye.lineTo(.168,-.0665);
+    eye.lineTo(.168,.0665);eye.lineTo(.05,.114);eye.closePath();
+    const ear=pierced(cheek,.059),washer=lathe([[.058,.212],[.096,.212],[.096,.231],[.085,.242],[.058,.242],[.058,.212]]);
+    for(const side of [-1,1]){
+      const face=side>0?'front':'rear';
+      mesh(loop,ear,brass,'switch-hinge-cheek-'+face,AP,Y_SWITCH,Z_SWITCH+(side>0 ? .153 : -.212));
+      mesh(loop,washer,green,'switch-hinge-keeper-'+face,AP,Y_SWITCH,Z_SWITCH).rotation.x=side*H;
+    }
+    spindle(loop,'switch-hinge-pin',.057,steel,[AP,Y_SWITCH,Z_SWITCH-.246],[AP,Y_SWITCH,Z_SWITCH+.246]);
+    const pivotEye=mesh(blade,pierced(eye,.306),brass,'switch-moving-eye',0,0,-.153);
+    // Close the silver toe flush against the fixed pad at -0.0665.
+    const end=BP-AP-.1515;
+    block(blade,'external-switch-metal-lever',end-.168,.133,.306,brass,(end+.168)*.5,0,0);
+    block(blade,'reinforced-switch-tip',.277,.133,.250,steel,(BP-AP)-.013,0,0);
     const moving=group(blade,'wire-moving-contact',BP-AP,0,0);
     // The orange grip is on the moving lever, not the pivot: room to actually tap it.
     block(blade,'soft-switch-lift-tab',.795,.448,.603,grip,1.07,.204,0);
@@ -752,6 +804,16 @@
       text(c,'盐桥停放处',w*.5,h*.52,69,'#4b6d62',w*.85);
     });
     const standLabel=plaque(retire,'bridge-holding-plate',2.07,.643,simple('#fff',{map:parkLabel}),0,9.86,STOW_Z+.28);standLabel.rotation.x=-.29;
+    // Seat the existing printed label on two end shoes.  The centre
+    // remains open behind its original decal, keeping the parked bridge's
+    // genuine underside sightline free.
+    for(const side of [-1,1]){
+      rod(retire,'parking-label-supported-side-tie',.072,1.47,steel,side*1.335,9.86,STOW_Z).rotation.z=H;
+      const x=side*.83,shoe=block(retire,'parking-label-seated-end-shoe',.31,.36,.082,shell,0,0,0);
+      shoe.quaternion.copy(standLabel.quaternion);
+      shoe.position.copy(standLabel.position).add(new T.Vector3(x,0,0)).addScaledVector(new T.Vector3(0,0,1).applyQuaternion(standLabel.quaternion),-.04125);
+      rod(retire,'parking-label-seated-standoff',.045,.196,shell,x,9.86,STOW_Z+.129).rotation.x=H;
+    }
 
     // The installed glass U needs a nonconducting mechanical seat too.
     // Stay between the two real vessels and behind the removable handle.
@@ -1235,7 +1297,11 @@
       const labelW=Math.min(W*.421,192),labelH=labelW*.331,reserve=labelH+18,
         useW=W*.922,useH=Math.max(He*.75,He-reserve-15),
         half=Math.max((Rx-L)*He/(2*useW),(U-B0)*He/(2*useH)),
-        zoom=clamp(finite(c.zoom,1),.63,2.63),f=c.allowCrop?half/zoom:Math.max(half*.971,half/zoom),
+        // A fixed teaching view must still show both half-cells.
+        // Only retire inherited free-view cropping, not the free camera itself.
+        requestedZoom=clamp(finite(c.zoom,1),.63,2.63),
+        zoom=c.allowCrop&&(view==='front'||view==='side'||view==='top')?Math.min(1,requestedZoom):requestedZoom,
+        f=c.allowCrop?half/zoom:Math.max(half*.971,half/zoom),
         cx=(L+Rx)*.5,cy=(B0+U)*.5-reserve*f/He;
       shift.set(m[0]*cx+m[1]*cy,m[4]*cx+m[5]*cy,m[8]*cx+m[9]*cy);
       camera.position.add(shift);camera.updateMatrixWorld(true);
@@ -1371,7 +1437,8 @@
         if(parent===pipe){kind.set(node,'bridge');break;}
         // Pointing at a fixed electrical contact does not move the knife. It
         // remains in pickMeshes to block a lever behind it, including touch slop.
-        if(parent===fixedLeft||parent===fixedRight||parent.name==='stand-off-contact-gold')break;
+        // The new hub at the pivot blocks hits too, including from directly above.
+        if(parent===fixedLeft||parent===fixedRight||parent===pivotEye||parent.name==='stand-off-contact-gold')break;
         if(parent===blade){kind.set(node,'wire');break;}
       }
     });

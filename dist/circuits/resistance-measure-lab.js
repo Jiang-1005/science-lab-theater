@@ -247,6 +247,23 @@
     const r=canvasBox();return e.isPrimary===true&&e.pointerType===p.kind&&Number.isFinite(e.timeStamp)&&
       !e.ctrlKey&&!e.altKey&&!e.metaKey&&p.box.every((v,i)=>v===r[i]);
   };
+  // The real I/O rocker is a single tap, not a swept contact whose
+  // final coordinates happen to return to the original physical half.
+  function switchPacket(p,e,up=false){
+    if(e.pointerId!==p.id||!sameSwitch(p,e)||moved(p,e)||e.timeStamp<p.last||
+      (up?e.button!==0||e.buttons!==0:e.buttons!==1||![-1,0].includes(e.button)))return false;
+    let batch;try{batch=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+    if(!Array.isArray(batch))return false;
+    let previous=p.last;
+    for(let i=0;i<batch.length;i++){
+      const k=batch[i],release=up&&i===batch.length-1&&k?.timeStamp===e.timeStamp&&
+        k.clientX===e.clientX&&k.clientY===e.clientY&&k.button===0&&k.buttons===0;
+      if(!k||k.pointerId!==p.id||!sameSwitch(p,k)||moved(p,k)||k.timeStamp<previous||k.timeStamp>e.timeStamp||
+        (!release&&(k.buttons!==1||![-1,0].includes(k.button))))return false;
+      previous=k.timeStamp;
+    }
+    return true;
+  }
   // A real jack selection must stay a tap by the same single input
   // owner. Native platforms may batch the out-and-back path into one
   // move, or report a mouse/pen chord before its final clean release.
@@ -258,15 +275,21 @@
     k.pointerId===p.id&&k.pointerType===p.kind&&Number.isFinite(k.timeStamp)&&
     k.timeStamp>=p.last&&k.timeStamp<=e.timeStamp);
   canvas.addEventListener('pointermove',e=>{const p=pointer;if(p?.id!==e.pointerId||older(p,e))return;
-    if(p.toggle){if(moved(p,e)||!sameSwitch(p,e)||e.buttons!==1)cancelPress();return;}
+    if(p.toggle){
+      if(Number.isFinite(e.timeStamp)&&e.timeStamp<p.last)return;
+      if(canvas.hasPointerCapture?.(p.id)===false||!switchPacket(p,e))cancelPress();else p.last=e.timeStamp;
+      return;
+    }
     if(canvas.hasPointerCapture?.(p.id)!==true||terminalMove(p,e)||
       terminalSamples(p,e).some(k=>terminalMove(p,k))){cancelPress();return;}
     p.last=e.timeStamp;
   });
   canvas.addEventListener('pointerup',e=>{
     const p=pointer;if(!p||e.pointerId!==p.id||older(p,e))return;
-    const captured=p.toggle?canvas.hasPointerCapture?.(p.id)!==false:canvas.hasPointerCapture?.(p.id)===true;cancelPress();
-    if(!captured||!pageReady()||!permit(p.port)||moved(p,e)||pickTarget(e.clientX,e.clientY)!==p.port)return;
+    if(p.toggle&&Number.isFinite(e.timeStamp)&&e.timeStamp<p.last)return;
+    const captured=p.toggle?canvas.hasPointerCapture?.(p.id)!==false:canvas.hasPointerCapture?.(p.id)===true,
+      qualified=!p.toggle||switchPacket(p,e,true);cancelPress();
+    if(!captured||!qualified||!pageReady()||!permit(p.port)||moved(p,e)||pickTarget(e.clientX,e.clientY)!==p.port)return;
     if(p.toggle){
       if(sameSwitch(p,e)&&e.button===0&&e.buttons===0)setPower(p.port==='power-on');
     }else if(sameTerminal(p,e)&&e.button===0&&e.buttons===0)choose(p.port);

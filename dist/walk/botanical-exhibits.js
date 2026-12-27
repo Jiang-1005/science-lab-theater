@@ -69,7 +69,44 @@ function build(T,group,{w=9.4,d=6.8}={}) {
     for(const [j,i,k,l] of edge)idx.push(ix(0,j,i),ix(1,k,l),ix(0,k,l),ix(0,j,i),ix(1,j,i),ix(1,k,l));
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setIndex(idx);g.computeVertexNormals();
     geom(g,ma,V(),V(1,1,1));g.dispose();
-    return t=>base.clone().addScaledVector(d,t).addScaledVector(normal,bulge*Math.sin(Math.PI*t)+width*.20*Math.sin(Math.PI*t)**.68+thick*.55);
+    const mid=t=>base.clone().addScaledVector(d,t).addScaledVector(normal,bulge*Math.sin(Math.PI*t)+width*.20*Math.sin(Math.PI*t)**.68+thick*.55);
+    // A lateral vein follows the native triangulated upper blade. Keep its
+    // original in-plane endpoints and radius, with only a shallow real seat
+    // in the leaf. Crossing each actual triangle edge avoids a floating
+    // straight chord, and one continuous tube retains the same green finish.
+    mid.seatSide=(t0,t1,lateral,r)=>{
+      const pos=g.attributes.position,triangles=[],cuts=[0,1];
+      const point=i=>V().fromBufferAttribute(pos,i),flat=v=>{const a=v.clone().sub(base);return [a.dot(d)/d.lengthSq(),a.dot(right)];};
+      for(let i=0;i<(rows-1)*(columns-1)*6;i+=3){
+        const vertices=[point(idx[i]),point(idx[i+1]),point(idx[i+2])],[[x,y],[X,Y],[U0,V0]]=vertices.map(flat),
+          ax=X-x,ay=Y-y,bx=U0-x,by=V0-y,det=ax*by-ay*bx;
+        if(Math.abs(det)<1e-12)continue;
+        const weights=t=>{const a=t0+(t1-t0)*t-x,b=lateral*t-y,u=(a*by-b*bx)/det,v=(ax*b-ay*a)/det;return [1-u-v,u,v];};
+        const lo=weights(0),hi=weights(1);
+        for(let j=0;j<3;j++){const slope=hi[j]-lo[j];if(Math.abs(slope)<1e-12)continue;
+          const t=-lo[j]/slope;if(t>1e-7&&t<1-1e-7&&weights(t).every(a=>a>=-1e-7))cuts.push(t);}
+        triangles.push({vertices,weights});
+      }
+      cuts.sort((a,b)=>a-b);const path=[];
+      for(const t of cuts.filter((a,i)=>!i||a-cuts[i-1]>1e-7)){
+        const face=triangles.find(a=>a.weights(t).every(w=>w>=-1e-7));if(!face)return false;
+        const w=face.weights(t),p=V();for(let k=0;k<3;k++)p.addScaledVector(face.vertices[k],w[k]);
+        path.push(p.addScaledVector(normal,r*.35));
+      }
+      const p=[],n=[],f=[],sides=5;
+      for(let j=0;j<path.length;j++){
+        const tangent=path[Math.min(path.length-1,j+1)].clone().sub(path[Math.max(0,j-1)]).normalize(),
+          a=normal.clone().addScaledVector(tangent,-normal.dot(tangent)).normalize(),b=tangent.clone().cross(a).normalize();
+        for(let k=0;k<sides;k++){
+          const theta=2*Math.PI*k/sides,radial=a.clone().multiplyScalar(Math.cos(theta)).addScaledVector(b,Math.sin(theta));
+          p.push(...path[j].clone().addScaledVector(radial,r).toArray());n.push(...radial.toArray());
+          if(j<path.length-1){const i=j*sides+k,l=j*sides+(k+1)%sides;f.push(i,l,i+sides,l,l+sides,i+sides);}
+        }
+      }
+      const tube=new T.BufferGeometry();tube.setAttribute('position',new T.Float32BufferAttribute(p,3));tube.setAttribute('normal',new T.Float32BufferAttribute(n,3));tube.setIndex(f);
+      geom(tube,vein,V(),V(1,1,1));tube.dispose();return true;
+    };
+    return mid;
   }
   function fern(p,scale,angle,fronds){
     for(let f=0;f<fronds;f++){
@@ -87,7 +124,10 @@ function build(T,group,{w=9.4,d=6.8}={}) {
     }
   }
   function broad(p,angle,legs,scale=1){
-    for(let j=0;j<3;j++)rodFrom(p.clone().addScaledVector(U,j*.46*scale),p.clone().addScaledVector(U,(j+1)*.46*scale),(.047-.010*j)*scale,stem);
+    // Seat the uppermost branch and the emerging rolled leaf on the
+    // same existing stalk. Preserve every lower station and leaf pose.
+    const crown=Math.max(1.38,.29+.172*(legs-1)+.025);
+    for(let j=0;j<3;j++)rodFrom(p.clone().addScaledVector(U,j*.46*scale),p.clone().addScaledVector(U,(j===2?crown:(j+1)*.46)*scale),(.047-.010*j)*scale,stem);
     for(let i=0;i<legs;i++){
       const y=(.29+.172*i)*scale,a=angle+i*2.399963,R=V(Math.cos(a),0,Math.sin(a)),S=V(-R.z,0,R.x);
       const base=p.clone().addScaledVector(U,y),petiole=base.clone().addScaledVector(R,(.24+.043*(i%2))*scale).addScaledVector(U,(.19+.06*(i%3))*scale);
@@ -97,8 +137,8 @@ function build(T,group,{w=9.4,d=6.8}={}) {
       const mid=leaf(petiole,end,scale*(.27+.04*(i%3)),(.12+.02*(i%2))*scale,.022*scale,i%3===1?fresh:gloss,10,5, i%2?.068:-.07);
       for(let j=1;j<=5;j++)rodFrom(mid(j/6),mid((j+1)/6),.007*scale,vein);
       if(i%2)for(const k of [-1,1]){
-        const t=.29+(i%3)*.08,a0=mid(t),b0=mid(t+.17).addScaledVector(S,k*.089*scale);
-        rodFrom(a0,b0,.0045,vein);
+        const t=.29+(i%3)*.08,lateral=k*.089*scale;
+        if(!mid.seatSide(t,t+.17,lateral,.0045))rodFrom(mid(t),mid(t+.17).addScaledVector(S,lateral),.0045,vein);
       }
     }
     // Rolled, upward leaf emerging from the established main stalk.
@@ -120,7 +160,27 @@ function build(T,group,{w=9.4,d=6.8}={}) {
   broad(pot(rx+.10,d*.257,.012,.58,.50,0),-.52,5,.77);
   // A shallow propagation tray on the empty half of the left bench.
   const tx=lx-.18,tz=zBack+.55;
-  plank(tx,.659,tz,.57,.05,.37,clay);plank(tx,.692,tz,.52,.025,.31,soil);
+  // One shallow, closed earthenware tray: the four real walls return
+  // around the original soil instead of a solid plate under a raised
+  // rectangular soil block. The tiny rounded arrises keep the original
+  // 570 x 370 mm footprint; floor/soil meet at their shared surface.
+  const trayProfile=[
+    [.278,.178,.633],[.285,.185,.641],[.285,.185,.706],
+    [.282,.182,.711],[.263,.158,.711],[.260,.155,.708],
+    [.260,.155,.6795]
+  ],trayVertices=[],trayFaces=[];
+  for(const [hx,hz,y] of trayProfile)for(const [x,z] of [[-hx,-hz],[hx,-hz],[hx,hz],[-hx,hz]])trayVertices.push(x,y,z);
+  for(let j=0;j<trayProfile.length-1;j++)for(let i=0;i<4;i++){
+    const a=j*4+i,b=j*4+(i+1)%4,d=a+4,c=b+4;
+    trayFaces.push(a,d,b,b,d,c);
+  }
+  const floor=(trayProfile.length-1)*4;
+  trayFaces.push(0,1,3,1,2,3,floor,floor+3,floor+1,floor+1,floor+3,floor+2);
+  const trayGeo=new T.BufferGeometry();
+  trayGeo.setAttribute('position',new T.Float32BufferAttribute(trayVertices,3));trayGeo.setIndex(trayFaces);
+  const trayShell=trayGeo.toNonIndexed();trayGeo.dispose();trayShell.computeVertexNormals();
+  geom(trayShell,clay,V(tx,0,tz),V(1,1,1));trayShell.dispose();
+  plank(tx,.692,tz,.52,.025,.31,soil);
   for(let i=0;i<4;i++){
     const b=V(tx-.17+i*.11,.705,tz+.02*Math.sin(i)),a=b.clone().add(V(-.022,.14+(i%2)*.035,0));
     rodFrom(b,a,.007,stem);

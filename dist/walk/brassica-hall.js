@@ -117,10 +117,28 @@
   for(const s of [-1,1])body(pistil,stigma,'stigma lobe',s*.0055,.153,0,.0090,.0067,.0093);
   const cluster=groupAt(root,'four removable petals',0,0,0);
   const rack=box(root,felt,'detached petal support pads',0,top+.005,.183,.833,.010,.215);
+  // Each removable claw actually seats on the felt-mounted brass shoe.
+  // Its rounded sole reaches both retaining jaws without raising the
+  // specimen; the relieved side lands leave the original claw unobscured.
+  function socketPlate(w,d,r,h,y){
+   const a=w/2,b=d/2,s=new T.Shape();
+   s.moveTo(-a+r,-b);s.lineTo(a-r,-b);s.quadraticCurveTo(a,-b,a,-b+r);
+   s.lineTo(a,b-r);s.quadraticCurveTo(a,b,a-r,b);s.lineTo(-a+r,b);
+   s.quadraticCurveTo(-a,b,-a,b-r);s.lineTo(-a,-b+r);s.quadraticCurveTo(-a,-b,-a+r,-b);
+   s.closePath();
+   const g=new T.ExtrudeGeometry(s,{depth:h,bevelEnabled:false,steps:1,curveSegments:8});
+   g.rotateX(-PI/2);g.translate(0,y,0);return g;
+  }
+  const socketSole=socketPlate(.046,.034,.004,.00096,-.001),
+   socketLand=socketPlate(.0114,.030,.003,.0041,-.0001);
   for(let i=0;i<4;i++){
    const a=angles[i],park=groupAt(root,'petal socket '+(i+1),dockX[i],top+.011,.238);
    park.rotation.y=PI;parks.push(park);
-   for(const s of [-1,1])box(park,brass,'claw socket jaw',s*.0075,.008,0,.004,.016,.014);
+   use(park,socketSole,brass,'continuous claw socket sole',0,0,0);
+   for(const s of [-1,1]){
+    use(park,socketLand,brass,'claw socket rounded side land',s*.0105,0,0);
+    box(park,brass,'claw socket jaw',s*.00675,.00798,0,.0055,.01604,.014);
+   }
    const o=use(cluster,petalGeo,skin,'removable petal '+(i+1),0,0,0);o.userData.flowerPetal=i;petals.push(o);
   }
   // Labels are ink bonded to one real worktop plaque, not floating captions.
@@ -212,18 +230,33 @@
   sum.append(title,number);details.append(sum);const panel=d.createElement('div'),buttons=[];panel.className='flower-ops';
   const choose=(name,txt,fn)=>{const b=d.createElement('button');b.type='button';b.textContent=txt;b.setAttribute('aria-label',name);b.addEventListener('click',()=>{if(!el.hidden)fn();});return b;};
   for(let i=0;i<4;i++){const b=choose('移开或装回第'+lights[i]+'片花瓣',lights[i],()=>action('petal',i));buttons.push(b);panel.append(b);}
-  const reset=choose('恢复完整花朵和观察角度','复原',()=>action('reset'));panel.append(reset);
-  const sliders={};for(const [key,name] of [['yaw','转台'],['tilt','翻看']]){
+  // 0 and 360 share the same physical orientation, but the range has
+  // two distinct ends. Preserve only the teacher's explicit upper end.
+  const sliders={},upper={yaw:false,tilt:false};
+  const reset=choose('恢复完整花朵和观察角度','复原',()=>{
+   const prior={...upper};upper.yaw=upper.tilt=false;
+   if(action('reset')===false)Object.assign(upper,prior);
+  });panel.append(reset);
+  for(const [key,name] of [['yaw','转台'],['tilt','翻看']]){
    const l=d.createElement('label'),cap=d.createElement('span'),inpt=d.createElement('input');cap.textContent=name;
    inpt.type='range';inpt.min='0';inpt.max='360';inpt.step='5';inpt.value='0';inpt.setAttribute('aria-label',name+'角度');
-   inpt.addEventListener('input',()=>{const n=Number(inpt.value);if(!el.hidden&&inpt.value!==''&&Number.isFinite(n))action(key,n);});l.append(cap,inpt);sliders[key]=inpt;panel.append(l);
+   inpt.addEventListener('input',()=>{const n=Number(inpt.value);
+    if(!el.hidden&&inpt.value!==''&&Number.isFinite(n)){
+     const prior=upper[key];upper[key]=n===360;
+     if(action(key,n)===false)upper[key]=prior;
+    }
+   });l.append(cap,inpt);sliders[key]=inpt;panel.append(l);
   }
   details.append(panel);el.append(details);parent.append(el);
   el.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;sum.focus({preventScroll:true});e.preventDefault();e.stopPropagation();}});
   return {element:el,setVisible(vis){el.hidden=!vis;if(!vis)details.open=false;},update(s){
    const n=buttons.filter((b,i)=>s.mask&(1<<i)).length;
    number.textContent='已移开 '+n+'/4';for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(!!(s.mask&(1<<i))));
-   for(const k of ['yaw','tilt']){sliders[k].value=String(s[k]);sliders[k].setAttribute('aria-valuetext',s[k]+' 度');}
+   for(const k of ['yaw','tilt']){
+    if(s[k]!==0)upper[k]=false;
+    const shown=upper[k]?360:s[k];
+    sliders[k].value=String(shown);sliders[k].setAttribute('aria-valuetext',shown+' 度');
+   }
   }};
  }
  function link({T,parent,micro,door,guard}){

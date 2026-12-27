@@ -62,6 +62,100 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
   // only chooses the starting ray, never supplies a previous authority.
   recordCache={key:k,state:parameterState,evidence:near.pairEvidence(parameterState.q,prior)};return recordCache.evidence;
  }
+ // A comparison row describes the two actual ray-hit source meshes, not
+ // merely a new frame of the room. Borrow only this renderer for the one
+ // original scene draw and only this GL context while either mesh draws.
+ let recordDraw=null;
+ const sameDescriptor=(a,b)=>a===undefined?b===undefined:!!b&&Reflect.ownKeys(a).length===Reflect.ownKeys(b).length&&Reflect.ownKeys(a).every(k=>a[k]===b[k]);
+ function borrow(owner,name,fn){
+  const original=owner?.[name],own=Object.getOwnPropertyDescriptor(owner,name);
+  if(typeof original!=='function'||own&&!Object.hasOwn(own,'value'))return null;
+  const wrapper=function(...args){return fn(original,this,args);};
+  const desc=own?{...own,value:wrapper}:{value:wrapper,writable:true,enumerable:false,configurable:true};
+  try{Object.defineProperty(owner,name,desc);}catch(_){return null;}
+  if(owner[name]!==wrapper)return null;
+  return ()=>{try{
+   if(!sameDescriptor(desc,Object.getOwnPropertyDescriptor(owner,name)))return false;
+   if(own)Object.defineProperty(owner,name,own);else if(!Reflect.deleteProperty(owner,name))return false;
+   return owner[name]===original&&sameDescriptor(own,Object.getOwnPropertyDescriptor(owner,name));
+  }catch(_){return false;}};
+ }
+ function closeRecordDraw(){const d=recordDraw;recordDraw=null;if(d?.release){const release=d.release;d.release=null;d.ok=release()&&d.ok;}return d;}
+ function recordPart(h){
+  const cup=mount.apparatus.cupRoot(h.id),objects=[];
+  cup?.traverse(o=>{if(o.name===h.name)objects.push(o);});
+  const o=objects.length===1?objects[0]:null,g=o?.geometry,m=o?.material,pos=g?.attributes?.position,index=g?.index,total=index?.count??pos?.count,instances=o?.isInstancedMesh?o.count:1;
+  if(!o?.isMesh||o.userData.cupId!==h.id||!!o.userData.wallDrop!==h.wallDrop||!g||!pos||!Number.isSafeInteger(total)||total<=0||total%3||g.drawRange.start!==0||g.drawRange.count<total||
+     !Number.isSafeInteger(instances)||instances<1||!m||Array.isArray(m)||m.visible!==true||m.colorWrite!==true||!(m.opacity>0)||m.wireframe)return null;
+  o.updateWorldMatrix(true,false);
+  const passes=m.transparent&&m.side===T.DoubleSide&&!m.forceSinglePass?[T.BackSide,T.FrontSide]:[m.side];
+  return {h,o,g,m,pos,index,total,instances,calls:0,passes,matrix:o.matrixWorld.clone(),side:m.side,opacity:m.opacity,transparent:m.transparent,forceSinglePass:m.forceSinglePass,pv:pos.version,iv:index?.version};
+ }
+ function sameRecordPart(p,side=p.side){
+  const {o,g,m,pos,index}=p;
+  for(let a=o;a;a=a.parent)if(!a.visible)return false;
+  o.updateWorldMatrix(true,false);
+  return o.geometry===g&&o.material===m&&o.userData.cupId===p.h.id&&o.name===p.h.name&&!!o.userData.wallDrop===p.h.wallDrop&&
+   g.attributes.position===pos&&g.index===index&&pos.version===p.pv&&index?.version===p.iv&&(index?.count??pos.count)===p.total&&g.drawRange.start===0&&g.drawRange.count>=p.total&&
+   (o.isInstancedMesh?o.count:1)===p.instances&&m.visible===true&&m.colorWrite===true&&m.opacity===p.opacity&&m.transparent===p.transparent&&m.forceSinglePass===p.forceSinglePass&&!m.wireframe&&m.side===side&&o.matrixWorld.equals(p.matrix);
+ }
+ function recordPrimitive(t,p,draw){
+  const gl=t.gl,w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,renderer=t.renderer,undo=[];
+  let active=true,ok=true,calls=0,completed=0,returned=false,value;
+  const name=p.o.isInstancedMesh?(p.index?'drawElementsInstanced':'drawArraysInstanced'):(p.index?'drawElements':'drawArrays');
+  function verify(k,self,a){
+   calls++;
+   try{
+    const bytes=p.index?.array?.BYTES_PER_ELEMENT,type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[bytes],inst=p.o.isInstancedMesh,
+     primitive=k===name&&(p.index?a.length===(inst?5:4)&&a[1]===p.total&&type!==undefined&&a[2]===type&&a[3]===0:a.length===(inst?4:3)&&a[1]===0&&a[2]===p.total)&&(!inst||a.at(-1)===p.instances);
+    const vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK),box=gl.isEnabled(gl.SCISSOR_TEST)?gl.getParameter(gl.SCISSOR_BOX):null;
+    if(self!==gl||a[0]!==gl.TRIANGLES||!primitive||renderer.getContext?.()!==gl||gl.isContextLost?.()!==false||renderer.getRenderTarget?.()!==null||
+      gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||!vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==w||vp[3]!==h||
+      !mask||mask.length!==4||!Array.from(mask).every(x=>x===true)||box&&(box.length!==4||box[0]>0||box[1]>0||box[0]+box[2]<w||box[1]+box[3]<h))ok=false;
+   }catch(_){ok=false;}
+  }
+  try{
+   for(const k of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
+    if(typeof gl[k]!=='function'){if(k===name||!k.endsWith('Instanced'))ok=false;continue;}
+    const release=borrow(gl,k,(original,self,a)=>{
+     if(active)verify(k,self,a);let done=false;
+     try{const r=Reflect.apply(original,self,a);done=true;return r;}finally{if(active){if(done)completed++;else ok=false;}}
+    });
+    if(release)undo.push(release);else ok=false;
+   }
+   value=draw();returned=true;
+  }finally{active=false;for(const release of undo.reverse())if(!release())ok=false;}
+  return {value,ok:returned&&ok&&calls===1&&completed===1};
+ }
+ function armRecordDraw(t){
+  closeRecordDraw();
+  if(!t.evidence)return;
+  const renderer=t.renderer,parts=[recordPart(t.evidence.a),recordPart(t.evidence.b)];
+  if(parts.some(p=>!p)||parts[0].o===parts[1].o)return;
+  const d={t,parts,release:null,ok:true,done:false};recordDraw=d;
+  d.release=borrow(renderer,'render',(render,self,args)=>{
+   const current=recordDraw===d,release=d.release;d.release=null;
+   if(!release?.())d.ok=false;
+   if(!current||self!==renderer||args[0]!==t.scene||args[1]!==t.camera||!d.ok)return Reflect.apply(render,self,args);
+   const restore=borrow(renderer,'renderBufferDirect',(direct,owner,a)=>{
+    const [camera,scene,g,m,o,group]=a,p=parts.find(x=>x.o===o);
+    if(!p)return Reflect.apply(direct,owner,a);
+    const side=p.passes[p.calls],before=renderer.info?.render?.triangles,valid=owner===renderer&&scene===t.scene&&camera===t.camera&&
+      g===p.g&&m===p.m&&group===null&&side!==undefined&&sameRecordPart(p,side)&&renderer.info?.render?.frame===t.frame+1&&Number.isSafeInteger(before);
+    const r=recordPrimitive(t,p,()=>Reflect.apply(direct,owner,a));
+    if(!valid||!r.ok||renderer.info?.render?.triangles-before!==p.total/3*p.instances||!sameRecordPart(p,side))d.ok=false;
+    p.calls++;return r.value;
+   });
+   if(!restore){d.ok=false;return Reflect.apply(render,self,args);}
+   try{const value=Reflect.apply(render,self,args);d.done=true;return value;}
+   finally{if(!restore())d.ok=false;}
+  });
+  if(!d.release){d.ok=false;recordDraw=null;}
+ }
+ function recordSubmitted(t,s){
+  const d=closeRecordDraw();
+  return !!(d&&d.t===t&&d.done&&d.ok&&s&&s.frame===t.frame+1&&d.parts.every(p=>p.calls===p.passes.length&&sameRecordPart(p)));
+ }
  function eligibleRecord(){return currentParameters()&&!near.held&&parameterState.revealed&&!(near.active&&near.pose.focus)&&!!receipt?.evidence&&receipt!==recordRevoked&&near.surface()?.key===receipt.evidence.surface&&records.reason(parameterState)==='记一组当前模型条件';}
  function saveRecord(){
   if(!eligibleRecord()){recordRevoked=receipt;recordCache=null;paint();return false;}const r=receipt,actual=near.pairEvidence(parameterState.q,r.evidence);
@@ -99,7 +193,7 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
  }
  function suspend(){
   if(retired)return false;
-  cancelFinder();receipt=null;intent=null;recordCache=null;recordRevoked=null;near.cancel();if(near.active)near.end(false);
+  closeRecordDraw();cancelFinder();receipt=null;intent=null;recordCache=null;recordRevoked=null;near.cancel();if(near.active)near.end(false);
   if(cold){mount.hide();cold=false;pending=true;controlVisible(false);retireInput?.();}
   paint();return true;
  }
@@ -119,16 +213,17 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
   paint();
  }
  function prepare(){
-  sync();if(!local()&&!cold&&!pending&&!paintedCold)return null;const s=capture();if(!s||retired)return null;
+  closeRecordDraw();sync();if(!local()&&!cold&&!pending&&!paintedCold)return null;const s=capture();if(!s||retired)return null;
   if(cold&&!mount.orderForCamera(s.camera)){suspend();}
   s.camera.updateMatrixWorld(true);
   const v=local(),isCold=cold&&mount.active;
-  return {scene:s.scene,renderer:s.renderer,camera:s.camera,gl:s.gl,layout:s.layout,frame:s.frame,cold:isCold,local:v,old:room.session?.getState(),parameters:isCold?parameterState:null,near:isCold?near.version:null,sectionEvidence:isCold&&near.section?near.preparedSectionEvidence:null,focusEvidence:isCold&&focused()?near.preparedFocusEvidence:null,evidence:isCold?pairFrame(s):null,world:s.camera.matrixWorld.clone(),lens:s.camera.projectionMatrix.clone()};
+  const t={scene:s.scene,renderer:s.renderer,camera:s.camera,gl:s.gl,layout:s.layout,frame:s.frame,cold:isCold,local:v,old:room.session?.getState(),parameters:isCold?parameterState:null,near:isCold?near.version:null,sectionEvidence:isCold&&near.section?near.preparedSectionEvidence:null,focusEvidence:isCold&&focused()?near.preparedFocusEvidence:null,evidence:isCold?pairFrame(s):null,world:s.camera.matrixWorld.clone(),lens:s.camera.projectionMatrix.clone()};
+  armRecordDraw(t);return t;
  }
  function present(t){
-  if(retired)return false;
+  if(retired){closeRecordDraw();return false;}
   const f=finderIntent;cancelFinder();
-  const s=capture();if(!t||!s||s.scene!==t.scene||s.renderer!==t.renderer||s.camera!==t.camera||s.gl!==t.gl||s.layout!==t.layout||s.frame<=t.frame||!(s.triangles>0)||!s.camera.matrixWorld.equals(t.world)||!s.camera.projectionMatrix.equals(t.lens)){
+  const s=capture(),submitted=recordSubmitted(t,s);if(t?.evidence&&!submitted)t={...t,evidence:null};if(!t||!s||s.scene!==t.scene||s.renderer!==t.renderer||s.camera!==t.camera||s.gl!==t.gl||s.layout!==t.layout||s.frame<=t.frame||!(s.triangles>0)||!s.camera.matrixWorld.equals(t.world)||!s.camera.projectionMatrix.equals(t.lens)){
    receipt=null;paint();return false;
   }
   // A renderer may submit a different world after an external lease breaks.

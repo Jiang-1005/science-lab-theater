@@ -763,22 +763,19 @@
         sheet=MASK_GAP+MASK_THICK,raised=overlaps?sheet:0,
         leaf=blade(sample.x,sample.y),under=leaf-thickness(sample.x,sample.y);
       let y=leaf+.092+raised,lowerY=under-.074-raised;
-      // These are small diagram tags, not fasteners driven into the leaf.
-      // A tag centred on the sleeve has no edge post. Seat it against
-      // the true sleeve/leaf envelope even when its rim straddles the edge.
-      // The outside tag keeps its existing supported bridge and smooth blend.
-      const fit=inspection||(overlaps&&nominal)?1:bound((Math.abs(d-n.halfWidth)-radius)/.041,0,1);
-      const upper=fit>0?platePlane(sample,false):[0,0],lower=fit>0?platePlane(sample,true):[0,0],
-        blend=fit*fit*(3-2*fit);
-      if(fit>0){
+      // Only the projecting bridge has posts. Once the sleeve clears
+      // the full footprint the tag rests on the blade and its veins,
+      // independently of how much farther the sleeve moves.
+      const hasPost=overlaps&&!nominal,
+        upper=hasPost?[0,0]:platePlane(sample,false),lower=hasPost?[0,0]:platePlane(sample,true);
+      if(!hasPost){
         const [lo,hi]=plateHeights(p,sample,!inspection&&nominal,upper,lower),ε=.0015;
-        if(Number.isFinite(hi))y+=blend*(hi-plaque.min.y+ε-y);
-        if(Number.isFinite(lo))lowerY+=blend*(lo-plaque.max.y-ε-lowerY);
+        if(Number.isFinite(hi))y=hi-plaque.min.y+ε;
+        if(Number.isFinite(lo))lowerY=lo-plaque.max.y-ε;
       }
-      // Apply only a vertical shear to the two schematic surfaces, so the
-      // marked x/z point and the overall stencil footprint never migrate.
-      setPlatePlane(m.upperPlate,upper[0]*blend,upper[1]*blend);
-      setPlatePlane(m.lowerPlate,lower[0]*blend,lower[1]*blend);
+      // Vertical shear keeps the x/z registration and stencil unchanged.
+      setPlatePlane(m.upperPlate,upper[0],upper[1]);
+      setPlatePlane(m.lowerPlate,lower[0],lower[1]);
       place(m.g,coord(sample.x,sample.y,y));
       m.back.position.y=lowerY-y;
       // With the sleeve removed, park each real tag beside its own stained
@@ -795,7 +792,6 @@
           m.lowerPlate.matrix.setPosition(dx,lo-plaque.max.y-.0015-lowerY,0);
         }
       }
-      const hasPost=overlaps&&!nominal;
       m.upPost.visible=m.downPost.visible=hasPost;
       if(hasPost){
         // The badge may overhang the paper but its tiny shaft must not hang

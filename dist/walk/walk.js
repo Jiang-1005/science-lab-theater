@@ -35,6 +35,134 @@ function digestiveRearScope(r){
  return r?.stationId==='science-digestive'&&physicalRoom===r&&r.controls?.element.hidden===false&&
   closeToBench()&&!roomTransit&&!path.length&&!inspectionRoom&&!busy()&&!document.hidden&&!$('destinations').open;
 }
+// Continuous path demonstration is a teaching clock, not digestion time.
+let digestivePlay=null,digestivePlayDraw=null,digestivePlayTrial=null,digestivePlayPageActive=true;
+const digestivePlayKey=q=>[q.t,q.organId,q.guess,q.comment,q.running].join('|');
+function digestivePlayScope(r){
+ return digestivePlayPageActive&&digestiveRearScope(r)&&!digestiveRear&&!drag&&!screenDrag&&
+  !r.session.getState().running&&!r.controls.element.querySelector('details')?.open&&!optionallyReduced.matches&&
+  document.visibilityState!=='hidden'&&document.hasFocus?.()!==false&&lensRecordCanvasVisible()&&
+  root.isConnected!==false&&canvas.isConnected!==false&&
+  !['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k))&&
+  cubePlayMounted(r.stage.root,scene)&&cubePlayMounted(r.stationObject,scene);
+}
+function digestivePlayParts(r,eye,origin,next){
+ const marker=r.stage.root.getObjectByName('digestive-food-marker'),bead=marker?.getObjectByName('digestive-food-bead'),
+  band=marker?.getObjectByName('digestive-food-bead-band'),sample=window.DigestiveRouteCore.sample(window.DigestiveRouteCore.buildModel(),next);
+ if(!sample||!marker||marker.userData.t!==next||marker.userData.organId!==sample.organId||
+  !marker.position.equals(new window.THREE.Vector3(...sample.point))||bead?.parent!==marker||band?.parent!==marker)return null;
+ marker.updateWorldMatrix(true,true);
+ for(const m of [bead,band])if(!m?.geometry?.boundingBox)m?.geometry?.computeBoundingBox();
+ const parts=[cubePlayPart(bead,eye,origin),cubePlayPart(band,eye,origin)];
+ if(parts.some(a=>!a)||!parts.every(a=>cubePlayInside(a,eye)))return null;
+ // Existing tissue presentation makes actual foreground tissue translucent.
+ // Require a true sightline to the physical marker through the installed
+ // bench, without changing any opacity or drawing a substitute food icon.
+ const T=window.THREE,center=bead.getWorldPosition(new T.Vector3()),projected=center.clone().project(eye),
+  radius=bead.geometry.parameters.radius*bead.getWorldScale(new T.Vector3()).x,
+  right=new T.Vector3(1,0,0).applyQuaternion(eye.quaternion),ray=new T.Raycaster(),solids=[];
+ r.stationObject.traverseVisible(o=>{
+  if(o.isMesh&&o.geometry?.attributes?.position?.count&&eye.layers.test(o.layers)&&
+     [].concat(o.material??[]).some(m=>m?.visible!==false&&m?.opacity>=.98&&(m.colorWrite!==false||m.depthWrite)))solids.push(o);
+ });
+ const full=h=>{const m=Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex]:h.object.material;return m?.visible!==false&&m?.opacity>=.98&&(m.colorWrite!==false||m.depthWrite);};
+ for(const j of [0,-.45,.45]){
+  const p=center.clone().addScaledVector(right,j*radius).project(eye);
+  ray.setFromCamera({x:p.x,y:p.y},eye);ray.near=eye.near;ray.far=ray.ray.origin.distanceTo(center)+2*radius;
+  const hit=ray.intersectObjects(solids,false).find(full);
+  if(hit?.object===bead||hit?.object===band)return {marker,parts,projected};
+ }
+ return null;
+}
+function digestivePlayMatches(r,d=digestivePlayDraw){
+ if(!d||d.r!==r||!digestivePlayScope(r)||digestivePlayKey(r.session.getState())!==d.key||
+  d.display!==renderer||d.origin!==scene||d.eye!==camera||!d.world.equals(camera.matrixWorld)||!d.lens.equals(camera.projectionMatrix)||
+  d.marker.userData.t!==d.next)return false;
+ const s=sensorSurface(renderer);return !!s&&s.gl===d.surface.gl&&s.layout===d.surface.layout&&s.frame===d.surface.frame&&
+  d.parts.every(a=>cubePlaySamePart(a,camera,scene));
+}
+function digestivePlayUnhook(d){
+ if(!d)return;for(const [m,old,fn]of d.hooks)if(m.onAfterRender===fn)m.onAfterRender=old;d.hooks.length=0;
+}
+function stopDigestivePlay(retire=true){
+ const x=digestivePlay,d=digestivePlayTrial,r=x?.room??d?.r??digestivePlayDraw?.r;
+ digestivePlay=null;digestivePlayTrial=null;digestivePlayUnhook(d);
+ if(d?.changed&&digestivePlayKey(d.r.session.getState())===d.key){
+  d.r.stage.update(d.before);d.r.stage.updateVisibility?.(d.eye);
+ }
+ if(retire)digestivePlayDraw=null;
+ if(r)r.controls?.setPlayback?.(!retire&&digestivePlayMatches(r),false);
+}
+function toggleDigestivePlay(r){
+ if(digestivePlay?.room===r){stopDigestivePlay(false);return true;}
+ if(!digestivePlayMatches(r))return false;
+ const q=r.session.getState();
+ digestivePlay={room:r,key:digestivePlayKey(q),at:performance.now(),credit:0,restart:q.t===1};
+ r.controls.setPlayback(true,true);return true;
+}
+function prepareDigestivePlay(r,display,origin,eye,t){
+ // Leave other demonstrations and all ordinary step animations alone.
+ const prior=digestivePlayDraw;digestivePlayDraw=null;
+ if(!digestivePlayScope(r)||display!==renderer||origin!==scene||eye!==camera){
+  if(prior||digestivePlay)stopDigestivePlay();if(r?.stationId==='science-digestive')r.controls?.setPlayback?.(false,false);return null;
+ }
+ const before=r.session.getState(),key=digestivePlayKey(before),surface=sensorSurface(display),x=digestivePlay;
+ if(!surface||!Number.isFinite(t)||x&&(x.room!==r||x.key!==key||!prior||prior.key!==key||
+  prior.surface.gl!==surface.gl||prior.surface.layout!==surface.layout||prior.surface.frame!==surface.frame||
+  t<x.at||t-x.at>160||!prior.world.equals(eye.matrixWorld)||!prior.lens.equals(eye.projectionMatrix))){
+  stopDigestivePlay();r.controls.setPlayback(false,false);return null;
+ }
+ let next=before.t,credit=0,command=null;
+ if(x){
+  if(x.restart){next=0;command='0';}
+  else{
+   const units=before.t*10000+x.credit+(t-x.at)*10000/12000,n=Math.min(10000,Math.floor(units+1e-10));
+   if(n/10000>before.t){next=n/10000;command=String(n);credit=Math.max(0,units-n);}
+   else credit=x.credit+(t-x.at)*10000/12000;
+  }
+ }
+ const changed=command!==null;
+ if(changed){
+  if(!r.stage.update({t:next,guess:null})){stopDigestivePlay();return null;}
+  r.stage.updateVisibility?.(eye);
+ }
+ const wanted=digestivePlayParts(r,eye,origin,next);
+ if(!wanted){
+  if(changed){r.stage.update(before);r.stage.updateVisibility?.(eye);}
+  stopDigestivePlay();r.controls.setPlayback(false,false);return null;
+ }
+ const d={...wanted,r,before,key,next,credit,command,changed,x,display,origin,eye,surface,
+  world:eye.matrixWorld.clone(),lens:eye.projectionMatrix.clone(),hooks:[],seen:new Set()};
+ digestivePlayTrial=d;
+ for(const a of d.parts){
+  const m=a.m,old=m.onAfterRender,fn=function(renderer,scene,camera,geometry,material,...rest){
+   if(this===m&&renderer===display&&scene===origin&&camera===eye&&geometry===a.g&&material===a.mat&&
+    cubePlaySamePart(a,eye,origin))d.seen.add(m);
+   return old?.call(this,renderer,scene,camera,geometry,material,...rest);
+  };d.hooks.push([m,old,fn]);m.onAfterRender=fn;
+ }
+ return d;
+}
+function finishDigestivePlay(d,t){
+ if(!d)return;digestivePlayUnhook(d);if(digestivePlayTrial!==d)return;
+ const {r,x}=d,s=sensorSurface(d.display);
+ if(!digestivePlayScope(r)||digestivePlay!==x||digestivePlayKey(r.session.getState())!==d.key||
+  d.display!==renderer||d.origin!==scene||d.eye!==camera||!s||s.gl!==d.surface.gl||s.layout!==d.surface.layout||
+  s.frame!==d.surface.frame+1||!dayDrawCommitted(d.display,d.origin,s.gl,d.surface.frame)||
+  !d.world.equals(d.eye.matrixWorld)||!d.lens.equals(d.eye.projectionMatrix)||
+  d.marker.userData.t!==d.next||d.seen.size!==2||d.parts.some(a=>!d.seen.has(a.m)||!cubePlaySamePart(a,d.eye,d.origin))){
+  stopDigestivePlay();r.controls.setPlayback(false,false);return;
+ }
+ digestivePlayTrial=null;let q=d.before;
+ if(d.changed){
+  q=r.session.dispatch('seek',d.command);
+  if(q.t!==d.next){r.stage.update(q);r.stage.updateVisibility?.(d.eye);stopDigestivePlay();r.controls.setPlayback(false,false);return;}
+  paintRoom(r,q);
+ }
+ const key=digestivePlayKey(q);digestivePlayDraw={...d,key,surface:s};
+ if(x){x.key=key;x.at=t;x.credit=d.credit;x.restart=false;if(q.t===1)digestivePlay=null;}
+ r.controls.setPlayback(true,digestivePlay?.room===r);
+}
 function digestiveRearBox(r){
  if(!digestiveRearScope(r))return null;
  const v=root.getBoundingClientRect(),dock=r.controls.element.getBoundingClientRect(),bar=document.querySelector('.topbar')?.getBoundingClientRect();
@@ -107,6 +235,49 @@ function digestiveRearInside(lease,e){
 }
 let dayImageOnCanvas=false,opticalBenchImageOnCanvas=false,titrationImageOnCanvas=false,filterImageOnCanvas=false,cupPaperOnCanvas=false;
 const dayInspection=r=>r&&dayShadowBench?.station===r?dayShadowBench.input:null;
+let dayPlayback=null;
+const dayPlayScope=r=>!!(r&&r===physicalRoom&&r===dayShadowBench?.station&&dayInspection(r)?.active()&&r.controls?.rodReady?.()===true&&
+ !optionallyReduced.matches&&!document.hidden&&document.hasFocus?.()!==false&&closeToBench()&&!roomTransit&&!path.length&&!busy()&&!drag&&!screenDrag&&!inspectionRoom);
+function stopDayPlayback(r=dayPlayback?.room){
+ const x=dayPlayback;if(r!==dayShadowBench?.station&&r!==x?.room)return false;
+ if(x&&x.room===r)dayPlayback=null;
+ r?.controls?.setPlayback?.({available:false,running:false});
+ return !!x&&dayPlayback!==x;
+}
+function toggleDayPlayback(r){
+ if(dayPlayback?.room===r){stopDayPlayback(r);return true;}
+ const surface=sensorSurface(renderer),now=performance.now(),before=r.session.getState();
+ if(!dayPlayScope(r)||!surface||!Number.isFinite(now)||before.error||!r.controls?.playCanStart?.())return false;
+ dayPlayback={room:r,display:renderer,origin:scene,surface,expected:before,last:now,step:now,restart:before.params.minutes===960};
+ r.controls.setPlayback({available:true,running:true});return true;
+}
+function prepareDayPlayback(r,t){
+ const p=dayPlayback;if(!p||p.room!==r)return null;
+ const before=r.session.getState(),s=sensorSurface(renderer);
+ if(!dayPlayScope(r)||p.display!==renderer||p.origin!==scene||p.expected!==before||!s||s.gl!==p.surface.gl||s.layout!==p.surface.layout||
+    !Number.isFinite(t)||t<p.last||t-p.last>400){stopDayPlayback(r);return null;}
+ p.last=t;let preview=before;
+ if(p.restart||t-p.step>=150){
+  const minutes=p.restart?480:Math.min(960,Math.floor(before.params.minutes/5)*5+5),solution=window.DayShadowCore.solve({...before.params,minutes});
+  if(!solution.ok){stopDayPlayback(r);return null;}
+  preview={...before,solution,params:solution.params,timeLabel:solution.timeLabel};
+  // Move only the true apparatus pending a successful submitted frame.
+  // The original session, journal, controls and readings are not changed.
+  if(!r.stage.update(preview)){r.stage.update(before);stopDayPlayback(r);return null;}
+ }
+ return {p,before,preview};
+}
+function finishDayPlayback(r,trial,valid,t){
+ if(!trial)return;const {p,before,preview}=trial;
+ if(!valid||dayPlayback!==p||!dayPlayScope(r)||r.session.getState()!==before){
+  if(preview!==before)r.stage.update(r.session.getState());stopDayPlayback(r);return;
+ }
+ if(preview!==before){
+  const accepted=r.session.dispatch('minutes',preview.params.minutes);p.expected=accepted;p.step=t;p.restart=false;
+  r.controls.update(accepted);
+  if(accepted.params.minutes===960)stopDayPlayback(r);
+ }
+}
 function dayCanvasWitness(display){
  const box=root.getBoundingClientRect();
  if(display?.domElement!==canvas||!(box.width>0&&box.height>0))return null;
@@ -145,7 +316,7 @@ function presentSensorPanel(draw){
  if(stage.state===ticket.solution&&stage.screen.material.map===map&&map.version===materialVersion)
    r.presentSensorPanel(ticket);
 }
-function cancelDayInspection(r=physicalRoom){dayInspection(r)?.cancel();}
+function cancelDayInspection(r=physicalRoom){stopDayPlayback(r);dayInspection(r)?.cancel();}
 let heatViewport=null,heatHallStation=null;
 let forceViewport=null,forceHallStation=null,forceTouch=null;
 let physicsCircuit=null,circuitInspect=null,circuitInspectPointer=null,transformerDisplay=null,inductionHall=null,circuitCompare=null;
@@ -155,12 +326,13 @@ let opticalFinderMenu=null,opticalFinderPending=null;
 let galvanicHall=null,galvanicNearOnCanvas=false,weakAcidMount=null,weakAcidHall=null;
 let moleculeHall=null,moleculeNearOnCanvas=false,moleculePageActive=true;
 let massAdapter=null,massPhysicalSlots=null,massTicket=null,massPending=null,massHandback=false;
-let leftPorcelainGate=null,leftPorcelain=null,leftAcetateUI=null,leftRateUI=null,leftRateFocus=null;
-let physicsBuoyancy=null,physicsAccelerationMount=null,physicsAccelerationHall=null,physicsPendulumMount=null,physicsPendulumHall=null,physicsInclineMount=null,physicsInclineHall=null,physicsSoundMount=null,physicsSoundHall=null;
+let leftPorcelainGate=null,leftPorcelain=null,leftAcetateUI=null,leftRateUI=null,leftRateFocus=null,leftSaltUI=null;
+let physicsBuoyancy=null,physicsAccelerationMount=null,physicsAccelerationHall=null,physicsPendulumMount=null,physicsPendulumHall=null,physicsInclineMount=null,physicsInclineHall=null,physicsSoundMount=null,physicsSoundHall=null,physicsCollisionHall=null;
 let biologyLeaf=null;
 let biologyCell=null;
 let microscopeInspection=null,microscopeNear=null;
 let reliabilityMount=null,reliabilityHall=null;
+let moonHall=null;
 let circuitInspectButton=null,circuitKnifeDraw=null;
 const circuitInspectQuery=typeof window==='undefined'?null:window?.location?.search;
 const circuitInspectFlag=typeof circuitInspectQuery==='string'&&/(?:^|[?&])circuit-inspection-prototype=1(?:$|&)/.test(circuitInspectQuery);
@@ -688,9 +860,15 @@ function seedDraw(t){
  };
  const gl=screen(),before=output.info?.render?.frame;
  const nearSurface=q?.mode==='near'&&gl?forceReadSurface(output):null;
- try{if(gl)output.render(world,v);}catch(error){r.revokeDraw();throw error;}
+ let nativeReceipt=false,nativeScope=null;
+ try{
+  if(receipt&&nearSurface)nativeScope=x.witness.captureSelectedDraw?.(window.THREE,{renderer:output,scene:world,camera:v,
+   mount:x.mount,mountAPI:x.mountAPI,group:q.group,side:q.side});
+  if(gl)output.render(world,v);
+ }catch(error){r.revokeDraw();throw error;}
+ finally{nativeReceipt=nativeScope?.finish()===true;}
  const stats=output.info?.render,shown=nearSurface&&forceReadSurface(output);
- const nearDraw=q?.mode!=='near'||(shown&&shown.gl===nearSurface.gl&&shown.layout===nearSurface.layout&&
+ const nearDraw=q?.mode!=='near'||(nativeReceipt&&shown&&shown.gl===nearSurface.gl&&shown.layout===nearSurface.layout&&
   shown.frame>nearSurface.frame);
  // The original model can already contain a different observation day
  // while the canvas still contains the previous one. A geometrically
@@ -757,6 +935,25 @@ function forcePayloadOwned(g,e,preview){
  return g.station.session.getRenderState()===g.ticket&&root.hasPointerCapture?.(g.id)&&
   e.isPrimary===true&&e.pointerType===g.pointerType&&Number.isFinite(e.timeStamp)&&e.timeStamp>=g.pointerTime&&
   (preview?e.buttons===1&&(e.button===0||e.button===-1):e.buttons===0&&e.button===0);
+}
+// Only the actual empty-scale zero grip owns these pointer packets. Validate
+// each held sample before it may enter the existing one-frame preview queue.
+// Earlier accepted detents remain; a malformed packet only loses its lease.
+function forceZeroPacket(g,e,preview){
+ const valid=(s,release=false)=>s?.pointerId===g.id&&s.pointerType===g.pointerType&&
+  ['mouse','pen','touch'].includes(s.pointerType)&&s.isPrimary===true&&
+  Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&Number.isFinite(s.timeStamp)&&
+  !s.altKey&&!s.ctrlKey&&!s.metaKey&&!s.shiftKey&&
+  (release?s.buttons===0&&s.button===0:s.buttons===1&&(s.button===0||s.button===-1));
+ if(!root.hasPointerCapture?.(g.id)||!valid(e,!preview)||e.timeStamp<g.pointerTime)return false;
+ let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+ if(!Array.isArray(samples))return false;
+ let last=-Infinity;
+ for(const s of samples){
+  if(!valid(s)||s.timeStamp<last||s.timeStamp>e.timeStamp)return false;
+  last=s.timeStamp;
+ }
+ return true;
 }
 function sampleForceTouch(g,e,{preview=true}={}){
  if(!g.plan||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;
@@ -920,11 +1117,11 @@ let bathDialDraw=null,bathObservationPageActive=true;
 addEventListener('pagehide',()=>{bathObservationPageActive=false;if(bathDialDraw?.write===false)bathDialDraw=null;});
 addEventListener('pageshow',()=>{bathObservationPageActive=true;if(bathDialDraw?.write===false)bathDialDraw=null;});
 // Only the original paused, ordinary in-scene heat trial may yield a record.
-let heatRecordDraw=null;
-function heatRecordScope(r){
+let heatRecordDraw=null,heatRepeatDraw=null,heatRepeatView=null,heatRepeatAt=null;
+function heatRecordScope(r,repeating=false){
  return !!r&&r===heatHallStation&&r===physicalRoom&&closeToBench()&&
   r.controls?.element?.hidden===false&&r.controls.recordFieldsApplied?.()===true&&
-  !!r.heatRecords&&!r.session.getState().running&&!r.session.getState().error&&!heatInspection(r)?.active()&&
+  !!r.heatRecords&&(repeating?r.session.repeating()&&document.hasFocus?.()!==false:!r.session.repeating()&&!r.session.getState().running)&&!r.session.getState().error&&!heatInspection(r)?.active()&&
   scene?.getObjectById(r.stage.root.id)===r.stage.root&&worldVisible(r.stage.root)&&
   !inspectionRoom&&!roomTransit&&!path.length&&!drag&&!screenDrag&&!busy()&&!document.hidden&&!$('destinations').open;
 }
@@ -960,14 +1157,35 @@ function heatRecordHud(r,state){
 }
 function prepareHeatRecord(r,display,origin,eye){
  heatRecordDraw=null;
- if(eye!==camera||!heatRecordScope(r))return null;
+ const repeating=r===heatHallStation&&r?.session?.repeating?.();
+ if(eye!==camera||!heatRecordScope(r,repeating))return null;
  const surface=forceReadSurface(display),layout=heatRecordBoxes(r),state=r.session.getState();
  if(!surface||!layout||!microscopeObjectiveRect()||!heatRecordHud(r,state))return null;
  const witness=window.ScienceHeatRailRecords.capture(r.stage,state,window.HeatRailEvidence);
- return witness?{r,display,origin,eye,surface,layout,state,witness,world:eye.matrixWorld.clone(),lens:eye.projectionMatrix.clone()}:null;
+ if(!witness)return null;
+ const q={r,display,origin,eye,surface,layout,state,witness,world:eye.matrixWorld.clone(),lens:eye.projectionMatrix.clone(),repeating};
+ if(!repeating)return q;
+ if(heatRepeatView&&(heatRepeatView.gl!==surface.gl||heatRepeatView.layout!==surface.layout||
+    heatRepeatView.box!==layout.key||!heatRepeatView.world.equals(q.world)||!heatRepeatView.lens.equals(q.lens)))return null;
+ // Only this transaction requires a fresh native draw of both original LCDs.
+ // Restore the existing callbacks on completion, rejection or a render throw.
+ const marks=new Set(),restore=[];
+ for(const k of ['A','B']){
+  const o=witness.probes[k].gauge,old=o.onAfterRender,geo=o.geometry,mat=o.material;
+  const draw=function(renderer,scene,camera,geometry,material,group){
+   old?.apply(this,arguments);
+   const count=geo.index?.count??geo.attributes.position?.count;
+   if(renderer===display&&scene===origin&&camera===eye&&geometry===geo&&material===mat&&
+      mat.visible!==false&&mat.depthTest!==false&&mat.colorWrite!==false&&geo.drawRange.start===0&&
+      geo.drawRange.count>=count&&Number.isFinite(count)&&count>=3&&group==null)marks.add(k);
+  };
+  o.onAfterRender=draw;restore.push(()=>{if(o.onAfterRender===draw)o.onAfterRender=old;});
+ }
+ q.marks=marks;q.release=()=>restore.forEach(f=>f());heatRepeatDraw=q;
+ return q;
 }
 function heatRecordMatches(d,after,changed=false){
- return d&&after&&heatRecordScope(d.r)&&d.display===renderer&&d.origin===scene&&d.eye===camera&&
+ return d&&after&&heatRecordScope(d.r,d.repeating===true)&&d.display===renderer&&d.origin===scene&&d.eye===camera&&
    d.state===d.r.session.getState()&&d.world.equals(camera.matrixWorld)&&d.lens.equals(camera.projectionMatrix)&&
    d.surface.gl===after.gl&&d.surface.layout===after.layout&&(changed?after.frame>d.surface.frame:after.frame===d.surface.frame)&&
    !!microscopeObjectiveRect()&&d.layout.key===heatRecordBoxes(d.r)?.key&&heatRecordHud(d.r,d.state)&&
@@ -984,8 +1202,38 @@ function syncHeatRecords(r,d=currentHeatRecord(r)){
 function retireHeatRecords(r){
  if(r?.heatRecords){heatRecordDraw=null;syncHeatRecords(r,null);}
 }
-function presentHeatRecord(d,r){
+function releaseHeatRepeatDraw(){
+ heatRepeatDraw?.release();heatRepeatDraw=null;
+}
+function cancelHeatRepeat(r=heatHallStation){
+ if(!r?.session?.repeating?.())return false;
+ releaseHeatRepeatDraw();heatRepeatAt=heatRepeatView=null;
+ const stopped=r.session.cancelRepeat();
+ if(stopped)paintRoom(r,stopped);
+ return !!stopped;
+}
+function startHeatRepeat(r,id){
+ if(!heatRecordScope(r)||!Number.isSafeInteger(id))return false;
+ const row=r.heatRecords.getRows().find(x=>x.id===id);
+ if(!row)return false;
+ const next=r.session.beginRepeat(row.timeSec);
+ if(!next)return false;
+ heatRepeatAt=heatRepeatView=null;paintRoom(r,next);return true;
+}
+function presentHeatRecord(d,r,t){
  const s=d&&forceReadSurface(d.display);
+ if(r===heatHallStation&&r?.session?.repeating?.()){
+  const accepted=d?.repeating&&d===heatRepeatDraw&&d.marks.size===2&&
+   heatRecordMatches(d,s,true)&&dayDrawCommitted(d.display,d.origin,d.surface.gl,d.surface.frame)&&heatRecordGeometry(d,true);
+  releaseHeatRepeatDraw();
+  if(!accepted){cancelHeatRepeat(r);return;}
+  heatRepeatAt=t;heatRepeatView={gl:s.gl,layout:s.layout,box:d.layout.key,world:d.world,lens:d.lens};
+  const next=r.session.confirmRepeat(d.state);
+  if(!next){cancelHeatRepeat(r);return;}
+  if(!r.session.repeating()){heatRepeatAt=heatRepeatView=null;paintRoom(r,next);}
+  return;
+ }
+ releaseHeatRepeatDraw();
  if(heatRecordMatches(d,s,true)&&dayDrawCommitted(d.display,d.origin,d.surface.gl,d.surface.frame)&&heatRecordGeometry(d))
   heatRecordDraw={...d,surface:s,renderFrame:s.frame};
  if(r?.heatRecords)syncHeatRecords(r);
@@ -1176,6 +1424,7 @@ function installHeatBench(T,cup,mounted,day){
 function tickHeatView(r,elapsed){
  const old=r?.session?.getState();
  if(!old?.running||!r.session.tick)return;
+ if(r===heatHallStation&&r.session.repeating()&&(!heatRecordScope(r,true)||elapsed>.160)){cancelHeatRepeat(r);return;}
  const next=r.session.tick(elapsed);
  if(next&&next!==old)paintRoom(r,next);
 }
@@ -1895,7 +2144,7 @@ function leftPorcelainScope(){
   labOpen:lab.open===true,destinationsOpen:$('destinations').open===true,directoryOpen:directory.open===true,busy:busy()||$('destinations').open===true};
 }
 function leftPorcelainInputOwned(){const p=leftPorcelain?.snapshot().phase;return p==='active'||p==='pending'||p==='directory'||p==='opening'||p==='closing'||p==='handback';}
-function leftPorcelainSlot(item){return item?.id==='solution-buffer'&&item.href==='/chemistry/index.html'?'acetate':item?.id==='reaction-rate'&&item.href==='/chemistry/reaction-rate-lab.html'?'rate':null;}
+function leftPorcelainSlot(item){return item?.id==='solution-buffer'&&item.href==='/chemistry/index.html'?'acetate':item?.id==='reaction-rate'&&item.href==='/chemistry/reaction-rate-lab.html'?'rate':item?.id==='solution-prepare'&&item.href==='/chemistry/salt-lab.html'?'salt':null;}
 function leftPorcelainSeat(menu=true){
  const r=weakAcidHall?.station,q=leftPorcelainScope(),cancel=$('weak-acid-model-cancel');
  return !!leftPorcelain&&leftPorcelain.snapshot().phase==='idle'&&!leftPorcelain.blocksOld()&&!!r&&r===physicalRoom&&q.inRoom&&q.atSeat&&q.focused&&!q.hidden&&!q.traveling&&!q.moving&&!q.drag&&!q.screenDrag&&!q.inspection&&!q.otherOverlay&&!q.labOpen&&!q.destinationsOpen&&
@@ -1903,10 +2152,10 @@ function leftPorcelainSeat(menu=true){
   Math.hypot(pos.x-weakAcidMount.view.x,pos.z-weakAcidMount.view.z)<.065&&!!forceReadSurface(renderer)&&weakAcidHall.panel.hidden===false;
 }
 function leftPorcelainChoice(item){const id=leftPorcelainSlot(item);if(!id||!leftPorcelainSeat())return null;
- return {station:weakAcidHall.station,label:id==='acetate'?'酸碱平衡':'反应速率',here:true,leftPorcelain:id,ariaLabel:id==='acetate'?'在当前化学馆原弱酸瓷台切换酸碱平衡虚拟模型':'在当前化学馆原弱酸瓷台切换反应速率虚拟模型'};}
-function leftPorcelainUI(){const slot=leftPorcelain?.snapshot().slot;return slot==='rate'?leftRateUI:slot==='acetate'?leftAcetateUI:null;}
+ return {station:weakAcidHall.station,label:id==='acetate'?'酸碱平衡':id==='rate'?'反应速率':'盐水配制',here:true,leftPorcelain:id,ariaLabel:id==='acetate'?'在当前化学馆原弱酸瓷台切换酸碱平衡虚拟模型':id==='rate'?'在当前化学馆原弱酸瓷台切换反应速率虚拟模型':'在当前化学馆原弱酸瓷台切换盐水配制虚拟模型'};}
+function leftPorcelainUI(){const slot=leftPorcelain?.snapshot().slot;return slot==='rate'?leftRateUI:slot==='acetate'?leftAcetateUI:slot==='salt'?leftSaltUI:null;}
 function leftPorcelainOwns(target){return leftPorcelainUI()?.ownsTarget(target)===true;}
-function leftPorcelainPark(){leftAcetateUI?.park();leftRateUI?.park();leftRateFocus?.park?.();root.removeAttribute('data-left-porcelain-slot');}
+function leftPorcelainPark(){leftAcetateUI?.park();leftRateUI?.park();leftSaltUI?.park();leftRateFocus?.park?.();root.removeAttribute('data-left-porcelain-slot');}
 function leftPorcelainStop(reason='return'){
  if(!leftPorcelain)return false;const s=leftPorcelain.snapshot();if(s.phase==='idle'||s.phase==='blocked')return false;
  const r=leftPorcelain.interrupt(reason);leftPorcelainPark();keys.clear();last=null;if(!document.hidden&&document.hasFocus?.()!==false&&root.isConnected!==false)root.focus({preventScroll:true});return r?.ok===true;
@@ -1925,21 +2174,21 @@ function leftPorcelainDraw(){
    const r=leftPorcelain.read();if(leftPorcelain.snapshot().phase==='active')ui?.paint(r,activeSlot==='rate'?leftRateFocus?.read():null);else leftPorcelainPark();
  }else leftPorcelainPark();last=null;return true;
 }
-function leftPorcelainDispose(){leftPorcelainStop('dispose');leftPorcelain?.dispose();leftAcetateUI?.dispose();leftRateUI?.dispose();leftRateFocus?.dispose?.();leftPorcelain=null;leftPorcelainGate=null;leftAcetateUI=null;leftRateUI=null;leftRateFocus=null;root.removeAttribute('data-left-porcelain-slot');}
+function leftPorcelainDispose(){leftPorcelainStop('dispose');leftPorcelain?.dispose();leftAcetateUI?.dispose();leftRateUI?.dispose();leftSaltUI?.dispose();leftRateFocus?.dispose?.();leftPorcelain=null;leftPorcelainGate=null;leftAcetateUI=null;leftRateUI=null;leftRateFocus=null;leftSaltUI=null;root.removeAttribute('data-left-porcelain-slot');}
 function leftPorcelainInstall(T,wet){
- if(!leftPorcelainGate||!weakAcidMount||!weakAcidHall||!window.ScienceLeftPorcelainHost||!window.ScienceAcetatePorcelainUI||!window.ScienceReactionRateUI||!window.ScienceReactionRateCamera)return false;
+ if(!leftPorcelainGate||!weakAcidMount||!weakAcidHall||!window.ScienceLeftPorcelainHost||!window.ScienceAcetatePorcelainUI||!window.ScienceReactionRateUI||!window.ScienceReactionRateCamera||!window.ScienceSaltPorcelainUI||!window.ScienceSaltPorcelain||!window.SaltStage?.buildInHall)return false;
  const rear=wet.getObjectByName('Wet Lab rear sink and storage'),station=weakAcidHall.station,door=station.door;
  const pointVisible=(x,y,target=canvas)=>document.elementFromPoint?.(x,y)===target;
  leftRateFocus=window.ScienceReactionRateCamera.create({T,scene,renderer,canvas,camera,motion,bounds:campus.bounds,radius:playerRadius,oldView:weakAcidMount.view,oldClose:weakAcidMount.closeView,
    scope:()=>({...leftPorcelainScope(),station}),pointVisible});if(!leftRateFocus)return false;
  const apis={owner:window.SciencePhysicalSlotOwner,support:window.SciencePorcelainSupportProof,flow:window.SciencePorcelainHostFlow,
   acetate:{adapter:window.ScienceAcetateSlotAdapter,source:window.PhBenchStage,core:window.AcetateFreeCore,fit:window.ScienceAcetatePhysicalFit,control:window.ScienceAcetateLocalControl},
-  rate:{adapter:window.ScienceReactionRateSlotAdapter,source:window.ReactionRateStage,core:window.ReactionRateCore,clock:window.ReactionRateClock,evidence:window.ReactionRateEvidence,visit:window.ScienceReactionRateHallVisit}};
+  rate:{adapter:window.ScienceReactionRateSlotAdapter,source:window.ReactionRateStage,core:window.ReactionRateCore,clock:window.ReactionRateClock,evidence:window.ReactionRateEvidence,visit:window.ScienceReactionRateHallVisit},salt:{adapter:window.ScienceSaltPorcelain,source:window.SaltStage,core:window.SaltCore}};
  leftPorcelain=window.ScienceLeftPorcelainHost.create({T,scene,renderer,canvas,camera,document,wet,rear,door,mount:weakAcidMount,visit:weakAcidHall,gate:leftPorcelainGate,api:apis,scope:leftPorcelainScope,
    authorizeChoice:(slot,x,s)=>s.directoryOpen===true&&leftPorcelainSlot(x?.item)===slot&&catalog?.items?.find(q=>q.id===x.item.id)===x.item&&x.trigger?.isConnected===true&&!x.trigger.hidden&&$('entries').contains(x.trigger)&&x.trigger.dataset.scienceFinder===x.item.id&&leftPorcelainSeat(true),
    closeDirectory:()=>{if(!directory.open||lab.open)return false;prevFocus=root;directory.close();root.focus({preventScroll:true});keys.clear();last=null;return !directory.open&&!busy();},
    restoreWalker:p=>{if(physicalRoom!==p.room||pos.x!==p.position.x||pos.z!==p.position.z)return false;yaw=p.yaw;pitch=p.pitch;keys.clear();last=null;return true;},
-   placeDonor:(slot,x)=>{if(slot==='rate')return leftRateFocus.place('compare',x);if(x.geometry.parent!==rear)return false;
+   placeDonor:(slot,x)=>{if(slot==='rate')return leftRateFocus.place('compare',x);if(x.geometry.parent!==rear)return false;if(slot==='salt')return true;
       const b=new T.Box3().setFromObject(x.geometry,true);if(b.isEmpty())return false;camera.lookAt(b.getCenter(new T.Vector3()));const viewport=canvas.getBoundingClientRect();if(viewport.width<600){const w=Math.round(viewport.width),h=Math.round(viewport.height);camera.setViewOffset(w,h,0,Math.round(Math.min(h*.13,50)),w,h);}camera.updateMatrixWorld(true);return true;},
    placeRateView:(mode,x)=>leftRateFocus.place(mode,x),pointVisible});
  if(!leftPorcelain){leftRateFocus.dispose();leftRateFocus=null;return false;}
@@ -1947,7 +2196,8 @@ function leftPorcelainInstall(T,wet){
  const returnFocus=()=>{keys.clear();root.focus({preventScroll:true});};
  leftAcetateUI=window.ScienceAcetatePorcelainUI.create({document,root,client,core:window.AcetateFreeCore,returnFocus});
  leftRateUI=window.ScienceReactionRateUI.create({document,root,client,core:window.ReactionRateCore,returnFocus,onExit:()=>leftPorcelainStop('return-rate')});
- if(!leftAcetateUI||!leftRateUI){leftPorcelainDispose();return false;}return true;
+ leftSaltUI=window.ScienceSaltPorcelainUI.create({document,root,client,core:window.SaltCore,returnFocus});
+ if(!leftAcetateUI||!leftRateUI||!leftSaltUI){leftPorcelainDispose();return false;}return true;
 }
 
 // Same actual chemistry/molecule bench: one reversible physical slot.
@@ -2134,10 +2384,12 @@ function finishGalvanic(g,e,type){
 function endBenchInspection(){
  const room=inspectionRoom;
  if(!room)return false;
+ if(placeValueOwns(room))return closePlaceValue(room);
  if(room.stationId==='math'&&cubeNearOwns(room))return cancelCubeNear();
  if(fractionView?.room===room)return closeFractionView();
  if(circleView?.room===room)return closeCircleView();
  inspectionRoom=null;keys.clear();last=null;
+ if(room.throughJointLooking){room.throughJointLooking=false;room.throughJointLookDraw=room.throughJointLookOrigin=null;retireThroughJointLookOffer();throughJointLookButton(null);$('enter-hall').hidden=true;return true;}
  if(room===moleculeHall?.station&&room.moleculeLooking){moleculeHall.cancelPointer();room.moleculeLooking=false;room.controls?.setNear(false);root.parentElement?.removeAttribute?.('data-molecule-near');moleculeHall.revoke();return true;}
  if(room===galvanicHall?.station&&room.galvLooking){clearScreenDrag();room.galvLooking=false;room.session.dispatch('return');room.controls?.setNear(false);root.parentElement?.removeAttribute?.('data-galvanic-near');galvanicHall.revoke();return true;}
  if(room.cockNear){stopTitrationPress();room.cockNear=false;titrationValveReceipt=null;room.controls?.setValve?.(false,false);refreshTitrationLevel(room);return true;}
@@ -2190,18 +2442,49 @@ function frameInspectionPaper(r,paper,view,T){
  const shift=Math.min(wanted,Math.floor(top-safeTop));
  if(shift>0)view.setViewOffset(frame.width,frame.height,0,shift,frame.width,frame.height);
 }
+function fitInspectionPaperLens(r,paper,view,T){
+ // The existing 48-degree seat resolves the holder, not its tiny print.
+ // Magnify only this real paper during explicit inspection, keeping the
+ // same eye point and optical axis. Estimate one printed character from
+ // the authored three-character ink band on the original square plane.
+ const frame=root.getBoundingClientRect(),w=frame.width,h=frame.height;
+ if(!(w>0&&h>0))return;
+ const project=(x,y)=>{
+   const v=new T.Vector3(x,y,0).applyMatrix4(paper.matrixWorld).project(view);
+   return new T.Vector2((v.x+1)*w*.5,(1-v.y)*h*.5);
+ };
+ const textUnit=Math.min(.20*project(-.5,0).distanceTo(project(.5,0)),
+   .36*project(0,-.5).distanceTo(project(0,.5)));
+ const points=[project(-.5,-.5),project(-.5,.5),project(.5,-.5),project(.5,.5)];
+ const width=Math.max(...points.map(p=>p.x))-Math.min(...points.map(p=>p.x)),
+   height=Math.max(...points.map(p=>p.y))-Math.min(...points.map(p=>p.y));
+ if(!(textUnit>0&&width>0&&height>0))return;
+ const panel=r.controls?.element?.getBoundingClientRect?.(),
+   topbar=document.querySelector?.('.topbar')?.getBoundingClientRect?.(),
+   top=Math.max(0,(topbar?.bottom??frame.top)-frame.top)+8,
+   bottom=panel?.height>0&&panel.top>frame.top&&panel.top<frame.bottom?
+     panel.top-frame.top-12:h-12;
+ const available=bottom-top;
+ if(!(available>0&&w>24))return;
+ const gain=Math.max(1,Math.min(6,12/textUnit,(w-24)/width,available/height));
+ if(gain>1&&Number.isFinite(gain)){
+   view.fov=2*Math.atan(Math.tan(48*Math.PI/360)/gain)*180/Math.PI;
+   view.updateProjectionMatrix();
+ }
+}
 function updateBenchInspection(r,mode){
  const seat=inspectionSeats[mode], paper=r.stage?.view()?.models?.[mode]?.paper;
  const T=window.THREE;
  if(!seat||!paper?.getWorldPosition||!T?.PerspectiveCamera||!camera)return false;
  if(!inspectionCamera)inspectionCamera=new T.PerspectiveCamera(48,camera.aspect,camera.near,camera.far);
  if(inspectionCamera.view?.enabled)inspectionCamera.clearViewOffset();
- if(inspectionCamera.aspect!==camera.aspect){inspectionCamera.aspect=camera.aspect;inspectionCamera.updateProjectionMatrix();}
+ if(inspectionCamera.aspect!==camera.aspect||inspectionCamera.fov!==48){inspectionCamera.aspect=camera.aspect;inspectionCamera.fov=48;inspectionCamera.updateProjectionMatrix();}
  const p=r.door.toWorld(seat[0],seat[2]);
  inspectionCamera.position.set(p.x,seat[1],p.z);
  const aim=paper.getWorldPosition(new T.Vector3());
  if(![aim.x,aim.y,aim.z].every(Number.isFinite)||aim.distanceToSquared(inspectionCamera.position)<.04)return false;
  inspectionCamera.lookAt(aim);inspectionCamera.updateMatrixWorld();
+ fitInspectionPaperLens(r,paper,inspectionCamera,T);
  frameInspectionPaper(r,paper,inspectionCamera,T);return true;
 }
 function requestBenchInspection(r,requested){
@@ -2229,6 +2512,7 @@ function clearScreenDrag(){
      const restored=r.session.dispatch(axis,g.seen[axis]);if(restored!==g.live)paintRoom(r,restored);
    }
  }
+ if(g?.plan.kind==='waterTarget')waterTargetDraw=null;
  if(g?.plan.kind==='galvanicTap')galvanicHall?.native.showKeyPress(null);
  if(g?.plan.kind==='cubeLayout')g.station.stage?.clearWorkshopPreview?.();
  if(g?.plan.kind==='frontLift'&&g.plan.parameter==='front'){
@@ -2297,10 +2581,21 @@ function valveAuthority(p,d){
  const surface=d?.after??d?.s;
  return !!(surface&&d.r===p.r&&d.scene===p.scene&&surface.gl===p.gl&&surface.layout===p.layout&&p.world.equals(d.world)&&p.lens.equals(d.lens));
 }
+// Keep the original valve excursion limits, including intermediate samples
+// hidden inside a pointermove (or the final tap). The keyboard has no packet.
+function titrationPointerPacket(e,id,type,previous,x,y,limit,phase){
+ let path;try{path=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+ const packet={pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,
+   button:e.button,buttons:e.buttons,altKey:e.altKey,ctrlKey:e.ctrlKey,metaKey:e.metaKey,shiftKey:e.shiftKey,
+   clientX:e.clientX,clientY:e.clientY,timeStamp:e.timeStamp,getCoalescedEvents:()=>path};
+ if(!lensRailPacket(packet,id,type,previous,phase)||!Number.isFinite(x)||!Number.isFinite(y))return false;
+ const within=p=>Math.hypot(p.clientX-x,p.clientY-y)<=limit;
+ return within(e)&&path.every(within);
+}
 function holdValve(d,e){
  if(!d||titrationPress||d.near&&d.state.solution.addedVolumeExact==='60')return false;
  const id=e?e.pointerId:null;if(e){
-  if(e.button!==0||e.buttons!==1||e.isPrimary!==true||!Number.isFinite(e.timeStamp))return false;
+  if(!titrationPointerPacket(e,id,e.pointerType,e.timeStamp,e.clientX,e.clientY,d.near?38:5,'down'))return false;
   try{root.setPointerCapture(id);if(root.hasPointerCapture?.(id)!==true)return false;}catch(_){return false;}
  }
  const p=titrationPress={r:d.r,flow:d.near,id,type:e?.pointerType,at:e?.timeStamp??0,x:e?.clientX,y:e?.clientY,
@@ -2310,9 +2605,9 @@ function holdValve(d,e){
 }
 function finishValve(e,type){
  const p=titrationPress;if(!p||p.id===null||p.id!==e.pointerId)return false;
- if(!Number.isFinite(e.timeStamp)||e.timeStamp<p.at||type==='lostpointercapture'&&root.hasPointerCapture?.(p.id))return true;
- const d=!p.flow&&type==='pointerup'&&e.button===0&&e.buttons===0&&e.isPrimary===true&&e.pointerType===p.type&&
-  root.hasPointerCapture?.(p.id)&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<5?valveReceipt(e):null;
+ if(Number.isFinite(e.timeStamp)&&e.timeStamp<p.at||type==='lostpointercapture'&&root.hasPointerCapture?.(p.id))return true;
+ const d=!p.flow&&type==='pointerup'&&root.hasPointerCapture?.(p.id)&&
+  titrationPointerPacket(e,p.id,p.type,p.at,p.x,p.y,5,'up')&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<5?valveReceipt(e):null;
  const enter=valveAuthority(p,d);
  stopTitrationPress();if(enter)nearValve(p.r);return true;
 }
@@ -2348,6 +2643,18 @@ function flowerPresented(r,display=renderer,world=scene,eye=camera){
     display?.getScissorTest?.()===true)return null;
  const box=microscopeObjectiveRect(),gl=box&&dayCanvasWitness(display);
  return gl?{renderer:display,scene:world,camera:eye,gl,key:box.key,box:box.v}:null;
+}
+// A petal is selected only by the original sub-four-pixel tap, even when
+// the delivered outer mouse/touch point returned from an intermediate drag.
+function flowerPetalTravel(e,id,type,previous,x,y,phase){
+ let path;try{path=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+ const packet={pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,
+   button:e.button,buttons:e.buttons,altKey:e.altKey,ctrlKey:e.ctrlKey,metaKey:e.metaKey,shiftKey:e.shiftKey,
+   clientX:e.clientX,clientY:e.clientY,timeStamp:e.timeStamp,getCoalescedEvents:()=>path};
+ if(!lensRailPacket(packet,id,type,previous,phase)||!Number.isFinite(x)||!Number.isFinite(y))return null;
+ let maximum=Math.hypot(e.clientX-x,e.clientY-y);
+ for(const p of path)maximum=Math.max(maximum,Math.hypot(p.clientX-x,p.clientY-y));
+ return maximum;
 }
 function flowerPetalPick(r,e,prior){
  const shown=flowerPresented(r);if(!shown||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;
@@ -3240,15 +3547,27 @@ function clearWaterRecords(r){
     r.session.getState().running||inspectionRoom||roomTransit||path.length||busy()||drag||screenDrag||document.hidden)return false;
  r.waterRecords.clear();waterRecordDraw=null;syncWaterRecords(r,null);return true;
 }
-let waterTargetDraw=null;
+let waterTargetDraw=null,waterTargetPageActive=true;
+function stopWaterTarget(){
+ waterTargetDraw=null;
+ if(screenDrag?.plan.kind==='waterTarget')clearScreenDrag();
+}
+addEventListener('pagehide',()=>{waterTargetPageActive=false;stopWaterTarget();});
+addEventListener('pageshow',()=>{waterTargetPageActive=true;stopWaterTarget();});
+addEventListener('resize',stopWaterTarget);
+addEventListener('blur',stopWaterTarget);
+document.addEventListener('visibilitychange',stopWaterTarget);
+canvas.addEventListener('webglcontextlost',stopWaterTarget);
+root.addEventListener('wheel',()=>{if(screenDrag?.plan.kind==='waterTarget')stopWaterTarget();},{passive:true});
+addEventListener('scroll',()=>{if(screenDrag?.plan.kind==='waterTarget')stopWaterTarget();},true);
 function waterTargetScope(r){
- return r?.labName==='双水箱'&&r===physicalRoom&&closeToBench()&&r.controls?.element.hidden===false&&
+ return waterTargetPageActive&&r?.labName==='双水箱'&&r===physicalRoom&&closeToBench()&&r.controls?.element.hidden===false&&
    typeof r.stage?.planTarget==='function'&&r.stage.root.visible&&r.session.getState().durationAdjustmentAllowed===true&&
-   !roomTransit&&!path.length&&!inspectionRoom&&!busy()&&!document.hidden&&!$('destinations').open;
+   !roomTransit&&!path.length&&!inspectionRoom&&!busy()&&!document.hidden&&document.visibilityState!=='hidden'&&document.hasFocus?.()!==false&&!$('destinations').open;
 }
 function waterTargetPresented(r,e){
  const d=waterTargetDraw,rect=microscopeObjectiveRect(),surface=d&&forceReadSurface(renderer);
- if(!d||d.r!==r||!waterTargetScope(r)||rect?.key!==d.box||!surface||
+ if(!d||d.r!==r||!waterTargetScope(r)||!d.parts.every(part=>fullWaterPart(part))||rect?.key!==d.box||!surface||
     surface.gl!==d.gl||surface.frame!==d.surface.frame||surface.layout!==d.surface.layout||
     d.scene!==scene||d.camera!==camera||!camera.matrixWorld.equals(d.world)||!camera.projectionMatrix.equals(d.lens)||
     !Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;
@@ -3256,24 +3575,147 @@ function waterTargetPresented(r,e){
  return e.clientX>=left&&e.clientX<left+width&&e.clientY>=top&&e.clientY<top+height?d:null;
 }
 function waterTargetPlan(r,e){
- if(!Number.isFinite(e.timeStamp)||(e.type==='pointerdown'&&e.buttons!==1))return null;
+ if(!Number.isFinite(e.timeStamp)||(e.type==='pointerdown'&&(e.button!==0||e.buttons!==1||e.isPrimary!==true||!e.pointerType)))return null;
  const draw=waterTargetPresented(r,e);
  if(!draw||draw.state!==r.session.getState())return null;
- const cast=screenRay(e),plan=cast&&r.stage.planTarget(cast,scene,draw.state,window.WaterFeedbackCore.limits.target);
- return plan?.origin===draw.state.target?{...plan,kind:'waterTarget',draw,at:e.timeStamp,type:e.pointerType}:null;
+ const cast=screenRay(e),stage=r.stage,plan=cast&&stage.planTarget(cast,scene,draw.state,window.WaterFeedbackCore.limits.target);
+ const clip=stage.root.getObjectByName('physical feedback reference clip');
+ if(plan?.origin!==draw.state.target||!clip?.parent||draw.parts[0].mesh!==clip)return null;
+ const hit=cast.intersectObject(clip,true).find(h=>{
+   const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex]:o.material;
+   return o.isMesh&&worldVisible(o)&&m?.visible&&m.depthWrite!==false&&m.colorWrite!==false&&m.depthTest!==false&&!m.transparent;
+ });
+ if(!hit)return null;
+ const mount=clip.parent,picked=hit.object,geometry=picked.geometry,material=picked.material,parent=picked.parent;
+ mount.updateWorldMatrix(true,false);
+ return {...plan,kind:'waterTarget',draw,at:e.timeStamp,type:e.pointerType,display:renderer,stage,clip,mount,picked,geometry,material,parent,mountWorld:mount.matrixWorld.clone()};
+}
+function waterTargetSameHost(g,surface=forceReadSurface(renderer),rect=microscopeObjectiveRect()){
+ const r=g.station,p=g.plan,a=p.draw;
+ if(screenDrag!==g||!root.hasPointerCapture?.(g.id)||!waterTargetScope(r)||p.stage!==r.stage||
+    p.display!==renderer||a.scene!==scene||a.camera!==camera||!surface||surface.gl!==a.gl||
+    surface.layout!==a.surface.layout||rect?.key!==a.box||r.session.getState()!==g.live||
+    p.clip.parent!==p.mount||p.clip.userData.targetCm!==g.live.target||
+    scene.getObjectById(p.clip.id)!==p.clip||scene.getObjectById(p.stage.root.id)!==p.stage.root||
+    !worldVisible(p.clip)||!worldVisible(p.picked)||scene.getObjectById(p.picked.id)!==p.picked||
+    p.picked.parent!==p.parent||p.picked.geometry!==p.geometry||p.picked.material!==p.material)return false;
+ p.mount.updateWorldMatrix(true,false);camera.updateWorldMatrix(true,false);
+ return p.mountWorld.equals(p.mount.matrixWorld)&&a.world.equals(camera.matrixWorld)&&a.lens.equals(camera.projectionMatrix);
+}
+// The solid web and both box jaws each have a single material. The web
+// uses vertices, the jaws use indices. Retain their actual submitted spans.
+function waterClipParts(r){
+ const clip=r.stage.root.getObjectByName('physical feedback reference clip');
+ if(!clip?.isMesh||clip.children.length!==2)return null;
+ return [clip,...clip.children].map(mesh=>{
+   const geometry=mesh.geometry,source=geometry?.index??geometry?.attributes?.position;
+   return {mesh,parent:mesh.parent,geometry,material:mesh.material,source,count:source?.count};
+ });
+}
+function fullWaterPart(part,group){
+ const {mesh,parent,geometry:g,material:m,source,count}=part;
+ return mesh.isMesh&&mesh.parent===parent&&mesh.geometry===g&&mesh.material===m&&worldVisible(mesh)&&
+   source&&source===(g.index??g.attributes.position)&&source.count===count&&count>0&&
+   g.drawRange.start===0&&g.drawRange.count>=count&&(!group||group.start===0&&group.count>=count)&&
+   m?.visible&&m.colorWrite&&m.depthWrite&&m.depthTest&&!m.transparent&&!m.wireframe;
+}
+// One scene and all three clamp parts, submitted in the same frame.
+function watchWaterClip(display,origin,view,parts){
+ const restores=[],frames=[],direct=[],info=display.info,gl=display.getContext();
+ let sceneFrame=null,good=true;
+ function witness(o,observe,key='onAfterRender',undo=restores){
+   const before=Object.getOwnPropertyDescriptor(o,key),original=o[key];
+   if(typeof original!=='function'||before&&!Object.hasOwn(before,'value'))return false;
+   const wrap=function(...args){try{observe(this,args);}catch(_){good=false;}return original.apply(this,args);};
+   const desc=before?{...before,value:wrap}:{value:wrap,writable:true,configurable:true,enumerable:false};
+   try{Object.defineProperty(o,key,desc);}catch(_){return false;}
+   undo.push(()=>{const current=Object.getOwnPropertyDescriptor(o,key);
+     if(!current||current.value!==wrap||current.writable!==desc.writable||current.configurable!==desc.configurable||current.enumerable!==desc.enumerable)return false;
+     try{if(before)Object.defineProperty(o,key,before);else delete o[key];}catch(_){return false;}
+     return o[key]===original;});
+   return o[key]===wrap;
+ }
+ try{
+   good=witness(origin,(self,args)=>{
+     if(self!==origin||args[0]!==display||args[1]!==origin||args[2]!==view||sceneFrame!==null||display.getRenderTarget?.()!==null)good=false;
+     else sceneFrame=display.info?.render?.frame;
+   });
+   for(const part of parts){
+     if(!good)break;
+     let submitted=null;
+     const matches=(self,args)=>self===part.mesh&&args[0]===display&&args[1]===origin&&args[2]===view&&
+       args[3]===part.geometry&&args[4]===part.material&&fullWaterPart(part,args[5])&&display.getRenderTarget?.()===null;
+     good=witness(part.mesh,(self,args)=>{
+       if(!good||direct.length||submitted!==null||!matches(self,args)){good=false;return;}
+       const frame=info.render.frame;
+       // This Three build calls info.update immediately after drawArrays or
+       // drawElements, before renderBufferDirect can restore transient state.
+       // Observe only the current part, never replace the renderer or GL calls.
+       good=witness(info,(counter,[count,mode,instances])=>{
+         const mask=gl.getParameter(gl.COLOR_WRITEMASK);
+         if(counter!==info||submitted!==null||frame!==info.render.frame||mode!==gl.TRIANGLES||
+            count!==part.count||instances!==1||!matches(self,args)||mask?.length!==4||!mask.every(Boolean)||
+            gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null)good=false;
+         else submitted=frame;
+       },'update',direct);
+     },'onBeforeRender')&&witness(part.mesh,(self,args)=>{
+       const restore=direct.pop();
+       if(!restore?.()||submitted!==info.render.frame||!matches(self,args))good=false;
+       else frames.push(submitted);
+     });
+   }
+ }catch(_){good=false;}
+ return ()=>{
+   // An exception or a missing after callback must not leak the local probe.
+   for(const restore of direct)restore();
+   for(const restore of restores.reverse())if(!restore())good=false;
+   return good&&!direct.length&&frames.length===parts.length&&frames.every(f=>f===sceneFrame)?sceneFrame:null;
+ };
+}
+// A held water clip does not run through the ordinary walking pass. Renew
+// only its real, completed draw, retaining the exact capture and original
+// target, scene, camera, scale, and applied state. A frame counter alone
+// must not borrow a submission from another scene or omit the held clip.
+function drawWaterTargetHeld(g){
+ const r=g.station,p=g.plan,a=p.draw,display=renderer,origin=scene,view=camera,rect=microscopeObjectiveRect(),
+   surface=forceReadSurface(display),prior=waterTargetDraw,q=g.live;
+ waterTargetDraw=null;
+ if(!waterTargetSameHost(g,surface,rect)||!prior||prior.state!==g.seen||
+    prior.surface.frame!==surface.frame||prior.gl!==surface.gl||prior.surface.layout!==surface.layout||
+    prior.scene!==origin||prior.camera!==view||prior.box!==rect.key){stopWaterTarget();return;}
+ const finish=watchWaterClip(display,origin,view,a.parts);
+ let frame;
+ try{display.render(origin,view);}catch(_){stopWaterTarget();return;}
+ finally{frame=finish();}
+ const shown=forceReadSurface(display);
+ if(!shown||shown.frame<=surface.frame||shown.frame!==frame||q!==g.live||
+    !waterTargetSameHost(g,shown,microscopeObjectiveRect())||
+    !dayDrawCommitted(display,origin,surface.gl,surface.frame)){stopWaterTarget();return;}
+ waterTargetDraw={r,parts:a.parts,scene:origin,camera:view,gl:shown.gl,surface:shown,box:rect.key,state:q,
+   world:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};
+ g.seen=q;
 }
 function commitWaterTarget(g,e,up){
- if(e.isPrimary!==true||(e.button!==0&&(up||e.button!==-1))||e.buttons!==(up?0:1)||e.pointerType!==g.plan.type||
-    !Number.isFinite(e.timeStamp)||e.timeStamp<g.lastPointerTime||!root.hasPointerCapture?.(g.id))return;
+ if(e.pointerId!==g.id||e.pointerType!==g.plan.type||!Number.isFinite(e.timeStamp)||e.timeStamp<g.lastPointerTime)return;
+ // A second mouse button is reported as a move. Revoke immediately:
+ // its later left-button release cannot finish the cancelled gesture.
+ const held=p=>p.buttons===1&&(p.button===-1||p.button===0);
+ if(e.isPrimary!==true||!root.hasPointerCapture?.(g.id)||(up?e.button!==0||e.buttons!==0:!held(e))){stopWaterTarget();return;}
+ try{
+   for(const p of e.getCoalescedEvents?.()??[]){
+     if(p?.pointerId===g.id&&p.pointerType===g.plan.type&&p.isPrimary===true&&Number.isFinite(p.timeStamp)&&
+        p.timeStamp>=g.lastPointerTime&&p.timeStamp<=e.timeStamp&&!held(p)){stopWaterTarget();return;}
+   }
+ }catch(_){stopWaterTarget();return;}
  const r=g.station,d=waterTargetPresented(r,e),a=g.plan.draw;
- if(!d||d.scene!==a.scene||d.camera!==a.camera||d.gl!==a.gl||d.box!==a.box||
+ if(!d||!waterTargetSameHost(g)||d.state!==g.seen||d.scene!==a.scene||d.camera!==a.camera||d.gl!==a.gl||d.box!==a.box||
     !d.world.equals(a.world)||!d.lens.equals(a.lens)||r.session.getState()!==g.live){
-   clearScreenDrag();return;
+   stopWaterTarget();return;
  }
  g.lastPointerTime=e.timeStamp;
  if(!g.active&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<1.25)return;
  const cast=screenRay(e),value=cast&&g.plan.sample(cast.ray);g.active=true;
- if(!Number.isInteger(value)){clearScreenDrag();return;}
+ if(!Number.isInteger(value)){stopWaterTarget();return;}
  if(value!==g.live.target){g.live=r.session.dispatch('target',value);paintRoom(r,g.live);}
 }
 // The single room lesson owns every angle. The ticket below only proves
@@ -3287,6 +3729,137 @@ function cubeFoldScope(r){
  return r?.mathTool!=='fraction'&&r?.stationId==='math'&&physicalRoom===r&&!!r.stage?.planFold&&r.stage.active.visible&&
    closeToBench()&&r.controls?.element.hidden===false&&!roomTransit&&!path.length&&(!inspectionRoom||near&&cubeNear.driver.ready())&&
    (!cubeNearOnCanvas||near)&&!opticalBenchImageOnCanvas&&!busy()&&!document.hidden&&!$('destinations').open;
+}
+// Automatic demonstration owns only the fixed original six faces, never
+// the editable workshop or its check/save authority. Preview the next exact
+// integer angle; the original session advances only after that same draw.
+let cubePlayback=null,cubePlayDraw=null,cubePlayTrial=null,cubePlayPageActive=true;
+const cubePlayTarget=r=>r.session.getState().angleDegrees===90?0:r.session.getState().angleDegrees===0?90:r.cubePlayTarget===0?0:90;
+function cubePlayScope(r){
+ return cubePlayPageActive&&r?.mathTool==='cube'&&cubeFoldScope(r)&&
+  r.session.getState().mode!=='workshop'&&!inspectionRoom&&!drag&&!screenDrag&&
+  !optionallyReduced.matches&&document.visibilityState!=='hidden'&&document.hasFocus?.()!==false&&
+  root.isConnected!==false&&canvas.isConnected!==false&&lensRecordCanvasVisible()&&
+  !['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k))&&
+  cubePlayMounted(r.stage.active,scene);
+}
+function cubePlayMounted(node,origin){
+ for(let p=node;p;p=p.parent)if(p===origin)return true;return false;
+}
+function cubePlayPart(m,eye,origin){
+ const g=m?.geometry,p=g?.attributes?.position,i=g?.index,mat=m?.material;
+ if(!m?.isMesh||!p?.count||!mat||Array.isArray(mat)||!worldVisible(m)||!eye.layers.test(m.layers)||
+  !cubePlayMounted(m,origin)||mat.visible===false||mat.colorWrite===false||mat.transparent||!(mat.opacity>=.98)||
+  g.drawRange.start!==0||g.drawRange.count<(i?.count??p.count))return null;
+ return {m,g,p,i,mat,pv:p.version,iv:i?.version,count:i?.count??p.count,matrix:m.matrixWorld.clone()};
+}
+function cubePlaySamePart(a,eye,origin){
+ const b=cubePlayPart(a.m,eye,origin);
+ return !!b&&b.g===a.g&&b.p===a.p&&b.i===a.i&&b.mat===a.mat&&b.pv===a.pv&&b.iv===a.iv&&
+  b.count===a.count&&b.matrix.equals(a.matrix);
+}
+function cubePlayInside(a,eye){
+ const box=a.g.boundingBox,T=window.THREE;if(!box||box.isEmpty())return false;
+ for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+  const p=new T.Vector3(x,y,z).applyMatrix4(a.matrix).project(eye);
+  if(![p.x,p.y,p.z].every(Number.isFinite)||Math.abs(p.x)>=1||Math.abs(p.y)>=1||Math.abs(p.z)>=1)return false;
+ }
+ return true;
+}
+function cubePlayReceipt(r,d=cubePlayDraw){
+ if(!d||d.r!==r||!cubePlayScope(r)||d.state!==r.session.getState()||r.stage.view()?.angle!==d.state.angleDegrees||
+  d.display!==renderer||d.origin!==scene||d.eye!==camera||!d.world.equals(camera.matrixWorld)||!d.lens.equals(camera.projectionMatrix))return false;
+ const s=sensorSurface(renderer);return !!s&&s.gl===d.surface.gl&&s.layout===d.surface.layout&&s.frame===d.surface.frame&&
+  d.parts.every(p=>cubePlaySamePart(p,camera,scene));
+}
+function cubePlayUnhook(d){
+ if(!d)return;
+ for(const [m,old,fn] of d.hooks)if(m.onAfterRender===fn)m.onAfterRender=old;
+ d.hooks.length=0;
+}
+function stopCubePlayback(retire=true){
+ const x=cubePlayback,d=cubePlayTrial,r=x?.room??d?.r??cubePlayDraw?.r;
+ cubePlayback=null;cubePlayTrial=null;
+ cubePlayUnhook(d);
+ // A dropped preview never becomes a session angle. If an explicit manual
+ // action has already applied a different state, leave that action alone.
+ if(d?.changed&&d.r.session.getState()===d.state)d.r.stage.update(d.state);
+ if(retire)cubePlayDraw=null;
+ if(r)r.controls?.setPlayback?.(!retire&&cubePlayReceipt(r),false,cubePlayTarget(r));
+}
+function toggleCubePlayback(r){
+ if(cubePlayback?.room===r){stopCubePlayback(false);return true;}
+ if(!cubePlayReceipt(r))return false;
+ const target=cubePlayTarget(r),state=r.session.getState();
+ if(target===state.angleDegrees)return false;
+ r.cubePlayTarget=target;cubePlayback={room:r,state,target,at:performance.now(),credit:0};
+ r.controls?.setPlayback?.(true,true,target);return true;
+}
+function prepareCubePlayback(r,display,origin,eye,t,fold){
+ const prior=cubePlayDraw;cubePlayDraw=null;
+ if(!fold||fold.r!==r||!cubePlayScope(r)||display!==renderer||origin!==scene||eye!==camera){
+  if(cubePlayback||prior)stopCubePlayback();if(r?.mathTool==='cube')r.controls?.setPlayback?.(false,false);return null;
+ }
+ const surface=sensorSurface(display),state=r.session.getState(),x=cubePlayback;
+ if(!surface||surface.frame!==fold.before||!Number.isFinite(t)||
+  x&&(x.room!==r||x.state!==state||!prior||prior.state!==state||prior.surface.gl!==surface.gl||
+   prior.surface.layout!==surface.layout||prior.surface.frame!==surface.frame||
+   t<x.at||t-x.at>160||!prior.world.equals(eye.matrixWorld)||!prior.lens.equals(eye.projectionMatrix))){
+  stopCubePlayback();r.controls.setPlayback(false,false);return null;
+ }
+ let angle=state.angleDegrees,credit=0;
+ if(x){
+  credit=x.credit+(t-x.at)*.045;const steps=Math.floor(credit);
+  angle+=Math.sign(x.target-angle)*Math.min(steps,Math.abs(x.target-angle));credit-=steps;
+ }
+ const changed=angle!==state.angleDegrees;
+ if(changed&&!r.stage.update(angle)){stopCubePlayback();return null;}
+ const v=r.stage.view();
+ if(v.angle!==angle||v.pose?.angleDeg!==angle||v.faces?.length!==6||
+  new Set(v.faces.map(m=>m.userData.faceId)).size!==6){
+  if(changed)r.stage.update(state);stopCubePlayback();return null;
+ }
+ r.stage.active.updateWorldMatrix(true,true);
+ const parts=v.faces.map(m=>cubePlayPart(m,eye,origin));
+ if(parts.some(a=>!a||!cubePlayInside(a,eye))){
+  if(changed)r.stage.update(state);stopCubePlayback();r.controls.setPlayback(false,false);return null;
+ }
+ const d={r,state,changed,angle,credit,x,display,origin,eye,surface,
+  world:eye.matrixWorld.clone(),lens:eye.projectionMatrix.clone(),parts,hooks:[],seen:new Set()};
+ cubePlayTrial=d;
+ for(const a of parts){
+  const m=a.m,old=m.onAfterRender,fn=function(renderer,scene,camera,geometry,material,...rest){
+   if(this===m&&renderer===display&&scene===origin&&camera===eye&&geometry===a.g&&material===a.mat&&
+    cubePlaySamePart(a,eye,origin))d.seen.add(m);
+   return old?.call(this,renderer,scene,camera,geometry,material,...rest);
+  };
+  d.hooks.push([m,old,fn]);m.onAfterRender=fn;
+ }
+ return d;
+}
+function finishCubePlayback(d,fold,t){
+ if(!d)return;
+ cubePlayUnhook(d);
+ if(cubePlayTrial!==d){if(d.changed)fold.state=null;return;}
+ const {r,x}=d,s=sensorSurface(d.display),v=r.stage.view();
+ if(!cubePlayScope(r)||cubePlayback!==x||d.state!==r.session.getState()||
+  d.display!==renderer||d.origin!==scene||d.eye!==camera||!s||s.gl!==d.surface.gl||s.layout!==d.surface.layout||
+  s.frame!==d.surface.frame+1||!dayDrawCommitted(d.display,d.origin,s.gl,d.surface.frame)||
+  !d.world.equals(d.eye.matrixWorld)||!d.lens.equals(d.eye.projectionMatrix)||
+  v.angle!==d.angle||v.faces?.length!==6||d.seen.size!==6||
+  d.parts.some(a=>!d.seen.has(a.m)||!v.faces.includes(a.m)||!cubePlaySamePart(a,d.eye,d.origin))){
+  if(d.changed)fold.state=null;stopCubePlayback();r.controls.setPlayback(false,false);return;
+ }
+ cubePlayTrial=null;
+ let state=d.state;
+ if(d.changed){
+  state=r.session.dispatch('angle',d.angle);
+  if(state.angleDegrees!==d.angle){fold.state=null;r.stage.update(state);stopCubePlayback();r.controls.setPlayback(false,false);return;}
+  paintRoom(r,state);fold.state=state;
+ }
+ cubePlayDraw={...d,state,surface:s};
+ if(x){x.state=state;x.at=t;x.credit=d.credit;if(state.angleDegrees===x.target)cubePlayback=null;}
+ r.controls.setPlayback(true,cubePlayback?.room===r,cubePlayTarget(r));
 }
 function cubeFoldFrame(r,view,display,origin){
  cubeFoldDraw=null;if(!cubeFoldScope(r)||view!==cubeView(r)||display!==renderer||origin!==scene)return null;
@@ -3491,6 +4064,20 @@ function getScreenGrab(e){
  return source||prismScreenPlan(r,e)||null;
 }
 const filterPaperTap=window.ScienceFilterPaperTap;
+// Only the dry-filter-paper scene tap uses this ordered, complete packet.
+// Other actions sharing ScienceFilterPaperTap retain their original contract.
+function dryPaperPacket(ticket,e,phase){
+ let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){filterPaperTap.cancel(ticket);return false;}
+ const packet={pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,
+   button:e.button,buttons:e.buttons,altKey:e.altKey,ctrlKey:e.ctrlKey,metaKey:e.metaKey,shiftKey:e.shiftKey,
+   clientX:e.clientX,clientY:e.clientY,timeStamp:e.timeStamp,getCoalescedEvents:()=>samples};
+ if(!lensRailPacket(packet,ticket.id,ticket.type,ticket.at,phase)){filterPaperTap.cancel(ticket);return false;}
+ // Preserve the original cumulative four-pixel limit even when the outer
+ // sample is back where it started. Validate the whole packet first.
+ for(const p of samples)filterPaperTap.move(ticket,p);
+ filterPaperTap.move(ticket,e);ticket.at=e.timeStamp;
+ return true;
+}
 function paperTarget(e,r,state){
  if(!r||r.labName!=='过滤'||!closeToBench()||!r.controls||r.controls.element.hidden||
     state?.paperExchangeAllowed!==true)return null;
@@ -3507,6 +4094,230 @@ function throughJointTarget(e,r){
  if(e.clientX<b.left||e.clientY<b.top||e.clientX>=b.left+b.width||e.clientY>=b.top+b.height)return null;
  const cast=screenRay(e);return cast?joint.hit(cast,scene):null;
 }
+// True detached mortise observation: a separate optical station, never a
+// moved walker or a new model. The existing timber click/E remain assembly.
+let throughJointLookReceipt=null,throughJointLookPageActive=true;
+function throughJointLookScope(r,active=false){
+ const joint=campus?.waterBench?.joint,beam=joint?.beam;
+ if(!throughJointLookPageActive||r?.labName!=='双水箱'||r!==physicalRoom||!inRoom()||closeToBench()||r.session?.getState().running||
+    busy()||$('destinations').open||document.hidden||document.visibilityState==='hidden'||document.hasFocus?.()===false||
+    roomTransit||path.length||drag||screenDrag||!beam?.isMesh||joint.action()!=='reseat'||!worldVisible(beam)||
+    scene?.getObjectById(beam.id)!==beam||!forceReadSurface(renderer)||
+    (active?(inspectionRoom!==r||!r.throughJointLooking):!!inspectionRoom||opticalBenchImageOnCanvas))return null;
+ const b=beam.getWorldPosition(new window.THREE.Vector3());
+ return Math.hypot(pos.x-b.x,pos.z-b.z)<=1.10?joint:null;
+}
+function throughJointLookVisible(j,view){
+ const T=window.THREE,beam=j.beam,g=beam.geometry;g.computeBoundingBox();
+ const b=g.boundingBox,ray=new T.Raycaster();
+ view.updateMatrixWorld(true);beam.updateWorldMatrix(true,false);
+ for(const x of [-.24,-.13,0,.13,.24])for(const z of [-.085,.085]){
+  const pt=beam.localToWorld(new T.Vector3(x,b.max.y,z)),q=pt.project(view);
+  if(Math.max(Math.abs(q.x),Math.abs(q.y),Math.abs(q.z))>=.93)continue;
+  ray.setFromCamera(new T.Vector2(q.x,q.y),view);
+  if(j.hit(ray,scene)==='reseat')return true;
+ }return false;
+}
+function throughJointLookButton(which){
+ const b=$('enter-hall');if(!which&&b.getAttribute('data-joint-look')===null)return;const k=b.querySelector('kbd');
+ if(!which){b.removeAttribute('data-joint-look');if(k)k.textContent='E';return;}
+ b.setAttribute('data-joint-look',which);b.hidden=false;
+ const label=which==='return'?'返回原位':'看榫眼';
+ if($('enter-text').textContent!==label)$('enter-text').textContent=label;
+ if(k)k.textContent=which==='return'?'Esc':'I';
+}
+function retireThroughJointLookOffer(){
+ throughJointLookReceipt=null;const b=$('enter-hall');
+ if(b.getAttribute('data-joint-look')==='look'){throughJointLookButton(null);b.hidden=true;}
+}
+// Guard the actual two material groups of the real mortise, not a draw
+// count borrowed from the rest of the pavilion. The original callback
+// identities are restored even on failed rendering.
+function watchThroughJointLook(j,display,origin,eye){
+ const beam=j.beam,g=beam.geometry,count=g.index?.count??g.attributes.position?.count,groups=g.groups;
+ if(!count||groups.length!==2||groups.reduce((n,p)=>n+p.count,0)!==count||
+    g.drawRange.start!==0||g.drawRange.count<count)return null;
+ const oldBefore=beam.onBeforeRender,oldAfter=beam.onAfterRender,started=new Map(),done=new Set();
+ const check=(d,s,c,geo,m,q)=>d===display&&s===origin&&c===eye&&geo===g&&groups.includes(q)&&
+   m===beam.material[q.materialIndex]&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false&&m.depthTest!==false&&
+   g.drawRange.start===0&&g.drawRange.count>=count&&Number.isFinite(display.info?.render?.triangles);
+ const before=function(d,s,c,geo,m,q){oldBefore.apply(this,arguments);if(check(d,s,c,geo,m,q))started.set(q,d.info.render.triangles);};
+ const after=function(d,s,c,geo,m,q){
+   const gl=stirCanvasContext(d),mask=gl&&Number.isFinite(gl.COLOR_WRITEMASK)?gl.getParameter?.(gl.COLOR_WRITEMASK):null;
+   if(check(d,s,c,geo,m,q)&&started.has(q)&&d.info.render.triangles-started.get(q)===q.count/3&&gl&&(!mask||Array.from(mask).every(Boolean)))done.add(q);
+   oldAfter.apply(this,arguments);
+ };
+ beam.onBeforeRender=before;beam.onAfterRender=after;
+ return ()=>{if(beam.onBeforeRender===before)beam.onBeforeRender=oldBefore;if(beam.onAfterRender===after)beam.onAfterRender=oldAfter;return groups.every(q=>done.has(q));};
+}
+function prepareThroughJointLookOffer(r,display,origin,eye){
+ throughJointLookReceipt=null;
+ const j=throughJointLookScope(r),surface=j&&forceReadSurface(display);
+ if(!surface||origin!==scene||eye!==camera||!throughJointLookVisible(j,eye))return null;
+ const finish=watchThroughJointLook(j,display,origin,eye);
+ return finish?{r,j,display,origin,eye,surface,world:eye.matrixWorld.clone(),lens:eye.projectionMatrix.clone(),beam:j.beam.matrixWorld.clone(),player:[pos.x,pos.z],finish}:null;
+}
+function throughJointLookAvailable(r){
+ const t=throughJointLookReceipt;if(!t)return false;const s=forceReadSurface(renderer);camera.updateMatrixWorld(true);t.j.beam.updateWorldMatrix(true,false);
+ return !!(s&&t.player[0]===pos.x&&t.player[1]===pos.z&&t.r===r&&throughJointLookScope(r)===t.j&&t.origin===scene&&t.display===renderer&&t.eye===camera&&
+  t.surface.frame===s.frame&&t.surface.gl===s.gl&&t.surface.layout===s.layout&&t.world.equals(camera.matrixWorld)&&t.lens.equals(camera.projectionMatrix)&&t.beam.equals(t.j.beam.matrixWorld));
+}
+function presentThroughJointLookOffer(t,drawn){
+ const s=t&&forceReadSurface(t.display);
+ if(t&&drawn&&s&&s.frame===t.surface.frame+1&&s.gl===t.surface.gl&&s.layout===t.surface.layout&&
+    dayDrawCommitted(t.display,t.origin,s.gl,t.surface.frame)&&throughJointLookScope(t.r)===t.j&&
+    t.world.equals(camera.matrixWorld)&&t.lens.equals(camera.projectionMatrix)&&t.beam.equals(t.j.beam.matrixWorld)){
+   throughJointLookReceipt={...t,surface:s};throughJointLookButton('look');return;
+ }retireThroughJointLookOffer();
+}
+function throughJointLookView(j){
+ const T=window.THREE,beam=j.beam,g=beam.geometry,a=g.attributes.position,box=root.getBoundingClientRect();
+ if(!(box.width>=320&&box.height>=380)||!a?.count)return null;
+ g.computeBoundingBox();const b=g.boundingBox;let hx=Infinity,hz=Infinity;
+ for(let i=0;i<a.count;i++){hx=Math.min(hx,Math.abs(a.getX(i))||Infinity);hz=Math.min(hz,Math.abs(a.getZ(i))||Infinity);}
+ if(!(hx>.04&&hx<.1&&hz>.03&&hz<.08&&b.max.y-b.min.y>.18))return null;
+ if(!inspectionCamera)inspectionCamera=new T.PerspectiveCamera(44,camera.aspect,camera.near,camera.far);
+ const eye=inspectionCamera;eye.clearViewOffset();eye.fov=44;eye.aspect=box.width/box.height;eye.near=camera.near;eye.far=camera.far;eye.up.set(0,1,0);eye.updateProjectionMatrix();
+ const at=(x,y,z)=>beam.localToWorld(new T.Vector3(x,y,z));
+ eye.position.copy(at(hx*.65,b.max.y+.55,hz*1.34));eye.lookAt(at(0,(b.min.y+b.max.y)/2,0));eye.updateMatrixWorld(true);
+ // The optical eye is above the true bench, never inside the timber;
+ // its path from the fixed walker eye must be unobstructed in world space.
+ const ray=new T.Raycaster(),opaque=h=>{const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;
+  return o.isMesh&&worldVisible(o)&&m&&m.visible!==false&&!m.transparent&&m.colorWrite!==false&&m.depthWrite!==false;};
+ const delta=eye.position.clone().sub(camera.position);ray.set(camera.position,delta.clone().normalize());ray.camera=camera;ray.near=.005;ray.far=Math.max(.005,delta.length()-.005);
+ if(ray.intersectObject(scene,true).some(opaque))return null;
+ // Fit only the real top and lower rim, preserving the same eye.
+ // A portrait view needs more vertical FOV to retain all diagonal edges.
+ const rim=[];for(const x of [-hx,hx])for(const y of [b.min.y,b.max.y])for(const z of [-hz,hz])rim.push(at(x,y,z));
+ let scale=1;for(const p of rim){const q=p.clone().project(eye);if(Math.abs(q.z)>=1)return null;scale=Math.max(scale,Math.abs(q.x)/.80,Math.abs(q.y)/.68);}
+ if(scale>1){
+  eye.fov=2*Math.atan(Math.tan(44*Math.PI/360)*scale)*180/Math.PI;
+  if(eye.fov>72)return null;eye.updateProjectionMatrix();
+ }
+ if(rim.some(p=>{const q=p.clone().project(eye);return Math.abs(q.x)>.84||Math.abs(q.y)>.72||Math.abs(q.z)>=1;}))return null;
+ const first=(p,extra=.001)=>{const v=p.clone().sub(eye.position),distance=v.length();ray.set(eye.position,v.normalize());ray.camera=eye;ray.near=0;ray.far=distance+extra;
+  return {h:ray.intersectObject(scene,true).find(opaque),distance};};
+ let through=0;
+ for(const x of [-hx*.4,0,hx*.4])for(const z of [-hz*.4,0,hz*.4]){
+  const q=first(at(x,b.min.y-.0001,z),.045);if(q.h&&q.h.distance>q.distance+.008)through++;
+ }
+ if(through<3)return null;
+ for(const p of [at(-hx,b.min.y+.025,0),at(0,b.min.y+.025,-hz)]){
+  const q=first(p);if(q.h?.object!==beam||Math.abs(q.h.distance-q.distance)>.001)return null;
+ }return eye;
+}
+function startThroughJointLook(r){
+ if(!throughJointLookAvailable(r)||!throughJointLookVisible(throughJointLookReceipt.j,camera)||!throughJointLookView(throughJointLookReceipt.j))return false;
+ retireThroughJointLookOffer();keys.clear();last=null;waterRecordDraw=null;syncWaterRecords(r,null);
+ inspectionRoom=r;r.throughJointLooking=true;r.throughJointLookDraw=null;r.throughJointLookOrigin={player:[pos.x,pos.z],world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
+ inspectionDirty=true;opticalBenchImageOnCanvas=true;throughJointLookButton('return');return true;
+}
+// A paused non-measuring specimen needs no repaint of an unchanged canvas.
+// Keep the actual committed frame only while its scene, geometry/material
+// submission state, exact model, eye and ordinary walker remain the same.
+function jointValuesSame(a,b){if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(!Object.is(a[i],b[i]))return false;return true;}
+const jointMaterialFields=['version','visible','side','opacity','transparent','colorWrite','depthWrite','depthTest','alphaTest','roughness','metalness','wireframe','vertexColors','polygonOffset','polygonOffsetFactor','polygonOffsetUnits','emissiveIntensity'];
+const jointTextureFields=['map','alphaMap','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','lightMap','envMap'];
+const jointColorState=c=>c?{c,r:c.r,g:c.g,b:c.b}:null,
+ jointColorSame=(q,c)=>q?q.c===c&&q.r===c.r&&q.g===c.g&&q.b===c.b:!c;
+function jointAttributeState(a){return a?{a,array:a.array,version:a.version,count:a.count,itemSize:a.itemSize,normalized:a.normalized}:null;}
+function jointAttributeSame(s,a){return s?s.a===a&&s.array===a.array&&s.version===a.version&&s.count===a.count&&s.itemSize===a.itemSize&&s.normalized===a.normalized:!a;}
+function jointUniformState(u){const v=u?.value;return {u,v,x:v?.x,y:v?.y,z:v?.z,w:v?.w,r:v?.r,g:v?.g,b:v?.b};}
+function jointUniformSame(q,u){const v=u?.value;return q.u===u&&Object.is(q.v,v)&&Object.is(q.x,v?.x)&&Object.is(q.y,v?.y)&&Object.is(q.z,v?.z)&&Object.is(q.w,v?.w)&&Object.is(q.r,v?.r)&&Object.is(q.g,v?.g)&&Object.is(q.b,v?.b);}
+function jointCameraConfig(eye){const v=eye.view;return [eye.fov,eye.aspect,eye.near,eye.far,eye.zoom,eye.layers.mask,v?.enabled,v?.fullWidth,v?.fullHeight,v?.offsetX,v?.offsetY,v?.width,v?.height];}
+function throughJointSceneState(origin,j){
+ const nodes=[],geometries=new Map(),materials=new Map(),textures=new Map();
+ const saveTexture=t=>{if(t&&!textures.has(t))textures.set(t,{version:t.version,source:t.source,sourceVersion:t.source?.version,image:t.image});};
+ const saveMaterial=m=>{
+  if(!m||materials.has(m))return;
+  const ts=jointTextureFields.map(k=>m[k]);for(const t of ts)saveTexture(t);
+  materials.set(m,{fields:jointMaterialFields.map(k=>m[k]),color:jointColorState(m.color),emissive:jointColorState(m.emissive),ts,
+   uniforms:m.uniforms,uk:Object.keys(m.uniforms??{}),uv:Object.values(m.uniforms??{}).map(jointUniformState)});
+ };
+ origin.traverse(o=>{
+  const g=o.geometry,ml=Array.isArray(o.material)?o.material.slice():o.material?[o.material]:[];
+  nodes.push({o,parent:o.parent,children:o.children.slice(),visible:o.visible,mask:o.layers.mask,order:o.renderOrder,culled:o.frustumCulled,
+   before:o.onBeforeRender,after:o.onAfterRender,auto:o.matrixAutoUpdate,worldAuto:o.matrixWorldAutoUpdate,
+   p:o.position.clone(),q:o.quaternion.clone(),scale:o.scale.clone(),local:o.matrix.clone(),world:o.matrixWorld.clone(),
+   g,material:o.material,ml,count:o.isInstancedMesh?o.count:null,instance:jointAttributeState(o.instanceMatrix),instanceColor:jointAttributeState(o.instanceColor),
+   light:o.isLight?{color:jointColorState(o.color),intensity:o.intensity,target:o.target,targetP:o.target?.position?.clone(),cast:o.castShadow}:null});
+  if(g&&!geometries.has(g)){
+   const keys=Object.keys(g.attributes),attrs=keys.map(k=>jointAttributeState(g.attributes[k]));
+   geometries.set(g,{index:jointAttributeState(g.index),range:[g.drawRange.start,g.drawRange.count],keys,attrs,
+     groups:g.groups.map(q=>({q,start:q.start,count:q.count,mat:q.materialIndex}))});
+  }
+  for(const m of ml)saveMaterial(m);
+ });
+ saveTexture(origin.environment);const raw=j.beam.geometry;
+ return {origin,nodes,geometries,materials,textures,background:origin.background,environment:origin.environment,fog:origin.fog,backgroundColor:jointColorState(origin.background?.isColor?origin.background:null),fogColor:jointColorState(origin.fog?.color),
+  fogSpec:[origin.fog?.near,origin.fog?.far,origin.fog?.density],raw:[raw.index,...Object.values(raw.attributes)].map(a=>({a,array:a?.array?.slice()})),
+  renderSpec:[renderer.outputColorSpace,renderer.toneMapping,renderer.toneMappingExposure,renderer.shadowMap?.enabled]};
+}
+function sameThroughJointScene(s,origin,j){
+ if(s.origin!==origin||s.background!==origin.background||s.environment!==origin.environment||s.fog!==origin.fog||
+    !jointColorSame(s.backgroundColor,origin.background?.isColor?origin.background:null)||!jointColorSame(s.fogColor,origin.fog?.color)||
+    !jointValuesSame(s.fogSpec,[origin.fog?.near,origin.fog?.far,origin.fog?.density])||
+    !jointValuesSame(s.renderSpec,[renderer.outputColorSpace,renderer.toneMapping,renderer.toneMappingExposure,renderer.shadowMap?.enabled]))return false;
+ // Check the saved object tree directly; a new/replaced child necessarily
+ // changes one recorded parent. Do not allocate/copy the scene every RAF.
+ for(const n of s.nodes){
+  const o=n.o;
+  if(o.parent!==n.parent||!jointValuesSame(n.children,o.children)||o.visible!==n.visible||o.layers.mask!==n.mask||o.renderOrder!==n.order||o.frustumCulled!==n.culled||
+    o.onBeforeRender!==n.before||o.onAfterRender!==n.after||o.matrixAutoUpdate!==n.auto||o.matrixWorldAutoUpdate!==n.worldAuto||
+    !n.p.equals(o.position)||!n.q.equals(o.quaternion)||!n.scale.equals(o.scale)||!n.local.equals(o.matrix)||!n.world.equals(o.matrixWorld)||
+    o.geometry!==n.g||o.material!==n.material||Array.isArray(o.material)&&!jointValuesSame(n.ml,o.material)||
+    (o.isInstancedMesh?o.count:null)!==n.count||!jointAttributeSame(n.instance,o.instanceMatrix)||!jointAttributeSame(n.instanceColor,o.instanceColor))return false;
+  const l=n.light;if(l&&(!jointColorSame(l.color,o.color)||l.intensity!==o.intensity||l.target!==o.target||l.cast!==o.castShadow||l.targetP&&!l.targetP.equals(o.target.position)))return false;
+ }
+ for(const [g,q]of s.geometries){
+  if(!jointAttributeSame(q.index,g.index)||g.drawRange.start!==q.range[0]||g.drawRange.count!==q.range[1]||g.groups.length!==q.groups.length||
+    Object.keys(g.attributes).length!==q.keys.length)return false;
+  for(let i=0;i<q.keys.length;i++)if(!jointAttributeSame(q.attrs[i],g.attributes[q.keys[i]]))return false;
+  for(let i=0;i<q.groups.length;i++){const r=q.groups[i],z=g.groups[i];if(r.q!==z||r.start!==z.start||r.count!==z.count||r.mat!==z.materialIndex)return false;}
+ }
+ for(const [m,q]of s.materials){
+  for(let i=0;i<jointMaterialFields.length;i++)if(!Object.is(q.fields[i],m[jointMaterialFields[i]]))return false;
+  for(let i=0;i<jointTextureFields.length;i++)if(q.ts[i]!==m[jointTextureFields[i]])return false;
+  if(!jointColorSame(q.color,m.color)||!jointColorSame(q.emissive,m.emissive)||q.uniforms!==m.uniforms||Object.keys(m.uniforms??{}).length!==q.uk.length)return false;
+  for(let i=0;i<q.uk.length;i++)if(!jointUniformSame(q.uv[i],m.uniforms[q.uk[i]]))return false;
+ }
+ for(const [t,q]of s.textures)if(t.version!==q.version||t.source!==q.source||t.source?.version!==q.sourceVersion||t.image!==q.image)return false;
+ for(const q of s.raw)if(q.a?.array&&!jointValuesSame(q.array,q.a.array))return false;
+ return true;
+}
+function drawThroughJointLook(r){
+ const j=throughJointLookScope(r,true),display=renderer,origin=scene,s=j&&forceReadSurface(display),saved=r.throughJointLookOrigin;
+ if(!s||!saved||saved.player[0]!==pos.x||saved.player[1]!==pos.z)return false;
+ camera.updateMatrixWorld(true);j.beam.updateWorldMatrix(true,false);
+ if(!saved.world.equals(camera.matrixWorld)||!saved.lens.equals(camera.projectionMatrix))return false;
+ const prior=r.throughJointLookDraw;inspectionCamera?.updateMatrixWorld(true);
+ if(!inspectionDirty&&prior&&prior.j===j&&prior.origin===origin&&prior.display===display&&prior.eye===inspectionCamera&&
+    prior.surface.frame===s.frame&&prior.surface.gl===s.gl&&prior.surface.layout===s.layout&&display.info.render.triangles>0&&
+    prior.world.equals(inspectionCamera.matrixWorld)&&prior.lens.equals(inspectionCamera.projectionMatrix)&&jointValuesSame(prior.eyeConfig,jointCameraConfig(inspectionCamera))&&prior.beam.equals(j.beam.matrixWorld)&&
+    prior.subject===r.session.getState()&&sameThroughJointScene(prior.sceneState,origin,j))return true;
+ r.throughJointLookDraw=null;
+ const eye=throughJointLookView(j),finish=eye&&watchThroughJointLook(j,display,origin,eye);
+ if(!finish)return false;
+ const world=eye.matrixWorld.clone(),lens=eye.projectionMatrix.clone(),beam=j.beam.matrixWorld.clone();
+ let drawn=false;opticalBenchImageOnCanvas=true;
+ try{display.render(origin,eye);drawn=true;}catch(_){}finally{drawn=finish()&&drawn;}
+ const after=forceReadSurface(display);
+ if(!drawn||!after||after.frame!==s.frame+1||after.layout!==s.layout||after.gl!==s.gl||
+    !dayDrawCommitted(display,origin,s.gl,s.frame)||throughJointLookScope(r,true)!==j||!world.equals(eye.matrixWorld)||!lens.equals(eye.projectionMatrix)||!beam.equals(j.beam.matrixWorld))return false;
+ r.throughJointLookDraw={j,origin,display,eye,surface:after,world,lens,eyeConfig:jointCameraConfig(eye),beam,subject:r.session.getState(),sceneState:throughJointSceneState(origin,j)};
+ throughJointLookButton('return');inspectionDirty=false;return true;
+}
+function jointLookActionClick(b){
+ const mode=b.getAttribute('data-joint-look');
+ if(mode==='return'){if(inspectionRoom?.throughJointLooking)endBenchInspection();root.focus({preventScroll:true});return true;}
+ if(mode==='look'){startThroughJointLook(physicalRoom);root.focus({preventScroll:true});return true;}
+ return false;
+}
+addEventListener('blur',retireThroughJointLookOffer);
+addEventListener('resize',()=>{if(inspectionRoom?.throughJointLooking)endBenchInspection();retireThroughJointLookOffer();});
+addEventListener('pagehide',()=>{throughJointLookPageActive=false;if(inspectionRoom?.throughJointLooking)endBenchInspection();retireThroughJointLookOffer();});
+addEventListener('pageshow',()=>{throughJointLookPageActive=true;retireThroughJointLookOffer();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)retireThroughJointLookOffer();});
 function durationTarget(e,r,state){
  if(!r||r.labName!=='双水箱'||!closeToBench()||!r.controls||r.controls.element.hidden||
     state?.durationAdjustmentAllowed!==true)return null;
@@ -3827,6 +4638,7 @@ function abandonEarthTrip(reopen,restoreDepartureView=false){
  }
 }
 function stopRoute(reopenEarth=false,{pauseEntry=false}={}){
+ crystalPlazaArrival=null;
  retireSlitFinder();opticalFinderPending=null;
  inductionHall?.cancelFinder();
  // Retire the rear press while it still owns drag and the viewport capture.
@@ -4141,11 +4953,31 @@ function selectMathCircle(r){
  if(beginCircleView(r))return true;
  restoreMathCube(r);if(previous==='fraction')selectMathTool(r,'fraction');else activateRoom();return false;
 }
+// The real axle/rim grab owns only a complete primary pointer packet.
+ // Validate every coalesced held sample before applying the original endpoint.
+ // A repeated valid prefix is harmless; a mixed-key or foreign sample cancels
+ // the whole grab via its existing pre-grab rollback, without another draw.
+function circleGripPacket(e,p,up=false){
+ const valid=(s,release=false)=>s?.pointerId===p.id&&s.pointerType===p.type&&s.isPrimary===true&&
+  Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&Number.isFinite(s.timeStamp)&&
+  !s.altKey&&!s.ctrlKey&&!s.metaKey&&!s.shiftKey&&
+  (release?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===-1||s.button===0));
+ if(!valid(e,up)||e.timeStamp<p.time)return false;
+ let path;try{path=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+ if(!Array.isArray(path))return false;
+ let last=-Infinity;
+ for(const s of path){
+  if(!valid(s)||s.timeStamp<last||s.timeStamp>e.timeStamp)return false;
+  last=s.timeStamp;
+ }
+ return true;
+}
 function startCirclePress(e){
  if(!circleView)return false;e.preventDefault();const x=circleView,r=x.room,d=circleDraw;
  if(x.press||['live','saved'].includes(x.options.mode)||!circlePresent(r)||e.isPrimary!==true||e.button!==0||e.buttons!==1||!Number.isFinite(e.timeStamp)||!['mouse','pen','touch'].includes(e.pointerType))return true;
  const v=d.rect;if(e.clientX<v.left||e.clientX>=v.left+v.width||e.clientY<v.top||e.clientY>=v.top+v.height)return true;
  const base=r.session.getState(),grip=!x.run&&window.ScienceCircleHallView.actualGrip(window.THREE,r.stage,base,d,e.clientX,e.clientY,e.pointerType);
+ if(grip&&!circleGripPacket(e,{id:e.pointerId,type:e.pointerType,time:e.timeStamp}))return true;
  try{root.setPointerCapture(e.pointerId);if(!root.hasPointerCapture(e.pointerId))return true;}catch(_){return true;}
  stopCircleRun(x);x.press={id:e.pointerId,type:e.pointerType,time:e.timeStamp,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,options:{...x.options},gl:d.gl,layout:d.layout,base,grip:grip||null,moved:false,carry:null};
  if(grip)r.controls.setPresented(true,{holding:true});
@@ -4154,7 +4986,7 @@ function startCirclePress(e){
 function circleGripSample(e,p,up=false){
  const x=circleView,V=window.ScienceCircleHallView,s=fractionSurface(renderer);
  if(!x||x.press!==p||!p.grip||!s||s.gl!==p.gl||s.layout!==p.layout||!root.hasPointerCapture?.(p.id)||!circleScope(x.room)||
-    e.isPrimary!==true||e.pointerType!==p.type||e.buttons!==(up?0:1)||up&&e.button!==0||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return false;
+    !circleGripPacket(e,p,up))return false;
  if(!circlePresent(x.room))return false;
  const dx=e.clientX-p.x,dy=e.clientY-p.y;
  if(!p.moved&&Math.hypot(dx,dy)<4)return true;
@@ -4207,9 +5039,45 @@ function circleKey(e,k){
  if(actionKeys.has(k)){e.preventDefault();return true;}return false;
 }
 
+
+let placeValueVisit=null,placeValueRoom=null;
+function placeValueTable(r){
+ const table=campus?.mathCubeBench?.root;
+ return r?.mathTools&&r===roomMap.get('math')&&table?.getObjectByName('matte wood stage top')&&scene?.getObjectById(table.id)===table&&worldVisible(table)&&
+   window.PlaceValueCore&&window.PlaceValueEvidence&&window.PlaceValueStage?.createApparatus&&window.SciencePlaceValueHall?.build&&window.SciencePlaceValueHallVisit?.create?table:null;
+}
+function placeValueFits(){const b=root.getBoundingClientRect();return b.width>=680?b.width>=424&&b.height>=177:b.width>=124&&b.height>=284;}
+function placeValueAvailable(r){return !!placeValueTable(r)&&placeValueFits()&&!!fractionSurface(renderer);}
+function placeValueOwns(r){return placeValueRoom===r&&placeValueVisit?.active()===true;}
+function closePlaceValue(r=placeValueRoom,resume=false){
+ if(!placeValueOwns(r))return false;
+ const ok=placeValueVisit.leave();if(inspectionRoom===r)inspectionRoom=null;keys.clear();last=null;
+ if(physicalRoom===r)$('place').textContent='数学馆 · '+r.labName;
+ if(resume&&ok&&physicalRoom===r&&!document.hidden&&!busy()&&!roomTransit&&!path.length&&closeToBench())activateRoom();
+ return ok;
+}
+function beginPlaceValue(r){
+ if(!placeValueAvailable(r)||r!==physicalRoom||!closeToBench()||roomTransit||path.length||busy()||document.hidden||document.hasFocus?.()===false||drag||screenDrag||inspectionRoom||!r.session||!r.controls)return false;
+ if(cubePlayback?.room===r||cubePlayDraw?.r===r)stopCubePlayback();
+ const table=placeValueTable(r);if(placeValueVisit&&placeValueRoom!==r){placeValueVisit.dispose();placeValueVisit=null;}
+ if(!placeValueVisit){
+   placeValueVisit=window.SciencePlaceValueHallVisit.create({T:window.THREE,table,dock:$('live-bench-anchor'),viewport:root,
+     read:()=>({room:r,table,scene,renderer,camera,tool:r.mathTool,session:r.session,controls:r.controls,
+       active:physicalRoom===r&&inspectionRoom===r&&!document.hidden&&document.hasFocus?.()!==false&&!busy()&&!roomTransit&&!path.length&&!drag&&!screenDrag&&closeToBench()&&!!fractionSurface(renderer)}),
+     exit:()=>{closePlaceValue(r,true);root.focus({preventScroll:true});}});
+   if(!placeValueVisit)return false;placeValueRoom=r;
+ }
+ keys.clear();inspectionRoom=r;last=null;
+ if(!placeValueVisit.enter()){inspectionRoom=null;return false;}
+ $('place').textContent='数学馆 · 小棒位值';$('enter-hall').hidden=true;root.focus({preventScroll:true});return true;
+}
+
 function selectMathTool(r,next){
  if(!r?.mathTools||r!==physicalRoom||!closeToBench()||roomTransit||path.length||busy())return false;
+ if(next==='place-value')return placeValueOwns(r)||beginPlaceValue(r);
+ if(placeValueOwns(r)&&!closePlaceValue(r))return false;
  if(next===r.mathTool)return next==='fraction'?beginFractionView(r):next==='circle'?beginCircleView(r):true;
+ if(cubePlayback?.room===r||cubePlayDraw?.r===r)stopCubePlayback();
  if(next==='circle')return selectMathCircle(r);
  if(next==='fraction'&&r.mathTool==='circle'&&!restoreMathCube(r))return false;
  if(next==='fraction'){
@@ -4357,21 +5225,25 @@ function fractionKey(e,k){
  if(actionKeys.has(k)&&!e.target?.matches('input,select,textarea,button,[contenteditable]')){e.preventDefault();return true;}
  return false;
 }
-function deactivateRoom(leave=false){
+function deactivateRoom(leave=false,distanceOnly=false){
  circuitCompare?.close("离开原台");
  if(leftPorcelainInputOwned())leftPorcelainStop('departure');
  if(massTicket||massPending)massStop('departure');if(leave)massHandback=false;
  const r=physicalRoom;if(!r)return;
+ if(moonHall?.owns(r)){moonHall.depart();if(leave){delete r.earthTrip;physicalRoom=null;roomTransit=false;}return;}
+ if(digestivePlay?.room===r||digestivePlayDraw?.r===r)stopDigestivePlay();
+ if(cubePlayback?.room===r||cubePlayDraw?.r===r)stopCubePlayback();
  if(r===roomMap.get('biology')){microscopeNear?.depart();stopMicroscopeTraverse();microscopeInspection?.depart();}
  if(r.stationId==='physics-lens')retireLensRecord(r);
  if(r.waterRecords){waterRecordDraw=null;syncWaterRecords(r,null);}
  if(condensationHall?.room===r)condensationHall.suspend();
  transformerDisplay?.suspend();inductionHall?.deactivate();
  opticalDeparture(r);
+ if(placeValueOwns(r))closePlaceValue(r);
  if(r.mathTool==='fraction'){if(fractionView?.room===r)closeFractionView();if(leave)restoreMathCube(r);else return;}
  if(r.mathTool==='circle'){if(circleView?.room===r)closeCircleView();if(leave)restoreMathCube(r);else return;}
  const departingControls=r.controls?.element;
- if(r.heatRecords)retireHeatRecords(r);
+ if(r.heatRecords){cancelHeatRepeat(r);retireHeatRecords(r);}
  if(departingControls&&!departingControls.hidden&&departingControls.getAttribute?.('data-earth-compact'))
    $('enter-hall')?.removeAttribute?.('data-earth-next');
  stopDigestiveRear(r);
@@ -4379,7 +5251,17 @@ function deactivateRoom(leave=false){
  if(r===stirStation)cancelStir(leave?'leave':'deactivate',r);
  if(r===seedHallStation)cancelSeedView();cancelDayInspection(r);cancelHeatInspection(r);cancelForceInspection(r);
  r.cancelBenchAction?.();
- if(drag?.paper?.room===r)abortPaperDrag();
+ if(drag?.paper?.room===r){
+   const t=drag.paper;
+   // The timber specimen is a separate real object in the same room.
+   // Losing water-panel reach alone is not losing a still-owned timber
+   // tap: keep only the live first-hit, same action, same captured contact.
+   // Explicit room deactivation, cancellation or a different/hidden
+   // surface continues to retire it exactly as any other bench contact.
+   const ownJoint=distanceOnly&&!leave&&t.action==='throughJoint'&&!t.invalid&&!t.done&&
+     root.hasPointerCapture?.(t.id)===true&&throughJointTarget({clientX:t.x,clientY:t.y},r)===t.preset;
+   if(!ownJoint)abortPaperDrag();
+ }
  if(drag?.lensFixed&&r.stationId==='physics-lens')retireLensFixedPress();
  if(screenDrag||r.labName==='三棱镜色散')clearScreenDrag();
  if(r!==stirStation&&r.session?.getState().running){r.session.dispatch('toggle');paintRoom(r,r.session.getState());}
@@ -4418,6 +5300,7 @@ function digestiveDayTarget(r){
 function activateRoom(){
  const r=physicalRoom;
  if(!r||r.earthTrip||!closeToBench())return false;
+ if(moonHall?.owns(r))return moonHall.activate();
  if(tableOwns(r))return true;
  if(r.chemistryReturnToSeat){
    if(Math.hypot(pos.x-r.view.x,pos.z-r.view.z)>.061)return false;
@@ -4426,6 +5309,7 @@ function activateRoom(){
    delete r.chemistryReturnToSeat;
  }
  if(r===physicsCircuit?.station)return true;
+ if(placeValueOwns(r))return true;
  if(r.mathTool==='fraction')return beginFractionView(r);
  if(r.mathTool==='circle')return beginCircleView(r);
  if(r===weakAcidHall?.station)return !leftPorcelainGate?.blocked()&&weakAcidHall.activate();
@@ -4434,6 +5318,7 @@ function activateRoom(){
  if(r===physicsInclineHall?.station)return physicsInclineHall.activate();
  if(r===physicsPendulumHall?.station)return physicsPendulumHall.activate();
  if(r===physicsAccelerationHall?.station)return physicsAccelerationHall.activate();
+ if(r===physicsCollisionHall?.station)return physicsCollisionHall.activate();
  if(r===physicsBuoyancy?.station)return physicsBuoyancy.activate();
  if(r===biologyLeaf?.station)return biologyLeaf.activate();
  if(r===biologyCell?.station)return biologyCell.activate();
@@ -4446,9 +5331,14 @@ function activateRoom(){
     if(r===roomMap.get('biology')&&microscopeInspection?.blocks())return false;
     if(condensationHall?.blocksOld(r))return false;
     if(tableOwns(r))return false;
-    if(r.mathTool==='fraction'||r.mathTool==='circle')return false;
+    if(placeValueOwns(r)||r.mathTool==='fraction'||r.mathTool==='circle')return false;
     if(action==='sensor-read-lcd'&&r.labName==='传感数据采样与传输')return toggleSensorReader(r);
     if(action==='filter-look')return toggleFilterLook(r);
+    if(r.stationId==='math'){
+      if(action==='fold-play')return toggleCubePlayback(r);
+      if(cubePlayback?.room===r||cubePlayDraw?.r===r)stopCubePlayback();
+      if(action==='angle')r.cubePlayTarget=null;
+    }
     if(action==='cube-near'&&r.stationId==='math')return toggleCubeNear(r);
     if(r.stationId==='math'&&cubeNearOwns(r)){
       if(!cubeNear.driver.ready()||!['pair','mark','prediction','check','save','clear-history'].includes(action))return false;
@@ -4473,10 +5363,19 @@ function activateRoom(){
     if(action==='front-record-clear'&&r.labName==='冷锋与抬升')return clearFrontRecords(r);
     if(action==='lens-stop-screen'&&r.lensLooking&&r===inspectionRoom)return endBenchInspection();
     if(r.filterLooking&&(action==='toggle'||action==='reset'))endBenchInspection();
+    if(r.stationId==='science-digestive'){
+      if(action==='digestive-play')return toggleDigestivePlay(r);
+      if(digestivePlay?.room===r||digestivePlayDraw?.r===r)stopDigestivePlay();
+    }
     if(action==='digestive-rear')return r.rearPose?toggleDigestiveRear(r):false;
     if(action==='digestive-bolus')return r.bolusPose?toggleDigestiveRear(r,'bolus'):false;
-    if(r===dayShadowBench?.station&&action==='record'&&!r.controls?.journalSaveable?.())return false;
-    if(r===dayShadowBench?.station&&action==='clear-records'&&!r.controls?.journalClearable?.())return false;
+    if(r===dayShadowBench?.station){
+      if(action==='play')return toggleDayPlayback(r);
+      if(action==='play-stop'){stopDayPlayback(r);return true;}
+      if(action==='record'&&(dayPlayback?.room===r||!r.controls?.journalSaveable?.()))return false;
+      if(action==='clear-records'&&!r.controls?.journalClearable?.())return false;
+      if(dayPlayback?.room===r)stopDayPlayback(r);
+    }
     if(action==='go-day-shadow'){
       if(drag||screenDrag||inspectionRoom||digestiveBolusHeld())return false;
       const target=digestiveDayTarget(r);
@@ -4486,7 +5385,9 @@ function activateRoom(){
     if(r===heatHallStation){
       if(action==='heat-record-save')return saveHeatRecord(r);
       if(action==='heat-record-clear')return clearHeatRecords(r);
-      if(action==='heat-record-refresh'){retireHeatRecords(r);return true;}
+      if(action==='heat-record-repeat')return startHeatRepeat(r,value);
+      if(action==='heat-record-refresh'){cancelHeatRepeat(r);retireHeatRecords(r);return true;}
+      if(action==='inspect')cancelHeatRepeat(r);
       retireHeatRecords(r);
     }
     if(action==='inspect'){
@@ -4566,6 +5467,8 @@ function positionBenchControls(){
 }
 function nearOtherGeo(){
  if(!inRoom()||roomTransit)return null;
+ const moonPeer=moonHall?.nearPeer(physicalRoom,pos);if(moonPeer||moonHall?.owns(physicalRoom))return moonPeer??null;
+ const collision=physicsCollisionHall?.nearPeer(physicalRoom,pos);if(collision||physicalRoom===physicsCollisionHall?.station)return collision??null;
  const reliabilityPeer=reliabilityHall?.nearPeer(physicalRoom,pos);if(reliabilityPeer||physicalRoom===reliabilityHall?.station)return reliabilityPeer??null;
  const sound=physicsSoundHall?.nearPeer(physicalRoom,pos);if(sound||physicalRoom===physicsSoundHall?.station)return sound??null;
  const incline=physicsInclineHall?.nearPeer(physicalRoom,pos);if(incline||physicalRoom===physicsInclineHall?.station)return incline??null;
@@ -4604,6 +5507,7 @@ function circuitApproach(fresh=false){
  return physicsCircuit?.approach(physicalRoom,pos,yaw,motion,campus.bounds,playerRadius,fresh)??null;
 }
 function sharedChemTargetMounted(r){
+ if(moonHall?.owns(r))return moonHall.healthy(r);
  if(r?.name!=='化学馆')return true;
  const anchor=r.anchor,mount=r.stationObject,model=r.stage?.root;
  const live=o=>!!o&&scene?.getObjectById(o.id)===o&&worldVisible(o);
@@ -4613,11 +5517,12 @@ function sharedChemTargetMounted(r){
  for(let p=anchor;p;p=p.parent)if(p===mount)return true;
  return false;
 }
-// A directory pressure request may only use the original local buoyancy
-// pair route, never the general cross-hall finder.
-function pressurePeerFinderSeat(r){
+// Exact fluid catalogue requests reuse the original shared-table approach.
+// The reciprocal buoyancy choice also requires its mounted donor identity.
+function pressurePeerFinderSeat(r,mode=true){
  const from=physicalRoom,p=roomMap.get('physics');
  return r===physicsBuoyancy?.station&&!!p&&!!from&&
+   (mode===true||mode==='buoyancy'&&buoyancyPeerDonor(physicsBuoyancy))&&
    [p,p.otherStation,physicsCircuit?.station].includes(from)&&
    !!window.PressureCore&&typeof window.PressureStage?.buildApparatus==='function'&&
    !lab.open&&!$('destinations').open&&!document.hidden&&document.hasFocus?.()!==false&&
@@ -4660,11 +5565,25 @@ function planGeoSwitch(r,walk=false,fromFinder=false,pressurePeer=false,leafPeer
  if(circuitCompare?.active)return false;
  if(leftPorcelainInputOwned())return false;
  if(leafPeer&&(!fromFinder||!walk||pressurePeer||!leafFinderSeat(r)||r===physicalRoom))return false;
- if(pressurePeer&&(!fromFinder||!walk||!pressurePeerFinderSeat(r)))return false;
+ if(pressurePeer&&(!fromFinder||!walk||!pressurePeerFinderSeat(r,pressurePeer)))return false;
  if(transformerDisplay?.blocks||inductionHall?.blocks)return false;
  if(slitHeldView()||slitOnCanvas&&!slitOwns(physicalRoom))return false;
  if(opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null||opticalNearDraw))return false;
  const current=physicalRoom,routing=current?.scienceRouting,circuitPeer=physicsCircuit?.connected(current,r);
+ if(physicsCollisionHall?.connected(current,r)){
+   if(!inRoom()||roomTransit||path.length||(fromFinder?lab.open:busy())||physicsCollisionHall.blocksCanvas()||!physicsCollisionHall.healthy(current,r)||inspectionRoom||drag||screenDrag||circuitInspect||opticalNearDraw||slitHeldView()||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image)return false;
+   if(!walk){if(physicsCollisionHall.nearPeer(current,pos)!==r||!roomReach(r,pos))return false;return {current,sharedSwitch:true,next:null};}
+   if(!closeToBench())return false;
+   const next=physicsCollisionHall.plan(current,r,pos);if(!next?.length||!roomReach(r,next.at(-1)))return false;
+   return {current,sharedSwitch:true,next};
+ }
+ if(moonHall?.connected(current,r)){
+   if(!inRoom()||roomTransit||path.length||drag||screenDrag||inspectionRoom||(fromFinder?lab.open:busy())||!moonHall.canRoute()||!moonHall.healthy(current,r))return false;
+   const adjacent=moonHall.nearPeer(current,pos)===r;
+   if(!walk)return adjacent&&roomReach(r,pos)?{current,sharedSwitch:true,next:null}:false;
+   if(!closeToBench()&&!adjacent)return false;
+   const next=moonHall.plan(current,r,pos);return next?.length&&roomReach(r,next.at(-1))?{current,sharedSwitch:true,next}:false;
+ }
  if(weakAcidHall?.connected(current,r)){
    if(!walk||!inRoom()||roomTransit||path.length||!weakAcidHall.canRoute(fromFinder)||!weakAcidHall.healthy(current,r))return false;
    const next=weakAcidHall.plan(current,r,pos);if(!next?.length||!roomReach(r,next.at(-1)))return false;
@@ -4762,7 +5681,7 @@ function switchGeo(r,walk=false,fromFinder=false,pressurePeer=false,leafPeer=fal
  if(walk&&current.door===r.door&&(sharedSwitch||current.globeReach||r.globeReach)){
    current.earthTrip={to:r,route:next,goal:next.at(-1)};
    if(sharedSwitch)current.earthTrip.hull={door:current.door,rects:current.door.rects};
-   if(pressurePeer)current.earthTrip.pressureFinder={renderer,scene,gl:stirCanvasContext(renderer),door:current.door,rects:current.door.rects};
+   if(pressurePeer)current.earthTrip.pressureFinder={renderer,scene,gl:stirCanvasContext(renderer),door:current.door,rects:current.door.rects,mode:pressurePeer==='buoyancy'?'buoyancy':'pressure'};
    if(leafPeer)current.earthTrip.leafFinder={renderer,scene,gl:stirCanvasContext(renderer),door:current.door,rects:current.door.rects};
    if(fromFinder&&r===physicsAccelerationHall?.station)current.earthTrip.cartFinder={renderer,scene,gl:stirCanvasContext(renderer),door:current.door,rects:current.door.rects};
    if(departureView)current.earthTrip.departureView=departureView;
@@ -4775,6 +5694,7 @@ function switchGeo(r,walk=false,fromFinder=false,pressurePeer=false,leafPeer=fal
  activateRoom();return true;
 }
 function cancelTravel(){
+ crystalPlazaArrival=null;
  retireSlitFinder();opticalFinderPending=null;
  if(!path.length)return false;
  path=[];destination=null;roomTransit=false;if(routeMark)routeMark.visible=false;
@@ -4823,6 +5743,11 @@ function returnToChemistrySeat(){
  root.focus({preventScroll:true});return true;
 }
 function interact(trigger){
+ if(physicsCollisionHall?.blocksCanvas())return;
+ if(moonHall?.blocks())return;
+ if(moonHall?.owns(physicalRoom)&&closeToBench()&&!roomTransit&&!path.length){moonHall.requestNear();return;}
+ const moonPeer=moonHall?.nearPeer(physicalRoom,pos);
+ if(moonPeer&&moonHall.connected(physicalRoom,moonPeer)&&switchGeo(moonPeer,!roomReach(moonPeer,pos)))return;
  if(circuitCompare?.active)return;
  if(leftPorcelainInputOwned())return;
  if(massBlocked())return;
@@ -4856,6 +5781,7 @@ function interact(trigger){
  if(near)openHall(near.id,trigger);
 }
 const optionallyReduced=matchMedia('(prefers-reduced-motion: reduce)');
+optionallyReduced.addEventListener?.('change',()=>stopDayPlayback());
 const element=(name,text)=>{let e=document.createElement(name);if(text!=null)e.textContent=text;return e;};
 let scienceHereDraw=null;
 function retireScienceHereDraw(){
@@ -4892,38 +5818,151 @@ function scienceFinderChoice(item){
     item.id==='stir-dissolve'&&stirStation&&stirMount&&stirRoutes?.station===stirStation?stirRoutes.choice(item,from,pos,roomReach):null;
  const to=choice?.station;
  if(!to||to.door!==cup.door||to.scienceRouting!==from.scienceRouting)return null;
+ if(item.id==='stir-dissolve'&&!finderStirTarget({itemId:item.id,base:cup,station:to}))return null;
+ if(item.id==='spring-force-read'&&(item.href!=='/primary/force-meter.html'||!finderForceTarget({itemId:item.id,base:cup,station:to})))return null;
+ if(item.id==='heat-rail'&&(item.href!=='/thermal/heat-rail-lab.html'||!finderHeatTarget({itemId:item.id,base:cup,station:to})))return null;
  if(to===from)return scienceHereReady(item,to)?{...choice,here:true}:null;
  return planGeoSwitch(to,true,true)?choice:null;
 }
+// One original walk-only model. It is not an independent catalogue HTML
+// entry, and the grade is the documented school stage, not a year claim.
+const flowerFinderItem=Object.freeze({id:'brassica-hall-native',title:'十字花结构（芸薹花）',
+ kind:'demonstration',subject:'biology',stage:'middle',isIndependent:false,
+ boundary:'仅馆内虚拟花瓣拆装和结构观察，不替代实物解剖',
+ reference:Object.freeze({title:'《中小学实验教学基本目录（2023年版）》初中生物学第19项（书页42）',
+  url:'https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=45'})});
+const flowerFinderWords=new Set(['十字花','十字花结构','十字花结构（芸薹花）','芸薹','芸薹花','油菜花',
+ '花瓣','花的结构','花的结构模型','花结构','观察花的结构','解剖花的结构','解剖和观察花的结构','萼片','花萼','雄蕊','雌蕊']);
+function flowerFinderSearch(subject,grade,query){
+ if(subject&&subject!=='biology'||grade!==0&&(!Number.isInteger(grade)||grade<7||grade>9))return false;
+ const topic=String(query??'').trim().replace(/\s+/gu,' ');
+ if(!topic)return false;
+ if(flowerFinderWords.has(topic))return true;
+ // A strictly recognized school/subject qualifier is optional; a conflicting
+ // subject, an unknown word, a grade outside the documented stage cannot match.
+ const years=new Map([['初一',7],['七年级',7],['7年级',7],['初二',8],['八年级',8],['8年级',8],['初三',9],['九年级',9],['9年级',9]]);
+ const quals=new Set(['初中','生物','生物学','初中生物','初中生物学',...years.keys()]);
+ const tokens=topic.split(' ');
+ if(tokens.length===1){
+  const one=[...quals].sort((a,b)=>b.length-a.length).find(q=>topic.startsWith(q)&&flowerFinderWords.has(topic.slice(q.length)));
+  if(one)tokens.splice(0,1,one,topic.slice(one.length));
+ }
+ const wanted=tokens.filter(w=>years.has(w)).map(w=>years.get(w));
+ return new Set(wanted).size<=1&&(!grade||wanted.every(n=>n===grade))&&
+   tokens.some(w=>flowerFinderWords.has(w))&&tokens.every(w=>quals.has(w)||flowerFinderWords.has(w));
+}
+function finderFlowerMounted(target){
+ const base=roomMap.get('biology'),r=base?.otherStation,m=r?.stationObject;
+ if(target?.itemId!==flowerFinderItem.id||target.base!==base||target.station!==r||
+   r?.stationId!=='biology-brassica'||r.otherStation!==base||r.door!==base.door||
+   target.flowerScene!==scene||target.flowerRenderer!==renderer||target.flowerDoor!==r.door||target.flowerRects!==r.door.rects||
+   target.flowerModel?.root!==m||r.stage&&r.stage!==target.flowerModel||
+   !r.transactionalTransfer||!base.transactionalTransfer||!finderInstalled(r)||!finderInstalled(base)||
+   !m||m.name!=='native brassica flower model'||m.parent!==campus?.greenhouse||r.anchor.parent!==m.parent||
+   scene?.getObjectById(m.id)!==m||!worldVisible(m)||!worldVisible(r.anchor)||r.stage&&r.stage.root!==m)return false;
+ const petals=[];m.traverseVisible(o=>{if(o.isMesh&&Number.isInteger(o.userData.flowerPetal)&&
+   o.geometry?.attributes?.position?.count>0&&o.geometry.drawRange.count>0&&o.material?.visible!==false&&o.material?.colorWrite!==false)petals.push(o.userData.flowerPetal);});
+ return petals.length===4&&[0,1,2,3].every(k=>petals.includes(k));
+}
+function flowerFinderTarget(item,prepare=false){
+ if(item!==flowerFinderItem||!renderer||!stirCanvasContext(renderer)||document.hidden||document.hasFocus?.()===false)return null;
+ const base=roomMap.get('biology'),station=base?.otherStation;
+ if(station?.stationId!=='biology-brassica'||!finderInstalled(station)||!finderInstalled(base)||station.door!==base.door)return null;
+ if(prepare&&!station.stationObject){
+   // This is the existing lazy flower mount (not a lesson state, clone or
+   // a new renderer). Merely finding a locator is never a mounted model.
+   try{station.prepareNearby?.();}catch(_){return null;}
+ }
+ if(!station.stationObject)return null;
+ let original;try{original=station.createStage();}catch(_){return null;}
+ const target={station,base,label:'十字花结构',hallId:'biology',itemId:item.id,
+   flowerModel:original,flowerScene:scene,flowerRenderer:renderer,flowerDoor:station.door,flowerRects:station.door.rects};
+ return finderFlowerMounted(target)?target:null;
+}
 function finderTarget(item){
+ if(item===flowerFinderItem)return flowerFinderTarget(item);
+ if(item.id==='boiling-water'&&item.href==='/thermal/boiling-water-lab.html'&&thermalArea?.routeWitness())
+   return {itemId:item.id,label:'室外热学台',outdoorThermal:thermalArea};
+ if(item.id==='crystal-sharing'&&item.href==='/exhibits/crystals.html'&&crystalArea?.island)
+   return {itemId:item.id,label:'晶胞岛',outdoorCrystal:crystalArea};
+ if(item.id==='mass-conservation'&&item.href==='/chemistry/mass-lab.html'){
+   const target={itemId:item.id,massGuide:true,label:'原分子木台',station:moleculeHall?.station,base:roomMap.get('chemistry'),hallId:'chemistry'};
+   return finderMassGuideTarget(target)?target:null;
+ }
+ const porcelainGuide=leftPorcelainSlot(item);
+ if(porcelainGuide){
+   const target={itemId:item.id,porcelainGuide,label:'原弱酸瓷台',station:weakAcidHall?.station,base:roomMap.get('chemistry'),hallId:'chemistry'};
+   return finderPorcelainTarget(target)?target:null;
+ }
  const science=roomMap.get('science'),math=roomMap.get('math'),geography=roomMap.get('geography'),
    physics=roomMap.get('physics'),technology=roomMap.get('technology'),chemistry=roomMap.get('chemistry'),
    biology=roomMap.get('biology'),information=roomMap.get('information');
  // A catalogue placement is not itself a mounted native apparatus.
  const routes={
    'trapped-air':[science,'/primary/trapped-air-lab.html','倒扣杯','science'],
+   'condensation-cup':[condensationHall?.room,'/primary/condensation-cup-lab.html','杯壁凝结','science'],
+   'digestive-route':[science?.otherStation,'/primary/digestive-route-lab.html','消化台','science'],
+   'day-shadow':[dayShadowBench?.station,'/primary/day-shadow-lab.html','日影台','science'],
+   'seed-water':[seedHallStation,'/primary/seed-lab.html','种子萌发对照','science'],
+   'stir-dissolve':[stirStation,'/primary/stir-dissolve-lab.html','搅拌与溶解快慢','science'],
+   'spring-force-read':[forceHallStation,'/primary/force-meter.html','弹簧测力计','science'],
+   'heat-rail':[heatHallStation,'/thermal/heat-rail-lab.html','热传导','science'],
+   'place-value':[math,'/primary/place-value-lab.html','小棒位值','math'],
    'cube-net-fold':[math,'/primary/cube-net-lab.html','立方体折叠','math'],
+   'fraction-whole':[math,'/primary/fraction-lab.html','分数条','math'],
+   'circle-roll':[math,'/primary/circle-roll-lab.html','车轮滚动','math'],
    'earth-rotation':[geography,'/geography/earth-rotation-lab.html','地球仪','geography'],
    'cold-front-lift':[geography?.otherStation,'/geography/cold-front-lab.html','冷锋台','geography'],
+   'moon-phase':[moonHall?.healthy()?moonHall.station:null,'/astronomy/moon-phase-lab.html','月相台','geography'],
    'dispersion':[physics,'/exhibits/optics.html','三棱镜','physics'],
+   'double-slit':[opticalHall?.room,'/optical/double-slit-lab.html','双缝干涉','physics'],
    'lens-image':[physics?.otherStation,'/optical/imaging.html','凸透镜','physics'],
+   'transformer-turns':[physicsCircuit?.station,'/electromagnetism/transformer-turns-lab.html','原串联台','physics'],
+   'induction-direction':[physicsCircuit?.station,'/electromagnetism/induction-lab.html','原串联台','physics'],
+   'liquid-pressure':[physicsBuoyancy?.station,'/fluids/pressure-lab.html','静水压强','physics'],
+   'buoyancy-measure':[physicsBuoyancy?.station,'/fluids/buoyancy-lab.html','浮力','physics'],
+   'pendulum-period':[physicsPendulumHall?.station,'/motion/pendulum-period-lab.html','双摆周期台','physics'],
+   'friction-observe':[physicsInclineHall?.station,'/exhibits/incline.html','斜面木箱实验台','physics'],
+   'sound-wave':[physicsSoundHall?.station,'/acoustics/sound-wave-lab.html','声波数字模型台','physics'],
+   'newton-acceleration':[physicsAccelerationHall?.station,'/motion/acceleration-lab.html','单车对照实验台','physics'],
+   'cart-collision':[physicsCollisionHall?.station,'/motion/cart-collision-lab.html','双车碰撞实验台','physics'],
    'water-feedback':[technology,'/technology/water-feedback-lab.html','双水箱','technology'],
    'selective-filtration':[chemistry,'/chemistry/filtration-lab.html','过滤台','chemistry'],
    'acid-base-titration':[chemistry?.otherStation,'/chemistry/acid-base-titration-lab.html','滴定台','chemistry'],
+   'weak-acid-dilution':[weakAcidHall?.station,'/chemistry/weak-acid-lab.html','弱酸稀释对照台','chemistry'],
+   'galvanic-cell':[galvanicHall?.station,'/chemistry/galvanic-cell-lab.html','原电池台','chemistry'],
+   'molecule-shape':[moleculeHall?.station,'/exhibits/molecules.html','分子双模型观察','chemistry'],
    'microscope-plant':[biology,'/biology/microscope-lab.html','显微镜','biology'],
-   'sensor-sample':[information,'/information/sensor-sample-lab.html','取样台','information']
+   'leaf-light':[biologyLeaf?.station,'/biology/leaf-light-lab.html','叶片遮光对照台','biology'],
+   'plant-cell-model':[biologyCell?.station,'/biology/cell-model.html','植物细胞构建台','biology'],
+   'sensor-sample':[information,'/information/sensor-sample-lab.html','取样台','information'],
+   'ai-reliability':[reliabilityHall?.station,'/information/ai-reliability-lab.html','AI 图签核对台','information']
  };
  const route=Object.hasOwn(routes,item.id)?routes[item.id]:null;
  const [station,href,label,hallId]=route||[],base=roomMap.get(hallId);
  if(!station||item.href!==href||!base||station.door!==base.door)return null;
- return {station,label,base,hallId,itemId:item.id};
+ if(item.id==='stir-dissolve'&&window.ScienceStirRouting?.matchesCatalog(item)!==true)return null;
+ const mathTool=item.id==='fraction-whole'?'fraction':item.id==='circle-roll'?'circle':item.id==='place-value'?'place-value':null;
+ if(mathTool){
+   if(!station.mathTools)return null;
+   if(mathTool==='place-value'){if(!placeValueAvailable(station))return null;}
+   else if(mathTool==='fraction'){
+     const f=campus?.mathFractionBench;
+     if(!f||!window.ScienceFractionControls||scene?.getObjectById(f.root.id)!==f.root)return null;
+   }else{
+     const c=campus?.mathToolDisplay?.canCircle?.()&&campus.mathToolDisplay.circle?.();
+     if(!c||!window.ScienceCircleHallView||scene?.getObjectById(c.root.id)!==c.root)return null;
+   }
+ }
+ return {station,label,base,hallId,itemId:item.id,...(mathTool?{mathTool}:{})};
 }
 function finderInstalled(station){
+ if(moonHall?.owns(station))return moonHall.healthy(station);
  return !!station?.anchor&&scene?.getObjectById(station.anchor.id)===station.anchor&&
     typeof station.createStage==='function'&&typeof station.createSession==='function'&&
     typeof station.createControls==='function';
 }
-let finderFailure=null;
+let finderFailure=null,crystalPlazaArrival=null;
 const finderSamePoint=(a,b,epsilon=1e-6)=>!!a&&!!b&&Math.hypot(a.x-b.x,a.z-b.z)<=epsilon;
 function finderFree(point,rects){
  return !!point&&Number.isFinite(point.x)&&Number.isFinite(point.z)&&
@@ -4970,19 +6009,275 @@ function* finderEntryProof(target,start){
  const end=yield* finderRouteProof(start,route,door.rects);
  return end&&roomReach(base,end)?{route,end}:null;
 }
+function finderPendulumTarget(target){
+ const hall=physicsPendulumHall;
+ return !!(target?.itemId==='pendulum-period'&&hall&&target.station===hall.station&&
+    target.base===roomMap.get('physics')&&target.station.door===target.base.door&&
+    hall.connected(target.base,target.station)&&hall.healthy(target.base,target.station));
+}
+function finderInclineTarget(target){
+ const hall=physicsInclineHall;
+ return !!(target?.itemId==='friction-observe'&&hall&&target.station===hall.station&&
+    target.base===roomMap.get('physics')&&target.station.door===target.base.door&&
+    hall.connected(target.base,target.station)&&hall.healthy(target.base,target.station));
+}
+function finderSoundTarget(target){
+ const hall=physicsSoundHall;
+ return !!(target?.itemId==='sound-wave'&&hall&&target.station===hall.station&&
+    target.base===roomMap.get('physics')&&target.station.door===target.base.door&&
+    hall.connected(target.base,target.station)&&hall.healthy(target.base,target.station));
+}
+function finderCartTarget(target){
+ const hall=physicsAccelerationHall;
+ return !!(target?.itemId==='newton-acceleration'&&hall&&target.station===hall.station&&
+    target.base===roomMap.get('physics')&&target.station.door===target.base.door&&
+    hall.mounted(target.station)&&hall.connected(target.base,target.station)&&hall.healthy(target.base,target.station));
+}
+function finderCollisionTarget(target){
+ const h=physicsCollisionHall,base=roomMap.get('physics');
+ return !!(target?.itemId==='cart-collision'&&h&&target.station===h.station&&target.base===base&&target.station.door===base?.door&&h.mounted(target.station)&&h.connected(base,target.station)&&h.healthy(base,target.station));
+}
+function finderLeafTarget(target){
+ const hall=biologyLeaf;
+ return !!(target?.itemId==='leaf-light'&&hall&&target.station===hall.station&&
+    target.base===roomMap.get('biology')&&target.station.door===target.base.door&&
+    hall.mounted(target.station)&&hall.connected(target.base,target.station)&&hall.healthy(target.base,target.station));
+}
+function finderCellTarget(target){
+ const hall=biologyCell;
+ return !!(target?.itemId==='plant-cell-model'&&hall&&target.station===hall.station&&
+    target.base===roomMap.get('biology')&&target.station.door===target.base.door&&
+    hall.mounted(target.base)&&hall.mounted(target.station)&&hall.healthy(target.base,target.station));
+}
+function finderReliabilityTarget(target){
+ const hall=reliabilityHall;
+ return !!(target?.itemId==='ai-reliability'&&hall&&target.station===hall.station&&
+    target.base===roomMap.get('information')&&target.station.door===target.base.door&&
+    hall.mounted(target.base)&&hall.mounted(target.station)&&hall.healthy(target.base,target.station));
+}
+function finderSeedTarget(target){
+ const from=target?.base,to=target?.station,routing=from?.scienceRouting;
+ return !!(target?.itemId==='seed-water'&&to&&to===seedHallStation&&seedRuntime?.station===to&&
+   from===roomMap.get('science')&&from.door===to.door&&routing&&routing===to.scienceRouting&&
+   routing.has(from)&&routing.has(to)&&routing.connected(from,to)&&finderInstalled(to));
+}
+function finderHeatTarget(target){
+ const from=target?.base,to=target?.station,routing=from?.scienceRouting;
+ if(!(target?.itemId==='heat-rail'&&to&&to===heatHallStation&&from===roomMap.get('science')&&
+   from.door===to.door&&routing&&routing===to.scienceRouting&&routing.has(from)&&routing.has(to)&&
+   routing.connected(from,to)&&finderInstalled(to)))return false;
+ const root=to.stationObject,model=to.createStage()?.root;
+ return !!root&&!!model&&model.parent===root&&scene?.getObjectById(root.id)===root&&
+   scene.getObjectById(model.id)===model&&worldVisible(root)&&worldVisible(model)&&(!to.stage||to.stage.root===model);
+}
+function finderForceTarget(target){
+ const from=target?.base,to=target?.station,routing=from?.scienceRouting,mount=forceViewport?.mount;
+ if(!(target?.itemId==='spring-force-read'&&to&&to===forceHallStation&&forceViewport?.station===to&&
+   from===roomMap.get('science')&&from.door===to.door&&routing&&routing===to.scienceRouting&&
+   routing.has(from)&&routing.has(to)&&routing.connected(from,to)&&finderInstalled(to)&&
+   mount&&window.ScienceForceMeterMount?.isCertified(mount)===true&&to.stationObject===mount.root&&
+   to.anchor===mount.anchor))return false;
+ const root=mount.root,model=mount.stage?.root;
+ return !!root&&!!model&&model.parent===root&&to.createStage()?.root===model&&
+   scene?.getObjectById(root.id)===root&&scene.getObjectById(model.id)===model&&
+   worldVisible(root)&&worldVisible(model)&&(!to.stage||to.stage.root===model);
+}
+function finderStirTarget(target){
+ const from=target?.base,to=target?.station,routing=from?.scienceRouting,x=stirRuntime,m=stirMount;
+ if(!(target?.itemId==='stir-dissolve'&&to&&to===stirStation&&x?.station===to&&x.mount===m&&
+   x.owner?.station===to&&typeof x.port?.getPresented==='function'&&
+   m&&window.ScienceStirDissolveMount?.isCertified(m)===true&&stirRoutes?.station===to&&
+   stirRoutes.lesson===window.ScienceStirRouting?.lesson&&stirRoutes.roster===routing&&
+   from===roomMap.get('science')&&from.door===to.door&&routing&&routing===to.scienceRouting&&
+   routing.has(from)&&routing.has(to)&&routing.connected(from,to)&&finderInstalled(to)&&
+   to.stationObject===m.root&&to.anchor===m.anchor))return false;
+ const root=m.root,model=m.stage?.root;
+ return !!root&&!!model&&model.parent===root&&to.createStage()?.root===model&&
+   scene?.getObjectById(root.id)===root&&scene.getObjectById(model.id)===model&&
+   worldVisible(root)&&worldVisible(model)&&(!to.stage||to.stage.root===model);
+}
+function finderSlitTarget(target){
+ const r=target?.station,x=opticalHall,s=x?.slit,h=s?.holder,m=s?.stage?.root,ui=s?.controls?.()?.element;
+ return !!(target?.itemId==='double-slit'&&r&&r===target.base&&r===roomMap.get('physics')&&r===x?.room&&
+   finderInstalled(r)&&s&&!s.active()&&!x.lab.active()&&h?.isGroup&&h.parent===null&&h.visible===false&&
+   m?.isGroup&&m.parent===h&&ui?.isConnected&&scene?.getObjectById(r.stage?.root?.id)===r.stage?.root&&
+   slitFinderLive(r.anchor)&&slitFinderLive(r.stage?.root)&&slitFinderParts(r).every(slitFinderLive));
+}
+function buoyancyPeerDonor(h){
+ return !!(h&&h.core===window.BuoyancyCore&&typeof window.BuoyancyStage?.buildApparatus==='function'&&
+   h.carrier?.parent===h.root&&h.model?.root?.parent===h.carrier&&
+   scene?.getObjectById(h.model.root.id)===h.model.root&&typeof h.requestBuoyancyFinder==='function');
+}
+function finderPressureTarget(target){
+ const from=target?.base,to=target?.station,h=physicsBuoyancy,root=h?.root;
+ return !!((target?.itemId==='liquid-pressure'||target?.itemId==='buoyancy-measure'&&buoyancyPeerDonor(h))&&h&&to===h.station&&from===roomMap.get('physics')&&
+   from.door===to.door&&window.PressureCore&&typeof window.PressureStage?.buildApparatus==='function'&&
+   finderInstalled(from)&&h.mounted(to)&&h.healthy(from,to)&&to.controls?.element?.isConnected&&root&&to.stage?.root===root&&
+   scene?.getObjectById(root.id)===root&&worldVisible(root));
+}
+// This is only the original porcelain seat, never authority to activate
+// either alternate model. The existing local catalogue action owns that.
+function finderPorcelainTarget(target){
+ const base=roomMap.get('chemistry'),to=weakAcidHall?.station;
+ return !!target&&((target.itemId==='solution-buffer'&&target.porcelainGuide==='acetate')||
+   (target.itemId==='reaction-rate'&&target.porcelainGuide==='rate')||(target.itemId==='solution-prepare'&&target.porcelainGuide==='salt'))&&
+   !!base&&!!to&&target.base===base&&target.station===to&&target.hallId==='chemistry'&&
+   !!leftPorcelain&&leftPorcelain.snapshot().phase==='idle'&&!leftPorcelain.blocksOld()&&
+   weakAcidMount?.healthy()===true&&weakAcidHall.connected(base,to)&&weakAcidHall.healthy(base,to)&&
+   finderInstalled(to)&&sharedChemTargetMounted(to);
+}
+// These two existing modes share the original series station, not another installed room.
+const circuitGuideId=id=>id==='transformer-turns'||id==='induction-direction';
+function finderTransformerTarget(target){
+ const r=target?.station,base=target?.base,c=physicsCircuit,model=c?.root,induction=target?.itemId==='induction-direction',entry=$(induction?'induction-hall-entry':'transformer-display-entry');
+ if(!(circuitGuideId(target?.itemId)&&base===roomMap.get('physics')&&r===c?.station&&model&&
+   (induction?inductionHall:transformerDisplay)&&entry?.isConnected&&!transformerDisplay?.blocks&&!inductionHall?.blocks&&
+   r.door===base.door&&c.connected(base,r)&&r.stationObject===model&&r.stage?.root===model&&
+   r.anchor?.parent===model&&scene?.getObjectById(model.id)===model&&worldVisible(model)&&finderInstalled(base)))return false;
+ const parts=['Original series board coordinate scale','Inset nonconductive board','S1 | original blade switch'];
+ return parts.every(name=>{const p=model.getObjectByName(name);return !!p&&scene.getObjectById(p.id)===p&&worldVisible(p);});
+}
+function transformerGuideRoute(target,from,at){
+ const to=target?.station;
+ if(!finderTransformerTarget(target)||!from||from===to||!physicsCircuit.connected(from,to)||from.door!==to.door||
+   !roomReach(from,at)||!roomReach(to,to.view)||from.door.classify(at)!=='inside'||from.door.classify(to.view)!=='inside')return null;
+ return [{...to.view}];
+}
+function canStartTransformerGuide(target,from,menu=false){
+ return from===physicalRoom&&!!transformerGuideRoute(target,from,pos)&&!document.hidden&&document.hasFocus?.()!==false&&
+   !lab.open&&(!busy()||menu&&directory.open)&&!$('destinations').open&&inRoom()&&!roomTransit&&!path.length&&
+   !drag&&!screenDrag&&!inspectionRoom&&!circuitInspect&&!circuitCompare?.blocks&&!slitHeldView()&&!opticalNearDraw&&
+   !(opticalOwns(from)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null))&&
+   !leftPorcelainInputOwned()&&!massBlocked()&&!crystalArea?.claimed()&&!thermalArea?.claimed()&&!!stirCanvasContext(renderer);
+}
+function startTransformerGuide(target,from,menu=false){
+ if(!canStartTransformerGuide(target,from,menu))return false;
+ const route=transformerGuideRoute(target,from,pos);
+ if(!route||!finderRouteCheck(pos,route,from.door.rects))return false;
+ deactivateRoom(false);stopRoute();roomTransit=true;
+ // This is purely a checked walk, still owned by the original optical room.
+ // Only the original near-peer conversion may seat the visitor at the series table.
+ return markFinderLeg(route,{...target,guideFrom:from},'transformer-seat');
+}
+function cancelTransformerGuide(){
+ if(circuitGuideId(path.finderJourney?.journey.itemId))cancelTravel();
+}
+addEventListener('blur',cancelTransformerGuide);
+addEventListener('pagehide',cancelTransformerGuide);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelTransformerGuide();});
+// Guide to the existing molecule bench only; the original massChoice and
+// fresh physical slot own any change of apparatus after deliberate selection.
+function finderMassGuideTarget(target){
+ const base=roomMap.get('chemistry'),h=moleculeHall,r=h?.station,router=r?.scienceRouting;
+ return !!(target?.massGuide&&target.itemId==='mass-conservation'&&base&&r&&target.base===base&&target.station===r&&target.hallId==='chemistry'&&
+   !!window.ScienceMassSlotAdapter&&!!window.SciencePhysicalSlotOwner&&!!window.ScienceMassHallVisit&&!!window.ScienceMassTableTrial&&!!window.MassCore&&!!window.MassStage&&
+   !massBlocked()&&!leftPorcelainInputOwned()&&!h.holding()&&!document.hidden&&document.hasFocus?.()!==false&&stirCanvasContext(renderer)&&
+   router&&base.scienceRouting===router&&r.scienceRouting===router&&router.has(base)&&router.has(r)&&router.connected(base,r)&&
+   finderInstalled(base)&&finderInstalled(r)&&sharedChemTargetMounted(r)&&h.table&&h.model?.parent===h.table&&
+   scene?.getObjectById(h.table.id)===h.table&&scene?.getObjectById(h.model.id)===h.model&&worldVisible(h.model));
+}
+function finderTargetMounted(target){
+ if(target?.itemId==='cart-collision')return finderCollisionTarget(target);
+ if(target?.itemId==='moon-phase')return moonHall?.target(target)===true;
+ if(target?.massGuide)return finderMassGuideTarget(target);
+ if(circuitGuideId(target?.itemId))return finderTransformerTarget(target);
+ if(target?.itemId===flowerFinderItem.id)return finderFlowerMounted(target);
+ if(target?.porcelainGuide)return finderPorcelainTarget(target);
+ if(target?.itemId==='liquid-pressure'||target?.itemId==='buoyancy-measure')return finderPressureTarget(target);
+ if(target?.itemId==='double-slit')return finderSlitTarget(target);
+ if(target?.itemId==='stir-dissolve')return finderStirTarget(target);
+ if(target?.itemId==='spring-force-read')return finderForceTarget(target);
+ if(target?.itemId==='heat-rail')return finderHeatTarget(target);
+ if(target?.itemId==='seed-water')return finderSeedTarget(target);
+ return finderPendulumTarget(target)||finderInclineTarget(target)||finderSoundTarget(target)||finderCartTarget(target)||
+    finderLeafTarget(target)||finderCellTarget(target)||finderReliabilityTarget(target)||finderInstalled(target?.station);
+}
 function* finderPeerProof(target,at){
+ if(target?.itemId==='cart-collision'){
+   if(!finderCollisionTarget(target)||!roomReach(target.base,at))return false;
+   const route=physicsCollisionHall.plan(target.base,target.station,at);
+   const end=route?.length&&(yield* finderRouteProof(at,route,target.base.door.rects));
+   return !!end&&roomReach(target.station,end);
+ }
+ if(target.itemId==='moon-phase'){
+   if(!moonHall?.target(target)||!roomReach(target.base,at))return false;
+   const route=moonHall.plan(target.base,target.station,at),end=route?.length&&(yield* finderRouteProof(at,route,target.base.door.rects));
+   return !!end&&roomReach(target.station,end);
+ }
+ if(circuitGuideId(target.itemId)){
+   const route=transformerGuideRoute(target,target.base,at);
+   const end=route&&(yield* finderRouteProof(at,route,target.base.door.rects));
+   return !!end&&roomReach(target.station,end);
+ }
  if(target.station===target.base)return true;
  const from=target.base,to=target.station;
- if(from.otherStation!==to||from.door!==to.door||!roomReach(from,at))return false;
- const route=from.globeTransfer?from.globeTransfer(at,to):
+ const weak=(target.itemId==='weak-acid-dilution'||finderPorcelainTarget(target))&&to===weakAcidHall?.station&&
+    weakAcidHall.connected(from,to)&&weakAcidHall.healthy(from,to);
+ const router=galvanicHall?.router;
+ const chemicalPeer=((target.itemId==='galvanic-cell'&&to===galvanicHall?.station)||
+    ((target.itemId==='molecule-shape'||finderMassGuideTarget(target))&&to===moleculeHall?.station))&&router&&
+    from.scienceRouting===router&&to.scienceRouting===router&&router.has(from)&&router.has(to)&&router.connected(from,to);
+ const sciencePeer=(target.itemId==='day-shadow'&&to===dayShadowBench?.station&&from.scienceRouting&&from.scienceRouting===to.scienceRouting)||finderSeedTarget(target)||finderStirTarget(target)||finderForceTarget(target)||finderHeatTarget(target);
+ const pressure=finderPressureTarget(target);
+ const pendulum=finderPendulumTarget(target),incline=finderInclineTarget(target),sound=finderSoundTarget(target),cart=finderCartTarget(target),
+   leaf=finderLeafTarget(target),cell=finderCellTarget(target),reliability=finderReliabilityTarget(target);
+ if((!weak&&!chemicalPeer&&!sciencePeer&&!pressure&&!pendulum&&!incline&&!sound&&!cart&&!leaf&&!cell&&!reliability&&from.otherStation!==to)||from.door!==to.door||!roomReach(from,at))return false;
+ const route=weak?weakAcidHall.plan(from,to,at):chemicalPeer?router.plan(from,to,at,roomReach):sciencePeer?from.scienceRouting.plan(from,to,at,roomReach):
+    pressure?physicsBuoyancy.plan(from,to,at):pendulum?physicsPendulumHall.plan(from,to,at):incline?physicsInclineHall.plan(from,to,at):
+    sound?physicsSoundHall.plan(from,to,at):cart?physicsAccelerationHall.plan(from,to,at):
+    leaf?biologyLeaf.plan(from,to,at):cell?biologyCell.plan(from,to,at):reliability?reliabilityHall.plan(from,to,at):from.globeTransfer?from.globeTransfer(at,to):
     [...(from.depart||[]),to.transfer,...(to.arrive||[]),to.view];
  const end=route?.length&&(yield* finderRouteProof(at,route,from.door.rects));
  return !!end&&roomReach(to,end);
 }
+// The mounted outdoor island is not a room or campus portal.
+function finderCrystalTarget(target){
+ const area=target?.outdoorCrystal,h=area?.island,site=window.ScienceCrystalIsland?.site,
+  m=h?.model?.root,plate=h?.label,ink=h?.furniture?.getObjectByName('Inlaid identification ink');
+ if(!(target?.itemId==='crystal-sharing'&&area&&area===crystalArea&&h&&site&&h.root?.parent===scene&&
+   h.root.position.x===site.x&&h.root.position.z===site.z&&m&&plate&&ink&&
+   [h.root,m,plate,ink].every(o=>scene?.getObjectById(o.id)===o&&worldVisible(o))&&h.bounds()))return false;
+ const b=h.collisionBounds(),rects=campus?.colliders;
+ return !!b&&Array.isArray(rects)&&rects.some(r=>['minX','maxX','minZ','maxZ'].every(k=>r[k]===b[k]));
+}
+function* finderCrystalExteriorProof(target,start){
+ if(!finderCrystalTarget(target))return null;
+ const site=window.ScienceCrystalIsland.site,goal={x:site.x-1.5,z:site.z+2.2};
+ const coarse=window.ScienceWalkRoutes.route(start,goal,campus.colliders,campus.bounds);
+ yield;
+ const route=Array.isArray(coarse)&&coarse.length?[...coarse,goal]:[goal];
+ const end=yield* finderRouteProof(start,route,campus.colliders);
+ return end&&finderSamePoint(end,goal)&&!finderSamePoint(start,goal,.061)?{route,end}:null;
+}
+function finderThermalTarget(target){
+ const area=target?.outdoorThermal;
+ return target?.itemId==='boiling-water'&&area&&area===thermalArea&&area.routeWitness();
+}
+function* finderThermalExteriorProof(target,start){
+ const witness=finderThermalTarget(target);
+ if(!witness)return null;
+ const goal=witness.goal,coarse=window.ScienceWalkRoutes.route(start,goal,campus.colliders,campus.bounds);
+ yield;
+ const route=Array.isArray(coarse)&&coarse.length?[...coarse,goal]:[goal];
+ const end=yield* finderRouteProof(start,route,campus.colliders);
+ return end&&finderSamePoint(end,goal)&&!finderSamePoint(start,goal,.061)?{route,end}:null;
+}
 function finderJourneyEligible(target){
+ if(moonHall?.blocks())return null;
+ if(target?.itemId==='moon-phase'&&(document.hasFocus?.()===false||!moonHall?.target(target)))return null;
+ if(target?.itemId===flowerFinderItem.id&&(!finderFlowerMounted(target)||document.hasFocus?.()===false||
+    lab.open||$('destinations').open||massBlocked()||leftPorcelainInputOwned()||crystalArea?.claimed()||thermalArea?.claimed()))return null;
+ const outdoor=target?.outdoorCrystal||target?.outdoorThermal;
+ if(outdoor){
+   if(!(target.outdoorCrystal?finderCrystalTarget(target):finderThermalTarget(target))||!campus||!renderer||!stirCanvasContext(renderer)||document.hidden||document.hasFocus?.()===false||
+      roomTransit||path.length||drag||screenDrag||inspectionRoom||seedActive()||lab.open||$('destinations').open||
+      massBlocked()||leftPorcelainInputOwned()||crystalArea.claimed()||thermalArea?.claimed()||
+      (finderFailure?.itemId===target.itemId&&finderFailure.from===physicalRoom&&finderSamePoint(finderFailure.pos,pos)))return null;
+   return outdoor;
+ }
  if(!target||!campus||!renderer||!stirCanvasContext(renderer)||document.hidden||
     roomTransit||path.length||drag||screenDrag||inspectionRoom||seedActive()||
-    !finderInstalled(target.base)||!finderInstalled(target.station)||
+    !finderInstalled(target.base)||!finderTargetMounted(target)||
     !sharedChemTargetMounted(target.base)||!sharedChemTargetMounted(target.station)||
     physicalRoom?.door===target.base.door||
     (finderFailure?.itemId===target.itemId&&finderFailure.from===physicalRoom&&
@@ -4991,9 +6286,10 @@ function finderJourneyEligible(target){
 }
 function finderJourneyPlan(target,cache){return finishFinderProof(finderJourneyProof(target,cache));}
 function* finderJourneyProof(target,cache){
- const portal=finderJourneyEligible(target);
- if(!portal)return null;
- let plan=cache?.get(target.hallId);
+ const offer=finderJourneyEligible(target),outdoor=target?.outdoorCrystal||target?.outdoorThermal,portal=outdoor?null:offer;
+ if(!offer)return null;
+ const cacheKey=outdoor?outdoor:target.hallId;
+ let plan=cache?.get(cacheKey);
  if(plan===undefined){
    let egress=cache?.egress;
    if(!egress){
@@ -5010,12 +6306,12 @@ function* finderJourneyProof(target,cache){
      if(cache)cache.egress=egress;
    }
    const {from,start,exit,end,proved}=egress;
-   const outer=proved&&(yield* finderExteriorProof({portal},end));
-   const entrance=outer&&(yield* finderEntryProof(target,outer.end));
-   plan=entrance?{from,start,portal,exit,outer,entrance}:null;
-   cache?.set(target.hallId,plan);
+   const outer=proved&&(outdoor?(target.outdoorThermal?(yield* finderThermalExteriorProof(target,end)):(yield* finderCrystalExteriorProof(target,end))):(yield* finderExteriorProof({portal},end)));
+   const entrance=!outdoor&&outer&&(yield* finderEntryProof(target,outer.end));
+   plan=outdoor?(outer?{from,start,exit,outer}:null):entrance?{from,start,portal,exit,outer,entrance}:null;
+   cache?.set(cacheKey,plan);
  }
- if(!plan||!(yield* finderPeerProof(target,plan.entrance.end)))return null;
+ if(!plan||!outdoor&&!(yield* finderPeerProof(target,plan.entrance.end)))return null;
  return {...target,...plan};
 }
 function markFinderLeg(route,journey,phase){
@@ -5035,6 +6331,12 @@ function startFinderEntrance(journey){
 }
 function startFinderExterior(journey){
  if(physicalRoom||!stirCanvasContext(renderer)||document.hidden)return false;
+ if(journey.outdoorCrystal||journey.outdoorThermal){
+   const thermal=!!journey.outdoorThermal,next=finishFinderProof(thermal?finderThermalExteriorProof(journey,pos):finderCrystalExteriorProof(journey,pos));
+   if(!next?.route.length)return false;
+   roomTransit=false;destination=null;
+   return markFinderLeg(next.route,journey,thermal?'thermal-court':'crystal-island');
+ }
  const next=finderExteriorPlan(journey,pos);
  if(!next)return false;
  if(!next.route.length)return startFinderEntrance(journey);
@@ -5063,7 +6365,7 @@ function haltFinderJourney(journey){
  finderFailure={itemId:journey.itemId,from:physicalRoom,pos:{...pos}};
  if(renderer&&!document.hidden&&!busy())openHall(hall,root);
 }
-function advanceFinderJourney(leg){
+function advanceFinderJourney(leg,t){
  const j=leg.journey;
  if(!finderSamePoint(pos,leg.goal,.061)||!stirCanvasContext(renderer)||document.hidden)return false;
  if(leg.phase==='exit'){
@@ -5071,31 +6373,254 @@ function advanceFinderJourney(leg){
    deactivateRoom(true);return startFinderExterior(j);
  }
  if(leg.phase==='outside')return startFinderEntrance(j);
+ if(leg.phase==='crystal-island')return queueCrystalPlazaArrival(j,t);
+ if(leg.phase==='transformer-seat'){
+   if(physicalRoom!==j.guideFrom||!finderTransformerTarget(j)||!roomTransit||busy()||document.hasFocus?.()===false||
+      !roomReach(j.station,pos)||physicsCircuit.near(physicalRoom,pos)!==j.station)return false;
+   roomTransit=false;
+   // Do not activate or queue a transformer mode here. The teacher now uses
+   // the original local entry button/finder, with its original draw authority.
+   return switchGeo(j.station);
+ }
+ if(leg.phase==='thermal-court'){
+   const witness=finderThermalTarget(j);
+   if(!witness||physicalRoom||roomTransit||path.length||busy()||document.hasFocus?.()===false||thermalArea.claimed()||
+      !finderSamePoint(pos,witness.goal,.061))return false;
+   const center=witness.aim,dx=pos.x-center.x,dz=pos.z-center.z;
+   if(Math.hypot(dx,dz)<.1)return false;
+   // Only aim the original walking eye. The ordinary thermal frame must
+   // itself expose a legitimate current readout before any near/record action.
+   yaw=Math.atan2(dx,dz);pitch=Math.atan2(center.y-1.65,Math.hypot(dx,dz));
+   return true;
+ }
  return false;
+}
+// The catalogue intent ends at the real near point. An ordinary current
+// walker draw must then produce the existing island receipt. No nearby
+// fake click or scene mode is substituted for that original first ray.
+function queueCrystalPlazaArrival(j,t){
+ if(!finderCrystalTarget(j)||physicalRoom||roomTransit||path.length||busy()||document.hasFocus?.()===false||document.hidden||!Number.isFinite(t))return false;
+ const center=j.outdoorCrystal.island.bounds().getCenter(new window.THREE.Vector3()),
+  dx=pos.x-center.x,dz=pos.z-center.z,gl=stirCanvasContext(renderer),frame=renderer?.info?.render?.frame;
+ if(!gl||!Number.isSafeInteger(frame)||!Number.isFinite(center.y)||Math.hypot(dx,dz)<.1)return false;
+ yaw=Math.atan2(dx,dz);pitch=Math.atan2(center.y-1.65,Math.hypot(dx,dz));
+ crystalPlazaArrival={j,t,renderer,scene,gl,frame,pos:{...pos},yaw,pitch};
+ return true;
+}
+// One short-lived observation of an actual crystal body primitive in this
+// original ordinary renderer call. A frame counter, a callback without a
+// draw, or a different object's triangles cannot supply the arrival.
+function watchCrystalPlazaArrival(a,display,origin,eye){
+ const gl=a?.gl,model=a?.j?.outdoorCrystal?.island?.model?.root,
+   w=gl?.drawingBufferWidth,h=gl?.drawingBufferHeight;
+ if(!a||!gl||display!==a.renderer||origin!==a.scene||eye!==camera||!model||!w||!h)return null;
+ let witnessed=false,closed=false,result=false;
+ // Temporarily observe the native primitive without retaining or replacing a
+ // foreign owner, and always restore the exact original property descriptor.
+ function borrow(owner,key,call){
+   const before=Object.getOwnPropertyDescriptor(owner,key),original=owner[key];
+   if(typeof original!=='function'||before&&!Object.hasOwn(before,'value'))return null;
+   const wrap=function(...args){return call(original,this,args);};
+   const desc=before?{...before,value:wrap}:{value:wrap,writable:true,configurable:true,enumerable:false};
+   try{Object.defineProperty(owner,key,desc);}catch(_){return null;}
+   return ()=>{
+     const d=Object.getOwnPropertyDescriptor(owner,key);
+     if(!d||d.value!==wrap||d.writable!==desc.writable||d.configurable!==desc.configurable||d.enumerable!==desc.enumerable)return false;
+     try{if(before)Object.defineProperty(owner,key,before);else delete owner[key];}catch(_){return false;}
+     return owner[key]===original;
+   };
+ }
+ function member(o){for(let n=o;n&&n!==origin;n=n.parent)if(n===model)return true;return false;}
+ function material(m){return m&&!Array.isArray(m)&&m.visible===true&&m.colorWrite===true&&m.depthWrite===true&&m.depthTest===true&&
+   m.opacity>0&&(!m.transparent||m.opacity>=.8)&&!m.wireframe;}
+ const restore=borrow(display,'renderBufferDirect',(direct,self,args)=>{
+   const [c,s,g,m,o,group]=args;
+   if(witnessed||self!==display||c!==eye||s!==origin||group!=null||!o?.isMesh||o.isInstancedMesh||
+     !['atom-shell','atom-cut-faces','coordination-center','coordination-neighbor'].includes(o.name)||
+     !member(o)||origin.getObjectById(o.id)!==o||!worldVisible(o)||o.geometry!==g||o.material!==m||!material(m))return Reflect.apply(direct,self,args);
+   const source=g.index??g.attributes?.position,total=source?.count,version=source?.version,
+     index=g.index,part=g.attributes?.position,partVersion=part?.version,world=o.matrixWorld.clone(),
+     oldTriangles=display.info?.render?.triangles;
+   if(!Number.isSafeInteger(total)||total<=0||total%3||!part||g.drawRange.start!==0||g.drawRange.count<total||
+      !Number.isSafeInteger(oldTriangles)||display.info?.render?.frame!==a.frame+1)return Reflect.apply(direct,self,args);
+   let calls=0,completed=0,valid=true,returned=false,value;
+   const key=index?'drawElements':'drawArrays';
+   const release=borrow(gl,key,(draw,owner,p)=>{
+     calls++;
+     try{
+       const bytes=index?.array?.BYTES_PER_ELEMENT,type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[bytes],
+        vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+       if(owner!==gl||p[0]!==gl.TRIANGLES||
+         (index?!(p.length===4&&p[1]===total&&type!==undefined&&p[2]===type&&p[3]===0):!(p.length===3&&p[1]===0&&p[2]===total))||
+         display.getContext?.()!==gl||gl.isContextLost?.()!==false||display.getRenderTarget?.()!==null||
+         gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isEnabled(gl.SCISSOR_TEST)||
+         !vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==w||vp[3]!==h||
+         !mask||mask.length!==4||!Array.from(mask).every(x=>x===true))valid=false;
+     }catch(_){valid=false;}
+     try{const r=Reflect.apply(draw,owner,p);completed++;return r;}catch(e){valid=false;throw e;}
+   });
+   if(!release)return Reflect.apply(direct,self,args);
+   try{value=Reflect.apply(direct,self,args);returned=true;}
+   finally{if(!release())valid=false;}
+   if(returned&&valid&&calls===1&&completed===1&&display.info?.render?.frame===a.frame+1&&
+      display.info.render.triangles-oldTriangles===total/3&&o.geometry===g&&o.material===m&&material(m)&&
+      source===(g.index??g.attributes.position)&&source.count===total&&source.version===version&&
+      g.index===index&&g.attributes.position===part&&part.version===partVersion&&g.drawRange.start===0&&g.drawRange.count>=total&&
+      worldVisible(o)&&member(o)&&origin.getObjectById(o.id)===o&&o.matrixWorld.equals(world))witnessed=true;
+   return value;
+ });
+ if(!restore)return null;
+ return ()=>{if(!closed){closed=true;result=restore()&&witnessed;}return result;};
+}
+function finishCrystalPlazaArrival(t,before,display,origin,eye,submitted){
+ const a=crystalPlazaArrival;crystalPlazaArrival=null;
+ if(!a||submitted!==true||a.t!==t||a.frame!==before||display!==a.renderer||origin!==a.scene||eye!==camera||
+   renderer!==a.renderer||scene!==a.scene||stirCanvasContext(renderer)!==a.gl||
+   renderer.info?.render?.frame!==before+1||!(renderer.info?.render?.triangles>0)||!finderCrystalTarget(a.j)||physicalRoom||roomTransit||path.length||
+   document.hidden||document.hasFocus?.()===false||busy()||$('destinations').open||drag||screenDrag||inspectionRoom||keys.size||
+   !finderSamePoint(pos,a.pos)||yaw!==a.yaw||pitch!==a.pitch)return;
+ if(!crystalArea.finderAvailable()||!crystalArea.requestFinder())haltFinderJourney(a.j);
+}
+// Selecting the mounted math tool enters its dedicated view. Do that only
+// after the ordinary arrival frame, not inside the walker render path.
+let mathFinderArrival=null;
+function queueMathFinderArrival(j,r){
+ if(!j.mathTool||r!==physicalRoom||!r.stage?.root||!r.session)return false;
+ const owner={room:r,tool:j.mathTool,stage:r.stage,session:r.session,state:r.session.getState(),
+   from:r.mathTool,scene,renderer,gl:stirCanvasContext(renderer),pos:{...pos},yaw,pitch,
+   frame:renderer?.info?.render?.frame};
+ if(!owner.gl||!Number.isSafeInteger(owner.frame))return false;
+ mathFinderArrival=owner;
+ requestAnimationFrame(()=>{
+   if(mathFinderArrival!==owner)return;
+   mathFinderArrival=null;
+   if(document.hidden||directory.open||lab.open||roomTransit||path.length||drag||screenDrag||inspectionRoom||
+      keys.size||physicalRoom!==r||!closeToBench()||r.stage!==owner.stage||r.session!==owner.session||
+      r.session.getState()!==owner.state||r.mathTool!==owner.from||renderer!==owner.renderer||scene!==owner.scene||
+      stirCanvasContext(renderer)!==owner.gl||!finderSamePoint(pos,owner.pos)||yaw!==owner.yaw||pitch!==owner.pitch||
+      !Number.isSafeInteger(renderer.info?.render?.frame)||renderer.info.render.frame<=owner.frame||!finderInstalled(r)||!worldVisible(r.stage.root))return;
+   if(!selectMathTool(r,owner.tool))openHall('math',root);
+ });
+ return true;
+}
+// Use the already mounted cell finder receipt after the exterior walk;
+ // the ordinary base hall has to present a real source frame first.
+let cellPlazaArrival=null;
+function queueCellPlazaArrival(j,r){
+ if(!finderCellTarget(j)||r!==physicalRoom||!r.stage?.root||!r.session)return false;
+ const surface=forceReadSurface(renderer),owner={r,j,scene,renderer,gl:surface?.gl,frame:surface?.frame,
+   source:r.stage.root,session:r.session,state:r.session.getState(),pos:{...pos},yaw,pitch};
+ if(!owner.gl||!Number.isSafeInteger(owner.frame))return false;
+ cellPlazaArrival=owner;
+ requestAnimationFrame(()=>{
+   if(cellPlazaArrival!==owner)return;
+   cellPlazaArrival=null;
+   const s=forceReadSurface(renderer);
+   if(document.hidden||busy()||roomTransit||path.length||drag||screenDrag||inspectionRoom||keys.size||
+      physicalRoom!==r||r.stage?.root!==owner.source||r.session!==owner.session||
+      r.session.getState()!==owner.state||scene!==owner.scene||renderer!==owner.renderer||
+      s?.gl!==owner.gl||!Number.isSafeInteger(s?.frame)||s.frame<=owner.frame||
+      !finderSamePoint(pos,owner.pos)||yaw!==owner.yaw||pitch!==owner.pitch||
+      !finderCellTarget(j)||!cellFinderSeat())return;
+   if(!cellFinderQueue())openHall('biology',root);
+ });
+ return true;
+}
+// A plaza arrival uses the original mounted reliability finder receipt
+// only after the source station has completed an ordinary frame.
+let reliabilityPlazaArrival=null;
+function queueReliabilityPlazaArrival(j,r){
+ if(!finderReliabilityTarget(j)||r!==physicalRoom||!r.stage?.root||!r.session)return false;
+ const surface=forceReadSurface(renderer),owner={r,j,scene,renderer,gl:surface?.gl,frame:surface?.frame,
+   source:r.stage.root,session:r.session,state:r.session.getState(),pos:{...pos},yaw,pitch};
+ if(!owner.gl||!Number.isSafeInteger(owner.frame))return false;
+ reliabilityPlazaArrival=owner;
+ requestAnimationFrame(()=>{
+   if(reliabilityPlazaArrival!==owner)return;
+   reliabilityPlazaArrival=null;
+   const s=forceReadSurface(renderer);
+   if(document.hidden||busy()||roomTransit||path.length||drag||screenDrag||inspectionRoom||keys.size||
+      physicalRoom!==r||r.stage?.root!==owner.source||r.session!==owner.session||
+      r.session.getState()!==owner.state||scene!==owner.scene||renderer!==owner.renderer||
+      s?.gl!==owner.gl||!Number.isSafeInteger(s?.frame)||s.frame<=owner.frame||
+      !finderSamePoint(pos,owner.pos)||yaw!==owner.yaw||pitch!==owner.pitch||
+      !finderReliabilityTarget(j)||!reliabilityFinderSeat())return;
+   if(!reliabilityFinderQueue(j.station))openHall('information',root);
+ });
+ return true;
+}
+// The cold-cup model is the existing mutually exclusive science desk.
+// Honor its old-mode finder receipt after ordinary arrival, never bypass it.
+let condensationPlazaArrival=null;
+function queueCondensationPlazaArrival(j,r){
+ const h=condensationHall;
+ if(j.itemId!=='condensation-cup'||!h||h.room!==r||r!==physicalRoom||!r.stage?.root||!r.session)return false;
+ const surface=forceReadSurface(renderer),owner={r,h,scene,renderer,gl:surface?.gl,frame:surface?.frame,
+   source:r.stage.root,session:r.session,state:r.session.getState(),pos:{...pos},yaw,pitch};
+ if(!owner.gl||!Number.isSafeInteger(owner.frame))return false;
+ condensationPlazaArrival=owner;
+ requestAnimationFrame(()=>{
+   if(condensationPlazaArrival!==owner)return;
+   condensationPlazaArrival=null;
+   const s=forceReadSurface(renderer);
+   if(document.hidden||busy()||roomTransit||path.length||drag||screenDrag||inspectionRoom||keys.size||
+      physicalRoom!==r||h!==condensationHall||h.room!==r||r.stage?.root!==owner.source||r.session!==owner.session||
+      r.session.getState()!==owner.state||scene!==owner.scene||renderer!==owner.renderer||
+      s?.gl!==owner.gl||!Number.isSafeInteger(s?.frame)||s.frame<=owner.frame||
+      !finderSamePoint(pos,owner.pos)||yaw!==owner.yaw||pitch!==owner.pitch)return;
+   if(h.mode==='cold'&&h.presented)return;
+   if(!h.finderAvailable()||!h.queueFinder())openHall('science',root);
+ });
+ return true;
 }
 function completeFinderJourney(leg,room){
  const j=leg.journey;
- if(!finderSamePoint(pos,leg.goal,.061)||!finderInstalled(room)||!roomReach(room,pos))return false;
+ if(!finderSamePoint(pos,leg.goal,.061)||!(room===j.station?finderTargetMounted(j):finderInstalled(room))||!roomReach(room,pos))return false;
  if(leg.phase==='peer')return room===j.station;
  if(leg.phase!=='entry'||room!==j.base)return false;
- if(j.station===room)return true;
+ if(circuitGuideId(j.itemId))return startTransformerGuide(j,room);
+ if(j.station===room&&j.itemId==='double-slit'){
+   // Guide only: the teacher must explicitly select the original seated
+   // catalogue action. Its fresh two-part frame lease remains unchanged.
+   if(!finderSlitTarget(j)||!slitFinderScope(room,false))return false;
+   openHall('physics',root);
+   if(!directory.open||lab.open)return false;
+   $('query').value='双缝干涉与波长';refreshMenu();
+   return true;
+ }
+ if(j.station===room)return j.mathTool?queueMathFinderArrival(j,room):j.itemId==='condensation-cup'?queueCondensationPlazaArrival(j,room):true;
+ if(j.itemId==='plant-cell-model')return queueCellPlazaArrival(j,room);
+ if(j.itemId==='ai-reliability')return queueReliabilityPlazaArrival(j,room);
+ const pressure=j.itemId==='liquid-pressure'||j.itemId==='buoyancy-measure',
+    fluidMode=j.itemId==='buoyancy-measure'?'buoyancy':true;
+ // Continue the explicit catalogue intent only from the established
+ // physical prism seat, through the same checked pressure-peer route.
+ if(pressure&&(!finderPressureTarget(j)||!pressurePeerFinderSeat(j.station,fluidMode)))return false;
  const next=planGeoSwitch(j.station,true);
  if(!next||!finderRouteCheck(pos,next.next,room.door.rects)||!switchGeo(j.station,true))return false;
+ if(pressure){
+   const trip=room.earthTrip;
+   if(!trip||trip.to!==j.station||trip.route!==path||trip.hull?.door!==room.door||trip.hull?.rects!==room.door.rects)return false;
+   // Original local shared-table arrival owns the requested donor.
+   trip.pressureFinder={renderer,scene,gl:stirCanvasContext(renderer),door:room.door,rects:room.door.rects,mode:fluidMode==='buoyancy'?'buoyancy':'pressure'};
+ }
  Object.defineProperty(path,'finderJourney',{value:{journey:j,phase:'peer',goal:{...path.at(-1)}},configurable:true});
  return true;
 }
 function mathLocalChoice(item){
  const r=roomMap.get('math');
- const which=item.id==='fraction-whole'&&item.href==='/primary/fraction-lab.html'?'fraction':
+ const which=item.id==='place-value'&&item.href==='/primary/place-value-lab.html'?'place-value':
+   item.id==='fraction-whole'&&item.href==='/primary/fraction-lab.html'?'fraction':
    item.id==='cube-net-fold'&&item.href==='/primary/cube-net-lab.html'?'cube':
    item.id==='circle-roll'&&item.href==='/primary/circle-roll-lab.html'?'circle':null;
  if(!which||!r?.mathTools||r!==physicalRoom||!inRoom()||!closeToBench()||document.hidden||roomTransit||path.length||drag||screenDrag||inspectionRoom||
    !stirCanvasContext(renderer)||!r.session||!r.stage?.root||scene?.getObjectById(r.stage.root.id)!==r.stage.root||!worldVisible(r.stage.root))return null;
+ if(which==='place-value'&&!placeValueAvailable(r))return null;
  if(which==='cube'&&r.mathTool==='cube')return null; // original fixed route
  const stage=campus.mathFractionBench;
  if(which==='fraction'&&(!stage||!window.ScienceFractionControls||scene?.getObjectById(stage.root.id)!==stage.root))return null;
  if(which==='circle'){const cb=campus.mathToolDisplay?.canCircle?.()&&campus.mathToolDisplay.circle?.();if(!window.ScienceCircleHallView||!cb||scene?.getObjectById(cb.root.id)!==cb.root)return null;}
- return {station:r,label:which==='fraction'?'分数条':which==='circle'?'车轮滚动':'立方体折叠',here:true,mathTool:which};
+ return {station:r,label:which==='place-value'?'小棒位值':which==='fraction'?'分数条':which==='circle'?'车轮滚动':'立方体折叠',here:true,mathTool:which};
 }
 function chemistryGalvanicChoice(item){
  const r=galvanicHall?.station,from=physicalRoom;
@@ -5383,7 +6908,15 @@ function dcSeriesFinderChoice(item){
  return {station:r,label:'馆内串联演示',here:true,dcSeriesMode:true,ariaLabel:'返回原串联台演示；完整串并联和自由接线请打开独立教具'};
 }
 function hallFinderChoice(item,cache,allowJourney=true){
- if(item.id==='double-slit'&&item.href==='/optical/double-slit-lab.html'&&slitFinderScope(opticalHall?.room,null))
+ if(moonHall?.owns(physicalRoom)&&!moonHall.blocks()&&moonHall.canRoute()&&inRoom()&&closeToBench()&&!roomTransit&&!path.length&&!drag&&!screenDrag&&!inspectionRoom){
+   const target=finderTarget(item);
+   if(target&&moonHall.peers(target.station)){
+     if(target.station===physicalRoom)return {station:physicalRoom,label:'月相台',here:true};
+     if(moonHall.connected(physicalRoom,target.station)&&planGeoSwitch(target.station,true,true))return {station:target.station,label:target.label};
+   }
+ }
+ if(item.id==='double-slit'&&item.href==='/optical/double-slit-lab.html'&&
+    finderSlitTarget({itemId:item.id,station:opticalHall?.room,base:roomMap.get('physics')})&&slitFinderScope(opticalHall?.room,null))
    return {station:opticalHall.room,label:'双缝干涉',here:true,slitMode:true,ariaLabel:'在当前物理馆原三棱镜实验台切换并操作双缝干涉'};
  const reliability=reliabilityFinderChoice(item);if(reliability)return reliability;
  const optical=opticalFinderChoice(item);if(optical)return optical;
@@ -5402,13 +6935,35 @@ function hallFinderChoice(item,cache,allowJourney=true){
  const pendulum=physicsPendulumChoice(item);if(pendulum)return pendulum;
  const leaf=leafFinderChoice(item);if(leaf)return leaf;
  const cart=physicsAccelerationChoice(item);if(cart)return cart;
+ if(item.id==='cart-collision'&&item.href==='/motion/cart-collision-lab.html'){
+   const target=finderTarget(item),from=physicalRoom,to=target?.station;
+   if(to&&from?.door===to.door){
+     if(!finderCollisionTarget(target)||!inRoom()||!closeToBench()||roomTransit||path.length||drag||screenDrag||inspectionRoom||document.hidden||physicsCollisionHall.blocksCanvas()||!stirCanvasContext(renderer))return null;
+     if(from===to)return {station:to,label:'双车碰撞实验台',here:true};
+     return planGeoSwitch(to,true,true)?{station:to,label:'双车碰撞实验台'}:null;
+   }
+ }
  const dc=dcSeriesFinderChoice(item);if(dc)return dc;
  if(item.id==='transformer-turns'&&item.href==='/electromagnetism/transformer-turns-lab.html'&&transformerDisplay?.finderAvailable())
    return {station:physicsCircuit.station,label:'变压器',here:true,transformerMode:true,ariaLabel:'在当前物理馆原电路实验台观察变压器'};
+ if(item.id==='transformer-turns'&&item.href==='/electromagnetism/transformer-turns-lab.html'){
+   const guide=finderTarget(item),from=physicalRoom;
+   if(canStartTransformerGuide(guide,from,true)&&finderRouteCheck(pos,transformerGuideRoute(guide,from,pos),from.door.rects))
+     return {station:guide.station,label:'原串联台',transformerGuide:guide};
+ }
  if(item.id==='induction-direction'&&item.href==='/electromagnetism/induction-lab.html'&&inductionHall?.finderAvailable())
    return {station:physicsCircuit.station,label:'磁铁与线圈',here:true,inductionMode:true,ariaLabel:'在当前物理馆原电路实验台操作磁铁和线圈'};
+ if(item.id==='induction-direction'&&item.href==='/electromagnetism/induction-lab.html'){
+   const guide=finderTarget(item),from=physicalRoom;
+   if(from===guide?.station)return null;
+   if(canStartTransformerGuide(guide,from,true)&&finderRouteCheck(pos,transformerGuideRoute(guide,from,pos),from.door.rects))
+     return {station:guide.station,label:'原串联台',transformerGuide:guide};
+ }
  if(item.id==='buoyancy-measure'&&item.href==='/fluids/buoyancy-lab.html'&&physicsBuoyancy?.buoyancyFinderAvailable())
    return {station:physicsBuoyancy.station,label:'浮力',here:true,buoyancyMode:true,ariaLabel:'在当前物理馆同一实验台操作测力计探究浮力'};
+ if(item.id==='buoyancy-measure'&&item.href==='/fluids/buoyancy-lab.html'&&physicsBuoyancy?.station&&
+    planGeoSwitch(physicsBuoyancy.station,true,true,'buoyancy'))
+   return {station:physicsBuoyancy.station,label:'浮力',pressurePeer:'buoyancy',ariaLabel:'沿馆内原路线前往同一实验台并在到达后使用测力计探究浮力'};
  if(item.id==='liquid-pressure'&&item.href==='/fluids/pressure-lab.html'&&physicsBuoyancy?.pressureFinderAvailable())
    return {station:physicsBuoyancy.station,label:'静水压强',here:true,pressureMode:true,ariaLabel:'在当前物理馆浮力实验台切换静水压强装置'};
  if(item.id==='liquid-pressure'&&item.href==='/fluids/pressure-lab.html'&&physicsBuoyancy?.station&&
@@ -5419,7 +6974,25 @@ function hallFinderChoice(item,cache,allowJourney=true){
  if(established)return established;
  const target=finderTarget(item);
  if(!target)return null;
+ if(target.outdoorCrystal||target.outdoorThermal){
+   if(!allowJourney)return null;
+   const journey=finderJourneyPlan(target,cache);
+   return journey?{station:null,label:target.label,journey}:null;
+ }
  const from=physicalRoom;
+ if(target.massGuide&&from?.door===target.station.door){
+   if(from===target.station||!finderMassGuideTarget(target)||roomTransit||path.length||drag||screenDrag||inspectionRoom||!inRoom()||!closeToBench()||
+      from.controls?.element.hidden!==false||!from.session||!from.stage?.root||scene?.getObjectById(from.stage.root.id)!==from.stage.root||!worldVisible(from.stage.root))return null;
+   return planGeoSwitch(target.station,true,true)?{station:target.station,label:target.label,massGuide:true}:null;
+ }
+ // Local porcelain actions still require their original seated guard.
+ // A different physical seat may only guide toward that existing bench.
+ if(target.porcelainGuide&&from?.door===target.station.door){
+   if(from===target.station||!finderPorcelainTarget(target)||!weakAcidHall.canRoute(true))return null;
+   return planGeoSwitch(target.station,true,true)?{station:target.station,label:target.label,porcelainGuide:target.porcelainGuide}:null;
+ }
+ // A local math mode must qualify through its dedicated native control.
+ if((target.mathTool||item.id==='liquid-pressure'||item.id==='buoyancy-measure'||item.id==='double-slit'||item.id==='stir-dissolve'||item.id==='spring-force-read'||item.id==='heat-rail'||item.id==='pendulum-period'||item.id==='friction-observe'||item.id==='sound-wave'||cartFinderCatalog(item)||leafFinderCatalog(item)||cellFinderCatalog(item))&&from?.door===target.station.door)return null;
  if(!from||from.door!==target.station.door){
    if(!allowJourney)return null;
    const journey=finderJourneyPlan(target,cache);
@@ -5434,10 +7007,27 @@ function hallFinderChoice(item,cache,allowJourney=true){
  return planGeoSwitch(target.station,true,true)?{station:target.station,label:target.label}:null;
 }
 function finderNativeButton(item,choice,standalone){
- const go=element('button',choice.nativeLabel??(choice.dcSeriesMode?'馆内串联演示':choice.cartModel?(choice.here?'馆内单车对照':'前往馆内对照'):(choice.crystalMode||choice.thermalMode)?'就地近看':choice.here?'馆内操作':choice.journey?'前往'+choice.journey.portal.label:'前往馆内'+choice.label));
+ const flower=item===flowerFinderItem;
+ if(moonHall?.matches(item))choice={...choice,nativeLabel:choice.here?'返回月相台':'前往月相台',ariaLabel:choice.here?'返回当前地理馆月相台，实际观察后再近读':'沿已核真实路线前往地理馆月相台，到台后选择观察月相'};
+ if(item.id==='cart-collision'&&item.href==='/motion/cart-collision-lab.html')choice={...choice,nativeLabel:choice.here?'返回双车实验台':'前往双车实验台，到台操作',ariaLabel:'沿真实馆内路径到双车实体实验台，到达后主动近看操作'};
+ if(choice.massGuide||choice.journey?.massGuide)choice={...choice,nativeLabel:'前往原分子木台，到台再选',ariaLabel:'沿原路线前往化学馆分子木台，到达后再选择质量守恒的本地操作'};
+ const porcelainGuide=choice.porcelainGuide||choice.journey?.porcelainGuide;
+ if(porcelainGuide)choice={...choice,nativeLabel:'走到原瓷台，到台再选',
+   ariaLabel:'沿原路线前往化学馆弱酸瓷台，到达后再选择'+(porcelainGuide==='acetate'?'酸碱平衡':porcelainGuide==='rate'?'反应速率':'盐水配制')+'的本地操作'};
+ const slitGuide=choice.journey&&item.id==='double-slit'&&item.href==='/optical/double-slit-lab.html';
+ const crystalTrip=choice.journey?.outdoorCrystal&&item.id==='crystal-sharing'&&item.href==='/exhibits/crystals.html';
+ const thermalTrip=choice.journey?.outdoorThermal&&item.id==='boiling-water'&&item.href==='/thermal/boiling-water-lab.html';
+ const transformerGuide=item.id==='transformer-turns'&&item.href==='/electromagnetism/transformer-turns-lab.html'&&
+   (choice.transformerGuide||choice.journey);
+ const inductionGuide=item.id==='induction-direction'&&item.href==='/electromagnetism/induction-lab.html'&&
+   (choice.transformerGuide||choice.journey);
+ if(inductionGuide)choice={...choice,nativeLabel:'前往串联台，到台选电磁感应',ariaLabel:'前往原物理馆串联台，到达后再选择磁铁与线圈'};
+ const go=element('button',flower?(choice.here?'返回花台':'前往花台'):choice.nativeLabel??(transformerGuide?'前往串联台，到台选变压器':thermalTrip?'走到室外热学台':crystalTrip?'前往晶胞岛':slitGuide?'前往物理馆，到台选双缝':choice.dcSeriesMode?'馆内串联演示':choice.cartModel?(choice.here?'馆内单车对照':'前往馆内对照'):(choice.crystalMode||choice.thermalMode)?'就地近看':choice.here?'馆内操作':choice.journey?'前往'+choice.journey.portal.label:'前往馆内'+choice.label));
  go.type='button';go.dataset.scienceFinder=item.id;
  if(choice.here&&scienceHereCatalog(item,choice.station))go.setAttribute('data-science-here','true');
- go.setAttribute('aria-label',choice.ariaLabel??go.textContent+'：'+item.title);
+ go.setAttribute('aria-label',flower?(choice.here?'返回当前实际芸薹花模型':'沿已核原步行路线前往生物馆芸薹花模型'):choice.ariaLabel??(transformerGuide?'前往原物理馆串联台，到达后再选择观察变压器':thermalTrip?'走到原室外热学台，实际到达后可近看水的沸腾模型':crystalTrip?'前往原室外晶胞岛，实际到达后近观模型':slitGuide?'前往物理馆原三棱镜台，到达后再选择双缝馆内操作':choice.journey&&item.id==='molecule-shape'?
+   '前往化学馆观察 H₂O 与 CO₂（完整构型仍可打开独立教具）':choice.journey&&cartFinderCatalog(item)?
+   '前往物理馆原单车对照实验台（完整实验可打开独立教具）':go.textContent+'：'+item.title));
  go.addEventListener('click',()=>requestScienceFinderWalk(item,go,standalone));
  return go;
 }
@@ -5449,7 +7039,7 @@ function finderGeometryStamp(){
  const room=r=>r?[point(r.view),points(r.approach),points(r.depart),point(r.transfer),points(r.arrive)]:null;
  return JSON.stringify([campus?.bounds,rects(campus?.colliders),rects(physicalRoom?.door.rects),
    (campus?.portals??[]).map(p=>[p.id,p.label,p.x,p.z,p.normalX,p.normalZ,p.accessible,p.enabled,p.disabled]),
-   [...roomMap.values()].map(r=>[r.door.releaseZ,rects(r.door.rects),room(r),room(r.otherStation)])]);
+   [...roomMap.values()].map(r=>[r.door.releaseZ,rects(r.door.rects),room(r),room(r.otherStation)]),moonHall?.stamp()??null]);
 }
 function finderPreviewScope(){
  return {renderer,scene,campus,gl:stirCanvasContext(renderer),geometry:finderGeometryStamp(),from:physicalRoom,hull:physicalRoom?.door.rects,outer:campus?.colliders,bounds:campus?.bounds,
@@ -5477,7 +7067,7 @@ function retireFinderPreview(drop=true){
        row.btn.focus({preventScroll:true});
      row.go.remove();row.go=null;
    }
-   row.slot.setAttribute('aria-hidden','true');
+   if(row.nativeOnly)flowerFinderStatus(row);else row.slot.setAttribute('aria-hidden','true');
  }
  if(drop)finderPreview=null;
 }
@@ -5491,8 +7081,9 @@ function finderPreviewStep(job,ticket){
    retireFinderPreview(false);return;
  }
  if(!job.work){
-   const target=finderTarget(row.item),portal=finderJourneyEligible(target);
-   if(!portal||portal.label!==row.portalLabel)job.index++;
+   const target=finderTarget(row.item),offer=finderJourneyEligible(target);
+   const label=target?.outdoorCrystal||target?.outdoorThermal?target.label:offer?.label;
+   if(!offer||label!==row.portalLabel){if(row.nativeOnly)flowerFinderStatus(row);job.index++;}
    else job.work=finderJourneyProof(target,job.cache);
  }
  if(job.work){
@@ -5500,10 +7091,10 @@ function finderPreviewStep(job,ticket){
    if(!finderPreviewValid(job)){retireFinderPreview(false);return;}
    if(result.done){
      const journey=result.value;
-     if(journey&&finderJourneyEligible(journey)===journey.portal&&row.slot.isConnected&&row.btn.isConnected){
+     if(journey&&finderJourneyEligible(journey)===(journey.outdoorCrystal||journey.outdoorThermal||journey.portal)&&row.slot.isConnected&&row.btn.isConnected){
        row.go=finderNativeButton(row.item,{station:journey.station,label:journey.label,journey},row.btn);
-       row.slot.removeAttribute('aria-hidden');row.slot.append(row.go);
-     }
+       row.slot.removeAttribute('aria-hidden');if(row.nativeOnly)row.slot.replaceChildren(row.go);else row.slot.append(row.go);
+     }else if(row.nativeOnly)flowerFinderStatus(row);
      job.work=null;job.index++;
    }
  }
@@ -5532,11 +7123,45 @@ function scheduleFinderPreview(rows){
 }
 function requestScienceFinderWalk(item,trigger,standalone){
  if(!directory.open||lab.open||!trigger.isConnected||!$('entries').contains(trigger))return;
+ if(item===flowerFinderItem&&(trigger.hidden||trigger.disabled||trigger.dataset.scienceFinder!==item.id||
+    !flowerFinderSearch(hall,Number($('grade').value),$('query').value)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))){
+   const p=trigger.parentElement;if(p&&!trigger.hidden){trigger.remove();p.append(element('small','当前无法前往'));}
+   standalone.focus({preventScroll:true});return;
+ }
  // Re-check the exact mounted apparatus or collision route before closing.
  const choice=hallFinderChoice(item);
- if(!choice||(!choice.cellMode&&!choice.reliabilityMode&&!choice.here&&!(choice.journey?startFinderJourney(choice.journey):switchGeo(choice.station,true,true,choice.pressurePeer===true,choice.leafPeer===true)))){
-   trigger.hidden=true;
+ if(choice?.transformerGuide){
+   if(!startTransformerGuide(choice.transformerGuide,physicalRoom,true)){trigger.hidden=true;standalone.focus({preventScroll:true});return;}
+   prevFocus=root;directory.close();root.focus({preventScroll:true});return;
+ }
+ if(!choice||(!choice.cellMode&&!choice.reliabilityMode&&!choice.here&&!(choice.journey?startFinderJourney(choice.journey):switchGeo(choice.station,true,true,choice.pressurePeer==='buoyancy'?'buoyancy':choice.pressurePeer===true,choice.leafPeer===true)))){
+   if(item===flowerFinderItem){
+     const p=trigger.parentElement;if(p){trigger.remove();p.append(element('small','当前无法前往'));}
+   }else trigger.hidden=true;
    standalone.focus({preventScroll:true});return;
+ }
+ if(choice.massGuide&&!choice.here&&!choice.journey){
+   const target=finderTarget(item),from=physicalRoom;
+   if(!target||!path.length||from?.earthTrip?.to!==target.station){
+     if(path.length)cancelTravel();trigger.hidden=true;standalone.focus({preventScroll:true});return;
+   }
+   Object.defineProperty(path,'finderJourney',{value:{journey:target,phase:'peer',goal:{...path.at(-1)}},configurable:true});
+ }
+ if(moonHall?.matches(item)&&!choice.here&&!choice.journey){
+   const target=finderTarget(item),from=physicalRoom;
+   if(!target||!path.length||from?.earthTrip?.to!==target.station){
+     if(path.length)cancelTravel();trigger.hidden=true;standalone.focus({preventScroll:true});return;
+   }
+   Object.defineProperty(path,'finderJourney',{value:{journey:target,phase:'peer',goal:{...path.at(-1)}},configurable:true});
+ }
+ if(item===flowerFinderItem&&!choice.here&&!choice.journey){
+   // Retain the original local route array and its handoff/collision owner.
+   // Only brand it for the same mounted-target check and peer-arrival proof.
+   const target=flowerFinderTarget(item),from=physicalRoom;
+   if(!target||!path.length||from?.earthTrip?.to!==target.station){
+     if(path.length)cancelTravel();trigger.hidden=true;standalone.focus({preventScroll:true});return;
+   }
+   Object.defineProperty(path,'finderJourney',{value:{journey:target,phase:'peer',goal:{...path.at(-1)}},configurable:true});
  }
  if(choice.slitMode){
    if(!queueSlitFinder(choice.station)){trigger.hidden=true;standalone.focus({preventScroll:true});return;}
@@ -5569,6 +7194,25 @@ function setClearQueryOffer(offer){
  clear.hidden=!offer;
  return !!offer;
 }
+function flowerFinderStatus(row,message='当前无法前往'){
+ row.slot.replaceChildren(element('small',message));row.slot.removeAttribute('aria-hidden');
+}
+function appendFlowerFinderRow(body,finderRows,target){
+ const item=flowerFinderItem,tile=element('article'),left=element('div'),title=element('strong',item.title);
+ tile.className='entry';tile.setAttribute('data-native-flower','true');title.tabIndex=-1;
+ title.setAttribute('aria-label',item.title+'，'+item.boundary);title.title=item.boundary;
+ left.append(title,element('small','初中生物 · 馆内观察（花瓣拆装）'));
+ const actions=element('div');actions.className='science-finder-actions';
+ const choice=target&&hallFinderChoice(item,null,false),preview=choice?null:finderJourneyEligible(target);
+ if(choice)actions.append(finderNativeButton(item,choice,title));
+ else{
+  const slot=element('span');slot.className='science-finder-route-slot';
+  const row={item,slot,btn:title,portalLabel:preview?.label,go:null,nativeOnly:true};
+  flowerFinderStatus(row,preview?'核验馆内路线…':'当前无法前往');actions.append(slot);
+  if(preview)finderRows.push(row);
+ }
+ tile.append(left,actions);body.append(tile);
+}
 function refreshMenu(){
  retireFinderPreview();
  if(!catalog||!index){setClearQueryOffer(null);$('count').textContent='目录暂未载入，请从原广场打开。';return;}
@@ -5579,12 +7223,14 @@ function refreshMenu(){
    const scoped=(item.placements?.length?item.placements:[item]).filter(p=>!hall||p.subject===hall);
    return {item,placement:scoped.length===1?scoped[0]:null};
  });
+ const nativeFlower=!queryComposing&&flowerFinderSearch(hall,Number(grade),query);
+ const nativeFlowerTarget=nativeFlower?flowerFinderTarget(flowerFinderItem,true):null;
  $('hall-title').textContent=hall?((catalog.subjects.find(s=>s.id===hall)?.label||'学科')+'馆'):'全部教具';
- const count=rows.length+' 个可操作教具';
+ const count=nativeFlower?(rows.length?rows.length+' 个独立教具 · ':'')+'1 个馆内条目':rows.length+' 个可操作教具';
  if($('count').textContent!==count)$('count').textContent=count;
  const body=document.createDocumentFragment(),finderRows=[];
- const canClear=setClearQueryOffer(!queryComposing&&!rows.length&&query.trim()?{query,grade,hall}:null);
- if(!rows.length){
+ const canClear=setClearQueryOffer(!nativeFlower&&!queryComposing&&!rows.length&&query.trim()?{query,grade,hall}:null);
+ if(!rows.length&&!nativeFlower){
    const text=canClear||queryComposing?'没有匹配的教具。':query.trim()?'没有匹配的教具。换个年级或清空搜索试试。':'没有匹配的教具。试试调整学科或年级。';
    const msg=element('p',text);msg.className='empty';body.append(msg);
  }
@@ -5607,18 +7253,21 @@ function refreshMenu(){
      btn.className='science-finder-standalone';
      if(choice)actions.append(finderNativeButton(item,choice,btn));
      else{
-       const slot=element('span'),ghost=element('span','前往'+preview.label);
+       const previewLabel=target?.outdoorCrystal||target?.outdoorThermal?target.label:preview.label,slot=element('span'),ghost=element('span',(target?.outdoorThermal?'走到':'前往')+previewLabel);
        slot.className='science-finder-route-slot';ghost.className='science-finder-route-ghost';
        slot.setAttribute('aria-hidden','true');ghost.setAttribute('aria-hidden','true');slot.append(ghost);actions.append(slot);
-       finderRows.push({item,slot,btn,portalLabel:preview.label,go:null});
+       finderRows.push({item,slot,btn,portalLabel:previewLabel,go:null});
      }
      actions.append(btn);tile.append(left,actions);
    }else tile.append(left,btn);
    body.append(tile);
  }
+ if(nativeFlower)appendFlowerFinderRow(body,finderRows,nativeFlowerTarget);
  $('entries').replaceChildren(body);scheduleFinderPreview(finderRows);
 }
 function openHall(id,trigger){
+ if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();return;}
+ if(moonHall?.active())moonHall.depart();
  if(microscopeNear?.owns(physicalRoom))microscopeNear.park('directory');
  if(microscopeInspection?.blocks())microscopeInspection.park('directory');
  if(circuitCompare?.active){circuitCompare.close("返回原台",true);return;}
@@ -5758,10 +7407,11 @@ $('destinations').addEventListener('focusout',e=>{
  // A null target can precede a real pointer click, not a Tab exit.
  if(menu.open&&e.relatedTarget&&!menu.contains(e.relatedTarget))menu.open=false;
 });
-$('destinations').addEventListener('toggle',()=>{if($('destinations').open){if(microscopeNear?.owns(physicalRoom))microscopeNear.park('destinations');microscopeInspection?.park('destinations');if(circuitCompare?.active){circuitCompare.close('返回原台');$('destinations').open=false;return;}retireSlitFinder();cancelOpticalFinder();if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);if(leftPorcelainInputOwned()){leftPorcelainStop('destinations');$('destinations').open=false;return;}if(massBlocked())massStop('destinations');cancelStir('destinations');inductionHall?.deactivate();if(crystalArea?.claimed()){$('destinations').open=false;crystalArea.back();}}});
-$('enter-hall').onclick=e=>{if(microscopeNear?.blocksCanvas(physicalRoom)){microscopeNear.park('interact');return;}if(!path.length&&!seedActive()&&!stirViewActive()&&!heatInspection()?.active()&&!forceInspection()?.active()&&!inspectionRoom?.titrationReading&&!titrationImageOnCanvas&&!(physicalRoom?.labName==='过滤'&&(inspectionRoom?.filterLooking||opticalBenchImageOnCanvas))&&!digestiveBolusHeld())interact(e.currentTarget);};
+$('destinations').addEventListener('toggle',()=>{if($('destinations').open){if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();$('destinations').open=false;return;}if(microscopeNear?.owns(physicalRoom))microscopeNear.park('destinations');microscopeInspection?.park('destinations');if(circuitCompare?.active){circuitCompare.close('返回原台');$('destinations').open=false;return;}retireSlitFinder();cancelOpticalFinder();if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);if(leftPorcelainInputOwned()){leftPorcelainStop('destinations');$('destinations').open=false;return;}if(massBlocked())massStop('destinations');cancelStir('destinations');inductionHall?.deactivate();if(crystalArea?.claimed()){$('destinations').open=false;crystalArea.back();}}});
+$('enter-hall').onclick=e=>{if(jointLookActionClick(e.currentTarget))return;if(microscopeNear?.blocksCanvas(physicalRoom)){microscopeNear.park('interact');return;}if(!path.length&&!seedActive()&&!stirViewActive()&&!heatInspection()?.active()&&!forceInspection()?.active()&&!inspectionRoom?.titrationReading&&!titrationImageOnCanvas&&!(physicalRoom?.labName==='过滤'&&(inspectionRoom?.filterLooking||opticalBenchImageOnCanvas))&&!digestiveBolusHeld())interact(e.currentTarget);};
 $('stop-travel').onclick=()=>{if(crystalArea?.claimed()){crystalArea.back();root.focus({preventScroll:true});return;}if(thermalArea?.claimed()){thermalArea.back();root.focus({preventScroll:true});return;}if(cancelTravel())root.focus({preventScroll:true});};
 function reset(){
+ if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();return;}
  reliabilityFinderCancel();
  cancelCellFinderTrip();
  if(leftPorcelainInputOwned()){leftPorcelainStop('reset');return;}
@@ -5779,6 +7429,7 @@ $('reset').onclick=()=>{reset();root.focus({preventScroll:true});};
 const motion=window.ScienceWalkMotion, greenhouseArrivalFov=86;
 const actionKeys=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','shift','e','home']);
 function plan(goal,portal=null){
+ if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();return;}
  if(microscopeNear?.blocksCanvas(physicalRoom)){microscopeNear.park('travel');return;}
  if(microscopeInspection?.blocks()){microscopeInspection.park('travel');return;}
  if(leftPorcelainInputOwned()){leftPorcelainStop('plan');return;}
@@ -5817,6 +7468,12 @@ addEventListener('keydown',e=>{
   const modal=lab.open?lab:directory.open?directory:null;
   if(modal&&e.target?.ownerDocument===document&&modal.contains(e.target)&&modal.contains(document.activeElement))return;
  }
+ if(physicsCollisionHall?.blocksCanvas()){
+   if(e.key==='Escape'){physicsCollisionHall.leave();e.preventDefault();return;}
+   if(physicsCollisionHall.runtime.panel.contains(e.target)&&e.target?.matches('input,button,select,textarea,summary,a'))return;
+   if(actionKeys.has(e.key.toLowerCase())||e.key===' ')e.preventDefault();return;
+ }
+ if(!busy()&&moonHall?.key(e,e.key.toLowerCase()))return;
  if(circuitCompare?.key(e))return;
  retireSlitFinder();
  if(!e.defaultPrevented&&!e.isComposing)crystalArea?.cancelFinder();
@@ -5869,12 +7526,18 @@ addEventListener('keydown',e=>{
   return;
  }
  if(!renderer||busy()||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(placeValueVisit?.canvasShown()&&!placeValueVisit.active()&&actionKeys.has(k)&&!e.target?.matches('input,select,textarea,button,[contenteditable]')){e.preventDefault();return;}
  if(k==='escape'&&condensationHall?.escape()){e.preventDefault();return;}
  if(condensationHall?.key(e,k))return;
  if(condensationHall?.pendingInput()&&actionKeys.has(k)&&!e.target?.matches('input,select,textarea,button,[contenteditable]')){e.preventDefault();return;}
  if(k==='e'&&$('destinations').open&&$('destinations').contains(e.target)){e.preventDefault();return;}
- if(physicsSoundHall?.key(e,k)||physicsInclineHall?.key(e,k)||physicsPendulumHall?.key(e,k)||physicsAccelerationHall?.key(e,k)||fractionKey(e,k)||circleKey(e,k)||physicsBuoyancy?.key(e)||biologyLeaf?.key(e)||biologyCell?.key(e)||stirKeys(e)||seedKeys(e)||forceInspection()?.keyDown(e)||heatInspection()?.keyDown(e))return;
+ if(physicsSoundHall?.key(e,k)||physicsInclineHall?.key(e,k)||physicsPendulumHall?.key(e,k)||physicsAccelerationHall?.key(e,k)||placeValueVisit?.key(e,k)||fractionKey(e,k)||circleKey(e,k)||physicsBuoyancy?.key(e)||biologyLeaf?.key(e)||biologyCell?.key(e)||stirKeys(e)||seedKeys(e)||forceInspection()?.keyDown(e)||heatInspection()?.keyDown(e))return;
+ if(digestivePlay?.room===physicalRoom&&!e.defaultPrevented&&!e.isComposing&&
+   (k==='escape'||!e.target?.matches('input,select,textarea,button,[contenteditable]')&&actionKeys.has(k)))stopDigestivePlay();
+ if(cubePlayback?.room===physicalRoom&&!e.defaultPrevented&&!e.isComposing&&
+   (k==='escape'||!e.target?.matches('input,select,textarea,button,[contenteditable]')&&actionKeys.has(k)))stopCubePlayback();
  const day=dayInspection(physicalRoom);
+ if(dayPlayback?.room===physicalRoom&&day?.active()&&['escape','w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown'].includes(k))stopDayPlayback(physicalRoom);
  if(day?.keyDown(e))return;
  if(day?.active()&&actionKeys.has(k)&&!e.target?.matches('input,select,textarea,button,[contenteditable]')){
    e.preventDefault();return;
@@ -5912,6 +7575,7 @@ addEventListener('keydown',e=>{
    e.preventDefault();root.classList.add('walk-keyboard-return');root.focus({preventScroll:true});return;
  }
  if(k==='escape'&&path.length&&!e.target?.matches('input,select,textarea,[contenteditable]')){e.preventDefault();cancelTravel();return;}
+ if(k==='i'&&e.target===root&&!e.repeat&&!e.shiftKey&&throughJointLookAvailable(physicalRoom)){e.preventDefault();startThroughJointLook(physicalRoom);return;}
  if(!actionKeys.has(k))return;
  if(e.target?.matches('input,select,textarea,[contenteditable]'))return;
  if(e.target?.matches('button,a')&&!['e','home'].includes(k))return;
@@ -5950,7 +7614,12 @@ addEventListener('storage',e=>{
 addEventListener('focus',refreshVisibleSeed);
 addEventListener('blur',retirePressurePeerTrip);
 addEventListener('blur',reliabilityFinderCancel);
-addEventListener('pagehide',retirePressurePeerTrip);
+addEventListener('pagehide',()=>moonHall?.park());
+ addEventListener('pageshow',()=>moonHall?.resume());
+ addEventListener('blur',()=>moonHall?.depart());
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)moonHall?.depart();});
+ canvas.addEventListener('webglcontextlost',()=>moonHall?.depart());
+ addEventListener('pagehide',retirePressurePeerTrip);
 addEventListener('pagehide',reliabilityFinderCancel);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)retirePressurePeerTrip();});
 canvas.addEventListener('webglcontextlost',retirePressurePeerTrip);
@@ -6004,14 +7673,25 @@ document.addEventListener('visibilitychange',()=>{
  if(!document.hidden)restartFinderPreview();
 });
 addEventListener('pageshow',()=>{microscopeNear?.pageShow();stopPrismScreen();prismScreenPageActive=true;weakAcidHall?.journalPageShow();moleculePageActive=true;physicsSoundHall?.resume();physicsInclineHall?.resume();physicsPendulumHall?.resume();physicsAccelerationHall?.resume();physicsBuoyancy?.resume();biologyLeaf?.resume();biologyCell?.resume();if(directory.open&&!lab.open)restartFinderPreview();});
-addEventListener('pagehide',()=>retireHeatRecords(heatHallStation));
-addEventListener('pagehide',()=>{microscopeNear?.park('pagehide');prismScreenPageActive=false;stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('pagehide');crystalArea?.cancelFinder();leftPorcelainStop('pagehide');massStop('pagehide');if(physicalRoom?.stationId==='physics-lens'){physicalRoom.controls?.cancelClear?.();retireLensRecord(physicalRoom);}weakAcidHall?.journalPageHide();weakAcidMount?.revoke();moleculePageActive=false;moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();condensationHall?.suspend();physicsSoundHall?.park();physicsInclineHall?.park();physicsPendulumHall?.park();physicsAccelerationHall?.park();crystalArea?.retire();thermalArea?.retire();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.park();biologyLeaf?.park();biologyCell?.park();retireScienceHereDraw();retireFinderPreview(false);if(cubeNear)cancelCubeNear();if(fractionView)closeFractionView();if(circleView)closeCircleView();cancelStir('pagehide');if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.frontLooking)endBenchInspection();if(screenDrag?.plan.kind==='cubeLayout'||screenDrag?.plan.kind==='galvanicTap')clearScreenDrag();if(inspectionRoom?.galvLooking)endBenchInspection();galvanicHall?.revoke();});
+addEventListener('pagehide',()=>{cancelHeatRepeat();retireHeatRecords(heatHallStation);});
+addEventListener('pagehide',()=>stopDayPlayback());
+addEventListener('blur',()=>stopCubePlayback());
+addEventListener('blur',()=>stopDigestivePlay());
+addEventListener('pagehide',()=>{digestivePlayPageActive=false;stopDigestivePlay();});
+addEventListener('pageshow',()=>{digestivePlayPageActive=true;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDigestivePlay();});
+addEventListener('pagehide',()=>{cubePlayPageActive=false;stopCubePlayback();});
+addEventListener('pageshow',()=>{cubePlayPageActive=true;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCubePlayback();});
+addEventListener('blur',()=>cancelHeatRepeat());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelHeatRepeat();});
+addEventListener('pagehide',()=>{if(placeValueRoom)closePlaceValue(placeValueRoom);microscopeNear?.park('pagehide');prismScreenPageActive=false;stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('pagehide');crystalArea?.cancelFinder();leftPorcelainStop('pagehide');massStop('pagehide');if(physicalRoom?.stationId==='physics-lens'){physicalRoom.controls?.cancelClear?.();retireLensRecord(physicalRoom);}weakAcidHall?.journalPageHide();weakAcidMount?.revoke();moleculePageActive=false;moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();condensationHall?.suspend();physicsSoundHall?.park();physicsInclineHall?.park();physicsPendulumHall?.park();physicsAccelerationHall?.park();crystalArea?.retire();thermalArea?.retire();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.park();biologyLeaf?.park();biologyCell?.park();retireScienceHereDraw();retireFinderPreview(false);if(cubeNear)cancelCubeNear();if(fractionView)closeFractionView();if(circleView)closeCircleView();cancelStir('pagehide');if(drag?.paper?.action==='paper')abortPaperDrag();if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.frontLooking)endBenchInspection();if(screenDrag?.plan.kind==='cubeLayout'||screenDrag?.plan.kind==='galvanicTap'||screenDrag?.plan.kind==='lensRail'||screenDrag?.plan.kind==='slide'||screenDrag?.plan.kind==='flowerPetal'||screenDrag?.plan.kind==='microscopeObjective')clearScreenDrag();if(inspectionRoom?.galvLooking)endBenchInspection();galvanicHall?.revoke();});
 addEventListener('keyup',e=>{if(e.key===' '&&titrationPress?.id===null){stopTitrationPress();e.preventDefault();}});
 addEventListener('blur',()=>{stopMicroscopeTraverse();weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();physicsSoundHall?.suspend();physicsInclineHall?.suspend();condensationHall?.suspend();invalidateOpticalHall();if(titrationPress)stopTitrationPress();});
 root.addEventListener('blur',()=>{stopPrismScreen();stopMicroscopeTraverse();clearFractionTrial();moleculeHall?.cancelPointer();if(slitOwns(physicalRoom)&&opticalHall.slit.isHeld())opticalHall.slit.release();});
 for(const button of document.querySelectorAll('[data-move]')){
  const k=button.dataset.move;
- const padBlocked=()=>circuitCompare?.active||microscopeInspection?.blocks()||microscopeNear?.blocksCanvas(physicalRoom)||leftPorcelainInputOwned()||massBlocked()||weakAcidHall?.blocked||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||reliabilityHall?.near||reliabilityHall?.handback||condensationHall?.pendingInput()||crystalArea?.claimed()||thermalArea?.claimed()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||transformerDisplay?.blocks||inductionHall?.blocks||slitOnCanvas||slitOwns(physicalRoom)||opticalNearDraw||opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null)||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image||circuitInspect||digestiveRear?.wants||digestiveBolusHeld()||seedActive()||seedSpatialImageOnCanvas||stirViewActive()||busy()||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||cubeNearOnCanvas||fractionOnCanvas||circleOnCanvas||galvanicNearOnCanvas||moleculeNearOnCanvas||cupPaperOnCanvas||dayInspection(physicalRoom)?.active()||heatInspection()?.active()||forceInspection()?.active()||drag?.paper;
+ const padBlocked=()=>physicsCollisionHall?.blocksCanvas()||circuitCompare?.active||microscopeInspection?.blocks()||microscopeNear?.blocksCanvas(physicalRoom)||leftPorcelainInputOwned()||massBlocked()||weakAcidHall?.blocked||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||reliabilityHall?.near||reliabilityHall?.handback||condensationHall?.pendingInput()||crystalArea?.claimed()||thermalArea?.claimed()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||transformerDisplay?.blocks||inductionHall?.blocks||slitOnCanvas||slitOwns(physicalRoom)||opticalNearDraw||opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null)||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image||circuitInspect||digestiveRear?.wants||digestiveBolusHeld()||seedActive()||seedSpatialImageOnCanvas||stirViewActive()||busy()||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||cubeNearOnCanvas||fractionOnCanvas||circleOnCanvas||galvanicNearOnCanvas||moleculeNearOnCanvas||cupPaperOnCanvas||dayInspection(physicalRoom)?.active()||heatInspection()?.active()||forceInspection()?.active()||drag?.paper;
  const owner=id=>'pad-pointer-'+id;
  button.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
@@ -6032,6 +7712,7 @@ addEventListener('keydown',e=>{
 },true);
 // The other finger may land outside viewport, including on a separate HUD button.
 addEventListener('pointerdown',e=>{
+ if(physicsCollisionHall?.blocksCanvas())return;
  retireSlitFinder();
  reliabilityFinderCancel();
  cellFinderCancel();
@@ -6043,20 +7724,28 @@ addEventListener('pointerdown',e=>{
  if(physicsPendulumHall?.competing(e)||physicsAccelerationHall?.competing(e)||transformerDisplay?.secondContact(e)||inductionHall?.secondContact(e)||physicsBuoyancy?.secondContact(e)||biologyLeaf?.secondContact(e)||biologyCell?.secondContact(e)){e.preventDefault();e.stopPropagation();return;}
  root.classList.add('walk-pointer-input');root.classList.remove('walk-keyboard-return');
  if(titrationPress&&titrationPress.id!==e.pointerId){stopTitrationPress();e.preventDefault();e.stopPropagation();return;}
+ if(placeValueVisit?.competing(e)){e.preventDefault();e.stopPropagation();return;}
  if(fractionView?.trial)clearFractionTrial();
  if(fractionView?.press&&fractionView.press.id!==e.pointerId){releaseFractionPress();e.preventDefault();e.stopPropagation();return;}
  if(circleView?.press&&circleView.press.id!==e.pointerId){releaseCirclePress();e.preventDefault();e.stopPropagation();return;}
  if(cubeNear?.press&&cubeNear.press.id!==e.pointerId){clearCubeNearPress();e.preventDefault();e.stopPropagation();return;}
+ if(drag?.paper?.action==='paper'&&drag.id!==e.pointerId){abortPaperDrag();e.preventDefault();e.stopPropagation();return;}
  if(drag?.paper)filterPaperTap.competing(drag.paper,e);
- if(screenDrag&&['microscopeObjective','microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','frontLift','cupLift','prismSource','prismScreen','circuitKnife','cubeFace','flowerPetal','galvanicTap'].includes(screenDrag.plan.kind)&&screenDrag.id!==e.pointerId){
+ if(screenDrag&&['microscopeObjective','microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','frontLift','cupLift','prismSource','prismScreen','circuitKnife','cubeFace','flowerPetal','galvanicTap','lensRail','slide'].includes(screenDrag.plan.kind)&&screenDrag.id!==e.pointerId){
    clearScreenDrag();e.preventDefault();e.stopPropagation();return;
  }
  if(seedPress&&seedPress.id!==e.pointerId){resetSeedPress();e.preventDefault();e.stopPropagation();return;}
  if(forceTouch?.plan&&forceTouch.id!==e.pointerId){cancelForceTouch();e.preventDefault();e.stopPropagation();}
  if(drag?.lensFixed&&drag.id!==e.pointerId){retireLensFixedPress();e.preventDefault();e.stopPropagation();return;}
 },true);
-root.addEventListener('wheel',e=>{if(circuitCompare?.active){e.preventDefault();return;}if(microscopeInspection?.wheel(e))return;if(microscopeNear?.blocksCanvas(physicalRoom)){e.preventDefault();return;}reliabilityFinderCancel();cellFinderCancel();thermalArea?.cancelFinder();if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}if(massBlocked()){e.preventDefault();return;}if(inductionHall?.blocks){e.preventDefault();return;}if(weakAcidHall?.blocked){e.preventDefault();return;}if(crystalArea?.claimed()){e.preventDefault();return;}if(reliabilityHall?.wheel(e)){e.preventDefault();return;}if(physicsSoundHall?.wheel(e)||physicsInclineHall?.wheel(e))return;condensationHall?.wheel(e);},{passive:false});
-root.addEventListener('pointerdown',e=>{
+root.addEventListener('wheel',e=>{if(placeValueVisit?.active()||placeValueVisit?.canvasShown()){e.preventDefault();return;}if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}if(moonHall?.wheel(e))return;if(inspectionRoom?.throughJointLooking){e.preventDefault();return;}if(circuitCompare?.active){e.preventDefault();return;}if(microscopeInspection?.wheel(e))return;if(microscopeNear?.blocksCanvas(physicalRoom)){e.preventDefault();return;}reliabilityFinderCancel();cellFinderCancel();thermalArea?.cancelFinder();if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}if(massBlocked()){e.preventDefault();return;}if(inductionHall?.blocks){e.preventDefault();return;}if(weakAcidHall?.blocked){e.preventDefault();return;}if(crystalArea?.claimed()){e.preventDefault();return;}if(reliabilityHall?.wheel(e)){e.preventDefault();return;}if(physicsSoundHall?.wheel(e)||physicsInclineHall?.wheel(e))return;condensationHall?.wheel(e);},{passive:false});
+addEventListener('pointerdown',e=>moonHall?.external(e),true);
+ root.addEventListener('pointerdown',e=>{
+ if(placeValueVisit?.down(e))return;
+ if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}
+ if(moonHall?.down(e))return;
+ if(digestivePlay||digestivePlayDraw)stopDigestivePlay();
+ if(cubePlayback||cubePlayDraw)stopCubePlayback();
  if(microscopeNear?.blocksCanvas(physicalRoom)&&!microscopeNear.ready(physicalRoom,e)){e.preventDefault();return;}
  if(circuitCompare?.pointerDown(e))return;
  if(microscopeInspection?.pointerDown(e)){e.preventDefault();return;}
@@ -6135,6 +7824,7 @@ root.addEventListener('pointerdown',e=>{
     // camera remain the pointer-down basis.
     const opts={mount:forceViewport.mount,render:{...initial,ticket},raycaster:cast},api=window.ScienceForceMeterGrab;
     const trim=e.buttons===1&&Number.isFinite(e.timeStamp)?api?.planZero?.(window.THREE,opts):null;
+    if(trim&&!forceZeroPacket({id:e.pointerId,pointerType:e.pointerType,pointerTime:e.timeStamp},e,true)){cancelForceTouch();e.preventDefault();return;}
     const physical=e.buttons===1&&typeof e.pointerType==='string'&&e.pointerType.length>0&&
       Number.isFinite(e.timeStamp)&&root.hasPointerCapture?.(e.pointerId);
     const plan=trim||(physical?api?.plan(window.THREE,opts):null);
@@ -6146,6 +7836,7 @@ root.addEventListener('pointerdown',e=>{
   }
   e.preventDefault();return;
  }
+ if(dayPlayback?.room===physicalRoom)stopDayPlayback(physicalRoom);
  if(heatViewport?.input.pointerDown(e)||dayInspection(physicalRoom)?.pointerDown(e))return;
  if(drag?.paper)filterPaperTap.competing(drag.paper,e);
  if(physicalRoom?.stage?.planLift&&typeof frontLiftPlan==='function'&&e.button===0&&e.buttons===1&&e.isPrimary===true&&
@@ -6184,21 +7875,27 @@ root.addEventListener('pointerdown',e=>{
    if(pick)plan={kind:'microscopeObjective',...pick,at:e.timeStamp,type:e.pointerType};
  }
  if(plan){
+  if(['lensRail','slide'].includes(plan.kind)&&!lensRailPacket(e,e.pointerId,e.pointerType,e.timeStamp,'down')){e.preventDefault();return;}
+  if(plan.kind==='flowerPetal'||plan.kind==='microscopeObjective'){
+   const travel=flowerPetalTravel(e,e.pointerId,e.pointerType,e.timeStamp,e.clientX,e.clientY,'down');
+   if(travel===null||travel>=4){e.preventDefault();return;}
+  }
   e.preventDefault();keys.clear();path=[];destination=null;if(routeMark)routeMark.visible=false;
   screenDrag={id:e.pointerId,x:e.clientX,y:e.clientY,plan,active:false,last:plan.origin??plan.screenAtOrigin,station:physicalRoom};
   if(plan.wheel===true)screenDrag.pointerTime=plan.at;
+  if(['lensRail','slide','flowerPetal','microscopeObjective'].includes(plan.kind)){screenDrag.pointerTime=e.timeStamp;screenDrag.pointerType=e.pointerType;}
   if(plan.kind==='cubeFace'){screenDrag.live=screenDrag.seen=plan.draw.state;screenDrag.pointerTime=plan.at;}
   if(plan.kind==='cubeLayout')screenDrag.pointerTime=plan.at;
   if(['microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','cupLift','prismSource','prismScreen'].includes(plan.kind)){
    screenDrag.live=physicalRoom.session.getState();screenDrag.lastPointerTime=plan.at;
-   if(plan.kind==='microscopeTraverse'||plan.kind==='prismScreen')screenDrag.seen=screenDrag.live;
+   if(plan.kind==='microscopeTraverse'||plan.kind==='prismScreen'||plan.kind==='waterTarget')screenDrag.seen=screenDrag.live;
   }
   if(physicalRoom?.labName==='三棱镜色散'&&plan.kind!=='prismSource'){
    const {left,top,width,height}=root.getBoundingClientRect();
    screenDrag.prismPress={left,top,width,height,type:e.pointerType,at:e.timeStamp};
   }
   try{root.setPointerCapture(e.pointerId);}catch(_){clearScreenDrag();return;}
-  if(['microscopeTraverse','prismScreen'].includes(plan.kind)&&!root.hasPointerCapture?.(e.pointerId)){clearScreenDrag();return;}
+  if(['microscopeTraverse','prismScreen','lensRail','slide','flowerPetal','microscopeObjective'].includes(plan.kind)&&!root.hasPointerCapture?.(e.pointerId)){clearScreenDrag();return;}
   root.classList.add('screen-grabbing');root.focus({preventScroll:true});return;
  }
  const state=physicalRoom?.labName==='过滤'?physicalRoom.session?.getState():null;
@@ -6214,6 +7911,10 @@ root.addEventListener('pointerdown',e=>{
  // it must never become a deferred request when that other card arrives.
  if(paper?.action==='packet'&&!physicalRoom.canTapPacket?.())filterPaperTap.cancel(paper);
  if(paper?.action==='throughJoint'){paper.at=e.timeStamp;paper.type=e.pointerType;}
+ if(paper?.action==='paper'){
+   paper.at=e.timeStamp;paper.type=e.pointerType;
+   if(!dryPaperPacket(paper,e,'down')){e.preventDefault();return;}
+ }
  if(paper){e.preventDefault();keys.clear();path=[];destination=null;if(routeMark)routeMark.visible=false;}
  const digestRoom=!paper&&physicalRoom?.pickDigestive&&closeToBench()&&!roomTransit?physicalRoom:null;
  const digestive=digestRoom?digestivePress(digestRoom,e,digestRoom.pickDigestive(screenRay(e))):null;
@@ -6222,8 +7923,40 @@ root.addEventListener('pointerdown',e=>{
  const lensFixed=physicalRoom?.stationId==='physics-lens'&&lensFixedHit(physicalRoom,screenRay(e));
  drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0,paper,digestive,sharedPressOwner,cupPressOwner,lensFixed};
  try{root.setPointerCapture(e.pointerId);}catch(_){abortPaperDrag();drag=null;return;}
+ if(paper?.action==='paper'&&!root.hasPointerCapture?.(e.pointerId)){abortPaperDrag();return;}
  root.classList.add('rotating');root.focus({preventScroll:true});
 });
+// The real native object/screen carriage owns one complete primary pointer packet.
+// Check every inner sample before allowing the old endpoint/slop solver to run.
+function lensRailPacket(e,id,type,previous,phase){
+ const plain=p=>p&&p.pointerId===id&&p.pointerType===type&&p.isPrimary===true&&
+   !p.altKey&&!p.ctrlKey&&!p.metaKey&&!p.shiftKey&&
+   [p.clientX,p.clientY,p.timeStamp].every(Number.isFinite);
+ const held=p=>plain(p)&&(p.button===-1||p.button===0)&&p.buttons===1;
+ if(!Number.isFinite(id)||!['mouse','pen','touch'].includes(type)||!Number.isFinite(previous)||
+    !plain(e)||e.timeStamp<previous||
+    (phase==='down'?(e.button!==0||e.buttons!==1):phase==='up'?(e.button!==0||e.buttons!==0):!held(e)))return false;
+ let packet;try{packet=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+ if(!Array.isArray(packet))return false;
+ let last=previous;
+ for(const p of packet){if(!held(p)||p.timeStamp<last||p.timeStamp>e.timeStamp)return false;last=p.timeStamp;}
+ return true;
+}
+function lensRailOwned(g,e,phase){
+ const r=g.station;
+ return root.hasPointerCapture?.(g.id)&&r===physicalRoom&&r.controls?.element.hidden===false&&
+   closeToBench()&&!busy()&&!document.hidden&&!roomTransit&&!path.length&&
+   r.session.getState().params[g.plan.field]===g.last&&lensRailPacket(e,g.id,g.pointerType,g.pointerTime,phase);
+}
+// Direct glass-slide travel uses the same complete input packet as a lens carriage.
+// Retiring a bad or superseded press never rolls back a real earlier XY change.
+function microscopeSlideOwned(g,e,phase){
+ const r=g.station,q=r.session?.getState();
+ return root.hasPointerCapture?.(g.id)&&r===physicalRoom&&r.controls?.element.hidden===false&&
+   closeToBench()&&!busy()&&!document.hidden&&!roomTransit&&!path.length&&
+   q?.x===g.last.x&&q?.y===g.last.y&&r.stage.view().state===q.solution&&
+   lensRailPacket(e,g.id,g.pointerType,g.pointerTime,phase);
+}
 function screenDragOffset(g,e){
  if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;
  if(g.plan.wheel===true){
@@ -6274,6 +8007,9 @@ function commitMicroscopeSlideDrag(g,offset){
  if(state!==before)paintRoom(g.station,state);
 }
 root.addEventListener('pointermove',e=>{
+ if(placeValueVisit?.move(e))return;
+ if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}
+ if(moonHall?.move(e))return;
  if(circuitCompare?.pointerMove(e))return;
  if(microscopeInspection?.pointerMove(e)){e.preventDefault();return;}
  if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}
@@ -6302,9 +8038,12 @@ root.addEventListener('pointermove',e=>{
  if(cubeNear&&moveCubeNear(e))return;
  if(cubeNearOnCanvas){e.preventDefault();return;}
  if(cupPaperOnCanvas&&!inspectionRoom){e.preventDefault();return;}
- if(titrationPress?.id===e.pointerId){const p=titrationPress;if(Number.isFinite(e.timeStamp)&&e.timeStamp>=p.at){
-  if(!e.isPrimary||e.pointerType!==p.type||e.buttons!==1||Math.hypot(e.clientX-p.x,e.clientY-p.y)>(p.flow?38:5))stopTitrationPress();else p.at=e.timeStamp;
- }e.preventDefault();return;}
+ if(titrationPress?.id===e.pointerId){const p=titrationPress;
+  if(!Number.isFinite(e.timeStamp)||e.timeStamp>=p.at){
+   if(!root.hasPointerCapture?.(p.id)||!titrationPointerPacket(e,p.id,p.type,p.at,p.x,p.y,p.flow?38:5,'move'))stopTitrationPress();else p.at=e.timeStamp;
+  }
+  e.preventDefault();return;
+ }
  if(root.getAttribute?.('data-circuit-inspect')!=null&&circuitInspect){
   const g=circuitInspectPointer;
   if(g?.id===e.pointerId&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){
@@ -6323,6 +8062,10 @@ root.addEventListener('pointermove',e=>{
  }
  const force=forceInspection(),g=forceTouch;
  if(force?.active()){
+   if(g?.id===e.pointerId&&g.plan?.kind==='forceZeroTrim'){
+    if(Number.isFinite(e.timeStamp)&&(e.timeStamp<g.pointerTime||e.timeStamp<g.event?.timeStamp)){e.preventDefault();return;}
+    if(!forceZeroPacket(g,e,true)){cancelForceTouch();e.preventDefault();return;}
+   }
    if(g?.id===e.pointerId&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){
     if(g.plan){
      if(g.plan.kind==='forceMeterPayload'){
@@ -6400,12 +8143,26 @@ root.addEventListener('pointermove',e=>{
    const g=screenDrag;
    if(g.plan.kind==='microscopeObjective'||g.plan.kind==='flowerPetal'){
      const travel=Math.hypot(e.clientX-g.x,e.clientY-g.y);
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime)return;
+     const maximum=root.hasPointerCapture?.(g.id)?flowerPetalTravel(e,g.id,g.pointerType,g.pointerTime,g.x,g.y,'move'):null;
+     if(maximum===null||maximum>=4&&!(travel>=4)){clearScreenDrag();e.preventDefault();return;}
+     g.pointerTime=e.timeStamp;
      if(!(travel>=4))return;
      // Wearing the same capture, a deliberate pull still turns the Walker.
      // The earlier tap can no longer change the objective at the end.
      screenDrag=null;root.classList.remove('screen-grabbing');root.classList.add('rotating');
      drag={id:g.id,x:g.x,y:g.y,total:0};
    }else{
+     if(g.plan.kind==='lensRail'){
+       if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime)return;
+       if(!lensRailOwned(g,e,'move')){clearScreenDrag();return;}
+       g.pointerTime=e.timeStamp;
+     }
+     if(g.plan.kind==='slide'){
+       if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime)return;
+       if(!microscopeSlideOwned(g,e,'move')){clearScreenDrag();return;}
+       g.pointerTime=e.timeStamp;
+     }
      const offset=screenDragOffset(g,e);
      if(g.plan.kind==='slide'){
        commitMicroscopeSlideDrag(g,offset);
@@ -6430,7 +8187,13 @@ root.addEventListener('pointermove',e=>{
   }
   return;
  }
- if(drag.paper){filterPaperTap.move(drag.paper,e);drag.total=drag.paper.travel;}
+ if(drag.paper){
+  if(drag.paper.action==='paper'){
+   if(Number.isFinite(e.timeStamp)&&e.timeStamp<drag.paper.at)return;
+   if(!root.hasPointerCapture?.(drag.id)||!dryPaperPacket(drag.paper,e,'move')){abortPaperDrag();e.preventDefault();return;}
+  }else filterPaperTap.move(drag.paper,e);
+  drag.total=drag.paper.travel;
+ }
  else drag.total+=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
  if(drag.total<4||drag.rear)return;
  yaw-=(e.clientX-drag.x)*.0048;pitch=Math.max(-1.1,Math.min(.92,pitch-(e.clientY-drag.y)*.0045));drag.x=e.clientX;drag.y=e.clientY;
@@ -6442,6 +8205,9 @@ root.addEventListener('pointerleave',e=>{
  if(!screenDrag)root.classList.remove('screen-can-grab','slide-can-grab');
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEventListener(type,e=>{
+ if(placeValueVisit?.end(e,type))return;
+ if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}
+ if(moonHall?.end(e,type))return;
  if(circuitCompare?.pointerEnd(e,type))return;
  if(microscopeInspection?.pointerEnd(e,type)){e.preventDefault();return;}
  if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target)){e.preventDefault();if(type!=='pointerup')leftPorcelainStop('pointer-cancel');}return;}
@@ -6485,8 +8251,9 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
  }
  if(forceTouch?.id===e.pointerId){
   const g=forceTouch;
-  if(g.plan?.kind==='forceZeroTrim'&&(e.timeStamp<g.pointerTime||
+  if(g.plan?.kind==='forceZeroTrim'&&(e.timeStamp<g.pointerTime||e.timeStamp<g.event?.timeStamp||
      type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)))return;
+  if(type==='pointerup'&&g.plan?.kind==='forceZeroTrim'&&!forceZeroPacket(g,e,false)){cancelForceTouch();e.preventDefault();return;}
   if(g.plan?.kind==='forceMeterPayload'&&(e.timeStamp<g.pointerTime||e.timeStamp<g.event?.timeStamp||
      type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)))return;
   const finish=type==='pointerup'&&g.plan?sampleForceTouch(g,e,{preview:false}):null;
@@ -6557,19 +8324,20 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
    }
    if(g.plan.kind==='flowerPetal'){
      const r=g.station,plan=g.plan;
-     if(e.timeStamp<plan.at||(type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)))return;
-     const petal=type==='pointerup'&&r===physicalRoom&&root.hasPointerCapture?.(g.id)&&e.isPrimary===true&&
-       e.button===0&&e.buttons===0&&e.pointerType===plan.type&&Number.isFinite(e.timeStamp)&&e.timeStamp>=plan.at&&
-       Math.hypot(e.clientX-g.x,e.clientY-g.y)<4?flowerPetalPick(r,e,plan.petal):null;
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime||type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
+     const travel=type==='pointerup'&&r===physicalRoom&&root.hasPointerCapture?.(g.id)?
+       flowerPetalTravel(e,g.id,g.pointerType,g.pointerTime,g.x,g.y,'up'):null;
+     const petal=travel!==null&&travel<4?flowerPetalPick(r,e,plan.petal):null;
      clearScreenDrag();
      if(petal){const s=r.session.dispatch('petal',petal.id);paintRoom(r,s);}
      return;
    }
    if(g.plan.kind==='microscopeObjective'){
      const r=g.station,p=g.plan;
-     const end=type==='pointerup'&&e.isPrimary===true&&e.button===0&&e.buttons===0&&e.pointerType===p.type&&
-       Number.isFinite(e.timeStamp)&&e.timeStamp>=p.at&&root.hasPointerCapture?.(g.id)&&
-       Math.hypot(e.clientX-g.x,e.clientY-g.y)<4?microscopeObjectivePick(r,e,p.draw):null;
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime||type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
+     const travel=type==='pointerup'&&root.hasPointerCapture?.(g.id)?
+       flowerPetalTravel(e,g.id,g.pointerType,g.pointerTime,g.x,g.y,'up'):null;
+     const end=travel!==null&&travel<4?microscopeObjectivePick(r,e,p.draw):null;
      clearScreenDrag();
      if(end?.power===p.power&&p.power!==r.session.getState().objective)
        paintRoom(r,r.session.dispatch('objective',p.power));
@@ -6577,15 +8345,20 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
    }
    // A pointer can be released past the last delivered move. Match the
    // original lens bench: only a successful, still-owned release may finish it.
-   if(type==='pointerup'&&g.plan.kind==='lensRail'&&g.station===physicalRoom&&
-      g.station.controls?.element.hidden===false&&closeToBench())
-     commitLensRailDrag(g,screenDragOffset(g,e));
+   if(g.plan.kind==='lensRail'){
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime||
+        type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
+     if(type==='pointerup'&&lensRailOwned(g,e,'up'))commitLensRailDrag(g,screenDragOffset(g,e));
+     if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
+   }
    // A coalesced touch can lift beyond its last move. Settle the actual
    // slide endpoint only while the original primary grab still owns it.
-   if(type==='pointerup'&&g.plan.kind==='slide'&&e.isPrimary&&e.button===0&&e.buttons===0&&root.hasPointerCapture?.(g.id)&&
-      g.station===physicalRoom&&g.station.controls?.element.hidden===false&&closeToBench()&&
-      !busy()&&!document.hidden)
-     commitMicroscopeSlideDrag(g,screenDragOffset(g,e));
+   if(g.plan.kind==='slide'){
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime||
+        type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
+     if(type==='pointerup'&&microscopeSlideOwned(g,e,'up'))commitMicroscopeSlideDrag(g,screenDragOffset(g,e));
+     if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
+   }
    // Settle a sparse globe gesture at its real release, not the previous sample.
    if(type==='pointerup'&&g.plan.kind==='earthHour'&&e.isPrimary===true&&e.button===0&&e.buttons===0&&
       root.hasPointerCapture?.(g.id)&&g.station===physicalRoom&&g.station.controls?.element.hidden===false&&
@@ -6599,6 +8372,8 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
  if(pendingDigest?.organ&&(Number.isFinite(pendingDigest.at)&&e.timeStamp<pendingDigest.at||
     type==='lostpointercapture'&&root.hasPointerCapture?.(e.pointerId)))return;
  if(drag.paper?.action==='throughJoint'&&(e.timeStamp<drag.paper.at||(type==='lostpointercapture'&&root.hasPointerCapture?.(e.pointerId))))return;
+ if(drag.paper?.action==='paper'&&(Number.isFinite(e.timeStamp)&&e.timeStamp<drag.paper.at||
+     type==='lostpointercapture'&&root.hasPointerCapture?.(e.pointerId)))return;
  // A claimed solid is never a floor click, even if the final sample was
  // the first one reported off its surface. Moving it still turns the view.
  if(drag.lensFixed){retireLensFixedPress();return;}
@@ -6636,8 +8411,10 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
    return;
   }
   const r=physicalRoom,state=r?.labName==='过滤'?r.session?.getState():null;
-  const preset=filterPaperTap.finish(paper,e,{room:r,allowed:state?.paperExchangeAllowed===true&&!busy(),plainClick:click,
+  const owned=type==='pointerup'&&root.hasPointerCapture?.(e.pointerId)&&dryPaperPacket(paper,e,'up');
+  const preset=filterPaperTap.finish(paper,e,{room:r,allowed:!!owned&&state?.paperExchangeAllowed===true&&!busy()&&!document.hidden,plainClick:click,
    pick:()=>paperTarget(e,r,state)});
+  if(!owned&&root.hasPointerCapture?.(e.pointerId))root.releasePointerCapture(e.pointerId);
   if(preset){r.session.dispatch('paper',preset);paintRoom(r,r.session.getState());}
   // A rejected claimed paper gesture must never become a route/another action.
   return;
@@ -6657,6 +8434,11 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
      }
      if(rear||digestive.organ||organ)return;
    }else if(digestive?.organ)return;
+   if(moonHall?.peers(physicalRoom)&&moonHall.hit(ray)){
+     if(moonHall.owns(physicalRoom)){if(closeToBench())moonHall.requestNear();}
+     else if(inRoom()&&!roomTransit) switchGeo(moonHall.station,!roomReach(moonHall.station,pos));
+     return;
+   }
    const routing=physicalRoom?.scienceRouting;
    const others=routing?routing.others(physicalRoom):[physicalRoom?.otherStation];
    const buoy=physicsBuoyancy;
@@ -6775,6 +8557,8 @@ function worldVisible(node){
  return true;
 }
 function resize(){
+ if(digestivePlay||digestivePlayDraw)stopDigestivePlay();
+ if(cubePlayback||cubePlayDraw)stopCubePlayback();
  if(microscopeNear?.owns(physicalRoom))microscopeNear.park('resize',{resize:true});
  stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('resize');
  circuitCompare?.close("窗口尺寸变化，返回原台");
@@ -6822,8 +8606,8 @@ function resize(){
  cancelCircuitInspect(false);
  physicsCircuit?.suspend();
  stopDigestiveRear();
- cancelStir('resize');cancelSeedView();dayInspection(physicalRoom)?.resize();heatInspection()?.resize();cancelForceTouch();forceInspection()?.resize();
- retireHeatRecords(heatHallStation);
+ cancelStir('resize');cancelSeedView();stopDayPlayback();dayInspection(physicalRoom)?.resize();heatInspection()?.resize();cancelForceTouch();forceInspection()?.resize();
+ cancelHeatRepeat();retireHeatRecords(heatHallStation);
  abortPaperDrag();clearScreenDrag();retireLensFixedPress();if(!renderer)return;
  if(inspectionRoom)inspectionDirty=true;
  // Continue our viewport-sized lens through the same landscape seat, but
@@ -6854,6 +8638,13 @@ function resize(){
 }
 function simulate(t){
  requestAnimationFrame(simulate);
+ if(moonHall?.active()&&moonHall.draw(t)){const enter=$('enter-hall');enter.hidden=true;$('stop-travel').hidden=true;last=null;return;}
+ if(digestivePlay&&!digestivePlayScope(digestivePlay.room))stopDigestivePlay();
+ if(cubePlayback&&!cubePlayScope(cubePlayback.room))stopCubePlayback();
+ if(heatHallStation?.session?.repeating?.()){
+  if(heatRepeatDraw||!heatRecordScope(heatHallStation,true)||heatRepeatAt!==null&&(t<heatRepeatAt||t-heatRepeatAt>160))cancelHeatRepeat();
+  else if(heatRepeatAt===null)heatRepeatAt=t;
+ }
  if(opticalFinderPending&&slitFinderPending){cancelOpticalFinder();retireSlitFinder();}
  if(opticalFinderPending){const q=opticalFinderPending;if(q.attempted||busy()||document.activeElement!==root||!opticalFinderMatches(q,q.surface.frame))opticalFinderPending=null;else q.attempted=true;}
  if(opticalFinderMenu&&directory.open&&!opticalFinderMatches(opticalFinderMenu,opticalFinderMenu.surface.frame))opticalFinderMenu=null;
@@ -6880,7 +8671,8 @@ function simulate(t){
    const r=scienceHereDraw.r,item=catalog?.items?.find(x=>scienceHereCatalog(x,r));
    if(!item||!scienceHereReady(item,r))retireScienceHereDraw();
  }
- if(!renderer||document.hidden||busy()){if(microscopeNear?.owns(physicalRoom))microscopeNear.park('unavailable');microscopeInspection?.park('unavailable');weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.suspend();biologyLeaf?.suspend();biologyCell?.suspend();if(fractionView)closeFractionView();if(circleView)closeCircleView();if(cubeNear)cancelCubeNear();if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.galvLooking)endBenchInspection();if(galvanicHall?.station===physicalRoom)galvanicHall.revoke();titrationValveReceipt=null;physicsCircuit?.suspend();stopDigestiveRear();cancelStir('hidden-or-menu');if(seedRuntime&&(seedRuntime.inspector.active()||seedPress||seedRuntime.pointerFrame))cancelSeedView();if(inspectionRoom)inspectionDirty=true;last=null;return;}
+ if(!renderer||document.hidden||busy()){physicsCollisionHall?.suspend();if(placeValueRoom)closePlaceValue(placeValueRoom);if(dayPlayback)stopDayPlayback();if(microscopeNear?.owns(physicalRoom))microscopeNear.park('unavailable');microscopeInspection?.park('unavailable');weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.suspend();biologyLeaf?.suspend();biologyCell?.suspend();if(fractionView)closeFractionView();if(circleView)closeCircleView();if(cubeNear)cancelCubeNear();if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.galvLooking)endBenchInspection();if(galvanicHall?.station===physicalRoom)galvanicHall.revoke();titrationValveReceipt=null;physicsCircuit?.suspend();stopDigestiveRear();cancelStir('hidden-or-menu');if(seedRuntime&&(seedRuntime.inspector.active()||seedPress||seedRuntime.pointerFrame))cancelSeedView();if(inspectionRoom)inspectionDirty=true;last=null;return;}
+ if(physicsCollisionHall?.near){physicsCollisionHall.draw(t);last=null;return;}
  if(microscopeInspection?.draw(t)){last=null;return;}
  if(weakAcidHall?.near){
    if($('destinations').open)weakAcidHall.suspend();
@@ -6991,28 +8783,35 @@ function simulate(t){
    if(view){
      last=t;positionBenchControls();
      const display=renderer,origin=scene,gl=dayCanvasWitness(display),before=display.info?.render?.frame;
-     const dayDock=physicalRoom.controls,subject=physicalRoom.session.getState(),dayJournal=dayDock?.journalBegin?.(view);let returned=false;
+     const r=physicalRoom,dayDock=r.controls,subject=r.session.getState(),trial=prepareDayPlayback(r,t),
+       dayJournal=dayDock?.journalBegin?.(view),dayPlay=dayDock?.beginPlay?.(view,subject,trial?.preview??subject);let returned=false;
      try{display.render(origin,view);returned=true;}
      finally{
        const drawn=returned&&dayDrawCommitted(display,origin,gl,before);
        if(drawn)dayImageOnCanvas=true;
-       day.rodPresented(view,subject,drawn);dayDock?.journalEnd?.(dayJournal,drawn);
+       const playOK=dayDock?.endPlay?.(dayPlay,drawn)===true;
+       finishDayPlayback(r,trial,playOK,t);
+       day.rodPresented(view,r.session.getState(),drawn&&(!trial||playOK));dayDock?.journalEnd?.(dayJournal,drawn&&!trial);
+       dayDock?.setPlayback?.({available:playOK&&!optionallyReduced.matches,running:dayPlayback?.room===r});
      }
      return;
    }
+   if(dayPlayback?.room===physicalRoom)stopDayPlayback(physicalRoom);
  }
  if(inspectionRoom){
    const r=inspectionRoom;
-   if(r===physicalRoom&&closeToBench()){
+   if(r===physicalRoom&&(closeToBench()||r.throughJointLooking)){
      const dtRead=last==null?0:Math.min(.38,Math.max(0,(t-last)/1000));last=t;
      // A held apparatus takes the next ordinary render pass, not a new
      // scene or a second clock. Keep the original walker pose unchanged.
-     if(fractionView?.room===r){if(drawFraction(r,t))return;}
-     else if(circleView?.room===r){if(drawCircle(r,t))return;}
+     if(placeValueOwns(r)){if(placeValueVisit.draw())return;closePlaceValue(r);}
+     else if(fractionView?.room===r){if(drawFraction(r,t)){if(fractionPresent(r))placeValueVisit?.retireImage();return;}}
+     else if(circleView?.room===r){if(drawCircle(r,t)){if(circlePresent(r))placeValueVisit?.retireImage();return;}}
      else if(r.cubeLooking){if(drawCubeNear(r,dtRead))return;}
      else if(r===moleculeHall?.station&&r.moleculeLooking){if(drawMoleculeNear(t,r))return;}
      else if(r===galvanicHall?.station&&r.galvLooking){if(drawGalvanicNear(t,r))return;}
      else if(r.cockNear){if(drawTitrationValve(r,t))return;}
+     else if(r.throughJointLooking){if(drawThroughJointLook(r))return;}
      else if(r.waterProbeLooking){
        // The same session and renderer provide both water and probe
        // readings. Near observation neither freezes nor invents samples.
@@ -7136,7 +8935,19 @@ function simulate(t){
    endBenchInspection();
  }
  const requested=path.finderJourney?.journey;
- if(requested&&(!sharedChemTargetMounted(requested.base)||!sharedChemTargetMounted(requested.station)))haltFinderJourney(requested);
+ if(requested&&(!sharedChemTargetMounted(requested.base)||!sharedChemTargetMounted(requested.station)||
+   requested.itemId===flowerFinderItem.id&&(!finderFlowerMounted(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   requested.itemId==='moon-phase'&&(!moonHall?.target(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   requested.itemId==='crystal-sharing'&&(!finderCrystalTarget(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   requested.itemId==='boiling-water'&&(!finderThermalTarget(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   (requested.itemId==='liquid-pressure'||requested.itemId==='buoyancy-measure')&&(!finderPressureTarget(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   requested.massGuide&&!finderMassGuideTarget(requested)||
+   requested.porcelainGuide&&(!finderPorcelainTarget(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   circuitGuideId(requested.itemId)&&(!finderTransformerTarget(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   requested.itemId==='double-slit'&&!finderSlitTarget(requested)||
+   requested.itemId==='stir-dissolve'&&!finderStirTarget(requested)||
+   requested.itemId==='spring-force-read'&&!finderForceTarget(requested)||
+   requested.itemId==='heat-rail'&&!finderHeatTarget(requested)))haltFinderJourney(requested);
  if(reliabilityHall&&!reliabilityHall.healthy()){
    const failed=reliabilityHall,oldRoom=failed.room,trip=physicalRoom?.earthTrip;
    if(trip&&failed.connected(physicalRoom,trip.to)){if(!cancelTravel())abandonEarthTrip(true);}
@@ -7176,6 +8987,11 @@ function simulate(t){
    if(physicsAccelerationHall.mounted(physicalRoom)){if(!cancelTravel())abandonEarthTrip(true);}
    else{deactivateRoom(false);path=[];destination=null;roomTransit=false;keys.clear();if(routeMark)routeMark.visible=false;abandonEarthTrip(false);}
  }
+ const collisionTrip=physicalRoom?.earthTrip;
+ if(collisionTrip&&physicsCollisionHall?.connected(physicalRoom,collisionTrip.to)&&!physicsCollisionHall.healthy(physicalRoom,collisionTrip.to)){
+   if(physicsCollisionHall.mounted(physicalRoom)){if(!cancelTravel())abandonEarthTrip(true);}
+   else{deactivateRoom(false);path=[];destination=null;roomTransit=false;keys.clear();if(routeMark)routeMark.visible=false;abandonEarthTrip(false);}
+ }
  const buoyTrip=physicalRoom?.earthTrip;
  if(buoyTrip&&physicsBuoyancy?.connected(physicalRoom,buoyTrip.to)&&!physicsBuoyancy.healthy(physicalRoom,buoyTrip.to)){
    if(physicsBuoyancy.mounted(physicalRoom)){if(!cancelTravel())abandonEarthTrip(true);}
@@ -7203,6 +9019,7 @@ function simulate(t){
  const activeTrip=physicalRoom?.earthTrip,hull=activeTrip?.hull,
    activeScience=hull?physicalRoom?.scienceRouting:null,weakTrip=activeTrip&&weakAcidHall?.connected(physicalRoom,activeTrip.to);
  if(activeTrip&&activeTrip.route!==path)abandonEarthTrip(true);
+ else if(hull&&moonHall?.connected(physicalRoom,activeTrip.to)&&!moonHall.healthy(physicalRoom,activeTrip.to))cancelTravel();
  else if(hull&&(physicalRoom.door!==hull.door||activeTrip.to.door!==hull.door||hull.door.rects!==hull.rects||
    (weakTrip?!weakAcidHall.healthy(physicalRoom,activeTrip.to):activeScience&&!activeScience.connected(physicalRoom,activeTrip.to))))cancelTravel();
  else if(hull&&!sharedChemTargetMounted(activeTrip.to)){
@@ -7212,6 +9029,7 @@ function simulate(t){
  // A held knife still needs the ordinary circuit draw receipt; other instruments own their special pass.
  if(screenDrag?.plan.kind==='prismScreen'){last=t;drawPrismScreenHeld(screenDrag);return;}
  if(screenDrag?.plan.kind==='microscopeTraverse'){last=t;drawMicroscopeTraverseHeld(screenDrag);return;}
+ if(screenDrag?.plan.kind==='waterTarget'){last=t;drawWaterTargetHeld(screenDrag);return;}
  if(screenDrag&&!['circuitKnife','galvanicTap'].includes(screenDrag.plan.kind)){
    last=t;
    // A changed hour restores both pins. Apply rear-side occlusion on held frames, too.
@@ -7238,6 +9056,7 @@ function simulate(t){
    const speed=roomTransit?2.8:5.3;
    let budget=dt*speed;
    while(path.length&&budget>.001){
+     if(activeTrip&&moonHall?.connected(physicalRoom,activeTrip.to)&&!moonHall.healthy(physicalRoom,activeTrip.to)){cancelTravel();break;}
      const weakLeg=activeTrip&&weakAcidHall?.connected(physicalRoom,activeTrip.to);
      if(weakLeg&&!weakAcidHall.healthy(physicalRoom,activeTrip.to)){cancelTravel();break;}
      const reliabilityLeg=activeTrip&&reliabilityHall?.connected(physicalRoom,activeTrip.to);
@@ -7250,6 +9069,7 @@ function simulate(t){
      if(activeTrip&&physicsAccelerationHall?.connected(physicalRoom,activeTrip.to)&&!physicsAccelerationHall.healthy(physicalRoom,activeTrip.to)){
        cancelTravel();break;
      }
+     if(activeTrip&&physicsCollisionHall?.connected(physicalRoom,activeTrip.to)&&!physicsCollisionHall.healthy(physicalRoom,activeTrip.to)){cancelTravel();break;}
      if(activeTrip&&biologyCell?.tripOwns(physicalRoom,activeTrip.to)&&!biologyCell.healthy(physicalRoom,activeTrip.to)){
        cancelTravel();break;
      }
@@ -7293,15 +9113,15 @@ function simulate(t){
      routeMark.visible=false;
      const finderLeg=path.finderJourney;
      if(finderLeg)delete path.finderJourney;
-     if(finderLeg?.phase==='exit'||finderLeg?.phase==='outside'){
-       if(!advanceFinderJourney(finderLeg))haltFinderJourney(finderLeg.journey);
+     if(finderLeg?.phase==='exit'||finderLeg?.phase==='outside'||finderLeg?.phase==='crystal-island'||finderLeg?.phase==='transformer-seat'||finderLeg?.phase==='thermal-court'){
+       if(!advanceFinderJourney(finderLeg,t))haltFinderJourney(finderLeg.journey);
      }else{
      let finderArrived=false;
      if(roomTransit){
        roomTransit=false;
        const trip=physicalRoom?.earthTrip;
        const reached=!trip||(trip.route===path&&Math.hypot(pos.x-trip.goal.x,pos.z-trip.goal.z)<.06&&roomReach(trip.to,pos));
-       const missingTarget=!!trip?.hull&&(!sharedChemTargetMounted(trip.to)||weakAcidHall?.connected(physicalRoom,trip.to)&&!weakAcidHall.healthy(physicalRoom,trip.to)||reliabilityHall?.connected(physicalRoom,trip.to)&&!reliabilityHall.healthy(physicalRoom,trip.to)||physicsSoundHall?.connected(physicalRoom,trip.to)&&!physicsSoundHall.healthy(physicalRoom,trip.to)||physicsInclineHall?.connected(physicalRoom,trip.to)&&!physicsInclineHall.healthy(physicalRoom,trip.to)||physicsPendulumHall?.connected(physicalRoom,trip.to)&&!physicsPendulumHall.healthy(physicalRoom,trip.to)||physicsAccelerationHall?.connected(physicalRoom,trip.to)&&!physicsAccelerationHall.healthy(physicalRoom,trip.to)||biologyLeaf?.tripOwns(physicalRoom,trip.to)&&!biologyLeaf.healthy(physicalRoom,trip.to)||biologyCell?.tripOwns(physicalRoom,trip.to)&&!biologyCell.healthy(physicalRoom,trip.to)),arrivesBuoy=trip&&physicsBuoyancy?.connected(physicalRoom,trip.to),arrived=reached&&!missingTarget&&(!arrivesBuoy||physicsBuoyancy.healthy(physicalRoom,trip.to));
+       const missingTarget=!!trip?.hull&&(!sharedChemTargetMounted(trip.to)||moonHall?.connected(physicalRoom,trip.to)&&!moonHall.healthy(physicalRoom,trip.to)||weakAcidHall?.connected(physicalRoom,trip.to)&&!weakAcidHall.healthy(physicalRoom,trip.to)||reliabilityHall?.connected(physicalRoom,trip.to)&&!reliabilityHall.healthy(physicalRoom,trip.to)||physicsSoundHall?.connected(physicalRoom,trip.to)&&!physicsSoundHall.healthy(physicalRoom,trip.to)||physicsInclineHall?.connected(physicalRoom,trip.to)&&!physicsInclineHall.healthy(physicalRoom,trip.to)||physicsPendulumHall?.connected(physicalRoom,trip.to)&&!physicsPendulumHall.healthy(physicalRoom,trip.to)||physicsAccelerationHall?.connected(physicalRoom,trip.to)&&!physicsAccelerationHall.healthy(physicalRoom,trip.to)||physicsCollisionHall?.connected(physicalRoom,trip.to)&&!physicsCollisionHall.healthy(physicalRoom,trip.to)||biologyLeaf?.tripOwns(physicalRoom,trip.to)&&!biologyLeaf.healthy(physicalRoom,trip.to)||biologyCell?.tripOwns(physicalRoom,trip.to)&&!biologyCell.healthy(physicalRoom,trip.to)),arrivesBuoy=trip&&physicsBuoyancy?.connected(physicalRoom,trip.to),arrived=reached&&!missingTarget&&(!arrivesBuoy||physicsBuoyancy.healthy(physicalRoom,trip.to));
        if(trip){
          if(arrived){releaseSharedTripPress(physicalRoom);delete physicalRoom.earthTrip;delete physicalRoom.exitGuidance;physicalRoom=trip.to;}
          else abandonEarthTrip(true,missingTarget);
@@ -7321,14 +9141,15 @@ function simulate(t){
          }
          const activated=activateRoom();
          // The marker belonged solely to the successfully completed original
-         // shared-floor trip. The old pressure finder still owns the fresh draw.
+         // shared-floor trip. The exact original fluid finder owns the fresh draw.
          const pressure=trip?.pressureFinder;
          if(pressure){
            delete trip.pressureFinder;
            if(activated&&r===physicsBuoyancy?.station&&pressure.renderer===renderer&&pressure.scene===scene&&
               pressure.gl&&stirCanvasContext(renderer)===pressure.gl&&pressure.door===r.door&&pressure.rects===r.door.rects&&
+              (pressure.mode!=='buoyancy'||buoyancyPeerDonor(physicsBuoyancy))&&
               !document.hidden&&document.hasFocus?.()!==false&&!busy()&&!$('destinations').open)
-             physicsBuoyancy.requestPressureFinder();
+             (pressure.mode==='buoyancy'?physicsBuoyancy.requestBuoyancyFinder():physicsBuoyancy.requestPressureFinder());
          }
          // Only a completed, explicitly entered hall owns this one-shot menu.
          // Canceling, replacing or walking off the route retires its marker.
@@ -7345,8 +9166,9 @@ function simulate(t){
  opticalWalkMonitor();
  if(physicalRoom&&!roomTransit&&physicalRoom.door.toLocal(pos).z>(physicalRoom.door.releaseZ||5))deactivateRoom(true);
  const atBench=closeToBench();
- if(!atBench)deactivateRoom(false);
+ if(!atBench)deactivateRoom(false,true);
  const rr=physicalRoom;
+ physicsCollisionHall?.updateNav();
  weakAcidHall?.updateNav(); reliabilityHall?.updateNav();physicsSoundHall?.updateNav();physicsInclineHall?.updateNav();physicsPendulumHall?.updateNav();physicsAccelerationHall?.updateNav();physicsBuoyancy?.updateNav();biologyLeaf?.updateNav();biologyCell?.updateNav();
  if(typeof campus!=='undefined')campus?.waterBench?.joint?.tick(dt);
  if(atBench)rr?.tickBenchAction?.(dt);
@@ -7388,7 +9210,7 @@ function simulate(t){
  const traveling=path.length>0;
  const next=!traveling&&atBench&&!roomTransit&&!otherGeo?
    (rr.scienceRouting?rr.scienceRouting.next(rr,pos,roomReach):rr.otherStation):null;
- const action=traveling?'':(typeof chemistryReturnRoute==='function'&&chemistryReturnRoute())?(rr===galvanicHall?.station?'返回原电池台':rr.labName==='过滤'?'返回过滤台':'返回滴定台'):otherGeo?'操作'+otherGeo.labName:circuitApproach()?'前往串联电路台':seatedCircuit?(physicsCircuit.state()?.label??'操作串联电路'):atBench&&(rr?.globeReach||rr?.transactionalTransfer||resumesMountedControls(rr))&&!hasBenchControls?'操作'+rr.labName:next?'前往'+next.labName:atBench&&!hasBenchControls?'操作'+rr.labName:!roomTransit&&near?'进入'+near.label:'';
+ const jointLookEntry=throughJointLookAvailable(rr),action=jointLookEntry?'看榫眼':traveling?'':moonHall?.owns(rr)&&atBench?'观察月相':(typeof chemistryReturnRoute==='function'&&chemistryReturnRoute())?(rr===galvanicHall?.station?'返回原电池台':rr.labName==='过滤'?'返回过滤台':'返回滴定台'):otherGeo?'操作'+otherGeo.labName:circuitApproach()?'前往串联电路台':seatedCircuit?(physicsCircuit.state()?.label??'操作串联电路'):atBench&&(rr?.globeReach||rr?.transactionalTransfer||resumesMountedControls(rr))&&!hasBenchControls?'操作'+rr.labName:next?'前往'+next.labName:atBench&&!hasBenchControls?'操作'+rr.labName:!roomTransit&&near?'进入'+near.label:'';
  const place=rr?.exitGuidance?'先走到馆外广场，再选目的地':inRoom()?rr.name+' · '+(slitOwns(rr)?'双缝干涉':opticalOwns(rr)?'光路工坊':(condensationHall?.room===rr&&condensationHall.label)||rr.labName):near?'科学广场 · '+near.label+'门口':'科学广场 · '+(Math.hypot(pos.x-campus.start.x,pos.z-campus.start.z)<1.2?'南入口':'漫游');
  if($('place').textContent!==place)$('place').textContent=place;
  const enter=$('enter-hall'),enterText=$('enter-text');
@@ -7408,6 +9230,7 @@ function simulate(t){
  if(hideEnter&&document.activeElement===enter)root.focus({preventScroll:true});
  enter.hidden=hideEnter;
  if(newLabel)enterText.textContent=action;
+ throughJointLookButton(jointLookEntry?'look':null);
  if(earthNext&&!retainNext)enter.setAttribute('data-earth-next',earthNext);
  if(!seatedCircuit&&(enter.getAttribute?.('data-circuit-control')??null)!==null){
    enter.removeAttribute('data-circuit-control');enter.removeAttribute('aria-pressed');enter.removeAttribute('aria-disabled');
@@ -7486,6 +9309,7 @@ function simulate(t){
  // This is still the only ordinary draw; Three may return undefined.
  // Throws and context loss/replacement cannot retire the previous lens.
  const rearPass=rear?.wants&&rear===digestiveRear?rear.room:null;
+ const placeValueGL=placeValueVisit?.canvasShown()?dayCanvasWitness(display):null;
  const fractionGL=fractionOnCanvas?dayCanvasWitness(display):null,circleGL=circleOnCanvas?dayCanvasWitness(display):null;
  const paperGL=cupPaperOnCanvas?dayCanvasWitness(display):null;
  const dayGL=dayImageOnCanvas?dayCanvasWitness(display):null,cubeNearGL=cubeNearOnCanvas?dayCanvasWitness(display):null,dayBefore=display.info?.render?.frame;
@@ -7563,10 +9387,21 @@ function simulate(t){
    cartDraw=rr===physicsAccelerationHall?.station&&atBench?physicsAccelerationHall.prepare(walkCamera,t):null;
  const heatRecordPending=prepareHeatRecord(rr,display,origin,walkCamera);
  const condensationTicket=condensationHall?.prepare();
- try{thermalArea?.refresh();thermalArea?.prepareFinder(display,origin,walkCamera);display.render(origin,walkCamera);thermalArea?.ordinary(dayBefore,display,origin,walkCamera);crystalArea?.ordinary(dayBefore,display,origin,walkCamera);condensationHall?.present(condensationTicket);}
- catch(error){if(microscopeNear?.owns(physicalRoom))microscopeNear.park('ordinary-render-failure');receiverFrame?.stage.retireReceiver();prismScreenDraw=null;microscopeInspection?.park('ordinary-render-failure');opticalFinderPending=null;reliabilityFinderCancel();cellFinderCancel();crystalArea?.cancelFinder();thermalArea?.cancelFinder();if(slitFinderFrame)retireSlitFinder();if(lensRecordFrame)retireLensRecord(rr);leftPorcelainStop('ordinary-render-throw');massCancelPending();transformerDisplay?.cancelFinder();inductionHall?.cancelFinder();if(ocularJournalFrame)rr?.ocularJournal?.present(null);if(moleculeToken)moleculeHall.revoke();if(buoyPending)physicsBuoyancy.suspend();if(leafPending)biologyLeaf.suspend();if(cellPending)biologyCell.suspend();physicsAccelerationMount?.revoke();reliabilityMount?.revoke();weakAcidMount?.revoke();weakAcidHall?.retireRecordFrame();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();throw error;}
+ const waterParts=waterSurface&&waterClipParts(rr),finishClip=waterParts&&watchWaterClip(display,origin,walkCamera,waterParts);
+ const jointLookOffer=prepareThroughJointLookOffer(rr,display,origin,walkCamera);let jointLookDraw=false;
+ const collisionOrdinary=physicsCollisionHall?.prepareOrdinary(walkCamera,display,origin);let collisionRendered=false;
+ let waterClipFrame;
+ const finishCrystalDraw=crystalPlazaArrival?watchCrystalPlazaArrival(crystalPlazaArrival,display,origin,walkCamera):null;
+ let cubePlayFrame=null,digestivePlayFrame=null;
+ try{thermalArea?.refresh();thermalArea?.prepareFinder(display,origin,walkCamera);
+ cubePlayFrame=prepareCubePlayback(rr,display,origin,walkCamera,t,cubeDraw);
+ digestivePlayFrame=prepareDigestivePlay(rr,display,origin,walkCamera,t);
+ const moonOrdinary=moonHall?.prepareOrdinary(display,origin,walkCamera);
+ try{display.render(origin,walkCamera);collisionRendered=true;}finally{moonOrdinary?.();}finishCubePlayback(cubePlayFrame,cubeDraw,t);finishDigestivePlay(digestivePlayFrame,t);const crystalSubmitted=finishCrystalDraw?.();thermalArea?.ordinary(dayBefore,display,origin,walkCamera);crystalArea?.ordinary(dayBefore,display,origin,walkCamera);finishCrystalPlazaArrival(t,dayBefore,display,origin,walkCamera,crystalSubmitted);condensationHall?.present(condensationTicket);}
+ catch(error){if(digestivePlayFrame||digestivePlayTrial||digestivePlay)stopDigestivePlay();if(cubePlayFrame||cubePlayTrial||cubePlayback)stopCubePlayback();retireThroughJointLookOffer();cancelHeatRepeat();if(microscopeNear?.owns(physicalRoom))microscopeNear.park('ordinary-render-failure');receiverFrame?.stage.retireReceiver();prismScreenDraw=null;microscopeInspection?.park('ordinary-render-failure');opticalFinderPending=null;reliabilityFinderCancel();cellFinderCancel();crystalArea?.cancelFinder();thermalArea?.cancelFinder();if(slitFinderFrame)retireSlitFinder();if(lensRecordFrame)retireLensRecord(rr);leftPorcelainStop('ordinary-render-throw');massCancelPending();transformerDisplay?.cancelFinder();inductionHall?.cancelFinder();if(ocularJournalFrame)rr?.ocularJournal?.present(null);if(moleculeToken)moleculeHall.revoke();if(buoyPending)physicsBuoyancy.suspend();if(leafPending)biologyLeaf.suspend();if(cellPending)biologyCell.suspend();physicsAccelerationMount?.revoke();reliabilityMount?.revoke();weakAcidMount?.revoke();weakAcidHall?.retireRecordFrame();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();throw error;}
 
- finally{okRear=bolusOptic?rearPass?.finishBolusDraw()===true:rearPass?.finishRearDraw()===true;}
+ finally{physicsCollisionHall?.finishOrdinary(collisionOrdinary,collisionRendered);digestivePlayUnhook(digestivePlayFrame);cubePlayUnhook(cubePlayFrame);finishCrystalDraw?.();jointLookDraw=jointLookOffer?.finish()===true;waterClipFrame=finishClip?.();okRear=bolusOptic?rearPass?.finishBolusDraw()===true:rearPass?.finishRearDraw()===true;}
+ presentThroughJointLookOffer(jointLookOffer,jointLookDraw);
  if(slitOnCanvas&&!slitOwns(rr)&&dayDrawCommitted(display,origin,dayCanvasWitness(display),dayBefore))slitOnCanvas=false;
  if(opticalHall){if(rr===opticalHall.room)opticalOrdinaryReceipt(rr,display,origin,walkCamera,opticGL,dayBefore,opticFinderProof);else if(opticalNearDraw&&dayDrawCommitted(display,origin,dayCanvasWitness(display),dayBefore))opticalNearDraw=false;}
  if(here&&hereGL&&hereState===here.session.getState()&&hereRoot===here.stage.root&&Number.isFinite(dayBefore)&&
@@ -7620,18 +9455,19 @@ function simulate(t){
  microscopeInspection?.presentOrdinary(microStructureFrame);
  microscopeNear?.present(microscopeNearFrame,rr);
  const waterShown=waterSurface&&forceReadSurface(display);
- if(waterShown&&waterState===rr.session.getState()&&waterRect.key===microscopeObjectiveRect()?.key&&
+ if(waterShown&&waterClipFrame===waterShown.frame&&waterState===rr.session.getState()&&waterRect.key===microscopeObjectiveRect()?.key&&
     waterShown.gl===waterSurface.gl&&waterShown.layout===waterSurface.layout&&
     waterTargetScope(rr)&&dayDrawCommitted(display,origin,waterSurface.gl,waterSurface.frame)){
-   waterTargetDraw={r:rr,scene:origin,camera:walkCamera,gl:waterShown.gl,surface:waterShown,box:waterRect.key,state:waterState,
+   waterTargetDraw={r:rr,parts:waterParts,scene:origin,camera:walkCamera,gl:waterShown.gl,surface:waterShown,box:waterRect.key,state:waterState,
      world:walkCamera.matrixWorld.clone(),lens:walkCamera.projectionMatrix.clone()};
  }
  presentWaterRecord(waterRecordFrame,rr);
  if(valveDraw&&valveDraw.before===rr.session.getState())valveMark(valveDraw,valveDrawGood(valveDraw),valveDraw.before);
- presentHeatRecord(heatRecordPending,rr);
+ presentHeatRecord(heatRecordPending,rr,t);
  presentLensRecord(lensRecordFrame,rr);presentSensorPanel(receipt);if(liftDraw)presentFrontLift(liftDraw);if(cupDraw)presentCupLift(cupDraw);
  if(sourceDraw)presentPrismSource(sourceDraw);
  if(receiverFrame)presentPrismScreen(receiverFrame);
+ if(placeValueGL&&walkCamera===camera&&dayDrawCommitted(display,origin,placeValueGL,dayBefore))placeValueVisit?.retireImage();
  if(fractionOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,fractionGL,dayBefore))fractionOnCanvas=false;
  if(circleOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,circleGL,dayBefore))circleOnCanvas=false;
  if(cubeNearOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,cubeNearGL,dayBefore))cubeNearOnCanvas=false;
@@ -7759,8 +9595,9 @@ function showFallback(){
  thermalArea?.abandon();thermalArea=null;
  invalidateOpticalHall();if(opticalHall&&tableOwns(physicalRoom))opticalDeparture(physicalRoom);slitOnCanvas=false;
  retireScienceHereDraw();retireFinderPreview(false);
+ if(placeValueVisit){closePlaceValue(placeValueRoom);placeValueVisit.dispose();placeValueVisit=null;placeValueRoom=null;}
  dayImageOnCanvas=false;opticalBenchImageOnCanvas=false;titrationImageOnCanvas=false;filterImageOnCanvas=false;seedSpatialImageOnCanvas=false;fractionOnCanvas=false;circleOnCanvas=false;cupPaperOnCanvas=false;
- deactivateRoom(true);circuitCompare?.dispose();circuitCompare=null;inductionHall?.dispose();inductionHall=null;transformerDisplay?.dispose();transformerDisplay=null;physicsSoundHall?.dispose();physicsSoundHall=null;physicsSoundMount?.dispose();physicsSoundMount=null;physicsInclineHall?.dispose();physicsInclineHall=null;physicsInclineMount?.dispose();physicsInclineMount=null;physicsAccelerationHall?.dispose();physicsAccelerationHall=null;physicsAccelerationMount?.dispose();physicsAccelerationMount=null;physicsPendulumHall?.dispose();physicsPendulumHall=null;physicsPendulumMount?.dispose();physicsPendulumMount=null;biologyCell?.dispose();biologyCell=null;biologyLeaf?.dispose();biologyLeaf=null;moleculeHall?.dispose();moleculeHall=null;moleculeNearOnCanvas=false;galvanicHall?.dispose();galvanicHall=null;galvanicNearOnCanvas=false;retireStir();renderer?.dispose?.();renderer=null;$('no-webgl').hidden=false;$('place').textContent='目录模式';$('reset').disabled=true;$('enter-hall').hidden=true;$('stop-travel').hidden=true;document.querySelector('.movement').hidden=true;$('destinations').hidden=true;
+ deactivateRoom(true);physicsCollisionHall?.dispose();physicsCollisionHall=null;circuitCompare?.dispose();circuitCompare=null;inductionHall?.dispose();inductionHall=null;transformerDisplay?.dispose();transformerDisplay=null;physicsSoundHall?.dispose();physicsSoundHall=null;physicsSoundMount?.dispose();physicsSoundMount=null;physicsInclineHall?.dispose();physicsInclineHall=null;physicsInclineMount?.dispose();physicsInclineMount=null;physicsAccelerationHall?.dispose();physicsAccelerationHall=null;physicsAccelerationMount?.dispose();physicsAccelerationMount=null;physicsPendulumHall?.dispose();physicsPendulumHall=null;physicsPendulumMount?.dispose();physicsPendulumMount=null;biologyCell?.dispose();biologyCell=null;biologyLeaf?.dispose();biologyLeaf=null;moleculeHall?.dispose();moleculeHall=null;moleculeNearOnCanvas=false;galvanicHall?.dispose();galvanicHall=null;galvanicNearOnCanvas=false;retireStir();renderer?.dispose?.();renderer=null;$('no-webgl').hidden=false;$('place').textContent='目录模式';$('reset').disabled=true;$('enter-hall').hidden=true;$('stop-travel').hidden=true;document.querySelector('.movement').hidden=true;$('destinations').hidden=true;
 }
 try{
  const T=window.THREE;
@@ -7986,6 +9823,12 @@ try{
          root.focus({preventScroll:true});
        }}),otherStation:base};
      base.otherStation=front;
+     try{moonHall=window.ScienceMoonHallVisit?.install({T,scene,renderer,canvas,walkerCamera:camera,root,document,controlsHost:$('live-bench-anchor'),home:base,front,
+       source:window.MoonPhaseStage,core:window.MoonPhaseCore,evidence:window.MoonPhaseEvidence,apparatusAPI:window.ScienceMoonHallApparatus,
+       nearAPI:window.ScienceMoonHallRuntime,freeAPI:window.ScienceMoonHallFreeView,motion,bounds:campus.bounds,radius:playerRadius,
+       scope:()=>({room:physicalRoom,renderer,scene,atBench:closeToBench(),traveling:roomTransit||path.length>0,
+         modal:busy()||$('destinations').open,busy:!!inspectionRoom,drag,screenDrag,moving:['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k))}),
+       onModal:()=>{keys.clear();last=null;root.focus({preventScroll:true});},onExit:()=>{keys.clear();last=null;root.focus({preventScroll:true});}})??null;}catch(_){moonHall=null;}
    }
  }
  const mathDoor=candidate(window.ScienceMathDoor,'math');
@@ -8152,6 +9995,15 @@ try{
        }
      }catch(_){opticalHall=null;}
    }
+   if(physicsSoundHall&&window.ScienceCollisionHallVisit)try{
+     physicsCollisionHall=window.ScienceCollisionHallVisit.install({T,scene,renderer,canvas,root,controlsHost:root.parentElement,prism,
+       peers:[prism,lens,physicsCircuit?.station,physicsBuoyancy?.station,physicsPendulumHall?.station,physicsAccelerationHall?.station,physicsInclineHall?.station,physicsSoundHall?.station],
+       Mount:window.ScienceCollisionHallMount,Runtime:window.ScienceCollisionHallRuntime,Core:window.CollisionCartCore,Stage:window.CollisionCartStage,Clock:window.CartCollisionClock,Evidence:window.CartCollisionEvidence,
+       motion,bounds:campus.bounds,radius:playerRadius,makeCanvas:()=>document.createElement('canvas'),
+       scope:()=>({room:physicalRoom,position:pos,yaw,pitch,camera,renderer,scene,canvas,inside:inRoom(),atBench:closeToBench(),busy:busy()||$('destinations').open,hidden:document.hidden,focused:document.hasFocus?.()!==false,traveling:roomTransit||path.length>0,drag:!!(drag||screenDrag),moving:keys.size>0,
+         otherOwner:!!(inspectionRoom||circuitInspect||circuitCompare?.active||opticalNearDraw||slitOnCanvas||slitHeldView()||opticalOwns(physicalRoom)||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||transformerDisplay?.blocks||inductionHall?.blocks)}),
+       restoreWalk:home=>{if(physicalRoom===home.room&&!roomTransit&&!path.length){pos={...home.position};yaw=home.yaw;pitch=home.pitch;}keys.clear();last=null;root.focus({preventScroll:true});}})??null;
+   }catch(_){physicsCollisionHall=null;}
  }
  if(filterDoor&&campus.filterBench&&window.ScienceLiveFilterSession&&window.ScienceFilterControls){
    const stage=campus.filterBench;
@@ -8331,7 +10183,7 @@ try{
  reset();resize();addEventListener('resize',resize);canvas.addEventListener('webglcontextlost',showFallback,{once:true});
  canvas.addEventListener('webglcontextlost',()=>{const r=roomMap.get('technology');if(r?.waterRecords){waterRecordDraw=null;syncWaterRecords(r,null);}});
  addEventListener('pagehide',()=>{const r=roomMap.get('technology');if(r?.waterRecords){waterRecordDraw=null;syncWaterRecords(r,null);}});
- canvas.addEventListener('webglcontextlost',()=>retireHeatRecords(heatHallStation));
+ canvas.addEventListener('webglcontextlost',()=>{cancelHeatRepeat();retireHeatRecords(heatHallStation);});
  canvas.addEventListener('webglcontextlost',()=>{const front=roomMap.get('geography')?.otherStation;if(front?.frontRecords&&front.session&&front.controls){retireFrontRecordSurface(front);syncFrontRecords(front,inspectionRoom===front&&front.frontLooking===true);}});
  requestAnimationFrame(simulate);
 }catch(err){console.warn('科学广场：三维显示不可用',err);showFallback();}

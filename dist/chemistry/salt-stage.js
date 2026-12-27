@@ -13,7 +13,8 @@
   const mix=(a,b,t)=>a+(b-a)*t;
   const ease=(t,a=0,b=1)=>{const q=clamp((t-a)/(b-a));return q*q*(3-2*q);};
   const mass=(q,d=0)=>Math.max(0,finite(q?.mass,d));
-  const L=-2.83,R=.88,Z=-.49, D=.708, S=3.61, F=.155, H=2.81, I=1.065;
+  // Leave a real separation between the right scale and the separate catch tray.
+  const L=-2.83,R=.88,Z=-.49, D=.708, S=3.86, F=.155, H=2.81, I=1.065;
   // Keep the glass and all wet surfaces on their authored trajectories.
   // The porcelain dish has a shallower foot than the glass on the same pan.
   const sole=.035,dishSole=.016,panTop=D+sole,dishHome=panTop-dishSole;
@@ -22,18 +23,24 @@
   // 100 g fills one catch just as 200 g fills an A/B vessel.
   const sampleY=.226,sampleScale=Math.cbrt(.5),sampleTop=sampleY+sole*sampleScale,
     catchPourY=2.724+(sampleScale-.612)*H;
-  const width=9.81, length=4.47;
-  function create(canvas){
-    const T=root.THREE,orbit=root.BuoyancyOrbit;
-    if(!T||!orbit||!canvas||!root.document?.createElement)return null;
-    let renderer;
-    try{renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});}
-    catch(_){return null;}
-    renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xe6f3f6,0);
-    if(renderer.shadowMap)renderer.shadowMap.enabled=false;
-    const oldBG=canvas.style?.background;
-    if(canvas.style)canvas.style.background='radial-gradient(ellipse at 42% 30%,#ffffff 0%,#eff8fa 43%,#dcebf2 100%)';
-    const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.01,70);
+  const width=10.03, length=4.47, benchX=.11;
+  function create(canvas){return buildModel(canvas,null);}
+  function buildInHall(T,parent){return buildModel(null,{T,parent});}
+  function buildModel(canvas,host){
+    const T=host?host.T:root.THREE,orbit=root.BuoyancyOrbit;
+    if(!T||!root.document?.createElement||(host?!host.parent?.isObject3D:!orbit||!canvas))return null;
+    let renderer=null,oldBG;
+    if(!host){
+      try{renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});}
+      catch(_){return null;}
+      renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xe6f3f6,0);
+      if(renderer.shadowMap)renderer.shadowMap.enabled=false;
+      oldBG=canvas.style?.background;
+      if(canvas.style)canvas.style.background='radial-gradient(ellipse at 42% 30%,#ffffff 0%,#eff8fa 43%,#dcebf2 100%)';
+    }
+    // Host owns scene, renderer, camera and observation authority. Only the
+    // original macro apparatus is donated; its independent ion view stays independent.
+    const scene=host?new T.Group():new T.Scene(),cam=host?null:new T.OrthographicCamera(-1,1,1,-1,.01,70);
     const resources=new Set(),own=r=>{resources.add(r);return r;};
     const place=(g,o,x=0,y=0,z=0)=>{g.add(o);o.position.set(x,y,z);return o;};
     const group=(g,name,...p)=>{const o=place(g,new T.Group(),...p);o.name=name;return o;};
@@ -47,7 +54,7 @@
     function paint(w,h,fn){
       const tex=own(new T.CanvasTexture(sheet(w,h,fn)));
       tex.colorSpace=T.SRGBColorSpace;
-      tex.anisotropy=Math.min(8,renderer.capabilities?.getMaxAnisotropy?.()||1);return tex;
+      tex.anisotropy=Math.min(8,renderer?.capabilities?.getMaxAnisotropy?.()||1);return tex;
     }
     function label(c,t,x,y,size,col,max=999,align='center'){
       c.fillStyle=col;c.font='700 '+size+'px Arial, "Microsoft YaHei","PingFang SC",sans-serif';
@@ -65,9 +72,11 @@
     }))));
     studio.colorSpace=T.SRGBColorSpace;studio.needsUpdate=true;
     const metal=(col,r=.46)=>phong(col,'#e9fcff',104,{envMap:studio,combine:T.MixOperation,reflectivity:r});
-    scene.add(new T.HemisphereLight(0xf4faff,0xc4d9e4,1.64));
-    place(scene,new T.DirectionalLight(0xfff7eb,1.88),-4,8,5);
-    place(scene,new T.DirectionalLight(0xb7e4ff,.91),5,5,-3);
+    if(!host){
+      scene.add(new T.HemisphereLight(0xf4faff,0xc4d9e4,1.64));
+      place(scene,new T.DirectionalLight(0xfff7eb,1.88),-4,8,5);
+      place(scene,new T.DirectionalLight(0xb7e4ff,.91),5,5,-3);
+    }
     const steel=metal('#b6c7d4'),chrome=metal('#8faab9',.69),ice=phong('#dcebef'),
       slate=phong('#3a5666'),ink=phong('#122e3a'),mist=phong('#bdcfd6'),white=phong('#f5f9fa'),
       deep=phong('#11645f'),teal=phong('#268880'),aqua=flat('#76ffe1'),saffron=phong('#df9241'),
@@ -117,9 +126,11 @@
     // worktop. The balancing pans are individually turned, not flat decals.
     const bench=group(scene,'salt-workbench');
     const benchShadow=shadow(bench,.12,-.302,.16,13.85,6.36,.33);benchShadow.name='salt-bench-floor-shadow';
-    box(bench,0,-.186,0,width-.12,.164,length-.12,slate,.078);
-    box(bench,0,-.119,0,width-.05,.07,length-.05,teal,.034);
-    box(bench,0,-.062,0,width,.13,length,white,.064);
+    if(host)benchShadow.visible=false; // actual museum tabletop supplies the support, not this studio reflection
+    // Keep the left edge fixed; the separate tray gains only the needed right shelf.
+    box(bench,benchX,-.186,0,width-.12,.164,length-.12,slate,.078);
+    box(bench,benchX,-.119,0,width-.05,.07,length-.05,teal,.034);
+    box(bench,benchX,-.062,0,width,.13,length,white,.064);
     const turnMap=paint(512,512,(c,w,h)=>{
       const a=c.createRadialGradient(266,248,0,256,256,252);
       for(const [k,v] of [[0,'#c3d6df'],[.39,'#e8f0f6'],[.63,'#b4cad6'],[.87,'#f6fcff'],[1,'#a3b9c1']])a.addColorStop(k,v);
@@ -183,7 +194,20 @@
     disk(tray,-.106,(.1965+sampleTop)/2,-.57,.85,sampleTop-.1965,ice).name="catch-original-continuous-seat";
     ring(tray,-.106,sampleTop-.028,-.57,.817,.022,steel).name="catch-seat-rim-below-glass";
     shadow(tray,-.086,sampleTop+.001,-.57,2.18,2.19,.34);
-    for(const z of [-1.25,1.25])box(tray,.759,.244,z,.204,.113,.218,steel,.047);
+    // Park the shaft between the catch cup and the tray lip. The open
+    // saddles share its centreline and touch the shaft at the groove floor.
+    const rodX=.925,rodY=.36,rodR=.059,deckY=trayDeckY+trayDeckH*.5;
+    const grooveY=rodY-rodR-deckY,restDepth=.218;
+    const form=new T.Shape();
+    form.moveTo(-.09,0);form.lineTo(.09,0);
+    form.quadraticCurveTo(.11,0,.11,.02);form.lineTo(.11,.16);
+    form.quadraticCurveTo(.11,.18,.093,.18);form.quadraticCurveTo(.075,.18,.075,.16);
+    form.quadraticCurveTo(.075,grooveY,.017,grooveY);form.lineTo(-.017,grooveY);
+    form.quadraticCurveTo(-.075,grooveY,-.075,.16);
+    form.quadraticCurveTo(-.075,.18,-.093,.18);form.quadraticCurveTo(-.11,.18,-.11,.16);
+    form.lineTo(-.11,.02);form.quadraticCurveTo(-.11,0,-.09,0);form.closePath();
+    const saddle=new T.ExtrudeGeometry(form,{depth:restDepth,curveSegments:6,bevelEnabled:false});
+    for(const z of [-1.25,1.25])mesh(tray,saddle,glaze,rodX,deckY,z-restDepth*.5).name='stir-rod-saddle';
     // Meridian profiles around +Y. The rolled rim and the little pinched
     // pouring spout share the same profile as the body, including its back.
     function profile(rows,shape,n=112){
@@ -588,7 +612,7 @@
     }
     const stir=group(scene,'glass-stirrer');
     const rodMat=metal('#addce4',.5);
-    disk(stir,0,1.723,0,.059,3.446,rodMat);
+    disk(stir,0,1.723,0,rodR,3.446,rodMat);
     const cap=own(new T.SphereGeometry(.06,18,14));
     mesh(stir,cap,rodMat);mesh(stir,cap,rodMat,0,3.446,0);
     disk(stir,0,3.31,0,.064,.105,teal);disk(stir,0,3.21,0,.061,.033,white);
@@ -727,7 +751,7 @@
       const added=water?Math.max(0,mass(after.a)-mass(before.a)):0,
         waterAllocation=water?supplyAllocation(added,p):null;
       scene.userData.transitWaterG=waterAllocation?.inFlight??0;
-      stir.rotation.set(half,0,0);stir.position.set(S+.759,.36,-1.723);
+      stir.rotation.set(half,0,0);stir.position.set(S+rodX,rodY,-1.723);
       boat.visible=!pair;boat.position.set(L,dishHome,Z);boat.rotation.z=0;
       const dry=(o.phase==='weigh'||o.phase==='mixing')?saltG*(1-(mixing?flow:0)):0;
       salt.visible=dry>0;
@@ -760,12 +784,12 @@
           // Lift vertically clear of the rolled rim before translating back
           // to the cradle. Rotate about the middle, then lower the free tip.
           const reach=ease(sw,.32,.62),pitch=half*(1-ease(sw,.16,.86))+sw*Math.sin(rot)*.054;
-          const xx=mix(S+.759,R+.354*Math.cos(rot),reach);
+          const xx=mix(S+rodX,R+.354*Math.cos(rot),reach);
           const zz=mix(0,Z+.354*Math.sin(rot),reach)-1.723*Math.sin(pitch)*(1-ease(sw,.59,.82));
           // The rounded tip has radius .060. Let it dip into a thin layer
           // while clearing the glass, keeping the original pose at normal fills.
           const tipY=D+F+.060+Math.min(.052,level(amount)*.45);
-          stir.position.set(xx,mix(.36,tipY,sw)+3.44*Math.sin(sw*PI),zz);
+          stir.position.set(xx,mix(rodY,tipY,sw)+3.44*Math.sin(sw*PI),zz);
           stir.rotation.set(pitch,0,-sw*.103);
         }else fx?.update(null);
       }else{
@@ -827,10 +851,10 @@
           y=Math.max(y,Math.abs(e[1]*a+e[5]*b+e[9]*c+e[13]));
         }
       }
-      bounds(-width/2,width/2,-.28,.33,-length/2,length/2);
+      bounds(benchX-width/2,benchX+width/2,-.28,.33,-length/2,length/2);
       bounds(-4.38,2.41,.16,1.35,-1.94,1.86);
       bounds(-4.02,2.22,.71,3.61+extra,Z-1.11,Z+1.11);
-      bounds(2.41,4.81,.17,sampleY+sampleScale*2.90,-1.53,1.18);
+      bounds(S-1.20,S+1.20,.17,sampleY+sampleScale*2.90,-1.53,1.18);
       if(jug.g.visible){
         const b0=new T.Box3().setFromObject(jug.g);
         bounds(b0.min.x,b0.max.x,b0.min.y,b0.max.y,b0.min.z,b0.max.z);
@@ -839,10 +863,11 @@
       cam.top=span;cam.bottom=-span;cam.right=span*ratio;cam.left=-cam.right;
       cam.updateProjectionMatrix();
     }
-    const display=root.ChemistryPresentation.create(renderer,canvas);
+    const display=host?null:root.ChemistryPresentation.create(renderer,canvas);
     let ionView=null;
     function render(options={}){
       if(disposed)return;
+      if(host)return false;
       const o=options||{};
       const cw=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const ch=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -857,12 +882,81 @@
       frame(o.camera,o.view,arrange(o));
       return display.submit(scene,cam,w,h,pr);
     }
+    // Geometry-only update. The host must supply its own validated SaltCore
+    // lesson values, frame clock, input/record ownership and actual render receipt.
+    let hallInitialized=false;
+    const sameNumber=(a,b)=>a===b||Number.isFinite(a)&&Number.isFinite(b)&&
+      Math.abs(a-b)<=8*Number.EPSILON*Math.max(Math.abs(a),Math.abs(b));
+    function sameQuantity(a,b){
+      return a==null||b==null?a==null&&b==null:
+        ['salt','water','mass','fraction'].every(k=>sameNumber(a[k],b[k]));
+    }
+    function validHall(o){
+      const C=root.SaltCore;
+      if(!C?.limits||!C?.measure||!C?.prepare||!C?.split||!C?.addWater||!C?.decant||!o||o.samples||
+        !o.draft||!C.measure(o.draft.salt,o.draft.water)||
+        o.draft.salt>C.limits.saltMax||o.draft.water>C.limits.waterMax)return false;
+      const stock=C.prepare(o.draft.salt,o.draft.water),pair=stock&&C.split(stock);
+      const sameState=(a,b)=>!!a&&!!b&&['stock','a','b'].every(k=>sameQuantity(a[k],b[k]));
+      const noStock=s=>!!s&&s.stock==null&&s.a==null&&s.b==null;
+      const prepared=s=>!!stock&&!!s&&sameQuantity(stock,s.stock)&&s.a==null&&s.b==null;
+      function compare(s){
+        if(!pair||!s?.a||!s.b||!sameQuantity(s.stock,stock)||s.a.mass>180)return false;
+        const add=s.a.water-pair.a.water,drop=pair.b.mass-s.b.mass;
+        // Validate B with the original Core itself. Recomputing B in a single
+        // withdrawal from the initial cup can reject real repeated quarter-gram
+        // withdrawals due solely to rounding. The original capacity permits
+        // at most 400 such withdrawals; retain a relative, machine-scale bound,
+        // never a classroom-display tolerance. Each new transition is exact below.
+        const currentB=C.decant(s.b,0),initialFraction=pair.b.fraction,
+          drift=512*Number.EPSILON*Math.max(Math.abs(initialFraction),Math.abs(s.b.fraction??0));
+        return add>=0&&drop>=0&&s.b.salt<=pair.b.salt&&s.b.water<=pair.b.water&&
+          sameQuantity(s.a,C.addWater(pair.a,add))&&sameQuantity(s.b,currentB)&&
+          (s.b.mass===0||Math.abs(s.b.fraction-initialFraction)<=drift);
+      }
+      if(o.discarded!=null){
+        if(!stock||!o.b||!sameQuantity(o.discarded,C.measure(
+          Math.max(0,stock.salt*.5-o.b.salt),Math.max(0,stock.water*.5-o.b.water))))return false;
+      }
+      const e=o.effect;
+      if(!e)return o.phase==='weigh'?noStock(o):o.phase==='prepared'?prepared(o):o.phase==='compare'&&compare(o);
+      if(!Number.isFinite(e.progress)||e.progress<0||e.progress>1||!sameState(o,e.before))return false;
+      if(e.kind==='mix')return o.phase==='mixing'&&noStock(e.before)&&prepared(e.after);
+      if(e.kind==='split')return o.phase==='prepared'&&prepared(e.before)&&compare(e.after)&&
+        sameQuantity(e.after.a,pair.a)&&sameQuantity(e.after.b,pair.b);
+      if(o.phase!=='compare'||!compare(e.before)||!compare(e.after))return false;
+      if(e.kind==='water'){
+        const amount=e.after.a.water-e.before.a.water;
+        return amount>0&&sameQuantity(e.after.b,e.before.b)&&
+          sameQuantity(e.after.a,C.addWater(e.before.a,amount));
+      }
+      if(e.kind==='decant'){
+        const amount=e.before.b.mass-e.after.b.mass;
+        return amount>0&&sameQuantity(e.after.a,e.before.a)&&
+          sameQuantity(e.after.b,C.decant(e.before.b,amount));
+      }
+      return false;
+    }
+    function updateHall(o){
+      if(!host||disposed||scene.parent!==host.parent||!validHall(o))return false;
+      try{arrange(o);}catch(_){return false;}
+      if(!hallInitialized){hallInitialized=true;scene.visible=true;}
+      return true;
+    }
     function destroy(){
       if(disposed)return;disposed=true;
-      display.destroy();ionView?.dispose();fx?.dispose();resources.forEach(a=>a.dispose());resources.clear();scene.clear();renderer.dispose();
-      if(canvas.style)canvas.style.background=oldBG;
+      display?.destroy();ionView?.dispose();fx?.dispose();resources.forEach(a=>a.dispose());resources.clear();
+      if(host)scene.removeFromParent();
+      scene.clear();renderer?.dispose();
+      if(canvas?.style)canvas.style.background=oldBG;
+    }
+    if(host){
+      scene.name='Original guided salt solution apparatus in shared scene';
+      scene.visible=false; // never present an uninitialized apparatus in the shared renderer
+      host.parent.add(scene);
+      return Object.freeze({root:scene,update:updateHall,destroy});
     }
     return Object.freeze({render,destroy});
   }
-  return Object.freeze({create});
+  return Object.freeze({create,buildInHall});
 });

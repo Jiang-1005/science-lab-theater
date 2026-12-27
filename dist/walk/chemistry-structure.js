@@ -183,12 +183,20 @@ function build(T,parent,{w=9.4,d=6.8}={}){
    const post=box(.062,.56,.08,cX+rad*Math.sin(a),4.68,cZ+rad*Math.cos(a),palette.steel,'monitor post seated on annular curb');
    post.rotation.y=a;
    const chord=2*rad*Math.sin(Math.PI/steps), midR=rad*Math.cos(Math.PI/steps);
-   const prism=put(new T.PlaneGeometry(chord-.055,.56),honey,'single amber daylight block with outward normal',cX+midR*Math.sin(mid),4.68,cZ+midR*Math.cos(mid));
+   // One closed 12 mm pane extends inward from the unchanged exterior
+   // datum. FrontSide shows one broad face from either approach, without
+   // blending two surfaces. The existing post and head/curb seats remain.
+   const monitorGlass=new T.BoxGeometry(chord-.055,.56,.012);
+   monitorGlass.translate(0,0,-.006);
+   const prism=put(monitorGlass,honey,'single amber daylight block with outward normal',cX+midR*Math.sin(mid),4.68,cZ+midR*Math.cos(mid));
    prism.rotation.y=mid;
  }
  // Low flat copper crown with a central skylight; no decorative dome.
  flatRing(1.55,.81,5.09,.12,palette.teal,'continuous roof monitor crown with central opening');
- const lens=put(new T.CircleGeometry(.813,48),clear,'single flat sky glazing in a steel curb',cX,5.165,cZ);lens.rotation.x=-Math.PI/2;
+ // A 16 mm closed circular sky pane is seated on the same annular
+ // curb (original outer face y=5.165 and original .813 m radius).
+ // Keep the pale glazing and single front-facing interface from both sides.
+ cyl(.813,.813,.016,cX,5.157,cZ,clear,'single flat sky glazing in a steel curb',48);
  return {root,width:w,depth:d,door:{x:0,z:Z,width:2.2,height:2.55},
   aperture:{minX:l,maxX:r,minY:lo,maxY:hi,z:Z,windowPlane:Z-.097,exhibitHint:{x:2.85,z:1.05}},
   drum:{x:cX,z:cZ,roofY:H,baseRadius:rCurb,holeRadius:rHole,crownY:5.21}};

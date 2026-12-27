@@ -259,7 +259,22 @@ function build(T,group,{w=9.4,d=6.8}={}){
  for(let j=0;j<6;j++){
   const a=-1.86+j*.62,b=a+.62;
   bar(root,[a,3.00,Z+.14],[a,2.76,Z+1.32],.048,.064,m.frame);
-  pane([a+.035,3.00,Z+.16],[a+.035,2.77,Z+1.28],[b-.032,2.77,Z+1.28],[b-.032,3.00,Z+.16],j);
+  const canopy=pane([a+.035,3.00,Z+.16],[a+.035,2.77,Z+1.28],[b-.032,2.77,Z+1.28],[b-.032,3.00,Z+.16],j);
+  // Only these six entrance canopy lights get a true closed 8 mm
+  // section. Their existing outer face, bearings in the two rails,
+  // open lateral seams and locally sorted FrontSide finish stay put.
+  // A visitor beneath sees the inward face, never two blended broad faces.
+  const outer=canopy.geometry,positions=outer.getAttribute('position'),normal=new T.Vector3().fromBufferAttribute(outer.getAttribute('normal'),0),points=[],faces=[0,1,2,0,2,3,4,6,5,4,7,6];
+  for(let layer=0;layer<2;layer++)for(let i=0;i<4;i++){
+   const p=new T.Vector3().fromBufferAttribute(positions,i);
+   if(layer)p.addScaledVector(normal,-glassEdgeThickness);
+   points.push(...p.toArray());
+  }
+  for(let i=0;i<4;i++){const k=(i+1)%4;faces.push(i,i+4,k,k,i+4,k+4);}
+  const solid=new T.BufferGeometry();
+  solid.setAttribute('position',new T.Float32BufferAttribute(points,3));solid.setIndex(faces);
+  const closed=solid.toNonIndexed();solid.dispose();closed.computeVertexNormals();
+  canopy.geometry=closed;outer.dispose();
  }
  bar(root,[1.86,3.00,Z+.14],[1.86,2.76,Z+1.32],.048,.064,m.frame);
  // Name the building on the actual fascia so the canopy never hides its own sign at eye level.
@@ -459,7 +474,44 @@ function build(T,group,{w=9.4,d=6.8}={}) {
     for(const [j,i,k,l] of edge)idx.push(ix(0,j,i),ix(1,k,l),ix(0,k,l),ix(0,j,i),ix(1,j,i),ix(1,k,l));
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setIndex(idx);g.computeVertexNormals();
     geom(g,ma,V(),V(1,1,1));g.dispose();
-    return t=>base.clone().addScaledVector(d,t).addScaledVector(normal,bulge*Math.sin(Math.PI*t)+width*.20*Math.sin(Math.PI*t)**.68+thick*.55);
+    const mid=t=>base.clone().addScaledVector(d,t).addScaledVector(normal,bulge*Math.sin(Math.PI*t)+width*.20*Math.sin(Math.PI*t)**.68+thick*.55);
+    // A lateral vein follows the native triangulated upper blade. Keep its
+    // original in-plane endpoints and radius, with only a shallow real seat
+    // in the leaf. Crossing each actual triangle edge avoids a floating
+    // straight chord, and one continuous tube retains the same green finish.
+    mid.seatSide=(t0,t1,lateral,r)=>{
+      const pos=g.attributes.position,triangles=[],cuts=[0,1];
+      const point=i=>V().fromBufferAttribute(pos,i),flat=v=>{const a=v.clone().sub(base);return [a.dot(d)/d.lengthSq(),a.dot(right)];};
+      for(let i=0;i<(rows-1)*(columns-1)*6;i+=3){
+        const vertices=[point(idx[i]),point(idx[i+1]),point(idx[i+2])],[[x,y],[X,Y],[U0,V0]]=vertices.map(flat),
+          ax=X-x,ay=Y-y,bx=U0-x,by=V0-y,det=ax*by-ay*bx;
+        if(Math.abs(det)<1e-12)continue;
+        const weights=t=>{const a=t0+(t1-t0)*t-x,b=lateral*t-y,u=(a*by-b*bx)/det,v=(ax*b-ay*a)/det;return [1-u-v,u,v];};
+        const lo=weights(0),hi=weights(1);
+        for(let j=0;j<3;j++){const slope=hi[j]-lo[j];if(Math.abs(slope)<1e-12)continue;
+          const t=-lo[j]/slope;if(t>1e-7&&t<1-1e-7&&weights(t).every(a=>a>=-1e-7))cuts.push(t);}
+        triangles.push({vertices,weights});
+      }
+      cuts.sort((a,b)=>a-b);const path=[];
+      for(const t of cuts.filter((a,i)=>!i||a-cuts[i-1]>1e-7)){
+        const face=triangles.find(a=>a.weights(t).every(w=>w>=-1e-7));if(!face)return false;
+        const w=face.weights(t),p=V();for(let k=0;k<3;k++)p.addScaledVector(face.vertices[k],w[k]);
+        path.push(p.addScaledVector(normal,r*.35));
+      }
+      const p=[],n=[],f=[],sides=5;
+      for(let j=0;j<path.length;j++){
+        const tangent=path[Math.min(path.length-1,j+1)].clone().sub(path[Math.max(0,j-1)]).normalize(),
+          a=normal.clone().addScaledVector(tangent,-normal.dot(tangent)).normalize(),b=tangent.clone().cross(a).normalize();
+        for(let k=0;k<sides;k++){
+          const theta=2*Math.PI*k/sides,radial=a.clone().multiplyScalar(Math.cos(theta)).addScaledVector(b,Math.sin(theta));
+          p.push(...path[j].clone().addScaledVector(radial,r).toArray());n.push(...radial.toArray());
+          if(j<path.length-1){const i=j*sides+k,l=j*sides+(k+1)%sides;f.push(i,l,i+sides,l,l+sides,i+sides);}
+        }
+      }
+      const tube=new T.BufferGeometry();tube.setAttribute('position',new T.Float32BufferAttribute(p,3));tube.setAttribute('normal',new T.Float32BufferAttribute(n,3));tube.setIndex(f);
+      geom(tube,vein,V(),V(1,1,1));tube.dispose();return true;
+    };
+    return mid;
   }
   function fern(p,scale,angle,fronds){
     for(let f=0;f<fronds;f++){
@@ -477,7 +529,10 @@ function build(T,group,{w=9.4,d=6.8}={}) {
     }
   }
   function broad(p,angle,legs,scale=1){
-    for(let j=0;j<3;j++)rodFrom(p.clone().addScaledVector(U,j*.46*scale),p.clone().addScaledVector(U,(j+1)*.46*scale),(.047-.010*j)*scale,stem);
+    // Seat the uppermost branch and the emerging rolled leaf on the
+    // same existing stalk. Preserve every lower station and leaf pose.
+    const crown=Math.max(1.38,.29+.172*(legs-1)+.025);
+    for(let j=0;j<3;j++)rodFrom(p.clone().addScaledVector(U,j*.46*scale),p.clone().addScaledVector(U,(j===2?crown:(j+1)*.46)*scale),(.047-.010*j)*scale,stem);
     for(let i=0;i<legs;i++){
       const y=(.29+.172*i)*scale,a=angle+i*2.399963,R=V(Math.cos(a),0,Math.sin(a)),S=V(-R.z,0,R.x);
       const base=p.clone().addScaledVector(U,y),petiole=base.clone().addScaledVector(R,(.24+.043*(i%2))*scale).addScaledVector(U,(.19+.06*(i%3))*scale);
@@ -487,8 +542,8 @@ function build(T,group,{w=9.4,d=6.8}={}) {
       const mid=leaf(petiole,end,scale*(.27+.04*(i%3)),(.12+.02*(i%2))*scale,.022*scale,i%3===1?fresh:gloss,10,5, i%2?.068:-.07);
       for(let j=1;j<=5;j++)rodFrom(mid(j/6),mid((j+1)/6),.007*scale,vein);
       if(i%2)for(const k of [-1,1]){
-        const t=.29+(i%3)*.08,a0=mid(t),b0=mid(t+.17).addScaledVector(S,k*.089*scale);
-        rodFrom(a0,b0,.0045,vein);
+        const t=.29+(i%3)*.08,lateral=k*.089*scale;
+        if(!mid.seatSide(t,t+.17,lateral,.0045))rodFrom(mid(t),mid(t+.17).addScaledVector(S,lateral),.0045,vein);
       }
     }
     // Rolled, upward leaf emerging from the established main stalk.
@@ -510,7 +565,27 @@ function build(T,group,{w=9.4,d=6.8}={}) {
   broad(pot(rx+.10,d*.257,.012,.58,.50,0),-.52,5,.77);
   // A shallow propagation tray on the empty half of the left bench.
   const tx=lx-.18,tz=zBack+.55;
-  plank(tx,.659,tz,.57,.05,.37,clay);plank(tx,.692,tz,.52,.025,.31,soil);
+  // One shallow, closed earthenware tray: the four real walls return
+  // around the original soil instead of a solid plate under a raised
+  // rectangular soil block. The tiny rounded arrises keep the original
+  // 570 x 370 mm footprint; floor/soil meet at their shared surface.
+  const trayProfile=[
+    [.278,.178,.633],[.285,.185,.641],[.285,.185,.706],
+    [.282,.182,.711],[.263,.158,.711],[.260,.155,.708],
+    [.260,.155,.6795]
+  ],trayVertices=[],trayFaces=[];
+  for(const [hx,hz,y] of trayProfile)for(const [x,z] of [[-hx,-hz],[hx,-hz],[hx,hz],[-hx,hz]])trayVertices.push(x,y,z);
+  for(let j=0;j<trayProfile.length-1;j++)for(let i=0;i<4;i++){
+    const a=j*4+i,b=j*4+(i+1)%4,d=a+4,c=b+4;
+    trayFaces.push(a,d,b,b,d,c);
+  }
+  const floor=(trayProfile.length-1)*4;
+  trayFaces.push(0,1,3,1,2,3,floor,floor+3,floor+1,floor+1,floor+3,floor+2);
+  const trayGeo=new T.BufferGeometry();
+  trayGeo.setAttribute('position',new T.Float32BufferAttribute(trayVertices,3));trayGeo.setIndex(trayFaces);
+  const trayShell=trayGeo.toNonIndexed();trayGeo.dispose();trayShell.computeVertexNormals();
+  geom(trayShell,clay,V(tx,0,tz),V(1,1,1));trayShell.dispose();
+  plank(tx,.692,tz,.52,.025,.31,soil);
   for(let i=0;i<4;i++){
     const b=V(tx-.17+i*.11,.705,tz+.02*Math.sin(i)),a=b.clone().add(V(-.022,.14+(i%2)*.035,0));
     rodFrom(b,a,.007,stem);
@@ -683,10 +758,28 @@ g.ScienceBotanicalStation=Object.freeze({build});
   for(const s of [-1,1])body(pistil,stigma,'stigma lobe',s*.0055,.153,0,.0090,.0067,.0093);
   const cluster=groupAt(root,'four removable petals',0,0,0);
   const rack=box(root,felt,'detached petal support pads',0,top+.005,.183,.833,.010,.215);
+  // Each removable claw actually seats on the felt-mounted brass shoe.
+  // Its rounded sole reaches both retaining jaws without raising the
+  // specimen; the relieved side lands leave the original claw unobscured.
+  function socketPlate(w,d,r,h,y){
+   const a=w/2,b=d/2,s=new T.Shape();
+   s.moveTo(-a+r,-b);s.lineTo(a-r,-b);s.quadraticCurveTo(a,-b,a,-b+r);
+   s.lineTo(a,b-r);s.quadraticCurveTo(a,b,a-r,b);s.lineTo(-a+r,b);
+   s.quadraticCurveTo(-a,b,-a,b-r);s.lineTo(-a,-b+r);s.quadraticCurveTo(-a,-b,-a+r,-b);
+   s.closePath();
+   const g=new T.ExtrudeGeometry(s,{depth:h,bevelEnabled:false,steps:1,curveSegments:8});
+   g.rotateX(-PI/2);g.translate(0,y,0);return g;
+  }
+  const socketSole=socketPlate(.046,.034,.004,.00096,-.001),
+   socketLand=socketPlate(.0114,.030,.003,.0041,-.0001);
   for(let i=0;i<4;i++){
    const a=angles[i],park=groupAt(root,'petal socket '+(i+1),dockX[i],top+.011,.238);
    park.rotation.y=PI;parks.push(park);
-   for(const s of [-1,1])box(park,brass,'claw socket jaw',s*.0075,.008,0,.004,.016,.014);
+   use(park,socketSole,brass,'continuous claw socket sole',0,0,0);
+   for(const s of [-1,1]){
+    use(park,socketLand,brass,'claw socket rounded side land',s*.0105,0,0);
+    box(park,brass,'claw socket jaw',s*.00675,.00798,0,.0055,.01604,.014);
+   }
    const o=use(cluster,petalGeo,skin,'removable petal '+(i+1),0,0,0);o.userData.flowerPetal=i;petals.push(o);
   }
   // Labels are ink bonded to one real worktop plaque, not floating captions.
@@ -778,18 +871,33 @@ g.ScienceBotanicalStation=Object.freeze({build});
   sum.append(title,number);details.append(sum);const panel=d.createElement('div'),buttons=[];panel.className='flower-ops';
   const choose=(name,txt,fn)=>{const b=d.createElement('button');b.type='button';b.textContent=txt;b.setAttribute('aria-label',name);b.addEventListener('click',()=>{if(!el.hidden)fn();});return b;};
   for(let i=0;i<4;i++){const b=choose('移开或装回第'+lights[i]+'片花瓣',lights[i],()=>action('petal',i));buttons.push(b);panel.append(b);}
-  const reset=choose('恢复完整花朵和观察角度','复原',()=>action('reset'));panel.append(reset);
-  const sliders={};for(const [key,name] of [['yaw','转台'],['tilt','翻看']]){
+  // 0 and 360 share the same physical orientation, but the range has
+  // two distinct ends. Preserve only the teacher's explicit upper end.
+  const sliders={},upper={yaw:false,tilt:false};
+  const reset=choose('恢复完整花朵和观察角度','复原',()=>{
+   const prior={...upper};upper.yaw=upper.tilt=false;
+   if(action('reset')===false)Object.assign(upper,prior);
+  });panel.append(reset);
+  for(const [key,name] of [['yaw','转台'],['tilt','翻看']]){
    const l=d.createElement('label'),cap=d.createElement('span'),inpt=d.createElement('input');cap.textContent=name;
    inpt.type='range';inpt.min='0';inpt.max='360';inpt.step='5';inpt.value='0';inpt.setAttribute('aria-label',name+'角度');
-   inpt.addEventListener('input',()=>{const n=Number(inpt.value);if(!el.hidden&&inpt.value!==''&&Number.isFinite(n))action(key,n);});l.append(cap,inpt);sliders[key]=inpt;panel.append(l);
+   inpt.addEventListener('input',()=>{const n=Number(inpt.value);
+    if(!el.hidden&&inpt.value!==''&&Number.isFinite(n)){
+     const prior=upper[key];upper[key]=n===360;
+     if(action(key,n)===false)upper[key]=prior;
+    }
+   });l.append(cap,inpt);sliders[key]=inpt;panel.append(l);
   }
   details.append(panel);el.append(details);parent.append(el);
   el.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;sum.focus({preventScroll:true});e.preventDefault();e.stopPropagation();}});
   return {element:el,setVisible(vis){el.hidden=!vis;if(!vis)details.open=false;},update(s){
    const n=buttons.filter((b,i)=>s.mask&(1<<i)).length;
    number.textContent='已移开 '+n+'/4';for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(!!(s.mask&(1<<i))));
-   for(const k of ['yaw','tilt']){sliders[k].value=String(s[k]);sliders[k].setAttribute('aria-valuetext',s[k]+' 度');}
+   for(const k of ['yaw','tilt']){
+    if(s[k]!==0)upper[k]=false;
+    const shown=upper[k]?360:s[k];
+    sliders[k].value=String(shown);sliders[k].setAttribute('aria-valuetext',shown+' 度');
+   }
   }};
  }
  function link({T,parent,micro,door,guard}){
@@ -881,12 +989,17 @@ function build(T,parent,{w=9.4,d=6.8}={}){
      box(right-left+.04,.065,depth+.064,(left+right)/2,base-.022,Z-depth/2+.02,steel,'structural steel exhibition sill');
      const lip=.008,depthLip=.041,zSeat=Z-.040,cx=(left+right)/2,cy=(base+head)/2;
      for(const x of [left+lip/2,right-lip/2])box(lip,head-base,depthLip,x,cy,zSeat,steel,'8mm solid exhibition frame return');
+     const sillTop=base-.022+.065/2,capBottom=head+.045-.057/2;
      for(const x of [left-.038,right+.038]){
-       box(.064,head-base+.115,.046,x,cy,Z-.023,cap,'jamb ceramic sleeve from existing solid reveal');
-       box(.036,.057,.046,x,head+.045,Z-.023,clay,'jamb head return remains outside clear glazing');
+       box(.064,capBottom-sillTop,.046,x,(capBottom+sillTop)/2,Z-.005,cap,'jamb ceramic sleeve from existing solid reveal');
+       box(.036,.057,.046,x,head+.045,Z,clay,'jamb head return remains outside clear glazing');
      }
      for(const y of [base+lip/2,head-lip/2])box(right-left-2*lip,lip,depthLip,cx,y,zSeat,steel,'8mm solid exhibition frame return');
-     mesh(new T.PlaneGeometry(right-left-2*lip,head-base-2*lip),glass,'single transparent window across real prism reveal',cx,cy,zSeat-.006);
+     // The 10 mm pane seats against the four existing inner frame faces.
+     // FrontSide on a closed convex solid submits one glass interface from
+     // either side, never two blended layers. Keep the original outer datum.
+     const glassDepth=.010;
+     box(right-left-2*lip,head-base-2*lip,glassDepth,cx,cy,zSeat-.006-glassDepth/2,glass,'single transparent window across real prism reveal');
    }
    box(span,.23,depth+.03,side*(X+latch)/2,.115,Z-depth/2,stone,'front lower ceramic footing');
    box(.17,2.62,.37,side*(latch+.085),1.31,Z-.045,cap,'door jamb solid section');
@@ -915,7 +1028,11 @@ function build(T,parent,{w=9.4,d=6.8}={}){
    for(let j=0;j<=6;j++){
     const z=back+j*step;box(.103,yu-yd+.19,.072,lightX,(yu+yd)/2,z,steel,'clerestory solid glazing mullion');
     if(j===6)continue;
-    const pane=mesh(new T.PlaneGeometry(step-.069,yu-yd),glass,'outward +X clerestory pane',lightX+.019,(yu+yd)/2,z+step*.5);
+    // The clear aperture is bounded by the real 72 mm mullions and the
+    // existing sill/head edges. An 8 mm closed pane touches those edges;
+    // its outward face remains exactly on the original glazing datum.
+    const paneDepth=.008,paneLow=low+.076+.148/2,paneHigh=high-.148-.13/2;
+    const pane=box(step-.072,paneHigh-paneLow,paneDepth,lightX+.019-paneDepth/2,(paneLow+paneHigh)/2,z+step*.5,glass,'outward +X clerestory pane');
     pane.rotation.y=Math.PI/2;pane.userData.bay=i;
    }
    for(const z of [-Z-.095,Z+.095])box(.133,.12,.112,b,high-.027,z,copper,'folded standing seam end cap');
@@ -934,7 +1051,26 @@ function build(T,parent,{d=6.8}={}){
  const steel=new T.MeshStandardMaterial({color:0x3f5851,roughness:.61,metalness:.35});
  function box(w,h,t,x,y,z,name){const m=new T.Mesh(new T.BoxGeometry(w,h,t),steel);m.position.set(x,y,z);m.name=name;holder.add(m);return m;}
  // Transfer to the back of the original lintel; clear aperture remains 2.55 m high.
- for(const x of [-.29,.29])box(.037,.046,.88,x,2.74,Z-.62,'steel cantilever seated in the original lintel');
+ // Rise clear of the face and turn down onto the 46 mm top edge.
+ const cap=plateY+.115,front=Z-plateZ-.023,back=front+.046;
+ const arm=new T.Shape();
+ arm.moveTo(.18,2.717);arm.lineTo(.33,2.717);
+ arm.bezierCurveTo(.50,2.717,.66,cap+.048,.83,cap+.048);
+ arm.lineTo(front-.024,cap+.048);
+ arm.quadraticCurveTo(front,cap+.048,front,cap+.024);
+ arm.lineTo(front,cap);arm.lineTo(back,cap);arm.lineTo(back,cap+.024);
+ arm.quadraticCurveTo(back,cap+.094,front-.024,cap+.094);
+ arm.lineTo(.83,cap+.094);
+ arm.bezierCurveTo(.66,cap+.094,.50,2.763,.33,2.763);
+ arm.lineTo(.18,2.763);arm.closePath();
+ for(const x of [-.29,.29]){
+  const g=new T.ExtrudeGeometry(arm,{depth:.037,curveSegments:6,bevelEnabled:false});
+  g.rotateY(Math.PI/2);
+  const beam=new T.Mesh(g,steel);
+  beam.position.set(x-.0185,0,Z);
+  beam.name='steel cantilever seated in the original lintel';
+  holder.add(beam);
+ }
  box(.81,.23,.046,0,plateY,plateZ,'engraved panel backing');
  if(typeof document!=='undefined'){
   const c=document.createElement('canvas');c.width=456;c.height=124;const f=c.getContext('2d');
@@ -1341,12 +1477,20 @@ function build(T,parent,{w=9.4,d=6.8}={}){
    const post=box(.062,.56,.08,cX+rad*Math.sin(a),4.68,cZ+rad*Math.cos(a),palette.steel,'monitor post seated on annular curb');
    post.rotation.y=a;
    const chord=2*rad*Math.sin(Math.PI/steps), midR=rad*Math.cos(Math.PI/steps);
-   const prism=put(new T.PlaneGeometry(chord-.055,.56),honey,'single amber daylight block with outward normal',cX+midR*Math.sin(mid),4.68,cZ+midR*Math.cos(mid));
+   // One closed 12 mm pane extends inward from the unchanged exterior
+   // datum. FrontSide shows one broad face from either approach, without
+   // blending two surfaces. The existing post and head/curb seats remain.
+   const monitorGlass=new T.BoxGeometry(chord-.055,.56,.012);
+   monitorGlass.translate(0,0,-.006);
+   const prism=put(monitorGlass,honey,'single amber daylight block with outward normal',cX+midR*Math.sin(mid),4.68,cZ+midR*Math.cos(mid));
    prism.rotation.y=mid;
  }
  // Low flat copper crown with a central skylight; no decorative dome.
  flatRing(1.55,.81,5.09,.12,palette.teal,'continuous roof monitor crown with central opening');
- const lens=put(new T.CircleGeometry(.813,48),clear,'single flat sky glazing in a steel curb',cX,5.165,cZ);lens.rotation.x=-Math.PI/2;
+ // A 16 mm closed circular sky pane is seated on the same annular
+ // curb (original outer face y=5.165 and original .813 m radius).
+ // Keep the pale glazing and single front-facing interface from both sides.
+ cyl(.813,.813,.016,cX,5.157,cZ,clear,'single flat sky glazing in a steel curb',48);
  return {root,width:w,depth:d,door:{x:0,z:Z,width:2.2,height:2.55},
   aperture:{minX:l,maxX:r,minY:lo,maxY:hi,z:Z,windowPlane:Z-.097,exhibitHint:{x:2.85,z:1.05}},
   drum:{x:cX,z:cZ,roofY:H,baseRadius:rCurb,holeRadius:rHole,crownY:5.21}};
@@ -1679,7 +1823,9 @@ function build(T,parent,{w=9,d=6.2}={}){
  box(winW+.12,.085,.31,winX,win.minY-.045,Z-.098,ochre,'physical relief window sill');
  for(const x of [win.minX+.006,win.maxX-.006])box(.012,winH,.19,x,winY,Z-.064,slate,'solid side jamb of geology display aperture');
  for(const y of [win.minY+.006,win.maxY-.006])box(winW-.024,.012,.19,winX,y,Z-.064,slate,'solid header and base of geology display aperture');
- put(new T.PlaneGeometry(winW-.024,winH-.024),glass,'bounded outlook onto non-curricular relief display',winX,winY,win.planeZ);
+ const paneGeometry=new T.BoxGeometry(winW-.024,winH-.024,.010);
+ paneGeometry.translate(0,0,-.005);
+ put(paneGeometry,glass,'bounded outlook onto non-curricular relief display',winX,winY,win.planeZ);
  // Right-hand recess holds a solid contour model. Its levels describe a
  // schematic island with a saddle, not measured elevations or another bench.
  const sea=M(0x245765,.68),coast=M(0x87aa88,.77);
@@ -1723,9 +1869,10 @@ function build(T,parent,{w=9,d=6.2}={}){
  box(2.2,.023,.26,0,-.0035,Z-.03,ochre,'8mm near flush doorway sill');
  // Low stepped landform-inspired cap, no sawtooth or circular lantern.
  const roofData=[[-X-.12,step,4.13,4.38], [step,X+.12,4.56,4.72]],edge=Z+.125,thickness=.16;
- function fillCap(a,b,h0,h1,z){
-  const sh=new T.Shape();sh.moveTo(a,wallH);sh.lineTo(b,wallH);sh.lineTo(b,h1);sh.lineTo(a,h0);sh.closePath();
-  put(new T.ExtrudeGeometry(sh,{depth:D,bevelEnabled:false}),chalk,'solid closure between roof and wall',0,0,z);
+ function closure(a,b,bottom,topAt,z,depth,material,label){
+  const sh=new T.Shape();
+  sh.moveTo(a,bottom);sh.lineTo(b,bottom);sh.lineTo(b,topAt(b));sh.lineTo(a,topAt(a));sh.closePath();
+  put(new T.ExtrudeGeometry(sh,{depth,bevelEnabled:false}),material,label,0,0,z);
  }
  for(const [a,b,y0,y1] of roofData){
   const fold=edge-.004;
@@ -1748,15 +1895,15 @@ function build(T,parent,{w=9,d=6.2}={}){
    trim.rotation.z=tilt;
   }
   const hAt=x=>y0+(y1-y0)*(x-a)/(b-a)-thickness;
-  for(const z of [-Z,Z-D])fillCap(Math.max(a,-X),Math.min(b,X),hAt(Math.max(a,-X)),hAt(Math.min(b,X)),z);
+  const inside=-Z+D,clearSpan=d-2*D;
+  for(const z of [-Z,Z-D]){
+   closure(Math.max(a,-X),Math.min(b,X),wallH,hAt,z,D,chalk,'solid closure between roof and wall');
+  }
+  // Meet the pitched soffit along both edges, stopping at the end walls.
+  if(a< -X)closure(-X,-X+D,wallH,hAt,inside,clearSpan,chalk,'left internal side closure under roof');
+  if(b>X)closure(X-D,X,wallH,hAt,inside,clearSpan,chalk,'right internal side closure under roof');
+  if(a===step)closure(step,step+.15,roofData[0][3]-thickness,hAt,inside,clearSpan,slate,'solid lengthwise ledge closing the asymmetric roof step');
  }
- // Side closures stop precisely under the upper roof, rather than filling air
- // above the low roof. The lengthwise step riser sits on the lower roof cap.
- const leftH=4.13+(4.38-4.13)*.12/(step+X+.12)-thickness;
- box(D,leftH-wallH,d-D*2,-X+D/2,(wallH+leftH)/2,0,chalk,'left internal side closure under roof');
- const rightH=4.56+(4.72-4.56)*(X-step)/(X+.12-step)-thickness;
- box(D,rightH-wallH,d-D*2,X-D/2,(wallH+rightH)/2,0,chalk,'right internal side closure under roof');
- box(.15,.19,d,step+.075,4.305,0,slate,'solid lengthwise ledge closing the asymmetric roof step');
  return {root,footprint:{w,d},door:portal,aperture:opening,roof:{stepX:step,eaves:[4.13,4.72],thickness},entrySight:{x:0,z:-.65}};
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceGeographyStructure=api;
@@ -2818,6 +2965,23 @@ function build(T,parent){
  const yokeR=.789;
  ring('closed solid bronze yoke',yokeR,.047,C,brass);
  ring('bronze yoke thin surrounding lip',yokeR+.030,.010,C,fine);
+ // Fixed equinox sunlight direction, not a modeled lamp or light beam.
+ // Two small museum indicators attach to the unchanged yoke and point
+ // toward the day-facing (+X) hemisphere. They stay put while geography
+ // rotates. Keep the hardware in the original thin yoke footprint;
+ // nothing touches the globe or covers equatorial observation markers.
+ const sunlightInk=mat('#e6bd58',.45,.12);
+ const inward=new T.Vector3(-1,0,0),axisUp=new T.Vector3(0,1,0);
+ function keepSolar(o){o.quaternion.setFromUnitVectors(axisUp,inward);o.userData.keepInstanceTransform=true;o.userData.fixedSunlightDirection=true;return o;}
+ for(const dy of [-.58,.58]){
+   const lab=dy<0?'lower':'upper',tail=Math.sqrt(yokeR*yokeR-dy*dy),
+    tip=Math.sqrt(R*R-dy*dy)+.127,headLen=.052,shaftLen=tail-tip-headLen;
+   // The closed collar is embedded in the existing bronze annulus;
+   // the actual copper-colored shaft overlaps it, not a floating arrow.
+   keepSolar(cyl('fixed sunlight '+lab+' yoke seat',tail-.006,C+dy,0,.019,.019,.042,fine,16));
+   keepSolar(cyl('fixed sunlight '+lab+' direction shaft',(tail+tip+headLen)/2,C+dy,0,.010,.010,shaftLen,sunlightInk,16));
+   keepSolar(part('fixed sunlight '+lab+' direction head',new T.ConeGeometry(.026,headLen,20),sunlightInk,tip+headLen/2,C+dy));
+ }
  // Separate opaque caps share the exact same meridian subdivisions: x=0
  // is a great circle through the center and perpendicular to modeled sunlight.
  const half=(n,m,phi)=>{
@@ -4252,8 +4416,19 @@ function build(T,parent,{w=9,d=6.2}={}){
  facade(R,X,0,wallH,wall,'wall return beyond study window');
  facade(-doorHalf,doorHalf,doorHeight,wallH,wall,'solid lintel back over exact rectangular portal');
  for(const k of [-1,1]){
-  box(.174,2.55,.33,k*(doorHalf+.091),1.275,Z-.040,liner,'continuous rectangular reveal within the larger arcade');
-  box(.048,2.48,.044,k*(doorHalf+.034),1.28,Z+.038,bronze,'bronze seam strip outside opening');
+  // The original 48 mm bronze strip was entirely inside the stone
+  // reveal. Make the actual rectangular seat in its original solid
+  // front instead. Copper and stone meet flush on the same exterior
+  // plane; neither the old door width nor any collision limit changes.
+  const inner=doorHalf+.004,sl=doorHalf+.010,sr=doorHalf+.058,outer=doorHalf+.178,
+   rearZ=Z-.205,seatZ=Z+.081,faceZ=Z+.125,lo=.04,hi=2.52;
+  const reveal=(a,b,y0,y1,z0,z1,material,name)=>box(b-a,y1-y0,z1-z0,k*(a+b)/2,(y0+y1)/2,(z0+z1)/2,material,name);
+  reveal(inner,outer,0,doorHeight,rearZ,seatZ,liner,'continuous rectangular reveal within the larger arcade');
+  reveal(inner,sl,0,doorHeight,seatZ,faceZ,liner,'stone front rebate | opening edge');
+  reveal(sr,outer,0,doorHeight,seatZ,faceZ,liner,'stone front rebate | outer return');
+  reveal(sl,sr,0,lo,seatZ,faceZ,liner,'stone front rebate | bottom closure');
+  reveal(sl,sr,hi,doorHeight,seatZ,faceZ,liner,'stone front rebate | top closure');
+  reveal(sl,sr,lo,hi,seatZ,faceZ,bronze,'bronze seam strip outside opening');
  }
  box(2.20,.024,.28,0,-.004,Z-.04,foot,'8mm near-flush slab threshold');
  box(2.34,.12,.34,0,2.61,Z-.043,liner,'rectangular stone transom below arch crown');
@@ -4261,7 +4436,12 @@ function build(T,parent,{w=9,d=6.2}={}){
  box(ww+.13,.08,.32,cx,Sill-.034,Z-.09,foot,'integral study-window sill');
  for(const x of [L+.004,R-.004])box(.008,hh,.145,x,cy,Z-.071,bronze,'8mm steel-alloy window jamb');
  for(const y of [Sill+.004,Head-.004])box(ww-.016,.008,.145,cx,y,Z-.071,bronze,'8mm steel-alloy window head');
- put(new T.PlaneGeometry(ww-.016,hh-.016),glass,'single pane over genuine study-window aperture',cx,cy,Z-.089);
+ // The old visible outer face remains in its original plane. A real
+ // thin physical sheet adds the inward face and four closed edges,
+ // seated 2 mm inside each existing rebate without changing the sill.
+ const studyGlazing=new T.BoxGeometry(ww-.012,hh-.012,.010);
+ studyGlazing.translate(0,0,-.005);
+ put(studyGlazing,glass,'single pane over genuine study-window aperture',cx,cy,Z-.089);
  // Voussoirs follow a closed, continuous barrel/parabolic outline, not an
  // engineering certification. A backing ring makes each exposed raked seam physical.
  const half=2.125,spring=1.72,rise=2.03,thick=.38,archDepth=.34,front=Z+.106,rear=front-archDepth;
@@ -4378,6 +4558,35 @@ function build(T,parent,{d=6.2}={}){
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.249,.215),new T.MeshBasicMaterial({map:tx}));face.name='cobalt ink on tile '+(i+1);face.position.set(x,y,z+.023);group.add(face);
  }
+ // Keep the three original small inner tablets for close wayfinding.
+ // The solid outer wall below the geometric arcade carries an independent
+ // three-piece terracotta inscription with the same calm cobalt lettering.
+ const streetY=3.02,clayHeight=.50,clayWidth=.502,ease=.008,clip=.025;
+ const mineral=new T.MeshStandardMaterial({color:0xa79883,roughness:.91});
+ const outline=new T.Shape([
+  [-clayWidth/2+clip,-clayHeight/2],[clayWidth/2-clip,-clayHeight/2],
+  [clayWidth/2,-clayHeight/2+clip],[clayWidth/2,clayHeight/2-clip],
+  [clayWidth/2-clip,clayHeight/2],[-clayWidth/2+clip,clayHeight/2],
+  [-clayWidth/2,clayHeight/2-clip],[-clayWidth/2,-clayHeight/2+clip]
+ ].map(([a,b])=>new T.Vector2(a,b)));
+ for(const [i,word]of [...'数学馆'].entries()){
+  const x=(i-1)*.57;
+  // The mortar bed seats on the original masonry; the ceramic back bevel
+  // meets its outer plane. The actual arcade and doorway remain untouched.
+  box(.47,.47,.008,x,streetY,Z+.004,mineral,'math exterior | seated mineral bed '+(i+1));
+  const geometry=new T.ExtrudeGeometry(outline,{depth:.033,steps:1,bevelEnabled:true,bevelSize:ease,bevelThickness:ease,bevelSegments:2});
+  const slab=new T.Mesh(geometry,tile);slab.position.set(x,streetY,Z+.016);slab.name='math exterior | eased real terracotta tablet '+(i+1);slab.castShadow=true;slab.receiveShadow=true;group.add(slab);
+  if(typeof document==='undefined')continue;
+  const c=document.createElement('canvas');c.width=384;c.height=384;const ctx=c.getContext('2d');if(!ctx)continue;
+  ctx.fillStyle='#c88d69';ctx.fillRect(0,0,384,384);
+  ctx.strokeStyle='#865b46';ctx.lineWidth=2;ctx.strokeRect(8,8,368,368);
+  ctx.fillStyle='#193451';ctx.textAlign='center';ctx.textBaseline='alphabetic';
+  ctx.font='700 258px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+  const metric=ctx.measureText(word),y=(384+metric.actualBoundingBoxAscent-metric.actualBoundingBoxDescent)/2;
+  ctx.fillText(word,192,Number.isFinite(y)?y:284);
+  const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;tx.anisotropy=4;
+  const face=new T.Mesh(new T.PlaneGeometry(.442,.440),new T.MeshBasicMaterial({map:tx}));face.name='Math | street-facing cobalt character '+(i+1);face.position.set(x,streetY,Z+.058);group.add(face);
+ }
  return group;
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceMathEntrySign=api;
@@ -4391,6 +4600,9 @@ function build(T,parent,{w=9,d=6.2}={}){
  root.position.set((left+right)/2,0,d/2-1.42);
  const m=(c,r=.69,metalness=0)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness});
  const blue=m('#3c577c',.55,.04),birch=m('#b89870'),ochre=m('#c6a76b',.57),ink=m('#34414b',.76);
+ // Give only the actual radius arm a darker bronze finish so the
+ // center-to-rim direction is distinct from the wooden face.
+ const radiusArm=m('#69412b',.57);
  const bags=new Map(),n=new T.Vector3(),v=new T.Vector3(),nx=new T.Matrix3();
  function push(geo,mat,x=0,y=0,z=0,quat){
   let b=bags.get(mat);if(!b){b={p:[],n:[],uv:[],id:[]};bags.set(mat,b);}
@@ -4405,6 +4617,10 @@ function build(T,parent,{w=9,d=6.2}={}){
  }
  const box=(c,x,y,z,a,b,d)=>push(new T.BoxGeometry(a,b,d),c,x,y,z);
  const R=.362,ringOuter=.379,cy=1.425,z=.031;
+ // The displayed mathematical circle should stay circular when the teacher
+ // approaches the actual model. Match the two angular lattices so the
+ // wooden disk and its blue inner rim share the same physical boundary.
+ const circularSegments=128;
  const flat=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2);
  const radial=new T.Vector3(.8,.6,0),shaft=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),radial);
  function beam(mat,a,b,z0,width,thickness){
@@ -4420,19 +4636,28 @@ function build(T,parent,{w=9,d=6.2}={}){
  box(blue,0,1.155,-.079,.114,.522,.128);
  box(ochre,0,.961,-.045,.282,.131,.145);
  push(new T.CylinderGeometry(.052,.052,.104,24),ink,0,cy,-.026,flat);
- push(new T.CylinderGeometry(R,R,.038,56),birch,0,cy,z,flat);
+ push(new T.CylinderGeometry(R,R,.038,circularSegments),birch,0,cy,z,flat);
  const ring=new T.Shape();ring.absarc(0,0,ringOuter,0,Math.PI*2,false);
  const open=new T.Path();open.absarc(0,0,R,0,Math.PI*2,true);ring.holes.push(open);
- push(new T.ExtrudeGeometry(ring,{depth:.055,bevelEnabled:false,curveSegments:14}),blue,0,cy,z-.022);
+ push(new T.ExtrudeGeometry(ring,{depth:.055,bevelEnabled:false,curveSegments:circularSegments/2}),blue,0,cy,z-.022);
  // Both ends of the actual indicator support meet fixed hardware. There is
  // no scale or mechanism claim: this device shows a static center-to-rim line.
+ const armStart=bags.get(ochre).id.length;
  beam(ochre,0,R,z+.027,.034,.018);
+ const armEnd=bags.get(ochre).id.length;
  push(new T.CylinderGeometry(.049,.049,.082,24),ink,0,cy,z+.022,flat);
  push(new T.CylinderGeometry(.026,.027,.015,20),ochre,0,cy,z+.068,flat);
  push(new T.CylinderGeometry(.018,.018,.017,16),ochre,R*.8,cy+R*.6,z+.035,flat);
  for(const [mat,b] of bags){
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(b.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(b.n,3));geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));geo.setIndex(b.id);geo.computeBoundingSphere();
-  const o=new T.Mesh(geo,mat);o.name='opaque fixed circular study | body and support';o.receiveShadow=true;root.add(o);
+  let finish=mat;
+  if(mat===ochre){
+   // Preserve the support and both original gold end fittings. Only the
+   // actual existing arm indices receive the contrasting material.
+   geo.addGroup(0,armStart,0);geo.addGroup(armStart,armEnd-armStart,1);
+   geo.addGroup(armEnd,b.id.length-armEnd,0);finish=[ochre,radiusArm];
+  }
+  const o=new T.Mesh(geo,finish);o.name='opaque fixed circular study | body and support';o.receiveShadow=true;root.add(o);
  }
  return {root,study:{radius:R,centerY:cy}};
 }
@@ -5625,6 +5850,8 @@ g.ScienceLiveCubeStage=Object.freeze({build});
   value.setAttribute('aria-hidden','true');value.setAttribute('aria-live','off');
   const make=(tag,text,cls)=>{const n=d.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const button=(text,action,val,aria)=>{const b=make('button',text);b.type='button';if(aria)b.setAttribute('aria-label',aria);b.addEventListener('click',()=>onAction(action,typeof val==='function'?val():val));return b;};
+  const play=button('折叠','fold-play',null,'自动折叠正方体');
+  play.className='cube-fold-play';play.disabled=true;
   const mode=button('拼摆','mode',()=>current?.mode==='workshop'?'demo':'workshop','自由拼摆与固定演示切换');
   mode.className='cube-workshop-toggle';
   const area=make('div',undefined,'cube-workshop-controls');area.hidden=true;
@@ -5653,9 +5880,21 @@ g.ScienceLiveCubeStage=Object.freeze({build});
   const journal=make('details'),jsummary=make('summary','手记 0/6'),list=make('ol',undefined,'cube-workshop-records'),clear=button('清空手记','clear-history');
   journal.append(jsummary,list,clear);
   area.append(tools,note,keyboard,compare,checkRow,journal);
-  let angle=0,current=null,historyKey='',nearActive=false,nearReady=false;
+  let angle=0,current=null,historyKey='',nearActive=false,nearReady=false,playAvailable=false,playing=false,playTarget=null;
   const setText=(n,s)=>{if(n.textContent!==s)n.textContent=s;};
   function showMessage(text){setText(note,text||'');}
+  function paintPlay(){
+   const workshop=current?.mode==='workshop',unfold=angle===90||angle>0&&playTarget===0;
+   if(label.hidden===workshop)label.hidden=!workshop;if(play.hidden!==workshop)play.hidden=workshop;
+   const disabled=workshop||!playAvailable;if(play.disabled!==disabled)play.disabled=disabled;
+   setText(play,playing?'暂停':unfold?'展开':'折叠');
+   const aria=playing?'暂停自动折展':unfold?'自动展开正方体':'自动折叠正方体';
+   if(play.getAttribute('aria-label')!==aria)play.setAttribute('aria-label',aria);
+   if(play.getAttribute('aria-pressed')!==String(playing))play.setAttribute('aria-pressed',String(playing));
+  }
+  function setPlayback(available,running,target=null){
+   playAvailable=available===true;playing=running===true;playTarget=target;paintPlay();
+  }
   function update(s={}){
    const n=s.angleDegrees;if(!Number.isFinite(n))return;
    current=s;
@@ -5663,7 +5902,7 @@ g.ScienceLiveCubeStage=Object.freeze({build});
    angle=n>=90?90:Math.max(0,Math.floor(n));
    if(Number(input.value)!==angle)input.value=String(angle);
    const text=angle+'°';if(value.textContent!==text){value.textContent=text;input.setAttribute('aria-valuetext',angle+' 度');}
-   const active=s.mode==='workshop';area.hidden=!active;
+   const active=s.mode==='workshop';area.hidden=!active;paintPlay();
    // The default demonstration owns just its original slider and one
    // mode entry. A dormant workshop must not add hidden controls/text.
    if(active&&!el.contains(area))el.append(area);
@@ -5691,7 +5930,26 @@ g.ScienceLiveCubeStage=Object.freeze({build});
    const key=JSON.stringify(s.history);
    if(key!==historyKey){historyKey=key;list.replaceChildren(...s.history.map(row=>{
       const n=make('li','布局 '+row.layoutNumber+' · '+row.pair.join('、')+'：猜'+(row.prediction==='adjacent'?'相邻':'相对')+'，折后'+(row.verdict==='adjacent'?'相邻':'相对'));
-      n.setAttribute('data-cube-layout',row.faces.map(f=>f.id+':'+f.x+','+f.y).join(';'));return n;
+      n.setAttribute('data-cube-layout',row.faces.map(f=>f.id+':'+f.x+','+f.y).join(';'));
+      // Show the saved six labelled squares, never the current folded scene.
+      const ns='http://www.w3.org/2000/svg',palette=['#f1eadc','#dceddd','#f6e2ce','#dcebed','#ebdfeb','#e4e9f7'],
+       l=Math.min(...row.faces.map(f=>f.x)),r=Math.max(...row.faces.map(f=>f.x)),
+       t=Math.min(...row.faces.map(f=>f.y)),b=Math.max(...row.faces.map(f=>f.y)),w=r-l+1,h=b-t+1,
+       svg=(tag,attrs)=>{const o=d.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))o.setAttribute(k,String(v));return o;};
+      const diagram=svg('svg',{'data-net-history-layout':row.layoutNumber,role:'img',
+       'aria-label':'保存布局 '+row.layoutNumber+'：'+row.faces.map(f=>f.id+'（'+f.x+'，'+f.y+'）').join('；'),
+       viewBox:'0 0 '+(w*32)+' '+(h*32),width:w*30,height:h*30,
+       style:'display:block;max-width:100%;height:auto;flex:none;margin:.18em 0'});
+      for(const f of row.faces){
+       const x=(f.x-l)*32,y=(f.y-t)*32,marked=row.pair.includes(f.id),
+        cell=svg('g',{'data-net-history-cell':f.id,'data-x':f.x,'data-y':f.y,'data-marked':marked}),
+        ink=svg('text',{x:x+16,y:y+16,'font-family':'Arial,sans-serif','font-size':20,'font-weight':700,
+          fill:'#183946','text-anchor':'middle','dominant-baseline':'central'});
+       ink.textContent=f.id;
+       cell.append(svg('rect',{x:x+1,y:y+1,width:30,height:30,rx:2,fill:palette['ABCDEF'.indexOf(f.id)],
+        stroke:marked?'#9f4226':'#8aaebb','stroke-width':marked?2.2:1.2}),ink);diagram.append(cell);
+      }
+      n.append(diagram);return n;
    }));}
   }
   input.addEventListener('input',()=>{
@@ -5699,11 +5957,11 @@ g.ScienceLiveCubeStage=Object.freeze({build});
    if(input.disabled||raw===''||!Number.isInteger(n)||n<0||n>90){input.value=String(angle);return;}
    onAction('angle',n);
   });
-  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&typeof onExitFocus==='function'){e.preventDefault();e.stopPropagation();onExitFocus();}});
-  head.append(label,value,mode,input);el.append(head);parent.append(el);update({angleDegrees:0});
-  function setVisible(v){if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;}
+  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&typeof onExitFocus==='function'){e.preventDefault();e.stopPropagation();if(playing)onAction('fold-play',null);onExitFocus();}});
+  head.append(label,play,value,mode,input);el.append(head);parent.append(el);update({angleDegrees:0});
+  function setVisible(v){if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;if(!v)setPlayback(false,false);}
   function setObservation(active,ready=false){if(nearActive===!!active&&nearReady===!!ready)return;nearActive=!!active;nearReady=!!ready;if(current)update(current);}
-  return {element:el,update,setVisible,showMessage,setObservation};
+  return {element:el,update,setVisible,showMessage,setObservation,setPlayback};
  }
  const api=Object.freeze({build});if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceCubeControls=api;
 })(globalThis);
@@ -5812,7 +6070,8 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  box(ww+.10,.081,.28,mx,lo-.035,Z-.083,oak,'full timber window sill');
  box(ww+.10,.09,.29,mx,hi+.041,Z-.074,oak,'full timber window head');
  for(const x of [L+.037,R-.037])box(.074,hh,.172,x,my,Z-.076,steel,'solid steel reveal jamb');
- put(new T.PlaneGeometry(ww-.145,hh-.034),clear,'single real tank display glazing',mx,my,Z-.099);
+ // Seat one ten millimetre glass slab in the original timber head, sill and jambs.
+ put(new T.BoxGeometry(ww-.145,hh-.006,.010),clear,'single real tank display glazing',mx,my,Z-.104);
  // Single offset timber gable. Roof skins are two fully closed folded prisms
  // with opposite underside normals and a connected ridge.
  function roofPlate(a,b){
@@ -5859,7 +6118,12 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  function highGable(a,b,dir){
   const z=dir*(Z-.06),base=3.34,top0=roofY(a)-.125,top1=roofY(b)-.125;
   const verts=dir>0?[a,base,z,b,base,z,b,top1,z,a,top0,z]:[a,base,z,a,top0,z,b,top1,z,b,base,z];
-  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setIndex([0,1,2,0,2,3]);geo.computeVertexNormals();put(geo,clear,'one outward transparent high end-light pane');
+  // Keep the original outward plane, close its thin inward shell, and let
+  // FrontSide submit only the entering interface from either observation side.
+  const inside=verts.map((v,i)=>i%3===2?v-dir*.010:v),indices=[0,1,2,0,2,3,4,6,5,4,7,6];
+  for(let i=0;i<4;i++){const j=(i+1)%4;indices.push(i,i+4,j+4,i,j+4,j);}
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute([...verts,...inside],3));geo.setIndex(indices);
+  const shell=geo.toNonIndexed();geo.dispose();shell.computeVertexNormals();put(shell,clear,'one outward transparent high end-light pane');
  }
  for(const z of [-Z+.05,Z-.05]){
    for(const x of [-3.7,-2.7,-1.75,-.85,.23,1.35,2.49,3.6]){
@@ -5886,7 +6150,24 @@ function build(T,parent,{d=6.8}={}){
  const group=new T.Group();group.name='Recessed timber and black enamel workshop nameplate';parent.add(group);
  const bronze=new T.MeshStandardMaterial({color:0x6d5338,metalness:.54,roughness:.58});
  function box(w,h,l,x,y,z,material,name){const m=new T.Mesh(new T.BoxGeometry(w,h,l),material);m.position.set(x,y,z);m.name=name;group.add(m);return m;}
- for(const x of [-.27,.27])box(.035,.044,1.15,x,2.69,Z-.66,bronze,'bronze carrier socketed in workshop timber header');
+ // Keep the 165 mm header socket. Bend the 35 x 44 mm bronze arm over
+ // the enamel, then bear on the back of the 52 mm board.
+ const back=Z-z+.026,inner=back-.039,top=y+.214,shoulder=top-.039;
+ const arm=new T.Shape();
+ arm.moveTo(.085,top);arm.lineTo(inner,top);
+ arm.quadraticCurveTo(back,top,back,shoulder);
+ arm.lineTo(back,y-.075);arm.lineTo(back+.044,y-.075);
+ arm.lineTo(back+.044,shoulder);
+ arm.quadraticCurveTo(back+.044,top+.044,inner,top+.044);
+ arm.lineTo(.085,top+.044);arm.closePath();
+ for(const x of [-.27,.27]){
+  const geo=new T.ExtrudeGeometry(arm,{depth:.035,curveSegments:5,bevelEnabled:false});
+  geo.rotateY(Math.PI/2);
+  const hanger=new T.Mesh(geo,bronze);
+  hanger.position.set(x-.0175,0,Z);
+  hanger.name='bronze carrier socketed in workshop timber header';
+  group.add(hanger);
+ }
  const sand=new T.MeshStandardMaterial({color:0x8e6242,roughness:.78});
  box(.86,.231,.052,0,y,z,sand,'end-grain oak sign carrier with real thickness');
  for(const s of [-1,1])box(.012,.185,.016,s*.416,y,z+.023,bronze,'bronze return clasp keyed to oak');
@@ -5898,6 +6179,47 @@ function build(T,parent,{d=6.8}={}){
    x.textAlign='center';x.font='bold 58px sans-serif';x.fillStyle='#f0e5c9';x.fillText('通用技术馆',240,85);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.817,.218),new T.MeshBasicMaterial({map:tx}));face.name='cream lettering on dark enamel plane';face.position.set(0,y,z+.027);group.add(face);}
+ }
+ // The small recessed sign remains the close entrance guide. Give the
+ // existing solid header its own quiet street-facing name, below the
+ // original high end-light rail and entirely above the clear opening.
+ const headerY=2.945;
+ function roundRect(w,h,r){
+  const a=w/2,b=h/2,s=new T.Shape();
+  s.moveTo(-a+r,-b);s.lineTo(a-r,-b);s.quadraticCurveTo(a,-b,a,-b+r);
+  s.lineTo(a,b-r);s.quadraticCurveTo(a,b,a-r,b);
+  s.lineTo(-a+r,b);s.quadraticCurveTo(-a,b,-a,b-r);
+  s.lineTo(-a,-b+r);s.quadraticCurveTo(-a,-b,-a+r,-b);s.closePath();return s;
+ }
+ function headerPart(shape,depth,z,material,name,bevel=0){
+  const g=new T.ExtrudeGeometry(shape,{depth,curveSegments:5,steps:1,bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2});
+  const m=new T.Mesh(g,material);m.position.set(0,headerY,z);m.name=name;m.castShadow=true;m.receiveShadow=true;group.add(m);return m;
+ }
+ // The 6 mm back bevel ends exactly at the existing solid timber header.
+ // Real shallow face components share their mating planes.
+ const bodyFront=Z+.064,trimFace=bodyFront+.010;
+ headerPart(roundRect(2.084,.602,.046),.052,Z+.006,sand,'street nameplate | solid eased oak carrier',.006);
+ const edge=new T.MeshStandardMaterial({color:0xa38453,metalness:.41,roughness:.53});
+ headerPart(roundRect(1.994,.532,.034),.010,bodyFront,edge,'street nameplate | seated bronze fascia');
+ const enamel=new T.MeshStandardMaterial({color:0x243434,metalness:.09,roughness:.68});
+ headerPart(roundRect(1.936,.474,.023),.006,trimFace,enamel,'street nameplate | actual dark enamel inset');
+ // Flush small bronze pin heads retain the raised face on its oak backing.
+ for(const px of [-1.023,1.023])for(const py of [-.183,.183]){
+  const pin=new T.Mesh(new T.CylinderGeometry(.015,.015,.008,14),edge);
+  pin.position.set(px,headerY+py,bodyFront+.003);pin.rotation.x=Math.PI/2;pin.name='street nameplate | seated bronze pin';group.add(pin);
+ }
+ if(typeof document!=='undefined'){
+  const c=document.createElement('canvas');c.width=1152;c.height=270;const ctx=c.getContext('2d');
+  if(ctx){
+   ctx.fillStyle='#263737';ctx.fillRect(0,0,c.width,c.height);
+   ctx.fillStyle='#f0e5c9';ctx.textAlign='center';ctx.textBaseline='alphabetic';
+   ctx.font='700 166px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+   const ink=ctx.measureText('技'),center=(c.height+ink.actualBoundingBoxAscent-ink.actualBoundingBoxDescent)/2;
+   [...'通用技术馆'].forEach((ch,i)=>ctx.fillText(ch,c.width/2+(i-2)*200,Number.isFinite(center)?center:182));
+   const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+   const face=new T.Mesh(new T.PlaneGeometry(1.88,.438),new T.MeshBasicMaterial({map:texture}));
+   face.name='Technology | street-facing cream enamel inscription';face.position.set(0,headerY,trimFace+.007);group.add(face);
+  }
  }
  return group;
 }
@@ -5989,6 +6311,11 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  const endMap=new T.DataTexture(endData,side,side,T.RGBAFormat);endMap.colorSpace=T.SRGBColorSpace;
  endMap.generateMipmaps=true;endMap.minFilter=T.LinearMipmapLinearFilter;endMap.magFilter=T.LinearFilter;endMap.needsUpdate=true;
  const endMat=m('#ffffff',.85);endMat.map=endMap;
+ // The shoulder and its integral tenon are the same upright timber.
+ // Use the existing two offline wood maps on the actual long and cut
+ // end faces, while keeping the horizontally grained beam distinct.
+ const postSide=m('#fff1df',.81),postEnd=m('#fff1df',.85);
+ postSide.map=grain;postEnd.map=endMap;
  const beam=new T.Mesh(cut,[ash,endMat]);beam.name='one-piece removable mortised crossbeam';beam.position.y=shoulder;
  beam.castShadow=beam.receiveShadow=true;beam.userData.keepInstanceTransform=true;root.add(beam);
  // Both padded rest blocks are wholly inside the existing tabletop. The
@@ -6001,7 +6328,27 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  for(const [mat,b] of bins){
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(b.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(b.n,3));geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));geo.setIndex(b.i);geo.computeBoundingSphere();
-  const mesh=new T.Mesh(geo,mat);mesh.name='opaque workshop specimen | true mortise or support';mesh.receiveShadow=true;root.add(mesh);
+  let finish=mat;
+  if(mat===honey){
+   // Original honey bin: table, full shoulder column, integral tongue,
+   // in that order (each box retains its 24 vertices and 12 triangles).
+   const p=geo.getAttribute('position'),n=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
+   for(let i=24;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    // Use the shoulder's reference cross-section for *both* cut faces.
+    // The smaller tongue is the centre of that same end-grain pattern.
+    if(Math.abs(n.getY(i))>.9)uv.setXY(i,x/.252+.5,z/.206+.5);
+    else uv.setXY(i,(y-tableY)/(shoulder+.308-tableY),
+      Math.abs(n.getX(i))>.9?z/.206+.5:x/.252+.5);
+   }
+   // Keep the original table's complete material and all triangle
+   // indices. Coalesce adjacent same-material faces without new geometry.
+   geo.clearGroups();geo.addGroup(0,36,0);
+   for(const [start,count,materialIndex] of [[36,12,1],[48,12,2],[60,24,1],[84,12,2],[96,12,1]])
+    geo.addGroup(start,count,materialIndex);
+   finish=[honey,postSide,postEnd];
+  }
+  const mesh=new T.Mesh(geo,finish);mesh.name='opaque workshop specimen | true mortise or support';mesh.receiveShadow=true;root.add(mesh);
  }
  // A controlled hand-assembly demonstration, not a load or failure test.
  // Lift vertically until the whole tongue clears, translate, then settle
@@ -6089,10 +6436,47 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
  for(const key of ['timer','feedback']){
   const sensor=key==='feedback',x=sensor?.356:-.356,role=sensor?sense:timer;
   box(key+' underlying steel cradle',x,.834,zTank,.428,.056,.372,iron);
-  box(key+' thick glass floor',x,y0+.009,zTank,outW,.018,outD,glazing);
+  // Five original named pieces jointly form one closed, wet-sided
+  // glass vessel. Each keeps its original local bounds and transform
+  // for the live stage's ruler, pick and empty-floor witnesses. Shared
+  // edges meet directly; no buried coplanar transparent faces remain.
+  const ys=[-h/2,-h/2+.018,h/2],xs=[-outW/2,-innerW/2,innerW/2,outW/2],
+   zs=[-outD/2,-innerD/2,innerD/2,outD/2],cut=(a,i)=>[a[i],a[i+1]];
+  function glassPart(name,cx,cy,cz){
+   const coords=[];
+   function panel(axis,f,u,v,sign){
+    // The axis fixes a physical plane; u/v traverse its two other axes.
+    const point=(a,b)=>axis===0?[f,a,b]:axis===1?[a,f,b]:[a,b,f];
+    const p=[point(u[0],v[0]),point(u[1],v[0]),point(u[1],v[1]),point(u[0],v[1])],
+     order=(axis===1?-sign:sign)>0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
+    for(const i of order)coords.push(...p[i]);
+   }
+   function finish(){
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));geo.computeVertexNormals();
+    return put(name,geo,glazing,cx,cy,cz);
+   }
+   return {panel,finish};
+  }
+  const floor=glassPart(key+' thick glass floor',x,y0+.009,zTank);
+  // Entire outside underside, partitioned at the existing wall corners.
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)floor.panel(1,-.009,cut(xs,i),cut(zs,j),-1);
+  floor.panel(1,.009,cut(xs,1),cut(zs,1),1);
+  floor.finish();
   for(const s of [-1,1]){
-   box(key+' full-height side glass',x+s*(innerW+wall)/2,y0+h/2,zTank,wall,h,outD,glazing);
-   box(key+' full-height front and back glass',x,y0+h/2,zTank+s*(innerD+wall)/2,innerW,h,wall,glazing);
+   const side=glassPart(key+' full-height side glass',x+s*(innerW+wall)/2,y0+h/2,zTank);
+   for(let j=0;j<3;j++) {
+    side.panel(0,s*wall/2,[ys[0],ys[2]],cut(zs,j),s);
+    side.panel(1,ys[2],[-wall/2,wall/2],cut(zs,j),1);
+   }
+   side.panel(0,-s*wall/2,[ys[1],ys[2]],cut(zs,1),-s);
+   for(const end of [-1,1])side.panel(2,end*outD/2,[-wall/2,wall/2],[ys[0],ys[2]],end);
+   side.finish();
+   const end=glassPart(key+' full-height front and back glass',x,y0+h/2,zTank+s*(innerD+wall)/2);
+   end.panel(2,s*wall/2,cut(xs,1),[ys[0],ys[2]],s);
+   end.panel(2,-s*wall/2,cut(xs,1),[ys[1],ys[2]],-s);
+   end.panel(1,ys[2],cut(xs,1),[-wall/2,wall/2],1);
+   end.finish();
    box(key+' real side lip',x+s*(innerW+wall)/2,yTop,zTank,.012,.009,outD+.002,lip);
    box(key+' real end lip',x,yTop,zTank+s*(innerD+wall)/2,innerW,.009,.012,lip);
   }
@@ -6114,8 +6498,12 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
   box(key+' unpowered mechanical actuator enclosure',x,.903,-.244,.213,.126,.137,role);
   face(key+' satin motor end cap',x-.040,.909,-.172,.044,.017,steel);
   cyl(key+' feed gland under real support pipe',x+.062,.981,-.244,.026,.032,.035,steel,20);
-  rod(key+' grounded back tube support',[x+.106,top,-.272],[x+.106,1.532,-.272],.018,iron,16);
-  box(key+' guide clamp with solid tie to uprights',x+.084,1.448,-.247,.092,.035,.076,iron);
+  // Stand the post on the worktop, 6 mm beyond the widest pump foot.
+  const postR=.018,postX=x+.119+.006+postR;
+  rod(key+' grounded back tube support',[postX,top,-.272],[postX,1.532,-.272],postR,iron,16);
+  // Retain the pipe-side edge. Capture the full post with 4 mm of metal behind and outboard.
+  const left=x+.038,right=postX+postR+.004;
+  box(key+' guide clamp with solid tie to uprights',(left+right)/2,1.448,-.2515,right-left,.035,.085,iron);
   // Seat the whole slanted tube end inside the nozzle sleeve; keep the open mouth below it.
   bent(key+' visible disconnected-flow supply spout',[[x+.062,.993,-.244],[x+.062,1.451,-.244],
     [x+.062,1.552,-.218],[x+.062,1.565,-.059],[x+.062,1.520,-.041]],.020,steel);
@@ -6497,8 +6885,79 @@ function build(T,parent,{core=global.DispersionCore}={}){
    for(const x of [X-.130,X+.130])box('rigid bolted bench stand under prism',x,(table+base-.050)*.5,z,.035,base-.050-table,.043,steel);
  }
  const source=new T.Group();source.name='virtual model light housing';fixture.add(source);
- const sourceBody=box('dark model light emitter body',-.074,0,0,.145,.072,.069,dark,source);
- box('ceramic trim of original departure side',-.013,0,0,.025,.071,.072,ceramic,source);
+ // Retain the original external case and ceramic wrap exactly, but leave
+ // a real stepped cavity behind the original metal exit ring. The ring
+ // seats axially on the dark body's shoulder at x=-.014; the 0.2 mm radial
+ // clearance keeps the adjacent cylindrical walls from occupying each other.
+ const cavityN=32;
+ function mouthSolid(parts,center){
+   const data=[],normals=[],vector=(p,q)=>q.clone().sub(p);
+   const tri=(a,b,c,out,smooth=null)=>{
+     let n=vector(a,b).cross(vector(a,c));
+     if(n.dot(out)<0){[b,c]=[c,b];n.negate();}
+     if(n.lengthSq()<1e-20)return;n.normalize();
+     for(const p of [a,b,c]){
+       data.push(p.x,p.y,p.z);const q=smooth?smooth(p):n;
+       normals.push(q.x,q.y,q.z);
+     }
+   };
+   const quad=(a,b,c,d,n,s=null)=>{tri(a,b,c,n,s);tri(a,c,d,n,s);};
+   const rect=(x,y,z)=>[V(x,-y,-z),V(x,y,-z),V(x,y,z),V(x,-y,z)];
+   const circle=(x,r)=>Array.from({length:cavityN},(_,i)=>V(x,r*Math.cos(i*2*Math.PI/cavityN),r*Math.sin(i*2*Math.PI/cavityN)));
+   const annulus=(x,y,z,r,sign)=>{
+     const rim=rect(x,y,z),bore=circle(x,r),all=[...rim,...bore],flat=a=>a.map(v=>new T.Vector2(v.y,v.z));
+     for(const [a,b,c] of T.ShapeUtils.triangulateShape(flat(rim),[flat(bore)]))tri(all[a],all[b],all[c],V(sign,0,0));
+   };
+   const hole=(a,b,r)=>{
+     const p=circle(a,r),q=circle(b,r),smooth=v=>V(0,-v.y/r,-v.z/r);
+     for(let i=0;i<cavityN;i++){
+       const j=(i+1)%cavityN,n=smooth(p[i].clone().lerp(p[j],.5));
+       quad(p[i],p[j],q[j],q[i],n,smooth);
+     }
+   };
+   const shoulder=(x,inner,outer)=>{
+     const p=circle(x,inner),q=circle(x,outer);
+     for(let i=0;i<cavityN;i++){const j=(i+1)%cavityN;quad(p[i],q[i],q[j],p[j],V(1,0,0));}
+   };
+   const disk=(x,r)=>{
+     const p=circle(x,r);for(let i=0;i<cavityN;i++)tri(V(x,0,0),p[i],p[(i+1)%cavityN],V(1,0,0));
+   };
+   const faceX=(x,y0,y1,z0,z1,s)=>quad(V(x,y0,z0),V(x,y1,z0),V(x,y1,z1),V(x,y0,z1),V(s,0,0));
+   const faceY=(y,x0,x1,z0,z1,s)=>quad(V(x0,y,z0),V(x1,y,z0),V(x1,y,z1),V(x0,y,z1),V(0,s,0));
+   const faceZ=(z,x0,x1,y0,y1,s)=>quad(V(x0,y0,z),V(x1,y0,z),V(x1,y1,z),V(x0,y1,z),V(0,0,s));
+   parts({annulus,hole,shoulder,disk,faceX,faceY,faceZ});
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(data,3));
+   geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+   geometry.translate(-center,0,0);return geometry;
+ }
+ const mouthBore=.0232,innerBore=.0132,seat=-.014,baseOfMouth=-.0255;
+ const bodyGeo=mouthSolid(({annulus,hole,shoulder,disk,faceX,faceY,faceZ})=>{
+   const back=-.1465,front=-.0015,y=.036,z=.0345;
+   faceX(back,-y,y,-z,z,-1);annulus(front,y,z,mouthBore,1);
+   for(const s of [-1,1]){faceY(y*s,back,front,-z,z,s);faceZ(z*s,back,front,-y,y,s);}
+   hole(seat,front,mouthBore);shoulder(seat,innerBore,mouthBore);
+   hole(baseOfMouth,seat,innerBore);disk(baseOfMouth,innerBore);
+ },-.074);
+ const trimGeo=mouthSolid(({annulus,hole,faceX,faceY,faceZ})=>{
+   const back=-.0255,join=-.0015,front=-.0005,y=.0355,z=.036,innerZ=.0345;
+   // The thin perforated face and the two side wraps form one trim.
+   // Behind its face the existing case is between, not inside, the trim.
+   annulus(front,y,innerZ,mouthBore,1);annulus(join,y,innerZ,mouthBore,-1);
+   hole(join,front,mouthBore);
+   for(const s of [-1,1]){
+     faceY(y*s,join,front,-innerZ,innerZ,s);
+     const z0=Math.min(s*innerZ,s*z),z1=Math.max(s*innerZ,s*z);
+     faceX(front,-y,y,z0,z1,1);faceX(back,-y,y,z0,z1,-1);
+     faceZ(s*innerZ,back,join,-y,y,-s);
+     for(const [a,b] of [[back,join],[join,front]]){
+       faceZ(s*z,a,b,-y,y,s);
+       for(const t of [-1,1])faceY(y*t,a,b,z0,z1,t);
+     }
+   }
+ },-.013);
+ const sourceBody=mesh('dark model light emitter body',bodyGeo,dark,V(-.074,0,0),source);
+ mesh('ceramic trim of original departure side',trimGeo,ceramic,V(-.013,0,0),source);
  const faceProfile=[[.010,0],[.023,0],[.023,.014],[.013,.014],[.010,0]],face=new T.LatheGeometry(faceProfile.map(v=>new T.Vector2(...v)),32);
  face.rotateZ(Math.PI/2);
  const aperture=mesh('true open front face of model source',face,steel,V(),source);
@@ -6546,13 +7005,21 @@ function build(T,parent,{core=global.DispersionCore}={}){
  for(const name of ['physical-screen-backing','back-of-screen-inset','screen-analysis-handle']){
    mainScreenSolids.push(mesh(name,new T.BoxGeometry(1,1,1),name==='physical-screen-backing'?dark:name==='back-of-screen-inset'?ceramic:brass,V(),detector));
  }
- // The slide's long axis covers its captive foot at the -30 mm stop.
- // Separate the load-bearing faces: the shoe sits on the metal, not
- // inside it with a second, coincident opaque top surface.
+ // The carriage's real upper seat still bears on the rail. Two shallow
+ // side cheeks guide it along the rail; their opening clears the rail
+ // width without occupying its metal or claiming an uplift/axial lock.
  const railStart=.113,railEnd=.621,railHeight=.024,shoeHeight=.024,railTop=table+railHeight;
+ const footProfile=new T.Shape();
+ footProfile.moveTo(-.0275,.012);footProfile.lineTo(.0275,.012);
+ footProfile.lineTo(.0275,-.030);footProfile.lineTo(.020,-.030);
+ footProfile.lineTo(.020,-.012);footProfile.lineTo(-.020,-.012);
+ footProfile.lineTo(-.020,-.030);footProfile.lineTo(-.0275,-.030);
+ footProfile.closePath();
+ const footGeo=new T.ExtrudeGeometry(footProfile,{depth:.068,bevelEnabled:false,curveSegments:1});
+ footGeo.translate(0,0,-.034);footGeo.rotateY(Math.PI/2);
  const feet=[-.072,.072].map(z=>{
     const limb=hardwareRod('moving screen side carriage vertical bracket',.013,steel);
-    return {z,limb,shoe:box('solid moving screen carriage rubber skid',0,railTop+shoeHeight*.5,z,.068,shoeHeight,.055,grip)};
+    return {z,limb,shoe:mesh('solid moving screen carriage rubber skid',footGeo,grip,V(0,railTop+shoeHeight*.5,z))};
  });
  for(const z of [-.072,.072])
    box('fixed screen translation base rail',(railStart+railEnd)*.5,table+railHeight*.5,z,railEnd-railStart,railHeight,.039,dark);
@@ -9040,7 +9507,12 @@ function build(T,p,{w=13,d=8}={}){
   jamb(width+.07,.097,.25,mid,hi+.031,course[2],'solid display lintel lip');
   for(const u of [a+.029,b-.029])jamb(.058,hi-lo,.16,u,midY,slate,'graphite display glazing jamb');
   for(const y of [lo+.019,hi-.019])jamb(width-.116,.038,.155,mid,y,slate,'graphite glazing rebates');
-  const pane=s?put(new T.PlaneGeometry(width-.113,hi-lo-.070),glass,'true outward side gallery pane',x0-s*.017,midY,mid):put(new T.PlaneGeometry(width-.113,hi-lo-.070),glass,'true outward front gallery pane',mid,midY,z-.017);
+  // A real 10 mm pane in the existing graphite rebates. Its outward
+  // surface keeps the original plane; the inner surface is visible from
+  // the gallery. FrontSide on the closed stock admits one glazed layer
+  // from either side, with the same original colour and opacity.
+  const paneDepth=.010,paneGeometry=new T.BoxGeometry(width-.113,hi-lo-.070,paneDepth);
+  const pane=s?put(paneGeometry,glass,'true outward side gallery pane',x0-s*(.017+paneDepth/2),midY,mid):put(paneGeometry,glass,'true outward front gallery pane',mid,midY,z-.017-paneDepth/2);
   if(s)pane.rotation.y=s*Math.PI/2;
  }
  exhibit(l,r);exhibit(-r,-l);exhibit(sideL,sideR,-1);exhibit(sideL,sideR,1);
@@ -9103,6 +9575,38 @@ function build(T,parent,{d=8}={}){
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.817,.218),new T.MeshBasicMaterial({map:tx}));face.name='deep bronze science lettering on limestone';face.position.set(0,y,z+.027);group.add(face);}
  }
+ // The recessed sign is readable at the door. Seat a cast nameplate on the
+ // outer stone band for the approach, with raised strokes on a 24-unit grid.
+ const relief=(shape,depth,bevel,color,offset,name)=>{
+  const geo=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:!!bevel,bevelSize:bevel,bevelThickness:bevel,bevelSegments:1});
+  const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.57,metalness:.14}));
+  m.position.set(-group.position.x,3.25,Z+offset);m.name=name;group.add(m);
+ };
+ const blank=[[-1.46,-.29],[-1.41,-.34],[1.41,-.34],[1.46,-.29],[1.46,.29],[1.41,.34],[-1.41,.34],[-1.46,.29]];
+ relief(new T.Shape(blank.map(([a,b])=>new T.Vector2(a,b))),.046,.008,0x22443f,.1275,'patinated bronze on the stone sign band');
+ const letters=[];
+ function cut(i,outline,...holes){
+  const path=a=>a.map(([x,y])=>new T.Vector2((i-1.5)*.65+(x-12)*.021,(12-y)*.021));
+  const s=new T.Shape(path(outline));s.holes=holes.map(a=>new T.Path(path(a)));letters.push(s);
+ }
+ // 科
+ cut(0,[[1,4],[9,1],[10,3],[7,4],[7,8],[10,8],[10,10],[7,10],[7,11],[11,14],[9,16],[7,14],[7,23],[4.6,23],[4.6,15],[2,19],[0,17],[4,10],[1,10],[1,8],[4.6,8],[4.6,5],[2,6]]);
+ cut(0,[[18,1],[20.5,1],[20.5,12.5],[23,12],[23.5,14.5],[20.5,15],[20.5,23],[18,23],[18,15.5],[11,17],[10.5,14.6],[18,13]]);
+ for(const y0 of [2,8])cut(0,[[11,y0+1],[12.5,y0-1],[17,y0+2],[15.5,y0+4]]);
+ // 学
+ cut(1,[[1,6],[15.5,6],[19,1],[21.5,2],[18.5,6],[23,6],[23,12],[20.5,12],[20.5,8.3],[3.5,8.3],[3.5,12],[1,12]]);
+ for(const a of [3,9])cut(1,[[a,2],[a+2.5,1],[a+4.5,4.5],[a+2,5.5]]);
+ cut(1,[[5,10],[19,10],[19,12],[13.3,15.5],[13.3,16],[23,16],[23,18.3],[13.3,18.3],[13.3,21.6],[12,23],[7.6,23],[7,20.7],[10.8,20.7],[10.8,18.3],[1,18.3],[1,16],[10.8,16],[10.8,14.5],[14.5,12.2],[5,12.2]]);
+ // 总
+ cut(2,[[4,5],[7,5],[5,2],[7.5,1],[10,5],[14,5],[16.5,1],[19,2],[17,5],[20,5],[20,13],[4,13]],[[6.5,7.3],[6.5,10.7],[17.5,10.7],[17.5,7.3]]);
+ cut(2,[[3,15],[5.5,16],[3,22],[.5,21]]);cut(2,[[6.5,15],[9,15],[9,20.5],[15,20.5],[15.5,18],[18,19],[17.3,22],[16,23],[8,23],[6.5,21.5]]);
+ cut(2,[[10,15],[12,13.5],[15,17],[13,18.5]]);cut(2,[[18,16],[20,14.5],[24,20],[21.7,21.5]]);
+ // 馆
+ cut(3,[[0,9],[3.5,1],[6,1.5],[5,4],[9,4],[9,6],[7.5,10],[5.5,9],[6.5,6.3],[4,6.3],[2,10]]);
+ cut(3,[[3,9],[5.4,9],[5.4,18],[8.5,15.5],[9.5,18],[4,22.5],[2.5,20.5],[3,19]]);
+ cut(3,[[10,4],[15,4],[14,1.5],[16.5,.7],[18,4],[23,4],[23,7.8],[20.8,7.8],[20.8,6.2],[12.2,6.2],[12.2,7.8],[10,7.8]]);
+ cut(3,[[11,8],[20,8],[20,14],[13.3,14],[13.3,15.7],[22,15.7],[22,23],[19.6,23],[19.6,22],[13.3,22],[13.3,23],[11,23]],[[13.3,10],[13.3,12],[17.7,12],[17.7,10]],[[13.3,17.8],[13.3,19.9],[19.6,19.9],[19.6,17.8]]);
+ relief(letters,.014,0,0xffefc7,.1815,'raised ivory science hall lettering');
  return group;
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHallEntrySign=api;
@@ -10245,14 +10749,14 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
       return Number.isFinite(r)&&r>0?r:o.radius;
     }
 
-    // The supported small-bowel mesh has one most acute interior coil.
-    // Aim its aperture frames along a short, arc-symmetric chord so the
-    // inner strip stays open, without shrinking a ring or moving its centre.
-    // Keep the blend away from both shared organ joins.
-    function smallBendSweep(o,points,arcs){
+    // Aim the confirmed acute bowel turns along short, arc-symmetric chords.
+    // The rings keep their radii, centreline and opening. The previous most
+    // acute small-bowel turn retains its own blend; the additional three
+    // proven self-intersections are away from either shared organ join.
+    function bowelBendSweep(o,points,arcs,confirmed){
       const r=o.radius, extent=r*2.6,full=arcs.at(-1);
       let peak=1,apex=null;
-      for(let i=1;i<points.length;i++){
+      if(o.id==='small')for(let i=1;i<points.length;i++){
         const s=(arcs[i]+arcs[i-1])/2;
         if(s<=extent||full-s<=extent)continue;
         const a=routeFrames.get(o.points[i-1]),b=routeFrames.get(o.points[i]);
@@ -10260,7 +10764,9 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
         const strain=b.tangent.distanceTo(a.tangent)*r/(arcs[i]-arcs[i-1]);
         if(strain>peak){peak=strain;apex=s;}
       }
-      if(apex===null)return null;
+      const apices=confirmed.map(i=>(arcs[i]+arcs[i+1])/2);
+      if(apex!==null)apices.push(apex);
+      if(!apices.length)return null;
       function at(s){
         if(s<=0)return points[0];
         if(s>=full)return points.at(-1);
@@ -10269,7 +10775,7 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
         return points[lo].clone().lerp(points[hi],(s-arcs[lo])/(arcs[hi]-arcs[lo]));
       }
       return (s,tangent)=>{
-        const d=Math.abs(s-apex);
+        const d=Math.min(...apices.map(at=>Math.abs(s-at)));
         if(d>=extent)return null;
         const half=r*.85,w=1-T.MathUtils.smoothstep(d,r*.8,extent);
         const chord=at(s+half).clone().sub(at(s-half)).normalize();
@@ -10294,6 +10800,32 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
       }
       return aims;
     }
+
+    // Use one arc-symmetric aperture frame through the joined pelvic
+    // bend: the immutable Core centreline and radii stay exactly as given.
+    // The short chord avoids reversing the inner wall as the route turns
+    // through this narrow junction. Both organs take the same shared frame.
+    const pelvicFrames=new Map();
+    if(colon&&rectum&&colon.points.at(-1)===rectum.points[0]){
+      const source=[...colon.points,...rectum.points.slice(1)],pts=source.map(V),arc=[0];
+      for(let i=1;i<pts.length;i++)arc.push(arc[i-1]+pts[i].distanceTo(pts[i-1]));
+      const joint=arc[colon.points.length-1],half=.12,extent=.33;
+      const at=s=>{
+        if(s<=0)return pts[0];if(s>=arc.at(-1))return pts.at(-1);
+        let a=0,b=arc.length-1;
+        while(a+1<b){const k=(a+b)>>1;if(arc[k]<=s)a=k;else b=k;}
+        return pts[a].clone().lerp(pts[b],(s-arc[a])/(arc[b]-arc[a]));
+      };
+      for(let i=0;i<source.length;i++){
+        const d=Math.abs(arc[i]-joint);if(d>=extent)continue;
+        const base=routeFrames.get(source[i])?.tangent;
+        const chord=at(arc[i]+half).clone().sub(at(arc[i]-half)).normalize();
+        if(base&&base.dot(chord)>0){
+          const blend=1-T.MathUtils.smoothstep(d,.10,extent);
+          pelvicFrames.set(source[i],base.clone().lerp(chord,blend).normalize());
+        }
+      }
+    }
     function buildShell(o){
       const group=G('digestive-organ-'+o.id,routeRig);group.userData.organId=o.id;
       const normalColour=new T.Color(o.color||palette[o.id]||0xca957c);
@@ -10313,7 +10845,8 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
         joinedRectum=!!colon&&!!rectum&&colon.points.at(-1)===rectum.points[0];
       const points=o.points.map(V),n=points.length,arcs=[0];
       for(let i=1;i<n;i++)arcs.push(arcs[i-1]+points[i].distanceTo(points[i-1]));
-      const full=arcs[n-1]||1,segments=20,sweep=o.id==='small'?smallBendSweep(o,points,arcs):null,
+      const full=arcs[n-1]||1,segments=20,sweep=o.id==='small'?bowelBendSweep(o,points,arcs,[72,113]):
+        o.id==='large'?bowelBendSweep(o,points,arcs,[54]):null,
         approachAxes=joinedColon&&o===small?ilealSweep(o,arcs):null;
       const rings=[],cut=.80,phaseJitter=o.id==='large'?1:.45;
       for(let i=0;i<n;i++){
@@ -10323,7 +10856,7 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
         if(tangent.lengthSq()<.1)tangent=new T.Vector3(0,-1,0);
         let f=basis?.normal.clone()||front.clone().addScaledVector(tangent,-front.dot(tangent)).normalize();
         if(f.lengthSq()<.1)f=new T.Vector3(0,1,0).addScaledVector(tangent,-tangent.y).normalize();
-        const smooth=approachAxes?.get(i)||sweep?.(arcs[i],tangent);
+        const smooth=pelvicFrames.get(o.points[i])||approachAxes?.get(i)||sweep?.(arcs[i],tangent);
         if(smooth){
           f.applyQuaternion(new T.Quaternion().setFromUnitVectors(tangent,smooth));
           tangent=smooth;
@@ -11186,7 +11719,9 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
     const el=(tag,text)=>{const n=d.createElement(tag);if(text)n.textContent=text;return n;};
     const element=el('section');element.hidden=true;element.className='digestive-hall-controls';element.setAttribute('aria-label','消化道操作');
     const head=el('div');head.className='digestive-hall-head';
-    const s=el('span','食团在');s.className='digestive-hall-label';
+    // Reuse the existing title cell; no extra teaching toolbar or timer.
+    const s=el('button','播放');s.type='button';s.className='digestive-hall-label digestive-hall-play';s.disabled=true;
+    s.addEventListener('click',()=>{if(!s.disabled)onAction('digestive-play');});
     const organ=el('strong');organ.setAttribute('role','status');
     head.append(s,organ);
     const slider=el('input');slider.type='range';slider.min='0';slider.max='10000';slider.step='1';slider.value='0';
@@ -11239,6 +11774,22 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
     head.append(choose);element.append(head,scrub||slider,row,feedback);parent.append(element);
     const scopeLargeType=largeTypeScope(parent,element);
     const assign=(n,v)=>{if(n.textContent!==v)n.textContent=v;};
+    let playAvailable=false,playing=false,progress=0;
+    function paintPlayback(){
+      const replay=progress===1,text=playing?'暂停':replay?'重播':'播放',
+       aria=playing?'暂停食团路线演示':replay?'从口腔重播食团路线（非真实消化时长）':'连续演示食团路线（非真实消化时长）';
+      assign(s,text);if(s.disabled===playAvailable)s.disabled=!playAvailable;
+      if(s.getAttribute('aria-label')!==aria)s.setAttribute('aria-label',aria);
+      if(s.getAttribute('aria-pressed')!==String(playing))s.setAttribute('aria-pressed',String(playing));
+      if(s.title!==aria)s.title=aria;
+    }
+    function setPlayback(available,running){playAvailable=available===true;playing=running===true;paintPlayback();}
+    paintPlayback();
+    element.addEventListener('keydown',e=>{
+      if(playing&&e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+        onAction('digestive-play');
+      }
+    });
     let day=null;
     function setDayShadowAvailable(show){
       show=show===true&&!element.hidden;
@@ -11252,7 +11803,7 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
     }
     function setVisible(show){
       if(!show){
-        setDayShadowAvailable(false);setRear(false);setBolus(false);
+        setDayShadowAvailable(false);setRear(false);setBolus(false);setPlayback(false,false);
         choose.open=false;
         if(element.contains(d.activeElement))onExitFocus?.();
       }
@@ -11261,6 +11812,7 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
     }
     function update(state){
       if(!state||!Number.isFinite(state.t)||state.t<0||state.t>1)return;
+      progress=state.t;paintPlayback();
       const name=state.t===1?'消化道出口':labels.get(state.organId)||'';
       assign(organ,name);
       if(slider.value!==tick(state.t))slider.value=tick(state.t);
@@ -11272,7 +11824,7 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
       const comment=state.comment||'';
       assign(feedback,comment);feedback.hidden=!comment;
     }
-    return Object.freeze({element,setVisible,update,setDayShadowAvailable,setRear,setBolus});
+    return Object.freeze({element,setVisible,update,setDayShadowAvailable,setRear,setBolus,setPlayback});
   }
   return Object.freeze({build});
 });
@@ -12113,7 +12665,11 @@ function build(T,scene,{mountLens=null}={}){
   if(id==='math'&&g.ScienceMathStructure){
    g.ScienceMathStructure.build(T,p,{w,d});
    g.ScienceMathEntrySign?.build(T,p,{d});
-   g.ScienceMathRadiusStudy?.build(T,p,{w,d});
+   const radiusStudy=g.ScienceMathRadiusStudy?.build(T,p,{w,d});
+   // The fixed circular study is solid teaching furniture, just like the
+   // fixed cube reference. Its original visible first-hit triangles own a
+   // tap; looking through the disc must not become a floor-navigation trip.
+   radiusStudy?.root?.traverse(o=>{if(o.isMesh)mathReferencePieces.add(o);});
    const cube=group(p,-.24,0,-.65);
    cube.name='Six congruent faces | passive cube exhibit';
    const cubeDisplay=g.ScienceCubeNetSculpture?.build(T,cube);
@@ -12434,8 +12990,29 @@ g.ScienceWalkCampus={build};
     const sky=new T.Group();sky.name='walk-armillary-rings';sky.position.copy(center);root.add(sky);
     primaryMeridian(sky); hoop(1.49,.031,warm,0,0,0,sky);
     hoop(1.53,.056,gold,Math.PI/2,0,0,sky);
-    hoop(1.43,.039,enamel,Math.PI/2-.30,.37,.26,sky);
-    hoop(1.32,.029,warm,.32,.80,-.42,sky);
+    const socketRing=hoop(1.43,.039,enamel,Math.PI/2-.30,.37,.26,sky);
+    const innerRing=hoop(1.32,.029,warm,.32,.80,-.42,sky);
+    // A pair of fixed turned trunnions joins the two real ring planes at
+    // their common diameter. The outer and inner ring shapes remain intact;
+    // only the two seated brass joints occupy the former clear span.
+    const trunnionProfile=[[0,1.337],[.014,1.337],[.018,1.339],[.018,1.344],
+      [.024,1.348],[.024,1.352],[.017,1.356],[.017,1.384],
+      [.024,1.388],[.024,1.393],[.018,1.396],[.018,1.401],[.014,1.403],[0,1.403]];
+    const trunnionGeo=new T.LatheGeometry(trunnionProfile.map(([r,y])=>new T.Vector2(r,y)),32);
+    const trunnionIndex=trunnionGeo.index.array,trunnionFaces=[],tn=trunnionProfile.length;
+    for(let i=0;i<trunnionIndex.length;i+=3){
+      const a=trunnionIndex[i],b=trunnionIndex[i+1],c=trunnionIndex[i+2];
+      if(Number(trunnionProfile[a%tn][0]===0)+Number(trunnionProfile[b%tn][0]===0)+Number(trunnionProfile[c%tn][0]===0)<2)
+        trunnionFaces.push(a,b,c);
+    }
+    trunnionGeo.setIndex(trunnionFaces);
+    const trunnionAxis=new T.Vector3(0,0,1).applyQuaternion(socketRing.quaternion)
+      .cross(new T.Vector3(0,0,1).applyQuaternion(innerRing.quaternion)).normalize();
+    for(const sign of [-1,1]){
+      const trunnion=mesh(trunnionGeo,gold,0,0,0,sky);
+      trunnion.name='seated fixed brass inner-ring trunnion '+(sign<0?'first':'opposed');
+      trunnion.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),trunnionAxis.clone().multiplyScalar(sign));
+    }
     for(const k of [-1,1]){
       ball(.105,warm,k*1.62,0,0,sky);ball(.090,gold,0,k*1.62,0,sky);
       tube([k*1.48,0,0],[k*1.66,0,0],.085,dark,sky);
@@ -14043,13 +14620,30 @@ return freeze({build,dimensions:m});
         };
         markers=result.markers;
       }else if(b.annotation){
+        // An enabled session can start with just one visible structure.
+        // Acquire only a kind that has never had an anchor. A previously
+        // identified nucleus or wall remains that same specimen point
+        // even while it is out of view or the image is not readable.
         const nucleus=b.annotation.nucleus;
-        if(nucleus&&result.retained){
+        if(!nucleus){
+          const first=result.markers.find(m=>m.kind==='nucleus');
+          if(first){
+            b.annotation.nucleus={file:first.file,row:first.row,
+              x:fx-(first.x-d/2)*pitch,y:fy+(first.y-d/2)*pitch};
+            markers.push(first);
+          }
+        }else if(result.retained){
           const x=(fx-nucleus.x)/pitch,y=(nucleus.y-fy)/pitch;
           if(x*x+y*y<d*d*.16)markers.push({kind:'nucleus',x:d/2+x,y:d/2+y});
         }
         const wall=b.annotation.wall;
-        if(wall){
+        if(!wall){
+          const first=result.markers.find(m=>m.kind==='wall');
+          if(first){
+            b.annotation.wall={x:fx-(first.x-d/2)*pitch,y:fy+(first.y-d/2)*pitch};
+            markers.push(first);
+          }
+        }else{
           const x=(fx-wall.x)/pitch,y=(wall.y-fy)/pitch;
           if(x*x+y*y<d*d*.16)markers.push({kind:'wall',x:d/2+x,y:d/2+y});
         }
@@ -14540,16 +15134,43 @@ return freeze({build,dimensions:m});
     }
     batch(focus);
     const carriage=group(focus,'slide-carriage');
+    // A formed spring rests on the brass foot and the higher steel runner.
+    // Keep both lands flat. The bend starts beyond the foot and ends before
+    // the runner, leaving the glass clear throughout the carriage travel.
+    const runnerY=.094,runnerH=.151,runnerTop=runnerY+runnerH/2;
+    function springProfile(){
+      const spring=new T.Shape(),corner=.010,bevel=.006;
+      const halfWidth=.136/2-bevel,halfHeight=.058/2-bevel;
+      const a=halfWidth-corner,b=halfHeight-corner;
+      spring.moveTo(-a,-halfHeight);spring.lineTo(a,-halfHeight);
+      spring.quadraticCurveTo(halfWidth,-halfHeight,halfWidth,-b);
+      spring.lineTo(halfWidth,b);spring.quadraticCurveTo(halfWidth,halfHeight,a,halfHeight);
+      spring.lineTo(-a,halfHeight);spring.quadraticCurveTo(-halfWidth,halfHeight,-halfWidth,b);
+      spring.lineTo(-halfWidth,-b);spring.quadraticCurveTo(-halfWidth,-halfHeight,-a,-halfHeight);
+      const finger=new T.ExtrudeGeometry(spring,{depth:.69,steps:16,curveSegments:2,
+        bevelThickness:bevel,bevelSize:bevel,bevelSegments:2});
+      finger.rotateY(HALF);finger.translate(1.06,0,0);
+      // Lift each complete cross-section together, preserving the stock gauge.
+      const strip=finger.attributes.position,sole=new T.Box3().setFromBufferAttribute(strip).min.y;
+      for(let i=0;i<strip.count;i++){
+        const u=clamp((strip.getX(i)-1.21)/.41,0,1);
+        const seat=buttonTop+(runnerTop-buttonTop)*u*u*(3-2*u);
+        strip.setY(i,strip.getY(i)-sole+seat);
+      }
+      finger.computeVertexNormals();
+      return finger;
+    }
+    const finger=springProfile();
     box(carriage,0,.135,-.918,3.828,.107,.196,ink,.026);
     for(const sign of [-1,1]) {
       const x=sign*1.715;
-      box(carriage,x,.094,-.206,.132,.151,1.476,steel,.037);
+      box(carriage,x,runnerY,-.206,.132,runnerH,1.476,steel,.037);
       // The runner's side stop meets the straight slide edge below its bevel,
       // never projecting into the glass. Keep its outside face and top edge.
       box(carriage,sign*(slideHalfWidth+slideStopWidth/2),.1165,.471,slideStopWidth,.172,.168,blue,.020);
       screw(carriage,x,.188,-.937,.062);
-      // Two spring fingers, tight against the edge of the glass.
-      box(carriage,sign*1.394,.114,.045,.628,.058,.136,chrome,.026);
+      // Rotate the shared profile so the batched triangles retain their winding.
+      mesh(carriage,finger,chrome,0,0,.045).rotation.y=sign<0?PI:0;
       // The brass pressure foot bears on the glass instead of projecting
       // through it. Keep its existing upper engagement with the spring.
       block(carriage,sign*1.105,(glassTop+buttonTop)/2,.045,.076,buttonTop-glassTop,gold);
@@ -16838,7 +17459,7 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
     // left an open annular path around the outlet, beside the central bore.
     const jointY=BOTTOM-.705,innerSeat=[.14,jointY],outerSeat=[.222,jointY];
     const tubeWall=lathe(pipe,'burette-wall',[innerSeat,[.288,BOTTOM-.52],[.60,BOTTOM-.355],
-      [BR-.055,BOTTOM-.176],[BR,BOTTOM+(mounted ? .075 : BDISH)],[BR,BTOP-.095],[BR+.025,BTOP-.018],[BR+.075,BTOP+.021],
+      [BR-.055,BOTTOM-.176],[BR,BOTTOM+BDISH],[BR,BTOP-.095],[BR+.025,BTOP-.018],[BR+.075,BTOP+.021],
       [BR+.135,BTOP-.026],[BR+.162,BTOP-.110],[BR+.143,BTOP-.205],
       [BR+.143,BOTTOM+.030],[BR+.097,BOTTOM-.19],[.711,BOTTOM-.382],
       [.403,BOTTOM-.56],outerSeat],glass);
@@ -16938,9 +17559,9 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
     // A primed outlet stays wet; its static stock never enters the numeric
     // ledger. Only its plug-shaped parcel turns, on the original rotor.
     // Open-ended skins meet without painting a false air/liquid interface.
-    // The native hall keeps its independent, previously audited presentation.
+    // Both native views reuse this same primed schematic stock.
     let reserve=null,turningWet=null,closedWetFaces=null,rangeEndSurface=null;
-    if(!mounted){
+    {
       reserve=group(pipe,'liquid-below-last-graduation');
       const tubeCell=(name,rows,parent=reserve)=>{
         const ps=[],idx=[];
@@ -16997,10 +17618,11 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
       [FN+.171,NECK_TOP-.035],[FN+.144,NECK_TOP-.130],[FN+.143,SHOULDER],
       [FR-.012,FB+.390],[FR+.114,FB+.019],[FR+.065,FB-.196],
       [FR-.010,FB-.273],[FR,FB]],glass);fWall.renderOrder=12;
-    // The receiving flask is one piece of glass: no inner, sealed heel
-    // floating beneath its liquid floor. Keep the native hall's old mesh,
-    // and keep the same calibrated inner cone, outer foot and shared rim.
-    if(!mounted){
+    // The same physical receiving flask serves the standalone and the
+    // mounted classroom view. Both use one contiguous glass heel, not an
+    // interior return wall and an overlapping second exterior sleeve.
+    // The calibrated inner cone, outer foot and shared rim remain unchanged.
+    {
       const g=fWall.geometry,slots=g.parameters.points.length-1,strip=slots*6,
         indices=g.getIndex().array,open=[];
       // Omit the legacy closing strip from the outside heel back through
@@ -17009,11 +17631,9 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
       for(let i=0;i<N;i++)open.push(...indices.subarray(i*strip,(i+1)*strip-6));
       g.setIndex(open);
     }
-    const floorSection=mounted?[[0,FB-.275],[FR-.011,FB-.275],[FR+.069,FB-.187],
-      [FR+.074,FB-.074],[FR,FB],[0,FB]]:
-      [[FR-.010,FB-.273],[FR-.011,FB-.275],[0,FB-.275],[0,FB],[FR,FB]];
+    const floorSection=[[FR-.010,FB-.273],[FR-.011,FB-.275],[0,FB-.275],[0,FB],[FR,FB]];
     const fFloor=lathe(flask,'flask-clear-bottom',floorSection,floorGlass);fFloor.renderOrder=10;
-    if(!mounted){
+    {
       // One glancing highlight along the actual pressed outer bevel, not a
       // ghost highlight from the deleted return wall. The zero-radius link
       // between the two floor centres has no area and contributes no normal.
@@ -18218,17 +18838,67 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
       if(i%10===0)uc.fillText(String(Math.abs(i/10)),p,59);
     }
     flat(rail,44.5,.76,solid('#ffffff',{map:texture(upper)}),2,topStrip.position.y+.024,0,-PI/2).name='bench-ruler-top';
+    // Fold under the fixed F / 2F cheeks (bottom -6.6475 cm) before
+    // returning to the ruler at |z|=1.182. Both tips share the rider datum.
+    const shoeFace=indexShoeZ+indexShoeDepth/2, bladeZ=indexShoeZ+.048;
+    const section=[[shoeFace,-6.227],[1.385,-6.227],[1.385,-6.686],[1.344,-6.727],
+      [1.222,-6.727],[1.213,-6.736],[1.196,-6.874],[1.190,-6.874],
+      [1.190,-6.736],[1.227,-6.699],[1.328,-6.699],[shoeFace,-6.6705]];
+    const blankIndex=new T.Shape(section.map(([z,y])=>new T.Vector2(z-bladeZ,y+6.407)));
+    const blade=new T.ExtrudeGeometry(blankIndex,{depth:.176,bevelEnabled:false});
+    blade.translate(0,0,-.088);blade.rotateY(-PI/2);
+    const edge=blade.attributes.position, enamelColors=[],amber=new T.Color('#ffbb42'),red=new T.Color('#ad3119');
+    for(let i=0;i<edge.count;i++){
+      const y=edge.getY(i)-6.407;
+      if(y< -6.82)edge.setX(i,edge.getX(i)/11);
+      (y< -6.73?red:amber).toArray(enamelColors,3*i);
+    }
+    blade.computeVertexNormals();
+    blade.setAttribute('color',new T.Float32BufferAttribute(enamelColors,3));
+    const indexEnamel=solid(0xffffff,{vertexColors:true});
+    // Two real round ways support and guide each carriage. The original
+    // flat foot remains at the same vertical datum; fit a pair of machined
+    // open-bottom saddles underneath it rather than a decorative bar through
+    // the cylindrical guides. The clearance is model cm, not a manufacturing
+    // tolerance or a load/constraint simulation.
+    const guideClearance=.012,guideRadius=wayRadius+guideClearance,
+      guideHalfWidth=.27,guideLength=1.46,guideBottom=-.011,guideTop=wayRadius+.048;
+    function carriageGuideGeometry(){
+      const p=new T.Shape(),r=guideRadius,b=guideBottom,t=guideTop,w=guideHalfWidth,corner=.018;
+      const rightAngle=Math.asin(b/r),leftAngle=PI-rightAngle,lip=r*Math.cos(rightAngle);
+      p.moveTo(-w,b+corner);p.lineTo(-w+corner,b);p.lineTo(-lip,b);
+      for(let i=1;i<=32;i++){
+        const a=leftAngle+(rightAngle-leftAngle)*i/32;
+        p.lineTo(r*Math.cos(a),r*Math.sin(a));
+      }
+      p.lineTo(w-corner,b);p.lineTo(w,b+corner);p.lineTo(w,t-corner);
+      p.lineTo(w-corner,t);p.lineTo(-w+corner,t);p.lineTo(-w,t-corner);p.closePath();
+      const geo=keep(new T.ExtrudeGeometry(p,{depth:guideLength,steps:1,bevelEnabled:false,curveSegments:1}));
+      geo.translate(0,0,-guideLength/2);geo.rotateY(PI/2);
+      return geo;
+    }
+    const carriageGuide=carriageGuideGeometry();
     function carriage(name, paint, stop) {
       const g=group(bench,name);
       const foot=plate(g,footWidth,2.68,.34,.18,paint,0,footBottom+.17,0,.045);
       foot.rotation.x=-PI/2;foot.name='bench-carriage-foot';
+      for(const side of [-1,1]){
+        // The rail centre lies below the original foot. The upper land
+        // seats inside its existing underside; the lower edge clears the
+        // adjacent rubber strip and both open guide channels stay free.
+        const shoe=mesh(g,carriageGuide,slate,0,footBottom-wayRadius,side*.91);
+        shoe.name=side<0?'carriage-guide-shoe-back':'carriage-guide-shoe-front';
+        shoe.userData={wayRadius,radialClearanceCm:guideClearance,openBottomGuide:true};
+      }
       // Inside height is .17−2×.03=.11 cm: a radius above .055
       // folds both side curves over each other, making an invalid solid.
       plate(g,1.43,.17,2.56,.05,dark,0,-5.885,0,.03).name='bench-carriage-saddle';
       for(const sign of [-1,1]){
         const z=indexShoeZ*sign;
         box(g,.94,.22,indexShoeDepth,paint,0,-6.346,z).name=sign<0?'carriage-index-shoe-back':'carriage-index-shoe-front';
-        box(g,.073,.36,.044,solid('#ffbb42'),0,-6.407,z+.048*sign,false).name=sign<0?'carriage-index-back':'carriage-index-front';
+        const index=mesh(g,blade,indexEnamel,0,-6.407,bladeZ*sign,false);
+        index.name=sign<0?'carriage-index-back':'carriage-index-front';
+        if(sign<0)index.rotation.y=PI;
       }
       rod(g,.52,.15,dark,0,-5.736,0);
       rod(g,.43,.11,paint,0,-5.607,0);
@@ -21585,7 +22255,7 @@ else g.ScienceLensRailGrab=api;
 function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayShadowEvidence}={}){
  if(!parent?.ownerDocument||typeof onAction!=='function'||typeof core?.solve!=='function'||typeof evidence?.reading!=='function')return null;
  const d=parent.ownerDocument,fields={},keys=['latitudeDeg','rodCm'],dirty=new Set();
- let q=core.solve(core.DEFAULTS),issue=null,looking=false,available=false,returning=false,layoutBlocked=false,focusFrom=null;
+ let q=core.solve(core.DEFAULTS),issue=null,looking=false,available=false,returning=false,layoutBlocked=false,focusFrom=null,playReady=false,playing=false;
  const node=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;return e;};
  const button=(txt)=>{const e=node('button','',txt);e.type='button';return e;};
  const text=(e,txt)=>{if(e.textContent!==txt)e.textContent=txt;};
@@ -21599,6 +22269,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    const title=String(v/60).padStart(2,'0')+':00',b=button(title);
    b.setAttribute('aria-label','地方真太阳时 '+title);b.addEventListener('click',()=>time(v));clock.append(b);return [b,v];
  });
+ const play=button('播放');play.hidden=true;play.disabled=true;play.setAttribute('data-day-play','');play.setAttribute('aria-label','播放日影的地方真太阳时');clock.append(play);
  const conditions=button('条件');conditions.setAttribute('aria-controls',form.id);conditions.setAttribute('aria-expanded','false');
  const inspect=button('看刻度');inspect.className='day-shadow-inspect-action';inspect.hidden=true;
  const actions=node('div','day-shadow-hall-actions');actions.append(conditions,inspect);
@@ -21631,6 +22302,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    paint();
  }
  function time(minutes){
+   if(playing)onAction('play-stop');
    const v=core.solve({...q.params,minutes});if(!v.ok){mark(v);return;}
    mark(null);if(v.params.minutes!==q.params.minutes)onAction('minutes',v.params.minutes);
  }
@@ -21640,6 +22312,16 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    form.hidden=!open;clock.hidden=open;conditions.setAttribute('aria-expanded',String(open));mark(null);
    if(open&&focus)fields.latitudeDeg.focus({preventScroll:true});
  }
+ function syncPlay(){
+   const show=looking&&!layoutBlocked;
+   play.hidden=!show;play.disabled=!show||!playing&&!playReady;
+   clock.classList.toggle('day-shadow-hall-clock-with-play',show);
+   text(play,playing?'暂停':'播放');play.setAttribute('aria-pressed',String(playing));
+   play.setAttribute('aria-label',playing?'暂停日影，保留最后已呈现时刻':'播放日影的地方真太阳时');
+ }
+ function setPlayback({available=false,running=false}={}){
+   const a=available===true,b=running===true;if(a===playReady&&b===playing)return;playReady=a;playing=b;syncPlay();
+ }
  function syncLook(){
    inspect.hidden=!available;
    text(inspect,looking?'回原位':'看刻度');
@@ -21647,6 +22329,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    inspect.title=layoutBlocked?'当前操作区遮住实验台，收起条件或扩大窗口后再看刻度。':'近看后可按住铜杆上下拖动调高度，拖空白处环看。';
    inspect.setAttribute('aria-label',layoutBlocked?'当前可见区域不足，收起条件或扩大窗口后看刻度':looking?'返回日影台原视角':'近看日影台的实际刻度');
    if(returning||layoutBlocked)inspect.setAttribute('aria-disabled','true');else inspect.removeAttribute('aria-disabled');
+   syncPlay();
  }
  function setInspection({available:a,active,blocked=false}){
    const restore=available&&a&&looking&&!active&&!blocked&&returning&&focusFrom===d.activeElement;
@@ -21671,7 +22354,8 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
  }
  inspect.title='近看后可按住铜杆上下拖动调高度，拖空白处环看。';
  inspect.addEventListener('click',()=>{if(el.hidden||!available||layoutBlocked)return;if(looking)backInspection();else onAction('inspect',true);});
- conditions.addEventListener('click',()=>toggle(form.hidden,true));
+ play.addEventListener('click',()=>{if(!play.hidden&&!play.disabled&&rodReady())onAction('play');});
+ conditions.addEventListener('click',()=>{if(playing)onAction('play-stop');toggle(form.hidden,true);});
  for(const type of ['input','change'])t.addEventListener(type,()=>time(t.value));
  form.addEventListener('submit',e=>{
    e.preventDefault();const next=core.solve({...q.params,latitudeDeg:fields.latitudeDeg.value,rodCm:fields.rodCm.value});
@@ -21693,7 +22377,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
    const old=q;q=next;for(const k of keys)if(!dirty.has(k)||old.params[k]!==next.params[k])write(k);paint();return true;
  }
  paint();syncLook();
- return {element:el,update,setInspection,backInspection,rodReady,adjustRod,setVisible(v){if(!v){toggle(false);setInspection({available:false,active:false});}el.hidden=!v;}};
+ return {element:el,update,setInspection,backInspection,rodReady,adjustRod,setPlayback,isPlaying:()=>playing,setVisible(v){if(!v){setPlayback();toggle(false);setInspection({available:false,active:false});}el.hidden=!v;}};
 }
 const api=Object.freeze({build});
 if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceDayShadowHallControls=api;
@@ -22148,12 +22832,96 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceDay
         scale.tex.needsUpdate=true;
       }
       const wheel=G('heat-rail | rotating setpoint wheel',node);wheel.position.z=.358;
-      lathe('heat-rail | fluted thermoset knob',wheel,[[0,-.158],[.388,-.158],[.468,-.132],[.506,-.075],[.514,.141],[.488,.188],[.455,.213],[0,.213]],dark,64);
-      const verts=[],tris=[]; // one rounded rubber grip with real raised axial fluting
-      const rings=[[-.077,.494],[-.047,.520],[.116,.520],[.147,.496]],N=96;
-      for(const [z,r] of rings)for(let j=0;j<=N;j++){const a=j*2*Math.PI/N,rr=r+(1-Math.cos(24*a))*.016;verts.push(Math.cos(a)*rr,Math.sin(a)*rr,z);}
-      for(let i=0;i<rings.length-1;i++)for(let j=0;j<N;j++){const k=i*(N+1)+j,n=k+N+1;tris.push(k,k+1,n,n,k+1,n+1);}
-      const gripG=new T.BufferGeometry();gripG.setAttribute('position',new T.Float32BufferAttribute(verts,3));gripG.setIndex(tris);gripG.computeVertexNormals();
+      // An actual closed rubber sleeve on a turned hard core, rather
+      // than a single open ribbed sheet occupying the original knob.
+      // Preserve the visible envelope of the old two surfaces, including
+      // the narrow grooves where the hard body used to show through.
+      const z0=-.077,z1=.147,boreR=.482,coreR=boreR-.0005;
+      const hardProfile=[[-.158,.388],[-.132,.468],[-.075,.506],[.141,.514],[.188,.488],[.213,.455]];
+      const softProfile=[[z0,.494],[-.047,.520],[.116,.520],[z1,.496]],oldSides=96;
+      function hardRadius(z){
+        for(let i=1;i<hardProfile.length;i++){
+          const [za,ra]=hardProfile[i-1],[zb,rb]=hardProfile[i];
+          if(z<=zb)return ra+(rb-ra)*(z-za)/(zb-za);
+        }
+        return hardProfile.at(-1)[1];
+      }
+      const hardKnob=lathe('heat-rail | fluted thermoset knob',wheel,[[0,-.158],[.388,-.158],[.468,-.132],
+        [hardRadius(z0),z0],[coreR,z0],[coreR,z1],[hardRadius(z1),z1],[.488,.188],[.455,.213],[0,.213]],dark,64);
+      // Remove the lathe's collapsed apex petals without changing its
+      // original visible outer faces or the two hard seating shoulders.
+      const hk=hardKnob.geometry,hi=hk.index,hp=hk.attributes.position,trim=[];
+      const v0=new T.Vector3(),v1=new T.Vector3(),v2=new T.Vector3();
+      for(let i=0;i<hi.count;i+=3){
+        const a=hi.getX(i),b=hi.getX(i+1),c=hi.getX(i+2);
+        v0.fromBufferAttribute(hp,a);v1.fromBufferAttribute(hp,b).sub(v0);
+        v2.fromBufferAttribute(hp,c).sub(v0);
+        if(v1.cross(v2).lengthSq()>1e-20)trim.push(a,b,c);
+      }
+      hk.setIndex(trim);
+      // The old soft sides are actual triangulated polygons. Evaluate
+      // their radial section, including the diagonal in each original
+      // quad, rather than replacing the flutes by a smooth cylinder.
+      const turn=2*Math.PI,softStep=turn/oldSides,hardStep=turn/64,
+        cross=(a,b)=>a[0]*b[1]-a[1]*b[0],
+        mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],
+        point=(r,a)=>[r*Math.cos(a),r*Math.sin(a)],
+        flutes=(r,a)=>r+(1-Math.cos(24*a))*.016;
+      function softRadius(z,a){
+        let k=1;
+        while(k<softProfile.length-1&&z>softProfile[k][0])k++;
+        const [za,ra]=softProfile[k-1],[zb,rb]=softProfile[k],t=(z-za)/(zb-za),
+          j=Math.min(oldSides-1,Math.floor(a/softStep)),al=j*softStep,ar=(j+1)*softStep,
+          p=point(flutes(ra,al),al),q=point(flutes(ra,ar),ar),
+          r=point(flutes(rb,al),al),s=point(flutes(rb,ar),ar),d=point(1,a);
+        const section=[mix(p,r,t),mix(q,r,t),mix(q,s,t)];let best=0;
+        for(let i=0;i<2;i++){
+          const u=section[i],v=section[i+1],edge=[v[0]-u[0],v[1]-u[1]],den=cross(d,edge);
+          if(Math.abs(den)<1e-12)continue;
+          const f=cross(u,d)/den,h=cross(u,edge)/den;
+          if(f>=-1e-9&&f<=1+1e-9&&h>best)best=h;
+        }
+        return best||Math.max(...section.map(p=>Math.hypot(...p)));
+      }
+      const hardFacet=(z,a)=>hardRadius(z)*Math.cos(hardStep*.5)/
+        Math.cos(a-Math.floor(a/hardStep)*hardStep-hardStep*.5);
+      const outer=(z,a)=>Math.max(hardFacet(z,a),softRadius(z,a));
+      // Retain the original angular vertices, and capture the changeover
+      // from hard surface to the flutes at each of the real end stations.
+      const angles=Array.from({length:192},(_,i)=>i*turn/192),
+        zs=[z0,-.075,-.064,-.047,.035,.116,.126,.136,.141,z1];
+      for(const z of [z0,-.075,.141,z1])for(let i=0;i<192;i++){
+        let a=i*turn/192,b=(i+1)*turn/192-1e-12,fa=softRadius(z,a)-hardFacet(z,a),
+          fb=softRadius(z,b)-hardFacet(z,b);
+        if(fa*fb>=0)continue;
+        for(let j=0;j<20;j++){
+          const c=(a+b)*.5,f=softRadius(z,c)-hardFacet(z,c);
+          if(fa*f<=0){b=c;fb=f;}else{a=c;fa=f;}
+        }
+        angles.push((a+b)*.5);
+      }
+      angles.sort((a,b)=>a-b);const aa=angles.filter((a,i)=>!i||a-angles[i-1]>1e-7),N=aa.length;
+      const verts=[],tris=[];
+      function ringAt(z,r){
+        const start=verts.length/3;
+        for(const a of aa){const x=typeof r==='function'?r(z,a):r;verts.push(x*Math.cos(a),x*Math.sin(a),z);}
+        return start;
+      }
+      function joinRings(a,b,flip=false){
+        for(let j=0;j<N;j++){const k=(j+1)%N;
+          if(flip)tris.push(a+j,b+k,a+k,a+j,b+j,b+k);
+          else tris.push(a+j,a+k,b+k,a+j,b+k,b+j);
+        }
+      }
+      const outside=zs.map(z=>ringAt(z,outer));
+      for(let i=1;i<outside.length;i++)joinRings(outside[i-1],outside[i]);
+      joinRings(ringAt(z0,boreR),ringAt(z1,boreR),true);
+      // Separate the normals at the two true end rings: the soft outer
+      // sleeve has real thickness and meets the hard shoulders axially.
+      joinRings(ringAt(z0,boreR),ringAt(z0,outer));
+      joinRings(ringAt(z1,boreR),ringAt(z1,outer),true);
+      const gripG=new T.BufferGeometry();gripG.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+      gripG.setIndex(tris);gripG.computeVertexNormals();gripG.computeBoundingBox();gripG.computeBoundingSphere();
       mesh('heat-rail | knurled grip collar',wheel,gripG,rubber);
       B('heat-rail | raised enamel setting index',wheel,.064,.305,.034,.010,ivory,0,.282,.225);
       let selected=null,preview=null,lease=null;
@@ -23348,10 +24116,10 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceDay
    bathC:range('bathC',1),startC:range('startC',1),targetC:choices(core.TARGETS),
    speed:choices(speedValues)
   });
-  let solution,frame,reading,state,running=false,speed=10;
+  let solution,frame,reading,state,running=false,speed=10,repeat=null,referenceTime=null;
   function publish(error=null){
    const t=frame.t,limitSec=solution.limitSec;
-   state=Object.freeze({params:solution.params,solution,frame,reading,t,limitSec,running,speed,done:t===limitSec,error});
+   state=Object.freeze({params:solution.params,solution,frame,reading,t,limitSec,running,speed,done:t===limitSec,error,...(referenceTime===null?{}:{referenceTime})});
    return state;
   }
   function select(next,t,keepRunning,error=null){
@@ -23375,7 +24143,29 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceDay
    return k==='targetC'?select(next,frame.t,running):select(next,0,false);
   }
 
+  // A selected journal time is a goal, not an instantaneous seek. The host
+  // confirms each real delivered two-gauge frame before another may advance.
+  function beginRepeat(target){
+   if(repeat||running||state.error||!Number.isFinite(target)||target<=frame.t||target>solution.limitSec)return null;
+   referenceTime=null;repeat={target,last:frame.t,pending:true};running=true;return publish();
+  }
+  function confirmRepeat(delivered){
+   if(!repeat||!repeat.pending||delivered!==state)return null;
+   repeat.last=frame.t;repeat.pending=false;
+   if(frame.t!==repeat.target)return state;
+   referenceTime=repeat.target;repeat=null;running=false;return publish();
+  }
+  function cancelRepeat(){
+   if(!repeat)return null;
+   const t=repeat.last;repeat=null;referenceTime=null;return select(solution,t,false);
+  }
   function dispatch(action,value){
+   if(repeat){
+    if(!fields.includes(action)&&!['run','toggle','pause','reset','speed'].includes(action))return state;
+    const cancelled=cancelRepeat();
+    if(['run','toggle','pause'].includes(action))return cancelled;
+   }
+   if(referenceTime!==null){referenceTime=null;publish(state.error);}
    if(fields.includes(action))return change(action,value);
    switch(action){
     case 'run':
@@ -23403,13 +24193,16 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceDay
 
   function tick(seconds){
    if(!running||!Number.isFinite(seconds)||seconds<=0)return state;
-   const limit=solution.limitSec,remaining=limit-frame.t;
+   if(repeat?.pending)return state;
+   const limit=repeat?.target??solution.limitSec,remaining=limit-frame.t;
    const t=seconds>=remaining/speed?limit:Math.min(limit,frame.t+speed*seconds);
-   return t===frame.t?state:select(solution,t,true,state.error);
+   if(t===frame.t)return state;
+   if(repeat)repeat.pending=true;
+   return select(solution,t,true,state.error);
   }
 
   select(defaults,0,false);
-  return Object.freeze({getState:()=>state,dispatch,tick,controls});
+  return Object.freeze({getState:()=>state,dispatch,tick,controls,beginRepeat,confirmRepeat,cancelRepeat,repeating:()=>!!repeat});
  }
  return Object.freeze({create});
 });
@@ -23495,10 +24288,10 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
  const save=button('记录','record-save'),history=button('对照','record-history');
  attr(save,'aria-label','暂停后保存当前双轨模型读数');attr(history,'aria-label','查看同刻双轨的模型记录');
  save.disabled=history.disabled=true;
- const recordPanel=node('section','heat-rail-hall-history'),choose=node('select'),result=node('output','heat-rail-hall-observation'),clear=button('清空','record-clear'),returnButton=button('返回','record-return');
+ const recordPanel=node('section','heat-rail-hall-history'),choose=node('select'),result=node('output','heat-rail-hall-observation'),clear=button('清空','record-clear'),returnButton=button('返回','record-return'),repeat=button('同刻复测','record-repeat');
  let clearArmed=false;
  attr(choose,'aria-label','选择一条同刻双轨记录');attr(recordPanel,'aria-label','双轨模型记录，非实测');attr(result,'aria-live','polite');
- const journalHead=node('div','heat-rail-hall-history-actions');journalHead.append(choose,clear,returnButton);recordPanel.append(journalHead,result);
+ const journalHead=node('div','heat-rail-hall-history-actions');journalHead.append(choose,clear,returnButton,repeat);recordPanel.append(journalHead,result);
  recordPanel.hidden=true;
  function renderRecords(){
   const all=recordStatus?.rows||[],last=all.at(-1),current=choose.value;
@@ -23519,6 +24312,8 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    text(result,String(Number(row.timeSec.toFixed(3)))+' s · 热端 '+q.bathC+'°C · 初温 '+q.startC+'°C · 目标 '+q.targetC+'°C\n'+label('A')+'\n'+label('B')+'\n'+(row.pairedDistance?'同距、同刻；非材料因果结论':'不同距，不比较材料快慢')+' · 原模型，非实测');
   }else text(result,'记录已清空。');
   clear.disabled=!all.length;
+  repeat.disabled=!row||!state||state.running||!(row.timeSec>state.t);
+  attr(repeat,'aria-description',repeat.disabled?'先从较早时刻开始（可重来）':'按当前条件实跑至所选记录时刻，暂停后自行记录');
  }
  function hideJournal(returnFocus=false){
   if(panel!=='history')return;
@@ -23532,7 +24327,7 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
     Object.entries(fields).every(([k,v])=>{const raw=v.input.value;return raw!==''&&(k.startsWith('material')?raw===state.params[k]:Number(raw)===state.params[k]);});
  }
  function recordHudMatches(s){
-  return state===s&&recordFieldsApplied()&&time.getAttribute('data-heat-time')===String(s.t)&&time.textContent===clock(s.t,s.limitSec)+' s'&&
+  return state===s&&recordFieldsApplied()&&time.getAttribute('data-heat-time')===String(s.t)&&time.textContent===clock(s.t,s.limitSec,s.referenceTime)+' s'&&
     ['a','b'].every(k=>rows[k].meta.textContent===core.MATERIALS[s.params['material'+k.toUpperCase()]].label+' · '+cm(s.frame[k].xM)&&rows[k].sample.textContent===s.reading[k]+'°C'&&rows[k].row.getAttribute('data-heat-c')===String(s.frame[k].tempC)&&
     rows[k].row.getAttribute('data-heat-m')===String(s.frame[k].xM)&&rows[k].row.getAttribute('data-heat-threshold-status')===s.frame[k].status);
  }
@@ -23543,6 +24338,13 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
  choose.addEventListener('change',()=>{clearArmed=false;text(clear,'清空');renderRecords();});
  clear.addEventListener('click',()=>{if(panel!=='history'||clear.disabled||!shown()||state.running)return;
   if(!clearArmed){clearArmed=true;text(clear,'确认清空');return;}clearArmed=false;text(clear,'清空');onAction('heat-record-clear');renderRecords();});
+ repeat.addEventListener('click',()=>{
+  if(panel!=='history'||!shown()||repeat.disabled)return;
+  const row=recordStatus?.rows?.find(r=>String(r.id)===choose.value);
+  if(!row||!(row.timeSec>state.t))return;
+  hideJournal();onAction('heat-record-repeat',row.id);
+  if(!el.hidden)run.focus({preventScroll:true});
+ });
  returnButton.addEventListener('click',()=>hideJournal(true));
  actions.append(run,reset,tab,parameters,inspect,save,history);el.append(readings,setup,actions,recordPanel);parent.append(el);
 
@@ -23555,7 +24357,8 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    const {input,read}=fields[k];value(input,p[k]);
    if(read){const label=fieldText(k,p);text(read,label);attr(input,'aria-valuetext',label.replace(' cm',' 厘米').replace('°C',' 摄氏度'));}
  }
- function clock(t,limit){
+ function clock(t,limit,referenceTime){
+   if(referenceTime===t)return String(Number(t.toFixed(3)));
    if(t>0&&t<.05)return '＜0.1';
    const v=t.toFixed(1);
    return t<limit&&Number(v)>=limit?'＜'+limit:v;
@@ -23581,7 +24384,8 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    attr(pair,'data-heat-comparison',ready?(paired?'same':'different'):'');
    attr(pair,'aria-label',ready?(paired?'两轨同距，可以控制距离比较材料':'两轨不同距，不比较材料快慢'):'尚无距离读数');
    if(ready){
-     attr(time,'data-heat-time',frame.t);text(time,clock(frame.t,state.limitSec)+' s');
+     attr(time,'data-heat-time',frame.t);text(time,clock(frame.t,state.limitSec,state.referenceTime)+' s');
+     attr(time,'aria-label',state.referenceTime===frame.t?'已到同刻复测时间':'模拟时间');
      if(sync)for(const k of Object.keys(fields))syncField(k,p);
    }else{time.removeAttribute('data-heat-time');text(time,'—');}
    const rate=ready?state.speed:10;
@@ -26547,7 +27351,10 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
  const lensPicker=select('view','读尺视角',[]);
  wholeButton.hidden=scaleButton.hidden=lensPicker.hidden=true;
  const context=button('context','设置');
- row.append(primary,wholeButton,scaleButton,lensPicker,context);
+ const book=button('journal','手记','查看已核对的示数手记');book.hidden=true;
+ const review=make('section','force-meter-hall-journal'),reviewList=make('ol');review.id=id+'-journal';review.hidden=true;
+ set(review,'aria-label','此前已核对的示数手记');set(book,'aria-controls',review.id);review.append(reviewList);
+ row.append(primary,wholeButton,scaleButton,lensPicker,context,book);
  const setup=make('div','force-meter-hall-setup');setup.id=id+'-setup';setup.hidden=true;
  set(setup,'role','group');set(setup,'aria-label','量程、挂件与调零');
  const meter=select('meter','量程',rangeKeys.map(k=>[k,rangeText[k]]));
@@ -26559,7 +27366,8 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
  const raw=make('input');raw.type='text';raw.inputMode='decimal';raw.autocomplete='off';raw.maxLength=12;
  raw.placeholder='示数 N';set(raw,'aria-label','输入示数（牛）');set(raw,'data-force-field','answer');
  const submit=button('check','核对','核对示数');submit.type='submit';form.append(raw,submit);
- el.append(statuses,row,setup,form);parent.append(el);
+ el.append(statuses,row,setup,form,review);parent.append(el);
+ const emptyJournal=Object.freeze([]);let journal=emptyJournal,shownJournal=null;
  let state=null,panel='closed',grade=null,readToken=0;
  let camera={mode:'whole',available:[],active:false,busy:false},lensMenuKey=null;
 
@@ -26582,6 +27390,41 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
  }
  const sig=s=>s&&[s.meter,s.load,s.attached,s.outcome,s.calibrated,s.canAdjust,s.recordable,s.pending].join('|');
  const active=()=>!el.hidden&&!!state;
+ // Only the original immutable public entries produced by a correct check.
+ // Never look up a specimen's private force or promote this view to a reading.
+ function publicJournal(rows){
+  if(!Array.isArray(rows)||!Object.isFrozen(rows)||rows.length>8)return emptyJournal;
+  const seen=new Set();
+  for(const r of rows){
+   const [k,l]=typeof r?.key==='string'?r.key.split('|'):[];
+   const label=allowedLoads.find(([id])=>id===l)?.[1],m=rangeKeys.includes(k)?core.meters[k]:null;
+   if(!m||!label||!Object.isFrozen(r)||r.key!==k+'|'+l||seen.has(r.key)||r.label!==label||
+      r.range!==rangeText[k]||r.division!==m.division.toFixed(1)+' N'||typeof r.approx!=='boolean'||
+      typeof r.estimate!=='string'||!/^\d\.\d N$/.test(r.estimate)||Number.parseFloat(r.estimate)>m.max||
+      r.text!==label+' · '+r.range+' 表 · 每格 '+r.division+' · '+(r.approx?'约 ':'')+r.estimate)return emptyJournal;
+   seen.add(r.key);
+  }
+  return rows;
+ }
+ const canReview=()=>active()&&!state.pending&&!camera.active&&!camera.busy&&journal.length>0;
+ function paintJournal(){
+  const opened=panel==='journal';
+  book.hidden=!canReview()||(panel!=='closed'&&!opened);book.disabled=book.hidden;
+  text(book,opened?'返回':'手记'+journal.length);
+  set(book,'aria-label',opened?'收起手记，返回测力计操作':'查看已核对的示数手记，共 '+journal.length+' 条');
+  set(book,'aria-expanded',opened);review.hidden=!opened;
+  if(opened){
+   if(shownJournal!==journal){
+    reviewList.replaceChildren(...journal.map(r=>{
+     const li=make('li');set(li,'data-force-journal-key',r.key);
+     li.append(make('strong','',r.label),make('span','',r.range+' · 每格 '+r.division+' · '+(r.approx?'约 ':'')+r.estimate));return li;
+    }));
+    shownJournal=journal;
+   }
+   // A deliberate, read-only review replaces the controls just while open.
+   primary.hidden=context.hidden=wholeButton.hidden=scaleButton.hidden=lensPicker.hidden=true;
+  }else if(shownJournal){reviewList.replaceChildren();shownJournal=null;}
+ }
  const rejected=()=>state?.outcome==='overload';
  const canSetup=()=>!!state&&!state.attached&&!rejected()&&camera.mode==='whole';
  const canRead=()=>!!state&&state.recordable&&!state.pending&&!camera.busy&&
@@ -26650,6 +27493,7 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   const prevFocus=d.activeElement,whole=camera.mode==='whole';
   if(panel==='setup'&&!canSetup())panel='closed';
   if(panel==='read'&&!canRead()){panel='closed';cleanRead();}
+  if(panel==='journal'&&!canReview())panel='closed';
   setup.hidden=panel!=='setup';form.hidden=panel!=='read';
   set(el,'data-force-view',camera.mode);set(el,'data-force-inspection',camera.active);set(el,'data-force-detail',camera.active&&!whole);set(el,'data-force-panel',panel);
   const isPending=!!state?.pending,isRejection=rejected();
@@ -26670,26 +27514,29 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   }
   paintLens(isPending);
   raw.disabled=submit.disabled=!canRead()||panel!=='read';
+  paintJournal();
   const [s,tone]=shortStatus();set(statuses,'data-tone',tone);text(statuses,s);
   // Avoid an invisible keyboard trap when a real physical change closes a pane.
   if(!el.hidden&&prevFocus&&el.contains(prevFocus)){
-   const hidden=(setup.hidden&&setup.contains(prevFocus))||(form.hidden&&form.contains(prevFocus))||prevFocus.hidden||prevFocus.disabled;
+   const hidden=(setup.hidden&&setup.contains(prevFocus))||(form.hidden&&form.contains(prevFocus))||(review.hidden&&review.contains(prevFocus))||prevFocus.hidden||prevFocus.disabled;
    if(hidden){
     const preferred=prevFocus===wholeButton||prevFocus===scaleButton||prevFocus===lensPicker
-      ?[lensPicker,wholeButton,scaleButton,context,primary]:[context,wholeButton,lensPicker,scaleButton,primary];
+      ?[lensPicker,wholeButton,scaleButton,context,primary,book]:[context,wholeButton,lensPicker,scaleButton,primary,book];
     moveFocus(preferred.find(n=>!n.hidden&&!n.disabled));
    }
   }
  }
  function activatePanel(next,wantFocus){
-  if(next!=='read')cleanRead();panel=next;paint();
+  const prior=panel;if(next!=='read')cleanRead();panel=next;paint();
   if(wantFocus){
-   if(next==='setup')focus(meter);else if(next==='read')focus(raw);else moveFocus(context);
+   if(next==='setup')focus(meter);else if(next==='read')focus(raw);else if(next==='journal'||prior==='journal')moveFocus(!book.hidden?book:context);else moveFocus(context);
   }
  }
  function update(next,{pending=null}={}){
-  const s=normalize(next,pending);
-  if(sig(s)===sig(state))return !!state;
+  const s=normalize(next,pending),prior=journal;
+  journal=s?publicJournal(next.journal):emptyJournal;
+  // A newly accepted row must not invalidate a successful read form's token.
+  if(sig(s)===sig(state)){if(prior!==journal)paint();return !!state;}
   cleanRead();state=s;paint();return !!state;
  }
  function setLens({mode=camera.mode,available=camera.available,active:orbit=camera.active,busy=false}={}){
@@ -26708,7 +27555,7 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   if(el.contains(d.activeElement)){
    if(typeof onExitFocus==='function')onExitFocus();else d.activeElement?.blur?.();
   }
-  el.hidden=true;state=null;panel='closed';cleanRead();
+  el.hidden=true;state=null;panel='closed';journal=emptyJournal;cleanRead();
   camera={mode:'whole',available:[],active:false,busy:false};paint();
  }
  function requestLens(view){
@@ -26726,6 +27573,10 @@ function build({parent,session,onAction,onLens,onExitFocus,core=g.ForceMeterCore
   if(rejected())dispatch('clear');
   else if(state.attached)dispatch('detach');
   else dispatch('attach');
+ });
+ book.addEventListener('click',()=>{
+  if(book.hidden||book.disabled||!canReview())return;
+  if(panel==='closed')activatePanel('journal',true);else if(panel==='journal')activatePanel('closed',true);
  });
  context.addEventListener('click',()=>{
   if(!active()||context.hidden||state.pending)return;
@@ -29140,7 +29991,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
   setup.append(sides.a,sides.b,apply,example);
   el.append(status,bar,setup);parent.append(el);
 
-  let state=null,panel='closed',owner=null,feedback='',conditions=null,ticket;
+  let state=null,panel='closed',owner=null,feedback='',conditions=null,ticket,applyPress=null;
   const editKeys=new Set(),retiredKeys=new Set();
   const blankView=()=>({tray:null,near:null,available:[],busy:false,readable:false,look:null});
   let view=blankView();
@@ -29154,6 +30005,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
   const copying=()=>copyOnly()&&panel==='entry'&&owner===context();
   const hasLocalDraft=()=>panel==='setup'&&!!conditions&&!!state&&GROUPS.some(k=>conditions[k]!==state[k].water);
   const configuring=()=>writable()&&panel==='setup'&&!view.near;
+  const restoringRound=()=>configuring()&&state.source==='manual'&&state.canRestore&&!hasLocalDraft();
   const canNear=()=>!!view.near||!stale()&&view.available.includes(view.tray);
   function focus(n){if(n?.focus)n.focus({preventScroll:true});}
   function leaveFocus(){
@@ -29200,7 +30052,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
    setupToggle.disabled=!state||view.busy;
    text(setupToggle,settings?'收起':'条件');attr(setupToggle,'aria-expanded',settings);attr(setupToggle,'aria-controls',setup.id);
    record.hidden=settings||!state||(stale()?!copy&&!isExample:!isExample&&(!group(view.tray)||state.readOnly));
-   record.disabled=!state||view.busy||(!copy&&(modelLook(view.look)||!isExample&&!readingReady()));
+   record.disabled=!state||view.busy||(!copy&&!isExample&&(modelLook(view.look)||!readingReady()));
    text(record,copy?(edit?'收起':pending?'草稿':'留存'):isExample?'返回实录':edit?'收起':'记数');
    attr(record,'aria-label',copy?(edit?'收起本页留存输入':pending?'查看未保存的本页输入，不可提交':'查看本页未同步记录，不可提交'):
     isExample?'返回课堂实录，不复制示例数据':edit?'收起记录输入':'记录所选盒当天的累计露胚根数');
@@ -29214,9 +30066,13 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
    if(edit) value(input,state.draft[view.tray]);
    else value(input,'');
    sides.a.disabled=sides.b.disabled=example.disabled=!configuring();
+   // Reuse the existing inactive Apply slot: no second row, and no
+   // accidental switch while a different supply condition is still a draft.
+   const restore=restoringRound();
+   text(apply,restore?'上轮':'应用');attr(apply,'aria-label',restore?'返回上一轮观察，当前轮仍保留':'应用供水条件并开始空白轮');
    if(settings){
     for(const k of GROUPS)value(sides[k],conditions[k]);
-    apply.disabled=!configuring()||GROUPS.every(k=>conditions[k]===state[k].water);
+    apply.disabled=!configuring()||!restore&&!hasLocalDraft();
    }else apply.disabled=true;
    if(restoreFocus&&!el.hidden&&prev&&el.contains(prev)){
     const lost=(form.hidden&&form.contains(prev))||(setup.hidden&&setup.contains(prev))||prev.hidden||prev.disabled;
@@ -29343,8 +30199,18 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
    if(configuring()&&water.includes(sides[k].value))conditions[k]=sides[k].value;
    paint();
   });
-  apply.addEventListener('click',()=>{
+  function applyIntent(kind){applyPress={kind,restore:restoringRound(),ticket};}
+  apply.addEventListener('pointerdown',e=>{if(e.isPrimary===true&&e.button===0)applyIntent('pointer');else applyPress=null;});
+  apply.addEventListener('pointercancel',()=>{applyPress=null;});
+  apply.addEventListener('keydown',e=>{if(!e.repeat&&(e.key==='Enter'||e.key===' '))applyIntent('key');});
+  apply.addEventListener('click',e=>{
+   const pressed=applyPress;applyPress=null;
    if(!configuring()||apply.disabled)return;
+   const restore=restoringRound();
+   // A press on the former action must not become a different action
+   // after its label or real committed frame has changed.
+   if(pressed&&(pressed.kind!=='pointer'||e.detail!==0)&&(pressed.restore!==restore||pressed.ticket!==ticket))return;
+   if(restore){if(action('restore',undefined,ticket)&&panel==='setup')activatePanel('closed');return;}
    if(action('conditions',{a:{...state.a,water:conditions.a},b:{...state.b,water:conditions.b}})&&panel==='setup')activatePanel('closed');
   });
   example.addEventListener('click',()=>{if(configuring())action('example','controlled');});
@@ -30735,8 +31601,155 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
   for(const p of shots)if(!intersect(p))return stop('occluded-'+p.kind);
   return pass;
  }
+ // The geometry witness alone cannot certify that the same selected tray
+ // reached this particular canvas. Borrow only this renderer's own current
+ // primitive entries for the exact evidence meshes, during its one draw.
+ const nativeOwners=new WeakMap();
+ const own=(o,n)=>Object.getOwnPropertyDescriptor(o,n);
+ const sameDescriptor=(a,b)=>a===undefined?b===undefined:!!b&&Reflect.ownKeys(a).length===Reflect.ownKeys(b).length&&Reflect.ownKeys(a).every(k=>a[k]===b[k]);
+ function restoreNative(r){
+  if(!r||r.owner[r.name]!==r.wrapper||own(r.owner,r.name)?.value!==r.wrapper)return false;
+  try{
+   if(r.descriptor)Object.defineProperty(r.owner,r.name,r.descriptor);
+   else if(!Reflect.deleteProperty(r.owner,r.name))return false;
+   return r.owner[r.name]===r.original&&sameDescriptor(r.descriptor,own(r.owner,r.name));
+  }catch(_){return false;}
+ }
+ function retireNative(r){if(!r)return false;r.active=false;return restoreNative(r);}
+ function cleanNative(owner,name){
+  const seen=new Set();
+  for(;;){
+   const r=nativeOwners.get(owner[name]);
+   if(!r||r.owner!==owner||r.name!==name)return true;
+   if(r.active||seen.has(r.wrapper)||!restoreNative(r))return false;
+   seen.add(r.wrapper);
+  }
+ }
+ function borrowNative(owner,name,call){
+  if(!cleanNative(owner,name))return null;
+  const original=owner[name],descriptor=own(owner,name);
+  if(typeof original!=='function')return null;
+  const r={owner,name,original,descriptor,active:true,wrapper:null};
+  const wrapper=function(...args){
+   if(!r.active){
+    if(owner[name]===wrapper)restoreNative(r);
+    return Reflect.apply(original,this,args);
+   }
+   return call(original,this,args);
+  };
+  r.wrapper=wrapper;
+  try{
+   const d=descriptor&&Object.hasOwn(descriptor,'value')?{...descriptor,value:wrapper}:{value:wrapper,writable:true,configurable:true,enumerable:descriptor?.enumerable??false};
+   Object.defineProperty(owner,name,d);
+   if(owner[name]!==wrapper)return null;
+   nativeOwners.set(wrapper,r);return r;
+  }catch(_){return null;}
+ }
+ const inkKey=m=>[m.visible,m.colorWrite,m.depthTest,m.depthWrite,m.transparent,m.opacity,m.side,m.wireframe,m.forceSinglePass,m.alphaTest,m.color?.getHex()].join('|');
+ function selectedPart(o){
+  const g=o.geometry,m=o.material,d=g?.drawRange,a=g?.attributes,total=g?.index?.count??a?.position?.count;
+  if(!o.isMesh||o.isInstancedMesh||!g?.isBufferGeometry||Array.isArray(m)||!m||
+     m.visible!==true||m.colorWrite!==true||m.wireframe||!Number.isFinite(m.opacity)||!(m.opacity>0)||
+     !Number.isSafeInteger(total)||total<=0||total%3||d?.start!==0||!(d?.count>=total)||!a?.position)return null;
+  const attributes=Object.entries(a).map(([k,p])=>[k,p,p.version,p.array,p.count]);
+  const index=g.index;
+  return {o,parent:o.parent,g,m,ink:inkKey(m),version:m.version,map:m.map,mapVersion:m.map?.version,world:o.matrixWorld.clone(),
+   total,start:d.start,count:d.count,index,iv:index?.version,ia:index?.array,attributes};
+ }
+ function sameSelected(p){
+  const q=selectedPart(p.o);
+  return !!q&&p.world.equals(q.world)&&Object.keys(p).every(k=>k==='world'||k==='attributes'||p[k]===q[k])&&
+   q.attributes.length===p.attributes.length&&q.attributes.every((a,i)=>a.length===p.attributes[i].length&&a.every((v,j)=>v===p.attributes[i][j]));
+ }
+ function nativePrimitive(t,p,invoke){
+  const {renderer,gl,w,h}=t,borrowed=[];
+  let valid=true,calls=0,completed=0,value,returned=false;
+  function atPrimitive(name,original,self,args){
+   calls++;
+   try{
+    const bytes=p.index?.array?.BYTES_PER_ELEMENT,type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[bytes];
+    const primitive=p.index?name==='drawElements'&&args.length===4&&args[1]===p.total&&type!==undefined&&args[2]===type&&args[3]===0:
+      name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===p.total;
+    const vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+    if(self!==gl||args[0]!==gl.TRIANGLES||!primitive||renderer.getContext?.()!==gl||gl.isContextLost?.()!==false||
+       renderer.getRenderTarget?.()!==null||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||
+       !vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==w||vp[3]!==h||
+       !mask||mask.length!==4||!Array.from(mask).every(x=>x===true))valid=false;
+    if(gl.isEnabled(gl.SCISSOR_TEST)){
+     const b=gl.getParameter(gl.SCISSOR_BOX);
+     if(!b||b.length!==4||b[0]>0||b[1]>0||b[0]+b[2]<w||b[1]+b[3]<h)valid=false;
+    }
+   }catch(_){valid=false;}
+   let done=false;
+   try{const result=Reflect.apply(original,self,args);done=true;return result;}
+   finally{if(done)completed++;else valid=false;}
+  }
+  try{
+   for(const name of ['drawArrays','drawElements']){
+    const b=borrowNative(gl,name,(original,self,args)=>atPrimitive(name,original,self,args));
+    if(!b){valid=false;break;}borrowed.push(b);
+   }
+   value=invoke();returned=true;
+  }finally{for(const b of borrowed.reverse())if(!retireNative(b))valid=false;}
+  return {value,valid:returned&&valid&&calls===1&&completed===1};
+ }
+ function captureSelectedDraw(T,{renderer,scene,camera,mount:m,mountAPI=g.ScienceSeedMount,group,side}={}){
+  try{
+   const gl=renderer?.getContext?.(),app=m?.apparatus,root=app?.root,tray=app?.trays?.[group],box=tray?.root,stamp=app?.frame,meta=box?.userData;
+   const frame=renderer?.info?.render?.frame,w=gl?.drawingBufferWidth,h=gl?.drawingBufferHeight;
+   if(!keys.includes(group)||!['front','back'].includes(side)||mountAPI?.isCertified?.(m)!==true||
+      !scene?.isScene||!camera?.isOrthographicCamera||!gl||gl.isContextLost?.()!==false||typeof gl.getParameter!=='function'||typeof gl.isEnabled!=='function'||
+      renderer.getRenderTarget?.()!==null||gl.canvas!==renderer.domElement||!Number.isSafeInteger(frame)||!(w>0&&h>0)||
+      !stamp||stamp.counts?.[group]!==meta?.germinated||!Number.isInteger(meta.total)||meta.total<1||meta.total>30||
+      meta.observed!==(meta.germinated!==null)||!under(root,scene)||!shown(box)||box.parent!==root||tray.seeds?.parent!==box)return null;
+   const sign=side==='front'?1:-1,expected=[],badges=box.children.filter(n=>n.isMesh&&n.material?.map?.isCanvasTexture&&n.material.map.image?.width===240&&n.material.map.image?.height===176);
+   const badge=badges.find(n=>Math.sign(n.position.z)===sign);
+   if(badges.length!==2||!badge||badges[0].material.map!==badges[1].material.map)return null;
+   expected.push(badge);
+   for(let i=0;i<30;i++){
+    const seed=tray.seeds.children[i],sprout=seed?.getObjectByName('root-'+group+'-'+(i+1)),known=meta.observed&&i<meta.total,grown=known&&i<meta.germinated;
+    if(seed?.name!=='seed-'+group+'-'+(i+1)||sprout?.parent!==seed||seed.visible!==known||sprout.visible!==grown)return null;
+    if(known)expected.push(seed.getObjectByName('mung-bean'));
+    if(grown)expected.push(sprout.getObjectByName('radicle'),sprout.getObjectByName('radicle-tip'));
+   }
+   if(!meta.observed)expected.push(tray.substrate);
+   if(new Set(expected).size!==expected.length)return null;
+   root.updateWorldMatrix(true,true);camera.updateWorldMatrix(true,false);
+   const parts=new Map();
+   for(const o of expected){
+    if(!o||!under(o,box)||!shown(o)||!o.layers.test(camera.layers))return null;
+    const part=selectedPart(o);if(!part)return null;parts.set(o,part);
+   }
+   const t={renderer,gl,w,h,frame,scene,camera,world:camera.matrixWorld.clone(),projection:camera.projectionMatrix.clone(),layers:camera.layers.mask};
+   const seen=new Set();let invalid=false,finished=false;
+   const still=()=>app.frame===stamp&&box.userData===meta&&shown(box)&&under(root,scene)&&
+    renderer.getContext?.()===gl&&gl.isContextLost?.()===false&&gl.drawingBufferWidth===w&&gl.drawingBufferHeight===h&&
+    camera.matrixWorld.equals(t.world)&&camera.projectionMatrix.equals(t.projection)&&camera.layers.mask===t.layers;
+   const receipt=borrowNative(renderer,'renderBufferDirect',(direct,self,args)=>{
+    const [eye,actual,g0,m0,o,range]=args,p=parts.get(o);
+    // Shadow/other-camera draws may legitimately coexist. Only an exact
+    // main eye and world draw can satisfy the current selected evidence.
+    if(!p||eye!==camera||actual!==scene)return Reflect.apply(direct,self,args);
+    const before=renderer.info?.render?.triangles,ok=self===renderer&&still()&&
+     renderer.info?.render?.frame===frame+1&&renderer.getRenderTarget?.()===null&&
+     g0===p.g&&m0===p.m&&range===null&&Number.isSafeInteger(before)&&sameSelected(p);
+    const native=nativePrimitive(t,p,()=>Reflect.apply(direct,self,args));
+    if(!ok||!native.valid||renderer.info?.render?.triangles-before!==p.total/3||!sameSelected(p)||!still())invalid=true;
+    else seen.add(o);
+    return native.value;
+   });
+   if(!receipt)return null;
+   return F({finish(){
+    if(finished)return false;finished=true;
+    const released=retireNative(receipt);
+    try{return released&&!invalid&&seen.size===parts.size&&renderer.info?.render?.frame===frame+1&&
+     renderer.getRenderTarget?.()===null&&still()&&Array.from(parts.values()).every(sameSelected);}
+    catch(_){return false;}
+   }});
+  }catch(_){return null;}
+ }
  function check(T,opts){try{return readable(T,opts);}catch(_){return stop('unproven');}}
- return F({check});
+ return F({check,captureSelectedDraw});
 });
 
 ;
@@ -31708,6 +32721,90 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
     return {apply(frame){update(frame.a,frame.t,0);update(frame.b,frame.t,1);},owns,invalidate(){for(const s of slots)s.previous.fill(NaN);},dispose(){g.dispose();cap.dispose();optic.dispose();}};
   }
 
+ // Reuse the independent teaching model's authored coarse-solid mesh on
+ // the existing pair. No new apparatus, chemistry, particle count or clock.
+ function mountedCoarseResidue(T,kit){
+    const beds=keys.map(id=>kit.stations[id].residue),saved=beds.map(bed=>({bed,geometry:bed.geometry,material:bed.material,y:bed.position.y,purpose:bed.userData.geometryPurpose}));
+    let geometry,material,closed=false;
+    function dispose(){
+      if(closed)return;closed=true;
+      for(const s of saved){
+        s.bed.geometry=s.geometry;s.bed.material=s.material;s.bed.position.y=s.y;
+        s.bed.userData.geometryPurpose=s.purpose;s.bed.updateMorphTargets();
+      }
+      try{geometry?.dispose();}finally{material?.dispose();}
+    }
+    try{
+      // A small clipped cube models visible coarse salt, not ions. One indexed
+      // mesh per original cup; grain count and positions are schematic, never mass inputs.
+      const rim=.435,c=.08,outline=new T.Shape(),points=[[-rim+c,-rim],[rim-c,-rim],[rim,-rim+c],
+        [rim,rim-c],[rim-c,rim],[-rim+c,rim],[-rim,rim-c],[-rim,-rim+c]];
+      points.forEach(([x,y],i)=>i?outline.lineTo(x,y):outline.moveTo(x,y));outline.closePath();
+      const crystal=new T.ExtrudeGeometry(outline,{depth:.86,bevelEnabled:true,bevelThickness:.07,
+        bevelSize:.065,bevelSegments:1,steps:1,curveSegments:1});
+      const points3=[],tri=[],dedupe=new Map();
+      try{
+        crystal.translate(0,0,-.43);crystal.rotateX(-Math.PI/2);crystal.computeBoundingBox();
+        const v=crystal.attributes.position,n=crystal.attributes.normal,y0=crystal.boundingBox.min.y;
+        for(let j=0;j<v.count;j++){
+          const p=[v.getX(j),v.getY(j)-y0,v.getZ(j),n.getX(j),n.getY(j),n.getZ(j)],key=p.join('/');
+          if(!dedupe.has(key)){dedupe.set(key,points3.length);points3.push(p);}
+          tri.push(dedupe.get(key));
+        }
+      }finally{crystal.dispose();}
+      const grains=[[.018,-.048,.59,.56,.54,-.22]],shades=[0xffffff,0xf1f2ec,0xe9efef,0xf7f8ef];
+      for(const [count,r,start] of [[6,.84,.24],[11,1.64,.037]])for(let i=0;i<count;i++){
+        const a=start+2*Math.PI*i/count+.032*Math.sin(2.2*i),d=r+.038*Math.cos(3.1*i);
+        grains.push([d*Math.cos(a),d*Math.sin(a),.46+.09*Math.cos(i*2.1+r),
+          .44+.095*Math.sin(i*1.9+r),.46+.07*Math.sin(i*2.7+r),a+.34*Math.sin(1.9*i)]);
+      }
+      const position=[],normal=[],anchor=[],colour=[],indices=[],n=new T.Vector3(),tint=new T.Color();
+      for(let i=0;i<grains.length;i++){
+        const [x,z,w,h,d,a]=grains[i],cs=Math.cos(a),sn=Math.sin(a),start=position.length/3;
+        tint.setHex(shades[i%shades.length]);
+        for(const [u,v,k,nx,ny,nz] of points3){
+          position.push(x+cs*w*u+sn*d*k,h*v,z-sn*w*u+cs*d*k);
+          n.set(cs*nx/w+sn*nz/d,ny/h,-sn*nx/w+cs*nz/d).normalize();normal.push(n.x,n.y,n.z);
+          // Keep the crystalline top pale. The side facets receive less
+          // overhead light, especially at the contact with the cup floor.
+          // Bake this into the existing mesh so it follows the shrinking
+          // bevels without an outline, a second bed or a per-frame effect.
+          const sky=Math.max(0,n.y),height=Math.min(1,Math.max(0,v)),
+            light=.16+.22*height+.62*sky*sky,waterShade=1-sky;
+          anchor.push(x,0,z);
+          colour.push(tint.r*light*(1-.22*waterShade),tint.g*light,tint.b*light*(1+.08*waterShade));
+        }
+        for(const j of tri)indices.push(start+j);
+      }
+      geometry=new T.BufferGeometry();const attr=a=>new T.Float32BufferAttribute(a,3);
+      geometry.setAttribute('position',attr(position));geometry.setAttribute('normal',attr(normal));
+      geometry.setAttribute('color',attr(colour));geometry.setIndex(indices);
+      geometry.morphTargetsRelative=true;geometry.morphAttributes.position=[attr(anchor)];
+      geometry.boundingBox=new T.Box3();geometry.boundingSphere=new T.Sphere();
+      material=new T.MeshStandardMaterial({color:0xf5f6ef,vertexColors:true,roughness:.42,metalness:0,flatShading:true});
+      for(const bed of beds){
+        const glass=bed.parent.getObjectByName('stir-dissolve-beaker-'+bed.name.slice(-1));
+        bed.position.y=glass.geometry.parameters.points.at(-1).y; // glass's real inside floor
+        bed.geometry=geometry;bed.material=material;bed.updateMorphTargets();
+        bed.userData.geometryPurpose='enlarged visible coarse solid; positions and count are schematic';
+      }
+      return {apply(solution,frame){
+        if(closed||!beds.every(b=>b.geometry===geometry&&b.material===material&&b.morphTargetInfluences?.length===1&&b.position.y===b.parent.getObjectByName('stir-dissolve-beaker-'+b.name.slice(-1)).geometry.parameters.points.at(-1).y))throw Error('Missing current coarse solid');
+          // Parent scale s is the original cube-root mass fraction. Offset only
+          // each grain's floor anchor by (1/s - 1)*anchor so it shrinks in place.
+          // Geometry, normal, color and target buffers stay immutable at every tick.
+          let min=1;for(let i=0;i<2;i++){
+            const s=Math.cbrt(frame[i?'b':'a'].solidG/solution.totalG);
+            if(s>0){beds[i].morphTargetInfluences[0]=1/s-1;min=Math.min(min,s);}
+          }
+          // Three's default morph bounds assume weights near 0..1; supply the
+          // correct current envelope so off-centre late grains still draw and raycast.
+          const b=1.69/min+.50;geometry.boundingBox.min.set(-b,0,-b);geometry.boundingBox.max.set(b,.62,b);
+          geometry.boundingSphere.center.set(0,.29,0);geometry.boundingSphere.radius=b+.04;
+      },dispose};
+    }catch(err){dispose();throw err;}
+  }
+
  function mount(T,hall,{floor,table=g.ScienceForceMeterTable,stirStage=g.StirDissolveStage,core=g.StirDissolveCore,
    reading=g.StirDissolveEvidence?.reading,document=g.document,makeCanvas=()=>document?.createElement?.('canvas')}={}){
   const campus=hall?.parent,scene=sceneOf(hall);
@@ -31717,12 +32814,12 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
   const floors=campus.children.filter(o=>floorOK(T,o,campus));
   if(floors.length!==1||(floor!==undefined&&floors[0]!==floor))return null;
   floor=floors[0];occupied.add(hall);
-  let desk,kit,outline,origin,raw,rest,result,retireMark,flow,flowHidden=null,accepted=false,dead=false;
+  let desk,kit,outline,origin,raw,rest,result,retireMark,flow,grains,flowHidden=null,accepted=false,dead=false;
   function release(owner){if(owner)try{owner.dispose();}catch(_){}finally{owner.root?.removeFromParent();}}
   function dispose(){
    if(dead)return false;dead=true;certified.delete(result);
    try{retireMark?.();}catch(_){}finally{
-    try{flow?.dispose();}catch(_){}finally{try{release(kit);}finally{try{release(desk);}finally{occupied.delete(hall);}}}
+    try{flow?.dispose();}catch(_){}finally{try{grains?.dispose();}finally{try{release(kit);}finally{try{release(desk);}finally{occupied.delete(hall);}}}}
    }
    return true;
   }
@@ -31774,6 +32871,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
    // before taking the immutable mounted geometry certificate, not another rig.
    flow=mountedCupSurface(T,kit.root);
    if(!flow)return null;
+   grains=mountedCoarseResidue(T,kit);
    rest=snapshot([floor,d.root,d.deck,d.anchor,...d.feet,kit.root,...originalNodes]);
    const proof=inspect();if(!proof)return null;
    retireMark=markPaddleTips(T,kit);
@@ -31785,7 +32883,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
      // A surface failure is a failed whole-frame transaction, never a
      // receipt for a partially updated visible A/B pair.
      try{if(!aligned(false)||kit.applyFrame(q,frame,sourceTime)!==true)return false;
-      try{flow.apply(frame);}catch(_){if(flowHidden===null)flowHidden=kit.root.visible;kit.root.visible=false;flow.invalidate();return false;}
+      try{grains.apply(q,frame);flow.apply(frame);}catch(_){if(flowHidden===null)flowHidden=kit.root.visible;kit.root.visible=false;flow.invalidate();return false;}
       if(flowHidden!==null){kit.root.visible=flowHidden;flowHidden=null;}
       return true;
      }catch(_){return false;}
@@ -34576,6 +35674,43 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
     }
     const geom={round:unitBox(),box:new T.BoxGeometry(1,1,1),post:new T.CylinderGeometry(.5,.5,1,20),
       screw:new T.CylinderGeometry(.5,.5,1,12),washer:new T.TorusGeometry(.42,.08,7,20),saddle:unitSaddle()};
+    // Preserve every original bevel/back triangle, replacing only the front
+    // cap with five shallow blind cosmetic grooves. The dark floor is part of
+    // the same closed panel; the cabinet behind it remains a solid model.
+    function ventPanel(){
+      const a=geom.round.attributes.position,out=[],byPoint=new Map();
+      for(let i=0;i<a.count;i+=3){
+        const p=[0,1,2].map(j=>[a.getX(i+j),a.getY(i+j),a.getZ(i+j)]);
+        if(p.every(v=>Math.abs(v[2]-.5)<1e-7)){
+          for(const [x,y] of p)byPoint.set(x+','+y,new T.Vector2(x,y));
+        }else out.push(...p.flat());
+      }
+      const outline=[...byPoint.values()].sort((u,v)=>Math.atan2(u.y,u.x)-Math.atan2(v.y,v.x));
+      const loops=Array.from({length:5},(_,i)=>outline.map(p=>new T.Vector2((i-2)*.091/.52+p.x*.103,p.y*.585)));
+      const xyz=(p,z)=>[p.x,p.y,z];
+      const fill=(border,holes,z)=>{const pts=[...border,...holes.flat()];
+        for(const [i,j,k] of T.ShapeUtils.triangulateShape(border.slice(),holes.map(h=>h.slice()))){
+          const a=pts[i],b=pts[j],c=pts[k],cross=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+          const tri=cross>0?[a,b,c]:[a,c,b];out.push(...tri.flatMap(p=>xyz(p,z)));
+        }
+      };
+      const wall=(top,bottom,hi,lo)=>{for(let i=0;i<top.length;i++){
+        const j=(i+1)%top.length;
+        out.push(...xyz(top[i],hi),...xyz(top[j],hi),...xyz(bottom[j],lo),
+          ...xyz(top[i],hi),...xyz(bottom[j],lo),...xyz(bottom[i],lo));
+      }};
+      fill(outline,loops,.5);
+      const recessed=loops.map((loop,i)=>loop.map(p=>new T.Vector2((i-2)*.091/.52+(p.x-(i-2)*.091/.52)*.91,p.y*.94)));
+      const darkStart=out.length/3;
+      loops.forEach((loop,i)=>wall(loop,recessed[i],.5,.32));
+      recessed.forEach(loop=>{wall(loop,loop,.32,.06);fill(loop,[],.06);});
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(out,3));
+      g.addGroup(0,darkStart,0);g.addGroup(darkStart,out.length/3-darkStart,1);
+      g.computeVertexNormals();g.computeBoundingSphere();
+      return g;
+    }
+    geom.vent=ventPanel();
     // Retain the original engraved +/- stencil widths. Fold that ink
     // onto the actual faceted upper surface of the existing round shroud;
     // a flat raised block over a curved casing was floating off its housing.
@@ -34684,14 +35819,13 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
         const screw=cylinder('source-recessed-bottom-fastener',ink.metal,device,a*.64,bottom-.016,b*.69,Math.min(.038,width*.03),.012,false,geom.screw);
         flat('source-captive-fastener-slot',ink.inset,screw,0,-.52,0,.66,.069,.155,false);
       }
-      // A few recessed grilles drawn as physical channels in a narrow panel,
-      // not a texture that goes blank on the rear of the instrument.
+      // Actual blind channels on both faces of the same virtual housing.
+      // Reversing the symmetric panel puts its recesses outward on each side.
       for(const z of [-1,+1]){
         const h=.135*s+.015;
-        round(z<0?'source-rear-vent-panel':'source-front-vent-panel',ink.seam,device,0,top-.245,z*(depth/2+.004),width*.52,h,plate);
-        for(let i=-2;i<=2;i++){
-          round('source-recessed-vent',ink.dark,device,i*width*.091,top-.245,z*(depth/2+plate*.71),width*.052,h*.57,plate*.60,false);
-        }
+        const q=makeMesh(z<0?'source-rear-vent-panel':'source-front-vent-panel',geom.vent,[ink.seam,ink.dark],
+          device,0,top-.245,z*(depth/2+.004),width*.52,h,plate);
+        if(z<0)q.rotation.y=Math.PI;
       }
       // Fasteners are visible from either shoulder. They are not controls.
       for(const x of [-1,+1]){
@@ -34977,11 +36111,14 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
       const gripX = reach * .69;
       block(hinge, 'insulating-grip-collar', 'rubber', gripX, .067 * u, 0,
         .200 * u, .088 * u, .239 * u, true);
-      block(hinge, 'insulating-grip', 'grip', gripX, .145 * u, 0,
-        .249 * u, .105 * u, .269 * u, true);
+      // A broad insulating paddle gives the raised knife a graspable end face.
+      // Keep its foot on the original collar and leave the contact tip clear.
+      const gripBottom = .0925 * u, gripHeight = .194 * u;
+      block(hinge, 'insulating-grip', 'grip', gripX, gripBottom + gripHeight / 2, 0,
+        .394 * u, gripHeight, .458 * u, true);
       for (let i = -1; i <= 1; i++) {
-        block(hinge, 'grip-ridge', 'gripLighter', gripX + i * .056 * u, .198 * u, 0,
-          .027 * u, .016 * u, .186 * u, true);
+        block(hinge, 'grip-ridge', 'gripLighter', gripX + i * .097 * u, gripBottom + gripHeight, 0,
+          .045 * u, .026 * u, .338 * u, true);
       }
       // Only these moving surfaces are the teacher's touch target. Keep
       // the hinge pivot, fixed jaws and non-graspable collar observational.
@@ -36617,6 +37754,61 @@ if(physicalCanvas&&globalThis.CircuitPhysical){
      const g=part(x.t==='E'?supply.source(b.length,{volts:x.v,readoutSide:'rear'}):pass.resistor(b.length,{ohms:x.r}),x.id+' | original component','part',x.id);
      g.position.set(b.mid.x,0,b.mid.z);g.rotation.y=b.yaw;
      if(x.t==='E')sourceGroup=g;
+     else {
+      // The fixed series table uses axial components with flexible leads,
+      // just like the original compare table. Seat the actual round
+      // ceramics on two narrow nonconductive cradles, clear of every band.
+      // Keep this mechanical pair outside the electrical target group.
+      const body=g.getObjectByName('circuit-resistor-ceramic'),length=g.userData.length,
+        span=Math.min(length*.69,1.08),r=Math.min(.186,length*.166),
+        width=span*.052,locations=[-span*.160,span*.160],halfZ=r*.61;
+      if(body?.geometry?.attributes?.position&&span>0){
+       body.updateMatrix();const pos=body.geometry.attributes.position,lower=[],p=new T.Vector3();
+       // Use the existing faceted cylinder itself, not an ideal larger
+       // circular cut that might leave its true bottom edge unsupported.
+       for(let i=0;i<pos.count;i++){
+        p.fromBufferAttribute(pos,i).applyMatrix4(body.matrix);
+        if(Math.abs(p.x-span*.3775)<1e-5&&p.y<=body.position.y+1e-7&&
+           Math.abs(Math.hypot(p.y-body.position.y,p.z)-r)<1e-5)lower.push({z:p.z,y:p.y});
+       }
+       lower.sort((a,b)=>a.z-b.z);const ring=lower.filter((v,i)=>!i||Math.abs(v.z-lower[i-1].z)>1e-7);
+       function surface(z){
+        for(let j=1;j<ring.length;j++)if(z>=ring[j-1].z-1e-7&&z<=ring[j].z+1e-7){
+         const a=ring[j-1],b=ring[j];return {z,y:a.y+(b.y-a.y)*(z-a.z)/(b.z-a.z)};
+        }
+        return null;
+       }
+       const first=surface(-halfZ),last=surface(halfZ),bands=g.children.filter(o=>o.name.startsWith('circuit-resistor-band-')).map(o=>{
+        o.updateMatrix();const v=o.geometry.attributes.position;let lo=Infinity,hi=-Infinity;
+        for(let i=0;i<v.count;i++){p.fromBufferAttribute(v,i).applyMatrix4(o.matrix);lo=Math.min(lo,p.x);hi=Math.max(hi,p.x);}
+        return [lo,hi];
+       });
+       if(first&&last&&locations.every(center=>bands.every(([lo,hi])=>center+width*.5+.002<lo||center-width*.5-.002>hi))){
+        const baseY=.035,baseW=.19,baseD=.32,corner=.018,halfW=baseW*.5,halfD=baseD*.5,footprint=new T.Shape();
+        footprint.moveTo(-halfW+corner,-halfD);footprint.lineTo(halfW-corner,-halfD);
+        footprint.quadraticCurveTo(halfW,-halfD,halfW,-halfD+corner);footprint.lineTo(halfW,halfD-corner);
+        footprint.quadraticCurveTo(halfW,halfD,halfW-corner,halfD);footprint.lineTo(-halfW+corner,halfD);
+        footprint.quadraticCurveTo(-halfW,halfD,-halfW,halfD-corner);footprint.lineTo(-halfW,-halfD+corner);
+        footprint.quadraticCurveTo(-halfW,-halfD,-halfW+corner,-halfD);footprint.closePath();
+        const footGeo=new T.ExtrudeGeometry(footprint,{depth:baseY,bevelEnabled:false,curveSegments:4});footGeo.rotateX(-Math.PI/2);
+        const profile=[first,...ring.filter(v=>v.z>-halfZ&&v.z<halfZ),last],upper=new T.Shape();
+        upper.moveTo(-first.z,baseY);upper.lineTo(-last.z,baseY);
+        for(const v of [...profile].reverse())upper.lineTo(-v.z,v.y);
+        upper.closePath();
+        const saddleGeo=new T.ExtrudeGeometry(upper,{depth:width,bevelEnabled:false});saddleGeo.rotateY(Math.PI/2);saddleGeo.translate(-width*.5,0,0);
+        const footMat=new T.MeshStandardMaterial({color:0xe4e1cf,roughness:.55,metalness:0}),
+         saddleMat=new T.MeshStandardMaterial({color:0x56655b,roughness:.84,metalness:0});
+        shapes.push(footGeo,saddleGeo);materials.push(footMat,saddleMat);
+        const seat=new T.Group();seat.name=x.id+' | mechanical insulating cradle pair';
+        seat.userData.mechanicalSupportOnly=true;seat.position.copy(g.position);seat.quaternion.copy(g.quaternion);board.add(seat);
+        for(const center of locations){
+         const foot=new T.Mesh(footGeo,footMat),pad=new T.Mesh(saddleGeo,saddleMat);
+         foot.name=x.id+' | rounded ceramic seating foot';pad.name=x.id+' | compliant ceramic-contact saddle';
+         for(const o of [foot,pad]){o.position.x=center;o.userData.mechanicalSupportOnly=true;seat.add(o);}
+        }
+       }
+      }
+     }
     }
     lead(term.a,b.left,b,x.id+' | terminal A lead',{a:true},c);
     lead(b.right,term.b,b,x.id+' | terminal B lead',{b:true},c);
@@ -37924,7 +39116,7 @@ function build({parent,onAction,onExitFocus}={}){
  const selection=row(),select=make('select');select.setAttribute('aria-label','选择一块实际分数条');selection.append(select);
  const placement=row(),toA=button('放甲','move',()=>({id:current?.selection,track:'a',start:0})),
    toB=button('放乙','move',()=>({id:current?.selection,track:'b',start:0})),
-   bank=button('收回','move',()=>({id:current?.selection,track:'bank',start:null})),
+   bank=make('button','收回'),
    left=button('←','shift',-1,'所选条左移一格'),right=button('→','shift',1,'所选条右移一格');
  placement.append(toA,toB,bank,left,right);
  const checkRow=row(),checkA=button('检查甲','check','a'),checkB=button('检查乙','check','b');
@@ -37935,9 +39127,31 @@ function build({parent,onAction,onExitFocus}={}){
    add=button('加条','add',()=>size.value),remove=button('移除','remove'),reset=button('重摆','reset');
  materialRow.append(size,add,remove,reset);material.append(summary,materialRow);
  el.append(head,viewTools,whole,selection,placement,checkRow,status,readings,material);parent.append(el);
- let current=null,dirty=false,presented=false,gesture=false,wholePresented={a:false,b:false},view={mode:'overview',track:'a',cell:3,row:0,minCell:2,maxCell:14,maxRow:0},optionsKey='';
+ let current=null,dirty=false,shrinkDraft=null,presented=false,gesture=false,wholePresented={a:false,b:false},view={mode:'overview',track:'a',cell:3,row:0,minCell:2,maxCell:14,maxRow:0},optionsKey='';
  const sync=()=>{if(current){a.value=String(current.board.a);b.value=String(current.board.b);}};
  const selected=()=>current?.board.pieces.find(p=>p.id===current.selection);
+ const asInt=v=>/^[+-]?\d+(?:\.0+)?$/.test(v.trim())&&Number.isSafeInteger(Number(v))?Number(v):null;
+ const wholeInt=v=>{const n=asInt(v);return n!==null&&n>=2&&n<=16?n:null;};
+ // Corrections belong only to a refused, still-current explicit shrink.
+ // Returning a selected conflict never applies the draft or moves another strip.
+ const matchesShrink=()=>!!(dirty&&shrinkDraft&&a.value===shrinkDraft.raw.a&&b.value===shrinkDraft.raw.b);
+ const conflicts=(p,target)=>!!(p&&(['a','b'].includes(p.track))&&p.start+p.length>target[p.track]);
+ const mayReturn=p=>matchesShrink()&&presented&&!gesture&&conflicts(p,shrinkDraft.target);
+ function shrinkNotice(){
+   if(!matchesShrink())return;
+   if(current.board.pieces.some(p=>conflicts(p,shrinkDraft.target)))
+     setText(status,'新长度放不下原色条。选中超出长度的条，再点收回。');
+   else{shrinkDraft=null;setText(status,'已收回冲突条；现在可以应用整条长度。');}
+ }
+ bank.type='button';
+ bank.addEventListener('click',()=>{
+   const p=selected(),corrective=dirty&&mayReturn(p);
+   if(bank.disabled||!p||p.track==='bank'||dirty&&!corrective)return;
+   const before=current.board,r=onAction('move',{id:p.id,track:'bank',start:null});
+   if(corrective&&r===current&&r.board!==before&&r.board.pieces.find(x=>x.id===p.id)?.track==='bank'){
+     shrinkNotice();refresh();
+   }
+ });
  function evidence(s){
    const e=s.evidence,c=e?.comparison,f=e?.feedback,lines=[];
    if(c?.readings?.length)for(const q of c.readings){
@@ -37957,7 +39171,7 @@ function build({parent,onAction,onExitFocus}={}){
    const p=selected(),board=current.board;
    apply.disabled=revert.disabled=!dirty;
    const can=!!p&&!dirty;
-   toA.disabled=toB.disabled=!can;bank.disabled=!can||p.track==='bank';
+   toA.disabled=toB.disabled=!can;bank.disabled=!p||p.track==='bank'||(!can&&!mayReturn(p));
    left.disabled=!can||p.track==='bank'||p.start<=0;
    right.disabled=!can||p.track==='bank'||p.start+p.length>=board[p.track];
    remove.disabled=!can;add.disabled=dirty||board.pieces.length>=12;reset.disabled=false;
@@ -37973,25 +39187,29 @@ function build({parent,onAction,onExitFocus}={}){
  function update(s){
    if(s?.kind!=='fraction'||!s.board)return;
    if(current!==s)presented=false;
-   const old=current;current=s;if(!dirty||old?.epoch!==s.epoch){dirty=false;sync();}
+   const old=current;current=s;if(!dirty||old?.epoch!==s.epoch){dirty=false;shrinkDraft=null;sync();}
    const key=JSON.stringify(s.board.pieces);
    if(optionsKey!==key){optionsKey=key;select.replaceChildren(option('选择一块色条',''));
      for(const p of s.board.pieces)select.append(option(p.id.toUpperCase()+' · '+p.length+' 格 · '+(p.track==='bank'?'材料':p.track==='a'?'甲':'乙'),p.id));}
-   select.value=s.selection??'';setText(summary,'材料 '+s.board.pieces.length+'/12');setText(status,s.message||'');evidence(s);refresh();
+   select.value=s.selection??'';setText(summary,'材料 '+s.board.pieces.length+'/12');setText(status,s.message||'');evidence(s);shrinkNotice();refresh();
  }
- for(const n of [a,b])n.addEventListener('input',()=>{dirty=true;onAction('draft',true);refresh();});
+ for(const n of [a,b])n.addEventListener('input',()=>{dirty=true;shrinkDraft=null;onAction('draft',true);setText(status,'先应用新的整条长度。当前板面仍保留上一次。');refresh();});
  apply.addEventListener('click',()=>{
    if(!dirty)return;
-   const raw={a:a.value,b:b.value},r=onAction('configure',raw);
-   // The model owns failed shrinks and invalid values. Keep the draft when
-   // it did not become the actual integer whole, so the teacher can fix it.
-   const asInt=v=>/^[+-]?\d+(?:\.0+)?$/.test(v.trim())&&Number.isSafeInteger(Number(v))?Number(v):null;
+   const raw={a:a.value,b:b.value},target={a:wholeInt(raw.a),b:wholeInt(raw.b)},before=current.board;
+   shrinkDraft=null;
+   const r=onAction('configure',raw);
+   // The model owns failed shrinks and invalid values. Only a real refusal
+   // with the exact old board and a valid, protruding strip grants correction.
    if((r?.board??current?.board)?.a===asInt(raw.a)&&(r?.board??current?.board)?.b===asInt(raw.b)){
      dirty=false;sync();onAction('draft',false);
+   }else if(r===current&&r.board===before&&target.a!==null&&target.b!==null&&
+     before.pieces.some(p=>conflicts(p,target))){
+     shrinkDraft={raw,target};shrinkNotice();
    }
    refresh();
  });
- function restoreDraft(){if(!dirty)return false;dirty=false;sync();onAction('draft',false);setText(status,'未应用的长度已还原。');refresh();return true;}
+ function restoreDraft(){if(!dirty)return false;dirty=false;shrinkDraft=null;sync();onAction('draft',false);setText(status,'未应用的长度已还原。');refresh();return true;}
  revert.addEventListener('click',restoreDraft);
  select.addEventListener('change',()=>onAction('select',select.value||null));
  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
@@ -38257,6 +39475,36 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
     }
     const bowl=cupPart([3,4,5,6,7,8,9,10,11,12]),bottom=cupPart([0,1,2,3,12,13]);
     wholeCup.dispose();
+    // The rolled mouth and curved heel already belong to the closed cup.
+    // Polish their real external/peripheral surfaces without embedding
+    // another closed transparent solid. The lower coat follows the old
+    // heel's meridian on the actual skin, including its narrow outer sole.
+    for(const cupSurface of [glass,floorGlass]){
+      cupSurface.customProgramCacheKey=()=> 'galvanic-single-cup-polish-v2';
+      cupSurface.onBeforeCompile=shader=>{
+        shader.uniforms.galvCupRadius={value:R};
+        shader.uniforms.galvCupLipY={value:LIP-.037};
+        shader.uniforms.galvCupHeelY={value:FR-.16};
+        shader.uniforms.galvCupPolishAlpha={value:glint.opacity};
+        shader.uniforms.galvCupPolishTint={value:glint.color};
+        shader.vertexShader=shader.vertexShader
+          .replace('#include <common>','#include <common>\nvarying vec3 vGalvCupPoint;')
+          .replace('#include <begin_vertex>','#include <begin_vertex>\nvGalvCupPoint = position;');
+        shader.fragmentShader=shader.fragmentShader
+          .replace('#include <common>','#include <common>\nvarying vec3 vGalvCupPoint;\nuniform float galvCupRadius;\nuniform float galvCupLipY;\nuniform float galvCupHeelY;\nuniform float galvCupPolishAlpha;\nuniform vec3 galvCupPolishTint;')
+          .replace('#include <alphamap_fragment>','#include <alphamap_fragment>\n'
+            +'float rimRadius = length(vGalvCupPoint.xz);\n'
+            +'float lipPolish = 1.0-smoothstep(0.033,0.082,abs(vGalvCupPoint.y-galvCupLipY));\n'
+            +'float heelDistance = length(vec2(rimRadius-(galvCupRadius+0.079),vGalvCupPoint.y-galvCupHeelY));\n'
+            +'float heelPolish = (1.0-smoothstep(0.13,0.22,heelDistance))*smoothstep(galvCupRadius-0.20,galvCupRadius-0.08,rimRadius);\n'
+            +'float coat = galvCupPolishAlpha * max(lipPolish,heelPolish);\n'
+            +'if (coat > 0.0) {\n'
+            +'  float combined = diffuseColor.a + coat*(1.0-diffuseColor.a);\n'
+            +'  diffuseColor.rgb = mix(diffuseColor.rgb,galvCupPolishTint,coat/max(combined,0.000001));\n'
+            +'  diffuseColor.a = combined;\n'
+            +'}');
+      };
+    }
     const ids=new Map(),labels={};
     const topPoint={zinc:null,copper:null};
     // An insulated clip has a genuine folded metal jaw on each exposed face.
@@ -38360,8 +39608,6 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
       supportElectrode(work,cfg);
       mesh(beaker,bowl,glass,'glass-wall-'+k).renderOrder=13;
       mesh(beaker,bottom,floorGlass,'clear-bottom-'+k).renderOrder=11;
-      ring(beaker,'folded-open-lip',R+.091,.044,glint,0,LIP-.037).renderOrder=16;
-      ring(beaker,'glass-heel',R+.079,.032,glint,0,FR-.16).renderOrder=14;
       const film=alloy(cfg.glass,.183,{...clear,opacity:.292,shininess:84}),
         ftop=alloy(cfg.glass,.195,{...clear,opacity:.51,shininess:111}),
         levelInk=simple(k==='zinc'?'#599e94':'#5599af',{...clear,opacity:.72});
@@ -38429,23 +39675,25 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
       [-4.07,Y_SWITCH,Z_SWITCH],[-2.51,Y_SWITCH,Z_SWITCH],[-1.37,Y_SWITCH,Z_SWITCH],A]);
     const rightCurve=curve([B,[1.32,Y_SWITCH,Z_SWITCH],[2.16,Y_SWITCH,Z_SWITCH],[3.78,Y_SWITCH,Z_SWITCH],
       [5.28,10.48,-2.10],[5.81,9.68,-1.20],[C[0],8.99,-.47],C]);
-    tube(loop,'external-wire-from-zinc',leftCurve,.112,jacket,100);
+    // The ideal path still reaches A and B. Only the visible insulating jackets
+    // end on the outer faces of the two fixed terminal blocks.
+    const lugFace=.340;
     // The insulated leads physically stop at two different socket bores.
     // Only the conceptual conduction path runs through the instrument.
     const loadX=2.87,loadHalf=.695;
-    function beforeCopper(x){
-      let lo=0,hi=3/7; // the first sweep passes both load ports before the return bend
-      for(let j=0;j<29;j++){const mid=(lo+hi)*.5;if(rightCurve.getPoint(mid).x<x)lo=mid;else hi=mid;}
+    function crossing(path,x,lo,hi){
+      for(let j=0;j<29;j++){const mid=(lo+hi)*.5;if(path.getPoint(mid).x<x)lo=mid;else hi=mid;}
       return(lo+hi)*.5;
     }
-    const limits=[beforeCopper(loadX-loadHalf-.145),beforeCopper(loadX+loadHalf+.145)];
-    function sliceRight(a,b){
+    const limits=[-1,1].map(side=>crossing(rightCurve,loadX+side*loadHalf+side*.145,0,3/7));
+    function sectionOf(path,a,b){
       return new class extends T.Curve{
-        getPoint(t,out=new T.Vector3()){return rightCurve.getPoint(a+(b-a)*t,out);}
+        getPoint(t,out=new T.Vector3()){return path.getPoint(a+(b-a)*t,out);}
       }();
     }
-    tube(loop,'external-wire-to-load',sliceRight(0,limits[0]),.112,jacket,47);
-    tube(loop,'external-wire-to-copper',sliceRight(limits[1],1),.112,jacket,86);
+    tube(loop,'external-wire-from-zinc',sectionOf(leftCurve,0,crossing(leftCurve,AP-lugFace,6/7,1)),.112,jacket,100);
+    tube(loop,'external-wire-to-load',sectionOf(rightCurve,crossing(rightCurve,BP+lugFace,0,1/7),limits[0]),.112,jacket,47);
+    tube(loop,'external-wire-to-copper',sectionOf(rightCurve,limits[1],1),.112,jacket,86);
     const ePath=new T.CurvePath();
     ePath.add(leftCurve);ePath.add(new T.LineCurve3(vec(A),vec(B)));ePath.add(rightCurve);
     const directionGuide=group(loop,'electronic-route-zinc-to-copper');
@@ -38454,9 +39702,8 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
     block(switchBed,'molded-switch-porcelain',3.01,.238,1.30,ice,0,0);
     block(switchBed,'switch-edge',3.10,.085,1.41,green,0,-.162);
     block(switchBed,'switch-carved-track',2.28,.067,.412,silk,0,.134);
-    // Separate insulating seats between the porcelain bed and each terminal.
-    // Both ends overlap by ~.01; a tap on the seat must not move the blade.
-    for(const x of [AP,BP])rod(switchBed,'switch-ceramic-standoff',.17,.26,ice,x,.239);
+    // The ceramic feet carry the brass plinths, below the swept hinge.
+    for(const x of [AP,BP])rod(switchBed,'switch-ceramic-standoff',.17,.140,ice,x,.179);
     const anchorSupport=group(loop,'open-switch-rear-support',0,0,-4.09);
     for(const x of [-2.24,2.24]){
       block(anchorSupport,'switch-support-foot',1.22,.23,1.26,ice,x,-.05);
@@ -38464,12 +39711,35 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
       block(anchorSupport,'upper-support-chock',.52,.385,.473,green,x,Y_SWITCH-.588);
       spindle(anchorSupport,'switch-arch-connect',.071,steel,[x,Y_SWITCH-.61,0],[x*.643,Y_SWITCH-.60,1.615]);
     }
-    const fixedLeft=rod(loop,'wire-fixed-zinc-terminal',.266,.135,brass,AP,Y_SWITCH-.058,Z_SWITCH),
-      fixedRight=rod(loop,'wire-receiving-contact',.271,.139,brass,BP,Y_SWITCH-.055,Z_SWITCH);
-    ring(loop,'stand-off-contact-gold',.223,.025,ochre,BP,Y_SWITCH+.011,Z_SWITCH);
+    const fixedLeft=rod(loop,'wire-fixed-zinc-terminal',.266,.082,brass,AP,Y_SWITCH-.193,Z_SWITCH),
+      fixedRight=rod(loop,'wire-receiving-contact',.146,.0855,steel,BP,Y_SWITCH-.10925,Z_SWITCH);
+    rod(loop,'stand-off-contact-gold',.271,.082,brass,BP,Y_SWITCH-.193,Z_SWITCH);
+    for(const [x,sign] of [[AP,-1],[BP,1]]){
+      mouldedStrip(loop,'switch-cable-lug',.18,.304,.264,brass,x+sign*(lugFace-.09),Y_SWITCH,Z_SWITCH,.024);
+    }
     const blade=group(loop,'wire-moving-blade',AP,Y_SWITCH,Z_SWITCH);
-    block(blade,'external-switch-metal-lever',BP-AP,.133,.306,brass,(BP-AP)*.5,0,0);
-    block(blade,'reinforced-switch-tip',.277,.079,.250,steel,(BP-AP)-.013,.02,0);
+    // A perforated eye rotates between two fixed cheeks. Their contact faces
+    // are at z = ±.153; the pin passes through all three bores along Z.
+    function pierced(shape,depth){
+      const bore=new T.Path();bore.absarc(0,0,.058,0,TAU,true);shape.holes.push(bore);
+      return keep(new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:28}));
+    }
+    const cheek=new T.Shape(),eye=new T.Shape();
+    cheek.absarc(0,0,.132,0,PI,false);cheek.lineTo(-.132,-.152);cheek.lineTo(.132,-.152);cheek.closePath();
+    eye.absarc(0,0,.114,H,3*H,false);eye.lineTo(.05,-.114);eye.lineTo(.168,-.0665);
+    eye.lineTo(.168,.0665);eye.lineTo(.05,.114);eye.closePath();
+    const ear=pierced(cheek,.059),washer=lathe([[.058,.212],[.096,.212],[.096,.231],[.085,.242],[.058,.242],[.058,.212]]);
+    for(const side of [-1,1]){
+      const face=side>0?'front':'rear';
+      mesh(loop,ear,brass,'switch-hinge-cheek-'+face,AP,Y_SWITCH,Z_SWITCH+(side>0 ? .153 : -.212));
+      mesh(loop,washer,green,'switch-hinge-keeper-'+face,AP,Y_SWITCH,Z_SWITCH).rotation.x=side*H;
+    }
+    spindle(loop,'switch-hinge-pin',.057,steel,[AP,Y_SWITCH,Z_SWITCH-.246],[AP,Y_SWITCH,Z_SWITCH+.246]);
+    const pivotEye=mesh(blade,pierced(eye,.306),brass,'switch-moving-eye',0,0,-.153);
+    // Close the silver toe flush against the fixed pad at -0.0665.
+    const end=BP-AP-.1515;
+    block(blade,'external-switch-metal-lever',end-.168,.133,.306,brass,(end+.168)*.5,0,0);
+    block(blade,'reinforced-switch-tip',.277,.133,.250,steel,(BP-AP)-.013,0,0);
     const moving=group(blade,'wire-moving-contact',BP-AP,0,0);
     // The orange grip is on the moving lever, not the pivot: room to actually tap it.
     block(blade,'soft-switch-lift-tab',.795,.448,.603,grip,1.07,.204,0);
@@ -38870,6 +40140,16 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
       text(c,'盐桥停放处',w*.5,h*.52,69,'#4b6d62',w*.85);
     });
     const standLabel=plaque(retire,'bridge-holding-plate',2.07,.643,simple('#fff',{map:parkLabel}),0,9.86,STOW_Z+.28);standLabel.rotation.x=-.29;
+    // Seat the existing printed label on two end shoes.  The centre
+    // remains open behind its original decal, keeping the parked bridge's
+    // genuine underside sightline free.
+    for(const side of [-1,1]){
+      rod(retire,'parking-label-supported-side-tie',.072,1.47,steel,side*1.335,9.86,STOW_Z).rotation.z=H;
+      const x=side*.83,shoe=block(retire,'parking-label-seated-end-shoe',.31,.36,.082,shell,0,0,0);
+      shoe.quaternion.copy(standLabel.quaternion);
+      shoe.position.copy(standLabel.position).add(new T.Vector3(x,0,0)).addScaledVector(new T.Vector3(0,0,1).applyQuaternion(standLabel.quaternion),-.04125);
+      rod(retire,'parking-label-seated-standoff',.045,.196,shell,x,9.86,STOW_Z+.129).rotation.x=H;
+    }
 
     // The installed glass U needs a nonconducting mechanical seat too.
     // Stay between the two real vessels and behind the removable handle.
@@ -39339,7 +40619,8 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
         if(parent===pipe){kind.set(node,'bridge');break;}
         // Pointing at a fixed electrical contact does not move the knife. It
         // remains in pickMeshes to block a lever behind it, including touch slop.
-        if(parent===fixedLeft||parent===fixedRight||parent.name==='stand-off-contact-gold')break;
+        // The new hub at the pivot blocks hits too, including from directly above.
+        if(parent===fixedLeft||parent===fixedRight||parent===pivotEye||parent.name==='stand-off-contact-gold')break;
         if(parent===blade){kind.set(node,'wire');break;}
       }
     });

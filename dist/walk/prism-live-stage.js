@@ -54,8 +54,79 @@ function build(T,parent,{core=global.DispersionCore}={}){
    for(const x of [X-.130,X+.130])box('rigid bolted bench stand under prism',x,(table+base-.050)*.5,z,.035,base-.050-table,.043,steel);
  }
  const source=new T.Group();source.name='virtual model light housing';fixture.add(source);
- const sourceBody=box('dark model light emitter body',-.074,0,0,.145,.072,.069,dark,source);
- box('ceramic trim of original departure side',-.013,0,0,.025,.071,.072,ceramic,source);
+ // Retain the original external case and ceramic wrap exactly, but leave
+ // a real stepped cavity behind the original metal exit ring. The ring
+ // seats axially on the dark body's shoulder at x=-.014; the 0.2 mm radial
+ // clearance keeps the adjacent cylindrical walls from occupying each other.
+ const cavityN=32;
+ function mouthSolid(parts,center){
+   const data=[],normals=[],vector=(p,q)=>q.clone().sub(p);
+   const tri=(a,b,c,out,smooth=null)=>{
+     let n=vector(a,b).cross(vector(a,c));
+     if(n.dot(out)<0){[b,c]=[c,b];n.negate();}
+     if(n.lengthSq()<1e-20)return;n.normalize();
+     for(const p of [a,b,c]){
+       data.push(p.x,p.y,p.z);const q=smooth?smooth(p):n;
+       normals.push(q.x,q.y,q.z);
+     }
+   };
+   const quad=(a,b,c,d,n,s=null)=>{tri(a,b,c,n,s);tri(a,c,d,n,s);};
+   const rect=(x,y,z)=>[V(x,-y,-z),V(x,y,-z),V(x,y,z),V(x,-y,z)];
+   const circle=(x,r)=>Array.from({length:cavityN},(_,i)=>V(x,r*Math.cos(i*2*Math.PI/cavityN),r*Math.sin(i*2*Math.PI/cavityN)));
+   const annulus=(x,y,z,r,sign)=>{
+     const rim=rect(x,y,z),bore=circle(x,r),all=[...rim,...bore],flat=a=>a.map(v=>new T.Vector2(v.y,v.z));
+     for(const [a,b,c] of T.ShapeUtils.triangulateShape(flat(rim),[flat(bore)]))tri(all[a],all[b],all[c],V(sign,0,0));
+   };
+   const hole=(a,b,r)=>{
+     const p=circle(a,r),q=circle(b,r),smooth=v=>V(0,-v.y/r,-v.z/r);
+     for(let i=0;i<cavityN;i++){
+       const j=(i+1)%cavityN,n=smooth(p[i].clone().lerp(p[j],.5));
+       quad(p[i],p[j],q[j],q[i],n,smooth);
+     }
+   };
+   const shoulder=(x,inner,outer)=>{
+     const p=circle(x,inner),q=circle(x,outer);
+     for(let i=0;i<cavityN;i++){const j=(i+1)%cavityN;quad(p[i],q[i],q[j],p[j],V(1,0,0));}
+   };
+   const disk=(x,r)=>{
+     const p=circle(x,r);for(let i=0;i<cavityN;i++)tri(V(x,0,0),p[i],p[(i+1)%cavityN],V(1,0,0));
+   };
+   const faceX=(x,y0,y1,z0,z1,s)=>quad(V(x,y0,z0),V(x,y1,z0),V(x,y1,z1),V(x,y0,z1),V(s,0,0));
+   const faceY=(y,x0,x1,z0,z1,s)=>quad(V(x0,y,z0),V(x1,y,z0),V(x1,y,z1),V(x0,y,z1),V(0,s,0));
+   const faceZ=(z,x0,x1,y0,y1,s)=>quad(V(x0,y0,z),V(x1,y0,z),V(x1,y1,z),V(x0,y1,z),V(0,0,s));
+   parts({annulus,hole,shoulder,disk,faceX,faceY,faceZ});
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(data,3));
+   geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+   geometry.translate(-center,0,0);return geometry;
+ }
+ const mouthBore=.0232,innerBore=.0132,seat=-.014,baseOfMouth=-.0255;
+ const bodyGeo=mouthSolid(({annulus,hole,shoulder,disk,faceX,faceY,faceZ})=>{
+   const back=-.1465,front=-.0015,y=.036,z=.0345;
+   faceX(back,-y,y,-z,z,-1);annulus(front,y,z,mouthBore,1);
+   for(const s of [-1,1]){faceY(y*s,back,front,-z,z,s);faceZ(z*s,back,front,-y,y,s);}
+   hole(seat,front,mouthBore);shoulder(seat,innerBore,mouthBore);
+   hole(baseOfMouth,seat,innerBore);disk(baseOfMouth,innerBore);
+ },-.074);
+ const trimGeo=mouthSolid(({annulus,hole,faceX,faceY,faceZ})=>{
+   const back=-.0255,join=-.0015,front=-.0005,y=.0355,z=.036,innerZ=.0345;
+   // The thin perforated face and the two side wraps form one trim.
+   // Behind its face the existing case is between, not inside, the trim.
+   annulus(front,y,innerZ,mouthBore,1);annulus(join,y,innerZ,mouthBore,-1);
+   hole(join,front,mouthBore);
+   for(const s of [-1,1]){
+     faceY(y*s,join,front,-innerZ,innerZ,s);
+     const z0=Math.min(s*innerZ,s*z),z1=Math.max(s*innerZ,s*z);
+     faceX(front,-y,y,z0,z1,1);faceX(back,-y,y,z0,z1,-1);
+     faceZ(s*innerZ,back,join,-y,y,-s);
+     for(const [a,b] of [[back,join],[join,front]]){
+       faceZ(s*z,a,b,-y,y,s);
+       for(const t of [-1,1])faceY(y*t,a,b,z0,z1,t);
+     }
+   }
+ },-.013);
+ const sourceBody=mesh('dark model light emitter body',bodyGeo,dark,V(-.074,0,0),source);
+ mesh('ceramic trim of original departure side',trimGeo,ceramic,V(-.013,0,0),source);
  const faceProfile=[[.010,0],[.023,0],[.023,.014],[.013,.014],[.010,0]],face=new T.LatheGeometry(faceProfile.map(v=>new T.Vector2(...v)),32);
  face.rotateZ(Math.PI/2);
  const aperture=mesh('true open front face of model source',face,steel,V(),source);
@@ -103,13 +174,21 @@ function build(T,parent,{core=global.DispersionCore}={}){
  for(const name of ['physical-screen-backing','back-of-screen-inset','screen-analysis-handle']){
    mainScreenSolids.push(mesh(name,new T.BoxGeometry(1,1,1),name==='physical-screen-backing'?dark:name==='back-of-screen-inset'?ceramic:brass,V(),detector));
  }
- // The slide's long axis covers its captive foot at the -30 mm stop.
- // Separate the load-bearing faces: the shoe sits on the metal, not
- // inside it with a second, coincident opaque top surface.
+ // The carriage's real upper seat still bears on the rail. Two shallow
+ // side cheeks guide it along the rail; their opening clears the rail
+ // width without occupying its metal or claiming an uplift/axial lock.
  const railStart=.113,railEnd=.621,railHeight=.024,shoeHeight=.024,railTop=table+railHeight;
+ const footProfile=new T.Shape();
+ footProfile.moveTo(-.0275,.012);footProfile.lineTo(.0275,.012);
+ footProfile.lineTo(.0275,-.030);footProfile.lineTo(.020,-.030);
+ footProfile.lineTo(.020,-.012);footProfile.lineTo(-.020,-.012);
+ footProfile.lineTo(-.020,-.030);footProfile.lineTo(-.0275,-.030);
+ footProfile.closePath();
+ const footGeo=new T.ExtrudeGeometry(footProfile,{depth:.068,bevelEnabled:false,curveSegments:1});
+ footGeo.translate(0,0,-.034);footGeo.rotateY(Math.PI/2);
  const feet=[-.072,.072].map(z=>{
     const limb=hardwareRod('moving screen side carriage vertical bracket',.013,steel);
-    return {z,limb,shoe:box('solid moving screen carriage rubber skid',0,railTop+shoeHeight*.5,z,.068,shoeHeight,.055,grip)};
+    return {z,limb,shoe:mesh('solid moving screen carriage rubber skid',footGeo,grip,V(0,railTop+shoeHeight*.5,z))};
  });
  for(const z of [-.072,.072])
    box('fixed screen translation base rail',(railStart+railEnd)*.5,table+railHeight*.5,z,railEnd-railStart,railHeight,.039,dark);

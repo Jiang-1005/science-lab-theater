@@ -56,6 +56,8 @@
       // The sum is a mathematical annotation, not another physical part.
       // Keep its actual 3D direction when the model's opaque core is in front.
       accent=polished('#af5b39',.13,{shininess:19,transparent:true,depthTest:false,depthWrite:false});
+    // Only the annotation shaft yields depth to atom identity ink. The tip and positive tail retain their original depth.
+    const tealShaft=keep(teal.clone());tealShaft.depthWrite=false;
     const sphere=keep(new T.SphereGeometry(1,48,32)),shape=keep(new T.IcosahedronGeometry(1,2)),oct=keep(new T.OctahedronGeometry(1,2)),
       cylinder=keep(new T.CylinderGeometry(1,1,1,29)),cone=keep(new T.ConeGeometry(1,1,27)),panel=keep(new T.PlaneGeometry());
     const all=group(scene,'molecular-model'),bonds=group(all,'chemical-bonds'),sites=group(all,'atom-spheres'),
@@ -115,7 +117,7 @@
       return seg.map(s=>Math.max(0,safe-s.lo));
     }
     function arrow(root,n,m,chemical){
-      const g=group(root,n),body=mesh(g,cylinder,m),head=mesh(g,cone,m),cross=chemical?mesh(g,cylinder,m):null;
+      const g=group(root,n),body=mesh(g,cylinder,chemical?tealShaft:m),head=mesh(g,cone,m),cross=chemical?mesh(g,cylinder,m):null;
       body.name='arrow-shaft';head.name='arrow-tip';if(cross)cross.name='chemical-positive-tail';
       if(!chemical){body.renderOrder=10;head.renderOrder=11;} // below the genuine atom labels
       const bounds={left:new T.Vector3(),right:new T.Vector3(),radius:0};
@@ -142,7 +144,11 @@
       const v=q.geometry.angle,key=v+':'+len;
       if(angleKey===key&&arc)return;
       if(arc){arc.geometry.dispose();own.delete(arc.geometry);arc.removeFromParent();}
-      const rad=v*PI/180,angleCenter=-PI*.5,r=.326*len;
+      // In the hypothetical acute exercise the original small arc can be
+      // buried by both bond glyphs and their displayed resultant. Move only
+      // this angle annotation outward, tapering back into the original radius.
+      const acute=q.params.mode==='hypothetical'?clamp((38-v)/8,0,1):0,
+        rad=v*PI/180,angleCenter=-PI*.5,r=(.326+(.52-.326)*acute)*len;
       const points=Array.from({length:65},(_,i)=>{
         const θ=angleCenter-rad*.5+rad*i/64;
         return v3(Math.cos(θ)*r,Math.sin(θ)*r,.035);

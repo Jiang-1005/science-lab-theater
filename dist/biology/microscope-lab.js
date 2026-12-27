@@ -395,12 +395,24 @@
     if(travel===null){stop(e);return false;}
     const applied=travel-d.start,axis=d.wheel.kind;
     if(axis==='x'||axis==='y'){
-      const value=xyStep(axis,d.startXY+applied);
+      const value=xyStep(axis,d.startXY+applied),limit=Core.limits[axis];
+      // Like the focus wheel, a stopped traverse drum cannot bank turns.
+      // Keep the existing slide detents and absolute glass-drag mapping.
+      if(Math.abs(value)===limit){
+        const direction=Math.sign(value),end=limit-direction*d.startXY;
+        if(direction*applied>end)d.start=travel-direction*end;
+      }
       if(value!==q[axis]){update({[axis]:value},'',true);d.solution=q;}
       return true;
     }
     const step=axis==='coarse'?20:2,detents=Math.sign(applied)*Math.round(Math.abs(applied)/step),
       limit=Core.limits.z,value=Math.min(limit,Math.max(-limit,d.z+step*detents));
+    // A stopped wheel cannot bank more turns. Keep the original detent
+    // grid (a coarse drag may start between ticks after fine adjustment).
+    if(Math.abs(value)===limit){
+      const direction=Math.sign(value),end=step*Math.ceil((limit-direction*d.z)/step);
+      if(direction*applied>end)d.start=travel-direction*end;
+    }
     if(value!==q.z){update({z:value},'',true);d.solution=q;}
     return true;
   }

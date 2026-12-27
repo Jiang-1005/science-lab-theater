@@ -101,9 +101,11 @@
     const under=new Map();
     for (const x of [-7.88,-4.92,4.28,8.01])
       under.set(x,box('bench-under-brace',bench,.22,.155,5.10,.07,frame,x,-.21,0));
+    const cornerSeats=[];
     for (const x of [-8.24,8.24]) for (const z of [-2.31,2.31]) {
-      box('bench-rubber-foot',bench,.52,.34,.58,.145,rubber,x,-.47,z);
-      tube('bench-fastener',bench,.083,.066,silver,x,.015,z);
+      const foot=box('bench-rubber-foot',bench,.52,.34,.58,.145,rubber,x,-.47,z);
+      const bolt=tube('bench-fastener',bench,.083,.066,silver,x,.015,z);
+      cornerSeats.push({foot,bolt,x,z});
     }
     const tray=group('sensor-sample-rack',station);
     const sampleBed=box('sample-rack-bed',tray,7.70,.19,1.74,.093,ceramic,-.57,.04,HOME_Z);
@@ -125,9 +127,23 @@
     box('data-chase-groove',rail,slotW-.18,.041,.334,.018,skirting,slotMid,.102,slotZ);
     for (const z of [slotZ-.24,slotZ+.24])
       box('data-chase-bronze',rail,slotW-.20,.042,.051,.020,warm,slotMid,.119,z);
+    // The six original marks sit on low, dark inclined seats inside
+    // the same groove. Thin silver ribs read as a true chevron from the
+    // low teaching seat as well as above; their supports stay under the
+    // original packet clearance and do not encode another transport state.
+    const cueY=z=>.135+.178*bound((slotZ+.163-z)/.326,0,1);
+    const cueSeat=new T.BoxGeometry(.72,.1,.326);
+    const cueVertices=cueSeat.attributes.position;
+    for(let j=0;j<cueVertices.count;j++){
+      const z=cueVertices.getZ(j);
+      cueVertices.setY(j,cueVertices.getY(j)<0?.119:cueY(z+slotZ));
+    }
+    cueVertices.needsUpdate=true;cueSeat.computeVertexNormals();cueSeat.computeBoundingBox();
     for (const x of [-3.97,-2.65,-1.33,-.01,1.31,2.63]) {
-      link('signal-right-chevron',rail,[x-.09,.135,slotZ-.095],[x+.065,.135,slotZ],.018,silver);
-      link('signal-right-chevron',rail,[x+.065,.135,slotZ],[x-.09,.135,slotZ+.095],.018,silver);
+      const foot=mesh('grounded rail direction seat',rail,cueSeat,skirting,[x,0,slotZ]);
+      const a=slotZ-.121,b=slotZ+.121,t=slotZ,r=.034;
+      link('signal-right-chevron',rail,[x-.29,cueY(a)+.014,a],[x+.26,cueY(t)+.014,t],r,silver);
+      link('signal-right-chevron',rail,[x+.26,cueY(t)+.014,t],[x-.29,cueY(b)+.014,b],r,silver);
     }
     const source=group('sensor-source',station,[-6.72,0,-.70]);
     source.userData.kind='simulated-temperature-sensor';
@@ -213,6 +229,35 @@
     for(const [x,side] of [[4.28,'left'],[8.01,'right']])
       for(const [z,leg] of [[1.36,'inner'],[2.24,'outer']])
         supportFoot('received-rack-'+side+'-'+leg,receivedBed,under.get(x),x,z);
+
+    // Integral open metal saddles carry the original corner fastening points.
+    // The bottom plates bear on the real rubber soles; two tapered webs rise
+    // to a flush upper plate and meet the original long rail's inner side.
+    // No plate is laid across an open bay or through an existing crossmember.
+    const saddleWebs=new Map();
+    receiverBed.geometry.computeBoundingBox();
+    for(const {foot,bolt,x,z} of cornerSeats){
+      foot.geometry.computeBoundingBox();bolt.geometry.computeBoundingBox();
+      const sx=Math.sign(x),sz=Math.sign(z),
+        soleTop=foot.position.y+foot.geometry.boundingBox.max.y,
+        baseTop=soleTop+.026,boltBottom=bolt.position.y+bolt.geometry.boundingBox.min.y;
+      // At the received rear corner the original fixing already reaches into
+      // the receiver pedestal. Seat beneath its original lower face rather
+      // than putting even a thin new plate through that solid body.
+      const upper=sx>0&&sz<0?Math.min(boltBottom,receive.position.y+receiverBed.position.y+receiverBed.geometry.boundingBox.min.y):boltBottom,
+        capBottom=upper-.040,railSide=Math.abs(z)-2.55;
+      box('sensor corner saddle bottom shoe',bench,.20,.026,.43,.010,frame,x+sx*.015,(soleTop+baseTop)*.5,z);
+      box('sensor corner saddle upper seat',bench,.28,.040,.26,.013,silver,x,(capBottom+upper)*.5,z);
+      const key=[sz,baseTop,capBottom].join(',');
+      let g=saddleWebs.get(key);
+      if(!g){
+        const shape=new T.Shape(),points=[[-.18,baseTop],[.20,baseTop],[-railSide,-.235],[-railSide,-.095],[.10,capBottom],[-.12,capBottom]];
+        points.forEach(([u,v],i)=>i?shape.lineTo(sz*u,v):shape.moveTo(sz*u,v));shape.closePath();
+        g=new T.ExtrudeGeometry(shape,{depth:.040,bevelEnabled:false,steps:1,curveSegments:1});
+        g.translate(0,0,-.020);g.rotateY(-Math.PI/2);saddleWebs.set(key,g);
+      }
+      for(const dx of [-.055,.075])mesh('sensor corner saddle tapered web',bench,g,steel,[x+sx*dx,0,z]);
+    }
 
     function printed(name,par,w,h,px,py,pos,tilt=0) {
       const image=makeCanvas?.();

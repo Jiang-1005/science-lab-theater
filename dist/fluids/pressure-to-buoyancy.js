@@ -27,7 +27,7 @@ function labelDepths(solution,dragging=false){
  };
  write('first',describe(solution,'before'));write('last',describe(solution,'after'));
  write('guide',dirty?'应用新条件后可拖动物块。':dragging?'预览下移 '+fmt(solution.params.lowering)+' cm，松手应用，Esc 取消。':
-   '拖“下移后”物块或橙柄调深度，拖空白环视。顶面每个完整方格为 1 cm²。');
+   revealed?'橙↓顶面压力，绿↑底面压力；本组同尺，换条件重定标（非运动）。方格 1 cm²。':'拖“下移后”物块或橙柄调深度，拖空白环视。顶面每个完整方格为 1 cm²。');
 }
 function preview(value){
  if(value===null||dirty){labelDepths(live);return null;}
@@ -46,7 +46,9 @@ function chooseView(key){
  stage?.cancel();
  $('bench').hidden=section;$('diagram').hidden=!section;
  for(const k of views)$(k).setAttribute('aria-pressed',String(k===key));
- if(!section)stage.orient(key==='area-view'?'area':key);
+ if(!section&&stage.orient(key==='area-view'?'area':key,live,!dirty,revealed&&!dirty)===false){
+   chooseView('section');return;
+ }
  queue();
 }
 function mount(){
@@ -72,7 +74,7 @@ function mount(){
 function draw(){
  diagramFrame=0;
  labelDepths(live);
- if(!section&&stage.update(live,!dirty)===false){
+ if(!section&&stage.update(live,!dirty,revealed&&!dirty)===false){
    chooseView('section');return;
  }
  const view=$('diagram');
@@ -149,7 +151,6 @@ for(const e of choices)e.addEventListener('change',()=>{
 $('reveal').addEventListener('click',()=>{
  if(!canReveal())return;
  revealed=true;
- if(stage)chooseView('section');
  const force=fmt(live.comparison.buoyantForceN)+' N';
  write('notice',didLower()?'两次浮力都是 '+force:'没有下移，浮力 '+force+'；本轮不判定预测。');
  refresh();

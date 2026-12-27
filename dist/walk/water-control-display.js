@@ -47,10 +47,47 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
  for(const key of ['timer','feedback']){
   const sensor=key==='feedback',x=sensor?.356:-.356,role=sensor?sense:timer;
   box(key+' underlying steel cradle',x,.834,zTank,.428,.056,.372,iron);
-  box(key+' thick glass floor',x,y0+.009,zTank,outW,.018,outD,glazing);
+  // Five original named pieces jointly form one closed, wet-sided
+  // glass vessel. Each keeps its original local bounds and transform
+  // for the live stage's ruler, pick and empty-floor witnesses. Shared
+  // edges meet directly; no buried coplanar transparent faces remain.
+  const ys=[-h/2,-h/2+.018,h/2],xs=[-outW/2,-innerW/2,innerW/2,outW/2],
+   zs=[-outD/2,-innerD/2,innerD/2,outD/2],cut=(a,i)=>[a[i],a[i+1]];
+  function glassPart(name,cx,cy,cz){
+   const coords=[];
+   function panel(axis,f,u,v,sign){
+    // The axis fixes a physical plane; u/v traverse its two other axes.
+    const point=(a,b)=>axis===0?[f,a,b]:axis===1?[a,f,b]:[a,b,f];
+    const p=[point(u[0],v[0]),point(u[1],v[0]),point(u[1],v[1]),point(u[0],v[1])],
+     order=(axis===1?-sign:sign)>0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
+    for(const i of order)coords.push(...p[i]);
+   }
+   function finish(){
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));geo.computeVertexNormals();
+    return put(name,geo,glazing,cx,cy,cz);
+   }
+   return {panel,finish};
+  }
+  const floor=glassPart(key+' thick glass floor',x,y0+.009,zTank);
+  // Entire outside underside, partitioned at the existing wall corners.
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)floor.panel(1,-.009,cut(xs,i),cut(zs,j),-1);
+  floor.panel(1,.009,cut(xs,1),cut(zs,1),1);
+  floor.finish();
   for(const s of [-1,1]){
-   box(key+' full-height side glass',x+s*(innerW+wall)/2,y0+h/2,zTank,wall,h,outD,glazing);
-   box(key+' full-height front and back glass',x,y0+h/2,zTank+s*(innerD+wall)/2,innerW,h,wall,glazing);
+   const side=glassPart(key+' full-height side glass',x+s*(innerW+wall)/2,y0+h/2,zTank);
+   for(let j=0;j<3;j++) {
+    side.panel(0,s*wall/2,[ys[0],ys[2]],cut(zs,j),s);
+    side.panel(1,ys[2],[-wall/2,wall/2],cut(zs,j),1);
+   }
+   side.panel(0,-s*wall/2,[ys[1],ys[2]],cut(zs,1),-s);
+   for(const end of [-1,1])side.panel(2,end*outD/2,[-wall/2,wall/2],[ys[0],ys[2]],end);
+   side.finish();
+   const end=glassPart(key+' full-height front and back glass',x,y0+h/2,zTank+s*(innerD+wall)/2);
+   end.panel(2,s*wall/2,cut(xs,1),[ys[0],ys[2]],s);
+   end.panel(2,-s*wall/2,cut(xs,1),[ys[1],ys[2]],-s);
+   end.panel(1,ys[2],cut(xs,1),[-wall/2,wall/2],1);
+   end.finish();
    box(key+' real side lip',x+s*(innerW+wall)/2,yTop,zTank,.012,.009,outD+.002,lip);
    box(key+' real end lip',x,yTop,zTank+s*(innerD+wall)/2,innerW,.009,.012,lip);
   }
@@ -72,8 +109,12 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
   box(key+' unpowered mechanical actuator enclosure',x,.903,-.244,.213,.126,.137,role);
   face(key+' satin motor end cap',x-.040,.909,-.172,.044,.017,steel);
   cyl(key+' feed gland under real support pipe',x+.062,.981,-.244,.026,.032,.035,steel,20);
-  rod(key+' grounded back tube support',[x+.106,top,-.272],[x+.106,1.532,-.272],.018,iron,16);
-  box(key+' guide clamp with solid tie to uprights',x+.084,1.448,-.247,.092,.035,.076,iron);
+  // Stand the post on the worktop, 6 mm beyond the widest pump foot.
+  const postR=.018,postX=x+.119+.006+postR;
+  rod(key+' grounded back tube support',[postX,top,-.272],[postX,1.532,-.272],postR,iron,16);
+  // Retain the pipe-side edge. Capture the full post with 4 mm of metal behind and outboard.
+  const left=x+.038,right=postX+postR+.004;
+  box(key+' guide clamp with solid tie to uprights',(left+right)/2,1.448,-.2515,right-left,.035,.085,iron);
   // Seat the whole slanted tube end inside the nozzle sleeve; keep the open mouth below it.
   bent(key+' visible disconnected-flow supply spout',[[x+.062,.993,-.244],[x+.062,1.451,-.244],
     [x+.062,1.552,-.218],[x+.062,1.565,-.059],[x+.062,1.520,-.041]],.020,steel);

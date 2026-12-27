@@ -1,5 +1,156 @@
 # Changelog / 更新记录
 
+## Source snapshot 1359 (2026-12)
+
+- Improve native place-value close observation, preserving actual physical subject, wood materials and original controls.
+- Add the actual salt preparation mode to the shared porcelain bench through its existing local selector; preserve original wet chemistry histories.
+- Reuse unchanged independent circuit stage geometry and textures; preserve real model/picking/record behavior. CPU-controlled stage cost is lower; no browser FPS claim.
+- Close floating cart identity badges against their actual curved shell and improve geography night land/ocean contrast with the original mask.
+- Correct native circle-roll low camera centers inside actual track supports, preserving the axes, ruler, and recorded circumference.
+
+## Source snapshot 1353 (2026-12)
+
+- Connect lunar phases to the actual geography hall. The original Earth and cold-front route states and records are preserved; the teacher explicitly enters the native apparatus. The new local illustrative relief improves lunar mare/crater contrast without changing scientific light or geometry, as verified on isolated software-raster comparisons. It is not a measured lunar elevation map.
+- Add actual horizontal and central vertical free observation to the native place-value and collision benches. Physical furniture can occlude the underside and limit some diagonal directions; free observation cannot record a measurement. Return restores the original instrument view and record rights.
+- Reduce repeated cost of the independent DC bench local clearance search without changing the accepted geometry, electrical answers, trajectories or residual held cases. Complete scene rebuilding remains a separate bottleneck; no browser frame-rate claim.
+
+## Source snapshot 1348 (2026-12)
+
+- Connect the place-value rods and two-cart collision directly to the real shared teaching-hall scene. Students and teachers can walk from the directory to the apparatus, enter the native bench, operate its physical controls, retain records, and return to the original room. Original math and optics histories remain intact. Controlled desktop/narrow viewport CPU source replay only; not physical-device or live-site acceptance.
+- In the independent DC circuit bench, remove verified ceramic-resistor/knife-switch interference at specific shared-post positions without changing the electrical answers or authored terminal positions. Five old residual geometries remain held; this is not global clearance or a frame-rate guarantee.
+
+## Source snapshot 1345 (2026-12)
+
+- Stop the two known geometrically invalid intermediate node positions from being submitted in the independent DC bench; keep the last valid physical position and existing status feedback, then allow the next valid point. This is scoped to the tested conflict, not a universal layout constraint.
+- Add independent native room-development components for original collision controls, place-value table close reading, and moon free observation. They use the original scene in controlled trial tests, but remain unregistered in the live campus. A full vertical rotation may reveal the real table underside instead of the moon; no transparent shortcut through furniture is used.
+- Extract the original guided salt macro apparatus for shared rendering with an initialized-state visibility gate and original Core lifecycle. It does not create a real fourth porcelain station yet.
+
+## Source snapshot 1340 (2026-12)
+
+- Extract the existing place-value model for shared rendering without changing its independent manipulation and scientific state. Precision near reading and exclusive native table operation remain unregistered.
+- Improve the DC physical original extreme endpoint: all 12 previously tested end layouts clear; two intermediate conflicting layouts remain unresolved. No claim of a general continuous collision solver.
+- Add the staged original cardiac apparatus supporting platform, and the moon high-side near-reading runtime. These are tested development components, not active campus routes. The moon near-view covers horizontal rotation at high angles; full vertical free observation is separate work.
+- Guide teachers to the real physical induction/circuit bench, then retain the existing explicit local operation. This route change does not start observations or write a record.
+
+## Source snapshot 1335 (2026-12)
+
+- Extract the existing circulation and moon-phase apparatus for rendering in a shared scene while preserving independent experiments. The isolated moon and collision hall foundation modules are development components; the campus does not yet mount or navigate to them, nor grant their record or playback controls.
+- Improve the independent DC circuit bench's real local resistor/cabinet separation in 11 of 12 tested original collision layouts. One extreme layout remains unresolved; the default shared-hall planner is unchanged.
+- Separate the guided salt experiment's catch tray and adjacent scale housing, keeping the original solution quantities, physical pour path and displayed scientific values. The independent free-salt experiment is unchanged.
+
+## Source snapshot 1330 (2026-12)
+
+- Guide visitors to the original molecule bench before explicitly selecting the original mass-conservation apparatus. The new route does not grant measurement or automatic model activation.
+- Physically support the galvanic-cell tray label with two genuine end shoes; preserve original bridge access, original printed face and scientific state. Refresh the shared bundle's content-addressed name and its index reference.
+- Add broad transparent acrylic load-bearing feet to the place-value tray to keep its original labels above the support surface; preserve original mathematics, accessible rod identities and operation. Controlled material/geometry verification is not a hardware reflection benchmark.
+
+## Source snapshot 1327 (2026-12)
+
+- Guide teachers to the existing chemistry porcelain experiment bench and physics circuit bench before the original manual model selection. No automatically authorized measurement or hidden independent-page navigation.
+- Restore visibility of the acute hypothetical molecule angle annotation in its main teaching view without changing actual molecular positions, vectors, angle or calculation. Natural occlusion in arbitrary oblique views is not removed.
+- Add the original native-only brassica flower observation to campus search and real walking routes, with no additional independent HTML experiment or change to the standalone count.
+- Preserve the actual visible food-bolus step animation state through interruption or missing presentation, including the existing 2D fallback and original manual observations.
+- Require current original Earth geometry presentation before enabling its physical interaction, preserving the prior model and valid natural crop states.
+- Bind the double-slit near-screen observation to the original paper and physical measurement ticks; retain original graph behavior on rejected observations.
+
+## Source snapshot 1320 (2026-12)
+
+- Keep the original reaction-rate close view and nine physical glyphs readable at narrow viewport widths.
+- Connect the existing guided buoyancy apparatus to a real directory-to-bench walking route; the original hand-operated measurement and history controls remain responsible for recording.
+- Keep condensation-cup and section controls tied to valid individual gestures without changing original observations or models.
+- Extract the real two-cart collision apparatus for renderer-neutral reuse while preserving the independent experiment's original geometry, materials, records and physics. Campus mounting is not included in this snapshot.
+- Keep the mass-conservation balance's physical zero control tied to the actual valid gesture and preserve the existing record and ordinary orbit semantics.
+
+## Source snapshot 1315 (2026-12)
+
+- Connect the existing outdoor boiling-water bench to a real campus walking route from the directory. Arrival reveals the original manual observation controls; it does not automatically read, record, instantiate a second model or open a standalone page.
+
+## Source snapshot 1314 (2026-12)
+
+- Fit the true short-screen acceleration apparatus and ruler envelope without relaxing the original readable-scale threshold.
+- Require current physical measurement-group submission before accepting weighing or displacement observations.
+- Pause moon-phase playback and expose existing two-dimensional fallback when real three-dimensional presentation cannot be confirmed; preserve the last accepted angle.
+- Offer an illustrative continuous digestive route through the original control slot, preserving manual segment observations and pausing on interrupted presentation. Demonstration duration is not physiological transit time.
+
+## Source snapshot 1310 (2026-12)
+
+- Complete the native heat rail dial with a seated closed virtual rubber grip and matching hard shoulder; keep the original readings and operation. Controlled geometry checks are not GPU performance measurements.
+- Preserve selected Earth sites and predictions when another touch begins outside the canvas.
+- Add visible, physically attached petal parking cradles to the native flower model, retaining original petal positions and grasp eligibility.
+- Provide deliberate fixed-cube folding playback through the original control position, pausing on interrupted presentation and preserving manual construction and history.
+- Print the calibrated pressure bridge depth scale on its original reverse surface without adding geometry or altering first-hit picking.
+
+## Source snapshot 1305 (2026-12)
+
+- Add a deliberate play/pause control to the actual day-shadow close view. Time advances only through presented model observations, stops on interruption and never writes a record automatically.
+- Reprofile the native microscope base’s physical chamfer to uncover existing engraved labels and preserve the actual dial seating and optical controls.
+- Prevent a second touch or mixed-button drag from silently changing the guided buoyancy condition; keep the last legitimate displacement and original recording gates.
+
+## Source snapshot 1302 (2026-12)
+
+- Permit a clean, already-authorized object-height close view by temporarily suppressing only the six illustrative rays that obscured the physical scale. Normal rays immediately return on leaving the close view; actual apparatus, focal marks, measurement history and scientific data are unchanged.
+
+## Source snapshot 1301 (2026-12)
+
+- Make the boiling beaker wall and base one physically continuous virtual glass boundary while keeping the authentic existing wet surface, pour lip and seating clearance. Original temperatures, mass and observed records remain unchanged.
+- Let the original native cheek-cell specimen cradle follow the real retained cut surface, using the existing standalone sample behavior. Plant specimens and scientific/teaching state remain unchanged.
+
+## Source snapshot 1299 (2026-12)
+
+- Let the teacher explicitly reopen previously checked spring-scale observations from the existing native hall dock. The read-only view retains earlier records and cannot reveal unmeasured answers or authorize a new observation. Original measurement controls and close views remain unchanged.
+
+## Source snapshot 1298 (2026-12)
+
+- Refine the transparent virtual galvanic cups with a continuous closed glass skin and localized rim/heel polish, removing duplicate internal shells while retaining physical silhouette and scientific data. Controlled geometric and software GLES shader tests only.
+- Improve the virtual optical workbench source’s visible rear detail with a closed blind recess and identical external clearance. Original optics model and valid picks preserved; no physical hardware specifications.
+
+## Source snapshot 1296 (2026-12)
+
+- Preserve the last valid time when another touch begins outside the polar clock canvas; avoid changing the virtual wavelength when a coalesced pointer path leaves the physical key. Original scientific data, ordinary manual controls and recorded observations remain unchanged. Controlled source and geometry testing, not real browser/device acceptance.
+
+## Source snapshot 1294 (2026-12)
+
+- Refine tangible model geometry and visibility, including molecular ring bond layout, the virtual pH electrode nameplate, and high-magnification blood tracer framing.
+- Model the measuring cylinder as one continuous glass boundary instead of intersecting shells, and keep free-carried force-meter weights clear of the tray lip.
+- Tighten genuine instrument interactions and record authority, including the shared hall buoyancy lift, including crystal magnification, friction and water-level controls, and original hall pendulum near-zero readouts.
+- Keep the boiling beaker wet wall cylindrical below its pour-lip deformation, retain the actual section feedback after assembly checks, preserve the flower rotation slider endpoint, and reject malformed friction input packets.
+- Make the science plaza and filterable apparatus directory accessible from the original homepage, and allow safe return from seed sample preview without granting real observation record permission.
+- Add a real shallow recess to the information science station enclosure; improve overlap contrast for paired reaction-rate samples and selected distant day-shadow history marks while preserving all data positions.
+- Add a direct same-scene walk from the plaza to the digestive bench, including cancellation and cross-hall return; improve the pressure comparison tanks with actual glass-wall thickness, preserve virtual circuit lead separation, strengthen sensor arrows and exact saved titration marker visibility, and reject mixed-button digestive selections.
+- Add direct native plaza access to the fraction and wheel experiments with actual arrival-frame guards, preserve classroom state through route cancellation, improve the acceleration reader’s real through-slot geometry, and reject erroneous low-angle meiosis and mixed-input cube selections.
+- Improve legibility of the existing curved specimen tag on the density model and connect the original weak-acid virtual model to direct same-scene plaza navigation, retaining explicit record and position-recovery behavior.
+- Allow a teacher to explicitly return only the selected conflicting fraction strip after a refused shrink in the native hall; preserve the draft until separately applied, other strips and actual presentation guards.
+- Connect the original zinc-copper cell to native same-scene plaza navigation using the installed room route planner, preserving real observation and journal state through local and cross-hall trips.
+- Improve the existing virtual water-feedback instrument display near rounded thresholds and dry states; distinguish numeric comparison or approximate values from exact model and relay states, preserving all sampling and records.
+- Add native plaza access to the pendulum, inclined-plane and silent wave models using their own mounted route planners; improve daytime graticule contrast and refine the virtual resistance switch’s actual aperture, bearings and clearances while preserving original observation authority.
+- Connect the original H₂O/CO₂ dual-model comparison to native plaza access, clearly distinguishing the mounted comparison from the broader standalone configuration tool; preserve original geometry and observation records.
+- Keep coincident orange disturbance and purple time marks distinguishable; connect the original native single-cart comparison to direct plaza access; allow explicit removal and manual correction of an individual shadow history observation without deleting the others.
+- Connect the original native leaf-light bench to direct plaza access, clarify the two AI machine identity badges, and preserve exact six-cell cube net layouts in explicit history records.
+- Add the double-slit bench real rail stops and connect the original native cell assembly station to direct plaza access.
+- Remove duplicate transparent TIR interfaces, correct digestive junction geometry in both entry surfaces, improve sensor transport rail markers, support honest cell framing feedback, validate condensation record source draws, and connect the original AI reliability station to direct plaza access.
+- Refine the original weak-acid glass heel, machine real bearing channels into the original camera carriage feet, and connect original cold-cup condensation to direct plaza access.
+- Complete original day-shadow direct access, preserve physical pointer ownership for the circle and force meter, refine molecule and buoyancy models, fix density water-plane equality, add thermal rear identification and rotary axis, and restore both sides of four existing science-hall windows.
+- Preserve exact adjacent quick-adjust detents on collision carts, add true source and meter seats in photoelectric and induction tools, correct existing technology-hall glass interiors, and prevent malformed transformer, lens-carriage and lunar input from changing scientific conditions.
+- Connect the existing native seed germination station to direct plaza navigation with true route, cancellation and record retention, including explicit zero versus missing observation.
+- Refine the mounted plaza armillary and virtual DC source enclosure, actual meter bearing and load support, pressure-bridge slide and pressure-meter capsule, chest-model glass normals, crystal island portrait framing, and seven-carbon schematic topology. Preserve original scientific calculations and actual control ownership across the revised interactive tools.
+- Correct intersecting circulation and digestive tract surfaces, refine a water-tank support and geography-hall glass structure, clear pendulum gate and lever hanger apertures, prevent unintended objective changes, and connect the original heat-transfer experiment to the same-scene plaza directory with cancellation and recovery.
+- Restore physically visible mathematics-hall bronze inlays and inside window surfaces, refine plant cell contours in the native hall, cut a genuine clearance pocket for the guided electricity load, preserve microscope structure anchors while acquiring newly visible structures, and connect the original spring scale and dissolution experiments to the same-scene directory.
+- Add an original pressure-lab native route, correct filter floor mesh overlap, make the science plaza mathematics and technology plaques visible on the normal approach, preserve seed notebook drafts after undo, improve portrait mass-lab entry and block temperature commits when the relevant frame was not rendered.
+- Connect the real outdoor crystal island to the same-scene directory search, improve the spring-scale short-screen close view, protect collision measurements and frequency knob gestures, restore leaf-light controls from a valid side view, and allow precise deletion of an individual secant record.
+- Improve short-screen fraction projection, exact local Earth clocks, saved-comparison wheel visibility, real through-mortise observation, responsive seed notebook without extra writes, brass plaque support, cold-front touch cancellation, circulation crop guidance and reverse-side case-card label legibility.
+- Refine the original botanical nursery tray as a closed earthenware vessel and the six entrance canopy lights as real thin closed glass panes, preserve the breathing bell shoulder volume while smoothing its profile, and correct aperture gesture wraparound without modifying its authored limit semantics.
+- Rebuild coarse salt residue as individual physical crystals in the shared stir lesson; preserve mechanical detents on coalesced voltage-selector paths, add an out-of-frame ruler hint, remove duplicate transparent tank interfaces, and cancel incorrect packet receipts on a second touch outside the canvas
+- Refine the original botanical nursery tray as a closed earthenware vessel and the six entrance canopy lights as real thin closed glass panes, preserve the breathing bell shoulder volume while smoothing its profile, and correct aperture gesture wraparound without modifying its authored limit semantics.
+- Improve explicit paper inspection in the native trapped-air cup without moving the eye; preserve lunar gesture cancellation across outside touch and distinguish coalesced meter excursions from real taps.
+- Rebuild coarse salt residue as individual physical crystals in the shared stir lesson; preserve mechanical detents on coalesced voltage-selector paths, add an out-of-frame ruler hint, remove duplicate transparent tank interfaces, and cancel incorrect packet receipts on a second touch outside the canvas
+- Refine the original botanical nursery tray as a closed earthenware vessel and the six entrance canopy lights as real thin closed glass panes, preserve the breathing bell shoulder volume while smoothing its profile, and correct aperture gesture wraparound without modifying its authored limit semantics.
+- Restore explicit previous-round observation in the native seed lesson, guide the prism receiver on its physical rail, and distinguish real switch taps from swept pointer excursions.
+- Improve explicit paper inspection in the native trapped-air cup without moving the eye; preserve lunar gesture cancellation across outside touch and distinguish coalesced meter excursions from real taps.
+- Rebuild coarse salt residue as individual physical crystals in the shared stir lesson; preserve mechanical detents on coalesced voltage-selector paths, add an out-of-frame ruler hint, remove duplicate transparent tank interfaces, and cancel incorrect packet receipts on a second touch outside the canvas
+- Refine the original botanical nursery tray as a closed earthenware vessel and the six entrance canopy lights as real thin closed glass panes, preserve the breathing bell shoulder volume while smoothing its profile, and correct aperture gesture wraparound without modifying its authored limit semantics.
+- Improve teacher-facing catalog search and explicit draft correction without changing authored grade precision or underlying mathematical models.
+- Retain the exact snapshot 982 hosted Chromium receipt and corrected verification configuration; do not infer browser validation of this newer runtime from the earlier run.
+
 ## Source snapshot 982 (2026-12)
 
 - Refine the geography pavilion with mineral-grain surfaces, architectural structure and a clearer physical entrance sign while preserving the original native classroom route and scientific data.

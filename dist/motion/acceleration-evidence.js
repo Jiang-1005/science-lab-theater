@@ -200,10 +200,10 @@
     const rect=(x,y,w,h,r,paint,tail='')=>add('<rect x="'+px(x)+'" y="'+px(y)+'" width="'+px(w)+'" height="'+px(h)+'" rx="'+r+'" fill="'+paint+'" '+tail+'/>');
     const line=(x,y,z,u,paint,w=1,tail='')=>add('<line x1="'+px(x)+'" y1="'+px(y)+'" x2="'+px(z)+'" y2="'+px(u)+'" stroke="'+paint+'" stroke-width="'+w+'" '+tail+'/>');
     const text=(x,y,t,sz=13,ink=c.ink,weight=650,anchor='start',tail='')=>add('<text x="'+px(x)+'" y="'+px(y)+'" font-size="'+sz+'" fill="'+ink+'" font-weight="'+weight+'" text-anchor="'+anchor+'" '+tail+'>'+esc(t)+'</text>');
-    function dot(x,y,rad,id,tail='',inner=false){
+    function dot(x,y,rad,id,tail='',inner=false,outlineOnly=false){
       const ink=pal[id].ink,fill=inner?'#fff':ink,outline=inner?ink:'#fff';
       if(id==='current')add('<circle cx="'+px(x)+'" cy="'+px(y)+'" r="'+rad+'" fill="'+fill+'" stroke="'+outline+'" stroke-width="1.3" '+tail+'/>');
-      else add('<path d="M'+px(x)+' '+px(y-rad)+' '+px(x+rad)+' '+px(y)+' '+px(x)+' '+px(y+rad)+' '+px(x-rad)+' '+px(y)+'Z" fill="'+fill+'" stroke="'+outline+'" stroke-width="1.3" '+tail+'/>');
+      else add('<path d="M'+px(x)+' '+px(y-rad)+' '+px(x+rad)+' '+px(y)+' '+px(x)+' '+px(y+rad)+' '+px(x-rad)+' '+px(y)+'Z" fill="'+(outlineOnly?'none':fill)+'" stroke="'+(outlineOnly?ink:outline)+'" stroke-width="'+(outlineOnly?'1.7':'1.3')+'" '+tail+'/>');
     }
     const wrap='<g aria-hidden="true" pointer-events="none" stroke-linejoin="round" stroke-linecap="round" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, Arial, sans-serif" style="font-variant-numeric:tabular-nums; user-select:none">';
     if(!q.ok){
@@ -266,6 +266,17 @@
     text(left,top-8,symbol+' / '+vUnit,portrait?10.8:12.4,c.quiet,690);
     text(right,bottom+34,'t / s',portrait?10.3:11.8,c.quiet,650,'end');
 
+    // Exact shared endpoints keep both existing identities at the recorded
+    // coordinate. Paint the circle and an open, concentric diamond after
+    // the two unchanged curves and terminal guides; no data point is moved.
+    const aEnd=q.records.current?.last,bEnd=q.records.reference?.last;
+    const coincident=aEnd&&bEnd&&aEnd.time===bEnd.time&&aEnd[q.mode]===bEnd[q.mode];
+    const radius=r=>r.trackEnd?5.4:4.2;
+    const endMark=(id,rad,outlineOnly=false)=>{
+      const r=q.records[id],z=r.last;
+      dot(x(z.time),y(z[q.mode]),rad,id,'data-motion-end="'+id+'" data-time="'+z.time+
+        '" data-status="'+z.status+'" data-x="'+z.x+'" data-v="'+z.v+'"',!r.trackEnd,outlineOnly);
+    };
     for(const id of ids){
       const r=q.records[id],p=pal[id];
       if(!r)continue;
@@ -287,10 +298,15 @@
       }
       add('</g>');
       const z=r.last;
-      dot(x(z.time),y(z[q.mode]),r.trackEnd?5.4:4.2,id,'data-motion-end="'+id+'" data-time="'+z.time+
-        '" data-status="'+z.status+'" data-x="'+z.x+'" data-v="'+z.v+'"',!r.trackEnd);
+      if(!coincident)endMark(id,radius(r));
       if(r.trackEnd)
         line(x(z.time),top,x(z.time),bottom,c.axis,.95,'stroke-dasharray="3 3" data-motion-terminal="'+id+'" data-time="'+z.time+'" data-boundary="'+r.trackEnd.end+'"');
+    }
+
+    const sharedRadius=coincident?Math.SQRT2*(Math.max(radius(q.records.current),radius(q.records.reference))+1.8):0;
+    if(coincident){
+      endMark('current',radius(q.records.current));
+      endMark('reference',sharedRadius,true);
     }
 
     const rowY=bottom+(portrait?42:49), panelY=rowY;
@@ -302,7 +318,12 @@
       for(const [i,[t,z]] of [[a.t1,a.value1],[a.t2,a.value2]].entries()){
         const xx=x(t),yy=y(z);
         line(xx,yy,xx,bottom,ink,1.0,'stroke-dasharray="1.8 3.1"');
-        dot(xx,yy,5,record,'data-motion-probe="'+(i===0?'t1':'t2')+'" data-value="'+z+'" data-time="'+t+'"',true);
+        // A B-probe exactly on the shared endpoint must not place its
+        // white-filled diamond across the circle. The already drawn
+        // concentric outline and this probe keep one physical center;
+        // the existing projection line and readout still identify selection.
+        const sharedProbe=!!(coincident&&record==='reference'&&t===bEnd.time&&z===bEnd[q.mode]);
+        dot(xx,yy,sharedProbe?sharedRadius:5,record,'data-motion-probe="'+(i===0?'t1':'t2')+'" data-value="'+z+'" data-time="'+t+'"',true,sharedProbe);
       }
       text(23,panelY+18,pairWrap?pair1:pairText,pairSize,c.quiet,720,'start','data-motion-sample-pair="true"');
       if(pairWrap)text(23,panelY+18+pairExtra,'→   '+pair2,pairSize,c.quiet,720,'start','data-motion-sample-pair-next="true"');

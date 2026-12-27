@@ -97,8 +97,29 @@
     const sky=new T.Group();sky.name='walk-armillary-rings';sky.position.copy(center);root.add(sky);
     primaryMeridian(sky); hoop(1.49,.031,warm,0,0,0,sky);
     hoop(1.53,.056,gold,Math.PI/2,0,0,sky);
-    hoop(1.43,.039,enamel,Math.PI/2-.30,.37,.26,sky);
-    hoop(1.32,.029,warm,.32,.80,-.42,sky);
+    const socketRing=hoop(1.43,.039,enamel,Math.PI/2-.30,.37,.26,sky);
+    const innerRing=hoop(1.32,.029,warm,.32,.80,-.42,sky);
+    // A pair of fixed turned trunnions joins the two real ring planes at
+    // their common diameter. The outer and inner ring shapes remain intact;
+    // only the two seated brass joints occupy the former clear span.
+    const trunnionProfile=[[0,1.337],[.014,1.337],[.018,1.339],[.018,1.344],
+      [.024,1.348],[.024,1.352],[.017,1.356],[.017,1.384],
+      [.024,1.388],[.024,1.393],[.018,1.396],[.018,1.401],[.014,1.403],[0,1.403]];
+    const trunnionGeo=new T.LatheGeometry(trunnionProfile.map(([r,y])=>new T.Vector2(r,y)),32);
+    const trunnionIndex=trunnionGeo.index.array,trunnionFaces=[],tn=trunnionProfile.length;
+    for(let i=0;i<trunnionIndex.length;i+=3){
+      const a=trunnionIndex[i],b=trunnionIndex[i+1],c=trunnionIndex[i+2];
+      if(Number(trunnionProfile[a%tn][0]===0)+Number(trunnionProfile[b%tn][0]===0)+Number(trunnionProfile[c%tn][0]===0)<2)
+        trunnionFaces.push(a,b,c);
+    }
+    trunnionGeo.setIndex(trunnionFaces);
+    const trunnionAxis=new T.Vector3(0,0,1).applyQuaternion(socketRing.quaternion)
+      .cross(new T.Vector3(0,0,1).applyQuaternion(innerRing.quaternion)).normalize();
+    for(const sign of [-1,1]){
+      const trunnion=mesh(trunnionGeo,gold,0,0,0,sky);
+      trunnion.name='seated fixed brass inner-ring trunnion '+(sign<0?'first':'opposed');
+      trunnion.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),trunnionAxis.clone().multiplyScalar(sign));
+    }
     for(const k of [-1,1]){
       ball(.105,warm,k*1.62,0,0,sky);ball(.090,gold,0,k*1.62,0,sky);
       tube([k*1.48,0,0],[k*1.66,0,0],.085,dark,sky);

@@ -243,7 +243,7 @@ const COAST_PACK=
   'YwL/BP8V/xX/Ff8V/xX/Ff8V/wsB/xz/Nf9A/zL/IP8LAP9H/7X/35H/+v/d/9X/1f/f/+r/5P/W/9X/1f/V/8r/v//D/5H/UX5+fiz/C/8n/yv/K/85/1X/'+
   'Vf9H/yv/K/9H/1X/Vf9V/1X/Vf9H/yv/K/8r/yv/K/8OHP8O/zn/Vf9V/1X/Vf9V/2P/qP+9/7//v//K/9X/1f/V/9H/w/+//7//v/+//7//v/+//7j/o/+H'+
   '/2P/R/8j/wd+fn5q/wX/E/8V/xX/IP8r/yv/K/8n/xn/Ff8V/xX/Ff8V/xX/Ff8Ofn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkc=';
-let geographicPixels=null;
+let geographicPixels=null,geographicNightPixels=null;
 function geographicAtlas(){
  if(geographicPixels)return geographicPixels;
  const W=512,H=256,alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',lookup=new Uint8Array(128);
@@ -259,15 +259,23 @@ function geographicAtlas(){
  const {sin,cos,round}=Math,lonA=Float64Array.from({length:W},(_,i)=>sin((i+.5)*TAU/W*3)),
    lonB=Float64Array.from({length:W},(_,i)=>cos((i+.5)*TAU/W*7)),latA=Float64Array.from({length:H},(_,j)=>cos((j+.5)*Math.PI/H*5)),
    latWeight=Float64Array.from({length:H},(_,j)=>sin((j+.5)*Math.PI/H)**2);
- const pixels=new Uint8Array(W*H*4);
+ const pixels=new Uint8Array(W*H*4),nightPixels=new Uint8Array(W*H*4);
  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=j*W+i,p=k*4,land=cover[k]/255,
    glaze=latWeight[j]*(lonA[i]*latA[j]+.38*lonB[i]);
    pixels[p]=round(122+(171-122)*land+7*glaze);
    pixels[p+1]=round(178+(174-178)*land+6*glaze);
    pixels[p+2]=round(189+(121-189)*land+6*glaze);
    pixels[p+3]=255;
+   // Night uses the same physical coast coverage and the same restrained
+   // glaze. Only land has a quieter, slightly brighter ceramic tint so
+   // it remains distinguishable from blue water on classroom projectors.
+   // This is an illustrative instrument finish, not artificial city light.
+   nightPixels[p]=round(122+(205-122)*land+7*glaze);
+   nightPixels[p+1]=round(178+(212-178)*land+6*glaze);
+   nightPixels[p+2]=round(189+(153-189)*land+6*glaze);
+   nightPixels[p+3]=255;
  }
- return geographicPixels=pixels;
+ geographicNightPixels=nightPixels;return geographicPixels=pixels;
 }
 function build(T,display,{core,makeCanvas}={}){
  const root=display?.root??display,clockWheel=display?.clockWheel;
@@ -285,14 +293,17 @@ function build(T,display,{core,makeCanvas}={}){
  const owned=new Set(),own=x=>(owned.add(x),x);
  // Preserve the static apparatus, its meshes, exact original half-sphere
  // coordinates/normal/UV attributes and its opaque pickable surfaces. This
- // is a live material only: two texture transforms share one atlas Source.
+ // is a live material only: both transforms share the same decoded land
+ // coverage; night uses a separate restrained land tint, not a new map.
  const originalSurface={day:day.material,night:night.material};let geographicPaint=null;
  function activeSurface(){
   if(geographicPaint)return geographicPaint;
   const d=own(new T.DataTexture(geographicAtlas(),512,256,T.RGBAFormat,T.UnsignedByteType));
   d.name='illustrative Natural Earth physical land and lakes';d.colorSpace=T.SRGBColorSpace;d.wrapS=T.RepeatWrapping;d.wrapT=T.ClampToEdgeWrapping;
   d.magFilter=T.LinearFilter;d.minFilter=T.LinearMipmapLinearFilter;d.generateMipmaps=true;d.repeat.set(.5,1);d.offset.x=.25;d.needsUpdate=true;
-  const n=own(d.clone());n.offset.x=.75;n.needsUpdate=true;
+  const n=own(new T.DataTexture(geographicNightPixels,512,256,T.RGBAFormat,T.UnsignedByteType));
+  n.name='same illustrative physical land and lakes | night tint';n.colorSpace=d.colorSpace;n.wrapS=d.wrapS;n.wrapT=d.wrapT;
+  n.magFilter=d.magFilter;n.minFilter=d.minFilter;n.generateMipmaps=d.generateMipmaps;n.repeat.copy(d.repeat);n.offset.x=.75;n.needsUpdate=true;
   const dayPaint=own(originalSurface.day.clone()),nightPaint=own(originalSurface.night.clone());
   dayPaint.color.setRGB(1,1,1);dayPaint.map=d;
   // Equal ocean albedo would retain the original dark hemisphere colour:

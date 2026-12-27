@@ -52,6 +52,19 @@
     return null;
   }
 
+  // Retain the exact six labelled squares from an explicit saved layout.
+  // Legacy records still have their result text, but no invented picture.
+  function savedLayout(raw){
+    if(!Array.isArray(raw)||raw.length!==6)return null;
+    const ids=new Set(),cells=new Set(),layout=[];
+    for(const p of raw){
+      if(!p||!available(p.id)||ids.has(p.id)||!Number.isInteger(p.x)||!Number.isInteger(p.y)||
+        Math.abs(p.x)>3||Math.abs(p.y)>3||cells.has(p.x+','+p.y))return null;
+      ids.add(p.id);cells.add(p.x+','+p.y);layout.push(Object.freeze({id:p.id,x:p.x,y:p.y}));
+    }
+    return Object.freeze(layout.sort((a,b)=>a.id.localeCompare(b.id)));
+  }
+
   // History is only made from explicit prior witness records that the controller supplies.
   // Do not turn the current guess, a drag, or an invalid DOM token into a completed record.
   function logRows(seq){
@@ -65,7 +78,8 @@
       if(item?.verified===false||!isPair(pair)||!g||!r)continue;
       const numbered=Object.hasOwn(item,'layoutNumber'),n=item.layoutNumber;
       if(numbered&&(!Number.isInteger(n)||n<1||n>999999))continue;
-      out.push({pair:pair.slice(),guess:g,verdict:r,...(numbered?{layoutNumber:n}:{})});
+      const layout=numbered?savedLayout(item.layout):null;
+      out.push({pair:pair.slice(),guess:g,verdict:r,...(numbered?{layoutNumber:n}:{}),...(layout?{layout}:{})});
     }
     return out;
   }
@@ -129,6 +143,22 @@
   function badge(id){
     return '<span class="cube-net-evidence__letter" style="'+css.tag+'">'+esc(id)+'</span>';
   }
+  // This is the saved flat paper net, not a view or copy of the current
+  // 3D model. One drawn square corresponds to one recorded labelled cell.
+  function historyLayout(row){
+    if(!row.layout)return '';
+    const colors=['#f1eadc','#dceddd','#f6e2ce','#dcebed','#ebdfeb','#e4e9f7'],
+      l=Math.min(...row.layout.map(f=>f.x)),r=Math.max(...row.layout.map(f=>f.x)),
+      t=Math.min(...row.layout.map(f=>f.y)),b=Math.max(...row.layout.map(f=>f.y)),
+      w=r-l+1,h=b-t+1,label='保存布局 '+row.layoutNumber+'：'+row.layout.map(f=>f.id+'（'+f.x+'，'+f.y+'）').join('；');
+    const cells=row.layout.map(f=>{
+      const x=(f.x-l)*32,y=(f.y-t)*32,marked=row.pair.includes(f.id);
+      return '<g data-net-history-cell="'+f.id+'" data-x="'+f.x+'" data-y="'+f.y+'" data-marked="'+marked+'">'+
+        '<rect x="'+(x+1)+'" y="'+(y+1)+'" width="30" height="30" rx="2" fill="'+colors[labels.indexOf(f.id)]+'" stroke="'+(marked?'#9f4226':'#8aaebb')+'" stroke-width="'+(marked?'2.2':'1.2')+'"/>'+
+        '<text x="'+(x+16)+'" y="'+(y+16)+'" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#183946" text-anchor="middle" dominant-baseline="central">'+f.id+'</text></g>';
+    }).join('');
+    return '<svg xmlns="http://www.w3.org/2000/svg" data-net-history-layout="'+row.layoutNumber+'" role="img" aria-label="'+esc(label)+'" viewBox="0 0 '+(w*32)+' '+(h*32)+'" width="'+(w*30)+'" height="'+(h*30)+'" style="display:block;max-width:100%;height:auto;flex:none">'+cells+'</svg>';
+  }
   function render(host,options={}){
     if(!host||typeof host.setAttribute!=='function')return;
     const q=model(options),parts=[],add=s=>parts.push(s);
@@ -167,9 +197,9 @@
     add('</div>');
     if(q.history.length){
       add('<section data-net-history="true" aria-label="保存的预测与结果" style="'+css.panel+'"><h3 style="margin:0;font-size:.95rem">已记录的对照</h3><ul style="padding-left:1.25em;margin:.35rem 0 0">');
-      for(const row of q.history)add('<li data-net-history-row="true" style="'+css.p+'">'+(row.layoutNumber===undefined?'':'布局 '+row.layoutNumber+' · ')+
-        row.pair.join('、')+'：预测'+words[row.guess]+
-        (row.verdict==='conflict'?'，折后发生面位冲突。':'，折后'+words[row.verdict]+'。')+'</li>');
+      for(const row of q.history)add('<li data-net-history-row="true" style="'+css.p+'"><div style="'+css.row+'">'+historyLayout(row)+'<span data-net-history-description="true">'+
+        (row.layoutNumber===undefined?'':'布局 '+row.layoutNumber+' · ')+row.pair.join('、')+'：预测'+words[row.guess]+
+        (row.verdict==='conflict'?'，折后发生面位冲突。':'，折后'+words[row.verdict]+'。')+'</span></div></li>');
       add('</ul></section>');
     }
     add('</section>');

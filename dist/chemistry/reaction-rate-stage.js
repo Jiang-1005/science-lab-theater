@@ -234,9 +234,13 @@
       f.lineTo(X,Z-r);f.quadraticCurveTo(X,Z,X-r,Z);f.lineTo(-X+r,Z);f.quadraticCurveTo(-X,Z,-X,Z-r);
       f.lineTo(-X,-Z+r);f.quadraticCurveTo(-X,-Z,-X+r,-Z);f.closePath();return f;
     }
-    function tray(w,d,r,t,h){
+    const screwX=W*.5-.139,screwZ=D*.5-.139;
+    function tray(w,d,r,t,h,bore=0){
       const f=shape(new T.Shape(),w,d,r);
       if(t)f.holes.push(shape(new T.Path(),w-2*t,d-2*t,r-t));
+      if(bore)for(const x of [-screwX,screwX])for(const z of [-screwZ,screwZ]){
+        const hole=new T.Path();hole.absarc(x,z,bore,0,2*PI);f.holes.push(hole);
+      }
       return keep(new T.ExtrudeGeometry(f,{depth:h,bevelEnabled:false,curveSegments:9}));
     }
     function layer(p,geo,mat,y,order=0){
@@ -251,7 +255,20 @@
     const chamberGeometry=tray(W,D,.48,.113,HH),windowCap=tray(W-.012,D-.012,.474,0,.090),
       silhouette=standalone?tray(W,D,.48,0,HH):null,
       polishTrim=tray(W+.062,D+.062,.511,.130,.083),baseTrim=tray(W+.33,D+.33,.583,.252,.35),
-      capTrim=tray(W+.23,D+.23,.542,.182,.225),gasketTrim=tray(W+.09,D+.09,.510,.164,.098);
+      gasketTrim=tray(W+.09,D+.09,.510,.164,.098);
+    // The pane rises .075 above the bottom of the cap. Relieve the skirt
+    // around its edge, then compress the seal on the pane, not inside it.
+    const capSkirt=tray(W+.23,D+.23,.542,.114,.075),
+      capSeal=tray(W+.198,D+.198,.526,.166,.056),
+      capTrim=tray(W+.23,D+.23,.542,.182,.094),
+      crown=tray(W+.09,D+.09,.510,.164,.108,.024);
+    const head=new T.Shape(),socket=new T.Path();
+    head.absarc(0,0,.068,0,2*PI);
+    socket.moveTo(.020,0);
+    for(let i=1;i<6;i++)socket.lineTo(.020*Math.cos(i*PI/3),.020*Math.sin(i*PI/3));
+    socket.closePath();head.holes.push(socket);
+    const screwHead=keep(new T.ExtrudeGeometry(head,{depth:.009,curveSegments:12,
+      bevelSegments:1,bevelSize:.004,bevelThickness:.004}));
     const tokenDummy=new T.Group(),linkSpin=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),HALF),
       tokenCube=box(new T.Group(),.352,.352,.352,blue,0,0,0,.086).geometry,
       joinedCube=box(new T.Group(),.286,.286,.286,blue,0,0,0,.061).geometry,
@@ -346,11 +363,10 @@
       // the clear chamber, the corner posts and the opening stay fixed.
       const lowerGasket=layer(structure,gasketTrim,gasket,baseTop);
       lowerGasket.scale.z=(FLOOR_OUTER-baseTop)/.098;
-      layer(structure,capTrim,alu,capY);
-      // Retain the exact original crown height and support the upper trim
-      // on the existing cap, without altering the glass or screw positions.
-      const upperGasket=layer(structure,gasketTrim,bright,capTop);
-      upperGasket.scale.z=(upperTrimTop-capTop)/.098;
+      layer(structure,capSkirt,alu,capY);
+      layer(structure,capSeal,dark,capY+.075);
+      layer(structure,capTrim,alu,capY+.131);
+      layer(structure,crown,bright,capTop);
       for(const s of [-1,1])for(const r of [-1,1]){
         const x=s*(W*.5-.40),z=r*(D*.5-.367),foot=group(structure,id+'-edge-foot',x,0,z);
         box(foot,.78,.213,.668,alu,0,.091,0,.064);
@@ -358,10 +374,10 @@
         // Exterior feet seat on the glass underside; the old posts rose
         // through the sealed window and protruded into the viewing chamber.
         box(foot,.263,POST_HEIGHT,.279,pale,0,POST_BOTTOM+POST_HEIGHT*.5,0,.058);
-        // The cap screws belong on the metal rim, not above its clear opening.
-        const screwX=s*(W*.5-.164),screwZ=r*(D*.5-.164);
-        disc(structure,.099,.075,sw,screwX,Y0+HH+.318,screwZ);
-        box(structure,.104,.006,.022,fascia,screwX,Y0+HH+.356,screwZ).rotation.y=.75;
+        // Each shank reaches the cap through a bore. Its end forms the
+        // bottom of the socket; the bevel sits entirely on the curved rim.
+        disc(structure,.022,upperTrimTop-capTop,fascia,s*screwX,(capTop+upperTrimTop)/2,r*screwZ);
+        mesh(structure,screwHead,sw,s*screwX,upperTrimTop+.004,r*screwZ).rotation.x=-HALF;
       }
       const enclosure=layer(surfaces,chamberGeometry,glass,Y0,5);
       enclosure.name='chamber-volume-'+id;
@@ -643,8 +659,8 @@ bool rrPeerOccludes(){
     let w=1,h=1,pixel=0,dead=false;
     const committedTemperatureText=Object.create(null);
     function fit(s,view,showParticles){
-      const aspect=w/h;
-      if(view==='front'||view==='side'){camera.position.set(0,aim[1],38);camera.up.set(0,1,0);}
+      const aspect=w/h,comparison=view==='front'||view==='side';
+      if(comparison){camera.position.set(0,aim[1],38);camera.up.set(0,1,0);}
       else{
         const v=orbit.pose({azimuth:finite(s?.azimuth,defaults.azimuth),elevation:finite(s?.elevation,defaults.elevation)},aim,38);
         camera.position.set(...v.position);camera.up.set(...v.up);
@@ -659,10 +675,12 @@ bool rrPeerOccludes(){
       const bandW=Math.min(w*(w<500?.408:.31),212),bandH=Math.min(h*.135,bandW*.287);
       const top=w<500?12:17,bottom=Math.max(top,bandH+25);
       const visH=Math.max(h*.60,h-top-bottom),visW=Math.max(w*.86,w-(w<450?26:58)),
-        zoom=clamp(finite(s?.zoom,1),.72,2.55),
+        // The locked comparison view must fit both complete chambers. Keep
+        // the user's free-orbit close-up unchanged for the return.
+        zoom=comparison?1:clamp(finite(s?.zoom,1),.72,2.55),
         requested=Math.max((R-L)*h/(2*visW),(U-B)*h/(2*visH),3.1)/zoom,
         safe=Math.max((R-L)*h/(2*Math.max(w*.92,w-10)),(U-B)*h/(2*(visH+7)),2.55),
-        fr=s?.allowCrop===true?requested:Math.max(safe,requested),
+        fr=!comparison&&s?.allowCrop===true?requested:Math.max(safe,requested),
         X=(L+R)*.5,Y=(B+U)*.5-(bottom-top)*fr/h;
       recenter.set(m[0]*X+m[1]*Y,m[4]*X+m[5]*Y,m[8]*X+m[9]*Y);
       camera.position.add(recenter);camera.updateMatrixWorld(true);
@@ -738,14 +756,17 @@ bool rrPeerOccludes(){
     function sameSurface(a,b){
       return !!(a&&b&&a.g===b.g&&a.width===b.width&&a.height===b.height&&a.rect.every((v,i)=>v===b.rect[i]));
     }
-    function submit(signature){
+    function submit(signature,requireDraw=false){
       retirePresentation();
       const before=surface(),frame=renderer.info?.render?.frame;
       renderer.render(scene,camera);
       const after=surface(),info=renderer.info?.render;
-      if(signature&&sameSurface(before,after)&&Number.isSafeInteger(frame)&&info?.frame===frame+1&&
-        Number.isFinite(info.triangles)&&info.triangles>0)submitted={...signature,surface:after,frame:info.frame};
-      return !contextLost();
+      const presented=sameSurface(before,after)&&Number.isSafeInteger(frame)&&info?.frame===frame+1&&
+        Number.isFinite(info.triangles)&&info.triangles>0;
+      if(signature&&presented)submitted={...signature,surface:after,frame:info.frame};
+      // A held physical preview needs its own successful draw, but it is
+      // still not the normal observation used by the notebook.
+      return requireDraw?presented:!contextLost();
     }
     function hasPresented(o={}){
       const current=!!(submitted&&submitted.solution===o.solution&&submitted.camera===o.camera&&submitted.view===o.view&&
@@ -813,7 +834,7 @@ bool rrPeerOccludes(){
             if(contextLost())return false;
             // A held mechanical thumb is not a committed observation; only
             // the genuine restored normal picture can re-attest the sample.
-            try{return submit(n===null?normalSignature:null);}catch(_){return false;}
+            try{return submit(n===null?normalSignature:null,n!==null);}catch(_){return false;}
           }
           result.drag={current,currentExact,sample(px,py){
             if(closed||!same()||!Number.isFinite(px+py))return null;

@@ -352,6 +352,7 @@
     ring(ballast,.061,.0019,brass,0,.006,0,'y');
     rod(ballast,.062,.009,brass,0,.041,0);
     ring(ballast,.057,.00125,gold,0,.0464,0,'y');
+    box(ballast,.084,.0014,.032,brass,0,.0461,0,.00015).name='variable-ballast-mass-label-seat';
     face(ballast,.084,.032,massMark,0,.0469,0,true);
     for(let i=0;i<16;++i) {
       const a=TAU*i/16,x=.0626*Math.sin(a),z=.0626*Math.cos(a);

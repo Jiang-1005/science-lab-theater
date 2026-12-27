@@ -12,10 +12,10 @@ function create({T,scene,renderer,canvas,camera,document:d,wet,rear,door,mount:m
  const latch=gates.get(gate),station=h?.station,prior=m?.holder;
  if(!latch||latch.bound||!T?.Raycaster||!scene?.isScene||!camera?.isPerspectiveCamera||renderer?.domElement!==canvas||!d||!wet||wet.name!=='chemistry pavilion'||!rear||rear.parent!==wet||rear.name!=='Wet Lab rear sink and storage'||!prior||prior.parent!==wet||station?.stationObject!==prior||station.door!==door||!door?.rects?.includes(door.rearBench)||
     ['read','prepare','present','healthy','revoke'].some(k=>typeof m[k]!=='function')||['handoverReceipt','prepareRecordFrame','presentRecordFrame','retireRecordFrame','ordinary','suspend','activate','journalRows'].some(k=>typeof h[k]!=='function')||
-    !h.panel||!h.entry||!api?.support?.capture||!api?.support?.verify||!api?.owner?.create||!api?.flow?.create||!api?.flow?.rateChannel||!api?.flow?.acetateChannel||!api?.acetate?.adapter?.create||!api?.rate?.adapter?.create||
+    !h.panel||!h.entry||!api?.support?.capture||!api?.support?.verify||!api?.owner?.create||!api?.flow?.create||!api?.flow?.rateChannel||!api?.flow?.acetateChannel||!api?.acetate?.adapter?.create||!api?.rate?.adapter?.create||!api?.salt?.adapter?.create||
     [scope,authorizeChoice,closeDirectory,restoreWalker,placeDonor,pointVisible].some(fn=>typeof fn!=='function'))return null;
  const requiredBooleans=['inRoom','atSeat','focused','hidden','traveling','moving','drag','screenDrag','inspection','otherOverlay','labOpen','destinationsOpen','directoryOpen','busy'];
- const minted=new WeakSet();let tx=null,staged=null,returnedProof=null,oldDraw=null,oldDelivery=null,oldAuthority=null,dead=false,owner=null,flow=null,ac=null,r=null,foiled=false,poisonHandled=false;
+ const minted=new WeakSet();let tx=null,staged=null,returnedProof=null,oldDraw=null,oldDelivery=null,oldAuthority=null,dead=false,owner=null,flow=null,ac=null,r=null,salt=null,foiled=false,poisonHandled=false;
  function actual(){try{const s=scope();if(!s||s.renderer!==renderer||s.camera!==camera||s.scene!==scene||s.canvas!==canvas||s.door!==station.door||!point(s.position)||!Number.isFinite(s.yaw)||!Number.isFinite(s.pitch)||requiredBooleans.some(k=>typeof s[k]!=='boolean'))return null;
    const mounted=prior.parent===wet&&scene.getObjectById(prior.id)===prior&&shown(prior),cancel=d.getElementById('weak-acid-model-cancel');
    return {...s,station,holder:prior,door:station.door,atSeat:s.atSeat&&Math.hypot(s.position.x-m.view.x,s.position.z-m.view.z)<.065,
@@ -73,16 +73,17 @@ function create({T,scene,renderer,canvas,camera,document:d,wet,rear,door,mount:m
  const host={eligible,snapshot,retire,retired,restore};
  ac=api.acetate.adapter.create({T,scene,renderer,canvas,camera,document:d,table:rear,prior,bounds:door.rearBench,source:api.acetate.source,core:api.acetate.core,fitAPI:api.acetate.fit,controlAPI:api.acetate.control,scope:acScope,host:{...host,onMounted:x=>mounted('acetate',x)}});
  r=api.rate.adapter.create({T,scene,renderer,canvas,camera,document:d,wet,prior,rear,door,oldMount:m,oldHall:h,source:api.rate.source,core:api.rate.core,clockAPI:api.rate.clock,evidence:api.rate.evidence,visitAPI:api.rate.visit,scope:(c,l)=>!!donorContext(c,l),host:{...host,onMounted:x=>mounted('rate',x)},clockOptions,pointVisible:(x,y)=>pointVisible(x,y,canvas)===true});
- if(!ac||!r){ac?.dispose();r?.dispose();return null;}
- owner=api.owner.create({acetate:ac.adapter,rate:r.adapter});
+ salt=api.salt.adapter.create({T,scene,renderer,canvas,camera,document:d,wet,rear,door,prior,oldMount:m,oldHall:h,source:api.salt.source,core:api.salt.core,scope:(c,l)=>!!donorContext(c,l),host:{...host,onMounted:x=>mounted('salt',x)},pointVisible:(x,y)=>pointVisible(x,y,canvas)===true});
+ if(!ac||!r||!salt){ac?.dispose();r?.dispose();salt?.dispose();return null;}
+ owner=api.owner.create({acetate:ac.adapter,rate:r.adapter,salt:salt.adapter});
  const acBase=api.flow.acetateChannel(ac),rBase=api.flow.rateChannel(r);
- const channels={acetate:F({...acBase,action:(receipt,action)=>{if(action?.kind==='near')return ac.beginNear(receipt)?F({ok:true}):deny('near');if(action?.kind==='whole')return ac.endNear()?F({ok:true}):deny('whole');return acBase.action(receipt,action);}}),
+ const channels={salt:F({prepare:()=>salt.prepare(),present:t=>salt.present(t),read:()=>salt.read(),action:(...a)=>salt.action(...a)}),acetate:F({...acBase,action:(receipt,action)=>{if(action?.kind==='near')return ac.beginNear(receipt)?F({ok:true}):deny('near');if(action?.kind==='whole')return ac.endNear()?F({ok:true}):deny('whole');return acBase.action(receipt,action);}}),
  rate:F({...rBase,action:(kind,value)=>{if(kind!=='view')return rBase.action(kind,value);if(typeof placeRateView!=='function'||!['compare','alpha','beta'].includes(value))return deny('view-unavailable');
    const result=rBase.action(kind,value);if(!result?.ok)return result;
    if(placeRateView(value,{camera,scene,renderer,geometry:r.geometry,fit:r.fitProof,station,door})!==true){foiled=true;return deny('view-unavailable');}return result;}})};
  flow=api.flow.create({owner,channels,scope:actual,authorizeChoice:(slot,choice,s)=>!latch.killed&&authorizeChoice(slot,choice,s)===true,
   authorizeOld:granted,makeContext:(slot,s,receipt,capture)=>{if(!granted(receipt,s,capture)||!Array.isArray(s.oldRows))return null;const c=F({slot,receipt,solution:s.oldSolution,data:s.oldData,rows:s.oldRows});const actualProof=api.support.capture(physical(s));if(!actualProof)return null;returnedProof=F({context:c,physical:actualProof,holderStamp:F(holderStamp()),solution:c.solution,data:c.data,rows:c.rows,rowsJSON:JSON.stringify(c.rows)});minted.add(c);return c;},closeDirectory,verifyHandback,blockOld});
- if(!flow||typeof flow.guardOld!=='function'){ac.dispose();r.dispose();return null;}latch.bound=true;
+ if(!flow||typeof flow.guardOld!=='function'){ac.dispose();r.dispose();salt.dispose();return null;}latch.bound=true;
  // Wrap original ordinary source callbacks, preserving their exact order.
  // The caller performs the one original display.render between prepare and
  // present, then calls finishOld only at the completed walker frame boundary.
@@ -108,7 +109,7 @@ function create({T,scene,renderer,canvas,camera,document:d,wet,rear,door,mount:m
  function rateInterval(from,to,mode){if(dead||flow.snapshot().slot!=='rate')return deny('wrong-slot');const sample=flow.read();failClosed();if(!sample||sample.recordReady!==true||sample.view!=='compare'||flow.snapshot().phase!=='active')return deny('unsubmitted');return r.interval(from,to,mode);}
  function departed(){if(dead)return deny('disposed');const result=flow.departed();failClosed();if(flow.snapshot().phase==='idle')returnedProof=null;return result;}
  function dispose(){if(dead)return false;const phase=flow.snapshot().phase;if(!['idle','handback'].includes(phase))interrupt('dispose');if(owner.active()!==null||owner.blocked()||tx){suppressOld();return false;}
-   if(!r.dispose()||!ac.dispose())return false;dead=true;return true;}
+   if(!r.dispose()||!ac.dispose()||!salt.dispose())return false;dead=true;return true;}
  return F({request,interrupt,departed,prepareOld,presentOld,finishOld,beforeDraw,afterDraw,read,action,rateInterval,dispose,snapshot:()=>flow.snapshot(),blocksOld:()=>latch.killed});
 }
 return F({createGate,create});});

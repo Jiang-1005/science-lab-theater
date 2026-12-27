@@ -123,7 +123,19 @@
       return {extension:Math.exp(-d*d*80)*s*s*.266,rise:Math.exp(-d*d*101)*s*.054};
     }
     function turned(points,bend=false){
-      const n=keep(new T.LatheGeometry(points.map(([r,y])=>new T.Vector2(r,y)),112));
+      // Keep an actual straight glass ring at the pour-lip deformation
+      // datum. A single long triangle below it must not carry the bent lip
+      // into the calibrated liquid column on either face of the glass.
+      const profile=[],start=RIM-.48;
+      for(const [i,point] of points.entries()){
+        const before=points[i-1];
+        if(bend&&before&&(before[1]-start)*(point[1]-start)<0){
+          const f=(start-before[1])/(point[1]-before[1]);
+          profile.push([before[0]+(point[0]-before[0])*f,start]);
+        }
+        profile.push(point);
+      }
+      const n=keep(new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),112));
       if(bend){
         const p=n.getAttribute('position');
         for(let i=0;i<p.count;i++){
@@ -134,10 +146,68 @@
       }
       return n;
     }
-    const beaker=turned([[R,ZERO],[R,ZERO+.11],[R,RIM-.11],[R+.039,RIM-.023],[R+.101,RIM+.013],[R+.142,RIM-.036],
-      [R+.157,RIM-.105],[R+.129,RIM-.24],[R+.129,ZERO-.13],[R+.091,ZERO-.268],[R+.013,ZERO-.31],[R,ZERO]],true);
     const glassBearingY=ZERO-.349;
-    const bottom=turned([[0,glassBearingY],[R-.016,glassBearingY],[R+.095,ZERO-.236],[R+.080,ZERO-.048],[R,ZERO],[0,ZERO]]);
+    // One continuous physical cup boundary. The old lower wall and bottom
+    // occupied the same annulus: keep their true outer envelope, but not
+    // the two transparent surfaces inside the glass. The wet floor and
+    // inner wall meet at the unchanged R and ZERO.
+    const lowerR=R-.016,sideR=R+.013,sideY=ZERO-.31,
+      floorSlope=((R+.095)-lowerR)/((ZERO-.236)-glassBearingY),
+      sideSlope=((R+.091)-sideR)/((ZERO-.268)-sideY),
+      jointY=sideY+(lowerR+(sideY-glassBearingY)*floorSlope-sideR)/(sideSlope-floorSlope),
+      jointR=sideR+(jointY-sideY)*sideSlope;
+    const vesselBoundary=turned([[0,ZERO],[R,ZERO],[R,ZERO+.11],[R,RIM-.11],
+      [R+.039,RIM-.023],[R+.101,RIM+.013],[R+.142,RIM-.036],[R+.157,RIM-.105],
+      [R+.129,RIM-.24],[R+.129,ZERO-.13],[R+.091,ZERO-.268],
+      [jointR,jointY],[lowerR,glassBearingY],[0,glassBearingY]],true);
+    // Preserve the two existing physical material/draw-order regions and
+    // names. Their disjoint boundary patches form one closed solid together;
+    // neither submits a face buried in the other region.
+    const profile=vesselBoundary.parameters.points,span=profile.length-1,
+      joint=profile.findIndex(p=>p.x===jointR&&p.y===jointY),
+      boundaryP=vesselBoundary.attributes.position,boundaryUV=vesselBoundary.attributes.uv,
+      boundaryI=vesselBoundary.index,va=new T.Vector3(),vb=new T.Vector3(),vc=new T.Vector3();
+    function vesselPatch(isBottom){
+      const remap=new Map(),positions=[],uvs=[],indices=[];
+      const vertex=i=>{
+        if(!remap.has(i)){
+          remap.set(i,positions.length/3);
+          positions.push(boundaryP.getX(i),boundaryP.getY(i),boundaryP.getZ(i));
+          uvs.push(boundaryUV.getX(i),boundaryUV.getY(i));
+        }
+        return remap.get(i);
+      };
+      for(let i=0;i<boundaryI.count;i+=3){
+        const band=Math.floor(i/6)%span;
+        if((band===0||band>=joint)!==isBottom)continue;
+        const a=boundaryI.getX(i),b=boundaryI.getX(i+1),c=boundaryI.getX(i+2);
+        va.fromBufferAttribute(boundaryP,a);vb.fromBufferAttribute(boundaryP,b).sub(va);
+        vc.fromBufferAttribute(boundaryP,c).sub(va);
+        // Remove collapsed lathe apex petals. Reverse this clockwise
+        // section's triangles so the real closed boundary faces outward.
+        if(vb.cross(vc).lengthSq()<1e-20)continue;
+        indices.push(vertex(a),vertex(c),vertex(b));
+      }
+      const part=keep(new T.BufferGeometry());
+      part.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      part.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));part.setIndex(indices);
+      part.computeVertexNormals();
+      // Join the normal field across the duplicated angular seam. The two
+      // material patches keep their own sharp inner-floor contact surfaces.
+      const p=part.attributes.position,n=part.attributes.normal,groups=new Map();
+      for(let i=0;i<p.count;i++){
+        const key=[p.getX(i),p.getY(i),p.getZ(i)].map(v=>Math.round(v*1e8)).join(',');
+        const q=groups.get(key)||[];q.push(i);groups.set(key,q);
+      }
+      for(const q of groups.values())if(q.length>1){
+        const avg=new T.Vector3();
+        for(const i of q)avg.add(va.fromBufferAttribute(n,i));
+        avg.normalize();for(const i of q)n.setXYZ(i,avg.x,avg.y,avg.z);
+      }
+      n.needsUpdate=true;part.computeBoundingBox();part.computeBoundingSphere();return part;
+    }
+    const beaker=vesselPatch(false),bottom=vesselPatch(true);
+    assets.delete(vesselBoundary);vesselBoundary.dispose();
     // The circular tube misses the glass bevel. Use the flat bearing surface
     // of the glass, leaving the center open for viewing the liquid from below.
     const seatProfile=turned([[2.25,.287],[2.29,.198],[2.541,.198],[2.552,glassBearingY-.037],
@@ -175,24 +245,37 @@
     const rig=grp(scene,'boiling-instrument'),cards=owner?null:grp(scene,'beaker-temperature-captions');
     const mt=(o,m,id)=>{const q=put(o,new T.Sprite(keep(new T.SpriteMaterial({map:m,transparent:true,depthWrite:false,depthTest:false}))));
       q.name=id;q.renderOrder=105;return q;};
+    const thermoTop=THERMO_START+THERMO_HEIGHT+.075,bulbY=THERMO_START-.041,
+      gaugeAxis=.262,glassBulbRadius=.103,glassNeckRadius=.069,
+      thermometerWidth=.750,columnOffset=.154;
     function marks(reverse,isTemperature){
       return base('#fff',{map:map(151,1152,(c,w,h)=>{
-        const n=isTemperature?110:250,maxY=isTemperature?.921:.937,minY=isTemperature?.058:.072,
-          p=w*(isTemperature?(reverse?.36:.63):(reverse?.21:.79));
+        const n=isTemperature?110:250,maxY=isTemperature?.921:.937,minY=isTemperature?.058:.072;
         c.fillStyle=isTemperature?'#f2f4ea':'#e8f5e9';c.fillRect(0,0,w,h);
         c.strokeStyle='#a6c5bd';c.lineWidth=4;c.strokeRect(2,2,w-4,h-4);
-        for(let i=0;i<=n;i+=isTemperature?10:25){
-          const y=h*(maxY-(maxY-minY)*i/n),major=isTemperature?i%20===0||i===110:i%50===0,
-            end=p+(reverse?-1:1)*(isTemperature?1:-1)*w*(isTemperature?(major?.303:.153):(major?.26:.16));
-          c.beginPath();c.moveTo(p,y);c.lineTo(end,y);c.strokeStyle=major?'#395e64':'#739490';c.lineWidth=major?4.0:2.9;c.stroke();
+        for(let i=0;i<=n;i+=isTemperature?1:25){
+          const y=h*(maxY-(maxY-minY)*i/n),major=isTemperature?i%10===0:i%50===0;
+          let start,end,ink,weight;
+          if(isTemperature){
+            // Graduate the strip outside the real glass silhouette. Zero
+            // borders the wider bulb. Mirror positions only, never digits.
+            const r=i===0?glassBulbRadius:glassNeckRadius,
+              clear=w*(.5-(columnOffset+r)/thermometerWidth)-1.5,
+              inset=major?6:i%5===0?11:17;
+            start=reverse?clear:w-clear;end=reverse?inset:w-inset;
+            ink=major?'#254747':i%5===0?'#395e64':'#597371';
+            weight=major?4.2:i%5===0?3.4:2.6;
+          }else{
+            start=w*(reverse?.21:.79);end=start+(reverse?1:-1)*w*(major?.26:.16);
+            ink=major?'#395e64':'#739490';weight=major?4.0:2.9;
+          }
+          c.beginPath();c.moveTo(start,y);c.lineTo(end,y);c.strokeStyle=ink;c.lineWidth=weight;c.stroke();
           if(major)text(c,String(i),w*(isTemperature?(reverse?.72:.265):(reverse?.75:.25)),y,36,'#324f56',w*.516,digits);
         }
         text(c,isTemperature?'°C':'g',w*.493,h*.025,38,'#416a70',w*.70,digits);
       })});
     }
     const tempRulers=[marks(false,true),marks(true,true)],massRulers=[marks(false,false),marks(true,false)];
-    const thermoTop=THERMO_START+THERMO_HEIGHT+.075,bulbY=THERMO_START-.041,
-      gaugeAxis=.262,glassBulbRadius=.103,glassNeckRadius=.069;
     function bulbMeridian(radius,neck){
       const end=Math.acos(neck/radius);
       return Array.from({length:25},(_,i)=>{
@@ -248,6 +331,10 @@
         mesh(hand,airNeedle,airNeedleInk).name='barometer-needle-'+id+'-'+sideName;hands.push(hand);
         const cap=rod(head,.065,.030,steel,0,0,.093);cap.rotation.x=HALF;
       }
+      // Locate the central capsule against the rear cover with one short support.
+      // The peripheral air gap remains open; this is a teaching model, not a working aneroid mechanism.
+      const capsuleSeat=rod(casing,.075,.0375,steel,0,0,-.05325);
+      capsuleSeat.name='barometer-capsule-rear-seat-'+id;capsuleSeat.rotation.x=HALF;
       return hands;
     }
     const indexProfile=new T.Shape();
@@ -316,13 +403,26 @@
         text(c,'净功率  W',256,465,39,'#31474c',240);
       })});const faceplate=face(dial,1.58,1.58,grad,0,0,-.013);faceplate.name='heater-engraved-scale-'+id;
       const rotor=grp(dial,'heater-power-rotor-'+id,0,0,.01);
-      // Keep the original back seat and grip diameter. A lower crown lets
+      // Keep the original grip diameter. A lower crown lets
       // the far-side tip clear the knob in the horizontal bench view.
       const body0=rod(rotor,.388,.129,hard,0,0,.073);body0.rotation.x=HALF;body0.name='heater-power-hub-'+id;
       for(let j=0;j<24;j++){const a=j*TAU/24,rr=block(rotor,.027,.045,.090,pale,.38*Math.sin(a),.38*Math.cos(a),.0725);rr.rotation.z=-a;}
       const baton=block(rotor,.053,.264,.022,milk,0,.216,.144);baton.name='heater-power-index-'+id;
       mesh(rotor,readingTip,[milk,hard]).name='heater-power-reading-tip-'+id;
       for(const X of [-.827,.827])for(const Y of [-.736,.736]){const bolt=rod(dial,.034,.022,steel,X,Y,-.006);bolt.rotation.x=HALF;}
+      // The original raised grip has a deliberate running clearance from
+      // the printed plate. Carry it on a seated, genuinely bored bronze/steel
+      // collar and a short coaxial shaft; the collar is fixed and only the
+      // shaft follows the existing calibrated rotor. Nothing changes the
+      // reach, pose or angle of that knob, its pointer or the scale.
+      const powerSleeve=keep(new T.LatheGeometry([
+        [.104,-.023],[.217,-.023],[.237,-.014],[.237,.006],
+        [.217,.014],[.104,.014],[.104,-.023]
+      ].map(([r,z])=>new T.Vector2(r,z)),40));
+      const powerBore=mesh(dial,powerSleeve,ramp,0,0,0);
+      powerBore.rotation.x=HALF;powerBore.name='heater-power-spindle-bushing-'+id;
+      const powerShaft=rod(rotor,.095,.075,steel,0,0,0);
+      powerShaft.rotation.x=HALF;powerShaft.name='heater-power-spindle-'+id;
       const case0=mesh(vessel,beaker,glass);case0.name='beaker-wall-'+id;case0.renderOrder=9;
       const plate=mesh(vessel,bottom,glassFloor);plate.renderOrder=7;plate.name='clear-bottom-'+id;
       mesh(vessel,rimTube,edge).renderOrder=10;
@@ -552,11 +652,11 @@
         }
         cap.geometry=tipSurface;
       }
-      const readX=sty.out*-.154,readingNode=grp(thermo,'temperature-column-'+id),tubes=[],temperatureFaces=[];
+      const readX=-sty.out*columnOffset,readingNode=grp(thermo,'temperature-column-'+id),tubes=[],temperatureFaces=[];
       for(const sign of [-1,1]){
         // The columns face inward on opposite sides. Match each printed tick edge
         // to its column, without mirroring the glyphs on either face.
-        const p=face(thermo,.750,tempH,tempRulers[sign===sty.out?1:0],0,tempCenter,sign*.149);
+        const p=face(thermo,thermometerWidth,tempH,tempRulers[sign===sty.out?1:0],0,tempCenter,sign*.149);
         p.rotation.y=sign>0?0:PI;temperatureFaces.push(p);
         mesh(thermo,capillary,barGlass,readX,0,sign*gaugeAxis).name='temperature-capillary-glass-'+id+'-'+sign;
         // Seat the envelope on the original case, below zero and above the
@@ -864,6 +964,12 @@
         !(renderer.info?.render?.triangles>0)){paint=null;return null;}
       return s;
     }
+    // Only an intact presentation can be refreshed for a new gesture.
+    // A size, frame or context change is not a translation.
+    function originMoved(snap){
+      const s=currentSurface();
+      return !!s&&paint.q===snap&&!!paint.b&&(paint.b[0]!==s.b[0]||paint.b[1]!==s.b[1]);
+    }
     function powerGripReady(snap,focus){
       const s=currentSurface();
       return !!(s&&paint.q===snap&&paint.f===focus&&!paint.temperature&&
@@ -1088,7 +1194,7 @@
       dead=true;assets.forEach(x=>x.dispose());assets.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=old??'';
     }
-    return Object.freeze({render,destroy,observationReady,powerGripReady,powerPick,temperaturePick,massPick,temperatureReady,airPick:(x,y,q)=>powerPick(x,y,q,'',false,true)?.id||''});
+    return Object.freeze({render,destroy,observationReady,originMoved,powerGripReady,powerPick,temperaturePick,massPick,temperatureReady,airPick:(x,y,q)=>powerPick(x,y,q,'',false,true)?.id||''});
   }
   return Object.freeze({create,createApparatus,defaults,waterline,temperatureLine,pressureNeedleAngle,probeExposed,capacity:CAP,waterBase:ZERO,radius:R});
 });

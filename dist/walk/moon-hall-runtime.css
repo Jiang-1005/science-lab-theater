@@ -1,0 +1,16 @@
+/* Local native Moon hall near-read controls; host owns viewport placement.
+ * Evidence retains original geometry and data. The real camera fits measured
+ * unobstructed viewport, not the nominal CSS sizes below. */
+.moon-hall-controls{box-sizing:border-box;width:min(560px,100%);padding:8px;border:1px solid #aebdb8;border-radius:12px;background:#f5faf4;color:#294a50;box-shadow:0 3px 12px #2a4a4f20;font:500 14px/1.35 system-ui,sans-serif;min-width:0}
+.moon-hall-controls[hidden],.moon-hall-controls [hidden]{display:none!important}
+.moon-hall-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.moon-hall-actions>button,.moon-hall-actions>select,.moon-hall-actions>input{box-sizing:border-box;min-height:34px;min-width:0;border:1px solid #b8cac2;border-radius:7px;background:white;color:#294a50;font:inherit;padding:4px 7px}
+.moon-hall-actions>input{width:86px;max-width:100%;font-variant-numeric:tabular-nums}
+.moon-hall-actions>button[aria-pressed=true],.moon-hall-actions>button[aria-expanded=true]{border-color:#427a70;background:#d9eee6}
+.moon-hall-actions>button:disabled{opacity:.5}
+.moon-hall-controls [data-moon-hall=return]{margin-left:auto}
+.moon-hall-status{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px;color:#395b59;font-size:12px}
+.moon-hall-controls[data-moon-presented=false] .moon-hall-status{color:#925628}
+.moon-hall-evidence{overflow:auto;max-height:218px;margin-top:5px;padding-top:4px;border-top:1px solid #d3e2db;overscroll-behavior:contain}
+.moon-hall-evidence [data-moon-earth-view]{width:min(100%,200px);height:auto}
+@media(max-width:650px){.moon-hall-controls{width:100%;padding:5px;font-size:12px}.moon-hall-actions{gap:3px}.moon-hall-actions>button,.moon-hall-actions>input,.moon-hall-actions>select{min-height:32px;padding:3px 5px}.moon-hall-actions>input{width:74px}.moon-hall-evidence{max-height:122px}.moon-hall-evidence [data-moon-earth-view]{width:min(100%,146px)}}

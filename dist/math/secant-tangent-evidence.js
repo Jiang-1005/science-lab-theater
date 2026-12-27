@@ -101,6 +101,18 @@
       groups.set(s.key,entries);
       return Object.freeze({ok:true,entry,entries});
     }
+    // A removal names an existing immutable entry in this exact ledger, not
+    // a reconstructed value or a row belonging to another function/base.
+    function remove(solution,entry){
+      const s=checkSource(solution);
+      if(!s)return false;
+      const old=groups.get(s.key)??empty;
+      const i=old.indexOf(entry);
+      if(i<0)return false;
+      const entries=Object.freeze(old.filter(v=>v!==entry));
+      if(entries.length)groups.set(s.key,entries);else groups.delete(s.key);
+      return true;
+    }
     function clear(solution){
       if(solution===undefined){const count=getRecords().length;groups.clear();return count;}
       const s=checkSource(solution);
@@ -110,7 +122,7 @@
     function renderStore(host,opts={}){
       return render(host,{...opts,records:getRecords(opts.solution)});
     }
-    return Object.freeze({record,getRecords,clear,render:renderStore});
+    return Object.freeze({record,getRecords,remove,clear,render:renderStore});
   }
 
   const textLine='margin:4px 0 0;line-height:1.5;color:'+color.quiet;
@@ -134,7 +146,7 @@
       '<span style="padding:0 .15em .05em;border-bottom:1.3px solid currentColor">'+esc(n)+'</span>'+
       '<span style="padding:.06em .15em 0">'+esc(d)+'</span></span></span>';
   }
-  function column(q,kind){
+  function column(q,kind,interactiveReplay){
     const values=q.groups[kind],tone=color[kind],left=kind==='left';
     const label=left?'左侧 · h < 0':'右侧 · h > 0',scope='scope="col"';
     const header='<strong style="color:'+tone+'">'+esc(label)+'</strong>';
@@ -142,10 +154,13 @@
       '<p style="'+textLine+';font-size:.88em">还没留'+(left?'左':'右')+'侧割线。</p></div>';
     const rows=values.map((r,i)=>{
       const nearest=i===values.length-1,align='padding:4px;border-top:1px solid #e1ebf0;vertical-align:middle';
+      const value=display(r.h),replay=interactiveReplay?
+        '<button type="button" data-secant-evidence-replay="'+esc(r.h.exact)+'" aria-label="回看已记录的间距 '+esc(r.h.exact)+'" title="回看这次割线，不新增记录" style="font:inherit;color:inherit;background:transparent;border:0;min-height:0;margin:0;padding:2px;max-width:100%;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">'+value+'</button>':value;
       return '<tr data-secant-evidence-h="'+esc(r.h.exact)+'" data-secant-evidence-slope="'+esc(r.slope.exact)+
         '" data-secant-evidence-nearest="'+String(nearest)+'"'+(r.displayCoincident?' data-secant-evidence-close-points="true"':'')+
         (nearest?' style="background:'+(left?'#ecf6fc':'#faf2ea')+';font-weight:760"':'')+'><td style="'+align+'">'+
-        display(r.h)+(r.displayCoincident?'<small style="color:'+color.quiet+';display:block">图上难分</small>':'')+'</td>'+
+        replay+(interactiveReplay?'<button type="button" data-secant-evidence-remove="'+esc(r.h.exact)+'" aria-label="删除间距 '+esc(r.h.exact)+' 的这条割线记录" title="仅删除这条记录，不改变图" style="font:inherit;font-size:.85em;min-width:28px;min-height:28px;margin:0 0 0 3px;padding:1px 3px;border:1px solid #cbdfe7;border-radius:5px;background:#fff;color:#466576;cursor:pointer">删</button>':'')+
+        (r.displayCoincident?'<small style="color:'+color.quiet+';display:block">图上难分</small>':'')+'</td>'+
         '<td style="'+align+';text-align:right">'+display(r.slope)+'</td></tr>';
     }).join('');
     return '<div data-secant-evidence-side="'+kind+'" data-secant-evidence-count="'+values.length+'" style="'+paper+'">'+header+
@@ -168,14 +183,14 @@
       heading+'<p style="'+textLine+'">'+verdict+'</p>'+
       (q.showMethod?'<p data-secant-theory-method="true" style="'+textLine+'">'+method+'</p>':'')+'</div>';
   }
-  function markup(q){
+  function markup(q,interactiveReplay){
     if(!q.ok)return '<p role="status" data-secant-evidence="invalid">还没有可记录的割线数据。</p>';
     return '<section aria-label="亲手记录的两侧割线" data-secant-evidence="'+(q.theory?'revealed':'unrevealed')+
       '" data-secant-evidence-total="'+q.count+'" style="color:'+color.ink+';font-size:clamp(13px,2.2vw,15px);line-height:1.42">'+
       '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 13px;margin:0 0 7px"><strong>'+
       name[q.kind]+' · a = '+display(q.a,'data-secant-evidence-a="'+esc(q.a.exact)+'"')+'</strong><span style="font-size:.8em;color:'+color.quiet+
       '">每侧按离 0 从远到近</span></div>'+
-      '<div style="'+grid+'">'+column(q,'left')+column(q,'right')+'</div>'+
+      '<div style="'+grid+'">'+column(q,'left',interactiveReplay)+column(q,'right',interactiveReplay)+'</div>'+
       (!q.validSecant?'<p data-secant-evidence-no-secant="true" style="'+textLine+'">h = 0，两点重合，没有这条割线，不记一笔。</p>':'')+
       '<p data-secant-evidence-limit="true" style="'+textLine+';font-size:.87em">'+
       (q.count?'只列你留下的样本。有限次读数能帮助猜想，不能用来证明极限。':'取几个负 h 和正 h，亲手记下割线，再看两侧。')+'</p>'+
@@ -184,7 +199,7 @@
   function render(host,opts){
     const q=model(opts);
     if(!host||typeof host.setAttribute!=='function')return q;
-    const html=markup(q);
+    const html=markup(q,opts?.interactiveReplay===true);
     if(cache.get(host)!==html){host.innerHTML=html;cache.set(host,html);}
     return q;
   }

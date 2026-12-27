@@ -32,6 +32,7 @@ function mount(opts){
    }
    const next=framing==='near'?'看整板':!isFront()?'回整板':framing==='full'?'回课堂':read()?.selected?'放大色条':'看整板';
    copy(home,next);home.hidden=!isModel;
+   opts.flatFraming?.();
  }
  function cancel(){
    const was=!!drag||!!touchPair||pointers.size>0;
@@ -43,7 +44,7 @@ function mount(opts){
  }
  function fallback(canReturn=true){
    cancel();deferredStart=false;ready=false;show=false;frame=null;if(paintJob)g.cancelAnimationFrame(paintJob);paintJob=0;
-   setMode(false);toggle.hidden=!canReturn||lost;home.hidden=true;
+   setMode(false);toggle.hidden=!canReturn||lost;
    if(g.document.activeElement===canvas)toggle.hidden?opts.picker?.focus?.({preventScroll:true}):toggle.focus?.({preventScroll:true});
  }
  function requestDraw(){if(!deferredStart&&!paintJob&&inLesson()&&model)paintJob=g.requestAnimationFrame(()=>{paintJob=0;draw();});}
@@ -123,8 +124,22 @@ function mount(opts){
    // Pole crossing uses the current basis rather than clamping to an artificial hemisphere.
    const inside=framing!=='full'&&fitBox,hh=inside?fitBox.hh:.695,hw=inside?fitBox.hw:.815;
    const half=Math.max(hh,hw/(w/h)),distance=half/Math.tan(34*Math.PI/360)/zoom;
+   // Front comparison: a 16 mm strip sits above the printed grid. Move the
+   // eye back and lengthen this same lens, keeping scale at the board plane.
+   // At either horizontal edge, (w/2)*.016/(2*w*.016) is .25 CSS px.
+   // Blend inverse distance back to the ordinary lens by 20 degrees.
+   const u=framing==='lesson'?clamp(Math.hypot(Math.sin(yaw/2),Math.sin(pitch/2))/Math.sin(Math.PI/18),0,1):1;
+   const normal=distance/(distance+2*w*.016),mix=u*u*(3-2*u);
+   cam.zoom=1/(normal+(1-normal)*mix);
+   const retreat=distance*(cam.zoom-1);
+   cam.near=.025+retreat;cam.far=15+retreat;
+   // The posts and braces share one rear metal finish. A grazing post side
+   // can bleed through the board at MSAA sample edges. Bias only this rear
+   // material by half the local depth slope while the lens is lengthened.
+   const rear=model.view().posts?.[0]?.material;
+   if(rear){rear.polygonOffset=u<1;rear.polygonOffsetFactor=.5;}
    cam.aspect=w/h;cam.quaternion.setFromEuler(new T.Euler(pitch,yaw,0,'YXZ'));
-   const target=reference().add(pan);cam.position.copy(V(0,0,distance).applyQuaternion(cam.quaternion).add(target));cam.updateMatrixWorld(true);cam.updateProjectionMatrix();
+   const target=reference().add(pan);cam.position.copy(V(0,0,distance+retreat).applyQuaternion(cam.quaternion).add(target));cam.updateMatrixWorld(true);cam.updateProjectionMatrix();
  }
  // Near observation belongs to this selected strip's actual body/ink
  // and the aperture it was framed against, not merely to a UI label.
@@ -400,7 +415,7 @@ function mount(opts){
    if(e.key==='['||e.key===']'){if(cycle(e.key==='['?-1:1))e.preventDefault();return;}
    if(onKey(e.key))e.preventDefault();
  });
- listen(home,'click',()=>{if(framing==='near'||!isFront())goView('full');else if(framing==='full')returnNormal();
+ listen(home,'click',()=>{if(!inLesson()||canvas.hidden)return;if(framing==='near'||!isFront())goView('full');else if(framing==='full')returnNormal();
    else if(read()?.selected)magnifyStrip();else goView('full');if(show)canvas.focus?.({preventScroll:true});});
  listen(toggle,'click',()=>{if(lost)return;if(show){fallback(true);opts.picker?.focus?.({preventScroll:true});return;}
   canvas.hidden=false;show=true;setMode(true);if(draw())canvas.focus?.({preventScroll:true});});

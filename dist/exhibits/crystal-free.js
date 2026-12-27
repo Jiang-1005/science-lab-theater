@@ -192,7 +192,7 @@ function visible(){
  $('studio-plan')?.toggleAttribute('hidden',!!scene||!inspect);
  for(const id of ['crystal-yaw','crystal-pitch','crystal-front','home'])$(id).disabled=!scene;
  pressed('crystal-front',view==='front');
- vp.setAttribute('aria-label',scene?(view==='front'?'晶胞正视图。按方向键返回自由旋转。':'晶胞三维观察。拖动空白处或用方向键旋转。'):'晶胞固定投影。计数与参数仍然可用。');
+ vp.setAttribute('aria-label',scene?(view==='front'?'晶胞正视图。按方向键返回自由旋转。':'晶胞三维观察。拖动空白处或用方向键旋转；聚焦后滚轮或加减键缩放，Home复位。'):'晶胞固定投影。计数与参数仍然可用。');
  if(sharing&&r.fraction.denominator>1&&scene){
    vp.setAttribute('aria-label',vp.getAttribute('aria-label')+' 拖动球块可分合；按左、右方括号逐次合拢、分开。');
    vp.setAttribute('aria-keyshortcuts','[ ]');
@@ -200,7 +200,7 @@ function visible(){
  vp.tabIndex=scene?0:-1;
  if($('crystal-view-hint'))text('crystal-view-hint',scene?inspect?.mode==='slice'?view==='front'?inspect.axis==='z'?'正对截面，转到斜视可拖截面夹':'沿 '+inspect.axis.toUpperCase()+' 轴拖紫色截面夹':'沿晶轴拖紫色截面夹 · 拖空白处转向':sharing&&r.fraction.denominator>1?'拖球块分合 · [ ] 微调 · 拖空白处转向': '拖动或按方向键旋转 · 视角不改计数':'固定投影 · 可继续读计数');
  vp.dataset.sliceAxis=scene&&inspect?.mode==='slice'?inspect.axis:'';vp.dataset.free=String(!!scene&&view==='orbit');const d=n=>((Math.round(n)%360)+360)%360;
- text('crystal-turn',!scene?'二维示意（没有三维交互）':view==='front'?'正视':d(camera.azimuth)+'° · 竖转 '+d(camera.elevation)+'°');
+ text('crystal-turn',!scene?'二维示意（没有三维交互）':view==='front'?'正视':d(camera.azimuth)+'° · 竖转 '+d(camera.elevation)+'°'+(camera.zoom===1?'':' · '+camera.zoom.toFixed(2)+'×'));
  queue();
 }
 function queue(){if(!frame)frame=requestAnimationFrame(paint);}
@@ -210,7 +210,7 @@ function paint(){
  if(scene){
   const active=scene;
   try{
-   const accepted=active.render({solution,layout:neighbor,camera,view,mode:inspection?'whole':mode,phase,focus:inspection||inspector?.full()?'all':parts[phase],siteId:solution.samples[parts[phase]],
+   const accepted=active.render({solution,layout:neighbor,camera:view==='front'?{...camera,zoom:1}:camera,view,mode:inspection?'whole':mode,phase,focus:inspection||inspector?.full()?'all':parts[phase],siteId:solution.samples[parts[phase]],
     expansion:expanding,ballScale:cfg.size/100,colors,showLabels:!inspection,inspection});
    if(scene!==active)return;
    if(accepted===true){retriedView=false;paintSerial++;return;}
@@ -260,6 +260,12 @@ function go(n){
 }
 function goHome(){stopPointer();view='orbit';camera={...startCamera};visible();}
 function turn(a,b){if(pointer?.owner)stopPointer();view='orbit';camera=B.turn(camera,a,b);visible();}
+// Use the existing orthographic magnification only for deliberate free observation.
+const zoomReady=()=>!!scene&&view==='orbit'&&!pointer&&document.activeElement===vp&&!document.hidden&&!world.hidden&&!$('dialog').open&&!scene.contextLost?.()&&world.clientWidth>=30&&world.clientHeight>=30;
+function observeZoom(factor){
+ const zoom=Math.round(Math.max(.60,Math.min(2.3,camera.zoom*factor))*1e6)/1e6;
+ if(zoom!==camera.zoom){camera={...camera,zoom};visible();}
+}
 function syncParams(){
  $('crystal-kind').value=solution.structure;$('crystal-a').value=solution.aExact;$('crystal-neighbors').value=neighbor==='block'?'2':'1';
  $('crystal-a').removeAttribute('aria-invalid');committed();paramsDirty=false;
@@ -465,9 +471,18 @@ document.addEventListener('visibilitychange',()=>{
  else if(heldScene&&!heldScene.contextLost?.()){retriedView=true;restoreView();}
  else if(scene)queue();
 });
+vp.addEventListener('wheel',e=>{
+ if(!zoomReady()||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!Number.isFinite(e.deltaY)||!e.deltaY)return;
+ const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?world.clientHeight:1);
+ e.preventDefault();observeZoom(Math.exp(-Math.max(-145,Math.min(145,delta))*.0018));
+},{passive:false});
 vp.addEventListener('keydown',e=>{
+ const held=!!pointer;
  if(pointer?.coordPick||pointer?.slice||pointer?.owner||pointer?.pairTool){stopPointer();if(e.key==='Escape'){e.preventDefault();return;}}
  if(!scene||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(['+','=','-'].includes(e.key)){
+   if(!held&&zoomReady()){observeZoom(e.key==='-'?1/1.12:1.12);e.preventDefault();e.stopPropagation();}return;
+ }
  if((e.key==='['||e.key===']')&&mode==='share'&&group()?.fraction.denominator>1&&!frame&&!anim&&
    !paramsDirty&&!document.hidden&&!world.hidden&&!$('dialog').open&&!scene.contextLost?.()&&world.clientWidth>=30&&world.clientHeight>=30){
    const increment=e.key===']'?.1:-.1;

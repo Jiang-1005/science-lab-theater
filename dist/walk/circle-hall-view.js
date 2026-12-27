@@ -105,6 +105,35 @@ function currentDiameter(T,claim,state,dom){
  return null;
 }
 
+// A capped low eye is in the real open bay only if it is outside
+// both individually mounted support rails. Keep its y on the original
+// tabletop clearance, not above the original wheel/contact surface.
+// The short free side is determined in the actual rectangular member's
+// own coordinates; no union of unrelated solids or hidden table.
+function clearLowEye(T,stage,eye,axisOfView){
+ const group=stage.root?.getObjectByName('actual 8mm seated support rails');if(!group?.visible)return eye;
+ group.updateWorldMatrix(true,true);
+ const rails=group.children.filter(o=>o.visible&&o.isMesh&&o.name==='raised support under original track feet'&&o.geometry?.type==='BoxGeometry')
+   .map(o=>{if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();return {o,box:o.geometry.boundingBox};});
+ const obstacles=rails.filter(({o,box})=>box?.containsPoint(o.worldToLocal(eye.clone())));
+ if(!obstacles.length)return eye;
+ const candidates=[];
+ for(const {o,box} of obstacles){
+   const local=o.worldToLocal(eye.clone()),scale=o.getWorldScale(new T.Vector3());
+   if(!(scale.x>0&&scale.z>0))return null;
+   const clear=.0012;
+   for(const [axis,n] of [['x',box.min.x-clear/scale.x],['x',box.max.x+clear/scale.x],['z',box.min.z-clear/scale.z],['z',box.max.z+clear/scale.z]]){
+     const candidate=local.clone();candidate[axis]=n;
+     const p=o.localToWorld(candidate);
+     // Parallel rays may keep their screen mapping, but never move
+     // the clipping plane toward the apparatus (new cut-through).
+     if(p.clone().sub(eye).dot(axisOfView)>=-1e-12&&Math.abs(p.y-eye.y)<=1e-9&&!rails.some(({o,box})=>box?.containsPoint(o.worldToLocal(p.clone()))))candidates.push(p);
+   }
+ }
+ candidates.sort((a,b)=>a.distanceToSquared(eye)-b.distanceToSquared(eye));
+ return candidates[0]??null;
+}
+
 function makeView(T,stage,state,w,h,opts=DEFAULT){
  if(!T?.OrthographicCamera||!stage?.app?.root||!state?.q?.ok||![w,h].every(Number.isFinite)||w<=0||h<=0)return null;
  let mode=modes.includes(opts.mode)?opts.mode:'wheel';
@@ -145,7 +174,13 @@ function makeView(T,stage,state,w,h,opts=DEFAULT){
  }
  if(!(dist>(lower?.006:.05)&&Number.isFinite(dist)))return null;
  const cam=new T.OrthographicCamera(-1,1,1,-1,lower?.0008:.012,10);
- cam.position.copy(aim).addScaledVector(axis,dist);cam.up.copy(up);cam.lookAt(aim);cam.updateMatrixWorld(true);
+ cam.position.copy(aim).addScaledVector(axis,dist);const originalEye=cam.position.clone(),clearEye=lower?clearLowEye(T,stage,originalEye,axis):originalEye;
+ if(!clearEye)return null;
+ cam.position.copy(clearEye);cam.up.copy(up);
+ // Orthographic lines remain parallel to the original requested angle.
+ // Refit the same actual model points from the newly clear eye, without
+ // introducing apparent wheel-size, ruler or mathematical changes.
+ cam.lookAt(clearEye===originalEye?aim:cam.position.clone().addScaledVector(axis,-1));cam.updateMatrixWorld(true);
  const coords=points.map(p=>p.clone().applyMatrix4(cam.matrixWorldInverse));if(!lower&&coords.some(p=>p.z>=-cam.near))return null;
  const minX=Math.min(...coords.map(p=>p.x)),maxX=Math.max(...coords.map(p=>p.x)),minY=Math.min(...coords.map(p=>p.y)),maxY=Math.max(...coords.map(p=>p.y));
  // Fit into the authored visible teaching slot, then allow existing wheel

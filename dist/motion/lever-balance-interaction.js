@@ -70,7 +70,9 @@
     function reset(){
       if(dead||!currentMode())return false;
       cancel(false);
-      return setCamera({...home});
+      const changed=setCamera({...home});
+      options.onReset?.();
+      return changed;
     }
     function capture(id){
       try{
@@ -280,7 +282,7 @@
         else canvas.tabIndex=oldTabIndex;
       }
     }
-    return Object.freeze({cancel,destroy,turn,zoomBy,reset});
+    return Object.freeze({cancel,destroy,turn,zoomBy,reset,hasPointers:()=>pointers.size>0});
   }
   return Object.freeze({mount,defaults,zoomRange:Object.freeze([minZoom,maxZoom])});
 });

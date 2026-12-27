@@ -712,16 +712,36 @@
     renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
     if(renderer.shadowMap)renderer.shadowMap.enabled=false;
     const oldBg=canvas.style?.background;if(canvas.style)canvas.style.background='radial-gradient(ellipse at 47% 40%,#fffdf3 5%,#f5f6eb 52%,#e6eee7 100%)';
-    const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.015,100), owned=new Set(), keep=o=>(owned.add(o),o);
+    const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.015,100);
+    return assemble(T,O,C,{scene,cam,renderer,canvas,oldBg,hasCavalMask,standalone:true});
+  }
+  // The hall owns the world, camera, lighting and the only renderer.
+  // This is the same teaching specimen, with no independent surface receipt.
+  // The current hall renderer has no stencil buffer; use the original
+  // no-stencil route variant and never claim equivalent occluded dashes.
+  function buildInHall(T,parent,{Core:C=root.CirculationCore,Orbit:O=root.BuoyancyOrbit}={}){
+    if(!T?.Group||!parent?.isObject3D||!O?.pose||!C?.route||!C?.edges||
+       C.route.some(id=>!ANCHORS[id])||C.edges.some(e=>!WAY[e.id]))return null;
+    const scene=new T.Group();scene.name='circulation-mounted-apparatus';
+    // Do not expose the unprepared group of all possible routes to the hall.
+    scene.visible=false;parent.add(scene);
+    try{
+      return assemble(T,O,C,{scene,cam:null,renderer:null,canvas:null,oldBg:null,hasCavalMask:false,standalone:false});
+    }catch(error){scene.removeFromParent();throw error;}
+  }
+  function assemble(T,O,C,{scene,cam,renderer,canvas,oldBg,hasCavalMask,standalone}){
+    const owned=new Set(),keep=o=>(owned.add(o),o);
     const S=(color,options={})=>keep(new T.MeshStandardMaterial({color,roughness:.48,metalness:0,...options}));
     const B=(color,options={})=>keep(new T.MeshBasicMaterial({color,...options}));
     const mesh=(n,g,m,parent=scene)=>{
       const o=new T.Mesh(g,m);o.name=n;parent.add(o);return o;};
     const grp=(n,parent=scene)=>{const g=new T.Group();g.name=n;parent.add(g);return g;};
     const V=a=>new T.Vector3(...a), Y=new T.Vector3(0,1,0);
-    scene.add(new T.HemisphereLight(0xf7fbf5,0x8eaa9f,.96));
-    for(const [color,w,x,y,z] of [[0xffefdc,2.10,-7,13,10],[0xe3f6ff,1.04,9,6,-11],[0xfff5ed,.56,8,-5,6]]){
-      const light=new T.DirectionalLight(color,w);light.position.set(x,y,z);scene.add(light);
+    if(standalone){
+      scene.add(new T.HemisphereLight(0xf7fbf5,0x8eaa9f,.96));
+      for(const [color,w,x,y,z] of [[0xffefdc,2.10,-7,13,10],[0xe3f6ff,1.04,9,6,-11],[0xfff5ed,.56,8,-5,6]]){
+        const light=new T.DirectionalLight(color,w);light.position.set(x,y,z);scene.add(light);
+      }
     }
     const model=grp('circulation-teaching-model'), hart=grp('integral-myocardium',model), nodes=grp('core-node-anchors',model);
     const course=grp('ordered-circulation-edges',model), roots=grp('anatomic-vessel-roots',model),
@@ -735,7 +755,7 @@
     const cavalContextMaterials=[];let fourCavaSeat=null;
     const mats=[S(0xffffff,{vertexColors:true,...cavalDepth(0)}),S(0xffffff,{vertexColors:true,roughness:.67,...cavalDepth(0)}),
       S(0xffffff,{vertexColors:true,roughness:.78,...cavalDepth(0)})];
-    const shells={};let buildTissue=null,chamberBounds=null;
+    const shells={};let buildTissue=null,chamberBounds=null,windowWitness=null;
     function ensureShell(k) {
       if(shells[k])return shells[k];
       if(k!=='aortic-window')buildTissue ||= tissue(T);
@@ -759,6 +779,15 @@
       geometry.forEach((g,i)=>{
         if(!g)return;keep(g);const m=mesh(['myocardium-outer-surface','lumen-interior-wall','real-section-tissue'][i],g,mats[i],rig);
         m.userData={structure:'myocardium',part:i,physical:true};
+        if(standalone&&k==='section')m.onAfterRender=(display,world,eye,geo,material)=>{
+          const f=windowWitness,count=geo?.index?.count??geo?.attributes?.position?.count;
+          if(!f||f.painted||display!==renderer||world!==scene||eye!==cam||f.subject!==model.userData||geo!==m.geometry||material!==m.material||
+             !m.visible||!rig.visible||material?.visible===false||material?.colorWrite===false||!(material?.opacity>0)||
+             !(count>0)||geo.drawRange.start!==0||geo.drawRange.count<count)return;
+          const gl=display.getContext?.(),mask=gl?.getParameter?.(gl.COLOR_WRITEMASK);
+          if(display.getRenderTarget?.()!=null||display.getScissorTest?.()===true||mask&&(!mask[0]||!mask[1]||!mask[2]||!mask[3]))return;
+          f.painted=true;
+        };
         if(k==='section'||focused)valveIndex(g); // Prepare once while building this exact shell, not on the teacher's first tap.
       });
       if(shells.section&&shells.exterior)buildTissue=null;
@@ -794,7 +823,7 @@
       a.userData={id:d.id,label:d.label,type:d.type,side:d.side,oxygen:d.oxygen};return [d.id,a];
     }));
     CirculationLungs.mount(T,lung,{mesh,keep});
-    const cluster=grp('representative-body-tissue',body);
+    const cluster=grp('representative-body-tissue',body);let bodyPoints=null;
     // Keep the solid tissue sample and its support next to, not inside,
     // the schematic capillary. Cant the intact bed outward so its entire
     // cutaway clears the arterial/venous bend from front, back and below.
@@ -1048,6 +1077,30 @@
       }
       const g=new T.TubeGeometry(sampled,sections,r,sides,false);
       const p=g.attributes.position,n=g.attributes.normal,turn=new T.Quaternion(),offset=new T.Vector3();
+      if(tightReturn){
+        // The already refined superior turn still folds across itself.
+        // Rotate only its local aperture frames toward an arc-symmetric
+        // chord. Preserve each centre, radius, angular phase and the
+        // original welded end rings (seated below without modification).
+        const apex=atArc(63),length=path.getLength(),half=r*.85/length,reach=r*2.6;
+        for(let row=1;row<sections;row++){
+          const u=atArc(row),d=Math.abs(u-apex)*length;
+          if(d>=reach)continue;
+          const nominal=g.tangents[row],centre=path.getPointAt(u),
+            chord=path.getPointAt(clamp(u+half,0,1)).sub(path.getPointAt(clamp(u-half,0,1))).normalize(),
+            weight=1-T.MathUtils.smoothstep(d,r*.8,reach);
+          if(chord.dot(nominal)<=0||weight<=0)continue;
+          const tangent=nominal.clone().lerp(chord,weight).normalize();
+          turn.setFromUnitVectors(nominal,tangent);
+          for(let j=0;j<=sides;j++){
+            const i=row*(sides+1)+j;
+            offset.fromBufferAttribute(p,i).sub(centre).applyQuaternion(turn).add(centre);
+            p.setXYZ(i,offset.x,offset.y,offset.z);
+            offset.fromBufferAttribute(n,i).applyQuaternion(turn).normalize();
+            n.setXYZ(i,offset.x,offset.y,offset.z);
+          }
+        }
+      }
       for(const [id,end] of [[e.from,false],[e.to,true]]){
         const weld=joins.get(id);if(!weld)continue;
         const rows=Math.max(3,Math.min(9,Math.ceil(.24*sections/path.getLength())));
@@ -1242,7 +1295,7 @@
     const pulseGeo=keep(new T.TorusGeometry(outlineRadius,outlineWire,8,32)),
       pulse=mesh('track-outline',pulseGeo,B(0xf9f0c8,{depthWrite:false,side:T.DoubleSide}),markerGroup);
     for(const n of [token,arrow,pulse])n.renderOrder=2;
-    const lab={};for(const id of C.route){
+    const lab={};for(const id of standalone?C.route:[]){
       if(!root.document?.createElement)continue;
       const c=root.document.createElement('canvas');c.width=260;c.height=86;const ctx=c.getContext?.('2d');if(!ctx)continue;
       ctx.fillStyle='#fffaf0';ctx.strokeStyle='#e3dbc9';ctx.lineWidth=4;ctx.beginPath();
@@ -1269,7 +1322,7 @@
     const aorticRoute=traces[AORTIC]?.path.getSpacedPoints(64),
       aorticExit=traces['aorta:bodyCapillaries']?.path.getSpacedPoints(64),
       ventricle=V(CAVITIES.leftVentricle[0]);
-    let w=0,h=0,dpr=0,drawn=false,destroyed=false,labelKey='',presented=null;
+    let w=0,h=0,dpr=0,drawn=false,destroyed=false,labelKey='',presented=null,sharedPrepared=false,sharedMounted=false;
     function rect(){
       const r=canvas.getBoundingClientRect?.();
       const W=typeof canvas.clientWidth==='number'?canvas.clientWidth:finite(r?.width,0),H=typeof canvas.clientHeight==='number'?canvas.clientHeight:finite(r?.height,0);
@@ -1298,17 +1351,18 @@
          !q.world.equals(cam.matrixWorld)||!q.lens.equals(cam.projectionMatrix)||q.model!==model.userData)return retirePresentation();
       return true;
     }
-    function submitFrame(){
+    function submitFrame(checkWindow=false){
       retirePresentation();
       const before=frameSurface(),subject=model.userData;
       if(!before)return false;
       cam.updateMatrixWorld(true);
       const world=cam.matrixWorld.clone(),lens=cam.projectionMatrix.clone();
-      renderer.render(scene,cam);
+      const witness=checkWindow?{subject,painted:false}:null;windowWitness=witness;
+      try{renderer.render(scene,cam);}finally{windowWitness=null;}
       const after=frameSurface();
       if(!sameSurface(before,after)||!(after.frame>before.frame&&after.triangles>0)||
          subject!==model.userData||!world.equals(cam.matrixWorld)||!lens.equals(cam.projectionMatrix))return false;
-      presented={surface:after,world,lens,model:subject};valvePaintEpoch++;drawn=true;return true;
+      presented={surface:after,world,lens,model:subject,windowPainted:!!witness?.painted};valvePaintEpoch++;drawn=true;return true;
     }
     function focusRoot(){
       if(windowVessel||!aorticMouth)return windowVessel;
@@ -1373,7 +1427,7 @@
         tmp.set(x-target[0],y-target[1],z-target[2]);
         hu=Math.max(hu,Math.abs(tmp.dot(u)));hv=Math.max(hv,Math.abs(tmp.dot(v)));
       }
-      let half=Math.max(hv,hu/ratio)*1.12/zoom, shift=0;
+      let half=Math.max(hv,hu/ratio)*1.12/zoom, shift=0,lateralShift=0,bodyLabelShift='';
       if(!chambers&&zoom>=1.5&&p.H>112&&o.aorticFocus&&aorticMouth&&aorticRoute&&aorticExit){
         const towardViewer=new T.Vector3().setFromMatrixColumn(cam.matrixWorld,2),
           gain=T.MathUtils.smoothstep(towardViewer.z,.04,.42)*
@@ -1408,7 +1462,111 @@
           }
         }
       }
-      cam.left=-half*ratio;cam.right=half*ratio;cam.top=shift+half;cam.bottom=shift-half;cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+      // An explicitly chosen systemic return at higher magnification must
+      // keep its real tissue bed in view, not magnify an empty heart-centred window.
+      // Shift only the orthographic window, keeping the requested scale,
+      // original camera direction and as much of the previous route as fits.
+      if(mode==='section'&&o.bodyFocus&&q.activeInView&&q.edge.id===CAVA_RETURN&&zoom>=1.5){
+        const points=(node,out)=>{
+          const pos=node.geometry.attributes.position;node.updateWorldMatrix(true,false);
+          for(let i=0;i<pos.count;i++)out.push(new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(node.matrixWorld));
+        };
+        if(!bodyPoints){bodyPoints=[];cluster.traverse(n=>{if(n.isMesh)points(n,bodyPoints);});}
+        const footprint=vertices=>{
+          const b=[Infinity,-Infinity,Infinity,-Infinity];
+          for(const point of vertices){tmp.copy(point).sub(camTarget);const x=tmp.dot(u),y=tmp.dot(v);
+            b[0]=Math.min(b[0],x);b[1]=Math.max(b[1],x);b[2]=Math.min(b[2],y);b[3]=Math.max(b[3],y);}
+          return b;
+        };
+        const tissue=footprint(bodyPoints),xHalf=half*ratio,yHalf=half,limits=[-Infinity,Infinity,-Infinity,Infinity];
+        // A paused marker can be far along the same return. Keep every
+        // originally on-screen part of the real tracer, including the tip.
+        // If both physical footprints cannot fit at this magnification,
+        // leave the previous view unchanged rather than lose the trace.
+        for(const node of markerGroup.children){
+          if(!node.isMesh||!node.visible)continue;
+          const vertices=[];points(node,vertices);const [l,r,b,t]=footprint(vertices);
+          if(l>xHalf||r<-xHalf||b>yHalf||t<-yHalf)continue;
+          limits[0]=Math.max(limits[0],Math.min(r,xHalf)-xHalf);
+          limits[1]=Math.min(limits[1],Math.max(l,-xHalf)+xHalf);
+          limits[2]=Math.max(limits[2],Math.min(t,yHalf)-yHalf);
+          limits[3]=Math.min(limits[3],Math.max(b,-yHalf)+yHalf);
+        }
+        const fitAxis=(lo,hi,extent,a,b,fill)=>{
+          const from=Math.max(a,hi-fill*extent),to=Math.min(b,lo+fill*extent);
+          return from<=to?clamp(0,from,to):null;
+        };
+        for(const fill of [.58,1]){
+          const x=fitAxis(tissue[0],tissue[1],xHalf,limits[0],limits[1],fill),
+            y=fitAxis(tissue[2],tissue[3],yHalf,limits[2],limits[3],fill);
+          if(x!==null&&y!==null){lateralShift=x;shift=y;if(x||y)bodyLabelShift=x+','+y;break;}
+        }
+      }
+      // An explicit, paused departure from the lung must retain the actual
+      // tracked blood element at a selected close magnification. Only
+      // translate the existing orthographic window, by the smallest amount
+      // that fits the original visible pieces; never steer a running trace.
+      if(mode==='section'&&o.pulmonaryFocus&&q.activeInView&&q.edge.id==='lungCapillaries:pulmonaryVeins'&&zoom>=1.5){
+        const bounds=[Infinity,-Infinity,Infinity,-Infinity];
+        markerGroup.traverseVisible(node=>{
+          if(!node.isMesh)return;
+          const pos=node.geometry.attributes.position;node.updateWorldMatrix(true,false);
+          for(let i=0;i<pos.count;i++){
+            tmp.fromBufferAttribute(pos,i).applyMatrix4(node.matrixWorld).sub(camTarget);
+            const x=tmp.dot(u),y=tmp.dot(v);
+            bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.max(bounds[1],x);
+            bounds[2]=Math.min(bounds[2],y);bounds[3]=Math.max(bounds[3],y);
+          }
+        });
+        const fitMarker=(lo,hi,extent)=>{
+          if(!Number.isFinite(lo)||!Number.isFinite(hi))return null;
+          const overflow=Math.max(0,hi-extent,-extent-lo);
+          if(!overflow)return 0;
+          // Feather a tiny edge margin only as the actual marker leaves the
+          // window. Inside frames stay byte-for-byte as before, including
+          // ordinary views and freely turning across the clipping boundary.
+          const pad=Math.min(extent*.018,overflow*.2),from=hi-extent+pad,to=lo+extent-pad;
+          return from<=to?clamp(0,from,to):null;
+        };
+        const x=fitMarker(bounds[0],bounds[1],half*ratio),y=fitMarker(bounds[2],bounds[3],half);
+        if(x!==null&&y!==null&&(x||y)){
+          lateralShift=x;shift=y;bodyLabelShift='lung:'+x+','+y;
+        }
+      }
+      // Explicit paused front/rear close views can lose the entire upper
+      // venous or pulmonary tracer. Shift the existing window only when
+      // the original sample is wholly above it and all four chamber
+      // references can remain in frame at the exact requested scale.
+      if(mode==='section'&&o.proximalFocus&&q.activeInView&&zoom>=1.5&&
+         (o.view==='front'||o.view==='rear')&&
+         ['venaCavae:rightAtrium','pulmonaryArteries:lungCapillaries',
+          'pulmonaryVeins:leftAtrium'].includes(q.edge.id)){
+        const bounds=[Infinity,-Infinity,Infinity,-Infinity];
+        markerGroup.traverseVisible(node=>{
+          if(!node.isMesh)return;
+          const pos=node.geometry.attributes.position;node.updateWorldMatrix(true,false);
+          for(let i=0;i<pos.count;i++){
+            tmp.fromBufferAttribute(pos,i).applyMatrix4(node.matrixWorld).sub(camTarget);
+            const x=tmp.dot(u),y=tmp.dot(v);
+            bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.max(bounds[1],x);
+            bounds[2]=Math.min(bounds[2],y);bounds[3]=Math.max(bounds[3],y);
+          }
+        });
+        const [l,r,b,t]=bounds;
+        // Do not change even a partly visible original tracer or move the
+        // free camera. Keep every original chamber direction reference.
+        if(b>shift+half&&l>=lateralShift-half*ratio&&r<=lateralShift+half*ratio&&
+           t-b<2*half){
+          const pad=Math.min(half*.018,(b-shift-half)*.2),next=t-half+pad,
+            keepsChambers=['rightAtrium','rightVentricle','leftAtrium','leftVentricle'].every(id=>{
+              markers[id].getWorldPosition(tmp).sub(camTarget);
+              return Math.abs(tmp.dot(u)-lateralShift)<=half*ratio&&Math.abs(tmp.dot(v)-next)<=half*.982;
+            });
+          if(keepsChambers){shift=next;bodyLabelShift='proximal:'+shift;}
+        }
+      }
+      cam.left=lateralShift-half*ratio;cam.right=lateralShift+half*ratio;cam.top=shift+half;cam.bottom=shift-half;cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+      return bodyLabelShift;
     }
     function isBlocked(loc,clip,k) {
       ndc.set(clip.x,clip.y);ray.setFromCamera(ndc,cam);
@@ -1656,16 +1814,7 @@
         stencilFunc:T.AlwaysStencilFunc,stencilZPass:T.ReplaceStencilOp
       }:original);
     }
-    function render(o={}) {
-      retirePresentation();
-      const q=o.solution;if(destroyed||!q?.ok||!q.visibleEdgeIds||!traces[q.edge?.id])return false;
-      const p=rect();if(p.W<32||p.H<32){drawn=false;return true;}
-      const d=clamp(finite(root.devicePixelRatio,1),1,1.75);
-      if(w!==p.W||h!==p.H||dpr!==d){
-        if(renderer.setDrawingBufferSize)renderer.setDrawingBufferSize(p.W,p.H,d);
-        else {renderer.setPixelRatio?.(d);renderer.setSize(p.W,p.H,false);}
-        w=p.W;h=p.H;dpr=d;
-      }
+    function applyModel(o,q){
       const window=o.mode==='aortic-window'&&q.activeInView&&q.edge.id===AORTIC&&q.visibleValveIds.includes('aortic');
       const mode=window||o.mode==='exterior'||o.mode==='chambers'?o.mode:'section';
       ensureShell(mode);for(const [id,x] of Object.entries(shells))x.visible=id===mode;
@@ -1703,11 +1852,14 @@
       for(const [id,n] of Object.entries(traces)){
         const active=teaching&&q.activeInView&&id===q.edge.id;
         n.g.visible=teaching&&edges.has(id);n.axis.visible=active;n.hint.visible=active;
-        n.occult.visible=active&&(hasCavalMask||!pulmonaryDashEdges.has(id)&&(!maskCavalEdge(id)||!lowerCavaSection.visible));
+        // GreaterDepth would draw through unrelated hall furniture without
+        // an isolated stencil. Only the independent teaching surface owns
+        // that overlay; the mounted real path uses ordinary depth.
+        n.occult.visible=standalone&&active&&(hasCavalMask||!pulmonaryDashEdges.has(id)&&(!maskCavalEdge(id)||!lowerCavaSection.visible));
       }
       lung.visible=teaching&&vis.has('lungCapillaries');body.visible=teaching&&vis.has('bodyCapillaries');
       markerGroup.visible=teaching&&q.activeInView;
-      symbols.visible=teaching;
+      symbols.visible=standalone&&teaching;
       if(q.activeInView){
         const t=clamp(finite(o.progress,0),0,1), path=traces[q.edge.id].path, d=at(arrow,path,t);
         token.position.copy(arrow.position);pulse.position.copy(token.position);
@@ -1774,13 +1926,36 @@
         markerGroup.userData={edgeId:q.edge.id,from:q.edge.from,to:q.edge.to,oxygen:q.edge.oxygen,t,clock:'teaching-only'};
       }
       model.userData={mode,layer:teaching?'trace':mode==='chambers'?'four-chambers':'anatomy',circuit:q.params.view,step:q.params.step,physicalHeartRate:false,clinicalModel:false};
-      fit(o,q,p,mode);scene.updateMatrixWorld(true);
-      const cachedLabels=[mode,o.view,o.showLabels,o.aorticFocus,p.W,p.H,o.camera?.azimuth,o.camera?.elevation,o.camera?.zoom,q.params.zoom,q.params.view,q.current.id].join('|');
+      return mode;
+    }
+    function validModel(q){return !destroyed&&q?.ok&&q.visibleEdgeIds&&!!traces[q.edge?.id];}
+    // A successful prepare means only that the real model was updated,
+    // not that the caller rendered it or that an observation may be recorded.
+    function prepare(o={}){
+      sharedPrepared=false;
+      if(standalone||!validModel(o.solution)||!scene.parent)return false;
+      applyModel(o,o.solution);scene.updateWorldMatrix(true,true);sharedPrepared=true;
+      if(!sharedMounted){scene.visible=true;sharedMounted=true;}
+      return true;
+    }
+    function render(o={}) {
+      retirePresentation();
+      const q=o.solution;if(!validModel(q))return false;
+      const p=rect();if(p.W<32||p.H<32){drawn=false;return true;}
+      const d=clamp(finite(root.devicePixelRatio,1),1,1.75);
+      if(w!==p.W||h!==p.H||dpr!==d){
+        if(renderer.setDrawingBufferSize)renderer.setDrawingBufferSize(p.W,p.H,d);
+        else {renderer.setPixelRatio?.(d);renderer.setSize(p.W,p.H,false);}
+        w=p.W;h=p.H;dpr=d;
+      }
+      const mode=applyModel(o,q),teaching=mode==='section';
+      const bodyLabelShift=fit(o,q,p,mode);scene.updateMatrixWorld(true);
+      const cachedLabels=[mode,o.view,o.showLabels,o.aorticFocus,bodyLabelShift??'',p.W,p.H,o.camera?.azimuth,o.camera?.elevation,o.camera?.zoom,q.params.zoom,q.params.view,q.current.id].join('|');
       if(cachedLabels!==labelKey){annotate(q,p,teaching&&o.showLabels!==false,mode,o.view);labelKey=cachedLabels;}
       scene.updateMatrixWorld(true);
       // A recoverable missed frame does not disable the textual route.
       // It does retire the physical valve image and its pick authority.
-      submitFrame();return true;
+      submitFrame(o.checkSampleWindow===true);return true;
     }
     const valveRay=new T.Raycaster(),valvePt=new T.Vector2();
 
@@ -1830,22 +2005,13 @@
     let valvePaintEpoch=0,valveTouch=null;
     // Only real, frontmost valve material may be handled. The section has
     // schematic gates; the aortic window instead exposes three cupped leaflets.
-    function pickValve(x,y){
-      if(!hasPresented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
-      const p=rect(),mode=model.userData.mode,window=mode==='aortic-window';
-      if((!window&&mode!=='section')||p.W!==w||p.H!==h||p.W<32||p.H<32||p.cssW<=0||p.cssH<=0||
-        x<p.l||y<p.t||x>p.l+p.cssW||y>p.t+p.cssH)return null;
-      const key=[valvePaintEpoch,x,y,p.l,p.t,p.cssW,p.cssH].join('|');
-      if(valveTouch?.key===key)return valveTouch.id;
-      const record=id=>{valveTouch={key,id};return id;};
-      const pieces=window?(windowCusps?.find(g=>g.visible)?.children||[]):
+    function valveHit(mode){
+      const window=mode==='aortic-window',pieces=window?(windowCusps?.find(g=>g.visible)?.children||[]):
         Object.values(valveObjects).filter(g=>g.visible).flatMap(g=>g.children.filter(o=>o.isMesh&&o.visible));
-      if(!pieces.length)return record(null);
-      valveRay.setFromCamera(valvePt.set((x-p.l)*2/p.cssW-1,1-(y-p.t)*2/p.cssH),cam);
-      valveRay.near=cam.near;valveRay.far=cam.far;
-      const gate=valveRay.intersectObjects(pieces,false)[0];if(!gate)return record(null);
+      if(!pieces.length)return null;
+      const gate=valveRay.intersectObjects(pieces,false)[0];if(!gate)return null;
       // Foreground labels are depth-independent and must not act as a shortcut through text.
-      if(Object.values(lab).some(s=>s.visible&&valveRay.intersectObject(s,false).length))return record(null);
+      if(Object.values(lab).some(s=>s.visible&&valveRay.intersectObject(s,false).length))return null;
       valveRay.far=gate.distance-1e-6;let blocked=false;
       model.traverseVisible(o=>{
         if(blocked||!o.isMesh||o===gate.object)return;
@@ -1856,7 +2022,34 @@
         if(!m?.visible||m.transparent||!m.depthWrite)return;
         if(shellBlocks(o))blocked=true;
       });
-      return record(blocked?null:window?'aortic-cusp':gate.object.parent.userData.id);
+      return blocked?null:{id:window?'aortic-cusp':gate.object.parent.userData.id,distance:gate.distance,object:gate.object};
+    }
+    function pickValve(x,y){
+      if(!hasPresented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const p=rect(),mode=model.userData.mode,window=mode==='aortic-window';
+      if((!window&&mode!=='section')||p.W!==w||p.H!==h||p.W<32||p.H<32||p.cssW<=0||p.cssH<=0||
+        x<p.l||y<p.t||x>p.l+p.cssW||y>p.t+p.cssH)return null;
+      const key=[valvePaintEpoch,x,y,p.l,p.t,p.cssW,p.cssH].join('|');
+      if(valveTouch?.key===key)return valveTouch.id;
+      valveRay.setFromCamera(valvePt.set((x-p.l)*2/p.cssW-1,1-(y-p.t)*2/p.cssH),cam);
+      valveRay.near=cam.near;valveRay.far=cam.far;
+      const id=valveHit(mode)?.id??null;valveTouch={key,id};return id;
+    }
+    // A geometry-only query from the caller's actual world camera/ray.
+    // The hall still must prove its current frame and compare real external
+    // obstructions; this function grants no gesture, recording or focus lease.
+    function intersectValve(raycaster){
+      const mode=model.userData.mode;
+      if(standalone||destroyed||!sharedPrepared||!scene.parent||(mode!=='section'&&mode!=='aortic-window')||
+         !raycaster?.ray?.origin?.isVector3||!raycaster.ray.direction?.isVector3||
+         !Number.isFinite(raycaster.near)||raycaster.near<0||
+         !(raycaster.far>raycaster.near)||Math.abs(raycaster.ray.direction.lengthSq()-1)>1e-6||
+         !raycaster.ray.origin.toArray().every(Number.isFinite)||!raycaster.ray.direction.toArray().every(Number.isFinite))return null;
+      for(let node=scene;node;node=node.parent)if(!node.visible)return null;
+      scene.updateWorldMatrix(true,true);
+      valveRay.ray.copy(raycaster.ray);valveRay.near=raycaster.near;valveRay.far=raycaster.far;
+      valveRay.layers.mask=raycaster.layers?.mask??1;
+      return valveHit(mode);
     }
     function project(which,y,z) {
       if(!hasPresented())return null;const p=rect();if(p.W<32||p.H<32)return null;
@@ -1867,11 +2060,32 @@
       const pt=world.clone().project(cam);
       return {x:p.l+(pt.x+1)*p.cssW/2,y:p.t+(1-pt.y)*p.cssH/2,z:pt.z,visible:pt.toArray().every(v=>Number.isFinite(v)&&Math.abs(v)<=1),world:world.toArray()};
     }
-    function destroy(){
-      if(destroyed)return;destroyed=true;drawn=false;buildTissue=null;for(const o of owned)o.dispose();owned.clear();renderer.dispose();
-      if(canvas.style)canvas.style.background=oldBg||'';
+    function trackedSampleOutside(edge){
+      // A crop is a camera-space fact, not a heart-wall occlusion. Require
+      // the actual current section draw, then conservatively enclose all
+      // vertices of the original sample, direction head and outline.
+      if(!hasPresented()||!presented.windowPainted||model.userData.layer!=='trace'||
+         !markerGroup.visible||markerGroup.userData.edgeId!==edge)return false;
+      const bounds=new T.Box3(),v=new T.Vector3();let count=0,valid=true;
+      markerGroup.traverseVisible(o=>{
+        if(!o.isMesh)return;
+        const p=o.geometry?.attributes?.position;
+        if(!p?.count||o.material?.visible===false||o.material?.colorWrite===false){valid=false;return;}
+        for(let i=0;i<p.count;i++){
+          v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld).project(cam);
+          if(!Number.isFinite(v.x)||!Number.isFinite(v.y)||!Number.isFinite(v.z)){valid=false;return;}
+          bounds.expandByPoint(v);count++;
+        }
+      });
+      return valid&&count>0&&(bounds.min.x>1||bounds.max.x< -1||bounds.min.y>1||bounds.max.y< -1||bounds.min.z>1||bounds.max.z< -1);
     }
-    return Object.freeze({render,project,pickValve,hasPresented,destroy,aorticView});
+    function destroy(){
+      if(destroyed)return;destroyed=true;drawn=false;buildTissue=null;for(const o of owned)o.dispose();owned.clear();
+      if(standalone){renderer.dispose();if(canvas.style)canvas.style.background=oldBg||'';}
+      else scene.removeFromParent();
+    }
+    return standalone?Object.freeze({render,project,pickValve,hasPresented,trackedSampleOutside,destroy,aorticView}):
+      Object.freeze({root:scene,prepare,intersectValve,dispose:destroy,aorticView,stencil:false});
   }
-  return Object.freeze({create,cutPlane:CUT});
+  return Object.freeze({create,buildInHall,cutPlane:CUT});
 });

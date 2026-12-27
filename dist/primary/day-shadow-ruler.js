@@ -42,6 +42,8 @@
     const profile=[[.373,-.020],[.460,-.020],[bearingOuter,.010],[bearingOuter,.065],[.490,.116],[.435,.116],[.373,.08],[.373,-.020]];
     makeMesh(root,'zero-bearing',new T.LatheGeometry(profile.map(v=>new T.Vector2(...v)),64),brass,0,0,0);
     cast(root,'zero-anchor',-.535,-.021,.81,.91,.088,.88,.10,ink);
+    // Join the shoe to x=0 below the fully retracted sight blade.
+    box(root,'zero-crimp',-.0625,.016,.91,.125,.070,.56,brass);
     // Keep the same visible datum line exactly at x=0, engraved on the
     // opposite shoulder of the stationary bearing, not under the moving reel.
     cast(root,'datum-tab',0,-.019,-.72,.26,.085,.62,.08,ink);
@@ -78,7 +80,8 @@
     // Retracting the tape moves the same weighted case; marks never rescale or
     // slide under the zero. The moving sight has a lateral clearance from the
     // reference line so the shadow tip stays visible when actually aligned.
-    cast(moving,'protective-sole',.65,-.023,1.53,1.29,.085,2.09,.26,rubber,true);
+    // Butt the sole against x=L while keeping its outer edge at L+1.295.
+    cast(moving,'protective-sole',.6475,-.023,1.53,1.295,.085,2.09,.26,rubber,true);
     cast(moving,'case',.65,.062,1.53,1.28,.355,2.08,.24,amber,true);
     cast(moving,'lid',.65,.417,1.53,1.16,.057,1.96,.21,ivory,true);
     cast(moving,'thumb-grip',.64,.474,1.71,.79,.11,.84,.18,ink,true);

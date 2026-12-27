@@ -41,7 +41,12 @@ function build(T,p,{w=13,d=8}={}){
   jamb(width+.07,.097,.25,mid,hi+.031,course[2],'solid display lintel lip');
   for(const u of [a+.029,b-.029])jamb(.058,hi-lo,.16,u,midY,slate,'graphite display glazing jamb');
   for(const y of [lo+.019,hi-.019])jamb(width-.116,.038,.155,mid,y,slate,'graphite glazing rebates');
-  const pane=s?put(new T.PlaneGeometry(width-.113,hi-lo-.070),glass,'true outward side gallery pane',x0-s*.017,midY,mid):put(new T.PlaneGeometry(width-.113,hi-lo-.070),glass,'true outward front gallery pane',mid,midY,z-.017);
+  // A real 10 mm pane in the existing graphite rebates. Its outward
+  // surface keeps the original plane; the inner surface is visible from
+  // the gallery. FrontSide on the closed stock admits one glazed layer
+  // from either side, with the same original colour and opacity.
+  const paneDepth=.010,paneGeometry=new T.BoxGeometry(width-.113,hi-lo-.070,paneDepth);
+  const pane=s?put(paneGeometry,glass,'true outward side gallery pane',x0-s*(.017+paneDepth/2),midY,mid):put(paneGeometry,glass,'true outward front gallery pane',mid,midY,z-.017-paneDepth/2);
   if(s)pane.rotation.y=s*Math.PI/2;
  }
  exhibit(l,r);exhibit(-r,-l);exhibit(sideL,sideR,-1);exhibit(sideL,sideR,1);

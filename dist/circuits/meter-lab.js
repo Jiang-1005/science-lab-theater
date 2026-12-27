@@ -243,7 +243,9 @@
       return;
     }
     if(e?.type==='pointerup'&&input.port&&!input.moving&&Math.hypot(e.clientX-input.origin[0],e.clientY-input.origin[1])<7
-      &&(!scene||scene.pick?.(e.clientX,e.clientY)===input.port))wire(input.port);
+      // Pointer capture retargets release to the viewport. Hit-test the visible SVG terminal too.
+      &&(scene?scene.pick?.(e.clientX,e.clientY):
+        document.elementFromPoint?.(e.clientX,e.clientY)?.closest?.('[data-board-port]')?.dataset.boardPort)===input.port)wire(input.port);
   }
   for(const b of btns)b.addEventListener('click',()=>wire(b.dataset.port));
   function setPower(next){
@@ -287,6 +289,15 @@
   });
   viewport.addEventListener('wheel',e=>{if(document.activeElement!==viewport||!scene||view!=='orbit'||e.ctrlKey)return;e.preventDefault();cancelPointer();camera=Z.magnify(camera,Math.exp(-Math.max(-180,Math.min(180,e.deltaY))*.002));queue();},{passive:false});
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();cancelPointer();try{scene?.destroy();}catch(_){}scene=null;view='top';queue();});
+  // Scrolling can move the rocker without resizing its canvas. Only a new
+  // submitted frame can accept a fresh press at the new screen position.
+  document.addEventListener('scroll',e=>{
+    if(!scene||readingFace()||!pageActive||document.hidden||!e.target?.contains?.(canvas))return;
+    if(pointer?.control)cancelPointer();
+    const r=canvas.getBoundingClientRect();
+    if(r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth)queue();
+    else scene.revokeControl?.();
+  },{capture:true,passive:true});
   new ResizeObserver(()=>{cancelResizedPointer();queue();}).observe(viewport);
   updatePanel();queue();
 })();

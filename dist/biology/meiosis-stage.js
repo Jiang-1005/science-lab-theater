@@ -118,6 +118,11 @@
     const ringGeo=(r,h)=>keep(new T.TorusGeometry(r,h,12,90)),
       edge=ringGeo(R,.100),rebound=ringGeo(R-.126,.048),lower=ringGeo(R-.16,.066),
       outlineGeo=ringGeo(1,.052),bandGeo=ringGeo(.294,.049);
+    // Show the joint on both faces of the .243-radius sleeve. Keep
+    // the pin below the pair bands so the pieces still rest on them.
+    const pinGeo=keep(new T.LatheGeometry([[0,-.319],[.136,-.319],[.204,-.304],
+      [.229,-.274],[.229,-.229],[.120,-.195],[.120,.195],[.229,.229],
+      [.229,.274],[.204,.304],[.136,.319],[0,.319]].map(q=>new T.Vector2(...q)),24));
     // The original pieces keep their teaching position. Seat the same
     // translucent mould floor under the lowest solid pair band. It is a
     // thin closed insert seated in the original wall, not a new cell layer.
@@ -299,7 +304,7 @@
         const join=mesh(n,rod,jointMetal,0,0,0);
         join.scale.set(.243,.988,.243);join.rotation.z=HALF;join.name='centromere-link';
         join.userData={connecting:true,joinsSources:2,notAThirdChromatid:true};
-        dot(n,.23,u.origin==='A'?metal:brass,0,0,0).name='centromere-pin';
+        mesh(n,pinGeo,u.origin==='A'?metal:brass).name='centromere-pin';
       }else{
         ownCentromere=mesh(n,bandGeo,u.origin==='A'?metal:brass,...branchCentroid(0,len,side));
         ownCentromere.scale.setScalar(.72);ownCentromere.name='single-centromere-mark';
@@ -352,7 +357,7 @@
         n=g(joints,'pending-centromere-'+u.parentId);n.userData.isPendingCentromere=true;
         const mat=u.origin==='A'?metal:brass,m=mesh(n,rod,jointMetal,0,0,0);
         m.name='pending-link-body';m.scale.set(.243,.988,.243);m.rotation.z=HALF;
-        dot(n,.232,mat,0,0,0).name='pending-link-pin';
+        mesh(n,pinGeo,mat).name='pending-link-pin';
         joinNodes.set(u.parentId,n);
       }
       n.visible=true;n.position.set(x,y,z);n.rotation.y=u.pair%2?.044:-.06;
@@ -570,10 +575,10 @@
           if(!id){
             // Do not turn an opaque source plaque/key into a chromosome
             // handle via the nearby pickup tolerance. The transparent
-            // tray is still inspectable; retain the round-II cell rule.
+            // tray is still inspectable; use the same cell rule in both rounds.
             const fixture=object.parent?.userData;
             if(prefer==='token'&&(fixture?.isCell===false||
-                (current.phase==='division-ii'&&fixture?.activeTarget===true)))
+                fixture?.activeTarget===true))
               return {kind:'masked-by-fitting',slot};
             return slot;
           }

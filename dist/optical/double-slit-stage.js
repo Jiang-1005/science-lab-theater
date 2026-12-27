@@ -100,6 +100,18 @@
       }
     }
 
+    // The two low stops follow the existing narrow guideway footprints.
+    // Their small raised nose arrests the shoe above its open guide channel,
+    // while leaving the middle and the underside of the handhold open.
+    for(const [sign,distance] of [[-1,.75],[1,1.5]]){
+      const face=distance*AXIAL+sign*(.620+.012),stop=G('slit-travel-stop-'+(sign<0?'near':'far'),rail,[face,0,0]);
+      for(const z of [-.91,.91]){
+        box('slit-travel-stop-steel-clip',stop,.170,.030,.114,.008,matSteel,sign*.139,.296,z);
+        box('slit-travel-stop-bumper',stop,.060,.034,.114,.007,rubber,sign*.030,.306,z);
+        cyl('slit-travel-stop-seated-fastener',stop,.032,.017,bronze,[sign*.139,.3175,z],20);
+      }
+    }
+
     function printed(n,p,w,h,pw,ph,v,rotation){
       const image=doc?.createElement?.('canvas');let tex,ctx;
       if(image){
@@ -597,7 +609,7 @@
       corners.push(new T.Vector3(x,y,z));
     }
     if(shared){shared.mount.add(rig);rig.updateWorldMatrix(true,true);}
-    let alive=true,lost=false,ready=false,oldSize,lastKey=null,activeView=null,submittedSolution=null,wholeFacing=null;
+    let alive=true,lost=false,ready=false,oldSize,lastKey=null,activeView=null,submittedSolution=null,wholeFacing=null,profileFrame=null,measurementFrame=null;
     let pixels=null,meanProfile=null,meanLevel=.5,rowReady=false,rowHasContrast=false,rowLumaRange=0,receiverReadability=null,measurementReadability=null,readingMemo=null,readingHeader=null,freezeChecked=null,immutableReading=false,proofHeavy=false;
     const receiverNormal=new T.Vector3(),receiverForward=new T.Vector3(),
       paperSight=new T.Raycaster(),paperPoint=new T.Vector3(),paperNdc=new T.Vector3(),paperHits=[],
@@ -1413,18 +1425,186 @@
         !f.paper.equals(glass.node.matrixWorld))return null;
       return f.facing;
     }
+    // Optional original-paper profile receipt. Do not change normal draw or
+    // the shared hall's renderer/measurement authority when the graph is off.
+    function profileSurface(f){
+      const r=canvas.getBoundingClientRect(),gl=renderer.getContext?.(),v=renderer.getCurrentViewport?.(new T.Vector4());
+      const g=glass.node.geometry,m=glass.node.material;
+      return !shared&&fullFrame()&&renderer.domElement===canvas&&gl===f.gl&&gl?.canvas===canvas&&
+        canvas.isConnected!==false&&!canvas.hidden&&r.width===f.w&&r.height===f.h&&
+        gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height&&
+        canvas.width===f.buffer[0]&&canvas.height===f.buffer[1]&&oldSize?.[2]===f.dpi&&
+        renderer.getRenderTarget?.()===null&&renderer.getScissorTest?.()===false&&
+        v&&v.x===0&&v.y===0&&v.z===canvas.width&&v.w===canvas.height&&
+        worldShown(glass.node)&&under(glass.node,scene)&&camera.layers.test(glass.node.layers)&&
+        camera.matrixWorld.equals(f.pose)&&camera.projectionMatrix.equals(f.projection)&&glass.node.matrixWorld.equals(f.paper)&&
+        g===f.geometry&&g.attributes.position===f.position&&g.attributes.position.version===f.positionVersion&&
+        g.index===f.index&&g.index?.version===f.indexVersion&&g.drawRange.start===f.start&&g.drawRange.count===f.count&&
+        m===f.material&&m.visible!==false&&m.colorWrite!==false&&m.map===f.texture&&m.map.version===f.textureVersion;
+    }
+    function observeProfileRender(q,r,before){
+      const p=glass.node,g=p.geometry,m=p.material,gl=renderer.getContext?.();
+      if(!Number.isSafeInteger(before)||!g?.attributes.position||!m?.map||!worldShown(p))return null;
+      const n=g.index?.count??g.attributes.position.count,span=Math.min(n-g.drawRange.start,g.drawRange.count);
+      if(span<3)return null;
+      const f={q,w:r.width,h:r.height,dpi:oldSize[2],gl,buffer:[canvas.width,canvas.height],pose:camera.matrixWorld.clone(),projection:camera.projectionMatrix.clone(),paper:p.matrixWorld.clone(),
+        geometry:g,position:g.attributes.position,positionVersion:g.attributes.position.version,index:g.index,indexVersion:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,material:m,texture:m.map,textureVersion:m.map.version};
+      if(!profileSurface(f))return null;
+      const old=p.onAfterRender,end=scene.onAfterRender;let paperSeen=false,sceneSeen=false;
+      const hook=function(owner,origin,eye,geo,mat,...rest){
+        old?.call(this,owner,origin,eye,geo,mat,...rest);
+        paperSeen=owner===renderer&&origin===scene&&eye===camera&&geo===g&&mat===m&&profileSurface(f)&&renderer.info.render.frame===before+1;
+      };
+      const sceneHook=function(owner,origin,eye,...rest){
+        end?.call(this,owner,origin,eye,...rest);
+        sceneSeen=paperSeen&&owner===renderer&&origin===scene&&eye===camera&&profileSurface(f)&&renderer.info.render.frame===before+1;
+      };
+      p.onAfterRender=hook;scene.onAfterRender=sceneHook;
+      return {restore(){if(p.onAfterRender===hook)p.onAfterRender=old;if(scene.onAfterRender===sceneHook)scene.onAfterRender=end;},
+        receipt(){return sceneSeen&&paperSeen&&profileSurface(f)&&renderer.info.render.frame===before+1&&renderer.info.render.triangles>0?{...f,frame:before+1}:null;}};
+    }
+    function profileObservation(q){
+      const f=profileFrame;
+      if(!f||f.q!==q||activeView!=='screen'||!hasPresented(q)||!profileSurface(f)||renderer.info.render.frame!==f.frame||
+        !['shown','no-fringes','single-diffraction'].includes(receiverReadability))return null;
+      const p=glass.node,normal=new T.Vector3(0,0,1).transformDirection(p.matrixWorld);
+      if(normal.dot(camera.getWorldDirection(new T.Vector3()))>-.20)return null;
+      // Same real five-screen-position sweep as the optional hall profile.
+      // Only original cursor occlusion may use another row. Any unrelated
+      // foreground first hit rejects the graph instead of going through it.
+      const g=p.geometry;if(!g.boundingBox)g.computeBoundingBox();const b=g.boundingBox;
+      const cast=new T.Raycaster(),solids=[];scene.traverseVisible(o=>{if(o.isMesh&&camera.layers.test(o.layers)&&[].concat(o.material).some(materialSolid))solids.push(o);});
+      const mid=(b.min.y+b.max.y)/2,h=b.max.y-b.min.y;
+      const hitSolid=x=>materialSolid(matAt(x.object,x.face?.materialIndex))&&matAt(x.object,x.face?.materialIndex)?.depthTest!==false;
+      const cursor=o=>{for(let n=o;n&&n!==rig;n=n.parent)if(/^slit-cursor-(?:a|b|solid|dash|tag|letter)/.test(n.name||''))return true;return false;};
+      for(const mm of [-14,-7,0,7,14]){
+        let seen=false;
+        for(const t of [0,.24,-.24]){
+          const k=p.localToWorld(new T.Vector3(b.min.x+(b.max.x-b.min.x)*(mm+15)/30,mid+t*h,(b.min.z+b.max.z)/2)).project(camera);
+          if(![k.x,k.y,k.z].every(Number.isFinite)||Math.max(Math.abs(k.x),Math.abs(k.y),Math.abs(k.z))>=1)return null;
+          cast.setFromCamera(new T.Vector2(k.x,k.y),camera);cast.near=camera.near;cast.far=camera.far;
+          const hit=cast.intersectObjects(solids,false).find(hitSolid);
+          if(hit?.object===p){seen=true;break;}
+          if(!hit||!cursor(hit.object))return null;
+        }
+        if(!seen)return null;
+      }
+      return profileSurface(f)&&renderer.info.render.frame===f.frame?Object.freeze({solution:q,frame:f.frame}):null;
+    }
+    // The near-screen measurement is a reading of the physical paper and
+    // its actual index ink. The optional brightness graph has its own
+    // existing receipt; do not let a graph toggle or whole-scene triangle
+    // count substitute for these particular submitted solids.
+    const measureParts=[glass.node,indexMarks[0].node,...B.children.filter(o=>o.name==='slit-cursor-dash')];
+    const measureFrustum=new T.Frustum(),measureProjection=new T.Matrix4();
+    function measureSurface(f){
+      if(!f||!profileSurface(f.paper)||!f.inverse.equals(camera.matrixWorldInverse)||f.layers!==camera.layers.mask)return false;
+      const gl=f.paper.gl;
+      if(typeof gl.getParameter==='function'&&gl.COLOR_WRITEMASK!==undefined){
+        const mask=gl.getParameter(gl.COLOR_WRITEMASK);
+        if(!mask||mask.length!==4||Array.from(mask).some(v=>v!==true))return false;
+      }
+      return true;
+    }
+    function measureItemCurrent(x){
+      const {part,g,m}=x;
+      return part.geometry===g&&part.material===m&&worldShown(part)&&under(part,scene)&&
+        part.layers.test(camera.layers)&&x.pose.equals(part.matrixWorld)&&g.attributes.position===x.position&&
+        x.position.version===x.version&&g.index===x.index&&g.index?.version===x.indexVersion&&
+        g.drawRange.start===x.start&&g.drawRange.count===x.count&&m.visible!==false&&m.colorWrite!==false&&
+        m.opacity===x.opacity&&m.side===x.side&&m.transparent===x.transparent;
+    }
+    function measureCounters(){
+      const i=renderer.info?.render;
+      return Number.isSafeInteger(i?.calls)&&Number.isFinite(i?.triangles)?[i.calls,i.triangles]:null;
+    }
+    function observeMeasurementRender(q,r,before){
+      const p=glass.node,g=p.geometry,m=p.material,gl=renderer.getContext?.();
+      if(!Number.isSafeInteger(before)||!g?.attributes.position||!m?.map)return null;
+      const paper={q,w:r.width,h:r.height,dpi:oldSize[2],gl,buffer:[canvas.width,canvas.height],pose:camera.matrixWorld.clone(),projection:camera.projectionMatrix.clone(),paper:p.matrixWorld.clone(),
+        geometry:g,position:g.attributes.position,positionVersion:g.attributes.position.version,index:g.index,indexVersion:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,material:m,texture:m.map,textureVersion:m.map.version};
+      const f={q,paper,inverse:camera.matrixWorldInverse.clone(),layers:camera.layers.mask,items:new Map(),frame:before+1};
+      if(!measureSurface(f))return null;
+      measureFrustum.setFromProjectionMatrix(measureProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      for(const part of measureParts){
+        // Preserve intentionally cropped outer marks: a primitive outside
+        // the actual near camera is not an incomplete GPU submission.
+        // The real selected-band occlusion and pixel rules still run.
+        if(part!==p&&part.frustumCulled!==false&&!measureFrustum.intersectsObject(part))continue;
+        const g=part.geometry,m=part.material,position=g?.attributes?.position,
+          total=g?.index?.count??position?.count;
+        if(!position||!m||Array.isArray(m)||!Number.isSafeInteger(total)||total<3||total%3||
+          g.drawRange.start!==0||g.drawRange.count<total)return null;
+        const item={part,g,m,pose:part.matrixWorld.clone(),position,version:position.version,index:g.index,indexVersion:g.index?.version,
+          start:g.drawRange.start,count:g.drawRange.count,opacity:m.opacity,side:m.side,transparent:m.transparent,triangles:total/3,first:null,done:false,submitted:false,bad:false};
+        if(!measureItemCurrent(item))return null;
+        f.items.set(part,item);
+      }
+      if(!f.items.has(p))return null;
+      const direct=renderer.renderBufferDirect,hasDirect=typeof direct==='function',hooks=[],end=scene.onAfterRender;
+      let sceneSeen=false;
+      const current=(owner,world,eye)=>owner===renderer&&world===scene&&eye===camera&&
+        renderer.info?.render?.frame===f.frame&&measureSurface(f);
+      const exact=(item,geo,mat,group)=>geo===item.g&&mat===item.m&&group==null&&measureItemCurrent(item);
+      const advanced=(item,a,b)=>!!(a&&b&&b[0]===a[0]+1&&b[1]===a[1]+item.triangles);
+      if(hasDirect)renderer.renderBufferDirect=function(eye,world,geo,mat,part,group){
+        const i=f.items.get(part),valid=i&&current(this,world,eye)&&exact(i,geo,mat,group)&&i.first&&!i.done&&!i.bad,
+          a=valid?measureCounters():null;
+        const result=direct.apply(this,arguments);
+        if(i){const b=a?measureCounters():null;
+          if(!valid||!advanced(i,a,b)||!current(this,world,eye)||!exact(i,geo,mat,group))i.bad=true;
+          else i.submitted=true;
+        }
+        return result;
+      };
+      for(const i of f.items.values()){
+        const part=i.part,prevBefore=part.onBeforeRender,prevAfter=part.onAfterRender;
+        const first=function(owner,world,eye,geo,mat,group){
+          prevBefore?.call(this,owner,world,eye,geo,mat,group);
+          if(!current(owner,world,eye)||!exact(i,geo,mat,group)||i.first||i.done){i.bad=true;return;}
+          i.first=measureCounters();if(!i.first)i.bad=true;
+        };
+        const last=function(owner,world,eye,geo,mat,group){
+          prevAfter?.call(this,owner,world,eye,geo,mat,group);
+          if(i.bad||!current(owner,world,eye)||!exact(i,geo,mat,group)||
+            !advanced(i,i.first,measureCounters())||hasDirect&&!i.submitted)i.bad=true;
+          else i.done=true;
+          i.first=null;
+        };
+        part.onBeforeRender=first;part.onAfterRender=last;hooks.push({part,prevBefore,prevAfter,first,last});
+      }
+      const sceneHook=function(owner,world,eye,...rest){
+        end?.call(this,owner,world,eye,...rest);
+        sceneSeen=current(owner,world,eye)&&[...f.items.values()].every(i=>i.done&&!i.bad&&measureItemCurrent(i));
+      };
+      scene.onAfterRender=sceneHook;
+      return {restore(){
+        if(hasDirect)renderer.renderBufferDirect=direct;
+        for(const h of hooks){if(h.part.onBeforeRender===h.first)h.part.onBeforeRender=h.prevBefore;if(h.part.onAfterRender===h.last)h.part.onAfterRender=h.prevAfter;}
+        if(scene.onAfterRender===sceneHook)scene.onAfterRender=end;
+      },receipt(){return sceneSeen&&measureSurface(f)&&renderer.info.render.frame===f.frame&&renderer.info.render.triangles>0?f:null;}};
+    }
+    function measurementSubmitted(){
+      const f=measurementFrame;
+      return !!(f&&f.q===submittedSolution&&renderer.info?.render?.frame===f.frame&&
+        measureSurface(f)&&[...f.items.values()].every(i=>i.done&&!i.bad&&measureItemCurrent(i)));
+    }
     function render(o={}){
       if(shared||!alive||lost||renderer.getContext?.()?.isContextLost?.())return false;
-      ready=false;submittedSolution=null;wholeFacing=null;
+      ready=false;submittedSolution=null;wholeFacing=null;profileFrame=null;measurementFrame=null;
       if(!validateModel(o))return false;
       const r=canvas.getBoundingClientRect();if(r.width<30||r.height<30){readingMemo=readingHeader=null;return true;}
       const {q,blocked,contrast,period}=prepareModel(o,r);
       if(!fullFrame()){readingMemo=readingHeader=null;return true;}
-      const frame=renderer.info?.render?.frame;
-      renderer.render(scene,camera);
+      const frame=renderer.info?.render?.frame,observation=o.profileWanted===true&&o.view==='screen'?observeProfileRender(q,r,frame):null,
+        measured=o.view==='screen'&&q.measurement?.reliable?observeMeasurementRender(q,r,frame):null;
+      try{renderer.render(scene,camera);}finally{measured?.restore();observation?.restore();}
       const next=renderer.info?.render?.frame;
       if(!fullFrame()||(Number.isFinite(frame)&&!(Number.isFinite(next)&&next>frame))){readingMemo=readingHeader=null;return true;}
-      return finishPrepared(o,r,q,blocked,contrast,period);
+      const result=finishPrepared(o,r,q,blocked,contrast,period);
+      if(observation)profileFrame=observation.receipt();
+      if(measured)measurementFrame=measured.receipt();
+      return result;
     }
     function poseShared(o,input){
       if(!shared||!alive)return null;
@@ -1562,20 +1742,21 @@
       if(dx*dx+dy*dy<.36)return null;
       return {part,dx,dy};
     }
-    const lose=e=>{e.preventDefault?.();lost=true;ready=false;readingMemo=readingHeader=null;};
-    const recover=()=>{lost=false;oldSize=null;readingMemo=readingHeader=null;};
+    const lose=e=>{e.preventDefault?.();lost=true;ready=false;profileFrame=null;readingMemo=readingHeader=null;};
+    const recover=()=>{lost=false;oldSize=null;profileFrame=null;readingMemo=readingHeader=null;};
     if(!shared){canvas.addEventListener?.('webglcontextlost',lose);canvas.addEventListener?.('webglcontextrestored',recover);}
     function destroy(){
-      if(!alive)return;alive=false;ready=false;oldSize=null;pixels=null;readingMemo=readingHeader=null;freezeChecked=null;
+      if(!alive)return;alive=false;ready=false;oldSize=null;profileFrame=null;pixels=null;readingMemo=readingHeader=null;freezeChecked=null;
       if(shared){retireShared();rig.removeFromParent();}
       else{canvas.removeEventListener?.('webglcontextlost',lose);canvas.removeEventListener?.('webglcontextrestored',recover);}
       for(const a of resources)a.dispose?.();resources.clear();shapes.clear();holeGeo.clear();if(!shared)renderer.dispose?.();
     }
     const readStatus=()=>hasPresented()?receiverReadability:null;
-    const measurementSight=()=>hasPresented()?measurementReadability:null;
+    const measurementSight=()=>hasPresented()&&(shared||activeView!=='screen'||
+      measurementReadability!=='shown'||measurementSubmitted())?measurementReadability:null;
     if(shared)return Object.freeze({root:rig,prepareShared,presentShared,commitShared,nativePose,poseShared,sharedFrameUnchanged,sharedStatus,retireShared,hasPresented,project,pickCursor,pickShutter,pickSource,
       pressSource(down){if(down&&!sharedPresented())return false;const changed=pressSource(down);if(changed)invalidateShared();return changed;},pickCarriage,carriagePresented,readStatus,measurementSight,destroy});
-    return Object.freeze({render,hasPresented,project,pickCursor,pickShutter,pickSource,pressSource,pickCarriage,carriagePresented,readStatus,measurementSight,receiverFacing,destroy});
+    return Object.freeze({render,hasPresented,project,pickCursor,pickShutter,pickSource,pressSource,pickCarriage,carriagePresented,readStatus,measurementSight,receiverFacing,profileObservation,destroy});
   }
   function create(canvas,opts={}){return build(canvas,opts);}
   function createApparatus(opts={}){

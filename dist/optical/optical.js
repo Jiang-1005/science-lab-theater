@@ -302,10 +302,12 @@ function lensMesh(g,o){
 // negative of the physical tangent coordinate used by trace(). On opposing
 // faces the texture U runs in opposite directions, but the same signed
 // number always belongs to the same physical line through the screen.
+function scaleHeight(){return 1.040/rigHeight();}
+function rearScaleBottom(screenHeight){return screenHeight*.62+.046;}
 function receiverRuler(g,o,side,hi,screenHeight){
  // The focus preset magnifies the entire device vertically. Keep physical
  // glyph proportions independent of that illustrative device scale.
- const size=o.size,width=size,height=1.040/rigHeight(),W=Math.max(128,Math.min(4096,Math.ceil(size*175))),H=188,
+ const size=o.size,width=size,height=scaleHeight(),W=Math.max(128,Math.min(4096,Math.ceil(size*175))),H=188,
    c=makeCanvas();c.width=W;c.height=H;
  const ctx=c.getContext('2d');if(!ctx)return;
  const px=W/size,centre=W/2,half=size/2,
@@ -313,27 +315,14 @@ function receiverRuler(g,o,side,hi,screenHeight){
    minor=pitch>=5?1:pitch>=1?.5:pitch/2,
    ink=side<0?'#254d48':'#f2f0d6',zero=side<0?'#9f4526':'#ffd18d';
  // The pre-existing frame occupies the last .225 cm on both ends.
- // Rear ribs interrupt the print: omit ink exactly where existing metal
- // covers the rear inset rather than inventing an unobstructed ruler.
- const edge=Math.max(0,half-.230);
- const safe=v=>{
-   let n=edge-Math.abs(v);
-   if(side>0)for(const sign of [-1,1])n=Math.min(n,Math.abs(v-sign*.28*size)-.060);
-   return n;
- };
+ // The relieved back ribs now pass under the same continuous scale.
+ const edge=Math.max(0,half-.230),safe=v=>edge-Math.abs(v);
  const xpos=v=>centre+side*v*px,ticks=[];
  function drawBase(a,b){
    if(b<=a)return;ctx.beginPath();ctx.moveTo(xpos(a),H-7);ctx.lineTo(xpos(b),H-7);ctx.stroke();
  }
  ctx.strokeStyle=ink;ctx.lineWidth=5.4;
- if(side<0)drawBase(-edge,edge);
- else{
-   let begin=-edge;
-   for(const k of [-.28*size,.28*size]){
-     drawBase(begin,Math.min(edge,Math.max(-edge,k-.060)));begin=Math.max(begin,k+.060);
-   }
-   drawBase(begin,edge);
- }
+ drawBase(-edge,edge);
  const each=Math.floor((edge+1e-10)/minor);
  for(let j=-each;j<=each;j++){
    const v=Number((j*minor).toFixed(6)),major=Math.abs(v/pitch-Math.round(v/pitch))<1e-9,
@@ -341,7 +330,11 @@ function receiverRuler(g,o,side,hi,screenHeight){
    if(clear<=.001&&v!==0)continue;
    if(clear<=0)continue;
    const line=v===0?zero:ink;
-   ctx.strokeStyle=line;ctx.lineWidth=v===0?7.2:major?5:4.2;
+   // A fine stroke on the dark back can fall between pixel columns
+   // in the oblique reading pose. Widen the centimetre graduations
+   // symmetrically, retaining the amber zero and the original pitch.
+   const broad=side>0&&major&&pitch>=1;
+   ctx.strokeStyle=line;ctx.lineWidth=broad?8.4:v===0?7.2:major?5:4.2;
    ctx.beginPath();ctx.moveTo(x,H-7);ctx.lineTo(x,H-(major?55:32));ctx.stroke();
    let label=null,fs=0;
    if(major){
@@ -377,10 +370,33 @@ function receiverRuler(g,o,side,hi,screenHeight){
  // The forward plane is printed on the white upper slab, the rear plane on
  // the actual inset ABOVE its horizontal reinforcement. They are markings,
  // not added opaque rulers; no new light stop, no new picking surface.
- const y=side<0?hi+.012+height/2:screenHeight*.62+.046+height/2;
+ const y=side<0?hi+.012+height/2:rearScaleBottom(screenHeight)+height/2;
  print.position.set(side<0?-.0665:.124,y,0);print.rotation.y=side*Math.PI/2;
  print.raycast=()=>{};print.receiverRulerTexture=tex;print.userData={screen:o.id,side,unit:'cm',
    majorStepCm:pitch,minorStepCm:minor,screenSizeCm:size,ticks};g.add(print);
+}
+// Grind only the unused upper end of the triangular blank. The two bevel
+// facets are real faces of the glass, not a second shell around its sides.
+// Keep the polished optical section, bottom seat and overall height intact.
+function finishPrism(geometry,size,depth,bevel){
+ const radius=size*Math.sqrt(3)/6,cut=Math.min(.155,.39*radius),
+   shoulder=depth+bevel-cut,stock=bevel*Math.SQRT1_2,
+   pos=geometry.getAttribute('position'),colors=new Float32Array(pos.count*3).fill(1);
+ // Three's unindexed extrusion gives each triangle its own colour corners.
+ // Only the ground shoulder gets an edge tint. Keep the top window clear.
+ for(let i=0;i<pos.count;i+=3){
+   const ys=[pos.getY(i),pos.getY(i+1),pos.getY(i+2)],
+     ground=Math.min(...ys)>depth-1e-6&&Math.max(...ys)-Math.min(...ys)>1e-6;
+   for(let j=i;j<i+3;j++){
+     const y=pos.getY(j);if(y<depth-1e-6)continue;
+     const t=clamp((y-depth)/bevel,0,1),f=1-Math.sqrt(Math.max(0,1-t*t)),
+       k=(radius-cut*f)/(radius-stock*f);
+     pos.setXYZ(j,pos.getX(j)*k,shoulder+cut*t,pos.getZ(j)*k);
+     if(ground)colors.set([.038,.145,.17],3*j);
+   }
+ }
+ geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+ geometry.computeVertexNormals();
 }
 function mount(o){
  const g=new T.Group(), turnTargets=[], det=o.type==='screen', thick=Math.max(.5,Math.min(3.65,o.size*.28));
@@ -406,7 +422,7 @@ function mount(o){
        stop.name='optical-glass-stop';stop.castShadow=true;
      }
    }else{
-     const seat=origin-bevel,lip=.07;
+     const seat=origin-bevel,lip=.07,studTop=seat-.04;
      const base=tableFoot(g,pts,seat-lip,0,metal,lip);
      base.name='optical-prism-seat';base.castShadow=true;supportFoot=base;
      // The triangular prism sits on its actual beveled bottom, not inside
@@ -415,15 +431,19 @@ function mount(o){
      const deck=(tableDeck.center+tableDeck.thickness*.5)/rigHeight(),
        brass=material('#aba181',.37,.48);
      for(const [x,y] of pts){
-       const stud=cylinder(g,.115,.14,seat-deck,brass,x,(seat+deck)*.5,-y);
+       // Recess the locating studs below the bearing face. Their end
+       // caps previously shared its plane and flashed through the glass.
+       const stud=cylinder(g,.115,.14,studTop-deck,brass,x,(studTop+deck)*.5,-y);
        stud.name='optical-prism-seat-stud';
      }
    }
-   // The parallel plate is a single uncoated dielectric. Three shades the
-   // room in RGB using n at the reference wavelength (589 nm); the separate
-   // classroom rays still use the solver's wavelength-specific Cauchy index.
-   const glassMat=new T.MeshPhysicalMaterial({color:o.type==='prism'?'#b2e7e5':'#88c9c9',roughness:.115,metalness:rect?0:.055,transmission:.72,transparent:true,opacity:.74,ior:rect?o.index:1.46,thickness:.75,envMapIntensity:2.15,clearcoat:rect?0:1,clearcoatRoughness:.1});
-   if(rect)slabMaterial=glassMat;
+   // Uncoated dielectrics use the classroom index at 589 nm for the
+   // RGB environment. The solver still disperses each wavelength separately.
+   const depth=2.26,glassMat=new T.MeshPhysicalMaterial({
+     color:rect?'#88c9c9':'#85ccce',roughness:.115,metalness:0,transmission:.72,
+     transparent:true,opacity:rect?.74:.63,ior:o.index,thickness:.75,
+     envMapIntensity:2.15,vertexColors:!rect});
+   slabMaterial=glassMat;
    // ExtrudeGeometry expands the vertical wall as well as rounding its top.
    // Inset both blanks so the beam-height faces match E.outline. Three
    // limits the 60° miter to √2, so the prism face grows by bevel/√2.
@@ -431,9 +451,10 @@ function mount(o){
      blank=rect
        ?pts.map(([x,y])=>[x-Math.sign(x)*bevel,y-Math.sign(y)*bevel])
        :pts.map(([x,y])=>[x*prismInset,y*prismInset]);
-   const body=slab(g,blank,2.26,origin,glassMat,bevel);body.renderOrder=2;
+   const body=slab(g,blank,depth,origin,glassMat,bevel);body.renderOrder=2;
    if(rect)body.name='optical-parallel-glass-body';
-   const edge=new T.LineSegments(new T.EdgesGeometry(body.geometry,22),new T.LineBasicMaterial({color:'#d4fdf1',transparent:true,opacity:.56}));
+   else finishPrism(body.geometry,o.size,depth,bevel);
+   const edge=new T.LineSegments(new T.EdgesGeometry(body.geometry,22),new T.LineBasicMaterial({color:rect?'#d4fdf1':'#396f78',transparent:true,opacity:rect?.56:.26}));
    // Keep the edge visible; only the solid glass picks. A line hit radius
    // would steal clicks on the screen visible above this mount.
    edge.raycast=()=>{};
@@ -511,8 +532,21 @@ function mount(o){
         face.name=dir<0?'optical-receiving-film-front':'optical-receiving-film-back';
         face.position.y=rayY;face.rotation.y=dir*Math.PI/2;face.castShadow=true;g.add(face);
       }
+      // Mill a continuous scale bed through the raised parts of both
+      // back ribs. Keep the original .11 wide web embedded in the inset
+      // (back face x=.1225) and the full-depth screw seats at either end.
+      // Only the upper pieces change; the film channel remains empty.
+      const railTop=height*.62+.085/2,reliefTop=rearScaleBottom(height)+scaleHeight()+.030,
+        ribProfile=new T.Shape([[.037,hi],[.287,hi],[.287,railTop-.055],
+          [.254,railTop],[.107,railTop],[.107,reliefTop],[.216,reliefTop],
+          [.287,reliefTop+.06],[.287,ceiling-.23],[.037,ceiling-.23]]
+          .map(([x,y])=>new T.Vector2(x,y))),
+        ribStock=new T.ExtrudeGeometry(ribProfile,{depth:.11,bevelEnabled:false});
+      ribStock.translate(0,0,-.055);
       for(const z of [-o.size*.28,o.size*.28]){
-        offBeam(.25,lowerPanel,ceiling-.23,.11,side,.162,z);
+        offBeam(.25,lowerPanel,lo,.11,side,.162,z);
+        const rib=new T.Mesh(ribStock,side);rib.name='optical-receiver-rib-recess';
+        rib.position.z=z;rib.castShadow=rib.receiveShadow=true;g.add(rib);
         for(const y of [.88,height+.10])cylinder(g,.057,.057,.035,rimMat,.30,y,z,Math.PI/2);
       }
       box(g,.19,.085,o.size-.5,side,.17,height*.62,0,true);
@@ -758,7 +792,16 @@ function seatOutboardStock(feet){
   return area(out)<0?out.reverse():out;
  }
  function hull(points){
-  const p=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),lower=[],upper=[];
+  const sorted=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),p=[],lower=[],upper=[];
+  // Treat near-identical abscissae as one sweep column, without moving
+  // any actual sole vertex. The exact raw x sort can order collinear
+  // edge points by round-off instead of their coordinate along the edge.
+  for(let i=0;i<sorted.length;){
+   let j=i+1;while(j<sorted.length&&sorted[j][0]-sorted[i][0]<=eps)j++;
+   const column=sorted.slice(i,j).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+   for(const q of column)if(!p.length||!same(q,p.at(-1)))p.push(q);
+   i=j;
+  }
   for(const x of p){while(lower.length>1&&cross(lower.at(-2),lower.at(-1),x)<=eps)lower.pop();lower.push(x);}
   for(let i=p.length-1;i>=0;i--){const x=p[i];while(upper.length>1&&cross(upper.at(-2),upper.at(-1),x)<=eps)upper.pop();upper.push(x);}
   return clean(lower.slice(0,-1).concat(upper.slice(0,-1)));
@@ -1622,7 +1665,14 @@ function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,fac
  // framing, bounded at 72°. All original real occlusion, pixel and
  // solid-clearance tests still gate every candidate.
  const fovs=[55,...(aspect<345/430?[Math.min(72,2*Math.atan(Math.tan(55*Math.PI/360)*(345/430)/aspect)*180/Math.PI)]:[])];
- for(const fov of fovs)for(const face of view.faces){
+ // A short rear receiver in the furnished hall may have a level sightline
+ // to both its restored signed ink and the original optical film. Keep all
+ // existing raised viewpoints and fields first; only then try level eyes.
+ const passes=fovs.map(fov=>({fov,rise:.10}));
+ if(opaqueRoots.length&&view.faces[0]?.geometry?.parameters?.width<=4)
+  for(const fov of fovs)passes.push({fov,rise:0});
+ for(const {fov,rise} of passes)for(const face of view.faces){
+  if(rise===0&&face.name!=='optical-receiving-film-back')continue;
   if(faceName!==null&&face.name!==faceName)continue; // requested real film, never turn the beam or hide a blocker
   const normal=worldNormal(face),centre=worldCenter(face),p=face.geometry.attributes.position;if(!normal)continue;
   const points=[];for(let i=0;i<p.count;i++)points.push(face.localToWorld(V().fromBufferAttribute(p,i)));
@@ -1689,7 +1739,7 @@ function nearReceiver(camera,{id,width,height,opaqueRoots=[],inside=()=>true,fac
    const narrowFit=Math.max(span[0]/(2*tan*Math.min(aspect,345/430)*.78),span[1]/(2*tan*.78),.065);
    const distances=[...new Set([base,narrowFit].flatMap(d=>[1,1.18,1.38].map(gain=>d*gain)))];
    for(const distance of distances)for(const offset of [0,-.12,.12,-.32,.32]){
-   const eye=target.clone().addScaledVector(normal,distance).addScaledVector(across,distance*offset).addScaledVector(up,distance*.10);
+   const eye=target.clone().addScaledVector(normal,distance).addScaledVector(across,distance*offset).addScaledVector(up,distance*rise);
    if(!inside(eye)||solids.some(({box,parts})=>box.distanceToPoint(eye)<.006&&(!parts||parts.some(b=>b.distanceToPoint(eye)<.006))))continue;
    temp.position.copy(eye);temp.up.copy(up);temp.fov=fov;temp.aspect=aspect;temp.near=.018;temp.far=Math.max(8,camera.far);temp.clearViewOffset();temp.lookAt(target);temp.updateMatrixWorld(true);temp.updateProjectionMatrix();
    const forward=temp.getWorldDirection(V());
@@ -1965,10 +2015,13 @@ const preciseSourceSpread=(o,k)=>o?.type==='source'&&o.mode==='fan'&&k==='spread
 const preciseSourceWavelength=(o,k)=>o?.type==='source'&&o.mode==='fan'&&k==='nm';
 const preciseRailPosition=(o,k)=>(o?.type==='screen'||o?.type==='lens')&&(k==='x'||k==='y');
 const preciseSlabThickness=(o,k)=>preset==='slab'&&o?.type==='glass'&&k==='thickness';
+// On a finite plate even a sub-grid change in the tangential length can
+// switch the ray from the far face to total reflection at the short edge.
+const preciseGlassLength=(o,k)=>o?.type==='glass'&&k==='size';
 const preciseLensDiameter=(o,k)=>o?.type==='lens'&&k==='size';
 const preciseScreenSize=(o,k)=>o?.type==='screen'&&k==='size';
 const preserveTypedValue=(o,k)=>preciseMaterialParam(o,k)||preciseSlitWidth(o,k)||preciseFocalLength(o,k)||
- preciseRailPosition(o,k)||preciseSlabThickness(o,k)||preciseSourceSpread(o,k)||preciseSourceWavelength(o,k)||preciseScreenSize(o,k)||preciseLensDiameter(o,k);
+ preciseRailPosition(o,k)||preciseSlabThickness(o,k)||preciseSourceSpread(o,k)||preciseSourceWavelength(o,k)||preciseScreenSize(o,k)||preciseLensDiameter(o,k)||preciseGlassLength(o,k);
 function compactWrappedHeading(v){
  // The solver wraps prism, slit and plate headings and can store 1.6° as 1.6000000000000227.
  // Show the shortest decimal that applies that exact same stored heading.
@@ -2038,9 +2091,14 @@ function refreshControls(){
    e.setAttribute('aria-valuetext',applied);e.title=applied;
    continue;
   }
-  if((preciseScreenSize(o,k)||preciseLensDiameter(o,k))&&e.dataset.kind==='range'){
-   // A finite receiving film or mounted lens can reject rays at its true
-   // authored diameter/width, not the rounded quick-adjust thumb.
+  const glassLength=preciseGlassLength(o,k);
+  if(glassLength&&e.dataset.kind==='number'){
+   e.step=Math.round(o.size*10)/10===o.size?CTRL.size[4]:'any';
+   e.style.width='84px';
+   e.title=ctlText(o,k)+' cm';
+  }
+  if((preciseScreenSize(o,k)||preciseLensDiameter(o,k)||glassLength)&&e.dataset.kind==='range'){
+   // Keep the coarse thumb separate from the actual finite boundary.
    e.value=Math.round(ctlValue(o,k)*10)/10;
    const applied=ctlText(o,k)+' cm（当前'+ctlLabel(o,k)+'；滑杆每格 0.1 cm）';
    e.setAttribute('aria-valuetext',applied);e.title=applied;
@@ -2249,8 +2307,13 @@ function updateEvidence(d){
  const row=(cells)=>'<tr>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
  let data='';
  if(sorted.length){
-  data+='<table aria-label="光屏读数"><thead><tr><th scope="col">'+(bothFaces?'受光面 / 波长':'波长')+'</th><th scope="col">落点 / cm</th><th scope="col">距屏中心 / cm</th></tr></thead><tbody>'+
-   sorted.map(h=>row([(bothFaces?'<span data-receiver-face="'+faceKey(hitFaces.get(h))+'">'+faceName(hitFaces.get(h))+' </span>':'')+dot(h.nm),'('+fixed(h.x,2)+', '+fixed(h.y,2)+')',sgn(h.offset)+fixed(h.offset,2)])).join('')+'</tbody></table>';
+  const sourceNames=new Map(d.scene.objects.filter(o=>o.type==='source').map(o=>[o.id,partName(o,d.scene.objects)])),
+    withSource=sourceNames.size>1,firstHeading=(bothFaces?'受光面 / ':'')+(withSource?'光源 / ':'')+'波长';
+  const markCaption=painted.length!==sorted.length?'<caption>'+painted.length+' 处色标 · '+sorted.length+' 条模型取样线</caption>':'';
+  data+='<table aria-label="光屏读数">'+markCaption+'<thead><tr><th scope="col">'+firstHeading+'</th><th scope="col">落点 / cm</th><th scope="col">距屏中心 / cm</th></tr></thead><tbody>'+
+   sorted.map(h=>row([(bothFaces?'<span data-receiver-face="'+faceKey(hitFaces.get(h))+'">'+faceName(hitFaces.get(h))+' </span>':'')+
+     (withSource?'<span data-optic-source="'+h.source+'">'+esc(sourceNames.get(h.source)??'未知光源')+'</span> · ':'')+
+     dot(h.nm),'('+fixed(h.x,2)+', '+fixed(h.y,2)+')',sgn(h.offset)+fixed(h.offset,2)])).join('')+'</tbody></table>';
  }
  if(objEvents.length){
   // Ordinary white-light sets span more than 20 interface events. Keep
@@ -2843,13 +2906,15 @@ function startSlitTravel(ev,p){
  if(!item)return false;
  // A real aperture grip must not turn an unheld hand into a camera or
  // object gesture. Its ownership is established only by actual capture.
- if(document.hidden||$('world').hidden||ev.isPrimary===false||!Number.isFinite(ev.pointerId)||
-    (Number.isFinite(ev.buttons)&&!(ev.buttons&1))){ev.preventDefault();return true;}
+ if(!cameraPageActive||document.hidden||$('world').hidden||ev.isPrimary===false||
+    !['mouse','touch','pen'].includes(ev.pointerType)||!Number.isFinite(ev.pointerId)||!Number.isFinite(ev.timeStamp)||
+    !mirrorPrimarySample(ev)||!drawnPhysicalHit(hit)){ev.preventDefault();return true;}
  const active=document.activeElement;if(active?.dataset?.kind==='number'&&active.blur)active.blur();
  if(dirty){ev.preventDefault();return true;}
  const o=scene.objects.find(x=>x.id===item.id);if(!o||o.type!=='slit')return false;
  const rect=$('viewport').getBoundingClientRect(),holdQuick=useMirrorStrip(o)!==useMirrorStrip(opticsRef());
  drag={turn:true,aperture:true,id:item.id,holdQuick,side:item.side,pointer:ev.pointerId,start:null,x0:p[0],y0:p[1],moved:false,
+       surface:{object:hit.object,face:hit.faceIndex},
        level:hit.point.y,origin:[hit.point.x,-hit.point.z],sine:Math.sin(o.angle*rad),cosine:Math.cos(o.angle*rad),
        width:o.aperture,limit:o.size,frame:[rect.left,rect.top,rect.width,rect.height],camera:orbitRig,view:viewMode,
        device:ev.pointerType,time:ev.timeStamp};
@@ -2857,16 +2922,36 @@ function startSlitTravel(ev,p){
  capture(ev.pointerId);if(!$('viewport').hasPointerCapture?.(ev.pointerId)){pointerEnd();ev.preventDefault();return true;}
  $('viewport').classList.add('dragging');ev.preventDefault();return true;
 }
+function heldSlitSurface(turn){
+ const frame=physicalReceipt(true),part=shapes.get(turn.id),surface=turn.surface;
+ if(!frame||!part||!surface)return false;
+ const mesh=surface.object;
+ // Confirm the actual held member in the latest completed normal frame.
+ // Rapid samples before the next RAF still own their last presented mesh.
+ if(part.slitGrips.get(mesh)===turn.side&&frame.owners.get(mesh)===turn.id){
+   const rec=frame.record.get(mesh);
+   return completeSurface(rec,mesh)&&(surface.face===null||
+     Number.isInteger(surface.face)&&surface.face>=0&&surface.face*3+3<=rec.state.size);
+ }
+ // At the mechanical full-open stop the authored brass blade is removed,
+ // not simply absent from a render. Only the same jaw's actually submitted
+ // persistent copper thumb can carry that already captured gesture.
+ const drawn=viewReceipt?.scene?.objects.find(o=>o.id===turn.id);
+ if(mesh.name!=='slit-brass-jamb'||mesh.parent||part.slitGrips.has(mesh)||
+    drawn?.type!=='slit'||drawn.size!==turn.limit||drawn.aperture!==drawn.size)return false;
+ for(const [thumb,side] of part.slitGrips){
+   if(side!==turn.side||thumb.name!=='slit aperture thumb'||frame.owners.get(thumb)!==turn.id||
+      !completeSurface(frame.record.get(thumb),thumb))continue;
+   turn.surface={object:thumb,face:null};return true;
+ }
+ return false;
+}
 function slitGripEvent(turn,ev,release=false){
  if(!turn?.aperture||ev.pointerId!==turn.pointer)return false;
- // Capture is authoritative. Genuine loss must roll back the trial,
- // whereas notifications from an older or different hand are noise.
- if(document.hidden||$('world').hidden||!sameMirrorFrame(turn)||!$('viewport').hasPointerCapture?.(turn.pointer))return false;
- if(ev.isPrimary===false||ev.pointerType!==turn.device||
-    Number.isFinite(turn.time)&&Number.isFinite(ev.timeStamp)&&ev.timeStamp<turn.time)return null;
- if(release&&ev.button!==0)return null;
- return release?(!Number.isFinite(ev.buttons)||ev.buttons===0):
-   (!Number.isFinite(ev.buttons)||!!(ev.buttons&1));
+ // A secondary button can arrive as pointermove while the primary is
+ // still held. Cancel both jaws at that sample, before retracing the rays.
+ const sample=heldGripSample(turn,ev,release);
+ return sample===true?heldSlitSurface(turn):sample;
 }
 function slideHeldSlit(ev,p){
  if(!sameMirrorFrame(drag)){pointerEnd();return;}
@@ -2899,17 +2984,22 @@ function startMirrorTurn(ev,p){
  // secondary/stale grip as a camera pan or ordinary equipment move.
  if(!cameraPageActive||document.hidden||$('world').hidden||ev.isPrimary===false||
     !['mouse','touch','pen'].includes(ev.pointerType)||!Number.isFinite(ev.pointerId)||!Number.isFinite(ev.timeStamp)||
-    !p.every(Number.isFinite)||!mirrorPrimarySample(ev)){ev.preventDefault();return true;}
+    !p.every(Number.isFinite)||!mirrorPrimarySample(ev)||!drawnPhysicalHit(first)){ev.preventDefault();return true;}
  const field=document.activeElement;
  if(field?.dataset?.kind==='number'&&field?.blur)field.blur();
  // An input commit (including that blur) can precede its first rendered
  // frame. A hit on the outgoing visible clip is not a grip on the new one.
  if(dirty){ev.preventDefault();return true;}
- select(id);finish();const a=Math.atan2(-first.point.z-o.y,first.point.x-o.x),rect=$('viewport').getBoundingClientRect();
- drag={turn:true,id,pointer:ev.pointerId,start:snapshot(),x0:p[0],y0:p[1],moved:false,
+ // Selecting a mirror can open the quick strip and move the canvas
+ // underneath a stationary hand. Defer that layout until pointerEnd,
+ // keeping both the original projection and the actual contacted face.
+ const a=Math.atan2(-first.point.z-o.y,first.point.x-o.x),rect=$('viewport').getBoundingClientRect(),
+       holdQuick=useMirrorStrip(o)!==useMirrorStrip(opticsRef());
+ drag={turn:true,id,holdQuick,contact:first,pointer:ev.pointerId,start:null,x0:p[0],y0:p[1],moved:false,
        level:first.point.y,a,oldAngle:o.angle,x:o.x,y:o.y,
        frame:[rect.left,rect.top,rect.width,rect.height],camera:orbitRig,view:viewMode,
        device:ev.pointerType,time:ev.timeStamp};
+ select(id);finish();drag.start=snapshot();
  capture(ev.pointerId);
  if(!$('viewport').hasPointerCapture?.(ev.pointerId)){pointerEnd();ev.preventDefault();return true;}
  $('viewport').classList.add('dragging');ev.preventDefault();return true;
@@ -2921,6 +3011,9 @@ function mirrorGripIdentity(turn,ev){
 }
 function mirrorGripEvent(turn,ev,release=false){
  if(!turn||turn.aperture||!turn.turn||ev.pointerId!==turn.pointer)return false;
+ return heldGripSample(turn,ev,release);
+}
+function heldGripSample(turn,ev,release){
  // A late or different hand cannot steer or retire a newer grip. A real
  // captured primary chord, however, ends the trial; it cannot resume
  // merely because its secondary button was released before pointerup.
@@ -2938,6 +3031,7 @@ function mirrorGripEvent(turn,ev,release=false){
 function sameMirrorFrame(turn){
  const rect=$('viewport').getBoundingClientRect(),q=turn.frame;
  return renderer&&turn.view===viewMode&&(viewMode!=='orbit'||turn.camera===orbitRig)&&
+   (!turn.contact||drawnPhysicalHit(turn.contact,true))&&
    q[0]===rect.left&&q[1]===rect.top&&q[2]===rect.width&&q[3]===rect.height;
 }
 function rotateHeldMirror(ev,p){
@@ -3071,7 +3165,14 @@ function translateHeldPart(ev,p){
  // coordinate at its own tick without rounding away a real move.
  const start=drag.start.scene, origin=start.objects.find(o=>o.id===drag.id);
  if(!origin)return;
- const place=(v,from)=>{const tick=Math.round(v/.1);return tick/10===from?from:tick*.1;};
+ // A transverse slide must not pull a precisely positioned screen
+ // or lens off its focal plane. Oblique unprojection includes float
+ // pointer noise. Keep the ordinary grid even one small diagonal away.
+ const rail=preciseRailPosition(origin,'x'),noise=renderer&&viewMode==='orbit'?1e-5:1e-10;
+ const place=(v,from)=>{
+   if(rail&&Math.abs(v-from)<=noise)return from;
+   const tick=Math.round(v/.1);return tick/10===from?from:tick*.1;
+ };
  const x=place(q[0]+drag.dx,origin.x),y=place(q[1]+drag.dy,origin.y);
  // An untouched preset has a title and description in its undo snapshot.
  const base=x===origin.x&&y===origin.y?start:{version:1};
@@ -3184,6 +3285,18 @@ $('parts').innerHTML=Object.keys(CATALOG).map(k=>'<button class="part" type="but
 $('parts').addEventListener('click',e=>{const b=e.target.closest('[data-part]');if(b)add(b.dataset.part)});
 $('objects').addEventListener('click',e=>{const b=e.target.closest('[data-object]');if(b)select(Number(b.dataset.object))});
 document.querySelector('.presets').addEventListener('click',e=>{const b=e.target.closest('[data-preset]');if(b)setPreset(b.dataset.preset)});
+// An off-grid length must be valid, but a native number input with
+// step=any spins in whole centimetres. Let the browser use its original
+// grid for an actual spin. A plain click must leave the typed value valid.
+function glassSpinStep(ev){
+ const b=ev.target,o=opticsRef();
+ if(b.step!=='any'||b.dataset.kind!=='number'||!preciseGlassLength(o,b.dataset.attr))return;
+ if(ev.type==='keydown'&&ev.key!=='ArrowUp'&&ev.key!=='ArrowDown')return;
+ b.step=CTRL.size[4];
+ requestAnimationFrame(()=>{if(b.isConnected&&o===opticsRef())b.step='any';});
+}
+$('settings').addEventListener('keydown',glassSpinStep);
+$('settings').addEventListener('mousedown',glassSpinStep);
 for(const controls of [$('settings'),mirrorQuick].filter(Boolean)){
 controls.addEventListener('input',e=>{
  const b=e.target,k=b.dataset.attr;if(b.disabled||b.dataset.kind!=='range'||!k||selected==null)return;
@@ -3229,7 +3342,7 @@ $('viewport').addEventListener('pointermove',pointerMove);
 for(const kind of ['pointerup','pointercancel','lostpointercapture'])$('viewport').addEventListener(kind,pointerEnd);
 $('viewport').addEventListener('keydown',stageKeys);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){leaveReceiverRead();viewReceipt=null;if(drag)pointerEnd();else cancelCamera();}else queue(false);});
-window.addEventListener('pagehide',()=>{cameraPageActive=false;leaveReceiverRead();viewReceipt=null;if(drag?.turn&&!drag.aperture)pointerEnd();else cancelCamera();});
+window.addEventListener('pagehide',()=>{cameraPageActive=false;leaveReceiverRead();viewReceipt=null;if(drag?.turn)pointerEnd();else cancelCamera();});
 window.addEventListener('pageshow',()=>{cancelCamera();cameraPageActive=true;queue(false);});
 window.addEventListener('scroll',()=>{if(drag&&(drag.turn?!sameMirrorFrame(drag):!samePlacementFrame(drag)))pointerEnd();if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();},true);
 window.addEventListener('blur',()=>{pointerEnd();finish()});

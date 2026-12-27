@@ -16,12 +16,14 @@
   <div class="bench">
     <section class="stage" aria-label="虚构工具甲、乙的图签检验台">
       <div id="reliability-viewport">
-        <canvas id="reliability-canvas" tabindex="0" aria-label="三维展馆检验台。方向键转向，Home回正面。"></canvas>
+        <canvas id="reliability-canvas" tabindex="0" aria-label="三维展馆检验台。近看甲或乙可读机身屏幕，方向键转向，Home回全台正面。"></canvas>
         <svg id="reliability-diagram" viewBox="0 0 820 370" aria-label="二维展馆检验台" hidden></svg>
       </div>
       <div class="view" id="view-tools">
         <button type="button" id="view-front" aria-pressed="true">正面</button>
         <button type="button" id="view-top" aria-pressed="false">俯视</button>
+        <button type="button" id="view-a" aria-pressed="false" aria-controls="reliability-canvas">近看甲</button>
+        <button type="button" id="view-b" aria-pressed="false" aria-controls="reliability-canvas">近看乙</button>
         <span id="reliability-orientation" data-azimuth="0" data-elevation="28">正面</span>
       </div>
       <p id="diagram-status" hidden>二维视图 · 核对结果相同</p>

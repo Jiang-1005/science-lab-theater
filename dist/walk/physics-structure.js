@@ -62,12 +62,17 @@ function build(T,parent,{w=9.4,d=6.8}={}){
      box(right-left+.04,.065,depth+.064,(left+right)/2,base-.022,Z-depth/2+.02,steel,'structural steel exhibition sill');
      const lip=.008,depthLip=.041,zSeat=Z-.040,cx=(left+right)/2,cy=(base+head)/2;
      for(const x of [left+lip/2,right-lip/2])box(lip,head-base,depthLip,x,cy,zSeat,steel,'8mm solid exhibition frame return');
+     const sillTop=base-.022+.065/2,capBottom=head+.045-.057/2;
      for(const x of [left-.038,right+.038]){
-       box(.064,head-base+.115,.046,x,cy,Z-.023,cap,'jamb ceramic sleeve from existing solid reveal');
-       box(.036,.057,.046,x,head+.045,Z-.023,clay,'jamb head return remains outside clear glazing');
+       box(.064,capBottom-sillTop,.046,x,(capBottom+sillTop)/2,Z-.005,cap,'jamb ceramic sleeve from existing solid reveal');
+       box(.036,.057,.046,x,head+.045,Z,clay,'jamb head return remains outside clear glazing');
      }
      for(const y of [base+lip/2,head-lip/2])box(right-left-2*lip,lip,depthLip,cx,y,zSeat,steel,'8mm solid exhibition frame return');
-     mesh(new T.PlaneGeometry(right-left-2*lip,head-base-2*lip),glass,'single transparent window across real prism reveal',cx,cy,zSeat-.006);
+     // The 10 mm pane seats against the four existing inner frame faces.
+     // FrontSide on a closed convex solid submits one glass interface from
+     // either side, never two blended layers. Keep the original outer datum.
+     const glassDepth=.010;
+     box(right-left-2*lip,head-base-2*lip,glassDepth,cx,cy,zSeat-.006-glassDepth/2,glass,'single transparent window across real prism reveal');
    }
    box(span,.23,depth+.03,side*(X+latch)/2,.115,Z-depth/2,stone,'front lower ceramic footing');
    box(.17,2.62,.37,side*(latch+.085),1.31,Z-.045,cap,'door jamb solid section');
@@ -96,7 +101,11 @@ function build(T,parent,{w=9.4,d=6.8}={}){
    for(let j=0;j<=6;j++){
     const z=back+j*step;box(.103,yu-yd+.19,.072,lightX,(yu+yd)/2,z,steel,'clerestory solid glazing mullion');
     if(j===6)continue;
-    const pane=mesh(new T.PlaneGeometry(step-.069,yu-yd),glass,'outward +X clerestory pane',lightX+.019,(yu+yd)/2,z+step*.5);
+    // The clear aperture is bounded by the real 72 mm mullions and the
+    // existing sill/head edges. An 8 mm closed pane touches those edges;
+    // its outward face remains exactly on the original glazing datum.
+    const paneDepth=.008,paneLow=low+.076+.148/2,paneHigh=high-.148-.13/2;
+    const pane=box(step-.072,paneHigh-paneLow,paneDepth,lightX+.019-paneDepth/2,(paneLow+paneHigh)/2,z+step*.5,glass,'outward +X clerestory pane');
     pane.rotation.y=Math.PI/2;pane.userData.bay=i;
    }
    for(const z of [-Z-.095,Z+.095])box(.133,.12,.112,b,high-.027,z,copper,'folded standing seam end cap');

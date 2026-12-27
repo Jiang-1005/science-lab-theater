@@ -254,13 +254,27 @@
     const brass=matte('#b95526',{shininess:13});
     // A flat hand over the enamel. It meets the hub, without hiding the
     // labelled numbers around the rim. Its tip reaches the graduated arc.
-    const needle=keep(new T.ExtrudeGeometry(new T.Shape([
-      new T.Vector2(-.054,.20),new T.Vector2(.054,.20),new T.Vector2(.05,.35),
+    const handProfile=[new T.Vector2(-.054,.20),new T.Vector2(.054,.20),new T.Vector2(.05,.35),
       new T.Vector2(.034,.50),new T.Vector2(0,.562),new T.Vector2(-.034,.50),
-      new T.Vector2(-.05,.35)]),{depth:.014,bevelEnabled:false}));
+      new T.Vector2(-.05,.35)];
+    const handThickness=.014;
+    const needle=keep(new T.ExtrudeGeometry(new T.Shape(handProfile),{depth:handThickness,bevelEnabled:false}));
+    // Keep each cap triangle on one side of the .35 bend. An unconstrained
+    // cap triangulation crosses that bend and sinks inside the hub after
+    // the tip deformation. Preserve the perimeter, side walls and count.
+    const vertices=needle.attributes.position,uv=needle.attributes.uv;
+    const capTriangles=[[0,1,2],[0,2,6],[6,2,3],[6,3,4],[6,4,5]];
+    for(let face=0;face<2;face++)for(let tri=0;tri<capTriangles.length;tri++){
+      const winding=face?capTriangles[tri]:[...capTriangles[tri]].reverse();
+      for(let j=0;j<3;j++){
+        const p=handProfile[winding[j]],i=(face*capTriangles.length+tri)*3+j;
+        vertices.setXYZ(i,p.x,p.y,face?handThickness:0);
+        uv.setXY(i,p.x,p.y);
+      }
+    }
+    uv.needsUpdate=true;
     // Drop the cantilever tip to the engraved scale. A long flat raised
     // pointer parallax-covers the number it is supposed to indicate.
-    const vertices=needle.attributes.position;
     for(let i=0;i<vertices.count;i++){
       vertices.setZ(i,vertices.getZ(i)-.112*clamp((vertices.getY(i)-.35)/.212,0,1));
     }
@@ -268,6 +282,16 @@
     const hand=mesh(rotor,needle,brass,0,-.134,0);
     hand.name='frequency-index-hand';hand.rotation.x=HALF;
     for(let j=0;j<24;j++){const a=j*TAU/24,b=box(rotor,.022,.061,.029,nickel,.397*Math.sin(a),-.055,.397*Math.cos(a));b.rotation.y=a;b.name='frequency-grip-flute';}
+    // Seat the existing virtual source window against its front housing.
+    // This small, genuinely hollow retaining ring bridges the original
+    // clearance at the rear circumference only. The full emitting face,
+    // original window transform and calibrated illustrative light paths
+    // remain untouched. It is an apparatus model, not a real source design.
+    const windowRetainer=mesh(emitter,keep(new T.LatheGeometry([
+      [.483,-.097],[.565,-.097],[.583,-.089],[.583,-.066],
+      [.551,-.060],[.483,-.060],[.483,-.097]
+    ].map(([r,y])=>new T.Vector2(r,y)),48)),nickel,0,0,0);
+    windowRetainer.name='virtual-source-window-retaining-ring';
     const rigSolids=[];
     // Only the foremost opaque part can own a press. Rays through the back
     // of the lamp, or through its support, never activate the hidden wheel.

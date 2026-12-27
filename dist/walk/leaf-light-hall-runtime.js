@@ -48,19 +48,175 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  if(!q?.ok||!model.applySolution(q,false))return reject();
  const anchor=new T.Object3D();anchor.name='leaf-light | original lesson observation anchor';anchor.position.set(0,.92,0);carrier.add(anchor);
  const aim=()=>anchor.getWorldPosition(V()),eye=new T.OrthographicCamera(-1,1,1,-1,.005,8);
- // Bind evidence to actual object submission within the one shared scene.
- // A world frame counter alone cannot certify that a specific leaf label
- // was submitted. No new geometry or renderer is introduced here.
- const proofMeshes=[];
+ // The mounted lesson uses the same authored shade/assay geometry as the
+ // independent page. An unrelated room draw or two printed labels cannot
+ // certify an absent stain or sleeve. Require each nonempty, in-frame
+ // native subject face to complete its own color draw on this shared eye.
+ const proofMeshes=new Map(),dynamicProof=o=>/^light-(?:mask-opaque|specimen-dye-)/.test(o.name);
+ const inkKey=m=>[m.visible,m.colorWrite,m.depthWrite,m.depthTest,m.transparent,m.opacity,m.side,m.wireframe,m.alphaTest,m.color?.getHex()].join('|');
  model.root.traverse(o=>{
-  if(!o.isMesh||!/^light-(?:leaf-(?:upper|lower)(?:-second)?|marker-(?:underside-)?ink-[AB])$/.test(o.name))return;
-  const previous=o.onAfterRender;proofMeshes.push([o,previous]);
-  o.onAfterRender=function(display,world,cam,...args){
-   previous?.call(this,display,world,cam,...args);
-   if(pending&&display===renderer&&world===scene&&cam===pending.cam&&pending.q===q&&pending.inspection===inspection)
-    pending.submitted.add(o);
-  };
+  if(!o.isMesh||!/^light-(?:leaf-(?:upper|lower)(?:-second)?|marker-(?:underside-)?ink-[AB]|mask-opaque(?:-second)?|specimen-dye-(?:upper|lower)-[AB])$/.test(o.name))return;
+  proofMeshes.set(o,{material:o.material,geometry:dynamicProof(o)?null:o.geometry,ink:inkKey(o.material),map:o.material.map});
  });
+ const triangleCount=g=>g.index?.count??g.attributes.position?.count??0;
+ function belongs(o){for(let p=o;p;p=p.parent)if(p===model.root)return true;return false;}
+ function currentPart(o){
+  const g=o.geometry,m=o.material,attr=g.attributes,range=g.drawRange;
+  return {g,m,key:inkKey(m),version:m.version,map:m.map,mapVersion:m.map?.version,world:o.matrixWorld.clone(),
+   total:triangleCount(g),start:range.start,count:range.count,pos:attr.position,pv:attr.position?.version,
+   normal:attr.normal,nv:attr.normal?.version,uv:attr.uv,uvv:attr.uv?.version,color:attr.color,cv:attr.color?.version,
+   indices:g.index,iv:g.index?.version};
+ }
+ function samePart(p,o){
+  const r=currentPart(o);
+  return !!p&&p.world.equals(r.world)&&Object.keys(p).every(k=>k==='world'||p[k]===r[k]);
+ }
+ function originalProof(o,p){
+  return belongs(o)&&o.material===p.material&&(!p.geometry||o.geometry===p.geometry)&&
+   inkKey(o.material)===p.ink&&o.material.map===p.map&&model.targetIntact(o);
+ }
+ function sameEvidence(t){
+  if(!model.targetsIntact()||model.solution!==t.q||model.inspection!==t.inspection)return false;
+  model.root.updateWorldMatrix(true,true);
+  let n=0;
+  for(const [o,original] of proofMeshes){
+   if(!originalProof(o,original))return false;
+   if(!shown(o)||!t.cam.layers.test(o.layers))continue;
+   if(!samePart(t.parts.get(o),o))return false;n++;
+  }
+  return n===t.parts.size;
+ }
+ const ownedDraws=new WeakMap();
+ function restoreOwnDraw(draw){
+  if(!draw||renderer.renderBufferDirect!==draw.wrapper)return false;
+  try{
+   // Restore only our own currently installed method. An outer owner may
+   // still be active and must never have its descriptor overwritten.
+   const current=Object.getOwnPropertyDescriptor(renderer,'renderBufferDirect');
+   if(current?.value!==draw.wrapper)return false;
+   if(draw.descriptor)Object.defineProperty(renderer,'renderBufferDirect',draw.descriptor);
+   else if(!Reflect.deleteProperty(renderer,'renderBufferDirect'))return false;
+   const actual=Object.getOwnPropertyDescriptor(renderer,'renderBufferDirect'),prior=draw.descriptor;
+   return renderer.renderBufferDirect===draw.direct&&(prior===undefined?actual===undefined:!!actual&&
+    Reflect.ownKeys(prior).length===Reflect.ownKeys(actual).length&&Reflect.ownKeys(prior).every(k=>prior[k]===actual[k]));
+  }catch(_){return false;}
+ }
+ function releaseDraw(t){
+  if(!t?.draw)return false;
+  const draw=t.draw;t.draw=null;
+  return restoreOwnDraw(draw);
+ }
+ function cleanRetiredDraw(){
+  // A different legitimate owner may restore a saved leaf wrapper after
+  // the leaf receipt has already retired. Strip only recognisable, retired
+  // wrappers of this apparatus before taking a fresh shared lease.
+  const seen=new Set();
+  for(;;){
+   const wrapper=renderer.renderBufferDirect,draw=ownedDraws.get(wrapper);
+   if(!draw||draw.t.draw===draw)return true;
+   if(seen.has(wrapper)||!restoreOwnDraw(draw))return false;
+   seen.add(wrapper);
+  }
+ }
+ // Borrow only this shared context's own primitive entry points during
+ // one original subject draw. A transient native colorMask(false...) can
+ // leave renderer.info.triangles positive despite no stain pixels.
+ function nativeColorDraw(t,p,draw){
+  const gl=t.surface.gl,saved=[],w=t.surface.w,h=t.surface.h;
+  let active=true,calls=0,completed=0,ok=true,value,returned=false;
+  const same=(a,b)=>a===undefined?b===undefined:!!b&&Reflect.ownKeys(a).length===Reflect.ownKeys(b).length&&Reflect.ownKeys(a).every(k=>a[k]===b[k]);
+  function restore(){
+   active=false;
+   for(const {name,own,original,wrapper} of saved.slice().reverse()){
+    try{
+     if(gl[name]!==wrapper){ok=false;continue;}
+     if(own)Object.defineProperty(gl,name,own);else if(!Reflect.deleteProperty(gl,name))ok=false;
+     if(gl[name]!==original||!same(own,Object.getOwnPropertyDescriptor(gl,name)))ok=false;
+    }catch(_){ok=false;}
+   }
+  }
+  function verify(name,self,args){
+   calls++;
+   try{
+    const bytes=p.indices?.array?.BYTES_PER_ELEMENT,type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[bytes];
+    const primitive=p.indices?name==='drawElements'&&args.length===4&&args[1]===p.total&&type!==undefined&&args[2]===type&&args[3]===0:
+      name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===p.total;
+    const viewport=gl.getParameter(gl.VIEWPORT),color=gl.getParameter(gl.COLOR_WRITEMASK);
+    if(self!==gl||args[0]!==gl.TRIANGLES||!primitive||renderer.getContext?.()!==gl||gl.isContextLost?.()!==false||
+       renderer.getRenderTarget?.()!==null||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||
+       !viewport||viewport.length!==4||viewport[0]!==0||viewport[1]!==0||viewport[2]!==w||viewport[3]!==h||
+       !color||color.length!==4||!Array.from(color).every(v=>v===true))ok=false;
+    if(gl.isEnabled(gl.SCISSOR_TEST)){
+     const b=gl.getParameter(gl.SCISSOR_BOX);
+     if(!b||b.length!==4||b[0]>0||b[1]>0||b[0]+b[2]<w||b[1]+b[3]<h)ok=false;
+    }
+   }catch(_){ok=false;}
+  }
+  try{
+   if(typeof gl.getParameter!=='function'||typeof gl.isEnabled!=='function')throw Error('native state unavailable');
+   for(const name of ['drawArrays','drawElements']){
+    const own=Object.getOwnPropertyDescriptor(gl,name),original=gl[name];
+    if(typeof original!=='function')throw Error('native primitive unavailable');
+    const wrapper=function(...args){
+     if(active)verify(name,this,args);
+     let done=false;
+     try{const v=Reflect.apply(original,this,args);done=true;return v;}
+     finally{if(active){if(done)completed++;else ok=false;}}
+    };
+    const desc=own&&Object.hasOwn(own,'value')?{...own,value:wrapper}:{value:wrapper,writable:true,enumerable:own?.enumerable??false,configurable:true};
+    Object.defineProperty(gl,name,desc);saved.push({name,own,original,wrapper});
+    if(gl[name]!==wrapper)throw Error('native primitive not borrowed');
+   }
+  }catch(_){ok=false;}
+  try{value=draw();returned=true;return {value,get valid(){return returned&&ok&&calls===1&&completed===1;}};}
+  finally{restore();}
+ }
+ function armDraw(t){
+  if(!cleanRetiredDraw())return false;
+  const direct=renderer.renderBufferDirect,descriptor=Object.getOwnPropertyDescriptor(renderer,'renderBufferDirect');
+  if(typeof direct!=='function'||!model.targetsIntact())return false;
+  model.root.updateWorldMatrix(true,true);
+  t.parts=new Map();t.required=new Set();t.invalid=false;
+  const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(t.cam.projectionMatrix,t.cam.matrixWorldInverse));
+  for(const [o,original] of proofMeshes){
+   if(!originalProof(o,original))return false;
+   if(!shown(o)||!t.cam.layers.test(o.layers))continue;
+   const p=currentPart(o);t.parts.set(o,p);
+   // The original shade may legitimately miss the blade. Back-facing
+   // and cropped geometry remain ordinary optics, not invented targets.
+   if(!p.total||o.frustumCulled&&!frustum.intersectsObject(o))continue;
+   if(!Number.isSafeInteger(p.total)||p.total%3||p.start!==0||p.count<p.total||
+      Array.isArray(p.m)||p.m.visible!==true||p.m.colorWrite!==true||!(p.m.opacity>0)||p.m.wireframe)return false;
+   t.required.add(o);
+  }
+  if(!t.parts.size||!t.required.size)return false;
+  const wrapper=function(eye,actual,g,m,o,group){
+   // A retired wrapper retained by another owner is always a transparent
+   // pass-through, even before that owner restores its saved descriptor.
+   const ownDraw=ownedDraws.get(wrapper);
+   if(!ownDraw||ownDraw.t.draw!==ownDraw||pending!==t){
+    if(ownDraw&&ownDraw.t.draw!==ownDraw&&renderer.renderBufferDirect===wrapper)restoreOwnDraw(ownDraw);
+    return direct.apply(this,arguments);
+   }
+   if(!proofMeshes.has(o))return direct.apply(this,arguments);
+   const p=t.parts.get(o),before=renderer.info?.render?.triangles;
+   const ok=p&&this===renderer&&pending===t&&eye===t.cam&&actual===scene&&
+    renderer.getRenderTarget?.()===null&&renderer.getScissorTest?.()!==true&&
+    renderer.getContext?.()===t.surface.gl&&renderer.info?.render?.frame===t.surface.frame+1&&
+    equal(t.pose,pose(eye))&&g===p.g&&m===p.m&&group===null&&samePart(p,o)&&
+    originalProof(o,proofMeshes.get(o))&&Number.isSafeInteger(before)&&p.start===0&&p.count>=p.total;
+   if(!p?.total){const value=direct.apply(this,arguments);if(!ok)t.invalid=true;return value;}
+   const draw=nativeColorDraw(t,p,()=>direct.apply(this,arguments));
+   if(!ok||!draw.valid||renderer.info?.render?.triangles-before!==p.total/3||!samePart(p,o))t.invalid=true;
+   else {t.required.delete(o);t.submitted.add(o);}
+   return draw.value;
+  };
+  try{
+   renderer.renderBufferDirect=wrapper;
+   if(renderer.renderBufferDirect!==wrapper)return false;
+   t.draw={direct,wrapper,descriptor,t};ownedDraws.set(wrapper,t.draw);return true;
+  }catch(_){return false;}
+ }
  const stationary=()=>F({solution:q,inspection,running:false});
  let sessionState=stationary();
  const node=(tag,id,txt)=>{const x=d.createElement(tag);if(id)x.id=id;if(txt!=null)x.textContent=txt;return x;};
@@ -102,7 +258,9 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  function data(received,editable=false){
   syncInputs();
   for(const e of allCommands)e.disabled=!received&&!editable;
-  reset.disabled=!received&&!editable;
+  // Restoring the authored starting state requires a current native frame,
+  // not readable A/B evidence from the view the teacher is leaving.
+  reset.disabled=!received&&!valid(false);
   for(const e of fixedButtons)e.disabled=!near;zoomIn.disabled=zoom>=1.6;zoomOut.disabled=zoom<=.75;
   nearButton.disabled=!near&&!valid(false);
   text(nearButton,near?'返回漫游':'近看');attr(nearButton,'aria-pressed',near);
@@ -122,7 +280,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   attr(verdict,'data-conclusion',q.conclusion);attr(verdict,'data-reason',q.reason??'');
   attr(panel,'data-leaf-ready','true');
  }
- function resetReceipt(){receipt=pending=null;}
+ function resetReceipt(){if(pending?.draw)releaseDraw(pending);receipt=pending=null;}
  function mounted(r){
   if(disposed||!r||r.door!==door)return false;
   const actual=o=>!!o&&scene.getObjectById(o.id)===o&&shown(o);
@@ -287,9 +445,9 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   return false;
  }
  function valid(requireObserved=true){
-  const s=surface(),r=receipt;return !!(s&&r&&r.q===q&&r.inspection===inspection&&r.near===near&&r.surface.gl===s.gl&&r.surface.key===s.key&&r.surface.frame===s.frame&&equal(r.pose,pose(r.cam))&&equal(r.model,model.root.matrixWorld.elements)&&(!requireObserved||r.observed));
+  const s=surface(),r=receipt;return !!(s&&r&&r.q===q&&r.inspection===inspection&&r.near===near&&r.surface.gl===s.gl&&r.surface.key===s.key&&r.surface.frame===s.frame&&equal(r.pose,pose(r.cam))&&equal(r.model,model.root.matrixWorld.elements)&&sameEvidence(r)&&(!requireObserved||r.observed));
  }
- function editAllowed(key){const s=surface(),e=editLease;return !!(s&&e&&e.key===key&&e.receipt.surface.gl===s.gl&&e.receipt.surface.frame===s.frame&&e.receipt.surface.key===s.key&&e.receipt.near===near&&equal(e.receipt.pose,pose(e.receipt.cam)));}
+ function editAllowed(key){const s=surface(),e=editLease;return !!(s&&e&&e.key===key&&e.receipt.surface.gl===s.gl&&e.receipt.surface.frame===s.frame&&e.receipt.surface.key===s.key&&e.receipt.near===near&&equal(e.receipt.pose,pose(e.receipt.cam))&&model.targetsIntact());}
  function syncModel(next,show){
   if(!next?.ok||!model.applySolution(next,show))return false;
   q=next;inspection=show===true&&q.state.revealed;sessionState=stationary();resetReceipt();return true;
@@ -314,7 +472,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   if(!syncModel(n,false))return false;editLease={key:k,receipt:prior};notice='';data(false,true);return true;
  }
  function command(k){
-  if(!valid())return false;
+  if(!(k==='reset'?valid(false):valid()))return false;
   endInput(true);let n=q,show=inspection;
   if(k==='reveal'){n=core.evaluateLeaf({...q.state,revealed:!q.state.revealed});show=false;}
   else if(k==='lift'){if(!q.state.revealed)return false;show=!inspection;}
@@ -341,12 +499,14 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   const c=near?eyeFor(s):walker;if(!c){retire();data(false);return null;}
   const p=pose(c);
   if(held&&(held.surface!==s.key||held.gl!==s.gl||(held.kind!=='turn'&&!equal(held.pose,p))||(pinch&&!pinchSurface(held,pinch)))){retire();data(false);return null;}
+  if(pending?.draw)resetReceipt();
   const t={q,inspection,near,cam:c,surface:s,pose:p,model:model.root.matrixWorld.elements.slice(),submitted:new Set()};pending=t;
+  if(!armDraw(t)){if(held||afterRelease)retire();else resetReceipt();data(false);return null;}
   if(near)nearImage=true;return t;
  }
  function present(t){
-  const s=surface();
-  if(!s||pending!==t||t.q!==q||t.inspection!==inspection||t.near!==near||s.gl!==t.surface.gl||s.key!==t.surface.key||s.frame<=t.surface.frame||!(renderer.info?.render?.triangles>0)||!t.submitted.size||!equal(t.pose,pose(t.cam))||!equal(t.model,model.root.matrixWorld.elements)){
+  const clean=releaseDraw(t),s=surface();
+  if(!clean||!s||pending!==t||t.q!==q||t.inspection!==inspection||t.near!==near||s.gl!==t.surface.gl||s.key!==t.surface.key||s.frame!==t.surface.frame+1||!(renderer.info?.render?.triangles>0)||!t.submitted.size||t.invalid||t.required.size||!equal(t.pose,pose(t.cam))||!equal(t.model,model.root.matrixWorld.elements)||!sameEvidence(t)){
    if(held||afterRelease)retire();else resetReceipt();data(false);return false;
   }
   const observed=labelSeen(t.cam,s,'A',t.submitted)&&labelSeen(t.cam,s,'B',t.submitted);
@@ -483,7 +643,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  function adjustLayout(){retire();data(false);}
  function park(){parked=true;suspend();}
  function resume(){parked=false;resetReceipt();data(false);}
- function dispose(){if(disposed)return;root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisibility);if(extension){const {installed,prior,extra}=extension;for(const r of [...peers,station,extra])if(r.door===installed)r.door=prior;door=prior;extension=null;}disposed=true;suspend();entry.remove();panel.remove();for(const [o,before] of proofMeshes)o.onAfterRender=before;model.dispose();mount.removeFromParent();for(const x of resources)x.dispose?.();if(micro.door===door)micro.door=old;if(flower.door===door)flower.door=old;}
+ function dispose(){if(disposed)return;root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisibility);if(extension){const {installed,prior,extra}=extension;for(const r of [...peers,station,extra])if(r.door===installed)r.door=prior;door=prior;extension=null;}disposed=true;suspend();entry.remove();panel.remove();model.dispose();mount.removeFromParent();for(const x of resources)x.dispose?.();if(micro.door===door)micro.door=old;if(flower.door===door)flower.door=old;}
  syncInputs();data(false);
  root.addEventListener('blur',cancelPinch);
  globalThis.addEventListener?.('blur',cancelPinch);globalThis.addEventListener?.('pagehide',cancelPinch);

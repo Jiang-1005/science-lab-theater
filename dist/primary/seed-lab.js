@@ -181,12 +181,31 @@ function previousContrast(row){
     opts.some(k=>params.some(p=>prior[k][p]!==assessment[k][p])))return null;
  return C.rows(prior.a,prior.b,previous.recA,previous.recB)[row.day]?.delta??null;
 }
+// The observation book owns its own responsive width, independently of
+// the real tray renderer. Reflow only its existing evidence, never the
+// record inputs or the persisted observation round.
+const evidenceHost=$('evidence');
+let evidenceWidth=0,evidenceFrame=0;
+function paintEvidence(){
+ if(!E?.render)return;
+ evidenceWidth=evidenceHost.clientWidth;
+ E.render(evidenceHost,{rows,assessment,day:active.day,source:active.source,previousDelta:previousContrast(nth())});
+}
+function needsEvidenceLayout(){
+ const width=evidenceHost.clientWidth;
+ return !!E?.render&&visibleForInput()&&Number.isFinite(width)&&width>0&&width!==evidenceWidth;
+}
+function cancelEvidenceLayout(){if(evidenceFrame){cancelAnimationFrame(evidenceFrame);evidenceFrame=0;}}
+function queueEvidenceLayout(){
+ if(evidenceFrame||!needsEvidenceLayout())return;
+ evidenceFrame=requestAnimationFrame(()=>{evidenceFrame=0;if(needsEvidenceLayout())paintEvidence();});
+}
 function refresh(resetBoxes){
  const r=nth();$('day').value=String(active.day);write('day-read','第 '+active.day+' 天');set('day','aria-valuetext','第 '+active.day+' 天');
  write('source',active.source==='sample'?'虚构示例 · 非真实观察':'课堂自记');$('source').dataset.sample=String(active.source==='sample');$('manual').hidden=active.source!=='sample';
  const returnToRecords=active.source==='sample'&&!!parkedManualPair;
- $('restore').disabled=!previous&&!returnToRecords;
- write('restore',returnToRecords?'返回课堂记录':'返回上一轮');
+ $('restore').disabled=!dirty&&!previous&&!returnToRecords;
+ write('restore',dirty?'撤销条件改动':returnToRecords?'返回课堂记录':'返回上一轮');
  $('apply').disabled=!dirty;$('empty-round').hidden=active.source==='sample';$('empty-round').disabled=dirty;
  for(const k of opts){
    write(k+'-reading',rowValue(r[k]));
@@ -194,7 +213,7 @@ function refresh(resetBoxes){
  }
  if(resetBoxes)resetCounts(resetBoxes);
  designNote();
- if(E?.render)E.render($('evidence'),{rows,assessment,day:active.day,source:active.source,previousDelta:previousContrast(r)});
+ paintEvidence();
  queue();
 }
 const hasObservations=r=>r?.source==='manual'&&(r.recA.length>0||r.recB.length>0);
@@ -250,6 +269,11 @@ $('conditions').addEventListener('submit',e=>{
  newRound({a:v.a,b:v.b,recA:[],recB:[],source:'manual',label:null,day:0},'已开新一轮，旧数据没有套到新条件。可返回上一轮。');
 });
 $('restore').addEventListener('click',()=>{
+ if(dirty){
+   setFields();
+   write('record-mode',hasCountDraft()?'未应用条件已撤销，当天未保存输入仍未计入。':'未应用条件已撤销，本轮记录不变。');
+   refresh();return;
+ }
  if(active.source==='sample'&&parkedManualPair){
    const latest=readStorage();
    if(latest&&latest.raw!==(storageBase??null)){write('record-mode',changedElsewhere);return;}
@@ -381,9 +405,9 @@ view.addEventListener('pointerup',e=>{
 for(const event of ['pointercancel','lostpointercapture'])view.addEventListener(event,finishTrayPress);
 view.addEventListener('blur',releaseViewPointers);
 window.addEventListener('blur',releaseViewPointers);
-window.addEventListener('pagehide',()=>{pageAway=true;parkDraw();});
-window.addEventListener('pageshow',()=>{pageAway=false;queue();});
-document.addEventListener('visibilitychange',()=>{if(!visibleForInput())parkDraw();else queue();});
+window.addEventListener('pagehide',()=>{pageAway=true;cancelEvidenceLayout();parkDraw();});
+window.addEventListener('pageshow',()=>{pageAway=false;queue();queueEvidenceLayout();});
+document.addEventListener('visibilitychange',()=>{if(!visibleForInput()){cancelEvidenceLayout();parkDraw();}else{queue();queueEvidenceLayout();}});
 view.addEventListener('wheel',e=>{if(visibleForInput()&&orbit&&stage&&!canvas.hidden&&stage.frameToken&&document.activeElement===view&&!e.ctrlKey&&!e.metaKey&&!pointers.size){e.preventDefault();scale(Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.0018));}},{passive:false});
 view.addEventListener('keydown',e=>{
  if(!visibleForInput()||!stage||canvas.hidden||!stage.frameToken||!orbit||e.altKey||e.ctrlKey||e.metaKey)return;const n=e.shiftKey?30:15;
@@ -407,10 +431,13 @@ $('full').addEventListener('click',async()=>{write('full-note','');try{if(docume
 $('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
 document.addEventListener('fullscreenchange',()=>{
  const entered=document.fullscreenElement===$('lab');$('exit-full').hidden=!entered;
- if(entered){ourFull=true;$('exit-full').focus();}else if(ourFull){ourFull=false;$('full').focus();}queue();
+ if(entered){ourFull=true;$('exit-full').focus();}else if(ourFull){ourFull=false;$('full').focus();}queue();queueEvidenceLayout();
 });
 try{stage=O&&globalThis.SeedLabStage?.create(canvas)||null;if(typeof stage?.render!=='function')stage=null;}catch{stage=null;}
-if(typeof ResizeObserver==='function')new ResizeObserver(queue).observe(view);else window.addEventListener('resize',queue);
+if(typeof ResizeObserver==='function'){
+ new ResizeObserver(queue).observe(view);
+ new ResizeObserver(queueEvidenceLayout).observe(evidenceHost);
+}else window.addEventListener('resize',()=>{queue();queueEvidenceLayout();});
 const initial=readStorage();storageBase=initial?.raw;
 const saved=remembered(initial);if(saved){active=saved.current;previous=saved.previous;write('record-mode','已恢复此浏览器保存的课堂记录。');}
 setFields();serial();refresh(opts);

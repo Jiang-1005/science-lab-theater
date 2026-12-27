@@ -439,12 +439,106 @@
     for(let i=0;i<4;i++){const a=i*TAU/4;box(halo,.437*Math.cos(a),.005,.437*Math.sin(a),.093,.039,.093,flat('#fff6dc'),.014);}
     halo.visible=false;
 
+    // The rocker turns through a real pocket in its bezel and the original
+    // source lid. Keep the rounded stock and its printed UVs, only remove
+    // the swept opening. New internal faces close the physical pocket.
+    function cutSwitchPocket(part,planes,close=true){
+      const stock=part.geometry,p=stock.attributes.position,n=stock.attributes.normal,u=stock.attributes.uv,
+        ix=stock.index?.array??Array.from({length:p.count},(_,i)=>i),positions=[],normals=[],uv=[],faces=[];
+      for(let i=0;i<ix.length;i+=3)faces.push(Array.from(ix.slice(i,i+3)).map(j=>({
+        p:new T.Vector3().fromBufferAttribute(p,j),n:new T.Vector3().fromBufferAttribute(n,j),
+        u:u?new T.Vector2().fromBufferAttribute(u,j):new T.Vector2()
+      })));
+      function clip(poly,axis,limit,above){
+        const out=[],inside=v=>above?v.p.getComponent(axis)>=limit:v.p.getComponent(axis)<=limit;
+        for(let i=0;i<poly.length;i++){
+          const a=poly[i],b=poly[(i+1)%poly.length],pa=inside(a),pb=inside(b);
+          if(pa)out.push(a);
+          if(pa!==pb){const t=(limit-a.p.getComponent(axis))/(b.p.getComponent(axis)-a.p.getComponent(axis)),
+              q=a.p.clone().lerp(b.p,t);
+            q.setComponent(axis,limit);out.push({p:q,n:a.n.clone().lerp(b.n,t).normalize(),u:a.u.clone().lerp(b.u,t)});
+          }
+        }
+        return out.filter((v,i)=>v.p.distanceToSquared(out[(i+out.length-1)%out.length].p)>1e-24);
+      }
+      function emit(a,b,c,normal=null){
+        const cross=b.p.clone().sub(a.p).cross(c.p.clone().sub(a.p));
+        if(cross.lengthSq()<1e-22)return;
+        if(normal&&cross.dot(normal)<0)[b,c]=[c,b];
+        for(const v of [a,b,c]){
+          positions.push(...v.p.toArray());normals.push(...(normal||v.n).toArray());uv.push(...v.u.toArray());
+        }
+      }
+      function center(poly){return poly.reduce((q,v)=>q.add(v.p),new T.Vector3()).multiplyScalar(1/poly.length);}
+      for(const face of faces){
+        let regions=[face];
+        // Matching subdivisions on both sides of each cut avoid T-junctions.
+        for(const [axis,limit] of planes)regions=regions.flatMap(poly=>{
+          const low=clip(poly,axis,limit,false),high=clip(poly,axis,limit,true);
+          if(poly.every(v=>Math.abs(v.p.getComponent(axis)-limit)<1e-12))return [poly];
+          return [low,high].filter(p=>p.length>=3);
+        });
+        for(const poly of regions){
+          const q=center(poly);
+          if(planes.every(([axis,limit,above])=>above?q.getComponent(axis)>=limit-1e-12:q.getComponent(axis)<=limit+1e-12))continue;
+          for(let i=1;i+1<poly.length;i++)emit(poly[0],poly[i],poly[i+1]);
+        }
+      }
+      function section(axis,limit){
+        const points=new Map(),add=q=>points.set(q.toArray().map(x=>Math.round(x*1e9)).join(','),q);
+        for(const f of faces)for(let j=0;j<3;j++){
+          const a=f[j].p,b=f[(j+1)%3].p,da=a.getComponent(axis)-limit,db=b.getComponent(axis)-limit;
+          if(Math.abs(da)<1e-12)add(a.clone().setComponent(axis,limit));
+          if(da*db<0)add(a.clone().lerp(b,da/(da-db)).setComponent(axis,limit));
+        }
+        const ps=[...points.values()],c=ps.reduce((q,p)=>q.add(p),new T.Vector3()).multiplyScalar(1/ps.length),
+          [u,v]=[0,1,2].filter(j=>j!==axis);
+        ps.sort((a,b)=>Math.atan2(a.getComponent(v)-c.getComponent(v),a.getComponent(u)-c.getComponent(u))-
+          Math.atan2(b.getComponent(v)-c.getComponent(v),b.getComponent(u)-c.getComponent(u)));
+        return ps.map(p=>({p,n:new T.Vector3(),u:new T.Vector2()}));
+      }
+      if(close)planes.forEach(([axis,limit,above],i)=>{
+        let poly=section(axis,limit);
+        for(let j=0;j<planes.length;j++)if(j!==i)poly=clip(poly,...planes[j]);
+        if(poly.length<3)return;
+        const normal=new T.Vector3().setComponent(axis,above?1:-1),
+          c={p:center(poly),n:normal,u:new T.Vector2()};
+        for(let j=0;j<poly.length;j++)emit(c,poly[j],poly[(j+1)%poly.length],normal);
+      });
+      const geo=keep(new T.BufferGeometry());
+      geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.computeBoundingBox();geo.computeBoundingSphere();
+      part.geometry=geo;
+    }
+    // Keep the original one-sided printed sheet as one flush surface.
+    // Four connected regions share exact vertices at the switch aperture;
+    // each region has its own interior fan and the unchanged UV mapping.
+    function cutSwitchPrint(part,x0,x1,y0,y1){
+      const p=[],n=[],u=[],regions=[
+        [[-.5,-.5],[x0,-.5],[x0,y0],[x0,y1],[x0,.5],[-.5,.5]],
+        [[x1,-.5],[.5,-.5],[.5,.5],[x1,.5],[x1,y1],[x1,y0]],
+        [[x0,-.5],[x1,-.5],[x1,y0],[x0,y0]],
+        [[x0,y1],[x1,y1],[x1,.5],[x0,.5]]
+      ];
+      function add([x,y]){p.push(x,y,0);n.push(0,0,1);u.push(x+.5,y+.5);}
+      for(const poly of regions){
+        const c=poly.reduce((a,v)=>[a[0]+v[0]/poly.length,a[1]+v[1]/poly.length],[0,0]);
+        for(let i=0;i<poly.length;i++){add(c);add(poly[i]);add(poly[(i+1)%poly.length]);}
+      }
+      const geo=keep(new T.BufferGeometry());
+      geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
+      geo.setAttribute('normal',new T.Float32BufferAttribute(n,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(u,2));geo.computeBoundingBox();geo.computeBoundingSphere();
+      part.geometry=geo;
+    }
+    const lidOpening=[[0,.721,true],[0,1.271,false],[2,-.288,true],[2,.422,false]];
     const trimBase=phong('#397c74','#c4e3d7',85),warm=phong('#d7aa68','#ffe1aa',64);
     const source=group(scene,'adjustable-source',SUPPLY,0,2.305);
     // Seat the raised enclosure into its own deck. Preserve the .948 top
     // datum so the lid, power dial, switch and physical jacks do not move.
     occlude(box(source,0,.7835,0,3.62,.329,1.77,edge,.09)).name='variable-source-casing';
-    box(source,0,.976,0,3.51,.089,1.643,trimBase,.043);
+    cutSwitchPocket(box(source,0,.976,0,3.51,.089,1.643,trimBase,.043),lidOpening);
     const moduleFace=paint(760,345,(c,w,h)=>{
       c.fillStyle=gradient(c,h,[[0,'#bad5ce'],[.45,'#ecf6e8'],[1,'#bbd5cb']]);c.fillRect(0,0,w,h);
       c.strokeStyle='#587e79';c.lineWidth=4;c.strokeRect(9,9,w-18,h-18);
@@ -457,7 +551,8 @@
         c.strokeStyle='#3b6e64';c.lineWidth=i%3?2.7:4.4;c.stroke();
       }
     });
-    panel(source,0,1.027,0,3.43,1.574,flat('#fff',{map:moduleFace}));
+    cutSwitchPrint(panel(source,0,1.027,0,3.43,1.574,flat('#fff',{map:moduleFace})),
+      .721/3.43,1.271/3.43,-.422/1.574,.288/1.574);
     const knob=group(source,'emf-setting-knob',-.747,1.057,-.191);
     bar(knob,0,0,0,.28,.092,navy);
     bar(knob,0,.070,0,.252,.129,warm);
@@ -467,11 +562,30 @@
       const a=TAU*i/16;box(knob,.247*Math.sin(a),.069,.247*Math.cos(a),.023,.079,.023,i%2?warm:copper,.004).rotation.y=a;
     }
     const rockerBase=group(source,'switch-bed',.996,1.0,.067);
-    box(rockerBase,0,0,0,.674,.172,.821,rubber,.098);
+    // The lid clearance is wider than this recess so the two interior
+    // wall surfaces never coincide. The original bezel still covers it.
+    cutSwitchPocket(box(rockerBase,0,0,0,.674,.172,.821,rubber,.098),
+      [[0,-.263,true],[0,.263,false],[2,-.341,true],[2,.341,false],[1,-.0305,true]]);
     const rocker=group(rockerBase,'battery-switch',0,.104,0);
     box(rocker,0,0,0,.514,.164,.665,clay,.069);
     box(rocker,0,.083,-.143,.037,.015,.122,navy);
     round(rocker,0,.085,.132,.065,.014,navy);
+    // Small bored cheeks lie inside the original bezel rim; their lower
+    // integral feet seat into it rather than adding exposed bulky collars.
+    const cheek=new T.Shape();
+    cheek.moveTo(-.012,-.04);cheek.lineTo(.012,-.04);cheek.lineTo(.012,0);
+    for(let i=1;i<64;i++){const a=PI*i/64;cheek.lineTo(.012*Math.cos(a),.012*Math.sin(a));}
+    cheek.lineTo(-.012,0);cheek.lineTo(-.012,-.04);cheek.closePath();
+    const bore=new T.Path();bore.moveTo(.008,0);
+    for(let i=1;i<64;i++){const a=TAU*i/64;bore.lineTo(.008*Math.cos(a),-.008*Math.sin(a));}
+    bore.closePath();cheek.holes.push(bore);
+    const switchSleeve=new T.ExtrudeGeometry(cheek,{depth:.007,bevelEnabled:false,curveSegments:32});
+    switchSleeve.translate(0,0,-.0035);
+    for(const s of [-1,1]){
+      const seat=mesh(rockerBase,switchSleeve,steel,s*.2785,.104,0);
+      seat.rotation.y=PI/2;seat.name='switch-bearing-seat';
+      bar(rocker,s*.2695,0,0,.007,.025,steel,'x').name='switch-pivot-stub';
+    }
     const lamp=flat('#6d8782');
     bar(source,.436,1.048,-.309,.111,.037,rubber);
     bar(source,.436,1.078,-.309,.079,.035,lamp).name='source-indicator';
@@ -507,7 +621,8 @@
     const limiterColors={5:'#b28536',10:'#b17d51',30:'#496e91'},
       cartridge=phong(limiterColors[10],'#ffe8ba',72);
     const load=bar(limiter,0,lm.y,lm.z,.348,2.13,cartridge,'x');load.name='known-10-ohm-resistor';
-    for(let i=-8;i<=8;i++)round(limiter,i*.108,lm.y,lm.z,.337,.012,stoneMetal,'x');
+    // Seat each moulded rib halfway into the barrel, clear of the end caps.
+    for(let i=-8;i<=8;i++)round(limiter,i*.108,lm.y,lm.z,load.scale.x,.012,stoneMetal,'x');
     for(const s of [-1,1]){
       bar(limiter,s*1.005,lm.y,lm.z,.364,.198,white,'x');
       round(limiter,s*1.119,lm.y,lm.z,.299,.025,steel,'x');

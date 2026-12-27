@@ -25,7 +25,7 @@ canvas:focus-visible{outline-offset:-4px}
 .timeslot label{display:flex;justify-content:space-between;gap:7px;font-weight:650}
 .timeslot output{font-variant-numeric:tabular-nums;font-weight:550;text-align:right}
 input[type=range]{width:100%;height:35px;margin:0;accent-color:#357663}
-.times{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:0 0 5px}
+.times{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 5px}
 .times button{min-height:34px;font-size:.78rem;font-variant-numeric:tabular-nums}
 .meters{margin:6px 0 7px;padding:7px 0 0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px}
 .meters dt{font-size:.73rem;color:#49665a}
@@ -40,7 +40,9 @@ details{font-size:.8rem;color:#456455;margin-top:6px}
 summary{cursor:pointer;width:max-content;max-width:100%;padding:6px 0}
 table{width:100%;border-collapse:collapse;font-size:.77rem;margin-bottom:5px}
 th,td{padding:4px;border-bottom:1px solid var(--line);text-align:left}
-#record-list td:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+#record-list td:nth-child(3){white-space:nowrap;font-variant-numeric:tabular-nums}
+#records-shadow th:last-child,#record-list td:last-child{text-align:right;white-space:nowrap}
+#record-list button{min-width:44px;min-height:44px;padding:4px 6px;font-size:.75rem}
 #clear-records{min-height:31px;font-size:.75rem}
 footer{margin-top:8px}
 footer p{margin:0 0 6px;max-width:59ch}

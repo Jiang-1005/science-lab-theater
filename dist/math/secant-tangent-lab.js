@@ -5,7 +5,8 @@ const $=id=>document.getElementById('st-'+id);
 const els={a:$('a'),h:$('h'),r:$('h-range'),zeroTick:$('zero-tick'),record:$('record'),recordStatus:$('record-status'),stage:$('stage'),geometry:$('geometry'),evidence:$('evidence'),toggle:$('toggle'),theory:$('theory'),clear:$('clear'),err:$('error')};
 if(!C||!S||!E){els.err.hidden=false;els.err.textContent='教具组件没有加载完整，刷新后再试。';return;}
 const stage=S.mount(els.stage), store=E.create(), init={kind:'square',a:'1',h:'0.5'};
-let input={...init}, solution=C.solve(input), revealed=false, drag=null,pageAway=false;
+let input={...init}, solution=C.solve(input), revealed=false, drag=null,pageAway=false,replayLinks=new WeakMap(),removeLinks=new WeakMap();
+let removedAt=-Infinity,removalClock=-Infinity;
 const show=r=>r.exact;
 const point=p=>'（'+show(p.x)+'，'+show(p.y)+'）';
 const reading=el=>el.value.trim().normalize('NFKC').replaceAll('−','-').replaceAll('⁄','/');
@@ -16,6 +17,8 @@ function actions(records){
   els.toggle.disabled=prevent;
   els.r.disabled=prevent;
   els.clear.disabled=prevent||!hasRecords(records);
+  for(const b of els.evidence.querySelectorAll('[data-secant-evidence-replay]'))b.disabled=prevent||!replayLinks.has(b);
+  for(const b of els.evidence.querySelectorAll('[data-secant-evidence-remove]'))b.disabled=prevent||!removeLinks.has(b);
 }
 function message(s){els.recordStatus.textContent=s;}
 const noSecantMessage='这次没有割线，不记入左右记录。';
@@ -43,7 +46,16 @@ function paint(){
   $('p-b').textContent=point(solution.points.b);
   $('slope').textContent=solution.secant.exists?show(solution.secant.slope):'两点重合，没有割线';
   els.geometry.textContent='拖 A 沿曲线移动基点（h 不变）；拖 B 改 h。横纵轴每单位一样长。';
-  E.render(els.evidence,{solution,records,revealed:false,showMethod:false});
+  E.render(els.evidence,{solution,records,revealed:false,showMethod:false,interactiveReplay:true});
+  replayLinks=new WeakMap();removeLinks=new WeakMap();
+  for(const b of els.evidence.querySelectorAll('[data-secant-evidence-remove]')){
+    const r=records.find(x=>x.h.exact===b.getAttribute('data-secant-evidence-remove'));
+    if(r)removeLinks.set(b,r);
+  }
+  for(const b of els.evidence.querySelectorAll('[data-secant-evidence-replay]')){
+    const r=records.find(x=>x.h.exact===b.getAttribute('data-secant-evidence-replay'));
+    if(r)replayLinks.set(b,r);
+  }
   actions(records);
   els.toggle.setAttribute('aria-expanded',String(revealed));els.toggle.textContent=revealed?'收起理论核对':'核对左右极限';
   els.theory.hidden=!revealed;
@@ -106,6 +118,44 @@ els.record.addEventListener('click',()=>{
   paint();
 });
 els.clear.addEventListener('click',()=>{if(dirty())return;store.clear(solution);paint();message('已清空当前函数和基点的记录。');});
+els.evidence.addEventListener('click',e=>{
+  const remove=e.target?.closest?.('[data-secant-evidence-remove]');
+  if(remove){
+    const entry=removeLinks.get(remove),clock=performance.now(),stamp=Number.isFinite(e.timeStamp)?e.timeStamp:clock;
+    // A second click on a reflowed row must not delete a second sample.
+    if(!entry||remove.disabled||dirty()||drag||pageAway||document.hidden||document.visibilityState==='hidden'||e.defaultPrevented||
+       e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.detail>1||e.detail>0&&e.isPrimary===false||
+       Number.isFinite(e.button)&&e.button!==0||Number.isFinite(e.buttons)&&e.buttons!==0||
+       !Number.isFinite(clock)||!Number.isFinite(stamp)||stamp<=removedAt||clock-removalClock<400||
+       !store.getRecords(solution).includes(entry)||remove.getAttribute('data-secant-evidence-remove')!==entry.h.exact)return;
+    const index=[...els.evidence.querySelectorAll('[data-secant-evidence-remove]')].indexOf(remove),focused=document.activeElement===remove;
+    if(index<0||!store.remove(solution,entry))return;
+    removedAt=stamp;removalClock=clock;paint();message('已删除间距 '+entry.h.exact+' 的一条记录，图上割线不变。');
+    if(focused){
+      const targets=[...els.evidence.querySelectorAll('[data-secant-evidence-replay]')];
+      (targets[Math.min(index,targets.length-1)]??els.h).focus?.({preventScroll:true});
+    }
+    return;
+  }
+  const b=e.target?.closest?.('[data-secant-evidence-replay]'),entry=b&&replayLinks.get(b);
+  if(!entry||b.disabled||dirty()||drag||pageAway||document.hidden||document.visibilityState==='hidden'||
+     !store.getRecords(solution).includes(entry)||b.getAttribute('data-secant-evidence-replay')!==entry.h.exact)return;
+  // Replay the already-committed rational, not a displayed rounded number.
+  // A valid long terminating fraction may have a decimal representation
+  // longer than the original parser allows; its reduced ratio is still
+  // a legal exact input.
+  const same=(x,y)=>x?.numerator===y?.numerator&&x?.denominator===y?.denominator;
+  let text=entry.h.exact,next={...input,h:text},s=C.solve(next);
+  if(!s.ok||!same(s.params.h,entry.h)){
+    text=entry.h.numerator+'/'+entry.h.denominator;next={...input,h:text};s=C.solve(next);
+  }
+  if(!s.ok||!same(s.params.h,entry.h)||!same(s.params.a,solution.params.a)||s.params.kind!==solution.params.kind||!same(s.secant.slope,entry.slope))return;
+  if(apply(next,{syncH:true})){
+    message('已回看这次记录，未新增记录。');
+    const sameButton=[...els.evidence.querySelectorAll('[data-secant-evidence-replay]')].find(n=>replayLinks.get(n)===entry);
+    sameButton?.focus({preventScroll:true});
+  }
+});
 function releaseDrag(){
   const id=drag?.id;
   drag=null;
@@ -116,6 +166,13 @@ function plotAxis(){
   return rect&&Number.isFinite(rect.left)&&Number.isFinite(rect.width)&&rect.width>0?
     {left:rect.left,width:rect.width,top:rect.top,height:rect.height,svgLeft:Number(plot.getAttribute('x')),svgTop:Number(plot.getAttribute('y')),
       svgWidth:Number(plot.getAttribute('width')),svgHeight:Number(plot.getAttribute('height'))}:null;
+}
+// A captured pointer may outlive the graph it started on. Keep B's
+// horizontal conversion strict and ignore subpixel vertical scroll jitter.
+function plotMoved(held){
+  const now=plotAxis(),was=held.axis,tol=held.key==='a'?.02:1;
+  return !now||Math.abs(now.left-was.left)>.02||Math.abs(now.width-was.width)>.02||
+    Math.abs(now.top-was.top)>tol||Math.abs(now.height-was.height)>.02;
 }
 function gripAt(e,axis){
   const target=e.target,actual=target?.closest?.('[data-a-grip]')||target?.closest?.('[data-b-grip]')||target?.closest?.('[data-point]');
@@ -138,11 +195,11 @@ function gripAt(e,axis){
 }
 els.stage.addEventListener('pointerdown',e=>{
   if(drag){if(drag.id!==e.pointerId)releaseDrag();return;}
-  if(document.hidden||document.visibilityState==='hidden'||dirty()||e.button!==0||!e.isPrimary||
-    (e.pointerType==='mouse'||e.pointerType==='pen')&&Number.isInteger(e.buttons)&&!(e.buttons&1))return;
+  if(pageAway||document.hidden||document.visibilityState==='hidden'||dirty()||e.button!==0||!e.isPrimary||
+    (e.pointerType==='mouse'||e.pointerType==='pen')&&Number.isInteger(e.buttons)&&e.buttons!==1)return;
   const axis=plotAxis(),key=axis&&gripAt(e,axis);
-  if(!key||(key==='a'&&(pageAway||!Number.isFinite(e.pointerId)||
-    ((e.pointerType==='mouse'||e.pointerType==='pen')&&Number.isInteger(e.buttons)&&e.buttons!==1))))return;
+  if(!key||!Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||
+    !['mouse','touch','pen'].includes(e.pointerType)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
   try{
     els.stage.setPointerCapture(e.pointerId);
     if(key==='a'?els.stage.hasPointerCapture?.(e.pointerId)!==true:els.stage.hasPointerCapture?.(e.pointerId)===false)return;
@@ -151,28 +208,50 @@ els.stage.addEventListener('pointerdown',e=>{
     exactH:input.h,a:solution.params.a.value,x:input.a,kind:input.kind,engaged:false};
   e.preventDefault();
 });
+// On SVG children a browser pan can cancel the gesture after the first
+// move. Reserve only the single touch already captured on a real grip.
+els.stage.addEventListener('touchstart',e=>{
+  if(drag?.pointerType==='touch'&&e.touches?.length===1&&e.cancelable&&els.stage.hasPointerCapture?.(drag.id))e.preventDefault();
+},{passive:false});
+function dragIdentity(h,e){
+  return e.pointerId===h.id&&e.pointerType===h.pointerType&&e.isPrimary===true&&
+    Number.isFinite(e.timeStamp)&&e.timeStamp>=h.stamp&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY);
+}
+function dragButtons(h,e,ending){
+  return !['mouse','pen'].includes(h.pointerType)||(ending?
+    e.button===0&&e.buttons===0:e.buttons===1&&(e.button===-1||e.button===0));
+}
+// Coalesced history belongs to the same still-held primary gesture or
+// the whole sample is denied. Keep the last already applied coordinate.
+function dragStream(h,e,ending){
+  if(!dragIdentity(h,e)||!dragButtons(h,e,ending))return false;
+  if(typeof e.getCoalescedEvents!=='function')return true;
+  try{
+    const samples=e.getCoalescedEvents();if(!Array.isArray(samples))return false;
+    let last=h.stamp;
+    for(const sample of samples){
+      const terminal=ending&&sample.timeStamp===e.timeStamp&&sample.button===0&&sample.buttons===0;
+      if(!dragIdentity(h,sample)||sample.timeStamp<last||sample.timeStamp>e.timeStamp||!dragButtons(h,sample,terminal))return false;
+      last=sample.timeStamp;
+    }
+    return true;
+  }catch(_){return false;}
+}
 function sampleDrag(e,ending=false){
   if(!drag||e.pointerId!==drag.id||staleBase(drag,e))return;
   // A hidden document can deliver a queued pointer sample before its
   // visibilitychange callback. Keep the last applied classroom value.
-  if(document.hidden||document.visibilityState==='hidden'||(drag.key==='a'&&pageAway)){releaseDrag();return;}
+  if(document.hidden||document.visibilityState==='hidden'||pageAway){releaseDrag();return;}
   // A chorded secondary button can keep a pointer active after the primary
   // grab has ended. Only the same captured primary drag may move the point.
-  const mouse=drag.pointerType==='mouse'||drag.pointerType==='pen';
-  const wrongButton=mouse&&(ending?
-    (Number.isInteger(e.button)&&e.button!==0)||(Number.isInteger(e.buttons)&&e.buttons!==0):
-    Number.isInteger(e.buttons)&&(drag.key==='a'?e.buttons!==1:!(e.buttons&1)));
-  if(els.stage.hasPointerCapture?.(drag.id)===false||e.isPrimary===false||
-    e.pointerType&&drag.pointerType&&e.pointerType!==drag.pointerType||wrongButton){releaseDrag();return;}
-  if(!Number.isFinite(e.clientX))return;
+  if(els.stage.hasPointerCapture?.(drag.id)!==true||!dragStream(drag,e,ending)){releaseDrag();return;}
+  drag.stamp=e.timeStamp;
   const dx=e.clientX-drag.clientX;
   const slop=drag.key==='a'&&drag.pointerType==='touch'?8:4;
   if(!drag.engaged&&Math.abs(dx)<slop)return;
   // The same drawing host can move or rescale while the pointer is still
   // captured. Do not turn a new screen registration into a mathematical step.
-  const axis=plotAxis();
-  if(!axis||Math.abs(axis.left-drag.axis.left)>.02||Math.abs(axis.width-drag.axis.width)>.02||
-    (drag.key==='a'&&(Math.abs(axis.top-drag.axis.top)>.02||Math.abs(axis.height-drag.axis.height)>.02))){releaseDrag();return;}
+  if(plotMoved(drag)){releaseDrag();return;}
   drag.engaged=true;
   const delta=dx/(drag.axis.width/6);
   if(drag.key==='a'){
@@ -191,7 +270,7 @@ function sampleDrag(e,ending=false){
     if(draft!==input.h)apply({a:drag.x,kind:drag.kind,h:draft},{syncH:true,fromDrag:true});
   }
 }
-const staleBase=(h,e)=>h?.key==='a'&&h?.id===e.pointerId&&(
+const staleBase=(h,e)=>h?.id===e.pointerId&&(
   (h.pointerType&&e.pointerType&&h.pointerType!==e.pointerType)||
   (Number.isFinite(h.stamp)&&Number.isFinite(e.timeStamp)&&e.timeStamp<h.stamp));
 els.stage.addEventListener('pointermove',sampleDrag);
@@ -204,14 +283,21 @@ els.stage.addEventListener('pointerup',e=>{
   if(owner.engaged&&document.visibilityState!=='hidden'&&els.stage.hasPointerCapture?.(owner.id))sampleDrag(e,true);
   if(drag===owner)releaseDrag();
 });
-const stopDrag=e=>{if(drag&&e.pointerId===drag.id&&!staleBase(drag,e)){if(drag.key==='a')releaseDrag();else drag=null;}};
+const stopDrag=e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(e.type==='lostpointercapture'){
+    if(!els.stage.hasPointerCapture?.(drag.id))releaseDrag();
+  }else if(!staleBase(drag,e))releaseDrag();
+};
 for(const event of ['pointercancel','lostpointercapture'])els.stage.addEventListener(event,stopDrag);
 // The diagram retains its last applied observation, but a pointer from the
 // old document/view must never apply a finite step when it returns.
 window.addEventListener('pagehide',()=>{pageAway=true;releaseDrag();});
 window.addEventListener('pageshow',()=>{pageAway=false;});
 window.addEventListener('pointerdown',e=>{if(drag&&drag.id!==e.pointerId)releaseDrag();},true);
-window.addEventListener('pointercancel',e=>{if(drag?.key==='a')stopDrag(e);},true);
+window.addEventListener('pointercancel',e=>{if(drag)stopDrag(e);},true);
+// Do not let a scroll away and back revive an old grab.
+window.addEventListener('scroll',()=>{if(drag&&plotMoved(drag))releaseDrag();},true);
 window.addEventListener('blur',releaseDrag);
 window.addEventListener('keydown',e=>{
   // Escape cancels the held grip, not the applied coordinate or records.

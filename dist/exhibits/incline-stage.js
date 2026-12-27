@@ -166,8 +166,46 @@
    rod.name='incline-lift-inner-rod';
    return [lower,rod,lock];
  });
- const axle=cyl(lift,0,1,0,.084,1.55,brass,true);
- axle.name='incline-lift-upper-pin';
+ // A transverse pin runs through the two rod eyes. The three bearing
+ // lands between and outside them tilt with the timber, never into it.
+ const head=group(lift,'incline-lift-crosshead'),saddle=group(head,'incline-lift-rocker');
+ const pinR=.0255, bore=.026, height=.045, stem=.064, steps=32, pitch=2*Math.PI/steps;
+ const axle=mesh(head,new T.LatheGeometry([
+   [0,-.775],[.032,-.775],[.041,-.766],[.041,-.747],[pinR,-.747],
+   [pinR,.747],[.041,.747],[.041,.766],[.032,.775],[0,.775]
+ ].map(p=>new T.Vector2(...p)),steps),brass,0,0,0);
+ axle.rotation.x=Math.PI/2;axle.name='incline-lift-upper-pin';
+ const arc=(radius,phase,count)=>Array.from({length:count},(_,i)=>{
+   const t=phase+i*pitch;return new T.Vector2(radius*Math.cos(t),radius*Math.sin(t));
+ });
+ function pierced(outline,hole,depth){
+   const section=new T.Shape(outline);
+   section.holes.push(new T.Path(hole));
+   const geo=new T.ExtrudeGeometry(section,{depth,bevelEnabled:false});
+   return geo.translate(0,0,-depth/2);
+ }
+ const eye=pierced([...arc(.040,0,17),new T.Vector2(-.034,-.038),
+   new T.Vector2(-.042,-stem),new T.Vector2(.042,-stem),new T.Vector2(.034,-.038)],
+   arc(pinR,0,steps),.076);
+ const crown=[...arc(.040,Math.PI,17),...[[.060,.004],[.154,.019],[.166,.029],
+   [.166,.039],[.160,height],[-.160,height],[-.166,.039],[-.166,.029],[-.154,.019],[-.060,.004]
+ ].map(p=>new T.Vector2(...p))];
+ const journal=arc(bore/Math.cos(pitch/2),pitch/2,steps);
+ const middle=pierced(crown,journal,1.040),cheek=pierced(crown,journal,.128);
+ mesh(saddle,middle,black,0,0,0).name='incline-lift-bearing-seat';
+ for(const sign of [-1,1]){
+   mesh(head,eye,steel,0,0,sign*.57).name='incline-lift-rod-eye';
+   mesh(saddle,cheek,black,0,0,sign*.68).name='incline-lift-bearing-cheek';
+ }
+ function seatHead(top,r,s,c){
+   // The loaded upper bore flat touches the highest pin vertex along the
+   // board normal. Take up the running clearance on that normal only.
+   const play=bore-pinR*Math.cos(r-Math.round(r/pitch)*pitch);
+   const underside=surface.position.y-surface.geometry.parameters.height/2;
+   head.position.y=top+(.25+underside-height+play)/c;
+   saddle.position.set(s*play,-c*play,0);saddle.rotation.z=r;
+   return head.position.y-stem;
+ }
  // Before release the inclined block needs a real holding reaction.
  // The transverse arm bears on the two actual downhill battens. It
  // swings away downhill about its board-mounted, bored side bearing;
@@ -215,14 +253,14 @@
    const loaded=stage==='ready';
    arm.rotation.y=loaded?0:Math.PI/2;
    const push=loaded?0:.019;cap.position.y=.329-push;capMark.position.y=.3606-push;
-   lift.position.x=-3.25+6.13*c+.25*s;const top=.58+6.13*s-.25*c;axle.position.y=top;
+   lift.position.x=-3.25+6.13*c+.25*s;const top=.58+6.13*s-.25*c;
    // The full pin is thicker than the first sliver of space. Let the
    // folded shoe carry that range, instead of running a pin through it.
    lift.visible=top>=liftOpensAt;
    fitShoes(r,s,c,top);
    if(lift.visible){
      const extension=top-liftOpensAt,sleeveTop=.44+.52*extension,
-       rodBase=sleeveTop-.019-.088*extension,rodTop=top-.058;
+       rodBase=sleeveTop-.019-.088*extension,rodTop=seatHead(top,r,s,c);
      for(const [lower,upper,cap] of legs){
        lower.scale.y=sleeveTop-.395;lower.position.y=.395+lower.scale.y/2;
        upper.scale.y=rodTop-rodBase;upper.position.y=rodBase+upper.scale.y/2;

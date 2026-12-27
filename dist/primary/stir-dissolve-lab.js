@@ -162,6 +162,11 @@
     ring.holes.push(rect(0,0,1.86,1.18,.09,true));
     for(const [x,y] of xy)plate.holes.push(rect(x,y,.704,.309,.046,true));
     const back=solid(outer,.054),walls=solid(ring,.170),face=solid(plate,.055);
+    // Seat each plunger in a fixed bushing from the back plate to just
+    // below the face. Its bore follows the full stroke of the rounded stem.
+    const sleeve=rect(0,0,.704,.309,.046);
+    sleeve.holes.push(rect(0,0,.65,.263,.032,true));
+    const bushing=solid(sleeve,.218);
     const guide=solid(rect(0,0,.65,.263,.032),.225),cap=solid(rect(0,0,.768,.368,.055),.044,.012);
     const segments=[[-.058,.119,.06,.119],[.074,.105,.074,.012],[.074,-.012,.074,-.105],[-.058,-.119,.06,-.119],[-.074,-.105,-.074,-.012],[-.074,.012,-.074,.105],[-.060,0,.060,0]];
     const digitSets=[[0,1,2,3,4,5],[1,2],[0,1,6,4,3],[0,1,6,2,3]];
@@ -178,7 +183,10 @@
       for(const s of [-1,1]){
         const x=sign*2.49+s*.59;
         parts.push([foot,0x60776b,inv.clone().multiply(xyz(x,.208,3.36))],[post,0x9aa89b,inv.clone().multiply(xyz(x,.4025,3.36))]);}
+      const firstBushingFace=parts.reduce((n,[g])=>n+(g.index||g.attributes.position).count,0)/3;
+      for(const [x,y] of xy)parts.push([bushing,0xb29662,xyz(x,y,-.104)]);
       const chassis=new T.Mesh(joined(parts),material);chassis.name=K+'gear-chassis-'+id;chassis.userData.gearControl=Object.freeze({side:id,gear:null});group.add(chassis);caps.push(chassis);
+      chassis.userData.firstBushingFace=firstBushingFace;
       const keys=xy.map(([x,y],k)=>{
         const o=new T.Mesh(keyGeo[k],material);o.name=K+'gear-key-'+id+'-'+k;o.position.set(x,y,.215);
         o.userData.gearControl=Object.freeze({side:id,gear:k});group.add(o);caps.push(o);return o;
@@ -259,6 +267,8 @@
         return m?.visible!==false&&(!m?.transparent||m.opacity>.10)&&visible(h.object);};
       const near=r.intersectObjects(allHandles,false).find(opaque);if(!near)return null;
       const key=near.object,meter=meterHandles.get(key),normal=v(0,0,1).transformDirection((meter?.face||key).matrixWorld);
+      // The guide can occlude a stem but is not a request to refocus the panel.
+      if(Number.isInteger(key.userData.firstBushingFace)&&near.faceIndex>=key.userData.firstBushingFace)return null;
       if(normal.dot(r.ray.direction)>-.12||near.face.normal.z<.80)return null;
       for(const h of r.intersectObjects(solids,false)){if(h.distance>=near.distance-1e-6)break;
         if(opaque(h))return null;}

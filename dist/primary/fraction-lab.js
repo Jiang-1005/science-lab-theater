@@ -5,14 +5,44 @@
   const svg=$('board'), select=$('piece-select');
   const label=t=>t==='a'?'甲':t==='b'?'乙':'材料盒';
   const keys=['a','b'];
-  let spatial=null;
+  let spatial=null, shrinkDraft=null,flatWide=false;
   let state=C.initial(), paintedState=null, edit=false, selected=null, ghost=null, gesture=null, checked=false, previous=null, lastSelect='', q=0;
   const what=id=>state.pieces.find(p=>p.id===id);
   const say=(id,s)=>{if($(id).textContent!==s)$(id).textContent=s;};
   const text=(p)=>p.id.toUpperCase()+'号 · '+label(p.track)+' · '+p.length+' 格'+(p.track==='bank'?'':'，左端在 '+p.start+' 格');
   const repaint=()=>{if(!q)q=requestAnimationFrame(render);};
+  // Projection may limit the original flat board by height. Keep its
+  // overview as the default; the teacher may explicitly use its full width.
+  const flatSurface=()=>svg.getAttribute('hidden')===null&&$('spatial').hidden;
+  const ownProjection=()=>document.fullscreenElement===$('lab');
+  function flatCompression(){
+    const v=svg.getAttribute('viewBox')?.split(/\s+/).map(Number),r=svg.getBoundingClientRect(),a=$('board-area').getBoundingClientRect();
+    return v?.length===4&&v[2]>0&&v[3]>0&&[v[2],v[3],r.height,a.width].every(Number.isFinite)&&r.height>1&&a.width>1&&
+      a.width*v[3]/v[2]>r.height*1.25;
+  }
+  function changeFlatWidth(wide){
+    if(flatWide===wide)return;
+    abortDrag();flatWide=wide;
+    $('board-area').toggleAttribute('data-fraction-flat-wide',wide);
+  }
+  function flatFraming(){
+    if(!flatSurface()||!ownProjection()){
+      changeFlatWidth(false);
+      if(flatSurface())$('front').hidden=true;
+      return;
+    }
+    const front=$('front');front.hidden=!(flatWide||flatCompression());
+    say('front',flatWide?'看全板':'同尺放大');
+  }
   function formStatus(s,bad=false){$('form-status').dataset.error=String(bad);say('form-status',s);}
   function sync(){for(const k of keys)$(k).value=String(state[k]);}
+  const wholeDraft=()=>Object.fromEntries(keys.map(k=>[k,$(k).value]));
+  // Only an explicit failed shrink may offer a single corrective move.
+  // The typed dimensions stay a draft; closing the editor is not required.
+  const sameShrinkDraft=()=>!!shrinkDraft&&keys.every(k=>$(k).value===shrinkDraft[k]);
+  function mayReturnForShrink(p){return !!(edit&&sameShrinkDraft()&&p&&p.track!=='bank'&&p.start+p.length>Number(shrinkDraft[p.track]));}
+  function shrinkHint(){const p=state.pieces.find(mayReturnForShrink);if(p)
+    formStatus(label(p.track)+'的新长度装不下 '+p.id.toUpperCase()+'号条。选中后点「收回」，再应用。',true);}
   function render(){
     q=0;const analysis=C.analyse(state),p=what(selected), active=!!p;
     B.render(svg,{state,analysis,selection:selected,ghost});paintedState=state;spatial?.update();
@@ -37,11 +67,12 @@
     $('check').disabled=$('check-b').disabled=edit||!!ghost||!!gesture||!!spatial?.owns();
     $('to-a').disabled=!active||edit;
     $('to-b').disabled=!active||edit;
-    $('to-bank').disabled=!active||edit||p?.track==='bank';
+    $('to-bank').disabled=!active||p?.track==='bank'||edit&&!mayReturnForShrink(p);
     $('left').disabled=!active||edit||p?.track==='bank'||p.start<=0;
     $('right').disabled=!active||edit||p?.track==='bank'||p.start+p.length>=state[p.track];
     $('remove').disabled=!active||edit;
     $('add').disabled=edit||state.pieces.length>=12;
+    flatFraming();
   }
   function closePair(){
     if(checked?.both)checked={track:checked.track,state:checked.state};
@@ -186,6 +217,13 @@
     guardGrab(e);
     e.preventDefault();
   });
+  // A second contact outside the SVG never reaches its local down handler.
+  // Retire only the held single touch, without taking the other target's event.
+  window.addEventListener('pointerdown',e=>{
+    if(gesture?.kind==='touch'&&e.pointerType==='touch'&&e.pointerId!==gesture.pointer&&!svg.contains(e.target)){
+      abortDrag();say('board-status','已取消拖动，色条留在原位。');repaint();
+    }
+  },true);
   svg.addEventListener('pointermove',e=>{
     if(!gesture||e.pointerId!==gesture.pointer)return;
     if(gesture.buttonOnly&&(changedGrip(e)||e.getCoalescedEvents?.().some(changedGrip))){abortButtonGrip();e.preventDefault();return;}
@@ -244,16 +282,27 @@
   document.addEventListener('scroll',guardGrab,{capture:true,passive:true});
   function shift(dir){const p=what(selected);if(p&&p.track!=='bank')place(p.track,p.start+dir,p);}
   for(const k of keys)$('to-'+k).addEventListener('click',()=>{const p=what(selected);if(p)place(k,0,p);});
-  $('to-bank').addEventListener('click',()=>place('bank',null));
+  $('to-bank').addEventListener('click',()=>{
+    const p=what(selected);
+    if(edit&&shrinkDraft&&!sameShrinkDraft()){shrinkDraft=null;formStatus('先应用新的整条长度。当前板面仍保留上一次。');repaint();return;}
+    if(!mayReturnForShrink(p)){place('bank',null);return;}
+    const before=state,restoreFocus=document.activeElement===$('to-bank'),answer=C.move(state,p.id,'bank',null);
+    if(answer.ok)previous={id:p.id,state:before,analysis:C.analyse(before)};
+    if(!applyResult(answer,'已放回材料盒。',true))return;
+    if(restoreFocus&&document.activeElement===$('to-bank'))select.focus({preventScroll:true});
+    const remaining=C.configure(state,shrinkDraft);
+    if(remaining.code==='shrink-out-of-track')shrinkHint();
+    else{shrinkDraft=null;formStatus(remaining.ok?'已收回冲突条；现在可以应用整条长度。':remaining.message,!remaining.ok);}
+  });
   $('left').addEventListener('click',()=>shift(-1));$('right').addEventListener('click',()=>shift(1));
   for(const k of keys)$(k).addEventListener('input',()=>{
-    abortDrag();edit=true;ghost=null;$(k).removeAttribute('aria-invalid');formStatus('先应用新的整条长度。当前板面仍保留上一次。');repaint();
+    abortDrag();shrinkDraft=null;edit=true;ghost=null;$(k).removeAttribute('aria-invalid');formStatus('先应用新的整条长度。当前板面仍保留上一次。');repaint();
   });
   $('form').addEventListener('submit',e=>{
     e.preventDefault();if(!edit)return;
-    const row=Object.fromEntries(keys.map(k=>[k,$(k).value]));
-    const r=C.configure(state,row);
-    if(!r.ok){formStatus(r.message??'请检查整体长度。',true);
+    const row=wholeDraft(),r=C.configure(state,row);
+    shrinkDraft=r.code==='shrink-out-of-track'?Object.freeze(row):null;
+    if(!r.ok){if(shrinkDraft)shrinkHint();else formStatus(r.message??'请检查整体长度。',true);repaint();
       for(const k of keys)if(!/^[+]?\d+(?:\.0+)?$/.test(row[k].trim())||Number(row[k])<2||Number(row[k])>16)$(k).setAttribute('aria-invalid','true');
       return;}
     // Preserve the last actual change to the selected strip's whole, even
@@ -264,7 +313,7 @@
     applyResult(r,'整条长度改好了，每块条本身的长度没变。');
     for(const k of keys)$(k).removeAttribute('aria-invalid');sync();formStatus('');
   });
-  $('revert').addEventListener('click',()=>{edit=false;sync();for(const k of keys)$(k).removeAttribute('aria-invalid');formStatus('已还原未应用的输入。');repaint();});
+  $('revert').addEventListener('click',()=>{shrinkDraft=null;edit=false;sync();for(const k of keys)$(k).removeAttribute('aria-invalid');formStatus('已还原未应用的输入。');repaint();});
   $('add-form').addEventListener('submit',e=>{
     e.preventDefault();if(edit||state.pieces.length>=12)return;
     const r=C.add(state,$('size').value);
@@ -281,7 +330,7 @@
     }
   });
   $('reset').addEventListener('click',()=>{
-    abortDrag();state=C.initial();checked=edit=false;ghost=selected=previous=null;sync();
+    abortDrag();shrinkDraft=null;state=C.initial();checked=edit=false;ghost=selected=previous=null;sync();
     for(const k of keys)$(k).removeAttribute('aria-invalid');formStatus('');
     say('board-status','课堂默认已恢复：甲 8 格，乙 12 格。');repaint();
   });
@@ -292,7 +341,11 @@
   });
   $('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('lab').requestFullscreen();}catch(_){say('board-status','当前浏览器不允许投屏全屏。');}});
   $('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
-  document.addEventListener('fullscreenchange',()=>{guardGrab();$('exit-full').hidden=!document.fullscreenElement;repaint();});
+  $('front').addEventListener('click',()=>{
+    if(!flatSurface()||!ownProjection()||document.hidden||$('front').hidden||!flatWide&&!flatCompression())return;
+    changeFlatWidth(!flatWide);flatFraming();repaint();
+  });
+  document.addEventListener('fullscreenchange',()=>{guardGrab();$('exit-full').hidden=!document.fullscreenElement;flatFraming();repaint();});
   const resizeBoard=()=>{guardGrab();repaint();};
   if(typeof ResizeObserver==='function')new ResizeObserver(resizeBoard).observe(svg);
   else window.addEventListener('resize',resizeBoard);
@@ -302,6 +355,6 @@
     commit:(id,track,start)=>selected===id&&place(track,start,what(id)),
     onKey:key=>boardKeys.has(key)&&keyboard(key),
     cycle:direction=>{if(edit||!state.pieces.length)return false;const at=state.pieces.findIndex(p=>p.id===selected),n=state.pieces.length;return choose(state.pieces[(at<0?(direction>0?0:n-1):(at+direction+n)%n)].id);},
-    notify:message=>say('board-status',message),repaint});
+    notify:message=>say('board-status',message),repaint,flatFraming});
   sync();render();
 })();

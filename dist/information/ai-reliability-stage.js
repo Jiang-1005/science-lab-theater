@@ -164,6 +164,63 @@
         graySpindles.push(mesh('gray-caddy-guided-pin',archive,cardSeat,cleat,[x,0,z]));
     }
 
+    // The existing intake is a shallow blind recess in the enclosure,
+    // not a raised filled lozenge or an additional interactive card slot.
+    // Retain every original side, bevel and rear triangle of the front.
+    function intakeStock(){
+      const original=softened(5.97,2.25,.27,.26),p=original.attributes.position,
+        n=original.attributes.normal,uv=original.attributes.uv;
+      disposables.add(original);original.computeBoundingBox();
+      const z=original.boundingBox.max.z,vertices=[],normals=[],texcoords=[],
+        boundary=new Map(),points=new Map(),ids=original.index?.array??Array.from({length:p.count},(_,i)=>i);
+      const id=i=>p.getX(i)+','+p.getY(i);
+      for(let i=0;i<ids.length;i+=3){
+        const face=[ids[i],ids[i+1],ids[i+2]];
+        if(face.every(i=>Math.abs(p.getZ(i)-z)<1e-6)){
+          for(let k=0;k<3;k++){
+            const a=face[k],b=face[(k+1)%3],u=id(a),v=id(b),key=u<v?u+'|'+v:v+'|'+u;
+            points.set(u,new T.Vector2(p.getX(a),p.getY(a)));
+            if(boundary.has(key))boundary.get(key).count++;
+            else boundary.set(key,{u,v,count:1});
+          }
+        }else for(const j of face){
+          vertices.push(p.getX(j),p.getY(j),p.getZ(j));normals.push(n.getX(j),n.getY(j),n.getZ(j));texcoords.push(uv.getX(j),uv.getY(j));
+        }
+      }
+      const edge=new Map();
+      for(const e of boundary.values())if(e.count===1)edge.set(e.u,e.v);
+      const start=edge.keys().next().value,outer=[];
+      let k=start;
+      for(let i=0;i<edge.size;i++){outer.push(points.get(k));k=edge.get(k);}
+      if(k!==start||outer.some(v=>!v))throw Error('intake cap boundary');
+      const opening=softlyRect(2.28,.116,.054).getPoints(7);
+      if(opening[0].distanceToSquared(opening.at(-1))<1e-12)opening.pop();
+      if(T.ShapeUtils.isClockWise(opening))opening.reverse();
+      for(const v of opening){v.x+=.34;v.y-=.848;}
+      const corners=[...outer,...opening],inside=[],insideNormals=[],insideUV=[],deep=z-.095;
+      function face(tri,poly,h,positions,normals,uv){
+        let [a,b,c]=tri.map(i=>poly[i]);
+        if((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)<0)[b,c]=[c,b];
+        for(const v of [a,b,c]){positions.push(v.x,v.y,h);normals.push(0,0,1);uv.push(v.x,v.y);}
+      }
+      for(const tri of T.ShapeUtils.triangulateShape(outer,[opening]))face(tri,corners,z,vertices,normals,texcoords);
+      for(let i=0;i<opening.length;i++){
+        const a=opening[i],b=opening[(i+1)%opening.length],length=a.distanceTo(b),
+          nx=(a.y-b.y)/length,ny=(b.x-a.x)/length;
+        for(const [point,h] of [[a,z],[b,z],[b,deep],[a,z],[b,deep],[a,deep]]){
+          inside.push(point.x,point.y,h);insideNormals.push(nx,ny,0);insideUV.push(point.x,point.y);
+        }
+      }
+      for(const tri of T.ShapeUtils.triangulateShape(opening,[]))face(tri,opening,deep,inside,insideNormals,insideUV);
+      function geometry(p,n,u){
+        const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+        g.setAttribute('normal',new T.Float32BufferAttribute(n,3));g.setAttribute('uv',new T.Float32BufferAttribute(u,2));
+        g.computeBoundingBox();g.computeBoundingSphere();return g;
+      }
+      return {shell:geometry(vertices,normals,texcoords),well:geometry(inside,insideNormals,insideUV)};
+    }
+    const intake=intakeStock();
+
     function machine(tool,x,bodyMat,hue,title){
       const machine=group('reliability-machine-'+tool,model,[x,0,-1.88]);machine.userData.tool=tool;
       // Preserve the upper bracket seat; extend only the plinth underside to the two existing stringers.
@@ -175,7 +232,7 @@
       const housing=group('museum-machine-enclosure',machine,[0,1.82,-.15]);
       housing.rotation.x=-.19;
       box('museum-machine-back-alloy',housing,5.99,2.28,.89,.29,bodyMat,0,0,-.13);
-      box('museum-machine-satin-front',housing,5.97,2.25,.27,.26,chalk,0,0,.392);
+      mesh('museum-machine-satin-front',housing,intake.shell,chalk,[0,0,.392]);
       box('museum-machine-front-bezel',housing,4.39,1.67,.102,.18,dark,.353,.089,.558);
       box('museum-machine-screen-frame',housing,4.18,1.46,.043,.124,cleat,.353,.089,.618);
       const face=makePlate('reliability-decision-'+tool,housing,4.09,1.35,740,248,[.353,.089,.646]);
@@ -184,10 +241,10 @@
       const badge=makePlate('museum-anonymous-badge-'+tool,housing,.713,.769,196,210,[-2.232,.160,.621]);
       if(badge.ctx){
         badge.ctx.fillStyle=hue;badge.ctx.fillRect(0,0,196,210);
-        print(badge.ctx,title,98,151,128,'#f5f7e8',850,'center');
+        print(badge.ctx,title,98,168,176,'#f5f7e8',850,'center');
         badge.map.needsUpdate=true;
       }
-      box('museum-intake-mouth',housing,2.28,.116,.037,.054,cleat,.34,-.848,.533);
+      mesh('museum-intake-mouth',housing,intake.well,cleat,[0,0,.392]);
       box('museum-intake-brass-edge',housing,2.44,.041,.043,.018,brass,.34,-.929,.550);
       for(const x of [-2.31,2.31])for(const y of [-.74,.75]){
         const screw=pin('museum-machine-back-screw',housing,.055,.042,brass,[x,y,-.598],16);screw.rotation.x=Math.PI/2;
@@ -373,7 +430,7 @@
       if(c){
         c.fillStyle=p.surface;c.fillRect(0,0,304,232);
         c.strokeStyle=p.accent;c.lineWidth=5;c.strokeRect(16,15,272,202);
-        print(c,row.id,152,140,84,p.outline,760,'center',248);
+        print(c,row.id,152,160,136,p.outline,760,'center',248);
         bottom.map.needsUpdate=true;
       }
     }
@@ -464,19 +521,42 @@
     for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
       extremes.push(new T.Vector3(x,y,z));
     }
+    // Fit the actual enclosure, including its identifier and LCD, in the
+    // housing's own axes. Only these fixed parts define the inspection view.
+    const inspections=new Map();
+    function inspection(tool){
+      if(tool!=='a'&&tool!=='b')return null;
+      if(inspections.has(tool))return inspections.get(tool);
+      const face=model.getObjectByName('reliability-decision-'+tool),shell=face.parent;
+      const local=new T.Box3(),corners=[];
+      for(const part of shell.children){
+        const g=part.geometry;
+        if(!g)continue;
+        if(!g.boundingBox)g.computeBoundingBox();
+        local.union(g.boundingBox.clone().applyMatrix4(part.matrix));
+      }
+      for(const x of [local.min.x,local.max.x])for(const y of [local.min.y,local.max.y])for(const z of [local.min.z,local.max.z])
+        corners.push(new T.Vector3(x,y,z).applyMatrix4(shell.matrixWorld));
+      const aim=local.getCenter(new T.Vector3()).applyMatrix4(shell.matrixWorld);
+      const normal=face.getWorldDirection(new T.Vector3());
+      const pose=Object.freeze({instrument:tool,zoom:1,azimuth:Math.atan2(normal.x,normal.z)*180/Math.PI,
+        elevation:Math.atan2(normal.y,Math.hypot(normal.x,normal.z))*180/Math.PI});
+      const detail={aim,corners,pose};inspections.set(tool,detail);return detail;
+    }
     let alive=true,ready=false,lost=false,lastSize,presented=null;
     const ray=new T.Raycaster();
     function crop(r,o){
       const req=o.camera||DEFAULT;
       const active=o.view==='front'?FRONT:o.view==='top'?{azimuth:0,elevation:90}:
         {azimuth:finite(req.azimuth,DEFAULT.azimuth),elevation:finite(req.elevation,DEFAULT.elevation)};
-      const p=orbit.pose(active,center.toArray(),51);
-      camera.position.set(...p.position);camera.up.set(...p.up);camera.lookAt(center);camera.updateMatrixWorld(true);
-      if(shadow)shadow.visible=camera.position.y>=center.y-.18;
+      const detail=o.view==='front'||o.view==='top'?null:inspection(req.instrument);
+      const aim=detail?.aim??center,p=orbit.pose(active,aim.toArray(),51);
+      camera.position.set(...p.position);camera.up.set(...p.up);camera.lookAt(aim);camera.updateMatrixWorld(true);
+      if(shadow)shadow.visible=camera.position.y>=aim.y-.18;
       let x=0,y=0;
-      for(const q of extremes){const a=q.clone().applyMatrix4(camera.matrixWorldInverse);x=Math.max(x,Math.abs(a.x));y=Math.max(y,Math.abs(a.y));}
+      for(const q of detail?.corners??extremes){const a=q.clone().applyMatrix4(camera.matrixWorldInverse);x=Math.max(x,Math.abs(a.x));y=Math.max(y,Math.abs(a.y));}
       const aspect=r.width/r.height,zoom=clamp(finite(req.zoom,1),.71,req.allowCrop?2.55:1),
-        h=Math.max((x+.54)/aspect,y+.39)*1.03/zoom;
+        h=detail?Math.max(x/aspect,y)*1.085:Math.max((x+.54)/aspect,y+.39)*1.03/zoom;
       camera.left=-h*aspect;camera.right=h*aspect;camera.top=h;camera.bottom=-h;camera.updateProjectionMatrix();
       const ratio=clamp(finite(root.devicePixelRatio,1),1,1.75);
       if(!lastSize||lastSize[0]!==r.width||lastSize[1]!==r.height||lastSize[2]!==ratio){
@@ -593,7 +673,7 @@
       for(const asset of disposables)asset.dispose?.();
       disposables.clear();native.dispose(); renderer.dispose?.();
     }
-    return Object.freeze({render,hasPresented,pickCase,projectCase,destroy});
+    return Object.freeze({render,hasPresented,pickCase,projectCase,destroy,inspectionPose:tool=>inspection(tool)?.pose});
   }
   return Object.freeze({build,create,DEFAULT,FRONT});
 });

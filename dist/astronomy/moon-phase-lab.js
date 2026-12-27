@@ -7,7 +7,7 @@ if(!C||!S||!E||!Q){$('input-note').textContent='教具组件未加载完整，�
 const home={azimuth:22,elevation:41,zoom:1,allowCrop:false,...S.defaults};
 const guess=[...document.querySelectorAll('[name="mp-guess"]')], history=E.create();
 let solution=C.solve(),stage=S.create(canvas),view=stage?'orbit':'front',camera={...home},clock=null,orbit=null,prediction=null,checked=false;
-let replaying=false,contextLost=false,restoreReady=false,restoreEpoch=0,observationReceipt=null;
+let replaying=false,contextLost=false,restoreReady=false,restoreEpoch=0,observationReceipt=null,frameWithheld=false;
 // A retained document needs a real pageshow, not an ordinary visibility event,
 // to regain observation authority after pagehide.
 let pageParked=false,mirrorShown=$('mirror').checked,observationEpoch=0;
@@ -67,7 +67,7 @@ function paintHeld(a){
 function moveMoon(e,up){
   const a=moonHold;if(!a||e.pointerId!==a.id)return;
   if(a.base!==solution||a.view!==view||contextLost||restoreReady||dirty()||canvas.hidden||pageInactive()||
-    !canvas.hasPointerCapture?.(a.id)||e.isPrimary!==true||e.pointerType!==a.kind||!Number.isFinite(e.timeStamp)||e.timeStamp<a.t||
+    !canvas.hasPointerCapture?.(a.id)||e.isPrimary!==true||e.pointerType!==a.kind||e.ctrlKey||e.metaKey||e.altKey||!Number.isFinite(e.timeStamp)||e.timeStamp<a.t||
     (up?e.buttons!==0||e.button!==0:e.buttons!==1||![-1,0].includes(e.button))){releaseMoon();return;}
   // Native input may deliver a quick curved stroke as one pointermove.
   // Follow its actual ordered same-pointer points on the photographed orbit
@@ -86,7 +86,7 @@ function moveMoon(e,up){
     return true;
   }
   if(list)for(const p of list){
-    if(!p||p.pointerId!==a.id||p.pointerType!==a.kind||p.isPrimary!==true||
+    if(!p||p.pointerId!==a.id||p.pointerType!==a.kind||p.isPrimary!==true||p.ctrlKey||p.metaKey||p.altKey||
       p.buttons!==1||![-1,0].includes(p.button)||!Number.isFinite(p.timeStamp)||
       p.timeStamp<stamp||p.timeStamp>e.timeStamp||!take(p)){
       if(moonHold===a)releaseMoon();return;
@@ -120,6 +120,17 @@ function moveMoon(e,up){
     a.raf=requestAnimationFrame(()=>{a.raf=null;if(moonHold===a){if(pageInactive())parkObservation();else if(a.track.map(e.clientX,e.clientY)===null)releaseMoon();else paintHeld(a);}});
   }
 }
+// A second touch outside the canvas ends the existing lunar grip too.
+// Preserve the outside control's own event and the original cancellation.
+document.addEventListener('pointerdown',e=>{
+  const a=moonHold;
+  if(a?.kind==='touch'&&e.pointerType==='touch'&&e.isPrimary===false&&
+     Number.isInteger(e.pointerId)&&e.pointerId>=0&&e.pointerId!==a.id&&
+     Number.isFinite(e.timeStamp)&&e.timeStamp>=a.t&&e.target&&!canvas.contains(e.target)&&
+     canvas.hasPointerCapture?.(a.id)){
+    quarantined=true;releaseMoon();
+  }
+},true);
 canvas.addEventListener('pointerdown',startMoon);
 canvas.addEventListener('pointermove',e=>moveMoon(e,false));
 canvas.addEventListener('pointerup',e=>{moveMoon(e,true);quarantined=false;});
@@ -137,7 +148,31 @@ function existingGL(){
   return null;
 }
 const gl=existingGL(),hasDimension=n=>!Number.isFinite(n)||n>1;
-const stageArgs=zoomAnchor=>({solution:shown(),camera,view,showEarth:$('earth').checked,showRays:$('rays').checked,showOrbit:$('track').checked,zoomAnchor});
+const stageArgs=(zoomAnchor,q=shown())=>({solution:q,camera,view,showEarth:$('earth').checked,showRays:$('rays').checked,showOrbit:$('track').checked,zoomAnchor});
+// Playback is a classroom demonstration on the current displayed device.
+// Keep the last observed angle if a 3D submission fails; the existing
+// independent Earth-view diagram remains available without a stale scene.
+function withholdPlayback(){
+  frameWithheld=true;replaying=false;
+  if(!clock?.suspend())draw();
+}
+function playbackFrame(q){
+  if(!stage||contextLost||frameWithheld)return true;
+  const source=stage,base=solution,pose=camera,sourceView=view,epoch=observationEpoch,wasRunning=replaying;
+  let ok=false;
+  try{ok=source.render(stageArgs(undefined,q))===true;}catch(_){}
+  if(epoch!==observationEpoch||pageInactive()||stage!==source||solution!==base||camera!==pose||view!==sourceView||
+     contextLost||frameWithheld||wasRunning&&!replaying)return false;
+  if(ok)return true;
+  withholdPlayback();return false;
+}
+function retryPlaybackFrame(){
+  if(!frameWithheld||!stage||contextLost||pageInactive())return;
+  const source=stage,base=solution,pose=camera,sourceView=view,epoch=observationEpoch;canvas.hidden=false;
+  let ok=false;try{ok=source.render(stageArgs())===true;}catch(_){}
+  if(ok&&stage===source&&solution===base&&camera===pose&&view===sourceView&&epoch===observationEpoch&&!pageInactive()&&!contextLost){frameWithheld=false;return;}
+  canvas.hidden=true;
+}
 function zoomOnCanvas(p){
   if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
   const r=canvas.getBoundingClientRect();
@@ -147,7 +182,7 @@ function zoomOnCanvas(p){
 }
 function dirty(){return norm(input.value)!==shown().angleExact;}
 function say(s){$('input-note').textContent=s;}
-function perspective({zoomAnchor}={}){
+function perspective({zoomAnchor,submitted=false}={}){
   if(pageInactive())return;
   let recovered=false;
   if(stage&&restoreReady&&!document.hidden&&!gl?.isContextLost()){
@@ -157,14 +192,14 @@ function perspective({zoomAnchor}={}){
     canvas.hidden=false;
     if(canvas.clientWidth>1&&canvas.clientHeight>1){
       try{
-        recovered=stage.render(stageArgs())!==false&&epoch===restoreEpoch&&
+        recovered=stage.render(stageArgs())===true&&epoch===restoreEpoch&&
           !gl?.isContextLost()&&hasDimension(canvas.width)&&hasDimension(canvas.height)&&
           hasDimension(gl?.drawingBufferWidth)&&hasDimension(gl?.drawingBufferHeight);
       }catch(_){}
     }
-    if(recovered){contextLost=false;restoreReady=false;}
+    if(recovered){contextLost=false;restoreReady=false;frameWithheld=false;}
   }
-  const available=!!stage&&!contextLost,isOrbit=available&&view==='orbit',angle=x=>((Math.round(x)%360)+360)%360;
+  const available=!!stage&&!contextLost&&!frameWithheld,isOrbit=available&&view==='orbit',angle=x=>((Math.round(x)%360)+360)%360;
   $('orbit').disabled=$('front').disabled=!available;
   for(const k of ['yaw','pitch','view-reset'])$(k).disabled=!isOrbit||!orbit;
   $('orbit').setAttribute('aria-pressed',String(isOrbit));
@@ -172,11 +207,14 @@ function perspective({zoomAnchor}={}){
   canvas.hidden=!available;fallback.hidden=available;
   $('angle-camera').textContent=isOrbit?'横 '+angle(camera.azimuth)+'° · 竖 '+angle(camera.elevation)+'°':'';
   note.textContent=available?'示意尺寸与距离不按实际比例。走动全景相机，不会改变地球上看见的月相。拖月球改变位置，拖空白环视；轨道侧对你时可切到俯视。':'3D 暂不可用，仍可在下方看同一模型的地球视图。';
-  if(available){if(!recovered)stage.render(stageArgs(zoomAnchor));}
+  if(available){if(!recovered&&!submitted){
+    let ok;try{ok=stage.render(stageArgs(zoomAnchor));}catch(err){if(!replaying)throw err;}
+    if(replaying&&ok!==true){withholdPlayback();return;}
+  }}
   else fallback.innerHTML='<p class="hint">可以继续调整月球角度，用下面的观察窗比较受到照亮的部分。</p>';
 }
-function draw(){
-  perspective();
+function draw({submitted=false}={}){
+  perspective({submitted});
   const q=shown(),d=dirty(),guard=!!moonHold,inactive=pageInactive(),a=q.params.angle,n=history.getRecords().length;
   // A retained form can restore properties without a change event; keep the
   // displayed checkbox bound to the same mirror state as the observed disk.
@@ -203,7 +241,7 @@ function draw(){
   const opts={solution:q,mirror:mirrorShown,prediction,checked:checked&&!d&&!guard,showMethod:true};
   if(history.render)history.render(evidence,opts);else E.render(evidence,{...opts,records:history.getRecords()});
 }
-function setAngle(raw,{focus=false}={}){
+function setAngle(raw,{focus=false,requireFrame=false}={}){
   releaseMoon(false);
   const next=C.solve({angle:raw});
   if(!next.ok){
@@ -212,8 +250,10 @@ function setAngle(raw,{focus=false}={}){
     if(focus)input.focus();
     draw();return false;
   }
+  const submitted=requireFrame&&!!stage&&!contextLost&&!frameWithheld;
+  if(submitted&&!playbackFrame(next))return false;
   solution=next;input.removeAttribute('aria-invalid');input.value=solution.angleExact;
-  draw();return true;
+  draw({submitted});return true;
 }
 clock=Q.create({
   // Gate the queued callback before the transport samples an unseen wall time.
@@ -222,7 +262,7 @@ clock=Q.create({
     if(!replaying||pageInactive())return;
     // This playback angle is a visual transport, not a real lunar ephemeris.
     const a=Math.max(0,Math.min(360,t*3));
-    setAngle(String(Number(a.toFixed(4))));
+    setAngle(String(Number(a.toFixed(4))),{requireFrame:true});
   },
   onStatus:state=>{if(!state.running&&state.time>=120)replaying=false;draw();}
 });
@@ -273,11 +313,12 @@ $('play').addEventListener('click',()=>{
   // Preserve the visible angle if the frame clock stalls at the end
   // of the orbit. Sampling it here can change Pause into a new orbit.
   if(replaying){pause();return;}
-  if(solution.angleExact==='360')setAngle('0');
+  retryPlaybackFrame();if(pageInactive())return;
+  if(solution.angleExact==='360'){if(!setAngle('0',{requireFrame:true}))return;}
   else if(solution.params.angle===360){
     // The final decimal interval can share the endpoint's Number.
-    setAngle('360');return;
-  }
+    setAngle('360',{requireFrame:true});return;
+  }else if(!playbackFrame(solution))return;
   const a=solution.params.angle;
   replaying=false;clock.seek(a/3);replaying=true;clock.start();
 });
@@ -322,6 +363,7 @@ canvas.addEventListener('webglcontextlost',e=>{
   if(!stage)return;
   e.preventDefault();
   ++restoreEpoch;contextLost=true;restoreReady=false;releaseMoon();orbit?.cancel();
+  if(replaying){replaying=false;clock?.suspend();}
   if(!pageInactive()&&(document.activeElement===canvas||['orbit','front','yaw','pitch','view-reset'].some(k=>document.activeElement===$(k))))
     input.focus({preventScroll:true});
   perspective();

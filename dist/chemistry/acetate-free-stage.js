@@ -277,11 +277,14 @@
     box(scaleFoot,'scale-ceramic-foot',.47,.257,.64,paper,0,.0085,0);
 
     const topGuide=LIP+1.381,probeLength=topGuide-LOW_SENSOR-.16;
-    rod(stand,'side-stand-machine-post',.144,topGuide+.78,steel,STAND[0],topGuide*.52,STAND[1]);
+    // Seat the post between the washer and the end cap. The portable
+    // sole must remain the bearing face, including on the hall support.
+    const coverTop=.247+.205/2,postBase=.450,postEnd=topGuide+.386-.176/2;
+    rod(stand,'side-stand-machine-post',.144,postEnd-postBase,steel,STAND[0],(postEnd+postBase)/2,STAND[1]);
     const standFoot=box(stand,'side-stand-portable-sole',1.86,.27,2.08,dark,STAND[0],.015,STAND[1]);
     standFoot.userData.noCupOcclusionFromBelow=true;
     box(stand,'side-stand-ceramic-cover',1.78,.205,1.98,paper,STAND[0],.247,STAND[1]);
-    rod(stand,'post-mount-washer',.348,.090,steel,STAND[0],.405,STAND[1]);
+    rod(stand,'post-mount-washer',.348,postBase-coverTop,steel,STAND[0],(postBase+coverTop)/2,STAND[1]);
     rod(stand,'stand-post-top-end',.214,.176,track,STAND[0],topGuide+.386,STAND[1]);
     box(stand,'probe-cross-arm-body',7.215,.238,.306,dark,-2.53,topGuide+.295,-.776);
     box(stand,'probe-cross-arm-enamel',7.099,.122,.207,paper,-2.53,topGuide+.421,-.777);
@@ -332,16 +335,42 @@
     const tipInk=enamel('#a4d5bf',.37,{shininess:117}),parkInk=enamel('#a6b9af',.26),
       sensorTip=mesh(sensing,'actual-probe-sensitive-tip',small,parkInk,0,LOW_SENSOR,0);
     sensorTip.scale.set(PROBE_RADIUS,PROBE_RADIUS,PROBE_RADIUS);
-    const leadStand=[STAND[0]+.118,topGuide+.515,STAND[1]+.127],leadMap={};
-    for(const [name,pos] of [['immersed',IN_TRAY],['parked',PARK]]){
-      const [x,z]=pos;
-      leadMap[name]=spanTube(stand,'probe-gentle-lead-'+name,[[x,topGuide+.98,z],[x-.29,topGuide+1.44,z-.19],
-       [x-1.32,topGuide+1.21,z-.45],[(x+leadStand[0])*.5,topGuide+1.06,-1.27],leadStand],.065,dark);
+    // Both probe positions exit axially through the same strain relief.
+    const capTop=postEnd+.176,bootHeight=.232,leadMap={};
+    const boot=keep(new T.LatheGeometry([[0,0],[.176,0],[.176,.052],[.131,.097],
+      [.097,.218],[.087,bootHeight],[0,bootHeight]].map(([r,y])=>new T.Vector2(r,y)),32));
+    mesh(stand,'probe-lead-boot',boot,rubber,STAND[0],capTop,STAND[1]);
+    for(const [name,[x,z]] of [['immersed',IN_TRAY],['parked',PARK]]){
+      const dx=STAND[0]-x,dz=STAND[1]-z,bend=.31/Math.hypot(dx,dz);
+      const pt=(t,h)=>[x+t*dx,topGuide+h,z+t*dz];
+      leadMap[name]=spanTube(stand,'probe-gentle-lead-'+name,[pt(0,.798+.339/2),pt(0,1.20),
+        pt(bend,1.44),pt(.5,name==='parked'?1.39:1.12),pt(1-bend,1.26),pt(1,.96),
+        [STAND[0],capTop+bootHeight,STAND[1]]],.065,dark);
     }
     const tape=tex(256,128,(c,w,h)=>{
       c.fillStyle='#eef4e9';c.fillRect(0,0,w,h);c.strokeStyle='#a6b9a8';c.lineWidth=5;c.strokeRect(3,3,w-6,h-6);
       ink(c,w*.50,h*.51,'虚拟电极',42,'#446c5f');
     });
+    // The existing virtual-electrode notice is an actual backed nameplate.
+    // A split-free collar matches the 36-sided upright; its flattened face
+    // meets the plate's rear face without adding material through the ink.
+    const tagY=topGuide-1.14,tagCollar=new T.Shape(),tagBore=new T.Path();
+    for(let i=0;i<36;i++){
+      const a=i*TAU/36,b=-a;
+      const outer=[.178*Math.sin(a),Math.min(.153,.178*Math.cos(a))],
+        inner=[.144*Math.sin(b),.144*Math.cos(b)];
+      if(i===0){tagCollar.moveTo(...outer);tagBore.moveTo(...inner);}
+      else{tagCollar.lineTo(...outer);tagBore.lineTo(...inner);}
+    }
+    tagCollar.closePath();tagBore.closePath();tagCollar.holes.push(tagBore);
+    mesh(stand,'probe-nameplate-post-collar',keep(new T.ExtrudeGeometry(tagCollar,{
+      depth:.192,steps:1,bevelEnabled:false})),steel,STAND[0],tagY+.096,STAND[1]).rotation.x=H;
+    const tagPlate=new T.Shape();
+    tagPlate.moveTo(-.645,-.178);tagPlate.lineTo(.645,-.178);
+    tagPlate.lineTo(.645,.178);tagPlate.lineTo(-.645,.178);tagPlate.closePath();
+    mesh(stand,'probe-nameplate-steel-backing',keep(new T.ExtrudeGeometry(tagPlate,{
+      depth:.018,steps:1,bevelEnabled:true,bevelSize:.004,bevelThickness:.003,bevelSegments:2
+    })),steel,STAND[0],tagY,STAND[1]+.156);
     plane(stand,'probe-virtual-only-engraving',1.29,.356,flat('#fff',{map:tape}),STAND[0],topGuide-1.14,STAND[1]+.178);
 
     const names=Object.create(null);

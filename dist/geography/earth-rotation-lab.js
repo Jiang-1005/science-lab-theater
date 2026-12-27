@@ -176,10 +176,19 @@
       saveReceipt = null;
       get('evidence-status').textContent = '';
     }
-    const ref = referenceLabel(current);
-    get('time-now').value = ref;
-    get('time-now').textContent = ref;
-    get('time-now').dataset.exactHours = current.paramsExact.referenceHour;
+    // The precision beside the main scrubber belongs to the same
+    // reference instant as the detailed evidence. Whole minutes remain
+    // compact; an omitted sub-millisecond part is explicitly approximate.
+    const exactHours = current.paramsExact.referenceHour;
+    const precise = Evidence?.referenceClock?.(exactHours);
+    const ref = precise ? (precise.exact ? precise.text : '≈ '+precise.text) : referenceLabel(current);
+    const spokenRef = precise?.label ?? ref;
+    const output = get('time-now');
+    output.value = ref;
+    output.textContent = ref;
+    output.dataset.exactHours = exactHours;
+    output.setAttribute('title',spokenRef+'（精确参考小时 '+exactHours+'）');
+    output.setAttribute('aria-label','参考太阳时 '+spokenRef);
     const bar = get('time');
     bar.value = String(current.referenceHour);
     // The native range snaps to its coarse detents, but a manually entered
@@ -188,12 +197,19 @@
     const thumb = Number(bar.value), detent = Number(bar.getAttribute('step'));
     if (detent > 0 && thumb === 0 && current.paramsExact.referenceHour !== '0') bar.value = String(detent);
     else if (detent > 0 && thumb === 24 && current.paramsExact.referenceHour !== '24') bar.value = String(24 - detent);
-    bar.setAttribute('aria-valuetext',ref);
+    bar.setAttribute('aria-valuetext',spokenRef);
     for (const [i, name] of ['a','b'].entries()) {
       const g = current.groups[name], r = readouts[i], angle = g.solarAltitude;
       const angleText = Math.abs(angle) > 0 && Math.abs(angle) < .05 ? (angle > 0 ? '略高于 0°' : '略低于 0°') : angle.toFixed(1) + '°';
       r.card.dataset.phase = g.status;
-      r.time.textContent = g.localClock;
+      const local = Evidence?.localDisplay?.(g);
+      const visibleClock = local?.text ?? g.localClock;
+      r.time.textContent = visibleClock;
+      if(visibleClock !== g.localClock)r.time.setAttribute('data-subsecond','');
+      else r.time.removeAttribute('data-subsecond');
+      const localLabel=local?.label ?? g.localClock;
+      r.time.setAttribute('title',localLabel+'（精确地方小时 '+g.localHourExact+'）');
+      r.time.setAttribute('aria-label','地方太阳时 '+localLabel);
       r.desc.textContent = phase[g.status] + ' · 太阳高度 ' + angleText;
     }
     evidenceDraw();
@@ -415,6 +431,16 @@
     try{canvas.focus({preventScroll:true});}catch(_){}
     e.preventDefault();
   });
+  // The polar clock accepts one physical contact, even if a second touch
+  // begins beside the canvas. Keep the last valid detent and let the
+  // outside control handle its own event.
+  document.addEventListener('pointerdown',e=>{
+    const hand=polarHand;
+    if(hand?.kind==='touch'&&e.pointerType==='touch'&&e.isPrimary===false&&
+       Number.isInteger(e.pointerId)&&e.pointerId>=0&&e.pointerId!==hand.id&&
+       Number.isFinite(e.timeStamp)&&(!Number.isFinite(hand.stamp)||e.timeStamp>=hand.stamp)&&
+       e.target&&!canvas.contains(e.target)&&canvas.hasPointerCapture?.(hand.id))releasePolar();
+  },true);
   function handMove(e){
     const hand=polarHand;
     if(!hand||e.pointerId!==hand.id||olderPolar(e,hand))return;
@@ -521,7 +547,8 @@
     const first=stage.siteContact(e.clientX,e.clientY,view,movingSite);if(!first||(!movingSite&&first.kind!=='pin'&&first.kind!=='card'))return;
     const owns=view==='sun';
     if(owns){try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture(e.pointerId))return;}catch(_){return;}}
-    placeTap={id:e.pointerId,kind:e.pointerType,buttonOnly:siteButtonPointer(e),bc:fingerBox(),pose,x:e.clientX,y:e.clientY,first,owns,slop:e.pointerType==='touch'?5:3};
+    placeTap={id:e.pointerId,kind:e.pointerType,buttonOnly:siteButtonPointer(e),bc:fingerBox(),pose,x:e.clientX,y:e.clientY,first,owns,slop:e.pointerType==='touch'?5:3,
+      stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null};
     if(owns)try{canvas.focus({preventScroll:true});}catch(_){}
   });
   // The placed geography is changed only by one uninterrupted primary
@@ -537,7 +564,21 @@
     !(e.getCoalescedEvents?.()??[]).some(p=>!Number.isFinite(p.clientX)||!Number.isFinite(p.clientY)||
       Math.hypot(p.clientX-t.x,p.clientY-t.y)>=t.slop)&&
     fingerBox().every((v,i)=>Math.abs(v-t.bc[i])<1);
-  canvas.addEventListener('pointermove',e=>{if(placeTap?.id===e.pointerId&&!validTap(e,placeTap))clearTap();});
+  // Placement is a single contact. A genuine second touch outside this
+  // canvas retires only the pending tap, not the selected A/B or orbit owner.
+  document.addEventListener('pointerdown',e=>{
+    const tap=placeTap;
+    if(tap?.kind==='touch'&&e.pointerType==='touch'&&e.isPrimary===false&&
+       Number.isInteger(e.pointerId)&&e.pointerId>=0&&e.pointerId!==tap.id&&
+       Number.isFinite(e.timeStamp)&&(!Number.isFinite(tap.stamp)||e.timeStamp>=tap.stamp)&&
+       e.target&&!canvas.contains(e.target)&&canvas.hasPointerCapture?.(tap.id)===true)clearTap();
+  },true);
+  canvas.addEventListener('pointermove',e=>{
+    const tap=placeTap;
+    if(tap?.id!==e.pointerId)return;
+    if(!validTap(e,tap))clearTap();
+    else if(Number.isFinite(e.timeStamp)&&(!Number.isFinite(tap.stamp)||e.timeStamp>=tap.stamp))tap.stamp=e.timeStamp;
+  });
   canvas.addEventListener('pointerup',e=>{
     const t=placeTap;if(!t||e.pointerId!==t.id)return;
     const valid=validTap(e,t,true);clearTap();if(!valid)return;

@@ -16,6 +16,9 @@
     return stage?.frontMechanism??null;
   }
   const viewBox = [0,diagramTop,W,H].join(' ');
+  // A second framing of the same original gauge, including both ends of
+  // the printed scale, division badge and every permitted out-of-scale needle.
+  const scaleBox = '0 40 310 304';
   const zero = 103, full = 278;
   const gauge = {
     two:{max:2, division:.1, steps:20, sweep:5, suffix:'2'},
@@ -106,7 +109,8 @@
     }
     let id = independentIds.get(svg);
     if (!id) independentIds.set(svg, id='force-evidence-'+(++serial)+'-');
-    const canAdjust = !q.loaded && options?.interactiveZero === true;
+    const close = options?.scaleClose === true;
+    const canAdjust = !close && !q.loaded && options?.interactiveZero === true;
     if (canAdjust) calibration.set(svg,(full-zero)*q.division/q.max);
     else calibration.delete(svg);
     const note = q.overload || q.offScale || !q.calibrated;
@@ -126,7 +130,7 @@
       ' 牛。' + status + '。' + cue + nonVisualCue(q) +
       (reading ? reading.key+'，'+reading.value+'。' : '');
     const attrs = {
-      viewBox, preserveAspectRatio:'xMidYMid meet', role:'img',
+      viewBox:close?scaleBox:viewBox, preserveAspectRatio:'xMidYMid meet', role:'img',
       'aria-label':label, 'data-meter-state':q.mode, 'data-meter-max':q.max, 'data-division':q.division,
       'data-zero-y':zero, 'data-full-y':full
     };

@@ -22,3 +22,6 @@ button.primary:hover:not([disabled]){background:#034a53;color:#fff}.board-footer
 @media(max-width:650px){.board-area[data-fraction-surface="model"][data-fraction-framing="lesson"]{height:clamp(195px,min(70vw,52vh),365px)}}
 @media print{.board-area[data-fraction-surface="model"][data-fraction-framing="lesson"]{height:auto}}
 @media print{.board-area canvas,.view-actions{display:none!important}.board-area svg[hidden]{display:block!important}.board-area[data-fraction-surface="model"]{height:auto}}
+/* An explicit flat viewing action removes only the projection height cap.
+   The original scrollable full-screen lab and common ruler remain in use. */
+.lab:fullscreen .board-area[data-fraction-flat-wide] > #fraction-board{max-height:none}

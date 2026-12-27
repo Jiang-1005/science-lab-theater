@@ -663,7 +663,11 @@ function build(T,scene,{mountLens=null}={}){
   if(id==='math'&&g.ScienceMathStructure){
    g.ScienceMathStructure.build(T,p,{w,d});
    g.ScienceMathEntrySign?.build(T,p,{d});
-   g.ScienceMathRadiusStudy?.build(T,p,{w,d});
+   const radiusStudy=g.ScienceMathRadiusStudy?.build(T,p,{w,d});
+   // The fixed circular study is solid teaching furniture, just like the
+   // fixed cube reference. Its original visible first-hit triangles own a
+   // tap; looking through the disc must not become a floor-navigation trip.
+   radiusStudy?.root?.traverse(o=>{if(o.isMesh)mathReferencePieces.add(o);});
    const cube=group(p,-.24,0,-.65);
    cube.name='Six congruent faces | passive cube exhibit';
    const cubeDisplay=g.ScienceCubeNetSculpture?.build(T,cube);

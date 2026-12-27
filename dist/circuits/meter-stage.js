@@ -452,8 +452,57 @@
     // moving body through the otherwise solid rubber pedestal.
     const rockZ=2.255;
     box(fixed,sx,.645,rockZ,.673,.066,1.013,rubber,.028);
+    // Form the same original side stock around the actual steel bearing.
+    // This opens the bore through the rubber, without changing the rocker,
+    // axle, bearing collars or the original outer dimensions of the yoke.
+    const sideTop=.8585,sideBottom=.6785,sideEnd=.5065,sideRound=.018,seatRadius=.073,axisY=.877;
+    // Loft the recess through the original rounded outer bevel. Only the
+    // outside profile tapers at both faces; the bearing cut stays coaxial.
+    const half=.03275,fillet=sideRound,profiles=[],xyz=[],faces=[],cornerSteps=5,boreSteps=48;
+    function yokeSection(rho){
+      const y0=sideBottom+fillet-rho,y1=sideTop-fillet+rho,z0=sideEnd-fillet+rho,
+        r=Math.max(.0002,rho),p=[],add=(z,y)=>p.push(new T.Vector2(z,y));
+      const corner=(z,y,start,final=cornerSteps)=>{
+        for(let i=1;i<=final;i++){const a=start+i*Math.PI/(2*cornerSteps);add(z+r*Math.cos(a),y+r*Math.sin(a));}
+      };
+      add(-z0+r,y0);add(z0-r,y0);corner(z0-r,y0+r,-Math.PI/2);
+      add(z0,y1-r);corner(z0-r,y1-r,0);
+      const a=Math.asin((y1-axisY)/seatRadius),b=-Math.PI-a;
+      add(seatRadius*Math.cos(a),y1);
+      for(let i=1;i<=boreSteps;i++){const t=a+(b-a)*i/boreSteps;add(seatRadius*Math.cos(t),axisY+seatRadius*Math.sin(t));}
+      add(-z0+r,y1);corner(-z0+r,y1-r,Math.PI/2);
+      add(-z0,y0+r);corner(-z0+r,y0+r,Math.PI,cornerSteps-1);
+      return p;
+    }
+    const layers=[];
     for(const sign of [-1,1]){
-      box(fixed,sx+.30375*sign,.7685,rockZ,.0655,.180,1.013,rubber,.018);
+      const t=[0,Math.PI/6,Math.PI/3,Math.PI/2];
+      if(sign<0)t.reverse();
+      for(const a of t)layers.push([sign*(half-fillet+fillet*Math.sin(a)),fillet*Math.cos(a)]);
+    }
+    for(const [x,rho] of layers){
+      const p=yokeSection(rho);profiles.push(p);
+      for(const v of p)xyz.push(x,v.y,v.x);
+    }
+    const n=profiles[0].length;
+    for(let i=0;i<profiles.length-1;i++)for(let j=0;j<n;j++){
+      const a=i*n+j,b=i*n+(j+1)%n,c=a+n,d=b+n;
+      faces.push(a,c,d,a,d,b);
+    }
+    for(const i of [0,profiles.length-1]){
+      const p=profiles[i],base=i*n;
+      for(const [a,b,c] of T.ShapeUtils.triangulateShape(p,[])){
+        const cross=(p[b].x-p[a].x)*(p[c].y-p[a].y)-(p[b].y-p[a].y)*(p[c].x-p[a].x);
+        if((cross>0)===(i===0))faces.push(base+a,base+b,base+c);
+        else faces.push(base+a,base+c,base+b);
+      }
+    }
+    const sideStock=keep(new T.BufferGeometry());
+    sideStock.setAttribute('position',new T.Float32BufferAttribute(xyz,3));sideStock.setIndex(faces);
+    const uv=[];for(let i=0;i<xyz.length;i+=3)uv.push(.5+xyz[i+2]/1.013,(xyz[i+1]-sideBottom)/(sideTop-sideBottom));
+    sideStock.setAttribute('uv',new T.Float32BufferAttribute(uv,2));sideStock.computeVertexNormals();
+    for(const sign of [-1,1]){
+      mesh(fixed,sideStock,rubber,sx+.30375*sign,0,rockZ).name='guided-rocker-yoke-'+(sign<0?'left':'right');
       box(fixed,sx,.7685,rockZ+.47525*sign,.542,.180,.0615,rubber,.016);
       const seat=group(scene,'guided-rocker-bearing-'+(sign<0?'left':'right'),sx+.295*sign,.877,rockZ);
       const profile=[[.046,-.033],[.070,-.033],[.074,-.023],[.074,.023],[.070,.033],[.046,.033],[.046,-.033]];
@@ -473,13 +522,104 @@
     // A glazed ceramic load in silver saddles. Intentional wire-wound form,
     // with a live resistance plate, not a decorative unchanging colour code.
     const rz=2.373,ry=1.10,glaze=phong('#24a486','#9ae5d9',86),rib=phong('#11806d');
-    box(fixed,CX,.668,rz,4.827,.131,1.832,white,.063);
+    // The suspended ceramic and its end rings sit on the two metal
+    // carriers, not inside a slab. Mill only the shallow central pocket
+    // into the unchanged rounded stock; the underside and rail lugs stay put.
+    const loadTray=box(fixed,CX,.668,rz,4.827,.131,1.832,white,.063),
+      slotX=1.455,slotZ=.195,slotFloor=.680-.668;
+    function loadTrayPocket(stock){
+      const p=stock.attributes.position,n=stock.attributes.normal,u=stock.attributes.uv,
+        top=stock.boundingBox?.max.y??.0655,polys=[];
+      const vertex=i=>({p:new T.Vector3().fromBufferAttribute(p,i),
+        n:new T.Vector3().fromBufferAttribute(n,i),u:new T.Vector2().fromBufferAttribute(u,i)});
+      const mix=(a,b,t)=>({p:a.p.clone().lerp(b.p,t),n:a.n.clone().lerp(b.n,t).normalize(),u:a.u.clone().lerp(b.u,t)});
+      function slice(poly,k,value,plus){
+        if(!poly.length)return [];
+        const out=[],inside=v=>plus?v.p.getComponent(k)>=value:v.p.getComponent(k)<=value;
+        for(let i=0;i<poly.length;i++){
+          const a=poly[i],b=poly[(i+1)%poly.length],ia=inside(a),ib=inside(b);
+          if(ia)out.push(a);
+          if(ia!==ib){const v=mix(a,b,(value-a.p.getComponent(k))/(b.p.getComponent(k)-a.p.getComponent(k)));
+            v.p.setComponent(k,value);out.push(v);}
+        }
+        return out.filter((v,i)=>v.p.distanceToSquared(out[(i+out.length-1)%out.length].p)>1e-22);
+      }
+      function cells(poly,k,limit){return [slice(poly,k,-limit,false),slice(slice(poly,k,-limit,true),k,limit,false),slice(poly,k,limit,true)];}
+      for(let i=0;i<stock.index.count;i+=3){
+        const tri=[0,1,2].map(j=>vertex(stock.index.getX(i+j)));
+        if(!tri.every(v=>Math.abs(v.p.y-top)<1e-7)){polys.push(tri);continue;}
+        // Split the existing flat triangles, preserving their original
+        // outer normals and UVs, and omit only the interior of the pocket.
+        for(const [a,x] of cells(tri,0,slotX).entries())for(const [b,z] of cells(x,2,slotZ).entries())
+          if((a!==1||b!==1)&&z.length>=3)polys.push(z);
+      }
+      const floorY=slotFloor,roofY=Math.fround(top),a=slotX,b=slotZ;
+      function face(points,normal){
+        const N=new T.Vector3(...normal);
+        polys.push(points.map(q=>({p:new T.Vector3(...q),n:N.clone(),u:new T.Vector2(.5+q[0]/4.827,.5-q[2]/1.832)})));
+      }
+      face([[-a,floorY,-b],[-a,floorY,b],[a,floorY,b],[a,floorY,-b]],[0,1,0]);
+      face([[-a,floorY,-b],[-a,roofY,-b],[-a,roofY,b],[-a,floorY,b]],[1,0,0]);
+      face([[a,floorY,b],[a,roofY,b],[a,roofY,-b],[a,floorY,-b]],[-1,0,0]);
+      face([[a,floorY,-b],[a,roofY,-b],[-a,roofY,-b],[-a,floorY,-b]],[0,0,1]);
+      face([[-a,floorY,b],[-a,roofY,b],[a,roofY,b],[a,floorY,b]],[0,0,-1]);
+      // Subdivide all incident edges at their real shared intersections;
+      // a long side of a pocket may meet several former top triangles.
+      // Keep collinear boundary vertices, so the pocket has no T junction.
+      const pts=new Map(),key=v=>v.toArray().map(x=>Math.round(x*1e9)).join(',');
+      for(const poly of polys)for(const v of poly)pts.set(key(v.p),v.p);
+      const positions=[],normals=[],uv=[],indices=[],points=[...pts.values()];
+      function emit(a,b,c){
+        if(b.p.clone().sub(a.p).cross(c.p.clone().sub(a.p)).lengthSq()<1e-22)return;
+        for(const v of [a,b,c]){indices.push(positions.length/3);positions.push(...v.p.toArray());normals.push(...v.n.toArray());uv.push(...v.u.toArray());}
+      }
+      for(const poly of polys){
+        const outline=[];
+        for(let i=0;i<poly.length;i++){
+          const a=poly[i],b=poly[(i+1)%poly.length],d=b.p.clone().sub(a.p),l=d.lengthSq();
+          if(l<1e-20)continue;
+          const splits=[];
+          for(const v of points){
+            const t=v.clone().sub(a.p).dot(d)/l;
+            if(t>1e-7&&t<1-1e-7&&a.p.clone().addScaledVector(d,t).distanceToSquared(v)<1e-16)
+              splits.push([t,v]);
+          }
+          outline.push(a);
+          let previous=0;
+          for(const [t,v] of splits.sort((a,b)=>a[0]-b[0])){
+            if(t-previous<1e-7)continue;
+            const q=mix(a,b,t);q.p.copy(v);outline.push(q);previous=t;
+          }
+        }
+        if(outline.length===3){emit(...outline);continue;}
+        if(outline.length<3)continue;
+        const c={p:new T.Vector3(),n:new T.Vector3(),u:new T.Vector2()},count=outline.length;
+        for(const v of outline){c.p.addScaledVector(v.p,1/count);c.n.add(v.n);c.u.addScaledVector(v.u,1/count);}
+        c.n.normalize();
+        for(let i=0;i<count;i++)emit(c,outline[i],outline[(i+1)%count]);
+      }
+      const geo=keep(new T.BufferGeometry());geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(indices);
+      geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
+    }
+    loadTray.geometry.computeBoundingBox();loadTray.geometry=loadTrayPocket(loadTray.geometry);
     const underside=paint(768,176,(c,w,h)=>{
       c.fillStyle='#e2edef';c.fillRect(0,0,w,h);
       c.fillStyle=gradient(c,h,[[0,'#e2edef'],[.43,'#6f9d9f'],[.58,'#75a3a6'],[1,'#e2edef']]);
       c.fillRect(0,0,w,h);
     });
-    panel(fixed,CX,.738,rz,4.2,1.07,flat('#fff',{map:underside}));
+    const loadPrint=panel(fixed,CX,.738,rz,4.2,1.07,flat('#fff',{map:underside}));
+    // Keep the same decorative print and UVs around the actual opening.
+    const printX=slotX/4.2,printZ=slotZ/1.07,printP=[],printUV=[],printI=[];
+    for(const [x0,x1,y0,y1] of [[-.5,-printX,-.5,.5],[printX,.5,-.5,.5],
+      [-printX,printX,-.5,-printZ],[-printX,printX,printZ,.5]]){
+      const i=printP.length/3;
+      for(const [x,y] of [[x0,y0],[x1,y0],[x1,y1],[x0,y1]]){printP.push(x,y,0);printUV.push(x+.5,y+.5);}
+      printI.push(i,i+1,i+2,i,i+2,i+3);
+    }
+    const printGeo=keep(new T.BufferGeometry());printGeo.setAttribute('position',new T.Float32BufferAttribute(printP,3));
+    printGeo.setAttribute('uv',new T.Float32BufferAttribute(printUV,2));printGeo.setIndex(printI);printGeo.computeVertexNormals();
+    loadPrint.geometry=printGeo;
     bar(fixed,CX,ry,rz,.391,2.685,glaze,'x');
     for(let i=-8;i<=8;i++)round(fixed,CX+i*.124,ry,rz,.39,.012,rib,'x');
     for(const s of [-1,1]) {

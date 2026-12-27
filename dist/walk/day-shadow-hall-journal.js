@@ -5,10 +5,11 @@
 function attach({T,dock,r,onAction,surface,scope,front,viewport}){
  const root=r?.stage?.root,d=dock?.element?.ownerDocument;
  const cast=root?.getObjectByName('day-shadow-cast'),tip=root?.getObjectByName('day-shadow-tip'),
-  ink=tip?.getObjectByName('day-shadow-tip-open-ink'),rod=root?.getObjectByName('day-shadow-gnomon');
+  ink=tip?.getObjectByName('day-shadow-tip-open-ink'),rod=root?.getObjectByName('day-shadow-gnomon'),shaft=rod?.getObjectByName('day-shadow-gnomon-brass-rod');
  const actions=dock?.element?.querySelector('.day-shadow-hall-actions');
  if(!d||!actions||!cast?.isMesh||!ink?.isMesh||!rod||!r.session||typeof onAction!=='function')return dock;
  let drawing=null,lease=null,opened=false,cache=null,lastRecords=null,tipOK=false,pageActive=true;
+ let playDraw=null,playLease=null;
  // Original standalone confirmed-ink colour and radius, in the existing
  // rig's centimetres. Never offset a measured location to improve layout.
  // The ink does not write depth or hide the live dark cast/outer tip ring.
@@ -52,15 +53,15 @@ function attach({T,dock,r,onAction,surface,scope,front,viewport}){
   // Keep the underlying time controls, latitude, rod and native ready state
   // unchanged. The history is only unfolded deliberately, never after save.
   const b=!n||!readable,c=!opened||!n; if(book.disabled!==b)book.disabled=b;if(clear.disabled!==c)clear.disabled=c;
-  const disabled=!s.canRecord||!tipOK||opened||!readable;if(save.disabled!==disabled)save.disabled=disabled;
-  const help=!s.canRecord?(s.recordStatus==='full'?'已记满三组':'这个时刻已记过'):opened?'先收起记录':tipOK?'记录当前画面中影尖的模型读数':'近看刻度并让影尖完整显示后记录';if(save.title!==help)save.title=help;
+  const playing=dock.isPlaying?.()===true,disabled=playing||!s.canRecord||!tipOK||opened||!readable;if(save.disabled!==disabled)save.disabled=disabled;
+  const help=playing?'暂停日影后记录':!s.canRecord?(s.recordStatus==='full'?'已记满三组':'这个时刻已记过'):opened?'先收起记录':tipOK?'记录当前画面中影尖的模型读数':'近看刻度并让影尖完整显示后记录';if(save.title!==help)save.title=help;
   txt(spoken,s.notice||'');
   if(lastRecords!==s.records){
    const elements=s.records.map(row=>{const e=d.createElement('li');e.textContent=row.timeLabel+' · '+row.reading.length+' cm · '+row.reading.direction;return e;});
    rows.replaceChildren(...elements);replaceMarks(s.records);lastRecords=s.records;
   }
  }
- function fold(v){opened=v;fail();cache=null;show();}
+ function fold(v){if(v&&dock.isPlaying?.())onAction('play-stop');opened=v;playLease=null;fail();cache=null;show();}
  function same(x,y){return x?.display===y?.display&&x?.scene===y?.scene&&x?.gl===y?.gl&&x?.layout===y?.layout;}
  function footprintOK(q){
   const p=cast.geometry?.attributes?.position,k=cast.geometry?.index;
@@ -113,7 +114,32 @@ function attach({T,dock,r,onAction,surface,scope,front,viewport}){
   }
   return false;
  }
- function eligible(s){return pageActive&&scope()&&dock.rodReady?.()===true&&!opened&&s===current()&&s.canRecord;}
+ function eligible(s){return pageActive&&scope()&&dock.rodReady?.()===true&&!opened&&!dock.isPlaying?.()&&s===current()&&s.canRecord;}
+ // Playback borrows these same authored optical witnesses, but never the
+ // recording lease. A trial minute is not yet part of the session.
+ const playPose=eye=>[...imagePose(eye),...matrix(shaft)];
+ const playAssets=()=>[cast,ink,shaft].map(o=>o.geometry);
+ const playScope=before=>pageActive&&scope()&&!opened&&dock.rodReady?.()===true&&before===current()&&!before.error&&shaft?.isMesh;
+ function beginPlay(eye,before,preview=before){
+  playDraw=playLease=null;const from=surface();
+  if(!from||!playScope(before)||!front()||!eye?.isOrthographicCamera||!preview?.solution?.ok)return null;
+  return playDraw={eye,state:preview,before,from,mask:0,assets:playAssets()};
+ }
+ function endPlay(t,drawn){
+  const was=playDraw;playDraw=null;const now=surface();
+  if(!t||was!==t||!drawn||t.mask!==7||!playScope(t.before)||!now||!same(t.from,now)||now.frame!==t.from.frame+1||
+     !front()||!footprintOK(t.state.solution)||!exact(t.assets,playAssets())||![cast,ink,shaft].every(o=>visible(o,t.eye,now.scene)&&o.geometry.drawRange.count>=3))return false;
+  const pose=playPose(t.eye);playLease={...t,after:now,pose};
+  // A moving minute is accepted only after the actual footprint's ray is
+  // visible at that frame. Recordability and record count play no role.
+  if(dock.isPlaying?.()&&!see(t)){playLease=null;return false;}
+  return true;
+ }
+ function playCanStart(){
+  const t=playLease,now=surface();return !!(t&&now&&same(t.after,now)&&t.after.frame===now.frame&&
+   t.state===t.before&&playScope(t.before)&&front()&&exact(t.assets,playAssets())&&
+   visible(shaft,t.eye,now.scene)&&shaft.geometry.drawRange.count>=3&&exact(playPose(t.eye),t.pose)&&see(t));
+ }
  function begin(eye){
   fail();drawing=null;const state=current(),from=surface();
   if(!from||!eligible(state)||!front()||!eye?.isOrthographicCamera){show();return null;}
@@ -124,8 +150,12 @@ function attach({T,dock,r,onAction,surface,scope,front,viewport}){
   o.onAfterRender=function(display,scene,eye,...args){
    prior?.call(this,display,scene,eye,...args);
    const q=drawing;if(q&&q.from.display===display&&q.from.scene===scene&&q.eye===eye)q.mask|=bit;
+   const p=playDraw;if(p&&p.from.display===display&&p.from.scene===scene&&p.eye===eye)p.mask|=bit;
   };
  }
+ if(shaft?.isMesh){const prior=shaft.onAfterRender;shaft.onAfterRender=function(display,scene,eye,...args){
+  prior?.call(this,display,scene,eye,...args);const p=playDraw;if(p&&p.from.display===display&&p.from.scene===scene&&p.eye===eye)p.mask|=4;
+ };}
  function end(t,drawn){
   const was=drawing;drawing=null;const now=surface();
   if(t&&was===t&&drawn&&t.mask===3&&eligible(t.state)&&now&&same(t.from,now)&&now.frame>t.from.frame&&front()&&footprintOK(t.state.solution)&&visible(cast,t.eye,now.scene)&&visible(ink,t.eye,now.scene)){
@@ -145,7 +175,7 @@ function attach({T,dock,r,onAction,surface,scope,front,viewport}){
   fail();return true;
  }
  function clearable(){return pageActive&&scope()&&opened&&!panel.hidden&&!setting()&&current().records.length>0;}
- function expire(){if(!lease&&!drawing&&!tipOK)return;drawing=null;cache=null;fail();show();}
+ function expire(){playDraw=playLease=null;if(dock.isPlaying?.())onAction('play-stop');if(!lease&&!drawing&&!tipOK)return;drawing=null;cache=null;fail();show();}
  function suspend(){pageActive=false;expire();}
  function resume(){pageActive=true;expire();}
  const win=d.defaultView;
@@ -166,10 +196,11 @@ function attach({T,dock,r,onAction,surface,scope,front,viewport}){
  clear.addEventListener('click',()=>{if(clearable())onAction('clear-records');});
  dock.element.addEventListener('keydown',e=>{if(e.key==='Escape'&&opened&&!e.defaultPrevented){e.preventDefault();e.stopPropagation();fold(false);book.focus?.({preventScroll:true});}},true);
  show();
- return {...dock,journalBegin:begin,journalEnd:end,journalSaveable:saveable,journalClearable:clearable,
-  setInspection(a){dock.setInspection(a);if(!a.active||a.blocked){cache=null;fail();}show();},
-  update(s){fail();cache=null;const result=dock.update(s);show();return result;},
-  setVisible(v){if(!v){opened=false;drawing=null;cache=null;fail();}dock.setVisible(v);show();}};
+ return {...dock,journalBegin:begin,journalEnd:end,journalSaveable:saveable,journalClearable:clearable,beginPlay,endPlay,playCanStart,
+  setPlayback(a){dock.setPlayback(a);if(a.running){fail();cache=null;drawing=null;}show();},
+  setInspection(a){dock.setInspection(a);if(!a.active||a.blocked){cache=null;playDraw=playLease=null;fail();}show();},
+  update(s){fail();cache=null;playLease=null;const result=dock.update(s);show();return result;},
+  setVisible(v){if(!v){opened=false;drawing=null;playDraw=playLease=null;cache=null;fail();}dock.setVisible(v);show();}};
 }
 g.ScienceDayShadowHallJournal=Object.freeze({attach});
 })(globalThis);

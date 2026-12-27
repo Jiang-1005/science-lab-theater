@@ -69,6 +69,21 @@
     if(rem*1000n%r.d!==0n) detail=decimal===0?'之后不足 1 毫秒':'（按毫秒截取）';
     return f({text:value,detail,exact:!detail,label:value+(detail?' '+detail:'')});
   }
+  // Expose the same bounded clock formatter to the primary reference
+  // display. It does not rebuild the evidence model or its history.
+  function referenceClock(value){
+    const r=rational(value);
+    return inRange(r,0,24)?clock(r):null;
+  }
+  // Keep ordinary whole-second clocks as authored. Only the existing
+  // two local readouts need the already bounded exact-time formatter
+  // when a valid coordinate or reference produces a fractional second.
+  function localDisplay(point){
+    const c=referenceClock(point?.localHourExact),original=point?.localClock;
+    if(!c)return f({text:original,label:original});
+    const text=c.exact&&c.text.length<=8?original:(c.exact?'':'≈')+c.text;
+    return f({text,label:c.exact?text:c.label});
+  }
   function coordLabel(r,vertical){
     if(r.n===0n) return vertical?'赤道':'0°经线';
     if(!vertical&&(r.n===180n*r.d||r.n===-180n*r.d)) return '180°经线';
@@ -348,5 +363,5 @@
     function clear(){const n=logged.length;keys.clear();logged.length=0;return n;}
     return f({record,getRecords,clear,render:(host,opts={})=>render(host,{...opts,records:getRecords()})});
   }
-  return f({geometry,model,render,create,MAX_RECORDS});
+  return f({geometry,model,render,create,referenceClock,localDisplay,MAX_RECORDS});
 });

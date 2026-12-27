@@ -12,3 +12,16 @@
    small back control clear of every engraved source point. */
 .left-acetate-panel[data-near]{right:6px;top:6px;bottom:auto;width:60px;max-height:none;padding:3px;background:#f9fcffed}.left-acetate-panel[data-near] .left-acetate-heading,.left-acetate-panel[data-near] small{display:none!important}.left-acetate-panel[data-near] .left-acetate-actions{margin:0}.left-acetate-panel[data-near] #left-acetate-near{min-height:38px;white-space:nowrap;padding:3px 2px}
 
+
+/* Existing porcelain control surface, with a small dedicated close-return
+ * control. Keep the actual 3D balances free of any duplicate readout overlay. */
+.left-salt-panel{left:50%;right:auto;transform:translateX(-50%);width:min(480px,calc(100% - 16px));max-height:38%;padding:6px;display:grid;gap:4px}
+.left-salt-row{display:flex;align-items:center;gap:4px;min-width:0}
+.left-salt-row strong{margin-right:auto;white-space:nowrap}
+.left-salt-row input{width:5.4em;min-width:0;flex:1 1 0}
+.left-salt-row button{white-space:nowrap;flex:0 0 auto}
+.left-salt-panel output{font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;white-space:pre-line}
+.left-salt-panel small{font-size:10px;color:#486057;margin-left:auto}
+.left-salt-panel[data-near]{left:auto;right:6px;top:6px;bottom:auto;transform:none;width:auto;max-height:none;padding:3px}
+.left-salt-panel[data-near]>:not(:first-child),.left-salt-panel[data-near] strong,.left-salt-panel[data-near] #left-salt-exit{display:none!important}
+@media(max-width:600px){.left-salt-panel{bottom:6px;width:calc(100% - 12px);padding:4px;gap:3px}.left-salt-panel button,.left-salt-panel input{min-height:32px;padding:3px 4px}.left-salt-row{gap:3px}.left-salt-row input{width:4.3em}.left-salt-panel output{font-size:11px}.left-salt-panel[data-near]{bottom:auto;width:auto}}

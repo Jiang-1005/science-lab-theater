@@ -75,3 +75,12 @@
   right:calc(4px + env(safe-area-inset-right, 0px));width:100px
  }
 }
+
+/* The fixed demonstration reuses its angle-title cell; the original
+   full-width slider and the optional workshop grid keep their positions. */
+.cube-bench-heading>label[hidden],.cube-fold-play[hidden]{display:none!important}
+.cube-fold-play{justify-self:start;min-width:0;min-height:22px;white-space:nowrap;font:inherit;color:inherit;border:1px solid #b4c8be;border-radius:.4rem;background:#fff;padding:1px 3px;font-size:.75rem}
+.cube-fold-play[aria-pressed="true"]{background:#325b4d;color:white}
+.cube-fold-play:disabled{opacity:.48}
+.cube-fold-play:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+@media(max-width:679px){.cube-fold-play{font-size:.6875rem;padding-inline:2px}}

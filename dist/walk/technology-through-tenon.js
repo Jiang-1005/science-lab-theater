@@ -82,6 +82,11 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  const endMap=new T.DataTexture(endData,side,side,T.RGBAFormat);endMap.colorSpace=T.SRGBColorSpace;
  endMap.generateMipmaps=true;endMap.minFilter=T.LinearMipmapLinearFilter;endMap.magFilter=T.LinearFilter;endMap.needsUpdate=true;
  const endMat=m('#ffffff',.85);endMat.map=endMap;
+ // The shoulder and its integral tenon are the same upright timber.
+ // Use the existing two offline wood maps on the actual long and cut
+ // end faces, while keeping the horizontally grained beam distinct.
+ const postSide=m('#fff1df',.81),postEnd=m('#fff1df',.85);
+ postSide.map=grain;postEnd.map=endMap;
  const beam=new T.Mesh(cut,[ash,endMat]);beam.name='one-piece removable mortised crossbeam';beam.position.y=shoulder;
  beam.castShadow=beam.receiveShadow=true;beam.userData.keepInstanceTransform=true;root.add(beam);
  // Both padded rest blocks are wholly inside the existing tabletop. The
@@ -94,7 +99,27 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  for(const [mat,b] of bins){
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(b.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(b.n,3));geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));geo.setIndex(b.i);geo.computeBoundingSphere();
-  const mesh=new T.Mesh(geo,mat);mesh.name='opaque workshop specimen | true mortise or support';mesh.receiveShadow=true;root.add(mesh);
+  let finish=mat;
+  if(mat===honey){
+   // Original honey bin: table, full shoulder column, integral tongue,
+   // in that order (each box retains its 24 vertices and 12 triangles).
+   const p=geo.getAttribute('position'),n=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
+   for(let i=24;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    // Use the shoulder's reference cross-section for *both* cut faces.
+    // The smaller tongue is the centre of that same end-grain pattern.
+    if(Math.abs(n.getY(i))>.9)uv.setXY(i,x/.252+.5,z/.206+.5);
+    else uv.setXY(i,(y-tableY)/(shoulder+.308-tableY),
+      Math.abs(n.getX(i))>.9?z/.206+.5:x/.252+.5);
+   }
+   // Keep the original table's complete material and all triangle
+   // indices. Coalesce adjacent same-material faces without new geometry.
+   geo.clearGroups();geo.addGroup(0,36,0);
+   for(const [start,count,materialIndex] of [[36,12,1],[48,12,2],[60,24,1],[84,12,2],[96,12,1]])
+    geo.addGroup(start,count,materialIndex);
+   finish=[honey,postSide,postEnd];
+  }
+  const mesh=new T.Mesh(geo,finish);mesh.name='opaque workshop specimen | true mortise or support';mesh.receiveShadow=true;root.add(mesh);
  }
  // A controlled hand-assembly demonstration, not a load or failure test.
  // Lift vertically until the whole tongue clears, translate, then settle

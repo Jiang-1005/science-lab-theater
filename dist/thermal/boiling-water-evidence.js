@@ -245,17 +245,43 @@
     const end=graphData(q,kind)?.[id]?.end;
     if(!end)return '';
     const visible=seeDry(q,id);
+    // Keep B's existing diamond identity at the exact terminal point. Its
+    // open centre leaves A's coincident endpoint visible.
+    if(id==='b')return '<path data-boiling-water-dry-limit="'+id+'" data-time="'+esc(end.time)+'" transform="translate('+end.x+' '+end.y+')" d="M0 -7L7 0L0 7L-7 0Z" fill="none" stroke="'+HUES[id]+
+      '" stroke-width="1.65" visibility="'+(visible?'visible':'hidden')+'"'+(visible?'':' style="display:none"')+
+      '><title>到无液水前的曲线端点，不是干后温度</title></path>';
     return '<circle data-boiling-water-dry-limit="'+id+'" data-time="'+esc(end.time)+'" cx="'+end.x+'" cy="'+end.y+'" r="3.8" fill="#fffefa" stroke="'+HUES[id]+
       '" stroke-width="1.65" visibility="'+(visible?'visible':'hidden')+'"'+(visible?'':' style="display:none"')+
       '><title>到无液水前的曲线端点，不是干后温度</title></circle>';
   }
+  // B's own shape stays centred on its sample. Where its outline meets
+  // A's actual visible marker, place that outline behind A's filled circle.
+  function markerOverlap(q,kind){
+    const spec=UNITS[kind],b=q.b[kind];
+    if(b===null)return '';
+    const x=pos(axisX(q.t)),y=pos(axisY(b,spec.max));
+    const meets=(px,py,r)=>{
+      const dx=Math.abs(px-x),dy=Math.abs(py-y),
+        t=Math.max(0,Math.min(1,(dx-dy+7)/14));
+      return Math.hypot(dx-7*t,dy-7*(1-t))<=r+3.7/2;
+    };
+    const end=graphData(q,kind)?.a?.end;
+    if(end&&seeDry(q,'a')&&meets(end.x,end.y,3.8+1.65/2))return 'dry';
+    const a=q.a[kind];
+    return a!==null&&meets(x,pos(axisY(a,spec.max)),4.3+1)?'live':'';
+  }
   function marker(q,id,kind){
     const spec=UNITS[kind],v=q[id][kind],x=pos(axisX(q.t)),y=v===null?0:pos(axisY(v,spec.max));
     const shape=id==='a'?'<circle cx="0" cy="0" r="4.3" fill="#fffdf9" stroke="'+HUES[id]+'" stroke-width="2"/>':
-      '<path d="M0 -7L7 0L0 7L-7 0Z" fill="none" stroke="#fff" stroke-width="3.7"/><path d="M0 -7L7 0L0 7L-7 0Z" fill="none" stroke="'+
+      '<path data-boiling-water-marker-halo="b" d="M0 -7L7 0L0 7L-7 0Z" fill="none" stroke="#fff" stroke-width="'+(markerOverlap(q,kind)?0:3.7)+'"/><path d="M0 -7L7 0L0 7L-7 0Z" fill="none" stroke="'+
       HUES[id]+'" stroke-width="1.8"/>';
     return '<g data-boiling-water-marker="'+id+'" data-reading="'+(v===null?'no-liquid':v)+'" transform="translate('+x+' '+y+')"'+
       (v===null?' visibility="hidden" style="display:none"':'')+'>'+shape+'</g>';
+  }
+  function markers(q,kind){
+    const da=dryLimit(q,'a',kind),db=dryLimit(q,'b',kind),a=marker(q,'a',kind),b=marker(q,'b',kind),
+      overlap=markerOverlap(q,kind);
+    return overlap==='dry'?b+da+db+a:overlap==='live'?da+db+b+a:da+db+a+b;
   }
   function chartLabel(q,kind){
     const spec=UNITS[kind],read=id=>kind==='temperature'?
@@ -280,7 +306,7 @@
       '<g clip-path="url(#'+clip+')">'+curve(q,'a',kind)+curve(q,'b',kind)+'</g>'+
       '<g data-boiling-water-cursor="'+esc(q.time.text)+'" transform="translate('+now+' 0)"><path d="M0 '+(D.t-5)+'V'+(D.b+3)+
       '" stroke="#496980" stroke-width="1.3" stroke-dasharray="3 3"/><path d="M-3 14H3L0 19Z" fill="#496980"/></g>'+
-      dryLimit(q,'a',kind)+dryLimit(q,'b',kind)+marker(q,'a',kind)+marker(q,'b',kind)+
+      markers(q,kind)+
       '<text x="'+D.r+'" y="181" text-anchor="end" fill="#4d6b78" font-size="10">共用时间 s</text></g></svg></section>';
   }
 
@@ -363,7 +389,8 @@
       if(!chart)return null;
       const cursor=chart.querySelector('[data-boiling-water-cursor]'),clip=chart.querySelector('[data-boiling-water-clip]');
       const a=chart.querySelector('[data-boiling-water-marker="a"]'),b=chart.querySelector('[data-boiling-water-marker="b"]');
-      return cursor&&clip&&a&&b?{kind,chart,cursor,clip,a,b,dryA:chart.querySelector('[data-boiling-water-dry-limit="a"]'),
+      const halo=b?.querySelector('[data-boiling-water-marker-halo="b"]'),parent=b?.parentNode;
+      return cursor&&clip&&a&&b&&halo&&parent===a.parentNode&&parent?.insertBefore?{kind,chart,cursor,clip,a,b,halo,parent,dryA:chart.querySelector('[data-boiling-water-dry-limit="a"]'),
         dryB:chart.querySelector('[data-boiling-water-dry-limit="b"]')}:null;
     });
     const cards=['a','b'].map(id=>{
@@ -379,6 +406,12 @@
       updateAttr(part.chart,'aria-label',chartLabel(q,part.kind));
       updateAttr(part.cursor,'transform','translate('+x+' 0)');
       updateAttr(part.cursor,'data-boiling-water-cursor',q.time.text);
+      const overlap=markerOverlap(q,part.kind),ahead=overlap==='dry'?part.dryA:overlap==='live'?part.a:part.a.nextSibling;
+      updateAttr(part.halo,'stroke-width',overlap?0:3.7);
+      // Preserve the original order at separation; a coincident B outline
+      // is painted first, never by moving either sample coordinate.
+      if(overlap==='dry'&&!ahead)return false;
+      if(ahead!==part.b&&part.b.nextSibling!==ahead)part.parent.insertBefore(part.b,ahead);
       const ext=q.showFull?D.r+3:x;
       updateAttr(part.clip,'width',pos(ext-D.l+3));
       for(const [id,dryEnd] of [['a',part.dryA],['b',part.dryB]]) if(dryEnd){

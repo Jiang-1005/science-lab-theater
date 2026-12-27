@@ -464,7 +464,15 @@
     bar(knob,0,0,0,.278,.093,navy);
     bar(knob,0,.073,0,.252,.123,warm);
     round(knob,0,.139,0,.206,.019,steel);
-    box(knob,0,.146,-.137,.035,.010,.128,navy,.008);
+    // A flat index bridges the steel bead; both feet seat in the brass cap.
+    // The section uses radius and height, with the same local -Z datum as the scale.
+    const indexProfile=new T.Shape();
+    indexProfile.moveTo(.073,.130);indexProfile.lineTo(.182,.130);indexProfile.lineTo(.182,.162);
+    indexProfile.lineTo(.230,.162);indexProfile.lineTo(.230,.130);indexProfile.lineTo(.243,.130);
+    indexProfile.lineTo(.243,.170);indexProfile.lineTo(.073,.170);indexProfile.closePath();
+    const indexGeo=new T.ExtrudeGeometry(indexProfile,{depth:.035,bevelThickness:.001,bevelSize:.001,bevelSegments:2});
+    indexGeo.translate(0,0,-.0175);indexGeo.rotateY(PI/2);
+    mesh(knob,indexGeo,navy,0,0,0).name='emf-knob-index';
     for(let i=0;i<16;i++){
       const w=TAU*i/16;
       box(knob,.247*Math.sin(w),.066,.247*Math.cos(w),.020,.078,.024,i%2?warm:copper,.004).rotation.y=w;
@@ -508,13 +516,74 @@
     // A glazed ceramic load in silver saddles. Intentional wire-wound form,
     // with a live resistance plate, not a decorative unchanging colour code.
     const rz=2.373,ry=1.10,glaze=phong('#24a486','#9ae5d9',86),rib=phong('#11806d');
-    box(fixed,CX,.668,rz,4.827,.131,1.832,white,.063);
+    // The suspended barrel and its two terminal saddles keep their original
+    // heights. Mill a shallow blind cradle into the tray under the barrel:
+    // the largest ceramic shoulder formerly cut through this flat deck.
+    // No material is removed from either saddle foot or its terminal strap.
+    const pocketX=1.470,pocketZ=.235,pocketFloor=.681;
+    function loadOpening(ox,oz,hx,hz){
+      const outline=new T.Shape(),hole=new T.Path();
+      outline.moveTo(-ox,-oz);outline.lineTo(ox,-oz);outline.lineTo(ox,oz);outline.lineTo(-ox,oz);outline.closePath();
+      hole.moveTo(-hx,-hz);hole.lineTo(-hx,hz);hole.lineTo(hx,hz);hole.lineTo(hx,-hz);hole.closePath();
+      outline.holes.push(hole);
+      return new T.ShapeGeometry(outline);
+    }
+    function recessLoadTray(part){
+      const stock=part.geometry,p=stock.attributes.position,n=stock.attributes.normal,u=stock.attributes.uv,
+        top=Math.max(...Array.from({length:p.count},(_,i)=>p.getY(i))),floor=pocketFloor-part.position.y,
+        positions=Array.from(p.array),normals=Array.from(n.array),uv=Array.from(u.array),ix=stock.index.array,triangles=[];
+      let ox=0,oz=0;
+      for(let i=0;i<p.count;i++)if(p.getY(i)===top){ox=Math.max(ox,Math.abs(p.getX(i)));oz=Math.max(oz,Math.abs(p.getZ(i)));}
+      // Retain every original non-top face, including the rounded sides
+      // and the underside. Replace only the actual flat crown.
+      for(let i=0;i<ix.length;i+=3){
+        const a=ix[i],b=ix[i+1],c=ix[i+2];
+        if(p.getY(a)===top&&p.getY(b)===top&&p.getY(c)===top)continue;
+        triangles.push(a,b,c);
+      }
+      const opening=loadOpening(ox,oz,pocketX,pocketZ),ap=opening.attributes.position,ai=opening.index.array;
+      const push=(x,y,z,nx,ny,nz)=>{
+        const j=positions.length/3;positions.push(x,y,z);normals.push(nx,ny,nz);uv.push(x/4.827+.5,.5-z/1.832);return j;
+      };
+      const start=positions.length/3;
+      // ShapeGeometry's normal is +Z; this transform gives the same +Y
+      // top normal and the original four flat-crown boundary vertices.
+      for(let i=0;i<ap.count;i++)push(ap.getX(i),top,-ap.getY(i),0,1,0);
+      for(const j of ai)triangles.push(start+j);
+      opening.dispose();
+      function surface(points,normal){
+        const v=points.map(q=>push(...q,...normal)),
+          a=new T.Vector3(...points[1]).sub(new T.Vector3(...points[0])),
+          b=new T.Vector3(...points[2]).sub(new T.Vector3(...points[0]));
+        if(a.cross(b).dot(new T.Vector3(...normal))>0)triangles.push(v[0],v[1],v[2],v[0],v[2],v[3]);
+        else triangles.push(v[0],v[2],v[1],v[0],v[3],v[2]);
+      }
+      const x=pocketX,z=pocketZ;
+      surface([[-x,floor,-z],[x,floor,-z],[x,floor,z],[-x,floor,z]],[0,1,0]);
+      surface([[-x,floor,-z],[-x,top,-z],[-x,top,z],[-x,floor,z]],[1,0,0]);
+      surface([[x,floor,-z],[x,top,-z],[x,top,z],[x,floor,z]],[-1,0,0]);
+      surface([[-x,floor,-z],[-x,top,-z],[x,top,-z],[x,floor,-z]],[0,0,1]);
+      surface([[-x,floor,z],[-x,top,z],[x,top,z],[x,floor,z]],[0,0,-1]);
+      const geo=keep(new T.BufferGeometry());
+      geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(triangles);
+      geo.computeBoundingBox();geo.computeBoundingSphere();part.geometry=geo;
+    }
+    const loadDeck=box(fixed,CX,.668,rz,4.827,.131,1.832,white,.063);
+    recessLoadTray(loadDeck);
     const underside=paint(768,176,(c,w,h)=>{
       c.fillStyle='#e2edef';c.fillRect(0,0,w,h);
       c.fillStyle=gradient(c,h,[[0,'#e2edef'],[.43,'#6f9d9f'],[.58,'#75a3a6'],[1,'#e2edef']]);
       c.fillRect(0,0,w,h);
     });
-    panel(fixed,CX,.738,rz,4.2,1.07,flat('#fff',{map:underside}));
+    // Keep the same printed artwork and UV coordinates everywhere outside
+    // the real opening. It cannot bridge over the new blind pocket.
+    const loadPrint=panel(fixed,CX,.738,rz,4.2,1.07,flat('#fff',{map:underside})),
+      printOpening=keep(loadOpening(.5,.5,pocketX/4.2,pocketZ/1.07)),
+      printPos=printOpening.attributes.position,printUv=printOpening.attributes.uv;
+    for(let i=0;i<printPos.count;i++)printUv.setXY(i,printPos.getX(i)+.5,printPos.getY(i)+.5);
+    loadPrint.geometry=printOpening;
     bar(fixed,CX,ry,rz,.391,2.685,glaze,'x');
     for(let i=-8;i<=8;i++)round(fixed,CX+i*.124,ry,rz,.39,.012,rib,'x');
     for(const s of [-1,1]) {

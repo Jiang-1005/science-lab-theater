@@ -344,6 +344,90 @@
     return {apply(frame){update(frame.a,frame.t,0);update(frame.b,frame.t,1);},owns,invalidate(){for(const s of slots)s.previous.fill(NaN);},dispose(){g.dispose();cap.dispose();optic.dispose();}};
   }
 
+ // Reuse the independent teaching model's authored coarse-solid mesh on
+ // the existing pair. No new apparatus, chemistry, particle count or clock.
+ function mountedCoarseResidue(T,kit){
+    const beds=keys.map(id=>kit.stations[id].residue),saved=beds.map(bed=>({bed,geometry:bed.geometry,material:bed.material,y:bed.position.y,purpose:bed.userData.geometryPurpose}));
+    let geometry,material,closed=false;
+    function dispose(){
+      if(closed)return;closed=true;
+      for(const s of saved){
+        s.bed.geometry=s.geometry;s.bed.material=s.material;s.bed.position.y=s.y;
+        s.bed.userData.geometryPurpose=s.purpose;s.bed.updateMorphTargets();
+      }
+      try{geometry?.dispose();}finally{material?.dispose();}
+    }
+    try{
+      // A small clipped cube models visible coarse salt, not ions. One indexed
+      // mesh per original cup; grain count and positions are schematic, never mass inputs.
+      const rim=.435,c=.08,outline=new T.Shape(),points=[[-rim+c,-rim],[rim-c,-rim],[rim,-rim+c],
+        [rim,rim-c],[rim-c,rim],[-rim+c,rim],[-rim,rim-c],[-rim,-rim+c]];
+      points.forEach(([x,y],i)=>i?outline.lineTo(x,y):outline.moveTo(x,y));outline.closePath();
+      const crystal=new T.ExtrudeGeometry(outline,{depth:.86,bevelEnabled:true,bevelThickness:.07,
+        bevelSize:.065,bevelSegments:1,steps:1,curveSegments:1});
+      const points3=[],tri=[],dedupe=new Map();
+      try{
+        crystal.translate(0,0,-.43);crystal.rotateX(-Math.PI/2);crystal.computeBoundingBox();
+        const v=crystal.attributes.position,n=crystal.attributes.normal,y0=crystal.boundingBox.min.y;
+        for(let j=0;j<v.count;j++){
+          const p=[v.getX(j),v.getY(j)-y0,v.getZ(j),n.getX(j),n.getY(j),n.getZ(j)],key=p.join('/');
+          if(!dedupe.has(key)){dedupe.set(key,points3.length);points3.push(p);}
+          tri.push(dedupe.get(key));
+        }
+      }finally{crystal.dispose();}
+      const grains=[[.018,-.048,.59,.56,.54,-.22]],shades=[0xffffff,0xf1f2ec,0xe9efef,0xf7f8ef];
+      for(const [count,r,start] of [[6,.84,.24],[11,1.64,.037]])for(let i=0;i<count;i++){
+        const a=start+2*Math.PI*i/count+.032*Math.sin(2.2*i),d=r+.038*Math.cos(3.1*i);
+        grains.push([d*Math.cos(a),d*Math.sin(a),.46+.09*Math.cos(i*2.1+r),
+          .44+.095*Math.sin(i*1.9+r),.46+.07*Math.sin(i*2.7+r),a+.34*Math.sin(1.9*i)]);
+      }
+      const position=[],normal=[],anchor=[],colour=[],indices=[],n=new T.Vector3(),tint=new T.Color();
+      for(let i=0;i<grains.length;i++){
+        const [x,z,w,h,d,a]=grains[i],cs=Math.cos(a),sn=Math.sin(a),start=position.length/3;
+        tint.setHex(shades[i%shades.length]);
+        for(const [u,v,k,nx,ny,nz] of points3){
+          position.push(x+cs*w*u+sn*d*k,h*v,z-sn*w*u+cs*d*k);
+          n.set(cs*nx/w+sn*nz/d,ny/h,-sn*nx/w+cs*nz/d).normalize();normal.push(n.x,n.y,n.z);
+          // Keep the crystalline top pale. The side facets receive less
+          // overhead light, especially at the contact with the cup floor.
+          // Bake this into the existing mesh so it follows the shrinking
+          // bevels without an outline, a second bed or a per-frame effect.
+          const sky=Math.max(0,n.y),height=Math.min(1,Math.max(0,v)),
+            light=.16+.22*height+.62*sky*sky,waterShade=1-sky;
+          anchor.push(x,0,z);
+          colour.push(tint.r*light*(1-.22*waterShade),tint.g*light,tint.b*light*(1+.08*waterShade));
+        }
+        for(const j of tri)indices.push(start+j);
+      }
+      geometry=new T.BufferGeometry();const attr=a=>new T.Float32BufferAttribute(a,3);
+      geometry.setAttribute('position',attr(position));geometry.setAttribute('normal',attr(normal));
+      geometry.setAttribute('color',attr(colour));geometry.setIndex(indices);
+      geometry.morphTargetsRelative=true;geometry.morphAttributes.position=[attr(anchor)];
+      geometry.boundingBox=new T.Box3();geometry.boundingSphere=new T.Sphere();
+      material=new T.MeshStandardMaterial({color:0xf5f6ef,vertexColors:true,roughness:.42,metalness:0,flatShading:true});
+      for(const bed of beds){
+        const glass=bed.parent.getObjectByName('stir-dissolve-beaker-'+bed.name.slice(-1));
+        bed.position.y=glass.geometry.parameters.points.at(-1).y; // glass's real inside floor
+        bed.geometry=geometry;bed.material=material;bed.updateMorphTargets();
+        bed.userData.geometryPurpose='enlarged visible coarse solid; positions and count are schematic';
+      }
+      return {apply(solution,frame){
+        if(closed||!beds.every(b=>b.geometry===geometry&&b.material===material&&b.morphTargetInfluences?.length===1&&b.position.y===b.parent.getObjectByName('stir-dissolve-beaker-'+b.name.slice(-1)).geometry.parameters.points.at(-1).y))throw Error('Missing current coarse solid');
+          // Parent scale s is the original cube-root mass fraction. Offset only
+          // each grain's floor anchor by (1/s - 1)*anchor so it shrinks in place.
+          // Geometry, normal, color and target buffers stay immutable at every tick.
+          let min=1;for(let i=0;i<2;i++){
+            const s=Math.cbrt(frame[i?'b':'a'].solidG/solution.totalG);
+            if(s>0){beds[i].morphTargetInfluences[0]=1/s-1;min=Math.min(min,s);}
+          }
+          // Three's default morph bounds assume weights near 0..1; supply the
+          // correct current envelope so off-centre late grains still draw and raycast.
+          const b=1.69/min+.50;geometry.boundingBox.min.set(-b,0,-b);geometry.boundingBox.max.set(b,.62,b);
+          geometry.boundingSphere.center.set(0,.29,0);geometry.boundingSphere.radius=b+.04;
+      },dispose};
+    }catch(err){dispose();throw err;}
+  }
+
  function mount(T,hall,{floor,table=g.ScienceForceMeterTable,stirStage=g.StirDissolveStage,core=g.StirDissolveCore,
    reading=g.StirDissolveEvidence?.reading,document=g.document,makeCanvas=()=>document?.createElement?.('canvas')}={}){
   const campus=hall?.parent,scene=sceneOf(hall);
@@ -353,12 +437,12 @@
   const floors=campus.children.filter(o=>floorOK(T,o,campus));
   if(floors.length!==1||(floor!==undefined&&floors[0]!==floor))return null;
   floor=floors[0];occupied.add(hall);
-  let desk,kit,outline,origin,raw,rest,result,retireMark,flow,flowHidden=null,accepted=false,dead=false;
+  let desk,kit,outline,origin,raw,rest,result,retireMark,flow,grains,flowHidden=null,accepted=false,dead=false;
   function release(owner){if(owner)try{owner.dispose();}catch(_){}finally{owner.root?.removeFromParent();}}
   function dispose(){
    if(dead)return false;dead=true;certified.delete(result);
    try{retireMark?.();}catch(_){}finally{
-    try{flow?.dispose();}catch(_){}finally{try{release(kit);}finally{try{release(desk);}finally{occupied.delete(hall);}}}
+    try{flow?.dispose();}catch(_){}finally{try{grains?.dispose();}finally{try{release(kit);}finally{try{release(desk);}finally{occupied.delete(hall);}}}}
    }
    return true;
   }
@@ -410,6 +494,7 @@
    // before taking the immutable mounted geometry certificate, not another rig.
    flow=mountedCupSurface(T,kit.root);
    if(!flow)return null;
+   grains=mountedCoarseResidue(T,kit);
    rest=snapshot([floor,d.root,d.deck,d.anchor,...d.feet,kit.root,...originalNodes]);
    const proof=inspect();if(!proof)return null;
    retireMark=markPaddleTips(T,kit);
@@ -421,7 +506,7 @@
      // A surface failure is a failed whole-frame transaction, never a
      // receipt for a partially updated visible A/B pair.
      try{if(!aligned(false)||kit.applyFrame(q,frame,sourceTime)!==true)return false;
-      try{flow.apply(frame);}catch(_){if(flowHidden===null)flowHidden=kit.root.visible;kit.root.visible=false;flow.invalidate();return false;}
+      try{grains.apply(q,frame);flow.apply(frame);}catch(_){if(flowHidden===null)flowHidden=kit.root.visible;kit.root.visible=false;flow.invalidate();return false;}
       if(flowHidden!==null){kit.root.visible=flowHidden;flowHidden=null;}
       return true;
      }catch(_){return false;}

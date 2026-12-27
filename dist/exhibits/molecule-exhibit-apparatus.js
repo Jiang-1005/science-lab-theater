@@ -50,23 +50,38 @@ function bondCue([x,y,z],filled){
   const end=t=>[x*(t-correction)-y*space,y*(t-correction)+x*space,z*t+projected*lift];
   return [end(1.24),end(.54)];
 }
-function angleReference(ds,filled){
+function angleReference(ds,filled,key){
+  // Only the built-in bond pair has known shaft sizes. The two-argument
+  // direction probe can also measure lone pairs and needs straight marks.
+  const collar=!filled&&key? (key==='CO2'?.105+.059:singleBondRadius)+.05 : 0;
   const u=ds[0],v=ds[1],dot=clamp(u.reduce((n,x,i)=>n+x*v[i],0),-1,1),theta=Math.acos(dot);
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const n=cross(u,v),len=Math.hypot(...n),normal=len>1e-8?n.map(x=>x/len):[0,0,1],
-    tangent=cross(normal,u),R=filled?1.865:1.07;
+    tangent=cross(normal,u),R=filled?1.865:collar?.90:1.07;
   // Space-filled terminal spheres previously swallowed both radial marks.
   // Seat the same centre-angle arc and its short end marks outside their
   // silhouettes, just beside the existing domain vertices. All remain within
   // the original paired 1.92601-radius envelope; no screen-space override.
-  const lift=filled?.075:.045,markIn=filled?.025:.115,markOut=filled?.042:.12;
+  const lift=collar||(filled?.075:.045),markIn=filled?.025:.115,markOut=filled?.042:.12;
   const at=(dir,r)=>dir.map((x,i)=>r*x+lift*normal[i]);
   const line=[];
   for(let j=0;j<=32;j++){
     const a=theta*j/32;
     line.push(at(u.map((x,i)=>x*Math.cos(a)+tangent[i]*Math.sin(a)),R));
   }
-  return [{id:'arc',r:.024,p:line},...[u,v].map((dir,i)=>({id:i?'end':'start',r:.017,p:[at(dir,R-markIn),at(dir,R+markOut)]}))];
+  return [{id:'arc',r:.024,p:line},...[u,v].map((dir,i)=>{
+    const id=i?'end':'start',r=.017;
+    if(!collar)return {id,r,p:[at(dir,R-markIn),at(dir,R+markOut)]};
+    // A transverse loop surrounds both rails of a double bond. Its first
+    // point seats the arc on the shaft axis in projection, even from behind.
+    const side=cross(normal,dir),p=[];
+    for(let j=0;j<24;j++){
+      const a=2*Math.PI*j/24;
+      p.push(dir.map((x,k)=>R*x+collar*(normal[k]*Math.cos(a)+side[k]*Math.sin(a))));
+    }
+    p.push(p[0]);
+    return {id,r,p};
+  })];
 }
 
 for(const d of Object.values(DATA))Object.freeze(d);Object.freeze(DATA);
@@ -143,8 +158,9 @@ function cord(v,p,q,r,color){
   o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());return o;
 }
 function path(v,ps,color,radius=.018,opacity=1,bias=6) {
-  const spine=new THREE.CatmullRomCurve3(ps,false,'centripetal');
-  const o=new THREE.Mesh(new THREE.TubeGeometry(spine,Math.max(12,ps.length*2),radius,7,false),
+  const closed=ps.length>2&&ps[0].equals(ps[ps.length-1]);
+  const spine=new THREE.CatmullRomCurve3(closed?ps.slice(0,-1):ps,closed,'centripetal');
+  const o=new THREE.Mesh(new THREE.TubeGeometry(spine,Math.max(12,spine.points.length*2),radius,7,closed),
     new THREE.MeshBasicMaterial({color,transparent:opacity<1,opacity,depthTest:true,depthWrite:false,toneMapped:false}));
   o.name='molecule-reference-line';o.userData.annotation=true;o.renderOrder=bias;v.group.add(o);return o;
 }
@@ -209,7 +225,7 @@ function markElementSurface(v,atom,sym){
 // classroom label is rounded), including the exact straight CO₂ case.
 function addArc(v,d,ds){
   const color=v===views[1]?0xaa5533:0x257066;
-  for(const {id,r,p} of angleReference(ds.map(u=>u.toArray()),state.filled)){
+  for(const {id,r,p} of angleReference(ds.map(u=>u.toArray()),state.filled,v.key)){
     const mark=path(v,p.map(q=>new THREE.Vector3(...q)),color,r,.96);
     mark.userData.anglePart=id;
   }

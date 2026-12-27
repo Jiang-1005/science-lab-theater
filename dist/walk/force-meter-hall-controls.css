@@ -53,3 +53,14 @@
 .force-meter-hall-controls[data-force-detail="true"] .force-meter-hall-status{
  overflow-wrap:anywhere;line-height:1.14;
 }
+
+/* Prior, explicitly checked readings only. This scrolls existing history;
+   the real optical reading dock and its small view are untouched. */
+.force-meter-hall-journal{
+ min-width:0;max-height:min(19vh,124px);overflow:auto;overscroll-behavior:contain;
+ pointer-events:auto;touch-action:pan-y;padding:0 .25rem;
+}
+.force-meter-hall-journal ol{margin:0;padding:0 0 0 1.2em}
+.force-meter-hall-journal li{padding:.22em 0;border-bottom:1px solid #d8e1d8;overflow-wrap:anywhere}
+.force-meter-hall-journal li:last-child{border-bottom:0}
+.force-meter-hall-journal li span,.force-meter-hall-journal li strong{display:block;font-variant-numeric:tabular-nums}

@@ -54,7 +54,7 @@
   setup.append(sides.a,sides.b,apply,example);
   el.append(status,bar,setup);parent.append(el);
 
-  let state=null,panel='closed',owner=null,feedback='',conditions=null,ticket;
+  let state=null,panel='closed',owner=null,feedback='',conditions=null,ticket,applyPress=null;
   const editKeys=new Set(),retiredKeys=new Set();
   const blankView=()=>({tray:null,near:null,available:[],busy:false,readable:false,look:null});
   let view=blankView();
@@ -68,6 +68,7 @@
   const copying=()=>copyOnly()&&panel==='entry'&&owner===context();
   const hasLocalDraft=()=>panel==='setup'&&!!conditions&&!!state&&GROUPS.some(k=>conditions[k]!==state[k].water);
   const configuring=()=>writable()&&panel==='setup'&&!view.near;
+  const restoringRound=()=>configuring()&&state.source==='manual'&&state.canRestore&&!hasLocalDraft();
   const canNear=()=>!!view.near||!stale()&&view.available.includes(view.tray);
   function focus(n){if(n?.focus)n.focus({preventScroll:true});}
   function leaveFocus(){
@@ -114,7 +115,7 @@
    setupToggle.disabled=!state||view.busy;
    text(setupToggle,settings?'收起':'条件');attr(setupToggle,'aria-expanded',settings);attr(setupToggle,'aria-controls',setup.id);
    record.hidden=settings||!state||(stale()?!copy&&!isExample:!isExample&&(!group(view.tray)||state.readOnly));
-   record.disabled=!state||view.busy||(!copy&&(modelLook(view.look)||!isExample&&!readingReady()));
+   record.disabled=!state||view.busy||(!copy&&!isExample&&(modelLook(view.look)||!readingReady()));
    text(record,copy?(edit?'收起':pending?'草稿':'留存'):isExample?'返回实录':edit?'收起':'记数');
    attr(record,'aria-label',copy?(edit?'收起本页留存输入':pending?'查看未保存的本页输入，不可提交':'查看本页未同步记录，不可提交'):
     isExample?'返回课堂实录，不复制示例数据':edit?'收起记录输入':'记录所选盒当天的累计露胚根数');
@@ -128,9 +129,13 @@
    if(edit) value(input,state.draft[view.tray]);
    else value(input,'');
    sides.a.disabled=sides.b.disabled=example.disabled=!configuring();
+   // Reuse the existing inactive Apply slot: no second row, and no
+   // accidental switch while a different supply condition is still a draft.
+   const restore=restoringRound();
+   text(apply,restore?'上轮':'应用');attr(apply,'aria-label',restore?'返回上一轮观察，当前轮仍保留':'应用供水条件并开始空白轮');
    if(settings){
     for(const k of GROUPS)value(sides[k],conditions[k]);
-    apply.disabled=!configuring()||GROUPS.every(k=>conditions[k]===state[k].water);
+    apply.disabled=!configuring()||!restore&&!hasLocalDraft();
    }else apply.disabled=true;
    if(restoreFocus&&!el.hidden&&prev&&el.contains(prev)){
     const lost=(form.hidden&&form.contains(prev))||(setup.hidden&&setup.contains(prev))||prev.hidden||prev.disabled;
@@ -257,8 +262,18 @@
    if(configuring()&&water.includes(sides[k].value))conditions[k]=sides[k].value;
    paint();
   });
-  apply.addEventListener('click',()=>{
+  function applyIntent(kind){applyPress={kind,restore:restoringRound(),ticket};}
+  apply.addEventListener('pointerdown',e=>{if(e.isPrimary===true&&e.button===0)applyIntent('pointer');else applyPress=null;});
+  apply.addEventListener('pointercancel',()=>{applyPress=null;});
+  apply.addEventListener('keydown',e=>{if(!e.repeat&&(e.key==='Enter'||e.key===' '))applyIntent('key');});
+  apply.addEventListener('click',e=>{
+   const pressed=applyPress;applyPress=null;
    if(!configuring()||apply.disabled)return;
+   const restore=restoringRound();
+   // A press on the former action must not become a different action
+   // after its label or real committed frame has changed.
+   if(pressed&&(pressed.kind!=='pointer'||e.detail!==0)&&(pressed.restore!==restore||pressed.ticket!==ticket))return;
+   if(restore){if(action('restore',undefined,ticket)&&panel==='setup')activatePanel('closed');return;}
    if(action('conditions',{a:{...state.a,water:conditions.a},b:{...state.b,water:conditions.b}})&&panel==='setup')activatePanel('closed');
   });
   example.addEventListener('click',()=>{if(configuring())action('example','controlled');});

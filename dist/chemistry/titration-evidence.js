@@ -247,6 +247,14 @@
     }).join('');
   }
   const markerPath='M0 -5L5 0L0 5L-5 0Z';
+  // A truly saved current reading keeps its own diamond outside the
+  // current circle. Limit the radius at the left scale; the datum is unchanged.
+  function recordMark(same,x){
+    if(!same)return markerPath;
+    const r=pos(Math.min(8.2,7.0+x-G.l));
+    const h=pos(8.2+(8.2-r)*.9);
+    return 'M0 -'+h+'L'+r+' 0L0 '+h+'L-'+r+' 0Z';
+  }
   function remembered(q,box){
     const used=new Set();
     let svg='';
@@ -257,7 +265,7 @@
       if(p.conf.key!==q.conf.key||used.has(p.v.exact.text)||!visible(box,p.v))continue;
       used.add(p.v.exact.text);
       svg+='<g data-titration-point="record" data-volume="'+esc(p.v.exact.text)+'" transform="translate('+X(box,p.v.v)+' '+Y(p.pH)+')">'+
-        '<path d="'+markerPath+'" fill="#fffdf9" stroke="#563783" stroke-width="1.65"/><title>手动记录 '+esc(volumeLabel(p.v)+'，pH '+phText(p))+'</title></g>';
+        '<path d="'+recordMark(cmp(p.v.exact,q.v.exact)===0,X(box,p.v.v))+'" fill="#fffdf9" stroke="#563783" stroke-width="1.65"/><title>手动记录 '+esc(volumeLabel(p.v)+'，pH '+phText(p))+'</title></g>';
     }
     return svg;
   }
@@ -389,6 +397,14 @@
     set(cursor,'data-titration-cursor',q.v.exact.text);set(cursor,'transform','translate('+x+' 0)');set(cursor,'style',v?'':'display:none');
     set(point,'transform','translate('+x+' '+Y(q.pH)+')');set(point,'style',v?'':'display:none');
     set(point,'data-volume',q.v.exact.text);set(point,'data-ph',q.pH);set(point,'data-relation',q.relation);
+    // The chart is patched in place during a manual move. Restore every
+    // other existing mark immediately, checking the same exact saved amount.
+    if(typeof host.querySelectorAll!=='function')return false;
+    for(const mark of host.querySelectorAll('[data-titration-point="record"]')){
+      const amount=rational(mark.getAttribute('data-volume')),path=mark.querySelector('path');
+      if(!amount||!path)return false;
+      set(path,'d',recordMark(cmp(amount,q.v.exact)===0,x));
+    }
     set(title,'data-titration-relation',q.relation);txt(title,REL[q.relation]);
     set(color,'data-titration-color',q.color.state);txt(color,colorText(q.color));
     txt(read,volumeLabel(q.v));txt(ph,phText(q));txt(ions,ionText(q));txt(note,chartNote(q));

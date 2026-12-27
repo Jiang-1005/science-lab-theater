@@ -175,18 +175,40 @@
     for(const x of [-1.66,1.66])for(const z of [-2.86,2.04]) {
       block(body,x,.126,z,.268,.244,rubber); block(body,x,.17,z,.275,.045,blue);
     }
-    function sole(w,d,y,h,m,r,fillet) {
+    function sole(w,d,y,h,m,r,fillet,crownY) {
       const a=w/2,b=d/2, s=new T.Shape();
       s.moveTo(-a+r,-b); s.lineTo(a-r,-b); s.quadraticCurveTo(a,-b,a,-b+r);
       s.lineTo(.86*a,b-r); s.quadraticCurveTo(.86*a,b,.86*a-r,b);
       s.lineTo(-.86*a+r,b); s.quadraticCurveTo(-.86*a,b,-.86*a,b-r);
       s.lineTo(-a,-b+r); s.quadraticCurveTo(-a,-b,-a+r,-b);
       const geo=new T.ExtrudeGeometry(s,{depth:h,bevelThickness:fillet,bevelSize:fillet,bevelSegments:5});
+      if(Number.isFinite(crownY)) {
+        // The default upper fillet of the lacquered shell rose over the
+        // designed top datum and buried the fixed ink and scale. Keep its
+        // original footprint, bottom fillet and nominal wall. Compress only
+        // the upper bevel to the actual instrument support plane.
+        geo.computeBoundingBox();
+        const oldTop=geo.boundingBox.max.z, newTop=crownY-y, k=(newTop-h)/(oldTop-h),
+          p=geo.attributes.position,n=geo.attributes.normal,normal=new T.Vector3();
+        // ExtrudeGeometry is non-indexed; every upper-bevel triangle
+        // shares the same affine transform and its inverse-transpose
+        // normal. Lower triangles (including their normals) stay exact.
+        if(k>0&&k<1)for(let i=0;i<p.count;i+=3) {
+          if(Math.max(p.getZ(i),p.getZ(i+1),p.getZ(i+2))<=h+1e-7)continue;
+          for(let j=i;j<i+3;j++){
+            const z=p.getZ(j);
+            if(z>h)p.setZ(j,h+(z-h)*k);
+            normal.set(n.getX(j),n.getY(j),n.getZ(j)/k).normalize();
+            n.setXYZ(j,normal.x,normal.y,normal.z);
+          }
+        }
+        p.needsUpdate=true;n.needsUpdate=true;geo.computeBoundingBox();geo.computeBoundingSphere();
+      }
       mesh(body,geo,m,0,y,-.47).rotation.x=-HALF;
     }
     sole(4.32,5.9,.225,.15,ink,.046);
     sole(4.39,5.94,.385,.066,sea,.035);
-    sole(4.22,5.79,.56,.134,shell,.143);
+    sole(4.22,5.79,.56,.134,shell,.143,undefined,.842);
     for(const s of [-1,1]) {
       for(let j=0;j<7;j++)box(body,s*1.19,.84,-2.78+j*.146,.46,.017,.061,blue,.008);
       screw(body,s*1.86,.840,1.96);
@@ -456,16 +478,43 @@
     }
     batch(focus);
     const carriage=group(focus,'slide-carriage');
+    // A formed spring rests on the brass foot and the higher steel runner.
+    // Keep both lands flat. The bend starts beyond the foot and ends before
+    // the runner, leaving the glass clear throughout the carriage travel.
+    const runnerY=.094,runnerH=.151,runnerTop=runnerY+runnerH/2;
+    function springProfile(){
+      const spring=new T.Shape(),corner=.010,bevel=.006;
+      const halfWidth=.136/2-bevel,halfHeight=.058/2-bevel;
+      const a=halfWidth-corner,b=halfHeight-corner;
+      spring.moveTo(-a,-halfHeight);spring.lineTo(a,-halfHeight);
+      spring.quadraticCurveTo(halfWidth,-halfHeight,halfWidth,-b);
+      spring.lineTo(halfWidth,b);spring.quadraticCurveTo(halfWidth,halfHeight,a,halfHeight);
+      spring.lineTo(-a,halfHeight);spring.quadraticCurveTo(-halfWidth,halfHeight,-halfWidth,b);
+      spring.lineTo(-halfWidth,-b);spring.quadraticCurveTo(-halfWidth,-halfHeight,-a,-halfHeight);
+      const finger=new T.ExtrudeGeometry(spring,{depth:.69,steps:16,curveSegments:2,
+        bevelThickness:bevel,bevelSize:bevel,bevelSegments:2});
+      finger.rotateY(HALF);finger.translate(1.06,0,0);
+      // Lift each complete cross-section together, preserving the stock gauge.
+      const strip=finger.attributes.position,sole=new T.Box3().setFromBufferAttribute(strip).min.y;
+      for(let i=0;i<strip.count;i++){
+        const u=clamp((strip.getX(i)-1.21)/.41,0,1);
+        const seat=buttonTop+(runnerTop-buttonTop)*u*u*(3-2*u);
+        strip.setY(i,strip.getY(i)-sole+seat);
+      }
+      finger.computeVertexNormals();
+      return finger;
+    }
+    const finger=springProfile();
     box(carriage,0,.135,-.918,3.828,.107,.196,ink,.026);
     for(const sign of [-1,1]) {
       const x=sign*1.715;
-      box(carriage,x,.094,-.206,.132,.151,1.476,steel,.037);
+      box(carriage,x,runnerY,-.206,.132,runnerH,1.476,steel,.037);
       // The runner's side stop meets the straight slide edge below its bevel,
       // never projecting into the glass. Keep its outside face and top edge.
       box(carriage,sign*(slideHalfWidth+slideStopWidth/2),.1165,.471,slideStopWidth,.172,.168,blue,.020);
       screw(carriage,x,.188,-.937,.062);
-      // Two spring fingers, tight against the edge of the glass.
-      box(carriage,sign*1.394,.114,.045,.628,.058,.136,chrome,.026);
+      // Rotate the shared profile so the batched triangles retain their winding.
+      mesh(carriage,finger,chrome,0,0,.045).rotation.y=sign<0?PI:0;
       // The brass pressure foot bears on the glass instead of projecting
       // through it. Keep its existing upper engagement with the spring.
       block(carriage,sign*1.105,(glassTop+buttonTop)/2,.045,.076,buttonTop-glassTop,gold);
