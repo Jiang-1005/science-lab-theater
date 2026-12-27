@@ -11,6 +11,17 @@
  const params=new URLSearchParams(location.search);
  const embedded=params.get('embed')==='1';
  if(embedded)document.body.classList.add('imaging-embed');
+ else{
+  // Keep the live homepage's compact layout and tab order intact.
+  document.body.classList.add('imaging-lesson');
+  const actions=$('evidence-controls'),quick=lab.querySelector('.case-switch');
+  lab.querySelector('.light-row').after(actions,$('record-status'));
+  actions.append(actions.querySelector('label'));
+  lab.querySelector('.object-field').after(quick);
+  quick.querySelector('span').textContent='快设';
+  $('reset-view').textContent='复位视角';
+  $('imaging-custom').querySelector('summary').textContent='焦距、物高与恢复预设';
+ }
  const defaultCamera={...zoom.DEFAULT,azimuth:326,elevation:24};
  let state={...core.defaults,...(embedded?{s:12}:{})}, run=rules.solve(state), solution=run.solution, camera={...defaultCamera};
  const filmButton=$('inspect-film'),filmScale=$('film-scale');
@@ -115,6 +126,21 @@
   if(!stage&&returnView)returnView={view,mode};
   syncControls();queue();
  }
+ let suggestedAction=null;
+ function suggestAction(){
+  if(embedded)return;
+  let next=null;
+  if(evidence&&!pendingParameters&&!invalidPosition){
+   if(inspection)next=filmButton;
+   else if(observer||(solution.kind==='virtual'&&stage))next=virtualButton;
+   else if(!$('focus-screen').disabled&&!run.screen.exactPlane)next=$('focus-screen');
+   else next=$('record-case');
+  }
+  if(suggestedAction===next)return;
+  suggestedAction?.classList.remove('suggested');
+  next?.classList.add('suggested');
+  suggestedAction=next;
+ }
  function syncControls(){
   if(observer&&(!evidence||!stage||solution.kind!=='virtual')){stop();observer=null;}
   for(const k of ['orbit','side','top'])$('view-'+k).setAttribute('aria-pressed',String(!inspection&&!observer&&view===k));
@@ -145,6 +171,7 @@
   if(ruleButton){ruleButton.hidden=!inspection;ruleButton.setAttribute('aria-pressed',String(!!inspection?.rule));}
   if(virtualButton){virtualButton.hidden=!stage||!evidence||solution.kind!=='virtual';virtualButton.setAttribute('aria-pressed',String(!!observer));virtualButton.textContent=observer?'返回光具座':'透镜后看';}
   if(eyeCompare){eyeCompare.hidden=!observer;eyeCompare.setAttribute('aria-pressed',String(!!observer?.bare));}
+  suggestAction();
   if(inspection){
    viewport.dataset.mode='film';
    viewport.setAttribute('aria-label','光屏正面。拖动或用方向键平移，使用加减调整视野。Esc 返回实验。');

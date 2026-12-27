@@ -2,12 +2,18 @@
   'use strict';
   const $=id=>document.getElementById('fraction-'+id), C=globalThis.FractionCore, B=globalThis.FractionBoard, E=globalThis.FractionEvidence;
   if(!C||!B)return;
-  const svg=$('board'), select=$('piece-select');
+  const svg=$('board'), select=$('piece-select'), replaceButton=$('replace');
   const label=t=>t==='a'?'甲':t==='b'?'乙':'材料盒';
   const keys=['a','b'];
   let spatial=null, shrinkDraft=null,flatWide=false;
   let state=C.initial(), paintedState=null, edit=false, selected=null, ghost=null, gesture=null, checked=false, previous=null, lastSelect='', q=0;
+  let replaceTicket=null,replacePress=null,exchangeAway=false;
   const what=id=>state.pieces.find(p=>p.id===id);
+  // A contextual exchange acts on the exact selected piece of the painted
+  // board, never on a later selection or an unfinished move.
+  const mayExchange=()=>!!what(selected)&&!edit&&!ghost&&!gesture&&!spatial?.owns()&&!document.hidden&&!exchangeAway&&document.hasFocus?.()!==false&&paintedState===state;
+  const sameExchange=t=>!!t&&mayExchange()&&t.board===state&&t.id===selected;
+  const plainExchange=e=>!e.defaultPrevented&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing;
   const say=(id,s)=>{if($(id).textContent!==s)$(id).textContent=s;};
   const text=(p)=>p.id.toUpperCase()+'号 · '+label(p.track)+' · '+p.length+' 格'+(p.track==='bank'?'':'，左端在 '+p.start+' 格');
   const repaint=()=>{if(!q)q=requestAnimationFrame(render);};
@@ -72,6 +78,13 @@
     $('right').disabled=!active||edit||p?.track==='bank'||p.start+p.length>=state[p.track];
     $('remove').disabled=!active||edit;
     $('add').disabled=edit||state.pieces.length>=12;
+    replaceButton.hidden=!active;replaceButton.disabled=!mayExchange();
+    $('add-form').toggleAttribute('data-fraction-exchange',active);
+    replaceTicket=replaceButton.disabled?null:{board:state,id:selected};
+    if(active)replaceButton.setAttribute('aria-label','用输入格数原位替换 '+p.id.toUpperCase()+' 号色条');
+    else replaceButton.removeAttribute('aria-label');
+    if(replacePress&&!sameExchange(replacePress.ticket))replacePress=null;
+    if((replaceButton.hidden||replaceButton.disabled)&&document.hasFocus?.()!==false&&document.activeElement===replaceButton)select.focus({preventScroll:true});
     flatFraming();
   }
   function closePair(){
@@ -80,7 +93,7 @@
   function choose(id,makeAnnouncement=true){
     if(!what(id))return false;
     closePair();abortDrag();
-    if(selected!==id)previous=null;selected=id;ghost=null;
+    if(selected!==id){previous=null;replaceTicket=replacePress=null;}selected=id;ghost=null;
     if(makeAnnouncement)say('board-status','已选 '+text(what(id))+'。可以移到另一个整体。');
     repaint();return true;
   }
@@ -155,7 +168,7 @@
     if(id&&id!==selected)choose(id,false);
     if(keyboard(e.key))e.preventDefault();
   });
-  select.addEventListener('change',()=>{if(!select.value){closePair();abortDrag();selected=null;ghost=null;repaint();}else choose(select.value);});
+  select.addEventListener('change',()=>{if(!select.value){closePair();abortDrag();replaceTicket=replacePress=null;selected=null;ghost=null;repaint();}else choose(select.value);});
   select.addEventListener('keydown',e=>{if(e.key==='Escape'&&keyboard(e.key))e.preventDefault();});
   // A grab owns the drawn coordinate system, not a fixed screen pixel.
   // A scroll, responsive reflow or SVG transform can otherwise retarget
@@ -318,6 +331,38 @@
     e.preventDefault();if(edit||state.pieces.length>=12)return;
     const r=C.add(state,$('size').value);
     if(applyResult(r,r.ok?'新条已放进材料盒。':''))choose(r.id,false);
+  });
+  // A pointer click belongs to the original short press on this visible
+  // button. Keyboard/assistive activation uses the current rendered ticket.
+  replaceButton.addEventListener('pointerdown',e=>{
+    replacePress=null;
+    if(!plainExchange(e)||!sameExchange(replaceTicket)||replaceButton.hidden||replaceButton.disabled||
+      !['mouse','pen','touch'].includes(e.pointerType)||e.isPrimary!==true||e.button!==0||e.buttons!==1||
+      !Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp))return;
+    replacePress={ticket:replaceTicket,length:$('size').value,id:e.pointerId,type:e.pointerType,time:e.timeStamp,ended:false};
+  });
+  replaceButton.addEventListener('pointerup',e=>{
+    const p=replacePress;
+    if(!p||p.id!==e.pointerId)return;
+    if(!plainExchange(e)||!sameExchange(p.ticket)||p.type!==e.pointerType||e.isPrimary!==true||e.button!==0||e.buttons!==0||
+      !Number.isFinite(e.timeStamp)||e.timeStamp<p.time||$('size').value!==p.length){replacePress=null;return;}
+    p.ended=true;
+  });
+  replaceButton.addEventListener('pointercancel',e=>{if(replacePress?.id===e.pointerId)replacePress=null;});
+  window.addEventListener('pointerdown',e=>{if(replacePress&&(e.target!==replaceButton||e.pointerId!==replacePress.id))replacePress=null;},true);
+  $('size').addEventListener('input',()=>{replacePress=null;});
+  window.addEventListener('blur',()=>{replacePress=null;});
+  window.addEventListener('pagehide',()=>{exchangeAway=true;replaceTicket=replacePress=null;});
+  window.addEventListener('pageshow',()=>{exchangeAway=false;repaint();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)replaceTicket=replacePress=null;else repaint();});
+  replaceButton.addEventListener('click',e=>{
+    const p=replacePress;replacePress=null;
+    const t=e.detail===0?replaceTicket:p?.ended&&p.length===$('size').value?p.ticket:null;
+    if(!plainExchange(e)||replaceButton.hidden||replaceButton.disabled||!sameExchange(t))return;
+    const old=what(t.id),r=C.replace(state,old.id,$('size').value);
+    if(!r.ok){applyResult(r,'');return;}
+    if(r.state===state){say('board-status','这块色条已经是这个长度，原位置不变。');return;}
+    if(applyResult(r,'已原位换成 '+r.state.pieces.find(v=>v.id===r.id).length+' 格色条。'))choose(r.id,false);
   });
   $('remove').addEventListener('click',()=>{
     if(!selected||edit)return;

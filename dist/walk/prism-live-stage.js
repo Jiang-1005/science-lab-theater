@@ -227,6 +227,9 @@ function build(T,parent,{core=global.DispersionCore}={}){
  const hitColor=new T.BufferAttribute(new Float32Array(capacity*3),3).setUsage(T.DynamicDrawUsage);
  hitGeo.setAttribute('position',hitPosition);hitGeo.setAttribute('color',hitColor);
  hitGeo.setDrawRange(0,0);hitGeo.boundingSphere=new T.Sphere();
+ // The campus may already have cached the empty buffer's Box3 before a
+ // lesson paints any spots. Keep the bound to the actual used vertices.
+ hitGeo.boundingBox=new T.Box3();
  const hits=new T.Mesh(hitGeo,hitMat);
  for(const [o,n] of [[shafts,'sampled physical optical paths in the shared scene'],[missShafts,'actual emergent paths that miss the finite detector'],[hits,'actual finite-screen detector hit spots']]){
     o.name=n;o.count=0;o.frustumCulled=false;o.userData.keepInstanceTransform=true;o.castShadow=false;
@@ -431,7 +434,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
      attr.clearUpdateRanges();attr.addUpdateRange(0,count);attr.needsUpdate=true;
    }
  }
- let markVertices=0;
+ let markVertices=0;const hitBoundPoint=V();
  function writeSpot(transform,ink,edges,store){
    markMatrix.multiplyMatrices(toDetector,transform);markCenter.set(0,0,0).applyMatrix4(markMatrix);
    for(let j=0;j<spotSides;j++)ring[j].fromBufferAttribute(circle,j+1).applyMatrix4(markMatrix);
@@ -445,17 +448,19 @@ function build(T,parent,{core=global.DispersionCore}={}){
        // Round border vertices inward by at most one Float32 step.
        hitPosition.setXYZ(markVertices,p.x,Math.min(store[1],Math.max(store[0],p.y)),
          Math.min(store[3],Math.max(store[2],p.z)));
-       hitColor.setXYZ(markVertices,ink.r,ink.g,ink.b);markVertices++;
+       hitColor.setXYZ(markVertices,ink.r,ink.g,ink.b);
+       hitGeo.boundingBox.expandByPoint(hitBoundPoint.fromBufferAttribute(hitPosition,markVertices));markVertices++;
      }
    }
  }
  function hide(){
+   detectorPresentation=null;
    paths=[];freePaths=[];markPoints=[];hits.count=0;markVertices=0;
    for(const o of [measured,free]){
       o.mesh.count=0;o.vertices=0;o.indices=0;o.mesh.visible=false;o.starts[0]=0;
       o.geo.setDrawRange(0,0);o.geo.boundingBox.makeEmpty();
    }
-   hitGeo.setDrawRange(0,0);state=null;
+   hitGeo.setDrawRange(0,0);hitGeo.boundingBox.makeEmpty();state=null;
  }
  // A ray can emerge into air without meeting the finite detector. Keep
  // that distinction in the physical scene. Its illustrative tube is wider
@@ -559,6 +564,133 @@ function build(T,parent,{core=global.DispersionCore}={}){
  function drawDetectorObservation(draw){
    const visible=missShafts.visible;missShafts.visible=false;
    try{return draw();}finally{missShafts.visible=visible;}
+ }
+ // A near view must contain this exact receiving face and the current
+ // finite spot buffer. Unrelated scene triangles never certify it.
+ const readMap=receiveMat.map,readMapImage=readMap?.image,readFilmColor=receiveMat.color.getHex(),readHitColor=hitMat.color.getHex();
+ const filmAttributes=[plane.index,plane.attributes.position,plane.attributes.normal,plane.attributes.uv].map(a=>({a,array:a?.array,count:a?.count,version:a?.version}));
+ let detectorPresentation=null,detectorProbeBroken=false;
+ const inkStamp=m=>[...receiverMatStamp(m),m.wireframe,m.vertexColors,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits,m.color?.getHex()];
+ function readPart(o){
+   const film=o===screen,g=film?plane:hitGeo,m=film?receiveMat:hitMat,position=g.attributes.position,index=g.index,source=index??position,
+     color=g.attributes.color,total=source?.count,count=film?total:markVertices,filmNow=film?[index,position,g.attributes.normal,g.attributes.uv]:null;
+   if(!(o===screen||o===hits)||!o.isMesh||o.isInstancedMesh||o.parent!==detector||!receiverShown(o)||
+      o.geometry!==g||o.material!==m||m.visible!==true||m.colorWrite!==true||m.depthTest!==true||
+      m.transparent!==false||m.opacity!==1||m.alphaTest!==0||m.wireframe||m.side!==T.FrontSide||
+      (film?m.depthWrite!==true||m.map!==readMap||readMap?.image!==readMapImage||m.color.getHex()!==readFilmColor||
+        !filmAttributes.every(({a,array,count,version},i)=>filmNow[i]===a&&a?.array===array&&a?.count===count&&a?.version===version):
+        m.depthWrite!==false||m.color.getHex()!==readHitColor||!m.vertexColors||m.polygonOffset!==true||m.polygonOffsetFactor!==-2||m.polygonOffsetUnits!==-5||
+        position!==hitPosition||color!==hitColor||index!==null||g.drawRange.count!==markVertices)||
+      !Number.isSafeInteger(count)||count<=0||count%3||!position||g.drawRange.start!==0||g.drawRange.count<count||count>total)return null;
+   return {o,g,m,position,index,source,color,count,total,positionVersion:position.version,indexVersion:index?.version,
+      colorVersion:color?.version,positionCount:position.count,colorCount:color?.count,indexArray:index?.array,positions:position.array,colors:color?.array,
+      range:g.drawRange.count,layers:o.layers.mask,world:o.matrixWorld.clone(),ink:inkStamp(m)};
+ }
+ function sameReadPart(p,scene,view){
+   if(!p||scene.getObjectById(p.o.id)!==p.o||!p.o.layers.test(view.layers))return false;
+   const q=readPart(p.o);
+   return !!q&&q.g===p.g&&q.m===p.m&&q.position===p.position&&q.index===p.index&&q.source===p.source&&q.color===p.color&&
+     q.count===p.count&&q.total===p.total&&q.positionVersion===p.positionVersion&&q.indexVersion===p.indexVersion&&
+     q.colorVersion===p.colorVersion&&q.positionCount===p.positionCount&&q.colorCount===p.colorCount&&q.indexArray===p.indexArray&&q.positions===p.positions&&q.colors===p.colors&&
+     q.range===p.range&&q.layers===p.layers&&q.world.equals(p.world)&&q.ink.every((x,i)=>Object.is(x,p.ink[i]));
+ }
+ function readSurface(display,gl,w,h,ink=false){
+   try{
+     const v=gl.getParameter(gl.VIEWPORT),mask=ink?gl.getParameter(gl.COLOR_WRITEMASK):null;
+     return display.getContext()===gl&&gl.canvas===display.domElement&&gl.isContextLost()===false&&
+       gl.drawingBufferWidth===w&&gl.drawingBufferHeight===h&&display.getRenderTarget()===null&&
+       gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&!gl.isEnabled(gl.SCISSOR_TEST)&&
+       v?.length===4&&v[0]===0&&v[1]===0&&v[2]===w&&v[3]===h&&(!ink||mask?.length===4&&Array.from(mask).every(x=>x===true));
+   }catch(_){return false;}
+ }
+ function nearReadMatches(t,ink=false){
+   if(!t||state!==t.q||!receiverOwner(t.scene)||fixture.parent!==t.parent||
+      !fixture.matrixWorld.equals(t.model)||!t.view.matrixWorld.equals(t.world)||!t.view.projectionMatrix.equals(t.projection)||
+      (markPoints.length>0)!==(t.parts.length===2)||!readSurface(t.display,t.gl,t.w,t.h,ink))return false;
+   return t.parts.every(p=>sameReadPart(p,t.scene,t.view));
+ }
+ function validDetectorPresentation(t,display,world,view,surface){
+   if(detectorProbeBroken||!t||t!==detectorPresentation||t.display!==display||t.scene!==world||t.view!==view||
+      !surface||surface.gl!==t.gl||surface.layout!==t.layout||surface.frame!==t.frame||
+      display.info?.render?.frame!==t.frame||!(display.info.render.triangles>0))return false;
+   fixture.updateWorldMatrix(true,true);view.updateMatrixWorld(true);return nearReadMatches(t);
+ }
+ function drawDetectorPresented(display,world,view,surface){
+   detectorPresentation=null;
+   const info=display?.info?.render,gl=surface?.gl,w=gl?.drawingBufferWidth,h=gl?.drawingBufferHeight;
+   if(detectorProbeBroken||!state||!world?.isScene||!view?.isPerspectiveCamera||!surface||!Number.isSafeInteger(surface.frame)||surface.frame!==info?.frame||
+      !Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<=1||h<=1||(markVertices>0)!==(markPoints.length>0)||
+      !receiverOwner(world)||!readSurface(display,gl,w,h))return null;
+   fixture.updateWorldMatrix(true,true);view.updateMatrixWorld(true);
+   const parts=[readPart(screen)];if(markVertices>0)parts.push(readPart(hits));
+   if(parts.some(p=>!p))return null;
+   const t={q:state,display,scene:world,view,gl,w,h,layout:surface.layout,frame:surface.frame+1,parent:fixture.parent,
+      model:fixture.matrixWorld.clone(),world:view.matrixWorld.clone(),projection:view.projectionMatrix.clone(),parts};
+   if(!nearReadMatches(t))return null;
+   const done=new Set(),seen=new Set();let active=null,good=true,rendered=false,watching=true,sceneSeen=false;
+   function borrow(owner,key,call){
+     const before=Object.getOwnPropertyDescriptor(owner,key),original=owner[key];
+     if(typeof original!=='function'||before&&!Object.hasOwn(before,'value'))return null;
+     const wrap=function(...args){return call(original,this,args);};
+     const desc=before?{...before,value:wrap}:{value:wrap,writable:true,configurable:true,enumerable:false};
+     try{Object.defineProperty(owner,key,desc);}catch(_){return null;}
+     return ()=>{
+       const d=Object.getOwnPropertyDescriptor(owner,key);
+       if(!d||d.value!==wrap)return false;
+       const exact=d.writable===desc.writable&&d.configurable===desc.configurable&&d.enumerable===desc.enumerable;
+       try{if(before)Object.defineProperty(owner,key,before);else delete owner[key];}catch(_){return false;}
+       const restored=Object.getOwnPropertyDescriptor(owner,key),same=before===undefined?restored===undefined:!!restored&&Reflect.ownKeys(before).length===Reflect.ownKeys(restored).length&&Reflect.ownKeys(before).every(k=>before[k]===restored[k]);
+       return exact&&same&&owner[key]===original;
+     };
+   }
+   const restore=borrow(display,'renderBufferDirect',(direct,self,args)=>{
+     if(!watching)return Reflect.apply(direct,self,args);
+     const [c,s,g,m,o,group]=args,p=parts.find(x=>x.o===o);
+     if(active){active.bad=true;good=false;return Reflect.apply(direct,self,args);}
+     if(!p)return Reflect.apply(direct,self,args);
+     if(seen.has(p)||self!==display||c!==view||s!==world||g!==p.g||m!==p.m||group!=null||
+       display.info?.render?.frame!==t.frame||!nearReadMatches(t)){good=false;return Reflect.apply(direct,self,args);}
+     seen.add(p);
+     const stats=display.info.render,d={bad:false,primitive:0,complete:0},triangles=stats.triangles,calls=stats.calls,releases=[];let observing=true;
+     if(!Number.isSafeInteger(triangles)||!Number.isSafeInteger(calls))d.bad=true;
+     for(const name of ['drawArrays','drawElements']){
+       const release=borrow(gl,name,(draw,owner,a)=>{
+         if(!observing)return Reflect.apply(draw,owner,a);
+         d.primitive++;
+         try{
+           const type=p.index&&({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[p.index.array.BYTES_PER_ELEMENT]);
+           if(owner!==gl||a[0]!==gl.TRIANGLES||display.info?.render?.frame!==t.frame||!nearReadMatches(t,true)||
+              (p.index?!(name==='drawElements'&&a.length===4&&a[1]===p.count&&type!==undefined&&a[2]===type&&a[3]===0):
+                !(name==='drawArrays'&&a.length===3&&a[1]===0&&a[2]===p.count)))d.bad=true;
+         }catch(_){d.bad=true;}
+         try{const value=Reflect.apply(draw,owner,a);d.complete++;return value;}catch(e){d.bad=true;throw e;}
+       });
+       if(!release){d.bad=true;break;}releases.push(release);
+     }
+     let returned=false,result;active=d;
+     try{result=Reflect.apply(direct,self,args);returned=true;}
+     finally{
+       active=null;observing=false;for(const release of releases.reverse())if(!release()){d.bad=true;detectorProbeBroken=true;}
+       if(!returned||d.bad||d.primitive!==1||d.complete!==1||display.info?.render?.frame!==t.frame||
+         display.info.render.calls!==calls+1||display.info.render.triangles!==triangles+p.count/3||!nearReadMatches(t))good=false;
+       else done.add(p);
+     }
+     return result;
+   });
+   if(!restore)return null;
+   const restoreScene=borrow(world,'onAfterRender',(end,self,args)=>{
+     if(watching){
+       if(sceneSeen||self!==world||args[0]!==display||args[1]!==world||args[2]!==view||
+          display.info?.render?.frame!==t.frame||done.size!==parts.length)good=false;
+       else sceneSeen=true;
+     }
+     return Reflect.apply(end,self,args);
+   });
+   if(!restoreScene){watching=false;if(!restore())detectorProbeBroken=true;return null;}
+   try{drawDetectorObservation(()=>display.render(world,view));rendered=true;}
+   finally{watching=false;const okScene=restoreScene(),okDraw=restore();if(!okScene||!okDraw){good=false;detectorProbeBroken=true;}}
+   if(!rendered||!good||!sceneSeen||done.size!==parts.length||seen.size!==parts.length||display.info?.render?.frame!==t.frame||!nearReadMatches(t))return null;
+   return detectorPresentation=t;
  }
  // Observe the same detector plane and spots already drawn by update().
  // This lens never modifies a ray, a screen transform or any material.
@@ -708,7 +840,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
       return Math.min(max,Math.max(min,Math.round(i+delta+1e-10)));
      }});
  }
- return {root:fixture,anchor,pickables,update,planPrismSource,detectorObservation,drawDetectorObservation,prepareReceiver,presentReceiver,validReceiver,retireReceiver,grabEpoch:()=>grabEpoch,deactivate:()=>{retireReceiver();grabEpoch++;pose(src0);hide();},
+ return {root:fixture,anchor,pickables,update,planPrismSource,detectorObservation,drawDetectorObservation,drawDetectorPresented,validDetectorPresentation,prepareReceiver,presentReceiver,validReceiver,retireReceiver,grabEpoch:()=>grabEpoch,deactivate:()=>{retireReceiver();grabEpoch++;pose(src0);hide();},
    getWorldAnchor:out=>anchor.getWorldPosition(out??V()),view:()=>({solution:state,paths:paths.slice(),freePaths:freePaths.slice(),freeShafts:missShafts,hits:markPoints.slice(),source,aperture,detector,screen,prism,shafts,spots:hits,scale:S})};
 }
 global.ScienceLivePrismStage=Object.freeze({build});

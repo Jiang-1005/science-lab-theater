@@ -12,8 +12,37 @@
   let raf=0,scene=0,lastTick=0,lastSaved=-Infinity,fullFrom=null,
     shownFrame=null,waitingScene=false,sceneTries=0,pageAway=false;
   let dirty=false,running=false,prediction=null,checked=false;
-  let history=q?.ok?[q]:[],records=[],stroke=0,cards=[];
+  let history=q?.ok?[q]:[],records=[],stroke=0,cards=[],review=null;
   const savedStroke=new WeakMap();
+  const displayed=()=>review?.snapshot??q;
+  // Review is a temporary view of an exact saved Core object. The live
+  // state, current segment and history are never reconstructed or replaced.
+  function restoreReviewContext(){
+    if(!review)return false;
+    const parked=review.live;review=null;shownFrame=null;
+    cancelGrip();orbit?.cancel();
+    ({mode,view,camera,pan}=parked);get('exterior').value=mode;get('flow').checked=parked.flow;fill();
+    for(const v of views)get(v).setAttribute('aria-pressed',String(view===v));
+    turns.forEach(b=>{b.disabled=view!=='orbit';});
+    get('run').textContent='连续推进';get('run').setAttribute('aria-pressed','false');
+    return true;
+  }
+  const canReview=()=>!dirty&&!running&&!drag&&!gripPinch&&currentFrame();
+  function verifiedRecord(index){
+    const v=Number.isSafeInteger(index)&&index>=0&&records[index];
+    return v&&savedStroke.has(v)&&C.snapshot(v)===v?v:null;
+  }
+  function syncReviewButtons(){
+    const allowed=canReview();
+    for(const b of get('evidence').querySelectorAll('[data-breathing-review]'))
+      b.disabled=!allowed||!verifiedRecord(Number(b.getAttribute('data-breathing-review')));
+  }
+  function endReview(focus=true){
+    if(!restoreReviewContext())return false;
+    locks();draw();
+    if(focus)get('run').focus({preventScroll:true});
+    return true;
+  }
   function gripSurface(){
     const {left,top,width,height}=canvas.getBoundingClientRect();
     const box=[left,top,width,height];
@@ -46,12 +75,14 @@
     grip.hidden=true;
   }
   function fallback(reason='当前设备未能开启 3D，仍可对照体积和气流。'){
+    const returned=restoreReviewContext();
     shownFrame=null;waitingScene=false;sceneTries=0;
     cancelGrip();orbit?.cancel();hideGrip();
     if(document.activeElement===canvas||sceneControls.includes(document.activeElement))get('shift').focus({preventScroll:true});
     try{stage?.destroy?.();}catch(_){}
     stage=null;canvas.hidden=true;get('fallback').hidden=false;get('fallback').textContent=reason;
     sceneControls.forEach(n=>{n.disabled=true;});get('angle').textContent='';refreshFlowText(false);
+    if(returned){locks();draw(false);}else syncReviewButtons();
   }
   function openStage(){
     shownFrame=null;waitingScene=false;sceneTries=0;
@@ -94,21 +125,24 @@
   function currentFrame(){
     const p=shownFrame;
     return !!stage&&!waitingScene&&!canvas.hidden&&!document.hidden&&!pageAway&&
-      p?.owner===stage&&p.solution===q&&p.camera===camera&&p.pan===pan&&p.view===view&&
+      p?.owner===stage&&p.solution===displayed()&&p.camera===camera&&p.pan===pan&&p.view===view&&
       p.mode===mode&&p.flow===get('flow').checked&&stage.hasPresented?.()===true;
   }
   function pendingScene(){
+    const returned=restoreReviewContext();
     shownFrame=null;waitingScene=true;cancelGrip();orbit?.cancel();hideGrip();
     canvas.hidden=true;get('fallback').hidden=false;get('fallback').textContent='三维画面待恢复，仍可对照体积和气流。';
     get('angle').textContent='';refreshFlowText(false);
+    if(returned){locks();draw(false);}else syncReviewButtons();
     if(sceneTries<4&&!pageAway&&!document.hidden){sceneTries++;requestScene();}
   }
   function paint(){
+    if(review&&verifiedRecord(review.index)!==review.snapshot){restoreReviewContext();locks();draw(false);}
     if(!stage||document.hidden||pageAway)return;
     try{
       shownFrame=null;canvas.hidden=false;
-      const attempt={owner:stage,solution:q,camera,view,mode,pan,flow:get('flow').checked};
-      const drawn=stage.render({solution:q,camera,view,mode,pan:view==='orbit'?pan:null,showFlow:attempt.flow,showStatus:false});
+      const attempt={owner:stage,solution:displayed(),camera,view,mode,pan,flow:get('flow').checked};
+      const drawn=stage.render({solution:attempt.solution,camera,view,mode,pan:view==='orbit'?pan:null,showFlow:attempt.flow,showStatus:false});
       if(drawn===false){fallback();return;}
       if(drawn!==true){pendingScene();return;}
       waitingScene=false;shownFrame=attempt;
@@ -116,7 +150,7 @@
       sceneTries=0;get('fallback').hidden=true;get('fallback').textContent='';
       const deg=n=>Math.round((n+360)%360)%360;
       get('angle').textContent=view==='orbit'?'横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
-      locateGrip();refreshFlowText(true);
+      if(review)hideGrip();else locateGrip();refreshFlowText(true);syncReviewButtons();
     }catch(err){console.warn('Chest-breathing stage render failed.',err);fallback();}
   }
   function requestScene(){if(!scene)scene=requestAnimationFrame(()=>{scene=0;paint();});}
@@ -134,19 +168,25 @@
   function refreshFlowText(drawn){
     const annotate=drawn&&get('flow').checked;
     for(const card of cards){
-      const group=q[card.key],flow=Math.abs(group.flow),
+      const group=displayed()[card.key],flow=Math.abs(group.flow),
         belowArrow=annotate&&mode===card.key&&flow>0&&flow<S.arrowFloor;
       const text=flowText(group,belowArrow);
       if(card.flow.textContent!==text)card.flow.textContent=text;
     }
   }
   function evidence(){
-    E?.render?.(get('evidence'),{solution:q,history,records,prediction,checked,showTheory:false,mode,
-      stroke,savedStroke});
+    E?.render?.(get('evidence'),{solution:displayed(),history:review?[]:history,records,prediction,checked:!review&&checked,showTheory:false,mode,
+      stroke:review?savedStroke.get(review.snapshot):stroke,savedStroke,reviewButtons:true,reviewIndex:review?.index});
+    syncReviewButtons();
   }
   function transportLimits(){
     const unavailable=dirty||q.equilibrated===true,atLimit=q.timeExact==='30'&&!unavailable;
     const note=get('transport-note'),run=get('run'),step=get('step'),active=document.activeElement;
+    if(review){
+      note.textContent='回看第 '+(review.index+1)+' 笔 · 只读，不改变当前实验。';
+      run.textContent='返回当前';run.setAttribute('aria-pressed','false');run.disabled=false;
+      step.disabled=get('settle').disabled=true;return;
+    }
     // A continuous clock may end between quarter-second steps. Preserve
     // the explicit fixed step; use the exact core check at a rounded tie.
     const shortStep=!unavailable&&!atLimit&&(q.time>29.75||(q.time===29.75&&!C.advance(state,'.25').ok));
@@ -159,12 +199,13 @@
     // Jumping to the ideal balance is not elapsed time and remains separate.
     get('settle').disabled=unavailable;
   }
-  function draw(){
+  function draw(present=true){
     transportLimits();
-    const d=get('shift'), out=get('shift-now');
-    const raw=fmt(q.params.delta),s=(q.params.delta>0?'+':'')+raw+' 模型 mL';
-    d.value=String(q.params.delta);d.setAttribute('aria-valuetext',s);out.value=s;out.textContent=s;
-    for(const card of cards){const v=q[card.key];card.card.dataset.flow=v.direction;
+    const shown=displayed(),d=get('shift'), out=get('shift-now');
+    if(review)fill(shown);
+    const raw=fmt(shown.params.delta),s=(shown.params.delta>0?'+':'')+raw+' 模型 mL';
+    d.value=String(shown.params.delta);d.setAttribute('aria-valuetext',s);out.value=s;out.textContent=s;
+    for(const card of cards){const v=shown[card.key];card.card.dataset.flow=v.direction;
       card.volume.textContent=fmt(v.lungVolume)+' 模型 mL';
       if(v.transfer===null){
         card.transfer.textContent='本段净量 —（跳转）';
@@ -179,26 +220,30 @@
       for(const [id,value] of Object.entries({volume:v.lungVolume,flow:v.flow,airway:v.airwayGauge,outer:v.outerGauge}))
         card[id].setAttribute('data-value',String(value));
     }
-    markView();if(!stage||document.hidden)refreshFlowText(false);evidence();paintSnapshot();
+    markView();if(!stage||document.hidden||!present)refreshFlowText(false);evidence();if(present)paintSnapshot();
   }
   function locks(){
-    for(const key of ['shift','expand','contract'])get(key).disabled=dirty;
-    if(dirty){
+    const readonly=dirty||!!review;
+    for(const key of ['shift','expand','contract'])get(key).disabled=readonly;
+    for(const key of [...Object.keys(fields),'apply','home','reset'])get(key).disabled=!!review;
+    for(const n of document.querySelectorAll('[name=cb-prediction]'))n.disabled=!!review;
+    if(readonly){
       cancelGrip();
       if(document.activeElement===grip)get('apply').focus({preventScroll:true});
     }
-    grip.disabled=dirty;
+    grip.disabled=readonly;
     transportLimits();
-    get('check').disabled=dirty||!prediction;
+    get('check').disabled=readonly||!prediction;
     const store=get('store'),erase=get('clear'),empty=!records.length;
-    store.disabled=dirty||records.length>=24;
+    store.disabled=readonly||records.length>=24;
     if(empty&&!erase.disabled&&document.activeElement===erase){
       // A pending conditions draft locks saving; keep keyboard access
       // to this section without applying the draft or changing the plot.
       const target=store.disabled?erase.closest('details')?.querySelector('summary'):store;
       target?.focus({preventScroll:true});
     }
-    erase.disabled=empty;
+    erase.disabled=empty||!!review;
+    syncReviewButtons();
   }
   function error(message,field){
     const out=get('error');out.hidden=!message;out.textContent=message||'';
@@ -233,13 +278,13 @@
   }
   function stop(){
     if(raf)cancelAnimationFrame(raf);
-    raf=0;running=false;lastTick=0;get('run').textContent='连续推进';get('run').setAttribute('aria-pressed','false');sceneSoon();
+    raf=0;running=false;lastTick=0;get('run').textContent='连续推进';get('run').setAttribute('aria-pressed','false');syncReviewButtons();sceneSoon();
   }
   function start(){
-    if(running||dirty||q.equilibrated||document.hidden)return false;
+    if(review||running||dirty||q.equilibrated||document.hidden)return false;
     if(q.timeExact==='30'){error('本段已到 30 模型秒。改变胸廓或重开一轮。');return false;}
     clear();running=true;lastTick=performance.now();get('run').textContent='暂停推进';get('run').setAttribute('aria-pressed','true');
-    raf=requestAnimationFrame(frame);return true;
+    syncReviewButtons();raf=requestAnimationFrame(frame);return true;
   }
   function frame(now){
     raf=0;
@@ -255,10 +300,11 @@
     }
     if(running)raf=requestAnimationFrame(frame);
   }
-  function fill(){
-    for(const [id,key] of Object.entries(fields))get(id).value=q.paramsExact?.[key]??String(q.params[key]);
+  function fill(source=q){
+    for(const [id,key] of Object.entries(fields))get(id).value=source.paramsExact?.[key]??String(source.params[key]);
   }
   function rebase(next){
+    if(review)return false;
     cancelGrip();stop();
     const tmp=C.initial(next), test=C.snapshot(tmp);
     if(!test?.ok){const field=Object.keys(fields).find(id=>fields[id]===tmp?.field);error(tmp?.message||test?.message||'请检查模型参数。',field);return false;}
@@ -267,10 +313,11 @@
     return true;
   }
   for(const id of Object.keys(fields))get(id).addEventListener('input',()=>{
+    if(review){fill(displayed());return;}
     stop();dirty=true;clear();locks();get('param-status').textContent='参数还没应用，保留上一轮。';
   });
   get('form').addEventListener('submit',e=>{
-    e.preventDefault();
+    e.preventDefault();if(review)return;
     const p=Object.fromEntries(Object.entries(fields).map(([id,k])=>[k,get(id).value]));
     rebase({...p,delta:0});
   });
@@ -281,6 +328,7 @@
     cancelGrip();mode=next;markView();paintSnapshot();
   });
   const shift=(delta,live=false)=>{
+    if(review){get('shift').value=String(displayed().params.delta);return;}
     if(dirty)return;
     if(!live)cancelGrip();
     let next=C.configure(state,{delta});
@@ -302,13 +350,14 @@
   get('shift').addEventListener('input',e=>shift(e.target.value));
   get('expand').addEventListener('click',()=>shift('120'));
   get('contract').addEventListener('click',()=>shift('-60'));
-  get('step').addEventListener('click',()=>{cancelGrip();stop();applyResult(C.advance(state,'.25'));});
+  get('step').addEventListener('click',()=>{if(review)return;cancelGrip();stop();applyResult(C.advance(state,'.25'));});
   get('settle').addEventListener('click',()=>{
-    cancelGrip();stop();
+    if(review)return;cancelGrip();stop();
     latestHistory(true); // Keep the displayed frame between samples, not the ideal balance marker.
     if(applyResult(C.equilibrate(state)))get('evidence-status').textContent='直接设定稳态，不增加模型时间。';
   });
   get('run').addEventListener('click',()=>{
+    if(review){endReview();return;}
     cancelGrip();
     if(running){stop();latestHistory(true);draw();return;}
     start();
@@ -363,7 +412,7 @@
       }
       sceneSoon();return;
     }
-    if(!axis||dirty||drag||grip.hidden||grip.disabled||e.button!==0||e.isPrimary===false||e.ctrlKey||!Number.isFinite(e.pointerId)||
+    if(review||!axis||dirty||drag||grip.hidden||grip.disabled||e.button!==0||e.isPrimary===false||e.ctrlKey||!Number.isFinite(e.pointerId)||
       (e.buttons!==undefined&&(!Number.isInteger(e.buttons)||!(e.buttons&1))))return;
     // Reproject only for a new grab. Held pointers retain their original surface.
     if(!sameGripSurface(axis.surface,gripSurface())){
@@ -414,14 +463,16 @@
     if(drag&&e.pointerId===drag.pointer||gripPinch?.points.has(e.pointerId))cancelGrip();
   });
   grip.addEventListener('keydown',e=>{
-    if(dirty||drag||gripPinch||!currentFrame()||stage.hasGripPresented?.()!==true||grip.hidden||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(review||dirty||drag||gripPinch||!currentFrame()||stage.hasGripPresented?.()!==true||grip.hidden||e.altKey||e.ctrlKey||e.metaKey)return;
     const inc=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;
     if(!inc)return;
     shift(clampDelta(Math.round(q.params.delta)+inc*(e.shiftKey?10:1)),true);e.preventDefault();
   });
   grip.addEventListener('blur',()=>{if(drag)cancelGrip();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){shownFrame=null;cancelGrip();orbit?.cancel();stop();}else sceneSoon();});
-  window.addEventListener('pagehide',()=>{pageAway=true;shownFrame=null;cancelGrip();orbit?.cancel();stop();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){
+    const returned=restoreReviewContext();shownFrame=null;cancelGrip();orbit?.cancel();stop();if(returned){locks();draw(false);}else syncReviewButtons();
+  }else sceneSoon();});
+  window.addEventListener('pagehide',()=>{pageAway=true;const returned=restoreReviewContext();shownFrame=null;cancelGrip();orbit?.cancel();stop();if(returned){locks();draw(false);}else syncReviewButtons();});
   window.addEventListener('pageshow',()=>{pageAway=false;sceneSoon();});
   window.addEventListener('blur',()=>{cancelGrip();orbit?.cancel();});
 
@@ -463,22 +514,37 @@
   }
   if(typeof ResizeObserver==='function')new ResizeObserver(viewportChanged).observe(viewport);else window.addEventListener('resize',viewportChanged);
   for(const el of document.querySelectorAll('[name=cb-prediction]'))el.addEventListener('change',()=>{
+    if(review){for(const n of document.querySelectorAll('[name=cb-prediction]'))n.checked=n.value===prediction;return;}
     prediction=el.value;checked=false;locks();evidence();get('evidence-status').textContent='';
   });
   get('check').addEventListener('click',()=>{
-    if(dirty||!prediction)return;
+    if(review||dirty||!prediction)return;
     checked=E?.canCheck?.(q)??(q.params.delta>0&&q.sealed.direction==='zero'&&q.sealed.steady===true);
     evidence();
     get('evidence-status').textContent=checked?
       '已核对：此时要同时看肺袋大小和净流量。':'先增大胸廓，再等到平衡。还不能用当前一刻核对。';
   });
   get('store').addEventListener('click',()=>{
+    if(review)return;
     if(records.some(r=>r===q)||records.length>=24){get('evidence-status').textContent='这一刻已存过，或记录已满。';return;}
     // The same controls can begin from a different amount of air. Save
     // provenance beside the exact immutable current snapshot, not its values.
     savedStroke.set(q,stroke);records=[...records,q];get('evidence-status').textContent='已存同一时刻两组的体积和气流。';locks();evidence();
   });
-  get('clear').addEventListener('click',()=>{records=[];locks();evidence();get('evidence-status').textContent='已清空手记。';});
+  get('clear').addEventListener('click',()=>{if(review)return;records=[];locks();evidence();get('evidence-status').textContent='已清空手记。';});
+  get('evidence').addEventListener('click',e=>{
+    const host=get('evidence'),b=e.target?.closest?.('[data-breathing-review]');
+    if(!b||!host.contains(b)||b.disabled||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    const index=Number(b.getAttribute('data-breathing-review')),snapshot=verifiedRecord(index);
+    if(!snapshot||!canReview()||b!==host.querySelector('[data-breathing-review="'+index+'"]'))return;
+    if(review?.snapshot===snapshot){endReview();return;}
+    const live=review?.live??{mode,view,camera,pan,flow:get('flow').checked};
+    orbit?.cancel();cancelGrip();review={index,snapshot,live};shownFrame=null;
+    locks();draw();
+    // Rendering can fail synchronously; that path restores the live view.
+    if(!review||!currentFrame()){if(review)endReview(false);return;}
+    viewport.scrollIntoView?.({block:'start',behavior:'auto'});get('run').focus({preventScroll:true});
+  });
   get('full').addEventListener('click',async()=>{try{fullFrom=get('full');await lab.requestFullscreen();}
     catch(_){get('full-status').textContent='当前窗口未能全屏，仍可直接投屏。';}});
   get('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});

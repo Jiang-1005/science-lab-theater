@@ -20,7 +20,7 @@
   if(!baseline?.ok)throw new Error('Original day-shadow default could not be solved.');
   const range=(k,step)=>Object.freeze({min:core.LIMITS[k][0],max:core.LIMITS[k][1],step,commitStep:1});
   const controls=Object.freeze({
-   latitudeDeg:range('latitudeDeg',1),rodCm:range('rodCm',1),minutes:range('minutes',5)
+   latitudeDeg:range('latitudeDeg',1),rodCm:range('rodCm',1),minutes:range('minutes',1)
   });
   const presets=Object.freeze(lessonPresets.map(minutes=>{
    const sample=core.solve({...baseline.params,minutes});
@@ -75,7 +75,11 @@
     case 'preset':return commit({minutes:value},true);
     case 'conditions':{
      const get=k=>value&&typeof value==='object'&&!Array.isArray(value)&&own(value,k)?value[k]:undefined;
-     return commit({latitudeDeg:get('latitudeDeg'),rodCm:get('rodCm')});
+     const setup={latitudeDeg:get('latitudeDeg'),rodCm:get('rodCm')};
+     // The existing folded condition form can include an exact integer
+     // solar minute. Older two-field callers keep their current time.
+     if(value&&typeof value==='object'&&!Array.isArray(value)&&own(value,'minutes'))setup.minutes=get('minutes');
+     return commit(setup);
     }
     case 'record':return record();
     case 'clear-records':

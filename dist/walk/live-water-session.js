@@ -7,16 +7,16 @@
     const unit = 1e6;
     const stop = Math.round(core.axis.time[1] * unit);
     const disturbance = Math.round(core.defaults.disturbanceTime * unit);
-    let time = 0, duration = core.defaults.openDuration, target = core.defaults.target, running = false, data = null, solution = null;
+    let time = 0, duration = core.defaults.openDuration, target = core.defaults.target, faultAt = core.defaults.sensorFaultAt, running = false, data = null, solution = null;
     function project() {
-      const solved = core.solve({t:time/unit,openDuration:duration,target});
+      const solved = core.solve({t:time/unit,openDuration:duration,target,sensorFaultAt:faultAt});
       if (!solved.ok) throw new Error('Original water feedback model rejected session clock.');
       solution=solved;
       const {open,feedback} = solved.groups;
       data = Object.freeze({
         t:solved.t, timerHeight:open.height, feedbackHeight:feedback.height,
         timerPump:open.pumpOn, feedbackPump:feedback.pumpOn, running,
-        target:solved.params.target, flow:solved.params.flow,
+        target:solved.params.target, flow:solved.params.flow, faultAt:solved.params.sensorFaultAt,
         duration:solved.params.openDuration, durationAdjustmentAllowed:!running&&time===0,
         disturbed:time>=disturbance, disturbanceTime:disturbance/unit,
         sensorSample:feedback.sensor?.sampledAt??null,
@@ -47,6 +47,14 @@
           const bounds=core.limits?.target;
           if(!bounds||!Number.isInteger(next)||next<bounds[0]||next>bounds[1]||next===target)return data;
           target=next;return project();
+        }
+        case 'sensor-fault': {
+          // A deliberately selected illustrative fault belongs to the next
+          // unchanged trial, never to a running or previously viewed history.
+          if(running||time!==0||value!=='normal'&&value!=='8')return data;
+          const next=value==='normal'?null:8;
+          if(next===faultAt)return data;
+          faultAt=next;return project();
         }
         case 'toggle': return move(time,!running);
         case 'step': return move(time+unit,false);

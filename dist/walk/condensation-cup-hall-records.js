@@ -32,8 +32,8 @@ function build({doc,panel,actions,store,save,clear,onReview}={}){
    for(const [i,c] of r.q.cups.entries()){const x=n('div',null,c.id+' '+r.wallLabels[i]+' · '+r.resultLabels[i]);x.setAttribute('data-state',c.state);x.className='cold-record-cup';li.append(x);}return li;});list.replaceChildren(...nodes);
  }
  details.addEventListener('toggle',()=>{redraw();if(!details.hidden)onReview?.();});
- button.addEventListener('click',()=>{if(!button.disabled&&shown){save();redraw();}});clearButton.addEventListener('click',()=>{if(!clearButton.disabled&&shown&&!details.hidden&&details.open){clear();redraw();}});
- function paint({visible=false,revealed=false,ready=false,reason='先呈现双杯模型',clearReady=false}={}){shown=!!visible;button.disabled=!shown||!ready;button.title=reason;button.setAttribute('aria-label',reason+'；已记 '+store.rows.length+' 组');details.hidden=!shown||!revealed;if(details.hidden)details.open=false;clearButton.disabled=!clearReady||!store.rows.length||!details.open;redraw();}
+ button.addEventListener('click',()=>{if(!button.disabled&&shown&&!actions.hidden&&panel.querySelector('#cold-hall-onset')?.open!==true){save();redraw();}});clearButton.addEventListener('click',()=>{if(!clearButton.disabled&&shown&&!details.hidden&&details.open){clear();redraw();}});
+ function paint({visible=false,revealed=false,ready=false,reason='先呈现双杯模型',clearReady=false}={}){shown=!!visible;button.disabled=!shown||!ready;button.title=reason;button.setAttribute('aria-label',reason+'；已记 '+store.rows.length+' 组');details.hidden=!shown||!revealed||store.rows.length===0;if(details.hidden)details.open=false;clearButton.disabled=!clearReady||!store.rows.length||!details.open;redraw();}
  paint();return Object.freeze({button,details,paint,dispose(){button.remove();details.remove();}});
 }
 return Object.freeze({create,build});

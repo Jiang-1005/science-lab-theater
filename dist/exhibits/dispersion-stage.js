@@ -105,16 +105,21 @@
 
     const glass=hold(new T.ShaderMaterial({
       side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
+      uniforms:{prismEdgePlanes:{value:[V(),V(),V()]},halfDepth:{value:THICK}},
       vertexShader:`
         varying vec3 pointIn;
         varying vec3 vn;
+        varying float endFace;
         void main(){
-          pointIn=position;vn=normalize(normalMatrix*normal);
+          pointIn=position;vn=normalize(normalMatrix*normal);endFace=abs(normal.z);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         }`,
       fragmentShader:`
         varying vec3 pointIn;
         varying vec3 vn;
+        varying float endFace;
+        uniform vec3 prismEdgePlanes[3];
+        uniform float halfDepth;
         void main(){
           vec3 side=normalize(vn);
           float rim=pow(1.0-abs(side.z),2.1);
@@ -122,11 +127,22 @@
           float shine=pow(abs(dot(side,normalize(vec3(.30,.66,.71)))),23.);
           vec3 tint=mix(vec3(.66,.64,.34),vec3(.21,.54,.53),.49+.26*rim);
           vec3 spec=vec3(1.0,.99,.88);
-          gl_FragColor=vec4(mix(tint,spec,.20+stripe*.59+shine*.21),.092+rim*.15+shine*.07+stripe*.13);
+          // A narrow polished finish on the real glass surface, not a
+          // separate rod, displaced face, or physical light/refraction model.
+          vec3 d=vec3(dot(prismEdgePlanes[0].xy,pointIn.xy)+prismEdgePlanes[0].z,
+                      dot(prismEdgePlanes[1].xy,pointIn.xy)+prismEdgePlanes[1].z,
+                      dot(prismEdgePlanes[2].xy,pointIn.xy)+prismEdgePlanes[2].z);
+          float nearest=min(d.x,min(d.y,d.z));
+          float second=max(min(d.x,d.y),min(max(d.x,d.y),d.z));
+          float sideEdge=min(halfDepth-abs(pointIn.z),second*1.154700538);
+          float polished=1.0-smoothstep(.012,.072,max(0.0,mix(sideEdge,nearest,step(.5,endFace))));
+          vec3 body=mix(tint,spec,.20+stripe*.59+shine*.21);
+          float bodyAlpha=.092+rim*.15+shine*.07+stripe*.13;
+          vec3 finish=mix(vec3(.085,.245,.238),spec,.11+shine*.14);
+          gl_FragColor=vec4(mix(body,finish,polished*.91),mix(bodyAlpha,.72,polished));
           #include <colorspace_fragment>
         }`,
     }));
-    const seal=f('#7ea49c',{transparent:true,opacity:.74,depthWrite:false});
     function prismGeometry(points){
       const p=new T.Shape(points.map(p=>new T.Vector2(...p)));
       const g=hold(new T.ExtrudeGeometry(p,{depth:2*THICK,bevelEnabled:false,steps:1}));
@@ -143,11 +159,16 @@
       const old=crystal.geometry;old.dispose();assets.delete(old);
       crystal.geometry=prismGeometry(points);
       crystal.userData={triangularSection:points,threePhysicallyPlanarSides:true,teachingGlass:true,notPowerMeasurement:true};
-      edges.clear();
+      // Derive the three inward distances from the exact original solver
+      // planes. On the side faces skip their own distance (zero); the two
+      // end planes and the other edges delimit the same closed crystal.
+      const winding=Math.sign(points.reduce((s,p,i)=>{
+        const b=points[(i+1)%3];return s+p[0]*b[1]-p[1]*b[0];
+      },0));
       for(let i=0;i<3;i++){
-        const {0:x,1:y}=points[i],{0:a,1:b}=points[(i+1)%3];
-        for(const z of [-THICK,THICK])beam(edges,'optically-polished-edge',.024,seal,[x,y,z],[a,b,z]).renderOrder=19;
-        beam(edges,'prism-depth-edge',.020,seal,[x,y,-THICK],[x,y,THICK]).renderOrder=19;
+        const [x,y]=points[i],[a,b]=points[(i+1)%3],l=Math.hypot(a-x,b-y);
+        const nx=winding*(y-b)/l,ny=winding*(a-x)/l;
+        glass.uniforms.prismEdgePlanes.value[i].set(nx,ny,-nx*x-ny*y);
       }
     }
     positionCrystal(fallbackTri);

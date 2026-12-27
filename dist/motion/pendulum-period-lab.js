@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {PendulumPeriodCore:C,PendulumPeriodEvidence:E,PendulumPeriodStage:G}=globalThis;
-  const ids='pendulum-canvas pendulum-viewport pendulum-diagram view-tools length-a length-b mass-a mass-b length-a-value length-b-value mass-a-value mass-b-value clock-a clock-b laps-a laps-b period-a period-b meter-a meter-b pendulum-note run reset speed view-front view-top zoom-out zoom-in other-conditions release-angle finite-release angle-a-label angle-a angle-a-value angle-b-label angle-b angle-b-value'.split(' ');
+  const ids='pendulum-canvas pendulum-viewport pendulum-diagram view-tools length-a length-b mass-a mass-b length-a-value length-b-value mass-a-value mass-b-value clock-a clock-b laps-a laps-b period-a period-b meter-a meter-b pendulum-note run reset speed view-front view-top zoom-out zoom-in other-conditions swap-bobs release-angle finite-release angle-a-label angle-a angle-a-value angle-b-label angle-b angle-b-value'.split(' ');
   const e=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   const canvas=e['pendulum-canvas'],viewport=e['pendulum-viewport'],diagram=e['pendulum-diagram'],tools=e['view-tools'],note=e['pendulum-note'];
   if(!C||!E||!canvas||!viewport||!e.run){if(note)note.textContent='教具未完整加载，请刷新。';return;}
@@ -32,7 +32,35 @@
   const set=(el,s)=>{s=String(s??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,s)=>{s=String(s??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
 
-  let releaseHold=null,lengthHold=null;
+  let releaseHold=null,lengthHold=null,swapReceipt=null,swapPress=null;
+  const swap=e['swap-bobs'],swapFold=e['other-conditions'];
+  function swapOffered(){
+    return !running&&!pageAway&&!document.hidden&&document.hasFocus?.()!==false&&!lengthHold&&!releaseHold&&!drag&&
+      solution.params.massA!==solution.params.massB&&(!stage||!angleDetail&&camera.zoom<=1);
+  }
+  function swapReady(){
+    const t=swapReceipt;if(!swapOffered()||!swapFold.open||!t||t.solution!==solution||t.frame!==frame||
+      t.stage!==stage||t.camera!==camera||t.view!==view||!drawable())return false;
+    const surface=stage?canvas:diagram,b=surface.getBoundingClientRect(),css=globalThis.getComputedStyle?.(surface);
+    if(t.surface!==surface||[b.left,b.top,b.width,b.height].some((x,i)=>!Number.isFinite(x)||x!==t.box[i])||
+      css?.display==='none'||['hidden','collapse'].includes(css?.visibility??surface.style.visibility)||Number(css?.opacity??1)===0)return false;
+    if(stage){const s=stage.stageState;return presented&&!nativePending&&s?.ready===true&&s.frameTime===frame.t&&
+      stage.project('A')?.visible===true&&stage.project('B')?.visible===true;}
+    return viewport.dataset.renderMode==='2d'&&!diagram.hidden&&diagram.innerHTML.includes('data-pendulum-evidence="ready"');
+  }
+  function syncSwap(){
+    if(!swap)return;
+    const hidden=!swapOffered(),disabled=hidden||!swapReady();
+    if(swap.hidden!==hidden)swap.hidden=hidden;if(swap.disabled!==disabled)swap.disabled=disabled;
+    const reset=simTime>0,label=reset?'互换 A/B 摆球质量，保留摆长和释放角，当前计时归零，不自动开始':'互换 A/B 摆球质量，保留摆长和释放角';
+    set(swap,reset?'互换摆球 · 计时归零':'互换摆球');
+    if(swap.getAttribute('aria-label')!==label)swap.setAttribute('aria-label',label);
+  }
+  function stampSwap(){
+    if(running||pageAway||document.hidden||solution.params.massA===solution.params.massB){swapReceipt=null;syncSwap();return;}
+    const surface=stage?canvas:diagram,b=surface.getBoundingClientRect();
+    swapReceipt={solution,frame,stage,camera,view,surface,box:[b.left,b.top,b.width,b.height]};syncSwap();
+  }
   function abortLength(redraw=false){
     const a=lengthHold;if(!a)return;
     lengthHold=null;if(a.raf!=null)cancelAnimationFrame(a.raf);
@@ -166,7 +194,7 @@
     set(e.speed,speed+'×');
     e.speed.setAttribute('aria-pressed',String(speed===4));
     e.speed.setAttribute('aria-label','播放速度：'+speed+' 倍');
-    attr(viewport,'running',running);attr(viewport,'speed',speed);
+    attr(viewport,'running',running);attr(viewport,'speed',speed);syncSwap();
   }
   function labels(){
     const values=E.reading(solution,frame);
@@ -221,7 +249,7 @@
   function pendingDiagram(){
     // Never leave a stale native bob under newly advancing readouts. The
     // original current SVG can count only if its actual surface is visible.
-    presented=false;abortRelease();if(drag)releaseOrbitPointer(drag.id);
+    presented=false;swapReceipt=null;abortRelease();if(drag)releaseOrbitPointer(drag.id);syncSwap();
     if(!nativePending){nativePending=true;nativeBudget=8;}
     if(document.activeElement===canvas||tools.contains(document.activeElement))e.run.focus();
     canvas.style.visibility='hidden';canvas.tabIndex=-1;tools.hidden=true;diagram.hidden=false;
@@ -240,8 +268,8 @@
     return stage?b.width>=30&&b.height>=30:b.width>0&&b.height>0;
   }
   function losePresentation(){
-    last=null;presented=false;cancelNativeRetry();abortRelease();
-    if(drag)releaseOrbitPointer(drag.id);
+    last=null;presented=false;swapReceipt=null;cancelNativeRetry();abortRelease();
+    if(drag)releaseOrbitPointer(drag.id);syncSwap();
   }
   function fallback(keep=false){
     const old=stage;stage=null;presented=false;clearNativePending();abortRelease();
@@ -252,8 +280,9 @@
     attr(viewport,'renderMode','2d');return render();
   }
   function render(){
+    swapReceipt=null;
     if(!drawable()){losePresentation();return false;}
-    if(!stage){if(!flatten())return false;presentAngle(frame);return true;}
+    if(!stage){if(!flatten()){syncSwap();return false;}presentAngle(frame);stampSwap();return true;}
     try{
       const active=stage,ok=active.render(lengthHold?.preview||releaseHold?.preview||solution,lengthHold?.frame||releaseHold?.frame||frame,{...camera,allowCrop:camera.zoom>1,angleDetail,...(angleDetail&&angleStation==='A'?{angleStation:'A'}:{})});
       if(stage!==active)return !stage&&drawable();
@@ -262,7 +291,7 @@
       if(nativePending){clearNativePending();canvas.tabIndex=0;diagram.hidden=true;tools.hidden=false;attr(viewport,'renderMode','3d');}
       presented=true;presentAngle(lengthHold?.frame||releaseHold?.frame||frame);
       for(const k of ['yaw','pitch','zoom'])attr(canvas,k,camera[k]);
-      return true;
+      stampSwap();return true;
     }catch(_){return fallback();}
   }
   function install(){
@@ -334,6 +363,48 @@
     // Editing creates a new unmeasured setup; a model never joins data across setups.
     updateControls(true);labels();render();
   });
+  // The folded setup action exchanges the two actual mass parameters in
+  // one solve and one new presented pair; the old timing is never retained
+  // as if it belonged to a different pair of bobs.
+  function exchangeBobs(){
+    if(!swapReady())return false;
+    const old={solution,frame,simTime,stage},p=solution.paramsExact;
+    const q=solveFor({...p,massA:p.massB,massB:p.massA},solution);if(!q.ok)return false;
+    halt();solution=q;simTime=0;frame=C.sample(q,0);
+    if(!render()||stage!==old.stage||!swapReady()){
+      solution=old.solution;frame=old.frame;simTime=old.simTime;
+      updateControls(true);labels();render();return false;
+    }
+    updateControls(true);labels();return true;
+  }
+  const retireSwap=()=>{swapPress=null;};
+  swapFold.addEventListener('toggle',()=>{retireSwap();syncSwap();});
+  swap.addEventListener('pointerdown',p=>{
+    retireSwap();if(!swapReady()||p.isPrimary!==true||p.buttons!==1||p.button!==0||p.ctrlKey||p.altKey||p.metaKey||
+      !Number.isFinite(p.pointerId)||!Number.isFinite(p.timeStamp)||!Number.isFinite(p.clientX)||!Number.isFinite(p.clientY))return;
+    swapPress={via:'pointer',receipt:swapReceipt,id:p.pointerId,kind:p.pointerType,t:p.timeStamp,up:false};
+  });
+  function swapPacket(p,up){
+    const a=swapPress;if(a?.via!=='pointer')return;
+    if(!swapReady()||a.receipt!==swapReceipt||!validSetupPacket(a,p,up)){retireSwap();return;}
+    a.t=p.timeStamp;a.up=up;
+  }
+  swap.addEventListener('pointermove',p=>swapPacket(p,false));
+  swap.addEventListener('pointerup',p=>swapPacket(p,true));
+  for(const k of ['pointercancel','blur'])swap.addEventListener(k,retireSwap);
+  for(const k of ['pointerleave','lostpointercapture'])swap.addEventListener(k,()=>{if(!swapPress?.up)retireSwap();});
+  document.addEventListener('pointerdown',p=>{if(swapPress?.via==='pointer'&&p.pointerId!==swapPress.id)retireSwap();},true);
+  swap.addEventListener('keydown',ev=>{
+    if(ev.key!=='Enter'&&ev.key!==' ')return;
+    if(ev.repeat||ev.ctrlKey||ev.altKey||ev.metaKey){retireSwap();ev.preventDefault();return;}
+    swapPress=swapReady()?{via:'key',receipt:swapReceipt}:null;
+  });
+  swap.addEventListener('click',ev=>{
+    const a=swapPress;retireSwap();
+    if(ev.ctrlKey||ev.altKey||ev.metaKey||!swapReady()||a&&a.receipt!==swapReceipt)return;
+    if(a?.via==='pointer'&&!a.up||(ev.detail??0)>0&&(!a||a.via!=='pointer'||ev.detail!==1))return;
+    exchangeBobs();
+  });
   function setAngles(event){
     const enabled=e['release-angle'].value==='finite',
       angleA=releaseHold&&event?.target!==e['angle-a']?solution.a.angleDeg:e['angle-a'].valueAsNumber,
@@ -362,13 +433,14 @@
   e['zoom-in'].addEventListener('click',()=>zoom(.15));e['zoom-out'].addEventListener('click',()=>zoom(-.15));
   canvas.addEventListener('pointerdown',p=>{
     if(!stage||!presented||!drawable()||drag)return;
-    if(beginLength(p)||beginRelease(p)||!p.isPrimary||p.button!==0)return;
-    drag={id:p.pointerId,x:p.clientX,y:p.clientY,moved:false};
+    if(beginLength(p)||beginRelease(p)){syncSwap();return;}
+    if(!p.isPrimary||p.button!==0)return;
+    drag={id:p.pointerId,x:p.clientX,y:p.clientY,moved:false};syncSwap();
     try{canvas.setPointerCapture(p.pointerId);}catch(_){}
   });
   function releaseOrbitPointer(id){
     if(drag?.id!==id)return;
-    drag=null;
+    drag=null;syncSwap();
     try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch(_){}
   }
   canvas.addEventListener('pointermove',p=>{
@@ -414,19 +486,20 @@
     const resume=()=>{if(epoch===contextEpoch&&!stage)install();};
     if(typeof requestAnimationFrame==='function')requestAnimationFrame(resume);else setTimeout(resume,0);
   });
-  globalThis.addEventListener?.('blur',()=>abortRelease(true));
+  globalThis.addEventListener?.('blur',()=>{retireSwap();abortRelease(true);syncSwap();});
+  globalThis.addEventListener?.('focus',()=>syncSwap());
   // Page navigation can precede a visibilitychange. Retire the current
   // measurement lease now, so an old timestamp cannot pay for the time
   // spent away (or a late callback before pageshow).
   globalThis.addEventListener?.('pagehide',()=>{
-    pageAway=true;halt();losePresentation();updateControls(false);labels();
+    pageAway=true;retireSwap();halt();losePresentation();updateControls(false);labels();
   });
   globalThis.addEventListener?.('pageshow',()=>{
     if(!pageAway)return;
     pageAway=false;render(); // The teacher explicitly chooses Continue.
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden)abortRelease();
+    if(document.hidden){retireSwap();abortRelease();}
     if(document.hidden&&running){halt();updateControls(false);labels();}
     render();
   });

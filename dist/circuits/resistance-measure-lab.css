@@ -16,6 +16,10 @@ main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}.skip{position:absolu
 .readouts{grid-template-columns:repeat(3,minmax(0,1fr))}.readouts article{padding:.5rem .44rem}.readouts article:first-child,.readouts article:last-child{border-top:1px solid var(--line)}.readouts .local-time{font-size:1.12rem;margin-top:.16rem}.readouts small{display:block}
 .theater .readouts{padding:0 var(--pad) .54rem;grid-template-columns:repeat(2,minmax(0,1fr))}.panel .fields select{width:100%}.panel .buttons button{font-size:.85rem}.ports{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.38rem;margin:.55rem 0}.ports button{line-height:1.17;font-size:.81rem;padding:.28rem;overflow-wrap:anywhere}.ports button[data-device=A]{background:#fff4ea}.ports button[data-device=V]{background:#eef4fe}.ports button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:1px}.wires{display:grid;gap:.35rem;margin-top:.4rem}.wires>div{display:flex;align-items:center;justify-content:space-between;gap:.45rem;border:1px solid var(--line);border-radius:.45rem;padding:.22rem .38rem;overflow-wrap:anywhere;font-size:.82rem}.wires button{font-size:.79rem}.evidence .time-in{margin:.65rem 0;grid-template-columns:minmax(70px,130px) minmax(64px,140px) max-content;justify-content:start}.readouts article:first-child{border-top:3px solid #c2784d}.readouts article:last-child{border-top:3px solid #6386b8}
 
+/* Fullscreen fixes the grid height. Expanded readings must scroll below
+   the bench, without compressing its row beneath the controls. */
+.lab:fullscreen{grid-auto-rows:max-content}
+
 /* The classroom comparison, switch, two meter values and physical geometry
    share one frame. Auxiliary controls use native, keyboard-visible details. */
 .viewport canvas{height:clamp(310px,calc(100svh - 300px),521px)}

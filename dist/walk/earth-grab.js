@@ -75,6 +75,10 @@ function wheelBlockers(T,solids,eye,face,rotorM,radius){
 function planWheel(T,stage,ray,opaqueRoots,initialHour,warmWheel){
  const wheel=stage.clockWheel,rotor=wheel?.rotor,parts=wheel?.surfaces;
  if(!rotor?.isObject3D||!Array.isArray(parts)||!parts.length||!Number.isFinite(wheel.faceZ)||!(wheel.radius>0))return null;
+ // A different real handwheel radius does not shrink the already
+ // usable inner annulus. Other wheel definitions retain the old ratios.
+ const innerGrip=wheel.innerGripRadius??wheel.radius*.32,innerMeasure=wheel.innerMeasureRadius??wheel.radius*.27;
+ if(![innerGrip,innerMeasure].every(Number.isFinite)||!(innerGrip>innerMeasure&&innerMeasure>0&&innerGrip<=wheel.radius*.32&&innerMeasure<=wheel.radius*.27))return null;
  const cast=new T.Raycaster(ray.origin,ray.direction);
  const hit=cast.intersectObjects(parts,false).find(q=>shown(q.object));
  if(!hit)return null;
@@ -84,7 +88,7 @@ function planWheel(T,stage,ray,opaqueRoots,initialHour,warmWheel){
    initial=hit.point.clone().applyMatrix4(inv),r0=Math.hypot(initial.x,initial.y);
  // Only the face and its physical grip are a clock control. The tiny
  // axle center and the fixed bronze collar do not start an angular drag.
- if(-ray.direction.dot(normal)<.36||r0<wheel.radius*.32||r0>wheel.radius*1.12)return null;
+ if(-ray.direction.dot(normal)<.36||r0<innerGrip||r0>wheel.radius*1.12)return null;
  const blockers=opaqueObjects(stage.root,parts,opaqueRoots);
  cast.far=hit.distance-.00022;
  if(cast.far>0&&cast.intersectObjects(blockers,false).some(q=>shown(q.object)))return null;
@@ -96,7 +100,7 @@ function planWheel(T,stage,ray,opaqueRoots,initialHour,warmWheel){
   if(!ray?.origin||!ray?.direction||!ray.intersectPlane(plane,probe))return null;
   const range=ray.origin.distanceTo(probe);cast.set(ray.origin,ray.direction);cast.far=range-.002;
   probe.applyMatrix4(inv);const r=Math.hypot(probe.x,probe.y);
-  if(r<wheel.radius*.27||r>wheel.radius*1.52||cast.far<=0||
+  if(r<innerMeasure||r>wheel.radius*1.52||cast.far<=0||
      (blocked?blocked(cast):cast.intersectObjects(blockers,false).some(q=>shown(q.object))))return null;
   return Math.atan2(-probe.y,probe.x);
  }
@@ -170,5 +174,39 @@ function plan(T,{stage,raycaster,opaqueRoots=[],initialHour,allowWheel=false,war
 }
 function descends(o,ancestor){for(;o;o=o.parent)if(o===ancestor)return true;return false;}
 function shown(o){for(;o;o=o.parent)if(o.visible===false)return false;return true;}
-g.ScienceLiveEarthGrab=Object.freeze({plan,canPress});
+// Place a selected real A/B pin only on a currently witnessed solid.
+// The inverse rotating geographic frame uses the original Core orientation;
+// the ideal sphere supplies coordinates after the actual tessellated first hit.
+function placeContact(T,{stage,raycaster,parts,scene,state,site}={}){
+ const v=stage?.view?.(),q=state?.solution;
+ if(!T||!v?.active||v.state!==q||!q?.ok||!['a','b'].includes(site)||!scene?.isScene||
+    !raycaster?.ray||!Array.isArray(parts)||!parts.length||!(v.R>0))return null;
+ const meshes=parts.map(p=>p.mesh),far=raycaster.far;
+ const solid=h=>{const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex]:o.material;
+  return o.isMesh&&shown(o)&&m?.visible!==false&&m?.depthWrite!==false&&m?.depthTest!==false&&!m?.transparent;};
+ try{
+  raycaster.far=Infinity;
+  const hit=raycaster.intersectObjects(meshes,false).find(solid),part=hit&&parts.find(p=>p.mesh===hit.object);
+  if(!part)return null;
+  raycaster.far=hit.distance-.00008;
+  if(raycaster.far>0&&raycaster.intersectObject(scene,true).some(solid))return null;
+  if(part.site){
+   const selected=part.site==='both'?site:part.site;
+   const point=q.paramsExact[selected];return {mesh:hit.object,longitude:point.longitude,latitude:point.latitude};
+  }
+  if(!stage.pickables.includes(hit.object))return null;
+  raycaster.far=Infinity;
+  const nearest=raycaster.intersectObjects(stage.pickables,false).find(contact=>shown(contact.object));
+  if(nearest?.object!==hit.object||Math.abs(nearest.distance-hit.distance)>.00008)return null;
+  const ray=raycaster.ray.clone().applyMatrix4(stage.frame.matrixWorld.clone().invert()),
+   point=ray.intersectSphere(new T.Sphere(new T.Vector3(),v.R),new T.Vector3());
+  if(!point)return null;
+  const ideal=stage.frame.localToWorld(point),ground=stage.spin.worldToLocal(ideal).normalize();
+  const deg=180/Math.PI,latitude=deg*Math.asin(Math.max(-1,Math.min(1,ground.y)));
+  if(!Number.isFinite(latitude)||Math.abs(latitude)>60+1e-7)return null;
+  const snap=n=>String(Math.round(n*10)/10||0);
+  return {mesh:hit.object,longitude:snap(deg*Math.atan2(-ground.z,ground.x)),latitude:snap(latitude)};
+ }finally{raycaster.far=far;}
+}
+g.ScienceLiveEarthGrab=Object.freeze({plan,canPress,placeContact});
 })(globalThis);

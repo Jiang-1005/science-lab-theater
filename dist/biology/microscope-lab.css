@@ -34,7 +34,18 @@ a{color:#24675d;text-underline-offset:.18em}[hidden]{display:none!important}:foc
 .measure-guide i{position:absolute;top:0;bottom:0;width:1.5px;background:#fcffff;box-shadow:0 0 0 1px #142d33}
 .measure-guide i:first-child{left:0;transform:translateX(-50%)}
 .measure-guide i:last-child{right:0;transform:translateX(50%)}
-.commands{grid-column:1/-1;margin-top:0;align-items:stretch;grid-template-columns:minmax(0,.77fr) minmax(0,.95fr) minmax(0,1.35fr)}
+.commands{
+  grid-column:1/-1;margin-top:0;align-items:center;
+  grid-template-columns:minmax(0,1fr) minmax(0,.94fr) minmax(0,1.36fr) auto;
+  background:var(--paper);border:1px solid var(--rule);border-radius:.76rem;
+}
+.commands .command,.setup .command{box-shadow:none;border:0;border-radius:0;background:none}
+.commands .command+.command{border-left:1px solid var(--rule)}
+.commands .group button,.setup .group button{flex:1;min-height:44px}
+#micro-record{min-height:44px;margin-right:.65rem;color:#145e52;border-color:var(--key)}
+.experiment button.suggested,.experiment #micro-record.suggested{background:var(--key);color:white;border-color:var(--key)}
+.experiment button.suggested:hover:enabled,.experiment #micro-record.suggested:hover{background:#10564d}
+.experiment button:active:enabled{box-shadow:inset 0 0 0 2px currentColor}
 .command-head{display:flex;align-items:center;justify-content:space-between;gap:.25rem}
 .command-head h2{margin:0}
 .command-head output{font-size:.88rem;font-weight:680;font-variant-numeric:tabular-nums;color:#1c6e60}
@@ -45,9 +56,11 @@ a{color:#24675d;text-underline-offset:.18em}[hidden]{display:none!important}:foc
 .xy input[type=range]{height:34px}
 .setup{margin-top:.48rem;padding:.1rem .58rem .38rem;background:var(--paper);border:1px solid var(--rule);border-radius:.68rem}
 .setup summary{min-height:39px;align-content:center;color:#24675d;cursor:pointer;font-size:.87rem}
+.setup:not([open]):has(.suggested) summary{font-weight:720;text-decoration:underline;text-underline-offset:.2em}
 .setup-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;align-items:stretch}
 .setup-grid .command{margin:0;box-shadow:none;overflow:visible}
-.setup-grid .view-tools{flex-wrap:wrap}
+.setup-grid .view-tools{flex-wrap:wrap;align-self:center;margin:0}
+.view-tools label{min-height:44px;cursor:pointer}
 .setup-grid input[type=range]{height:36px}
 .experiment:fullscreen .instrument .view{height:clamp(210px,58vh,550px);height:clamp(210px,58svh,550px)}
 @media(max-width:850px){
@@ -73,15 +86,17 @@ a{color:#24675d;text-underline-offset:.18em}[hidden]{display:none!important}:foc
   .viewer-head span{font-size:.7rem;padding:.08rem .25rem}
   .ocular{width:100%}
   .viewer .status{margin:.06rem 0 0;font-size:.75rem}
-  .commands{grid-column:2;display:flex;flex-direction:column;gap:.26rem;min-width:0}
-  .commands .command{padding:.24rem .3rem}
+  .commands{grid-column:2;display:flex;flex-direction:column;gap:0;min-width:0;align-items:stretch;padding:.1rem .3rem .32rem}
+  .commands .command{padding:.26rem 0}
+  .commands .command+.command{border-left:none;border-top:1px solid var(--rule)}
+  #micro-record{margin:0}
   .command h2{font-size:.79rem}
   .commands .powers .group{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.19rem}
   .commands .powers h2{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .coarse .group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.22rem}
-  .commands .group button{min-height:36px;padding-inline:.12rem}
+  .commands .group button{min-height:44px;padding-inline:.12rem}
   .command-head output{font-size:.74rem}
-  .xy .command-head button{min-height:26px;font-size:.7rem;padding:.08rem .32rem}
+  .xy .command-head button{min-height:32px;min-width:44px;font-size:.76rem;padding:.08rem .32rem}
   .xy .axis{grid-template-columns:minmax(44px,.67fr) minmax(0,1.33fr);gap:.26rem}
   .xy .axis+.axis{margin-top:.1rem}
   .xy .axis .rangerow{flex-direction:column;justify-content:center;align-items:flex-start;gap:0;font-size:.76rem}

@@ -1,0 +1,24 @@
+/* Fifth-bench controls, scoped to the actual native hall panel. */
+#biology-circulation-entry{position:absolute;right:22px;top:136px;z-index:3;min-height:40px;padding:0 12px;border:1px solid #bfd4c9;border-radius:11px;background:#fbfcf6;color:#285345;font-weight:700;box-shadow:0 3px 10px #19394025}
+#live-bench-anchor:has(>#circulation-hall-controls:not([hidden])){left:auto!important;right:18px;bottom:142px;width:min(300px,calc(100% - 24px));transform:none}
+#circulation-hall-controls{pointer-events:auto;background:#fbfcf6;color:#29463f;border:1px solid #cadbd0;border-radius:13px;padding:8px;box-shadow:0 6px 24px #203f3433;font-size:13px;max-height:38vh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+.circulation-hall-head,.circulation-hall-row,.circulation-hall-neighbors{display:flex;flex-wrap:wrap;align-items:center;gap:5px;justify-content:space-between}
+.circulation-hall-head strong{font-size:15px}
+#circulation-hall-controls button,#circulation-hall-controls select{min-height:34px;border:1px solid #bed0c7;border-radius:7px;background:#e9f2e9;color:#24523f;font:inherit;font-weight:700;padding:0 7px;max-width:100%}
+#circulation-hall-controls button:disabled{opacity:.53}
+#circulation-hall-controls button[aria-pressed=true]{background:#d1e7d6;border-color:#709b7c}
+#circulation-hall-reading{display:block;line-height:1.45;font-weight:700;margin:5px 0}
+#circulation-hall-settings label{display:flex;gap:3px;min-width:0;align-items:center}
+#circulation-hall-settings select{min-width:0}
+#circulation-hall-controls details{border-top:1px solid #dbe5d9;margin-top:5px}
+#circulation-hall-controls summary{cursor:pointer;font-weight:700;min-height:28px;padding-top:4px}
+.circulation-hall-neighbors button{flex:1}
+main[data-circulation-hall-view] #live-bench-anchor:has(>#circulation-hall-controls:not([hidden])){right:8px;bottom:8px}
+main[data-circulation-hall-view] :is(.touch-controls,.movement,.keys,.statusWidget){visibility:hidden!important}
+@media(max-width:650px){
+ #biology-circulation-entry{right:10px;top:105px;min-height:36px;font-size:12px}
+ #live-bench-anchor:has(>#circulation-hall-controls:not([hidden])){left:8px!important;right:8px;width:auto;bottom:112px}
+ main[data-circulation-hall-view] #live-bench-anchor:has(>#circulation-hall-controls:not([hidden])){left:8px!important;right:8px;bottom:8px}
+ #circulation-hall-controls{padding:6px;max-height:38vh;font-size:12px}
+ #circulation-hall-controls button,#circulation-hall-controls select{min-height:32px;padding:0 5px}
+}

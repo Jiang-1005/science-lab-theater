@@ -75,7 +75,7 @@
   const entryLens=new T.Matrix4(),walkerLens=new T.Matrix4(),tmp=V(),p=V(),axis0=V(),axis1=V();
   const eps=2e-5;
   let current='idle',size=null,start=null,returnFrom=null,last=null,elapsed=0,key='',
-      yaw=wrap(FRONT.yaw),pitch=FRONT.pitch,goalYaw=yaw,goalPitch=pitch,protect=null,dialZoom=false,dialInk=null,dialFitPoints=null;
+      yaw=wrap(FRONT.yaw),pitch=FRONT.pitch,goalYaw=yaw,goalPitch=pitch,protect=null,dialZoom=false,endZoom=false,dialInk=null,dialFitPoints=null;
   const fast=()=>typeof reduced==='function'?reduced()===true:reduced===true;
   const foot=()=>{walkerCamera.updateWorldMatrix(true,false);return work.setFromMatrixPosition(walkerCamera.matrixWorld);};
   function placement(expensive=false){
@@ -168,10 +168,32 @@
    }
    return dialFitPoints=out;
   }
+  // Only a local optical crop of the two actual cold-end stocks and their
+  // original identity plates. Same original safe world eye and orbit.
+  function endHull(){
+   const out=[],inv=modelRoot.matrixWorld.clone().invert();
+   for(const [i,id] of ['A','B'].entries()){
+    const m=metal[i],tag=modelRoot.getObjectByName('heat-rail-identification-plate-'+id);
+    if(!m?.isMesh||!tag?.isGroup||!m.geometry?.attributes?.position)return null;
+    tag.updateWorldMatrix(true,true);m.updateWorldMatrix(true,false);
+    const box=new T.Box3().setFromObject(tag,true);if(box.isEmpty())return null;
+    for(const x of[box.min.x,box.max.x])for(const y of[box.min.y,box.max.y])for(const z of[box.min.z,box.max.z])out.push(V(x,y,z).applyMatrix4(inv));
+    m.geometry.computeBoundingBox();const b=m.geometry.boundingBox;if(!b||b.max.x-b.min.x<1.5)return null;
+    for(const x of[b.max.x-1.5,b.max.x])for(const y of[b.min.y,b.max.y])for(const z of[b.min.z,b.max.z])out.push(V(x,y,z).applyMatrix4(m.matrixWorld).applyMatrix4(inv));
+   }
+   return out;
+  }
+  function endAvailable(){return current==='ready'&&!!size&&!dialZoom&&Math.abs(direction(yaw,wrap(FRONT.yaw)))<=.015&&Math.abs(pitch-FRONT.pitch)<=.015&&Math.abs(direction(goalYaw,yaw))<=1e-8&&Math.abs(goalPitch-pitch)<=1e-8;}
+  function toggleEnds(view,want){
+   if(current!=='ready'||view!==near||!size)return false;
+   if(!want){if(!endZoom)return false;endZoom=false;key='';fit();return true;}
+   if(endZoom||!endAvailable()||!placement()||!endHull())return false;
+   endZoom=true;key='';fit();return endZoom;
+  }
   function fit(){
    if(dialZoom&&!dialMounted()){dialZoom=false;key='';}
    const {width:w,height:h,safeRegion:{left,right,top,bottom}}=size;
-   const id=[w,h,left,right,top,bottom,yaw,pitch,dialZoom].join('|');
+   const id=[w,h,left,right,top,bottom,yaw,pitch,dialZoom,endZoom].join('|');
    if(id===key)return;
    key=id;
    const t=tmp.copy(target).applyMatrix4(modelRoot.matrixWorld);
@@ -179,13 +201,13 @@
    near.position.copy(t).addScaledVector(p.set(sy*cp,sp,cy*cp),D);
    near.up.set(-sy*sp,cp,-cy*sp);near.lookAt(t);near.updateMatrixWorld(true);
    let L=Infinity,R=-Infinity,B=Infinity,U=-Infinity;
-   const fitPoints=dialZoom?dialHull():corners;
-   if(!fitPoints){dialZoom=false;key='';return fit();}
+   const fitPoints=dialZoom?dialHull():endZoom?endHull():corners;
+   if(!fitPoints){dialZoom=endZoom=false;key='';return fit();}
    for(const q of fitPoints){
     p.copy(q).applyMatrix4(modelRoot.matrixWorld).applyMatrix4(near.matrixWorldInverse);
     L=Math.min(L,p.x);R=Math.max(R,p.x);B=Math.min(B,p.y);U=Math.max(U,p.y);
    }
-   const scale=Math.min((right-left-2*PAD)/(R-L),(bottom-top-2*PAD)/(U-B));
+   const pad=endZoom?12:PAD,scale=Math.min((right-left-2*pad)/(R-L),(bottom-top-2*pad)/(U-B));
    if(dialZoom&&!dialInkFits(scale)){dialZoom=false;key='';return fit();}
    const cx=(L+R)/2+(w-left-right)/(2*scale),centerY=(B+U)/2+(top+bottom-h)/(2*scale);
    near.left=cx-w/(2*scale);near.right=cx+w/(2*scale);
@@ -199,11 +221,11 @@
    const q=views[view];
    start=copy(walkerCamera);protect=start.eye.clone();size=measured;key='';
    goalYaw=yaw=wrap(q.yaw);goalPitch=pitch=q.pitch;
-   elapsed=0;dialZoom=false;fit();
+   elapsed=0;dialZoom=endZoom=false;fit();
    current=fast()?'ready':'enter';last=fast()?near:walkerCamera;return true;
   }
   function toggleDial(view){
-   if(current!=='ready'||view!==near||!dialMounted()||!placement()||!size)return false;
+   if(current!=='ready'||view!==near||endZoom||!dialMounted()||!placement()||!size)return false;
    if(dialZoom){dialZoom=false;key='';fit();return true;}
    // Front view is the calibrated, unobstructed working orientation.
    // Do not surprise an oblique/back view with a camera swing.
@@ -212,14 +234,14 @@
   }
   function orbit(dYaw,dPitch=0){
    if(current!=='ready'||![dYaw,dPitch].every(Number.isFinite)||(!dYaw&&!dPitch))return false;
-   dialZoom=false;goalYaw=wrap(goalYaw+dYaw);goalPitch=clamp(goalPitch+dPitch,PITCH_MIN,PITCH_MAX);return true;
+   dialZoom=endZoom=false;goalYaw=wrap(goalYaw+dYaw);goalPitch=clamp(goalPitch+dPitch,PITCH_MIN,PITCH_MAX);return true;
   }
   function setView(view){
    if(current!=='ready'||!validView(view))return false;
-   const v=views[view];dialZoom=false;goalYaw=wrap(v.yaw);goalPitch=v.pitch;return true;
+   const v=views[view];dialZoom=endZoom=false;goalYaw=wrap(v.yaw);goalPitch=v.pitch;return true;
   }
   function cancel(){
-   current='idle';elapsed=0;dialZoom=false;size=start=returnFrom=last=protect=null;key='';return null;
+   current='idle';elapsed=0;dialZoom=endZoom=false;size=start=returnFrom=last=protect=null;key='';return null;
   }
   function leave(){
    if(current!=='ready'&&current!=='enter')return false;
@@ -271,7 +293,7 @@
    return freeze({width:size.width,height:size.height,safeRegion:freeze({...size.safeRegion}),yaw,pitch,
     dragPixelsPerMetre:dragBasis()?.pixelsPerMetre??null});
   }
-  return freeze({canInspect,begin,update,orbit,setView,toggleDial,leave,cancel,measure,dragBasis,canDrag:()=>dragBasis()!==null,
+  return freeze({canInspect,begin,update,orbit,setView,toggleDial,toggleEnds,endAvailable,endsActive:()=>endZoom,leave,cancel,measure,dragBasis,canDrag:()=>dragBasis()!==null,
    active:()=>current!=='idle',interactive:()=>current==='ready',phase:()=>current,camera:()=>last});
  }
  return freeze({create,seat:SEAT,seatRadius:REACH,minimumPitch:PITCH_MIN,maximumPitch:PITCH_MAX});

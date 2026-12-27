@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>电流从哪里走？｜直流电路实验台</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./circuit-workbench-3d.css">
+</head>
+<body>
+<header class="mast">
+  <a href="../index.html" class="back" aria-label="返回教具总览">← 教具总览</a>
+  <div class="brand"><span class="mark" aria-hidden="true">⎓</span><div><div class="small">物理实验　/　直流电路</div><h1>电流从哪里走？</h1></div></div>
+</header>
+<main>
+<section class="sheet" aria-label="电路实验台">
+  <div class="rail">
+    <nav aria-label="电路范例"><button type="button" data-preset="series">串联</button><button type="button" data-preset="parallel">并联</button><button type="button" data-preset="bridge">电桥</button><button type="button" data-preset="blank">从空白接</button></nav>
+    <button type="button" id="reset" class="reset">↺ 重置</button>
+  </div>
+  <div class="workarea">
+  <div class="stage" id="stage">
+    <div class="board-top"><div><span class="badge"><i></i> 节点实时求解</span><h2 id="mode-title">串联：只有一条路</h2></div>
+    <div id="gauges" class="gauges" aria-live="polite" aria-label="第一个电源实时读数"></div></div>
+    <div id="circuit-view-switch" role="group" aria-label="画布视图" hidden>
+      <button type="button" data-circuit-view="physical" aria-pressed="false">实物</button>
+      <button type="button" data-circuit-view="diagram" aria-pressed="true">原理图</button>
+    </div>
+    <div class="canvas">
+      <div id="circuit-3d" hidden>
+        <canvas id="circuit-physical-canvas" tabindex="0" aria-label="三维直流电路。点元件选择，点拨杆开合；拖空白转动，捏合缩放。可用方向键转动，Home 复位。"></canvas>
+      </div>
+      <svg id="board" viewBox="0 0 920 480" aria-label="直流电路原理图。点拨杆开合，节点可拖动；也可用电路编辑台操作开关与接线。" tabindex="0" role="img">
+        <defs>
+          <radialGradient id="pinG" cx="35%" cy="28%" r="78%"><stop offset="0" stop-color="#e1fff0"/><stop offset=".45" stop-color="#86f0c4"/><stop offset="1" stop-color="#278f85"/></radialGradient>
+          <linearGradient id="chipG" x1="0%" x2="100%" y1="0%" y2="100%"><stop stop-color="#e9fcf4" stop-opacity=".22"/><stop offset="1" stop-color="#88abbd" stop-opacity=".05"/></linearGradient>
+        </defs>
+        <g id="schematic"></g>
+      </svg>
+    </div>
+    <div class="board-foot"><output id="hint">拖动圆点调整布局。点击元件可修改读数或接线。</output><span>箭头表示约定电流方向</span></div>
+    <div class="diagnostic" id="diagnostic" hidden></div>
+  </div>
+  <aside class="console" aria-label="电路编辑">
+    <section class="inspect">
+      <div class="tag">编辑台</div>
+      <h2 id="inspect-title">观察与接线</h2>
+      <div id="inspector"></div>
+    </section>
+    <section class="toolbox" aria-label="新建元件">
+      <div class="tag">加元件</div>
+      <div class="tools"><button type="button" id="add-node">＋节点</button><button type="button" data-add="W">＋导线</button><button type="button" data-add="R">＋电阻</button><button type="button" data-add="S">＋开关</button><button type="button" data-add="E">＋电源</button></div>
+      <div id="connect" hidden>
+        <p id="connectLabel"></p>
+        <div class="formrow"><label>起点 <select id="connect-a"></select></label><label>终点 <select id="connect-b"></select></label></div>
+        <div class="actions"><button type="button" id="make" class="emphasis">接上</button><button type="button" id="cancel">取消</button></div>
+      </div>
+    </section>
+  </aside>
+  </div>
+  <div class="closer">
+    <details class="challenge">
+      <summary>试一试</summary>
+      <h2 id="question"></h2>
+      <div id="guesses" class="actions"></div>
+      <div id="feedback" aria-live="polite"></div>
+    </details>
+    <details class="readout">
+      <summary>全部节点电压、支路读数</summary>
+      <p>节点电压以标有地符号的节点为 0 V（仅作计算参考）。元件电压与电流按 A 端 → B 端记录，负号表示方向相反。</p>
+      <div id="table"></div>
+    </details>
+  </div>
+</section>
+</main>
+<footer>只模拟稳态直流理想电路：导线和闭合开关 0 Ω，开路断开。真实电源会限流、发热或损坏，请勿用这页指导实物接线；没有电容、电感或交流。</footer>
+<script src="../exhibits/vendor/three.min.js"></script>
+<script src="../fluids/buoyancy-orbit.js"></script>
+<script src="./circuit-model-passives.js"></script>
+<script src="./circuit-model-power.js"></script>
+<script src="./circuit-model-switch.js"></script>
+<script src="./circuit-physical.js"></script>
+<script src="./circuit.js"></script>
+</body>
+</html>

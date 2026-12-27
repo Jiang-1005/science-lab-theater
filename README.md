@@ -18,7 +18,7 @@
 
 **不需要账号、不依赖外部 API 或 CDN。** 下载完整源码，在本地静态服务中即可运行。
 
-> 在线演示和 GitHub 源码独立迭代。目前在线演示为 v705，仓库的运行源码为 1359 审计源码快照。虚拟实验读数来自数学或几何模型，不是实物仪器测量。
+> 在线演示和 GitHub 源码独立迭代。目前在线演示为 v705，仓库的运行源码为 1472 审计源码快照。虚拟实验读数来自数学或几何模型，不是实物仪器测量。
 
 ## 实验图鉴
 
@@ -33,6 +33,26 @@
 </p>
 
 以上为 602 公开源码模型的软件渲染配图，并非浏览器截图或实物照片。
+
+### 自由实验与实体细节
+
+选择同尺寸的不同物标、互换摆球和车轮，或直接放大光路工坊中真实指向的器材。这样的操作保留原有科学模型，把更多控制交给老师，而不是增加界面按钮。
+
+<p align="center">
+  <img src="docs/images/cube-paper-before.png" width="48%" alt="原立方体展开图背面纸张缺角与选框折缝重叠">
+  <img src="docs/images/cube-paper-after.png" width="48%" alt="改进后完整纸面与独立选框">
+</p>
+
+<p align="center">
+  <img src="docs/images/leaf-guard-finish-comparison.png" width="91%" alt="叶片保卫细胞同视角材质对比，左旧右新">
+</p>
+
+<p align="center">
+  <img src="docs/images/filter-gauge-rear-before.png" width="40%" alt="原过滤试规背面空白">
+  <img src="docs/images/filter-gauge-rear-after.png" width="40%" alt="真实背面铭牌显示批次及粒孔直径">
+</p>
+
+以上三组为同一原始模型、相机与数据的软件离屏前后对照，用于说明纸面、曲面和铭刻质感的改进；并非实际浏览器截图或物理实验记录。
 
 ### 馆内真实模型演进：从账本示意到可见供料
 

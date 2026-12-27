@@ -124,7 +124,10 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  // A controlled hand-assembly demonstration, not a load or failure test.
  // Lift vertically until the whole tongue clears, translate, then settle
  // onto the two fixed rests. Reverse this same path for exact reassembly.
- let phase=0,goal=0;const lift=.334,travel=.227,ease=t=>t*t*t*(t*(t*6-15)+10);
+ const liftMaterials=beam.material,liftPos=cut.attributes.position,liftIdx=cut.index,liftPV=liftPos.version,liftIV=liftIdx.version,liftMaps=liftMaterials.map(m=>m.map);
+ const liftIdentity=()=>beam.geometry===cut&&beam.material===liftMaterials&&liftMaterials[0]===ash&&liftMaterials[1]===endMat&&
+  cut.attributes.position===liftPos&&cut.index===liftIdx&&liftPos.version===liftPV&&liftIdx.version===liftIV&&liftMaterials.every((m,i)=>m.map===liftMaps[i]);
+ let phase=0,goal=0,heldLift=null,liftSerial=0,returningLift=false;const lift=.334,travel=.227,ease=t=>t*t*t*(t*(t*6-15)+10);
  function pose(){
   const t=phase<.34?ease(phase/.34):phase<.64?ease((phase-.34)/.30):ease((phase-.64)/.36);
   if(phase<=0)beam.position.set(0,shoulder,0);
@@ -133,14 +136,36 @@ function build(T,parent,{w=9.4,d=6.8}={}){
   else beam.position.set(0,shoulder+lift+(restY-shoulder-lift)*t,travel);
   beam.updateWorldMatrix(true,false);
  }
- function action(){return phase===goal?(goal===0?'unseat':'reseat'):null;}
+ function action(){return !heldLift&&phase===goal?(goal===0?'unseat':'reseat'):null;}
+ // An actual axial lift of the existing beam, limited to the original clear path.
+ // This is an observation of fit, never a new assembly state or a force test.
+ function liftSpan(expect){if(!['unseat','reseat'].includes(expect)||expect!==action()||!liftIdentity())return null;
+  return Object.freeze({origin:goal,height:goal===0?lift:shoulder+lift-restY,startY:goal===0?shoulder:restY,z:goal===0?0:travel});
+ }
+ function beginLift(expect){const s=liftSpan(expect);if(!s)return null;const ticket=Object.freeze({...s,serial:++liftSerial});
+  heldLift={ticket,amount:0};return ticket;
+ }
+ function previewLift(ticket,amount){if(!heldLift||heldLift.ticket!==ticket||!Number.isFinite(amount)||!liftIdentity())return false;
+  heldLift.amount=amount<=1e-9?0:amount>=ticket.height-1e-9?ticket.height:amount;beam.position.set(0,ticket.startY+heldLift.amount,ticket.z);beam.updateWorldMatrix(true,false);return true;
+ }
+ function inverseEase(y){let lo=0,hi=1;for(let i=0;i<42;i++){const m=(lo+hi)/2;if(ease(m)<y)lo=m;else hi=m;}return (lo+hi)/2;}
+ function endLift(ticket,returnAlongAxis=true){if(!heldLift||heldLift.ticket!==ticket)return false;
+  const f=heldLift.amount/ticket.height;heldLift=null;goal=ticket.origin;
+  // A released beam returns only down this same axis to its previous real seat.
+  // The existing tap continues to own the separate lift/translate/assemble sequence.
+  phase=returnAlongAxis&&f>0?(goal===0?.34*inverseEase(f):.64+.36*inverseEase(1-f)):goal;
+  if(f===1&&returnAlongAxis)phase=goal===0?.34:.64;
+  returningLift=returnAlongAxis&&phase!==goal;pose();return true;
+ }
+ const liftTicket=()=>heldLift?.ticket??null,liftReturning=()=>returningLift;
+ function cancelLiftReturn(){if(!returningLift)return false;returningLift=false;phase=goal;pose();return true;}
  function operate(expect,reduced=false){
   if(!expect||expect!==action())return false;goal=1-goal;
   if(reduced){phase=goal;pose();}return true;
  }
  function tick(seconds){
-  if(phase===goal||!Number.isFinite(seconds)||seconds<=0)return false;
-  const d=Math.min(.12,seconds)/1.14;phase=goal>phase?Math.min(goal,phase+d):Math.max(goal,phase-d);pose();return true;
+  if(heldLift||phase===goal||!Number.isFinite(seconds)||seconds<=0)return false;
+  const d=Math.min(.12,seconds)/1.14;phase=goal>phase?Math.min(goal,phase+d):Math.max(goal,phase-d);pose();if(phase===goal)returningLift=false;return true;
  }
  function hit(cast,scene){
   if(!cast?.ray||!scene?.isScene||!beam.parent||!action())return null;
@@ -152,7 +177,7 @@ function build(T,parent,{w=9.4,d=6.8}={}){
   try{cast.far=Math.min(far,pick.distance+.00001);return cast.intersectObject(scene,true).find(seen)?.object===beam?action():null;}
   finally{cast.far=far;}
  }
- return Object.freeze({root,beam,action,operate,tick,hit});
+ return Object.freeze({root,beam,action,operate,tick,hit,liftSpan,beginLift,previewLift,endLift,liftTicket,liftReturning,cancelLiftReturn,liftIdentity});
 }
 g.ScienceTechnologyThroughTenon=Object.freeze({build});
 })(typeof window==='object'?window:globalThis);

@@ -16,6 +16,9 @@
 #buoy-hall-controls summary{min-height:25px;padding:4px 0;cursor:pointer;font-weight:700}
 #buoy-hall-params label{display:flex;align-items:center;gap:6px;justify-content:space-between;min-height:30px}
 #buoy-hall-params input,#buoy-hall-params select{min-width:0;max-width:58%;accent-color:#347c76}
+#buoy-hall-params>[hidden]{display:none!important}
+#buoy-hall-params input[type=number]{width:6.8em;min-height:28px;border:1px solid #bed0c7;background:#fff;color:#234852;border-radius:6px;padding:3px 5px;font-variant-numeric:tabular-nums}
+#buoy-hall-custom-apply{margin:2px 0 4px}
 #buoy-hall-bottom-read{display:block;text-align:right;font-variant-numeric:tabular-nums}
 #buoy-hall-status{font-size:11px;text-align:right;color:#385f63}
 .buoy-hall-neighbors{padding-top:5px;border-top:1px solid #dce5dd}
@@ -49,9 +52,19 @@
 #buoy-hall-pressure-values output{font-weight:700;white-space:normal;overflow-wrap:anywhere}
 #buoy-hall-pressure-params label{display:flex;justify-content:space-between;gap:6px;align-items:center;min-height:30px}
 #buoy-hall-pressure-params input{width:6.8em;max-width:46%;min-height:28px;border:1px solid #bed0c7;background:#fff;color:#234852;border-radius:6px;padding:3px 5px;font-variant-numeric:tabular-nums}
+#buoy-hall-pressure-params label[hidden]{display:none!important}
+#buoy-pressure-vessel{min-height:36px;max-width:58%;padding:3px 5px;border:1px solid #bed0c7;border-radius:6px;background:#fff;color:#234852;font-size:12px;touch-action:manipulation}
 
 #buoy-hall-controls #buoy-hall-pressure-record{flex-shrink:0;background:#285e60;color:#fff}
 #buoy-hall-pressure-save-note{font-size:11px;color:#385f63;font-weight:400}
 #buoy-hall-pressure-rows{margin:4px 0;padding-left:19px;max-height:140px;overflow:auto;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #buoy-hall-pressure-rows>li{margin:4px 0;padding:5px 0;border-top:1px solid #dae5dd;line-height:1.45}
 #buoy-hall-pressure-rows>li>div:first-child{font-weight:700;color:#244b58}
+
+/* Low-frequency liquid sample inspection stays within the existing density
+   details row and is not a default workbench control. */
+#buoy-pressure-rho-row{display:flex;gap:6px;align-items:center}
+#buoy-pressure-rho-row>label{flex:1;min-width:0}
+#buoy-pressure-rho-row>button[hidden]{display:none!important}
+#buoy-hall-controls #buoy-pressure-samples{flex:none;min-height:34px;padding:0 8px}
+@media(max-width:650px){#buoy-hall-controls #buoy-pressure-samples{min-height:44px}}

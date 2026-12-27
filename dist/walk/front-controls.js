@@ -47,7 +47,8 @@
   // Reuse one small action: near view records the current source; ordinary
   // seat opens the model-estimate comparison in place of the input row.
   const record=withRecords&&ruler?doc.createElement('button'):null;
-  let history=null,historyCount=null,historyBack=null,historyClear=null,pickA=null,pickB=null,viewA=null,viewB=null;
+  let history=null,historyCount=null,historyBack=null,historyClear=null,historyRecall=null,pickA=null,pickB=null,viewA=null,viewB=null;
+  let historySide=null,historyDraft=null;
   if(record){
    record.type='button';record.className='front-record';record.hidden=true;record.disabled=true;
    record.addEventListener('click',()=>{
@@ -66,19 +67,34 @@
     if(!clearArmed){clearArmed=true;historyClear.textContent='确认清空';return;}
     clearArmed=false;onAction('front-record-clear');refreshHistory(true);
    });
-   heading.append(historyCount,historyClear,historyBack);history.append(heading);
+   historyRecall=doc.createElement('button');historyRecall.type='button';historyRecall.className='front-history-recall';historyRecall.hidden=true;historyRecall.disabled=true;
+   historyRecall.addEventListener('click',()=>{const row=recallSelection();if(recallAllowed(row)&&onAction('front-record-recall',row)===true)openHistory(false);});
+   heading.append(historyCount,historyRecall,historyClear,historyBack);history.append(heading);
    const pair=doc.createElement('div');pair.className='front-record-pair';
-   function column(label){const column=doc.createElement('div'),select=doc.createElement('select'),output=doc.createElement('output');
-    select.setAttribute('aria-label','选择'+label+'模型估算记录');output.setAttribute('aria-label',label+'记录详情');select.addEventListener('change',()=>refreshHistory(false));
+   function column(label,side){const column=doc.createElement('div'),select=doc.createElement('select'),output=doc.createElement('output');
+    select.setAttribute('aria-label','选择'+label+'模型估算记录');output.setAttribute('aria-label',label+'记录详情');
+    const choose=()=>{if(historyOpen&&!panel.hidden&&!select.disabled){historySide=side;refreshHistory(false);}};
+    select.addEventListener('focus',choose);select.addEventListener('change',choose);
     column.append(select,output);pair.append(column);return [select,output];
    }
-   [pickA,viewA]=column('左侧');[pickB,viewB]=column('右侧');history.append(pair);
+   [pickA,viewA]=column('左侧','a');[pickB,viewB]=column('右侧','b');history.append(pair);
    const scopeLabel=doc.createElement('small');scopeLabel.textContent='LCL≈125×（起温−露点），不代表实测、成云或降雨。';history.append(scopeLabel);
    panel.append(history);
   }
   parent.append(panel);
   function recordInputsApplied(){
    return !panel.hidden&&!advanced&&!historyOpen&&Object.entries(inputs).every(([k,i])=>i.disabled||i.value===applied[k]);
+  }
+  function recallSelection(){const sel=historySide==='a'?pickA:historySide==='b'?pickB:null;
+   return sel&&!sel.disabled?(recordState?.rows??[]).find(r=>String(r.id)===sel.value)??null:null;
+  }
+  function recallAllowed(row){return !!(row&&historyRecall&&!panel.hidden&&historyOpen&&!reading&&!historyDraft&&
+   !clearArmed&&row===recallSelection()&&Object.entries(inputs).every(([k,i])=>i.value===applied[k]));}
+  function reflectRecall(){if(!historyRecall)return;
+   const row=recallSelection(),side=historySide==='a'?'左侧':'右侧';historyRecall.hidden=!historyOpen||!row;
+   historyRecall.disabled=!recallAllowed(row);historyRecall.textContent=historySide==='a'?'回看左组':'回看右组';
+   historyRecall.setAttribute('aria-label',row?'回看'+side+'记录 '+row.id+' 的原模型条件':'回看原模型条件');
+   historyRecall.title=historyDraft?'先返回处理未提交的原条件草稿。':'整组恢复原条件至同一个模型，不新增或改写历史。';
   }
   function refreshHistory(force=false){
    if(!history)return;
@@ -107,13 +123,21 @@
      return k+' '+height+' m（'+(a.groundSaturated?'起始饱和':relation[a.relation])+(a.lclInView?'':'，尺外估算')+'）';
     };
     out.textContent='起温 '+i.temperature+'°C · 锋线 '+i.front+' km\nA露点 '+i.dewA+'°C · B露点 '+i.dewB+'°C\n抬升 '+i.lift+' m\n'+text('A',q.a)+'\n'+text('B',q.b);
-   };view(pickA,viewA);view(pickB,viewB);
+   };view(pickA,viewA);view(pickB,viewB);reflectRecall();
   }
   function openHistory(v){
    if(!history||panel.hidden||reading)return;
-   historyOpen=!!v;clearArmed=false;
-   if(historyOpen){for(const [k,i] of Object.entries(inputs))if(applied[k]!=null)i.value=applied[k];advanced=false;selectedRows=null;pickA.value='';pickB.value='';}
-   setMode(false);refreshHistory(true);
+   const entering=!!v;clearArmed=false;historySide=null;
+   if(entering){
+    // Viewing the old records is read-only. Preserve an unsubmitted draft
+    // across this detour and require the teacher to finish/cancel it first.
+    const draft=Object.entries(inputs).filter(([k,i])=>!i.disabled&&applied[k]!=null&&i.value!==applied[k]);
+    historyDraft=draft.length?Object.fromEntries(draft.map(([k,i])=>[k,i.value])):null;
+    for(const [k,i] of Object.entries(inputs))if(applied[k]!=null)i.value=applied[k];advanced=false;selectedRows=null;pickA.value='';pickB.value='';
+   }
+   historyOpen=entering;setMode(false);
+   if(!entering&&historyDraft){for(const [k,value] of Object.entries(historyDraft))if(!inputs[k].disabled)inputs[k].value=value;historyDraft=null;reflectRecord();}
+   refreshHistory(true);
    if(historyOpen)historyBack.focus({preventScroll:true});else if(!record.hidden)record.focus({preventScroll:true});else switcher.focus({preventScroll:true});
   }
   function reflectRecord(){
@@ -193,9 +217,9 @@
    reflectRecord();
   }
   setMode(false);
-  return Object.freeze({element:panel,update,setVisible(v){panel.hidden=!v;if(!v){reading=false;maySwitch=false;switchReady=false;sectionActive=false;historyOpen=false;clearArmed=false;setMode(false);}else setMode(advanced);},
+  return Object.freeze({element:panel,update,setVisible(v){panel.hidden=!v;if(!v){reading=false;maySwitch=false;switchReady=false;sectionActive=false;historyOpen=false;clearArmed=false;historySide=null;historyDraft=null;setMode(false);}else setMode(advanced);},
    ...(ruler&&{setRulerObservation(allowed,active,canSwitch=false,sectionMode=false,switchPresented=false){mayRead=allowed;reading=active;maySwitch=canSwitch;switchReady=switchPresented;sectionActive=sectionMode;if(reading&&(advanced||historyOpen)){historyOpen=false;setMode(false);}else{switcher.hidden=reading||historyOpen;switcher.disabled=panel.hidden||reading||historyOpen;reflectRuler();reflectRecord();}}}),
-   ...(record&&{recordInputsApplied,recordHistoryOpen:()=>historyOpen&&!panel.hidden,setRecordStatus(status){recordState=status;reflectRecord();if(historyOpen)refreshHistory(false);}})});
+   ...(record&&{recordInputsApplied,recordHistoryOpen:()=>historyOpen&&!panel.hidden,recordRecallAllowed:recallAllowed,setRecordStatus(status){recordState=status;reflectRecord();if(historyOpen)refreshHistory(false);}})});
  }
  const api=Object.freeze({build});
  if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFrontControls=api;

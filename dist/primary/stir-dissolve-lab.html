@@ -8,39 +8,66 @@
 <link rel="stylesheet" href="stir-dissolve-lab.css">
 </head>
 <body><main>
-<header><h1>搅拌会让溶解更快吗？</h1><a id="graph-return" href="../learning/routes.html?route=method&amp;node=compare-one#route-workbench">学习路径</a></header>
+<header><h1>搅拌会让溶解更快吗？</h1>
+  <a id="graph-return" href="../learning/routes.html?route=method&amp;node=compare-one#route-workbench">学习路径</a>
+  <button id="fullscreen" type="button" hidden aria-label="进入全屏" title="进入全屏">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+      <path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>
+    </svg>
+  </button>
+</header>
 <div class="bench">
 <section class="model" aria-label="同温同量的双杯装置">
   <div class="viewport" id="stir-viewport" data-render-mode="2d">
-    <canvas hidden tabindex="-1" id="stir-canvas" title="双击质量表看读数，Esc 或「返回原视角」返回。" aria-keyshortcuts="Shift+A Shift+B Escape" aria-label="三维双杯。双击质量表或用 Shift+A、Shift+B 近看杯上读数，Esc 返回原视角。点 A、B 档台近看，点数字换档，两杯从头重做。键盘 A、B 看档台，0 至 3 换档，Esc 返回；也可用下拉框。拖动或方向键旋转，Home 回正。"></canvas>
+    <canvas hidden tabindex="-1" id="stir-canvas" title="双击质量表近看。停表时长按杯底颗粒或搅拌器，拖到另一杯互换。" aria-keyshortcuts="Shift+A Shift+B Escape" aria-label="三维双杯。双击质量表或用 Shift+A、Shift+B 近看杯上读数，Esc 返回原视角。点 A、B 档台近看，点数字换档，两杯从头重做。键盘 A、B 看档台，0 至 3 换档，Esc 返回；也可用下拉框。拖动或方向键旋转，Home 回正。停表时可长按杯底颗粒或搅拌器拖到另一杯互换，也可用下拉框更换。"></canvas>
     <div id="stir-diagram" aria-label="二维双杯与剩余固体"></div>
-    <div id="view-tools" class="views" hidden>
-      <button id="view-front" type="button" aria-pressed="true">回正</button><button id="view-top" type="button" aria-pressed="false">俯视</button>
-      <button id="zoom-out" type="button" aria-label="缩小模型">−</button><button id="zoom-in" type="button" aria-label="放大模型">＋</button>
-    </div>
   </div>
+  <div class="timeline"><label for="stir-time">模拟 <output id="time-value" aria-live="off">0.0 秒</output></label><input id="stir-time" type="range" min="0" max="60" step=".1" value="0" title="用左右方向键微调，每格 0.1 秒"></div>
 </section>
 <section class="controls" aria-label="设置搅拌与观察溶解">
   <div class="vessels">
     <section class="vessel" id="vessel-a" aria-label="A 杯">
-      <div class="choice"><b>A</b><select id="setting-a" aria-label="A 杯搅拌强度"><option value="0" selected>不搅</option><option value="1">轻搅</option><option value="2">中搅</option><option value="3">强搅</option></select></div>
+      <div class="choice">
+        <b>A</b>
+        <select id="material-a" aria-label="A 杯材料，每份 10 克"><option value="salt">食盐</option><option value="sand">细沙</option></select>
+        <select id="setting-a" aria-label="A 杯搅拌器与档位"><option value="0" selected>不搅</option><option value="1">轻搅</option><option value="2">中搅</option><option value="3">强搅</option><option value="off">未装</option></select>
+      </div>
       <div class="masses"><span>已溶</span><output id="dissolved-a" aria-live="off">0.0</output><span>g</span><span>剩余</span><output id="solid-a" aria-live="off">10.0</output><span>g</span></div>
+      <div class="interval">近 1 秒新增 <output id="recent-a" for="stir-time setting-a material-a" aria-live="off">—</output></div>
       <output class="cross" id="crossing-a" aria-live="off">未溶到 9 g</output>
-      <div class="interval">近 1 秒新增 <output id="recent-a" for="stir-time setting-a" aria-live="off">—</output></div>
     </section>
     <section class="vessel" id="vessel-b" aria-label="B 杯">
-      <div class="choice"><b>B</b><select id="setting-b" aria-label="B 杯搅拌强度"><option value="0">不搅</option><option value="1">轻搅</option><option value="2" selected>中搅</option><option value="3">强搅</option></select></div>
+      <div class="choice">
+        <b>B</b>
+        <select id="material-b" aria-label="B 杯材料，每份 10 克"><option value="salt">食盐</option><option value="sand">细沙</option></select>
+        <select id="setting-b" aria-label="B 杯搅拌器与档位"><option value="0">不搅</option><option value="1">轻搅</option><option value="2" selected>中搅</option><option value="3">强搅</option><option value="off">未装</option></select>
+      </div>
       <div class="masses"><span>已溶</span><output id="dissolved-b" aria-live="off">0.0</output><span>g</span><span>剩余</span><output id="solid-b" aria-live="off">10.0</output><span>g</span></div>
+      <div class="interval">近 1 秒新增 <output id="recent-b" for="stir-time setting-b material-b" aria-live="off">—</output></div>
       <output class="cross" id="crossing-b" aria-live="off">未溶到 9 g</output>
-      <div class="interval">近 1 秒新增 <output id="recent-b" for="stir-time setting-b" aria-live="off">—</output></div>
     </section>
   </div>
-  <p id="stir-note" role="status" aria-live="polite">同温同量，哪杯先溶到 9 g？</p>
-  <div class="actions"><button id="run" type="button">开始</button><button id="reset" type="button">重来</button></div>
-  <div class="timeline"><label for="stir-time">模拟 <output id="time-value" aria-live="off">0.0 秒</output></label><input id="stir-time" type="range" min="0" max="60" step=".1" value="0"></div>
+  <p id="stir-note" role="status" aria-live="polite">水温和水量相同，各放 10&nbsp;g 盐。
+哪杯先溶到 9&nbsp;g？</p>
+  <div class="actions"><button id="run" type="button">开始对照</button><button id="reset" type="button" hidden>重来</button><button id="swap-tools" type="button">互换搅拌器</button></div>
+  <footer>
+    <button id="view-front" type="button" hidden>回正</button>
+    <details>
+      <summary><span id="view-prefix" hidden>视角与</span>模型边界</summary>
+      <div id="view-tools" class="views" role="group" aria-label="双杯视角" hidden>
+        <button id="view-top" type="button" aria-pressed="false">俯视</button>
+        <button id="zoom-out" type="button" aria-label="缩小模型">缩小</button>
+        <button id="zoom-in" type="button" aria-label="放大模型">放大</button>
+      </div>
+      <p>停表时长按杯底颗粒或搅拌器，拖到另一杯互换。也可以直接选材料、选档位或选「未装」取下搅拌器。每次更换都用新的一对样品，从 0 秒开始。</p>
+      <p>两杯水量和水温相同，每杯只放一种材料，每份 10 g。要比较搅拌快慢，两杯都选食盐。要比较材料，两杯用相同的搅拌条件。细沙在本实验中视为不溶，颗粒只示意未溶质量，不模拟悬浮和沉降。</p>
+      <p>食盐的溶解速率是假设值。搅拌改变快慢，不改变这组条件下最终可溶的量。9 g 是比较线，不代表完全溶解。颗粒放大显示，溶入水中的盐不再画出。水面的浅凹仅示意搅动，两杯的水量始终相同。</p>
+      <a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=11">小学科学实验目录第 23 项</a>
+    </details>
+  </footer>
 </section>
 </div>
-<footer><details><summary>模型边界</summary><p>两杯水量、水温、食盐总量都相同。演示用的速率是假设，不是实验测值；搅拌改变快慢，不改变这组条件下最终可溶的量。三维水面的浅凹示意搅动，不是实测流场；两杯水量始终相同。9 g 是比较用的门槛，不代表全部溶解。三维杯里的粗盐放大显示，只比较剩余固体；晶块的数量和位置是示意，溶入水中的盐不再画成可见颗粒。</p><a href="https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=11">小学科学实验目录第 23 项</a></details></footer>
 <noscript>启用 JavaScript 后可操作。</noscript>
 </main>
 <script src="../exhibits/vendor/three.min.js"></script>

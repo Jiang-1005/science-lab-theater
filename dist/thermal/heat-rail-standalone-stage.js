@@ -15,6 +15,7 @@
     if(!T?.Group||positions?.[0]!==0||positions.at(-1)!==WINDOW_M)return null;
     const COUNT=positions.length,doc=opts.document||root.document;
     const bag=new Set(),shapes=new Map();
+    const localStudio=T.REVISION==='160'&&!!T.DataTexture,lcdFaces=new Set();
     const place=(o,v)=>{if(v)o.position.set(...v);return o;};
     const G=(name,p,v)=>{const o=place(new T.Group(),v);o.name=name;p.add(o);return o;};
     const M=(c,a={})=>{const m=new T.MeshStandardMaterial({color:c,roughness:.43,metalness:.18,...a});bag.add(m);return m;};
@@ -30,21 +31,40 @@
     }
     const B=(n,p,w,h,d,r,m,...v)=>mesh(n,p,rounded(w,h,d,r),m,v);
     const C=(n,p,r,h,m,v,s=28)=>mesh(n,p,new T.CylinderGeometry(r,r,h,s),m,v);
-    const ivory=M(0xf4ebd9,{roughness:.51,metalness:.08}),
-      pewter=M(0xa9b6aa,{roughness:.37,metalness:.43}),
-      brass=M(0xae8154,{roughness:.35,metalness:.38}),
-      dark=M(0x4f6d64,{roughness:.48,metalness:.26}),
-      teal=M(0x7ca694,{roughness:.48,metalness:.28}),
-      sideSlate=M(0x879eaa,{roughness:.46,metalness:.28}),
-      bronze=M(0xb78865,{roughness:.36,metalness:.41}),
-      warmShell=M(0xd2ac81,{roughness:.48,metalness:.17}),
-      rubber=M(0x576e61,{roughness:.72,metalness:.02}),
-      capMask=M(0xb29d70,{roughness:.53,metalness:.24});
+    const ivory=M(0xe3e8ec,{roughness:.34,metalness:.01}),
+      pewter=M(0xbcc9d1,{roughness:.32,metalness:.87}),
+      brass=M(0xe3ab5e,{roughness:.28,metalness:.91}),
+      dark=M(0x233c50,{roughness:.39,metalness:.02}),
+      teal=M(0x0a746e,{roughness:.32,metalness:.04}),
+      sideSlate=M(0x375777,{roughness:.37,metalness:.04}),
+      bronze=M(0xc67848,{roughness:.28,metalness:.91}),
+      warmShell=M(0xc2d0d9,{roughness:.26,metalness:.01}),
+      rubber=M(0x303941,{roughness:.76,metalness:0}),
+      capMask=M(0x546272,{roughness:.37,metalness:.66});
     const metals=Object.freeze({
-      copper:M(0xbc896a,{roughness:.36,metalness:.45}),
-      steel:M(0x889c9d,{roughness:.39,metalness:.53}),
-      aluminum:M(0xc0c9bd,{roughness:.36,metalness:.47})
+      copper:M(0xea9460,{roughness:.25,metalness:.96}),
+      steel:M(0x91a6b8,{roughness:.28,metalness:.96}),
+      aluminum:M(0xd6e2eb,{roughness:.39,metalness:.94})
     });
+    // Linear, tileable brushed finish. Keep all thermal false colour on
+    // its existing unlit, calibrated surfaces. No per-frame texture baking.
+    const brushed=[pewter,brass,bronze,...Object.values(metals)];
+    if(T.DataTexture){
+      const data=new Uint8Array(128*128*4);
+      let seed=8513;
+      const rand=()=>((seed=1664525*seed+1013904223>>>0)/4294967296);
+      for(let y=0;y<128;y++){
+        const cut=rand();
+        for(let x=0;x<128;x++){
+          const k=(y*128+x)*4,v=197+33*cut+24*rand();
+          data[k]=data[k+1]=data[k+2]=v;data[k+3]=255;
+        }
+      }
+      const tex=new T.DataTexture(data,128,128);
+      tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.generateMipmaps=true;tex.magFilter=T.LinearFilter;
+      tex.minFilter=T.LinearMipmapLinearFilter;tex.repeat.set(1,2);tex.needsUpdate=true;bag.add(tex);
+      for(const m of brushed)m.map=tex;
+    }
     const rig=new T.Group();rig.name='heat-rail-rig';
     const base=G('heat-rail-open-bench',rig);
     for(const z of [-2.65,2.65]){
@@ -65,7 +85,7 @@
     for(const z of [-1.78,1.78]){
       B('heat-rail-manifold-lift',manifold,.52,.481,.65,.18,pewter,-1.28,.819,z);
     }
-    B('heat-rail-manifold-ceramic-jacket',manifold,2.59,1.85,5.73,.240,warmShell,-1.326,1.758,0);
+    const jacket=B('heat-rail-manifold-ceramic-jacket',manifold,2.59,1.85,5.73,.240,warmShell,-1.326,1.758,0);
     B('heat-rail-isothermal-contact-face',manifold,.181,1.55,5.52,.079,bronze,-.0905,1.876,0);
     for(const z of [-2.41,2.41]){
       B('heat-rail-source-source-clamp',manifold,.303,1.901,.282,.124,capMask,-1.97,1.752,z);
@@ -73,19 +93,178 @@
     }
     B('heat-rail-source-badge-rest',manifold,1.724,.120,2.09,.055,ivory,-1.27,2.706,.30);
 
+    // Passive fittings only. Batch by finish, under the static frame, never
+    // under an input mesh. Existing moving and contact solids stay intact.
+    function fitHardware(){
+      const batches=new Map(),parts=new Map(),P=new T.Vector3(),N=new T.Vector3(),Z=new T.Vector3(0,0,1);
+      const coat=M(0x435569,{metalness:.08,roughness:.32}),black=M(0x101a23,{metalness:.06,roughness:.76});
+      const face={top:[0,1,0],bottom:[0,-1,0],left:[-1,0,0],rear:[0,0,-1],front:[0,0,1]};
+      const cached=(id,builder)=>{
+        if(!parts.has(id))parts.set(id,builder());
+        return parts.get(id);
+      };
+      function fit(g,mat,x,y,z,side='front',scale=1){
+        if(!batches.has(mat))batches.set(mat,{pos:[],normal:[],uv:[],index:[]});
+        const b=batches.get(mat),base=b.pos.length/3,attr=g.attributes;
+        const rot=new T.Quaternion().setFromUnitVectors(Z,new T.Vector3(...face[side]));
+        for(let i=0;i<attr.position.count;i++){
+          P.fromBufferAttribute(attr.position,i).applyQuaternion(rot).multiplyScalar(scale);
+          N.fromBufferAttribute(attr.normal,i).applyQuaternion(rot);
+          b.pos.push(x+P.x,y+P.y,z+P.z);b.normal.push(N.x,N.y,N.z);b.uv.push(x+P.x+P.z,y+P.y+.25*P.z);
+        }
+        for(let i=0;i<(g.index?.count??attr.position.count);i++)b.index.push(base+(g.index?g.index.getX(i):i));
+      }
+      // The socket is a real recess. Twelve perimeter points transition
+      // onto six flats. Its dark bed sits below the brushed metal rim.
+      function turned(profile){
+        const p=[],indices=[],count=12;
+        profile.forEach(([radius,z,hex],j)=>{
+          for(let i=0;i<count;i++){
+            const a=i*2*Math.PI/count,r=radius*(hex&&i%2 ? .8660254 : 1);
+            p.push(r*Math.cos(a),r*Math.sin(a),z);
+            const k=i+j*count,l=(i+1)%count+j*count;
+            if(j)indices.push(k-count,l-count,l);
+            if(j&&radius)indices.push(k-count,l,k);
+          }
+        });
+        const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(indices);g.computeVertexNormals();return g;
+      }
+      const socket=turned([[1,-.07],[1,.16],[.82,.31],[.41,.31,1],[.41,.05,1]]);
+      const ring=turned([[1.24,-.04],[1.20,.11],[0,.08]]);
+      function fastener(x,y,z,side,r){
+        fit(ring,black,x,y,z,side,r);fit(socket,pewter,x,y,z,side,r);
+      }
+      // Extruded sheet stock with bevels and open ventilation slots.
+      const inset=(shape,x,y,w,h,r)=>{
+        const X=x+w,Y=y+h;
+        shape.moveTo(x+r,y);shape.lineTo(X-r,y);shape.quadraticCurveTo(X,y,X,y+r);
+        shape.lineTo(X,Y-r);shape.quadraticCurveTo(X,Y,X-r,Y);
+        shape.lineTo(x+r,Y);shape.quadraticCurveTo(x,Y,x,Y-r);
+        shape.lineTo(x,y+r);shape.quadraticCurveTo(x,y,x+r,y);return shape;
+      };
+      function panel(w,h,d,r,slots=0){
+        return cached([w,h,d,r,slots].join('/'),()=>{
+          const plate=inset(new T.Shape(),-w/2,-h/2,w,h,r);
+          const pitch=(w-.88)/(slots||1);
+          for(let i=0;i<slots;i++){
+            const dx=(i-(slots-1)/2)*pitch;
+            plate.holes.push(inset(new T.Path(),dx-.05,-h*.29,.10,h*.58,.045));
+          }
+          const bevel=Math.min(d*.24,.012);
+          return new T.ExtrudeGeometry(plate,{depth:d,bevelThickness:bevel,bevelSize:bevel,bevelSegments:1,curveSegments:slots?2:1});
+        });
+      }
+      fit(panel(4.82,1.19,.021,.095),black,-2.623,1.718,0,'left');
+      fit(panel(4.73,1.10,.049,.075,18),coat,-2.65,1.718,0,'left');
+      for(const y of [1.394,2.042])for(const z of [-2.13,2.13])fastener(-2.709,y,z,'left',.081);
+      fit(panel(1.93,1.22,.026,.12),black,-1.33,1.728,-2.864,'rear');
+      fit(panel(1.84,1.13,.045,.085,6),coat,-1.33,1.728,-2.897,'rear');
+      for(const x of [-2.05,-.61])for(const y of [1.36,2.10])fastener(x,y,-2.952,'rear',.068);
+      fit(panel(.166,1.22,.035,.036),coat,-2.314,1.758,2.864);
+      for(const y of [1.284,2.232])fastener(-2.314,y,2.905,'front',.052);
+      fit(panel(4.90,.06,.018,.02),coat,-2.624,2.426,0,'left');
+      for(const x of [-1.932,-.77])for(const z of [-2.41,2.41])fastener(x,2.711,z,'top',.102);
+      fit(panel(1.91,2.26,.050,.10),dark,-1.27,2.680,.30,'top');
+      for(const side of [-1,1]){
+        const z=side*2.65,axis=side>0?'front':'rear';
+        fit(panel(13.65,.079,.022,.025),dark,4.57,.133,z+side*.165,axis);
+        fit(panel(13.60,.094,.014,.019),coat,4.57,.315,z,'top');
+        for(const x of [-2.35,1.25,9.47,11.29]){
+          fastener(x,.333,side*2.39,'top',.069);
+          fastener(x,.328,z,'top',.088);
+        }
+        for(const x of [1.26,9.49]){
+          fit(panel(.501,.887,.086,.061),dark,x,.647,side*BAY_Z,'top');
+          fit(panel(.409,.742,.059,.060),brass,x,1.295,side*BAY_Z,'top');
+        }
+        // Bottom retainers and captive screws lie above the rubber soles.
+        for(const x of [-2.35,-1.28,1.25,9.47,11.29])fastener(x,x===-1.28?.006:.028,side*1.62,'bottom',.095);
+        fit(panel(.485,4.24,.049,.065),coat,-1.22+side*.712,.342,0,'bottom');
+        for(const z of [-1.86,1.86])fastener(-1.22+side*.712,.285,z,'bottom',.087);
+      }
+      for(const x of [-2.35,1.25,9.47,11.29]){
+        fit(panel(.093,4.16,.012,.024),coat,x,.303,0,'top');
+        for(const z of [-2.39,2.39])for(const dz of [-.11,0,.11])
+          fit(cached('tread',()=>new T.BoxGeometry(.367,.053,.013)),black,x,-.192,z+dz,'bottom');
+      }
+      for(const [mat,b] of batches){
+        const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(b.pos,3));
+        g.setAttribute('normal',new T.Float32BufferAttribute(b.normal,3));g.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));g.setIndex(b.index);
+        mesh('heat-rail | stationary fittings',base,g,mat);
+      }
+      for(const g of [...parts.values(),socket,ring])g.dispose();
+    }
+    fitHardware();
+
+    // These local canvases are sources for texture transfers. The optical
+    // gate also reads their actual pixels after the first staged frame.
     function print(name,p,w,h,pixx,pixy,v,angle,existing=null,geometry=null){
       let c,tex;
       if(!existing){
         const surface=doc?.createElement?.('canvas');
         if(surface){
-          surface.width=pixx;surface.height=pixy;c=surface.getContext('2d');
+          surface.width=pixx;surface.height=pixy;c=surface.getContext('2d',{willReadFrequently:true});
           if(c){tex=new T.CanvasTexture(surface);tex.colorSpace=T.SRGBColorSpace;bag.add(tex);}
         }
       }else {tex=existing.tex;c=existing.ctx;}
-      const m=new T.MeshBasicMaterial({map:tex||null,color:tex?0xffffff:0x9aaa97,toneMapped:false});bag.add(m);
+      const glass=localStudio&&tex&&(/-lcd$/.test(name)||name.startsWith('heat-rail-probe-readout-')||name==='heat-rail-manifold-readout');
+      // The optical near view samples material.map.image. Use the real
+      // displayed LCD map for both its emissive digits and the ink test.
+      const m=glass
+        ? new T.MeshStandardMaterial({map:tex,color:0x151515,metalness:0,roughness:.23})
+        : new T.MeshBasicMaterial({map:tex||null,color:tex?0xffffff:0x9aaa97,toneMapped:false});
+      if(glass)lcdFaces.add(m);
+      bag.add(m);
       const o=mesh(name,p,geometry||new T.PlaneGeometry(w,h),m,v);
       if(angle)o.rotation.set(...angle);
       return {node:o,tex,ctx:c,stamp:null};
+    }
+    // UVs on the original solids, to preserve every rear-face and dial hit.
+    // The first texel is unprinted white for the edge and opposite face.
+    function screenPrint(o,width,height,front,draw){
+      const c=doc?.createElement?.('canvas');if(!c)return;
+      c.width=384;c.height=Math.round(384*height/width);
+      const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx?.createLinearGradient||!ctx?.createRadialGradient)return;
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+      draw(ctx,c.width,c.height);
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,12,12);
+      const g=o.geometry.clone(),a=g.attributes;
+      for(let i=0;i<a.position.count;i++){
+        if(a.normal.getZ(i)*front>.94)a.uv.setXY(i,.5+front*a.position.getX(i)/width,.5+a.position.getY(i)/height);
+        else a.uv.setXY(i,.012,.98);
+      }
+      const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;
+      o.geometry=g;o.material=o.material.clone();o.material.map=tex;
+      for(const item of [g,tex,o.material])bag.add(item);
+    }
+    function turnMark(c,w,h){
+      c.fillStyle='#c2cdd7';c.fillRect(27,28,w-54,h-56);
+      c.fillStyle='#ebf2fa';c.fillRect(31,32,w-62,h-64);
+      c.beginPath();c.arc(w/2,h/2,47,.15*Math.PI,1.81*Math.PI);c.strokeStyle='#35506a';c.lineWidth=9;c.stroke();
+      c.beginPath();c.moveTo(246,95);c.lineTo(208,76);c.lineTo(248,54);c.closePath();c.fillStyle='#35506a';c.fill();
+      c.fillRect(59,87,45,5);c.fillRect(59,103,45,5);c.fillRect(280,87,45,5);c.fillRect(280,103,45,5);
+    }
+    function knobFace(c,w,h){
+      const g=c.createLinearGradient(0,0,w,h);
+      g.addColorStop(0,'#939eac');g.addColorStop(.51,'#edf6fa');g.addColorStop(1,'#647680');
+      c.fillStyle=g;c.fillRect(0,0,w,h);
+      c.strokeStyle='#64707e';c.lineWidth=6;
+      c.beginPath();c.arc(w/2,h/2,165,0,2*Math.PI);c.stroke();
+      c.strokeStyle='#ffffff';c.lineWidth=2;
+      c.beginPath();c.arc(w/2,h/2,157,0,2*Math.PI);c.stroke();
+    }
+    function display(c,w,h){
+      const g=c.createLinearGradient(0,0,w*.16,h);
+      g.addColorStop(0,'#091c2b');g.addColorStop(.36,'#183444');g.addColorStop(1,'#0b2131');
+      c.fillStyle=g;c.fillRect(0,0,w,h);c.strokeStyle='#071520';c.lineWidth=6;c.strokeRect(0,0,w,h);
+    }
+    function dialSeat(c,w,h){
+      // Soft occlusion from the actual raised dial. Use its existing centre
+      // and radius on the jacket, with no new plate in the pick path.
+      const x=w*(.5+.20/2.59),y=h*.5,r=.93*w/2.59;
+      const g=c.createRadialGradient(x,y,r*.93,x+6,y+7,r*1.18);
+      g.addColorStop(0,'#697784');g.addColorStop(.42,'#d5dde3');g.addColorStop(1,'#fff');
+      c.fillStyle=g;c.fillRect(0,0,w,h);
     }
     function write(c,s,x,y,size,col,weight=800,align='left',max){
       // Static classroom fonts and older Canvas/Skia parsers accept the standard
@@ -103,10 +282,14 @@
       manifold.userData.bathC=deg;bathBadge.node.userData.bathC=deg;
       if(bathBadge.stamp===deg)return;bathBadge.stamp=deg;
       const c=bathBadge.ctx;if(!c)return;
-      c.fillStyle='#704b36';c.fillRect(0,0,336,390);
-      c.fillStyle='#cfb290';c.fillRect(29,55,278,4);
-      write(c,'恒温端',168,152,61,'#f6eedb',800,'center',270);
-      write(c,deg+' °C',168,281,84,'#fff3d5',850,'center',278);
+      display(c,336,390);
+      c.fillStyle='#ef9958';c.fillRect(22,24,292,10);
+      write(c,'恒温端',168,133,66,'#e7f6fa',800,'center',270);
+      write(c,deg+' °C',168,263,87,'#ffdfb3',850,'center',291);
+      for(let i=0;i<3;i++){
+        const x=132+i*36;c.beginPath();c.moveTo(x,352);c.bezierCurveTo(x-25,336,x+21,324,x,302);
+        c.strokeStyle='#ef9958';c.lineWidth=7;c.stroke();
+      }
       bathBadge.tex.needsUpdate=true;
     }
 
@@ -131,19 +314,22 @@
       const scale=print('heat-rail | calibrated setpoint bezel print',node,1,1,dialPixels,dialPixels,[0,0,.128],null,null,new T.RingGeometry(.455,dialRadius,64));
       if(scale.ctx){
         const c=scale.ctx,R=dialPixels/2;
-        c.fillStyle='#e6e3cd';c.fillRect(0,0,dialPixels,dialPixels);
+        c.fillStyle='#f2f4f5';c.fillRect(0,0,dialPixels,dialPixels);
+        c.strokeStyle='#a8b8c0';c.lineWidth=3;c.beginPath();c.arc(R,R,258,0,Math.PI*2);c.stroke();
+        write(c,'°C',R,489,51,'#253e52',750,'center',100);
         const xy=(r,a)=>[R+Math.sin(a)*r*R/dialRadius,R-Math.cos(a)*r*R/dialRadius];
         for(let deg=40;deg<=80;deg++){
           const a=(deg-60)*Math.PI/30,big=deg%5===0,first=xy(.718,a),last=xy(big ? .617 : .676,a);
-          c.beginPath();c.moveTo(...first);c.lineTo(...last);c.strokeStyle=big?'#344943':'#6c7665';c.lineWidth=big?4:2;c.stroke();
+          c.beginPath();c.moveTo(...first);c.lineTo(...last);c.strokeStyle=big?'#112e44':'#536778';c.lineWidth=big?4:2;c.stroke();
         }
         // Taller condensed numbers on the same supported print band. Keep
         // every calibrated tick and the original knob and materials intact.
-        for(const d of [40,60,80]){const p=xy(.805,(d-60)*Math.PI/30);write(c,''+d,p[0],p[1]+34*7/19,34,'#31463e',800,'center',30);}
+        for(const d of [40,60,80]){const p=xy(.805,(d-60)*Math.PI/30);write(c,''+d,p[0],p[1]+34*7/19,34,'#112e44',800,'center',30);}
         scale.tex.needsUpdate=true;
       }
       const wheel=G('heat-rail | rotating setpoint wheel',node);wheel.position.z=.358;
-      lathe('heat-rail | fluted thermoset knob',wheel,[[0,-.158],[.388,-.158],[.468,-.132],[.506,-.075],[.514,.141],[.488,.188],[.455,.213],[0,.213]],dark,64);
+      const knob=lathe('heat-rail | fluted thermoset knob',wheel,[[0,-.158],[.388,-.158],[.468,-.132],[.506,-.075],[.514,.141],[.488,.188],[.455,.213],[0,.213]],dark,64);
+      screenPrint(knob,1.03,1.03,1,knobFace);
       const verts=[],tris=[]; // one rounded rubber grip with real raised axial fluting
       const rings=[[-.077,.494],[-.047,.520],[.116,.520],[.147,.496]],N=96;
       for(const [z,r] of rings)for(let j=0;j<=N;j++){const a=j*2*Math.PI/N,rr=r+(1-Math.cos(24*a))*.016;verts.push(Math.cos(a)*rr,Math.sin(a)*rr,z);}
@@ -208,8 +394,8 @@
       const cap=C('heat-rail-stopwatch-button-start',button,.186,.060,teal,[0,0,.076],48);cap.rotation.x=Math.PI/2;
       const glyph=print('heat-rail-stopwatch-button-inscription',button,.255,.255,102,102,[0,0,.107]);
       if(glyph.ctx){
-        const c=glyph.ctx;c.fillStyle='#7ca694';c.fillRect(0,0,102,102);
-        c.fillStyle='#213c34';c.beginPath();c.moveTo(13,22);c.lineTo(51,51);c.lineTo(13,80);c.closePath();c.fill();
+        const c=glyph.ctx;c.fillStyle='#0e796e';c.fillRect(0,0,102,102);
+        c.fillStyle='#ffffff';c.beginPath();c.moveTo(13,22);c.lineTo(51,51);c.lineTo(13,80);c.closePath();c.fill();
         c.fillRect(61,24,9,54);c.fillRect(80,24,9,54);glyph.tex.needsUpdate=true;
       }
       // Detachable memory wing on the same timer. Its socket seats into the left
@@ -225,13 +411,13 @@
       const stem=C('heat-rail-lap-axle',lap,.141,.094,pewter,[0,0,.019],32);stem.rotation.x=Math.PI/2;
       const key=C('heat-rail-lap-key',lap,.186,.060,warmShell,[0,0,.076],48);key.rotation.x=Math.PI/2;
       const mk=print('heat-rail-lap-M-inscription',lap,.248,.248,128,128,[0,0,.107]);
-      if(mk.ctx){mk.ctx.fillStyle='#d2ac81';mk.ctx.fillRect(0,0,128,128);
-        write(mk.ctx,'M',64,100,95,'#352918',850,'center',106);mk.tex.needsUpdate=true;}
+      if(mk.ctx){mk.ctx.fillStyle='#d7e0e7';mk.ctx.fillRect(0,0,128,128);
+        write(mk.ctx,'M',64,100,95,'#142d43',850,'center',106);mk.tex.needsUpdate=true;}
       function memory(r){
         if(mem.stamp===r)return;mem.stamp=r;
         const d=mem.node.userData;d.held=!!r;d.timeSec=r?.time??null;d.a=r?.a??null;d.b=r?.b??null;
         if(!mem.ctx)return;
-        const c=mem.ctx;c.fillStyle='#293b31';c.fillRect(0,0,496,178);
+        const c=mem.ctx;display(c,496,178);
         // Enlarge the two existing held-value lines within this same physical LCD.
         // The authored max widths retain the full digits and units.
         write(c,r?'M  '+r.clock+' s':'M   —',14,68,r?78:62,'#f6e5ba',850,'left',465);
@@ -245,8 +431,7 @@
         Object.assign(lcd.node.userData,{timeSec:frame.t,clockText:value,running:active,limitSec:q.limitSec,mode});
         button.userData.complete=frame.t>=q.limitSec;
         const key=[value,mode].join('|');if(lcd.stamp===key||!lcd.ctx)return; lcd.stamp=key;
-        const c=lcd.ctx;c.fillStyle='#202f28';c.fillRect(0,0,504,163);
-        c.fillStyle='#304b41';c.fillRect(6,6,492,151);
+        const c=lcd.ctx;display(c,504,163);
         write(c,mode,24,39,29,'#d6e8d8',750,'left',450);
         write(c,value,24,128,94,'#eef8df',850,'left',382);
         write(c,'s',480,126,58,'#e1eac7',760,'right',78);lcd.tex.needsUpdate=true;
@@ -256,6 +441,7 @@
     const clock=opts.standaloneClock===true?makeClock():null;
 
 
+    screenPrint(jacket,2.59,1.85,1,dialSeat);
     const ruler=G('heat-rail-shared-ruler',rig),riders={};
     if(opts.nativeRulerNearFace===true){
       // In the low, native front eye the old central insert was wholly
@@ -322,34 +508,34 @@
           }
           c.stroke();
         };
-        c.fillStyle='#e6eade';c.fillRect(0,0,880,160);
-        c.fillStyle='#d6dfd1';c.fillRect(0,0,880,47);
+        c.fillStyle='#f3f7f9';c.fillRect(0,0,880,160);
+        c.fillStyle='#d7e1ea';c.fillRect(0,0,880,47);
         // Half-centimetres match the existing detents. Short witness marks
         // on the opposite rim keep A readable independently of B.
         if(fascia){
           scale.tex.anisotropy=4;
-          c.fillStyle='#b4c8bc';
+          c.fillStyle='#b3c4ce';
           for(let i=1;i<44;i++){
             const x=i*20;
             // Stay clear of the engraved numbers and the cm inscription.
             if(x>30&&(x<90||x>135)&&Math.abs(x-Math.round(x/200)*200)>30&&x<828)
               c.fillRect(x-1,8,2,148);
           }
-          c.fillStyle='#345951';
+          c.fillStyle='#1d3447';
           for(let i=1;i<44;i+=2)c.fillRect(i*20-1.5,0,3,16);
           for(let i=0;i<=44;i++)c.fillRect(i*20-1.5,i%2?153:149,3,i%2?7:11);
         }
         for(let cm=0;cm<=22;cm++){
           const px=cm/22*880,major=cm%5===0||cm===22;
-          c.fillStyle='#345951';const stroke=fascia?(major?5:4):major?3:2;
+          c.fillStyle='#1d3447';const stroke=fascia?(major?5:4):major?3:2;
           c.fillRect(px-stroke*.5,0,stroke,major?44:fascia?29:cm%2===0?26:15);
           if(major){
             const n=String(cm),glyphWidth=fascia&&cm>=20?18:22,span=n.length*glyphWidth+(n.length-1)*6;
             const left=cm===0?9:cm===22?873-span:px-span*.5-(cm===20?4:0);
-            engraving(n,left,53,glyphWidth,91,6,6,'#24483e');
+            engraving(n,left,53,glyphWidth,91,6,6,'#162d40');
           }
         }
-        engraving('cm',94,91,16,53,6,5,'#3a5f54');
+        engraving('cm',94,91,16,53,6,5,'#314c62');
         scale.tex.needsUpdate=true;
       }
     }else{
@@ -509,6 +695,7 @@
       B('heat-rail-probe-meter-side-trim',head,1.292,.647,.084,.118,laneTone,0,0,.155);
       const gauge=print('heat-rail-probe-readout-'+id,head,1.201,.550,370,172,[0,0,.200]);
       gauge.node.userData.id=id;
+      screenPrint(body,1.38,.732,-1,turnMark);
 
       const tag=G('heat-rail-identification-plate-'+id,n,[10.296,2.117,.779]);
       // Extend only the back of the letter holder to seat on the rail flank.
@@ -562,28 +749,32 @@
         }
         const names={copper:['铜','Cu'],aluminum:['铝','Al'],steel:['钢','Steel']};
         let last=null;
-        function sync(material,playing){
+        function sync(material,playing,drag){
           const iso=names[material];if(!iso)return;
-          const next=material+'|'+playing;if(last===next)return;last=next;
+          // Mark the two printed key faces without moving the mechanism
+          // or changing the coupon material before a valid release.
+          const hint=playing||!drag?'':id===drag.from?'from':id===drag.target?'over':'to';
+          const next=material+'|'+playing+'|'+hint;if(last===next)return;last=next;
           for(const {rocker,plate,coupon} of faces){
             coupon.material=metals[material];coupon.userData.materialId=material;
             Object.assign(rocker.userData,{lane:id,materialId:material,enabled:!playing});
             Object.assign(plate.node.userData,{lane:id,materialId:material,text:iso[0]+' '+iso[1],enabled:!playing});
             if(!plate.ctx)continue;
-            const c=plate.ctx;c.fillStyle=playing?'#466159':'#eaf4e5';c.fillRect(0,0,320,178);
+            const c=plate.ctx;c.fillStyle=playing?'#344860':hint==='over'?'#96e4cf':hint==='from'?'#ffe0a2':'#f2f6f8';c.fillRect(0,0,320,178);
             // Keep Latin material IDs and the action visible even on a
             // system that has no CJK glyphs. A dedicated family order also
             // avoids the generic UI font silently dropping Chinese letters.
-            const titleInk=playing?'#f4efdb':'#204b40',actionInk=playing?'#f5e8c8':'#3d6657';
+            const titleInk=playing?'#f4efdb':'#132f45',actionInk=playing?'#f5e8c8':'#2b5365';
             const inscription=(s,x,y,n,color)=>{
               c.font='700 '+n+'px "Noto Sans CJK SC","Microsoft YaHei","PingFang SC","Noto Sans CJK JP",sans-serif';
               c.textAlign='center';c.textBaseline='alphabetic';c.fillStyle=color;c.fillText(s,x,y,n*2.5);
             };
             inscription(iso[0],66,81,69,titleInk);
             write(c,iso[1],194,81,iso[1]==='Steel'?57:71,titleInk,860,'center',206);
-            c.fillStyle=playing?'#77938a':'#9bbfa8';c.fillRect(17,101,286,2);
-            inscription(playing?'暂停':'换材',85,156,43,actionInk);
-            write(c,playing?'PAUSE':'SWAP',218,155,37,actionInk,800,'center',174);
+            c.fillStyle=playing?'#8aa6b6':'#9bafb8';c.fillRect(17,101,286,2);
+            c.fillStyle=playing?'#91a1ad':id==='A'?'#0c756d':'#305e86';c.fillRect(0,0,320,6);
+            inscription(playing?'暂停':hint==='from'?'拖动':hint==='over'?'松开':hint?'目标':'换材',85,156,43,actionInk);
+            write(c,playing?'PAUSE':hint==='from'?'DRAG':hint==='over'?'DROP':hint?'HERE':'SWAP',218,155,37,actionInk,800,'center',174);
             plate.tex.needsUpdate=true;
           }
         }
@@ -591,8 +782,8 @@
       }
       return {id,n,bar,p,pin,gauge,top,body,swivel,selector,inkTone,lastPixels:null,lastProfile:null,lastColor:null,lastColdStart:null};
     }
-    const a=lane('A', BAY_Z,teal,'#27584f');
-    const b=lane('B',-BAY_Z,sideSlate,'#39565f');
+    const a=lane('A', BAY_Z,teal,'#00675e');
+    const b=lane('B',-BAY_Z,sideSlate,'#28557c');
 
     function updateProfile(side,profile,color,coldStart){
       if(side.lastProfile===profile&&side.lastColor===color&&side.lastColdStart===coldStart)return;
@@ -616,7 +807,7 @@
       Object.assign(node.userData,{tempC:f.tempC,status:f.status,xM:f.xM});
       updateProfile(side,f.profile,color,coldStart);
       if(g.stamp===value||!g.ctx)return;
-      g.stamp=value;const c=g.ctx;c.fillStyle='#203b35';c.fillRect(0,0,370,172);
+      g.stamp=value;const c=g.ctx;display(c,370,172);
       c.fillStyle=side.inkTone;c.fillRect(5,5,85,162);
       write(c,side.id,47,124,105,'#f7f3db',890,'center',70);
       if(value.startsWith('＜')){
@@ -650,6 +841,22 @@
       updateProbe(a,frame.a,q.params.materialA,c,read.a,coldStart);updateProbe(b,frame.b,q.params.materialB,c,read.b,coldStart);
       return true;
     }
+    // Keep one lit program for painted parts, brushed stock and laminated LCDs.
+    // A shared 1x1 neutral map avoids a new program for plain solids. The
+    // original unlit thermal surfaces and their texture coordinates stay out.
+    if(localStudio){
+      const white=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);
+      white.needsUpdate=true;bag.add(white);
+      for(const m of bag)if(m.isMeshStandardMaterial){
+        const finish=lcdFaces.has(m) ? 2 : m.map ? 1 : 0;
+        if(!m.map)m.map=white;
+        studioCards(m,finish);
+      }
+      lcdFaces.clear();
+    }
+    // Built only after all geometry edits. The r160 mesh raycaster then
+    // rejects local box misses before testing the same original triangles.
+    for(const g of bag)if(g.isBufferGeometry&&!g.boundingBox)g.computeBoundingBox();
     const anchors=Object.freeze({A:a.p,B:b.p,'readout-A':a.gauge.node,'readout-B':b.gauge.node,
       'contact-A':a.pin,'contact-B':b.pin,boundary:bathBadge.node});
     const probeRoots=Object.freeze({A:a.p,B:b.p});
@@ -662,11 +869,142 @@
       ...(a.swivel?{meters:Object.freeze({A:{body:a.body,swivel:a.swivel},B:{body:b.body,swivel:b.swivel}})}:{})});
   }
 
+  // This local r160 stage uses a single orthographic camera. For fixed
+  // metalness and roughness, the lighting response is affine in the
+  // surface texel. Evaluate its two coefficients at vertices, including
+  // the view-dependent studio cards. Sample the real maps at fragments.
+  // This interpolates highlights on curved parts. It does not bake a view.
+  const benchVertex=`
+      #include <common>
+      #include <bsdfs>
+      #include <lights_pars_begin>
+      #include <lights_physical_pars_fragment>
+      uniform vec3 diffuse;
+      uniform mat3 mapTransform;
+      uniform float benchMode,metalness,roughness;
+      varying vec3 vBias,vScale;
+      varying vec2 vBenchUv;
+      void main(){
+        vec3 N=normalize(normalMatrix*normal);
+        vec3 eye=vec3(0.,0.,1.);
+        vec3 irr=ambientLightColor;
+        #if NUM_HEMI_LIGHTS > 0
+          irr+=getHemisphereLightIrradiance(hemisphereLights[0],N);
+        #endif
+        vec3 slope=vec3(0.),bias=vec3(0.);
+        float alpha=roughness*roughness;
+        #if NUM_DIR_LIGHTS > 0
+        for(int i=0;i<NUM_DIR_LIGHTS;i++){
+          vec3 l=directionalLights[i].direction;
+          vec3 h=normalize(l+eye);
+          float nl=saturate(dot(N,l)),nv=saturate(N.z),nh=saturate(dot(N,h));
+          float f=F_Schlick(0.,1.,saturate(h.z));
+          vec3 e=nl*directionalLights[i].color;
+          vec3 spec=e*(V_GGX_SmithCorrelated(alpha,nl,nv)*D_GGX(alpha,nh));
+          irr+=e;
+          slope+=spec*(1.-f);
+          bias+=spec*f;
+        }
+        #endif
+        if(benchMode>0.){
+          vec3 r = inverseTransformDirection(reflect(-eye, N), viewMatrix);
+          vec3 bench = (modelMatrix*vec4(position,1.)).xyz - vec3(4.5,1.5,0.);
+          r = normalize(r + bench * .043);
+          float w = .045 + roughness * .56;
+          float sky = smoothstep(.48-w,.48+w,r.y);
+          float floorLight = 1.-smoothstep(-.24-w,-.24+w,r.y);
+          float ceiling = smoothstep(.83-w,.83+w,r.y);
+          float key = (1.-smoothstep(.17-w,.17+w,abs(r.x+.39))) * smoothstep(.26,.55,r.z);
+          float rim = (1.-smoothstep(.12-w,.12+w,abs(r.z+.55))) * smoothstep(.37,.68,r.x);
+          float strip = (1.-smoothstep(.13-w,.13+w,abs(r.y-.43))) * smoothstep(.18,.59,-r.z);
+          float panel = 1.-smoothstep(.11-w,.11+w,abs(r.x-.22));
+          vec3 studio = vec3(.35 + .26*sky + .22*floorLight + 1.53*ceiling);
+          studio *= 1.-.48*panel*smoothstep(.25,.56,r.z);
+          studio += (vec3(2.4,2.25,2.15)*key + vec3(2.2,2.56,2.86)*(rim+strip))*(1.-roughness);
+          vec2 brdf=DFGApprox(N,eye,roughness);
+          slope+=studio*brdf.x;
+          bias+=studio*brdf.y;
+        }
+        float lcd=step(1.5,benchMode);
+        vec3 tint=diffuse*((1.-metalness)*RECIPROCAL_PI*irr+metalness*slope);
+        vBias=bias+.04*(1.-metalness)*slope+lcd*tint;
+        vScale=mix(tint,vec3(.86),lcd);
+        vBenchUv=(mapTransform*vec3(uv,1.)).xy;
+        gl_Position=projectionMatrix*(modelViewMatrix*vec4(position,1.));
+      }
+    `;
+  const benchFragment=`
+      uniform sampler2D map;
+      uniform float benchMode;
+      varying vec3 vBias,vScale;
+      varying vec2 vBenchUv;
+      void main(){
+        vec3 lit=vBias+vScale*texture2D(map,vBenchUv).rgb;
+        gl_FragColor=vec4(lit,1.);
+        if(benchMode<2.){
+          #include <tonemapping_fragment>
+        }
+        #include <colorspace_fragment>
+      }
+    `;
+  function studioCards(m,finish){
+    m.onBeforeCompile=shader=>{
+      shader.uniforms.benchMode={value:finish};
+      shader.vertexShader=benchVertex;
+      shader.fragmentShader=benchFragment;
+    };
+  }
+
+  function lightBench(T,doc,scene){
+    const sheet=(w,h,draw)=>{
+      const c=doc?.createElement?.('canvas');if(!c)return null;
+      c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx?.fillRect)return null;
+      draw(ctx);const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex;
+    };
+    scene.background=new T.Color(0xeaf0f5);
+    scene.add(new T.HemisphereLight(0xf7fbff,0xb2bfce,1.87));
+    for(const [color,power,x,y,z] of [[0xfff3e7,1.7,-5,10,7],[0xddeaff,.90,6,4,-7],[0xe5edf4,.36,0,-6,4]]){
+      const light=new T.DirectionalLight(color,power);light.position.set(x,y,z);scene.add(light);
+    }
+    // Static open frame. The long shadows lift with each part's clearance;
+    // the short ones actually join all eight soles. No mobile probe is baked.
+    const floor=sheet(640,320,c=>{
+      const stamp=(x,z,w,d,blur,alpha)=>{
+        c.shadowColor='rgba(15,33,49,'+alpha+')';c.shadowBlur=blur*32;
+        c.shadowOffsetX=1024;c.fillStyle='#000';
+        c.fillRect(320+32*(x-4.5-w/2)-1024,160+32*(z-d/2),w*32,d*32);
+      };
+      stamp(4.85,-.28,14.5,5.3,1.1,.12);stamp(-.93,-.24,2.7,5.48,.63,.27);
+      for(const side of [-1,1]){
+        stamp(4.62,side*2.65-.06,14.1,.36,.25,.36);
+        stamp(5.88,side*BAY_Z-.45,10.94,1.22,1.15,.19);
+        for(const x of [-2.35,1.25,9.47,11.29]){
+          stamp(x,side*2.39,.50,.44,.19,.38);stamp(x,side*2.39,.445,.368,.053,.86);
+        }
+      }
+      for(const x of [-2.35,-1.28,1.25,9.47,11.29])stamp(x+.056,-.055,.39,5.25,.25,.32);
+      stamp(5.61,3.79,11,.41,.36,.30);stamp(5.6,2.97,4.1,.53,.37,.31);
+    });
+    let shadow;
+    if(floor){
+      shadow=new T.Mesh(new T.PlaneGeometry(20,10),new T.MeshBasicMaterial({map:floor,transparent:true,depthWrite:false,toneMapped:false}));
+      shadow.name='heat-rail-soft-shadow';shadow.position.set(4.5,-.199,0);shadow.rotation.x=-Math.PI/2;shadow.renderOrder=-10;scene.add(shadow);
+    }
+    return {shadow,dispose(){
+      floor?.dispose();
+      if(shadow){shadow.material.dispose();shadow.geometry.dispose();}
+    }};
+  }
+
   function createStage(canvas,opts={}){
     const T=opts.THREE||root.THREE,positions=opts.positions||root.HeatRailCore?.POSITIONS;
     if(!T?.WebGLRenderer||!canvas?.getBoundingClientRect||positions?.[0]!==0||positions.at(-1)!==WINDOW_M)return null;
     let renderer;
-    try{renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'default'});}
+    // Restrict retention to the small touch bench. An ordinary WebGL
+    // drawing buffer may be cleared as soon as the compositor takes it.
+    const retain=T.REVISION==='160'&&canvas.clientWidth>0&&canvas.clientWidth<=420&&
+      root.matchMedia?.('(pointer: coarse)').matches===true;
+    try{renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'default',preserveDrawingBuffer:retain});}
     catch(e){opts.onError?.(e);return null;}
     const doc=canvas.ownerDocument||root.document;
     let apparatus;
@@ -674,28 +1012,10 @@
     catch(e){renderer.dispose?.();throw e;}
     if(!apparatus){renderer.dispose?.();return null;}
     const {root:rig,anchors,probeRoots}=apparatus;
-    renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.11;
-    const scene=new T.Scene();scene.name='heat-rail-scene';scene.background=new T.Color(0xf5faef);
+    renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.84;
+    const scene=new T.Scene();scene.name='heat-rail-scene';
     const camera=new T.OrthographicCamera(-10,10,6,-6,.1,165);camera.name='heat-rail-camera';
-    scene.add(new T.HemisphereLight(0xfff9e8,0xb3cbbd,2.06));
-    for(const [c,k,x,y,z] of [[0xfff1d3,2.55,-6,12,8],[0xe5f8ff,1.20,8,7,-7],[0xe2f8ed,.49,0,-7,4]]){
-      const l=new T.DirectionalLight(c,k);l.position.set(x,y,z);scene.add(l);
-    }
-    scene.add(rig);
-    let shadow;
-    const paper=doc?.createElement?.('canvas');
-    if(paper){
-      paper.width=paper.height=128;const c=paper.getContext('2d');
-      if(c?.createRadialGradient){
-        const g=c.createRadialGradient(64,64,4,64,64,63);
-        g.addColorStop(0,'rgba(47,67,49,.22)');g.addColorStop(.71,'rgba(52,70,53,.09)');g.addColorStop(1,'rgba(50,69,51,0)');
-        c.fillStyle=g;c.fillRect(0,0,128,128);
-        const tex=new T.CanvasTexture(paper);tex.colorSpace=T.SRGBColorSpace;
-        const mat=new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false});
-        shadow=new T.Mesh(new T.PlaneGeometry(16.6,7.43),mat);shadow.name='heat-rail-soft-shadow';
-        shadow.position.set(4.55,-.205,0);shadow.rotation.x=-Math.PI/2;shadow.renderOrder=-10;scene.add(shadow);
-      }
-    }
+    const studio=lightBench(T,doc,scene),shadow=studio.shadow;scene.add(rig);
     const target=new T.Vector3(4.49,1.49,.03),corners=[];
     for(const x of [-2.64,11.73])for(const y of [-.196,3.18])for(const z of [-2.88,4.14])corners.push(new T.Vector3(x,y,z));
     const state={ready:false,contextLost:false,frameTime:null,presentationBlocked:false,probeFocusAvailable:false,bathFocusAvailable:false};
@@ -1074,7 +1394,62 @@
         !frameSize||r.width!==frameSize[0]||r.height!==frameSize[1]){invalidate();return null;}
       return r;
     }
+    // Only successive, stationary-camera clamp samples can reuse pixels.
+    // Compare actual geometry transforms, including both moving ruler riders.
+    // The first drag sample, a new surface, changed textures and all other
+    // interactions take the complete draw path. Never defer a measurement.
+    function draw(r,gl,previous,moving){
+      if(!retain||!moving||r.width>420||gl.getContextAttributes?.()?.preserveDrawingBuffer!==true){
+        renderer.render(scene,camera);return null;
+      }
+      const view=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      const stamp={view,meshes:new Map(),dpi:renderer.getPixelRatio(),w:r.width,h:r.height};
+      const last=previous?.drag;
+      let reuse=last&&view.equals(last.view)&&stamp.dpi===last.dpi&&r.width===last.w&&r.height===last.h&&
+        previous.gl===gl&&previous.buffer.every((n,i)=>n===buffer(gl)[i])&&
+        previous.frame===renderer.info.render.frame;
+      const area=new T.Box3(),local=new T.Matrix4();
+      scene.traverseVisible(o=>{
+        if(!o.isMesh)return;
+        const prev=last?.meshes.get(o),world=o.matrixWorld,mat=o.material;
+        if(!prev||prev.mat!==mat||prev.tex!==mat.map?.version)reuse=false;
+        if(reuse&&prev.world.equals(world)){stamp.meshes.set(o,prev);return;}
+        const geo=o.geometry;
+        if(!geo.boundingBox)geo.computeBoundingBox();
+        const box=geo.boundingBox.clone().applyMatrix4(local.multiplyMatrices(view,world));
+        if(reuse)area.union(prev.box).union(box);
+        stamp.meshes.set(o,{mat,tex:mat.map?.version,world:world.clone(),box});
+      });
+      if(!reuse||last.meshes.size!==stamp.meshes.size||area.isEmpty()){
+        renderer.render(scene,camera);return stamp;
+      }
+      // Expand beyond pixel rounding and MSAA coverage. Keep all intersecting
+      // geometry, including foreground occluders, using the same depth test.
+      const w=r.width,h=r.height;
+      area.min.x-=8/w;area.max.x+=8/w;area.min.y-=8/h;area.max.y+=8/h;
+      const x=Math.floor((area.min.x+1)*w/2),y=Math.floor((area.min.y+1)*h/2);
+      const dx=Math.ceil((area.max.x+1)*w/2)-x,dy=Math.ceil((area.max.y+1)*h/2)-y;
+      if(!(dx>0&&dy>0&&dx*dy<w*h*.5)){renderer.render(scene,camera);return stamp;}
+      // Culling must cover the rounded physical scissor, including its
+      // outermost samples at fractional CSS sizes and pixel ratios.
+      area.min.x-=6/w;area.max.x+=6/w;area.min.y-=6/h;area.max.y+=6/h;
+      const hidden=[];
+      try{
+        for(const [o,{box}] of stamp.meshes){
+          if(box.max.x<area.min.x||box.min.x>area.max.x||box.max.y<area.min.y||box.min.y>area.max.y){
+            hidden.push([o,o.layers.mask]);o.layers.mask=0;
+          }
+        }
+        renderer.setScissor(x,y,dx,dy);renderer.setScissorTest(true);
+        renderer.render(scene,camera);
+      }finally{
+        for(const [o,mask] of hidden)o.layers.mask=mask;
+        renderer.setScissorTest(false);
+      }
+      return stamp;
+    }
     function render(q,frame,cameraState=FRONT_VIEW){
+      const previous=submitted;
       invalidate();state.presentationBlocked=false;
       const gl=renderer.getContext?.();
       if(dead)return false;
@@ -1083,17 +1458,18 @@
       if(!Number.isFinite(r.width+r.height)||r.width<30||r.height<30)return apparatus.accepts(q,frame);
       if(!apparatus.update(q,frame))return false;
       apparatus.clock?.sync(q,frame,cameraState);
-      for(const id of ['A','B'])apparatus.materialKeys?.[id]?.sync(q.params['material'+id],cameraState.clockRunning===true);
+      for(const id of ['A','B'])apparatus.materialKeys?.[id]?.sync(q.params['material'+id],cameraState.clockRunning===true,cameraState.couponDrag);
       if(cameraState.probeFocus&&!focusUsable(cameraState.probeFocus,q))orient(r,{...cameraState,probeFocus:null});else orient(r,cameraState);
       if(!contextReady(gl)||!sameContext(renderer.getContext?.(),gl))return refuse();
       const before=renderer.info?.render?.frame;
-      scene.updateMatrixWorld(true);renderer.render(scene,camera);
+      scene.updateMatrixWorld(true);
+      const drag=draw(r,gl,previous,cameraState.movingProbe===true&&frame.t===0);
       const after=renderer.info?.render?.frame,box=canvas.getBoundingClientRect();
       if(!sameContext(renderer.getContext?.(),gl)||!contextReady(gl)||!box||
         box.width!==r.width||box.height!==r.height||
         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before)||
         state.clockFocused&&!clockTriangles())return refuse();
-      submitted={gl,frame:after,buffer:buffer(gl),solution:q};
+      submitted={gl,frame:after,buffer:buffer(gl),solution:q,drag};
       frameSize=[r.width,r.height];drawn=state.ready=true;state.contextLost=false;state.frameTime=frame.t;
       state.probeFocusAvailable=focusPossible(q,r)||focusPossible(q,r,'A');
       state.bathFocusAvailable=!!bathNearToken(r);
@@ -1179,7 +1555,7 @@
       if(dead)return;dead=true;invalidate();
       canvas.removeEventListener?.('webglcontextlost',lose);canvas.removeEventListener?.('webglcontextrestored',recover);
       apparatus.dispose();
-      if(shadow){shadow.material.map.dispose();shadow.material.dispose();shadow.geometry.dispose();}
+      studio.dispose();
       renderer.dispose?.();
     }
     return Object.freeze({render,project,grabProbe,pickControls,turnMetersToEye,presentedRect,canProbeFocus,makeProbeFocus,focusUsable,clockFaceAt,makeClockFocus,makeMaterialFocus,clockFocusUsable,hasLostContext,dispose,get stageState(){return Object.freeze({...state});}});

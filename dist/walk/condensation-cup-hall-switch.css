@@ -13,7 +13,7 @@
 .cold-hall-range{display:grid;grid-template-columns:auto 1fr;min-inline-size:0;align-items:center;min-height:43px}.cold-hall-range output{justify-self:end;white-space:nowrap}.cold-hall-range input{grid-column:1/-1;box-sizing:border-box;min-width:0;width:100%;height:30px;margin:0;accent-color:#245b4e;touch-action:pan-y}
 .cold-hall-range input:disabled{opacity:.5}.cold-hall-range input:focus-visible,.cold-hall-actions button:focus-visible,.condensation-cup-parameters summary:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
 .cold-hall-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:2px 0;color:#355d4d}.cold-hall-results output{min-inline-size:0;overflow-wrap:anywhere;line-height:1.2}.cold-hall-results output[data-state=droplets]{color:#185e70}
-.cold-hall-actions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}.cold-hall-actions button{min-inline-size:0;min-height:44px;padding:2px 1px;border:1px solid #adc1b7;border-radius:.35rem;background:#fff;color:#194c40;font:inherit;font-size:10px;line-height:1.2;touch-action:manipulation;white-space:normal}.cold-hall-actions button:disabled{background:#e6ece8;color:#65766b}
+.cold-hall-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.cold-hall-actions button{min-inline-size:0;min-height:44px;padding:2px 1px;border:1px solid #adc1b7;border-radius:.35rem;background:#fff;color:#194c40;font:inherit;font-size:10px;line-height:1.2;touch-action:manipulation;white-space:normal}.cold-hall-actions button:disabled{background:#e6ece8;color:#65766b}
 .condensation-cup-parameters details{margin:2px 0 0;font-size:10px;color:#435e53}.condensation-cup-parameters summary{cursor:pointer;min-height:16px;line-height:16px}
 @media(max-width:650px),(pointer:coarse){
  #live-bench-anchor:has(>.condensation-cup-parameters:not([hidden])){bottom:60px;left:50%}
@@ -52,7 +52,7 @@ main:has(>.live-bench-anchor>.condensation-cup-near-bar.is-near)>.keys,main:has(
 main:has(>#live-bench-anchor>.condensation-cup-near-bar.is-near) .movement{visibility:hidden!important}
 /* Save a virtual modeled comparison in the existing actions row. History is
  * explicitly disclosed and scroll-contained; no silent auto-save or eviction. */
-.cold-hall-actions{grid-template-columns:repeat(6,minmax(0,1fr))}
+.cold-hall-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
 .cold-hall-heading{padding-right:205px}
 .condensation-cup-parameters #cold-hall-onset>summary{left:105px;min-width:48px;padding:0 2px}
 .condensation-cup-parameters #cold-hall-records>summary{left:160px;min-width:44px;padding:0 2px}

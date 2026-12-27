@@ -43,7 +43,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  try{
  model=donor.buildApparatus(T,{parent:carrier,document:d});
  if(!model)return reject();
- let q=core.evaluateLeaf(core.DEFAULT_LIGHT),inspection=false,active=false,parked=false,near=false,nearImage=false,receipt=null,pending=null,held=null,pinch=null,editLease=null,afterRelease=null,disposed=false;
+ let q=core.evaluateLeaf(core.DEFAULT_LIGHT),inspection=false,active=false,parked=false,near=false,nearImage=false,receipt=null,pending=null,held=null,pinch=null,twist=null,editLease=null,afterRelease=null,disposed=false;
  let angle={yaw:-.26,pitch:.72},viewName='front',zoom=1,notice='';
  if(!q?.ok||!model.applySolution(q,false))return reject();
  const anchor=new T.Object3D();anchor.name='leaf-light | original lesson observation anchor';anchor.position.set(0,.92,0);carrier.add(anchor);
@@ -294,22 +294,27 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  const connected=(x,y)=>!!x&&!!y&&((x===station&&[...peers,station].includes(y))||(y===station&&peers.includes(x)));
  const tripOwns=(x,y)=>connected(x,y)||(peers.includes(x)&&peers.includes(y)&&x!==y);
  function healthy(x,y){return tripOwns(x,y)&&mounted(x)&&mounted(y)&&x.door===door&&y.door===door&&door.rects.includes(footprint);}
- // Install one independent fourth bench hull without rewriting the original
- // pair, via or leaf owner. All three existing peers share the same new
- // immutable collider reference, and a failed later installation reverses it.
- function extendHull(rect,extra){
-  if(disposed||extension||!extra?.anchor||extra.door!==door||scene.getObjectById(extra.anchor.id)!==extra.anchor||
-     ![...peers,station].every(r=>mounted(r))||!finite(rect?.minX,rect?.maxX,rect?.minZ,rect?.maxZ)||rect.minX>=rect.maxX||rect.minZ>=rect.maxZ||
+ // The original fourth bench owns its lease. Only that lease can append
+ // one fifth real station; release must remain LIFO and never replace a
+ // foreign door. Every installed station sees the same immutable hull.
+ function addHull(rect,extra,previous){
+  const members=previous?previous.members:[...peers,station];
+  if(disposed||extension!==previous||previous?.previous||!extra?.anchor||members.includes(extra)||extra.door!==door||
+     scene.getObjectById(extra.anchor.id)!==extra.anchor||
+     ![...peers,station].every(r=>mounted(r))||!members.every(r=>r.door===door&&scene.getObjectById(r.anchor?.id)===r.anchor)||
+     !finite(rect?.minX,rect?.maxX,rect?.minZ,rect?.maxZ)||rect.minX>=rect.maxX||rect.minZ>=rect.maxZ||
      door.rects.some(r=>rect.minX<r.maxX&&rect.maxX>r.minX&&rect.minZ<r.maxZ&&rect.maxZ>r.minZ))return null;
   const prior=door,installed=F({...prior,rects:F([...prior.rects,F(rect)])});
-  door=installed;for(const r of [...peers,station,extra])r.door=installed;
-  extension={installed,prior,extra};
-  return F({door:installed,release(){
-   if(extension?.installed!==installed)return false;
-   for(const r of [...peers,station,extra])if(r.door===installed)r.door=prior;
-   door=prior;extension=null;return true;
-  }});
+  const all=[...members,extra],layer={installed,prior,extra,previous,members:all,release:null};
+  function release(){
+   if(extension!==layer)return false;
+   for(const r of all)if(r.door===installed)r.door=prior;
+   door=prior;extension=previous;return true;
+  }
+  layer.release=release;door=installed;for(const r of all)r.door=installed;extension=layer;
+  return F({door:installed,release,...(!previous?{extend:(r,e)=>addHull(r,e,layer)}:{})});
  }
+ function extendHull(rect,extra){return addHull(rect,extra,null);}
  function free(p,extra=radius+.012){return finite(p?.x,p?.z)&&door.classify(p)==='inside'&&!door.rects.some(r=>p.x>r.minX-extra+1e-9&&p.x<r.maxX+extra-1e-9&&p.z>r.minZ-extra+1e-9&&p.z<r.maxZ+extra-1e-9);}
  function line(a,b){
   if(!free(a)||!free(b))return false;
@@ -455,12 +460,12 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  function sameState(a,b){return ['mode','start','angle','offset','revealed'].every(k=>a.stateExact[k]===b.stateExact[k]);}
  function restore(s){if(s&&(!sameState(s.q,q)||s.inspection!==inspection))syncModel(s.q,s.inspection);}
  function endInput(cancel=true){
-  const p=held,g=pinch;held=pinch=null;
+  const p=held,g=pinch,t=twist;held=pinch=twist=null;
   // Only keep a magnification that the original specimen really submitted.
   // A canceled/lifted pair cannot turn into a one-finger shade edit.
   if(g&&zoom!==g.shownZoom)zoom=g.shownZoom;
   if(p&&cancel&&p.shown)restore(p.shown);
-  for(const k of [p,g?.other])if(k)try{if(root.hasPointerCapture?.(k.id))root.releasePointerCapture(k.id);}catch(_){}
+  for(const k of [p,g?.other,t?.other])if(k)try{if(root.hasPointerCapture?.(k.id))root.releasePointerCapture(k.id);}catch(_){}
   if(cancel&&afterRelease){restore(afterRelease);afterRelease=null;}
   editLease=null;
  }
@@ -496,9 +501,10 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  function activate(){if(!mounted(station))return false;parked=false;panelApi.setVisible(true);return true;}
  function prepare(walker){
   const s=surface();if(!s){if(held||afterRelease)retire();else resetReceipt();data(false);return null;}
+  if(twist&&!twist.pending&&twist.dirty&&!flushTwist(held,twist)){retire();data(false);return null;}
   const c=near?eyeFor(s):walker;if(!c){retire();data(false);return null;}
   const p=pose(c);
-  if(held&&(held.surface!==s.key||held.gl!==s.gl||(held.kind!=='turn'&&!equal(held.pose,p))||(pinch&&!pinchSurface(held,pinch)))){retire();data(false);return null;}
+  if(held&&(held.surface!==s.key||held.gl!==s.gl||(held.kind!=='turn'&&!equal(held.pose,p))||(pinch&&!pinchSurface(held,pinch))||(twist&&!twistSurface(held,twist)))){retire();data(false);return null;}
   if(pending?.draw)resetReceipt();
   const t={q,inspection,near,cam:c,surface:s,pose:p,model:model.root.matrixWorld.elements.slice(),submitted:new Set()};pending=t;
   if(!armDraw(t)){if(held||afterRelease)retire();else resetReceipt();data(false);return null;}
@@ -508,6 +514,10 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   const clean=releaseDraw(t),s=surface();
   if(!clean||!s||pending!==t||t.q!==q||t.inspection!==inspection||t.near!==near||s.gl!==t.surface.gl||s.key!==t.surface.key||s.frame!==t.surface.frame+1||!(renderer.info?.render?.triangles>0)||!t.submitted.size||t.invalid||t.required.size||!equal(t.pose,pose(t.cam))||!equal(t.model,model.root.matrixWorld.elements)||!sameEvidence(t)){
    if(held||afterRelease)retire();else resetReceipt();data(false);return false;
+  }
+  if(twist){const g=twist,points=g.pending??g.accepted;
+   if(!twistSurface(held,g)||!twistProof(t,g,points)){retire();data(false);return false;}
+   if(g.pending){g.accepted=g.pending;g.pending=null;}
   }
   const observed=labelSeen(t.cam,s,'A',t.submitted)&&labelSeen(t.cam,s,'B',t.submitted);
   receipt={...t,surface:s,observed};pending=null;editLease=null;
@@ -570,6 +580,109 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  // True two-contact magnification is confined to an already-owned free
  // observation orbit. All opaque shade grips/taps retain single ownership.
  function captured(id){try{return root.hasPointerCapture?.(id)===true;}catch(_){return false;}}
+ // Two fingers on the same genuinely submitted opaque shade can turn it
+ // in its own blade plane. Empty space still owns the old view pinch.
+ // The local planes below are steering datums through the two actual
+ // starting contacts, never alternate pick surfaces or science receipts.
+ const twistMid=(a,b)=>[(a[0]+b[0])*.5,(a[1]+b[1])*.5];
+ function twistLocal(p,parent){const v=parent.worldToLocal(p.clone());return [v.x/donor.SCALE,-v.z/donor.SCALE,v.y];}
+ function twistPoints(p,g){return [[p.lastX,p.lastY],[g.other.lastX,g.other.lastY]];}
+ function twistSurface(p,g){
+  const s=surface();return !!(s&&g===twist&&p===held&&near&&!inspection&&p.kind==='maskTwist'&&g.live===q&&
+   p.surface===s.key&&p.gl===s.gl&&equal(p.pose,pose(p.cam))&&p.matrix.equals(model.root.matrixWorld)&&
+   g.cover.parent===g.parent&&shown(g.cover)&&g.matrix.equals(g.parent.matrixWorld)&&model.targetsIntact()&&
+   captured(p.id)&&captured(g.other.id)&&twistPoints(p,g).every(a=>onCanvas(...a)));
+ }
+ function twistProof(t,g,points){
+  if(!t||t.q!==q||t.cam!==held?.cam||!t.submitted.has(g.cover)||!points?.every(a=>onCanvas(...a)))return false;
+  const hits=points.map(a=>pickShade(a[0],a[1],true,t));
+  if(!hits.every(h=>h?.cover===g.cover))return false;
+  const a=twistLocal(hits[0].point,g.parent),b=twistLocal(hits[1].point,g.parent),m=twistMid(a,b),
+    bias=q.mask.offset-m[0]*q.mask.normal.x-m[1]*q.mask.normal.y;
+  // Only the original 1-degree/.01-position apparatus controls are
+  // quantized; the physical midpoint still sits at its original signed
+  // distance from the cut line, within that original .005 rounding.
+  return finite(bias)&&Math.abs(bias-g.bias)<=.0075;
+ }
+ function beginTwist(p,e,s){
+  if(!s||!near||inspection||p.kind!=='mask'||p.moved||!p.hit||p.type!=='touch'||e.pointerType!=='touch'||
+    e.isPrimary!==false||e.button!==0||e.buttons!==1||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!finite(e.pointerId,e.timeStamp,e.clientX,e.clientY)||e.timeStamp<p.time||
+    p.surface!==s.key||p.gl!==s.gl||!p.matrix.equals(model.root.matrixWorld)||!equal(p.pose,pose(p.cam))||
+    !captured(p.id)||!valid(false)||!onCanvas(p.lastX,p.lastY)||!onCanvas(e.clientX,e.clientY)||
+    Math.hypot(p.lastX-e.clientX,p.lastY-e.clientY)<24)return false;
+  const first=pickShade(p.lastX,p.lastY,true,receipt),second=pickShade(e.clientX,e.clientY,true,receipt);
+  if(first?.cover!==p.hit||second?.cover!==p.hit||!receipt.submitted.has(p.hit))return false;
+  const parent=p.hit.parent;parent.updateWorldMatrix(true,false);const matrix=parent.matrixWorld.clone(),inverse=matrix.clone().invert(),
+    a=twistLocal(first.point,parent),b=twistLocal(second.point,parent),m=twistMid(a,b),phi=Math.atan2(b[1]-a[1],b[0]-a[0]),
+    surfaces=[a[2],b[2]].map(y=>new T.Plane(V(0,1,0),-y));
+  // A top inspection, not a grazing perspective: steering in the local
+  // plane must match actual visible shade contacts at each drawn frame.
+  const cast=ray(p.lastX,p.lastY,p.cam,s);
+  if(!cast||cast.ray.clone().applyMatrix4(inverse).direction.y>-.9999||!finite(...a,...b,...m,phi))return false;
+  try{root.setPointerCapture(e.pointerId);}catch(_){}
+  if(!captured(e.pointerId)||!captured(p.id)){try{if(captured(e.pointerId))root.releasePointerCapture(e.pointerId);}catch(_){}return false;}
+  const points=[[p.lastX,p.lastY],[e.clientX,e.clientY]];
+  twist={cover:p.hit,parent,matrix,inverse,surfaces,base:q.state.angle,bias:q.mask.offset-m[0]*q.mask.normal.x-m[1]*q.mask.normal.y,
+    phi,total:0,mid:m,time:e.timeStamp,accepted:points,pending:null,dirty:false,live:q,
+    other:{id:e.pointerId,stamp:e.timeStamp,lastX:e.clientX,lastY:e.clientY}};
+  p.kind='maskTwist';p.canLift=false;p.moved=true;p.time=e.timeStamp;
+  return true;
+ }
+ function twistSteer(p,g,points){
+  const s=surface(),out=[];
+  for(const [i,a] of points.entries()){
+   const cast=s&&ray(a[0],a[1],p.cam,s);if(!cast)return null;
+   const local=cast.ray.clone().applyMatrix4(g.inverse);
+   if(local.direction.y>-.9999)return null;
+   const h=local.intersectPlane(g.surfaces[i],V());if(!h)return null;
+   out.push([h.x/donor.SCALE,-h.z/donor.SCALE]);
+  }
+  return out.every(a=>finite(...a))?out:null;
+ }
+ function flushTwist(p,g){
+  if(!g.dirty||g.pending)return true;
+  if(!twistSurface(p,g)||!valid(false)||!twistProof(receipt,g,g.accepted))return false;
+  const points=twistPoints(p,g);
+  const raw=Math.round(g.base+g.total*180/Math.PI),wrapped=((raw+180)%360+360)%360-180,
+    wanted=wrapped===-180&&raw>0?180:wrapped;
+  const rotated=core.evaluateLeaf({...q.state,angle:wanted,revealed:false});
+  if(!rotated.ok)return false;
+  const n=rotated.mask.normal,rawOffset=g.bias+g.mid[0]*n.x+g.mid[1]*n.y,offset=Math.round(rawOffset*100)/100||0,
+    [lo,hi]=core.LIMITS.offset;
+  // An out-of-range rigid move is stopped, not silently sheared by
+  // clamping the normal distance or changing the underlying lesson.
+  if(!finite(offset)||offset<lo||offset>hi)return false;
+  if(wanted===q.state.angle&&offset===q.state.offset){
+   if(!twistProof(receipt,g,points))return false;g.accepted=points;g.dirty=false;return true;
+  }
+  const next=core.evaluateLeaf({...q.state,angle:wanted,offset,revealed:false});
+  if(!syncModel(next,false))return false;
+  g.live=q;g.pending=points;g.dirty=false;data(false);return true;
+ }
+ function twistMove(e,p,g){
+  const h=e.pointerId===p.id?p:e.pointerId===g.other.id?g.other:null;if(!h)return true;
+  if(finite(e.timeStamp)&&e.timeStamp<g.time)return true;
+  const owned=x=>x.pointerId===e.pointerId&&x.pointerType==='touch'&&x.isPrimary===(h===p)&&x.buttons===1&&
+   (x.button===0||x.button===-1)&&!x.altKey&&!x.ctrlKey&&!x.metaKey&&!x.shiftKey&&finite(x.timeStamp,x.clientX,x.clientY)&&
+   onCanvas(x.clientX,x.clientY);
+  let packet;try{packet=e.getCoalescedEvents?.()??[];}catch(_){retire();data(false);return true;}
+  if(!twistSurface(p,g)||!owned(e)||!Array.isArray(packet)){retire();data(false);return true;}
+  let time=g.time;
+  for(const x of [...packet,e]){
+   if(!owned(x)||x.timeStamp<time||x.timeStamp>e.timeStamp){retire();data(false);return true;}
+   h.lastX=x.clientX;h.lastY=x.clientY;time=x.timeStamp;
+   const points=twistPoints(p,g),a=twistSteer(p,g,points);
+   if(!a||Math.hypot(points[0][0]-points[1][0],points[0][1]-points[1][1])<14){retire();data(false);return true;}
+   const phi=Math.atan2(a[1][1]-a[0][1],a[1][0]-a[0][0]),delta=wrap(phi-g.phi);
+   if(!finite(phi,delta)||Math.abs(delta)>Math.PI*.45){retire();data(false);return true;}
+   g.phi=phi;g.total+=delta;g.mid=twistMid(a[0],a[1]);
+  }
+  h.time=g.time=time;g.dirty=true;
+  // Batch the two physical contacts at the next ordinary render. The
+  // previous accepted pair is still authoritative until that native
+  // frame, so interleaved fingers never submit a one-finger shear.
+  return true;
+ }
  function pinchSurface(p,g){
   const s=surface();
   return s&&g===pinch&&p===held&&near&&p.kind==='turn'&&!p.hit&&g.q===q&&g.inspection===inspection&&p.surface===s.key&&p.gl===s.gl&&p.matrix.equals(model.root.matrixWorld)&&captured(p.id)&&captured(g.other.id)&&onCanvas(p.lastX,p.lastY)&&onCanvas(g.other.lastX,g.other.lastY)?s:null;
@@ -585,12 +698,18 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   if(next!==zoom){zoom=next;resetReceipt();data(false);}return true;
  }
  function pointerMove(e){
-  const p=held;if(!p)return near||nearImage;if(pinch)return pinchMove(e,p,pinch);if(e.pointerId!==p.id)return near;
+  const p=held;if(!p)return near||nearImage;if(twist)return twistMove(e,p,twist);if(pinch)return pinchMove(e,p,pinch);if(e.pointerId!==p.id)return near;
   if(e.pointerType!==p.type||e.timeStamp<p.time)return true;
   if(!sample(e,p))retire();return true;
  }
  function pointerEnd(e,type){
   const p=held;if(!p)return near||nearImage;
+  if(twist){const g=twist;if(e.pointerId!==p.id&&e.pointerId!==g.other.id)return true;
+   if(type==='lostpointercapture'&&captured(e.pointerId))return true;
+   if(type!=='lostpointercapture'&&(e.pointerType!=='touch'||!finite(e.timeStamp)||e.timeStamp<g.time))return true;
+   // First lift/cancel ends both genuine leases; no queued unseen turn
+   // becomes a fresh one-finger lift or a science condition.
+   retire();data(false);return true;}
   if(pinch){
    const g=pinch;if(e.pointerId!==p.id&&e.pointerId!==g.other.id)return true;
    if(type==='lostpointercapture'){if(captured(e.pointerId))return true;retire();data(false);return true;}
@@ -610,8 +729,9 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  }
  function secondContact(e){
   const p=held;if(!p||e.pointerId===p.id)return false;
+  if(twist){if(e.pointerId!==twist.other.id){retire();data(false);}return true;}
   if(pinch){if(e.pointerId!==pinch.other.id){retire();data(false);}return true;}
-  const s=surface();
+  const s=surface();if(beginTwist(p,e,s))return true;
   if(near&&p.kind==='turn'&&!p.hit&&!p.canLift&&p.type==='touch'&&e.pointerType==='touch'&&e.isPrimary===false&&e.button===0&&e.buttons===1&&finite(e.pointerId,e.timeStamp,e.clientX,e.clientY)&&e.timeStamp>=p.time&&s&&valid(false)&&p.surface===s.key&&p.gl===s.gl&&p.matrix.equals(model.root.matrixWorld)&&captured(p.id)&&onCanvas(p.lastX,p.lastY)&&onCanvas(e.clientX,e.clientY)&&Math.hypot(p.lastX-e.clientX,p.lastY-e.clientY)>4){
    try{root.setPointerCapture(e.pointerId);}catch(_){}
    if(captured(e.pointerId)&&captured(p.id)){p.canLift=false;p.moved=true;pinch={q,inspection,shownZoom:zoom,time:e.timeStamp,other:{id:e.pointerId,time:e.timeStamp,lastX:e.clientX,lastY:e.clientY}};return true;}
@@ -619,7 +739,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   }
   retire();data(false);return true;
  }
- function cancelPinch(){if(pinch){retire();data(false);}}
+ function cancelPinch(){if(pinch||twist){retire();data(false);}}
  function pinchVisibility(){if(d.hidden)cancelPinch();}
  function key(e){
   if(!near&&!nearImage)return false;
@@ -643,7 +763,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  function adjustLayout(){retire();data(false);}
  function park(){parked=true;suspend();}
  function resume(){parked=false;resetReceipt();data(false);}
- function dispose(){if(disposed)return;root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisibility);if(extension){const {installed,prior,extra}=extension;for(const r of [...peers,station,extra])if(r.door===installed)r.door=prior;door=prior;extension=null;}disposed=true;suspend();entry.remove();panel.remove();model.dispose();mount.removeFromParent();for(const x of resources)x.dispose?.();if(micro.door===door)micro.door=old;if(flower.door===door)flower.door=old;}
+ function dispose(){if(disposed)return;root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisibility);while(extension)extension.release();disposed=true;suspend();entry.remove();panel.remove();model.dispose();mount.removeFromParent();for(const x of resources)x.dispose?.();if(micro.door===door)micro.door=old;if(flower.door===door)flower.door=old;}
  syncInputs();data(false);
  root.addEventListener('blur',cancelPinch);
  globalThis.addEventListener?.('blur',cancelPinch);globalThis.addEventListener?.('pagehide',cancelPinch);

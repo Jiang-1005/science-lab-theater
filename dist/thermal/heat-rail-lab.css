@@ -14,12 +14,30 @@ canvas,#heat-diagram{display:block;position:absolute;inset:0;width:100%;height:1
 canvas{touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
 #heat-diagram svg{display:block;width:100%;height:100%}
-.views{position:absolute;z-index:1;right:8px;bottom:8px;display:flex;gap:5px}
+.views{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 4rem;grid-template-rows:minmax(42px,auto);align-items:center;gap:5px 8px;margin:6px 0}
+.views .scale{padding:0}
+.views summary{position:absolute;top:0;right:0;display:flex;gap:6px;align-items:center;min-height:42px;padding:0 8px;font-size:.82rem}
+.views summary::before{content:"▸";font-size:1rem}
+.views details[open] summary::before{content:"▾"}
+.views details[open]{grid-column:1/-1}
+.angles{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:5px}
+.angles button{white-space:nowrap;flex-shrink:0}
+#heat-viewport[data-material-focus=true]+.views details,
+#heat-viewport[data-probe-focus=true]+.views :is(summary,.angles button:not(#view-probes)),
+#heat-viewport[data-clock-focus=true]+.views :is(summary,.angles button:not(#view-front)){display:none}
+#heat-viewport:is([data-probe-focus=true],[data-clock-focus=true])+.views{grid-template-columns:minmax(0,1fr) auto}
+#heat-viewport:is([data-probe-focus=true],[data-clock-focus=true])+.views details[open]{grid-column:auto}
+#plate-guide{display:none;position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:#173f39ef;color:white;font-size:.87rem;padding:8px 14px;border-radius:9px;white-space:nowrap;pointer-events:none}
+#heat-viewport[data-material-focus=true] #plate-guide{display:block}
 button,select{font:inherit}
 button{min-height:42px;border:1px solid var(--line);border-radius:9px;background:#fcfef9;color:#295450;cursor:pointer;padding:5px 10px}
 button:hover{background:#e9f4ed}
 .views button{min-width:42px;font-size:.82rem;padding:3px 8px;background:#fffff7ed}
-.views button[aria-pressed=true],#speed[aria-pressed=true]{border-color:#648c80}
+.views button[aria-pressed=true],#speed[aria-pressed=true]{border-color:#648c80;background:#e2f0e8}
+#view-materials{font-weight:620;color:#23564d;border-color:#84a79d}
+button:disabled{cursor:default}
+button:enabled:active{box-shadow:inset 0 0 0 2px #4f8d7f}
+summary:hover{color:#163c34;text-decoration:underline;text-underline-offset:.2em}
 :focus-visible{outline:2px solid #155b4e;outline-offset:2px}
 canvas:focus-visible{outline-offset:-4px}
 .scale{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:.69rem;color:#455c57;padding:8px 0 2px}
@@ -30,6 +48,13 @@ canvas:focus-visible{outline-offset:-4px}
 .read b{width:22px;height:22px;display:grid;place-items:center;border:1px solid #86a69d;border-radius:50%;font-size:.82rem}
 #rail-b b{border-radius:4px}
 select{min-width:0;width:100%;background:#fffefa;color:#285154;border:1px solid var(--line);border-radius:6px;padding:1px 3px;min-height:33px}
+.read select{min-height:40px;border-color:#a9bdb5;border-left:7px solid var(--metal,#a9bdb5);cursor:pointer}
+[data-metal=copper]{--metal:#b16a3d}
+[data-metal=steel]{--metal:#5c737a}
+[data-metal=aluminum]{--metal:#aab8bc}
+.reading{display:flex;justify-content:space-between;align-items:baseline;gap:3px 7px;flex-wrap:wrap;font-size:.8rem;padding-block:5px 2px}
+.reading span{white-space:nowrap}
+.reading span output{font-weight:660}
 .read output{font-size:1.24rem;font-weight:665;color:#1f4b43;line-height:1;min-width:2.5ch;text-align:right;font-variant-numeric:tabular-nums}
 .probe{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px;align-items:center;font-size:.79rem}
 .probe output{font-variant-numeric:tabular-nums;font-weight:650;display:inline-block;min-width:3.7em}
@@ -38,11 +63,20 @@ input[type=range]{width:100%;height:33px;margin:0;accent-color:#387564}
 .rail[data-status=reached] b{background:#e2efda}
 #heat-note{margin:6px 0 8px;font-size:.87rem;font-weight:660;min-height:1.15em;color:#254944}
 #heat-note[data-mismatch=true]{color:#794b26}
-.actions{display:flex;gap:6px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.actions button{min-height:46px;font-weight:620}
+#swap{border-color:#85a89d;display:flex;align-items:center;justify-content:center;gap:6px}
+#swap span:first-child{font:600 1.3em/1 system-ui}
+#swap:disabled{color:#516761;background:transparent;border-color:var(--line);font-size:.89rem}
+#swap:disabled span:first-child{display:none}
+#bath-settings{flex-basis:100%;min-width:0}
+#bath-settings summary{min-height:36px;padding-block:8px}
+#bath-settings .probe{grid-template-columns:minmax(88px,max-content) minmax(0,1fr);gap:10px;margin-block:4px}
+#bath-settings .probe :is(input,select){min-height:40px}
 #run{flex:1;background:var(--tone);border-color:var(--tone);color:white}
 #run:disabled{opacity:.65;cursor:default}
 #run:not(:disabled):hover{background:#174e45}
-#speed{min-width:48px}
+#speed{min-width:48px;justify-self:start}
 .extra{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px;font-size:.79rem;margin-top:7px;color:#405d53}
 #heat-time{font-variant-numeric:tabular-nums}
 details{font-size:.8rem;color:#3c5e53}
@@ -57,31 +91,33 @@ header{margin-bottom:8px}
 .scale{padding:4px 0 4px}
 .rails{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .rail{padding:4px 0}
-.probe{grid-template-columns:1fr;gap:0}
-.extra .probe{display:flex;gap:4px}
-input[type=range]{height:30px}
+input[type=range]{height:44px}
 .rails .read select{min-height:44px}
-.rails .probe input[type=range]{height:44px}
+.reading{flex-direction:column}
 #heat-note{margin-top:4px}
 }
-@media(max-width:370px){.views{bottom:5px;right:5px}.views button{min-width:38px;min-height:38px}.read{gap:3px}.read output{font-size:1.12rem}.extra{margin-top:4px}}
-
+@media(max-width:390px){
+.views,.views .scale{gap:4px}
+.views button{min-width:38px}
+.read{grid-template-columns:20px minmax(0,1fr) max-content max-content;gap:3px}
+.read b{width:19px;height:19px}
+.read select{padding-inline:1px;border-left-width:4px}
+.read output{font-size:1.12rem}
+.extra{margin-top:4px}
+}
+@media(max-width:350px){
+.viewport{margin-inline:-2px}
+.read{grid-template-columns:21px 1fr auto}
+.read select{grid-column:2/4}
+.read output{grid-column:1/3;font-size:1.15rem;margin-top:3px}
+.read span{margin-right:5px}
+.reading{padding-block:3px}
+}
 .reference{margin-top:6px;display:flex;align-items:center;gap:3px 8px;flex-wrap:wrap;font-size:.79rem}
+.reference:has(#reset[hidden]):has(#heat-memory-action[hidden]){display:none}
 .reference button{min-height:36px;padding:3px 9px}
 .reference button:disabled{opacity:.55;cursor:default}
 #heat-reference{flex-basis:100%;font-variant-numeric:tabular-nums;color:#314d43;white-space:pre-line}
 #heat-reference-status{flex-basis:100%;color:#694d29}
 #heat-reference-status:empty{display:none}
 @media(max-width:740px),(pointer:coarse){.reference button{min-height:44px;padding-inline:12px}}
-
-/* Narrow optional local measurement, using the original continuous scene.
-   Keep the front ruler unobstructed; one compact return control only. */
-#heat-viewport[data-probe-focus="true"] .views{top:5px;bottom:auto;right:5px}
-#heat-viewport[data-probe-focus="true"] .views button:not(#view-probes){display:none}
-#heat-viewport[data-probe-focus="true"] #view-probes{width:74px;max-width:74px;min-height:40px}
-
-#view-probes{white-space:nowrap;min-width:38px;padding-inline:5px}
-/* One additional, qualified close view, on the same compact tool row. */
-#heat-viewport[data-material-compact="true"] .views{gap:1px;right:5px}
-#heat-viewport[data-material-compact="true"] .views button{padding-inline:3px;min-width:38px;white-space:nowrap}
-#heat-viewport[data-material-compact="true"][data-material-focus="true"] #view-probes{display:none}

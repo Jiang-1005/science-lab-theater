@@ -40,6 +40,7 @@
    // current assembled meshes, original stone top and actual four supports.
    const modelBox=B().setFromObject(model).expandByScalar(skin),slabBox=B().setFromObject(slab).expandByScalar(skin);
    const out=[modelBox,slabBox];
+   const rack=room.stage.stock;if(rack?.visible)out.push(B().setFromObject(rack.root).expandByScalar(skin));
    if(holder.visible)for(const p of parts){const bb=B().setFromObject(p.post).expandByScalar(skin);out.push(bb);}
    return {modelBox,boxes:out};
   }

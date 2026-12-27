@@ -77,8 +77,9 @@
   function publish(p,available,active,returning=false){
    if(panel&&panel!==p){panel.setInspection({available:false,active:false,returning:false});shown=null;}
    panel=typeof p?.setInspection==='function'?p:null;if(!panel)return;
-   if(shown?.available===available&&shown?.active===active&&shown?.returning===returning)return;
-   panel.setInspection(shown={available,active,returning});
+   const endAvailable=active&&inspector.endAvailable?.()===true,endActive=active&&inspector.endsActive?.()===true;
+   if(shown?.available===available&&shown?.active===active&&shown?.returning===returning&&shown?.endAvailable===endAvailable&&shown?.endActive===endActive)return;
+   panel.setInspection(shown={available,active,returning,endAvailable,endActive});
   }
   const focus=()=>viewport.ownerDocument?.activeElement;
   function remember(id){
@@ -177,7 +178,7 @@
    if(!inspector.active())return retired.has(e?.pointerId)?consumed(e):false;
    if(controls()!==owner||!allowed(owner)){cancel();return consumed(e);}
    if(!held||held.id!==e?.pointerId||!xy(e)||!inspector.interactive())return consumed(e);
-   if(held.probe){held.probe.move?.(e);return consumed(e);}
+   if(held.probe){const moved=held.probe.move?.(e);if(!held.probe.endSelect||moved!=='orbit')return consumed(e);held.probe.cancel?.();held.probe=null;}
    let dx=e.clientX-held.x,dy=e.clientY-held.y;
    if(!held.moved){
     const m=Math.hypot(dx,dy);if(m<=slop)return consumed(e);
@@ -206,7 +207,8 @@
   }
   const resize=()=>drop(true);
   function toggleDial(view){return !!(held?.probe?.exclusive&&viewport.hasPointerCapture?.(held.id)&&allowed(owner)&&controls()===owner&&inspector.interactive()&&inspector.camera()===view&&inspector.toggleDial?.(view));}
-  return Object.freeze({request,frame,keyDown,pointerDown,pointerMove,pointerEnd,toggleDial,resize,cancel,active:()=>inspector.active()});
+  function toggleEnds(want){if(!owner||held&&!held.probe?.endSelect||!allowed(owner)||returning||!inspector.interactive()||!inspector.toggleEnds?.(inspector.camera(),want))return false;publish(owner,true,true);return true;}
+  return Object.freeze({request,frame,keyDown,pointerDown,pointerMove,pointerEnd,toggleDial,toggleEnds,endAvailable:()=>inspector.endAvailable?.()===true,endsActive:()=>inspector.endsActive?.()===true,endCamera:()=>inspector.camera(),resize,cancel,active:()=>inspector.active()});
  }
  return Object.freeze({create,measure});
 });

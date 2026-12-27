@@ -10,7 +10,7 @@
 
 /* Near means the original actual ruler fills the screen. Keep only one
    small back control clear of every engraved source point. */
-.left-acetate-panel[data-near]{right:6px;top:6px;bottom:auto;width:60px;max-height:none;padding:3px;background:#f9fcffed}.left-acetate-panel[data-near] .left-acetate-heading,.left-acetate-panel[data-near] small{display:none!important}.left-acetate-panel[data-near] .left-acetate-actions{margin:0}.left-acetate-panel[data-near] #left-acetate-near{min-height:38px;white-space:nowrap;padding:3px 2px}
+.left-acetate-panel[data-near]{right:6px;top:6px;bottom:auto;width:60px;max-height:none;padding:3px;background:#f9fcffed}.left-acetate-panel[data-near] .left-acetate-heading{display:none!important}.left-acetate-panel[data-near] small{display:block;font-size:10px;text-align:center;line-height:12px;margin-bottom:2px}.left-acetate-panel[data-near] .left-acetate-actions{margin:0}.left-acetate-panel[data-near] #left-acetate-near{min-height:38px;white-space:nowrap;padding:3px 2px}
 
 
 /* Existing porcelain control surface, with a small dedicated close-return

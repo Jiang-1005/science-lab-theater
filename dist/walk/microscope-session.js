@@ -2,16 +2,17 @@
  'use strict';
  const opening=Object.freeze({objective:4,x:0,y:0,z:76,light:64});
  const objectives=[4,10,40], axes=['x','y','z','light'];
- function create(core,slide){
+ function create(core,slide,samples=null){
   if(!core||typeof core.solve!=='function'||typeof core.toOcular!=='function'||
    !slide||typeof slide.draw!=='function'||typeof slide.raster!=='function')
    throw new TypeError('The original MicroscopeCore and MicroscopeSlide are required.');
-  let q=Object.freeze(core.solve(opening)),state=null;
+  let q=Object.freeze(core.solve(opening)),state=null,sampleId='onion';
+  if(samples&&(!samples.sample?.(sampleId)||!samples.provider?.(sampleId)))throw new TypeError('Prepared slide registry is unavailable.');
   function publish(error=null){
    // Presentation categories are the existing classroom app's own limits.
    const lightStatus=q.light===0?'off':q.light<15?'dim':q.light>=94?'glare':'readable';
-   const observation=lightStatus!=='readable'?lightStatus:q.sharp?'sharp':'blur';
-   state=Object.freeze({...q,solution:q,observation,lightStatus,error});return state;
+   const observation=lightStatus!=='readable'?lightStatus:sampleId==='blank'?'blank':q.sharp?'sharp':'blur';
+   state=Object.freeze({...q,solution:q,observation,lightStatus,error,...(samples?{sampleId}: {})});return state;
   }
   function numeric(value){
    if(typeof value==='number')return Number.isFinite(value)?value:NaN;
@@ -36,6 +37,15 @@
     return Number.isFinite(n)?go({[key]:n}):reject(key,'invalid-control-value');
    }
    switch(type){
+    case 'specimen':{
+     if(!samples?.sample(value)||!samples.provider(value))return reject('specimen','unavailable-prepared-slide');
+     if(q.objective!==4)return reject('specimen','use-low-power-for-exchange');
+     if(sampleId===value)return state.error?publish():state;
+     sampleId=value;
+     // The new slide is a different presented specimen even at identical
+     // optical values. Never reuse the previous q receipt.
+     q=Object.freeze({...q});return publish();
+    }
     case 'slide':{
      const x=numeric(value?.x),y=numeric(value?.y);
      if(!Number.isFinite(x)||!Number.isFinite(y))return reject('slide','invalid-control-value');
@@ -57,8 +67,8 @@
   publish();
   return Object.freeze({
    getState:()=>state,dispatch,
-   draw:(canvas,options)=>slide.draw(canvas,q,options),
-   raster:size=>slide.raster(size,q),
+   draw:(canvas,options)=>(samples?.provider(sampleId)??slide).draw(canvas,q,options),
+   raster:size=>(samples?.provider(sampleId)??slide).raster(size,q),
    toOcular:(x,y,size)=>core.toOcular(q,x,y,size),
    fromOcular:(x,y,size)=>core.fromOcular(q,x,y,size)
   });

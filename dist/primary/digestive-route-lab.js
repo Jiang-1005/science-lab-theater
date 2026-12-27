@@ -55,7 +55,7 @@ function fallback(keep=false){
 function install(){
   if(!G?.create){fallback();return;}
   canvas.hidden=false;canvas.tabIndex=0;
-  try{stage=parked||G.create(canvas,{model,onPick:choose,onOrbit(){view='';syncView();}});}catch(_){stage=null;}
+  try{stage=parked||G.create(canvas,{model,onPick:choose,canZoom:()=>frame===0&&!pageAway&&!document.hidden,onOrbit(){view='';syncView();}});}catch(_){stage=null;}
   parked=null;
   if(!stage){fallback();return;}
   tools.hidden=false;data(v,'renderMode','3d');stage.resize?.();paint();
@@ -98,6 +98,7 @@ function jump(plan){
   const {target,animate,guess:nextGuess,comment:nextComment}=plan;
   if(!Number.isFinite(target)||target<0||target>1)return;
   stop();const start=t,finish=target;
+  if(stage?.ensureRouteView?.(start,finish,animate&&!motion.matches)===false)return;
   if(!animate||motion.matches||start===finish){t=finish;guess=nextGuess;comment=nextComment;paint();return;}
   if(pageAway||document.hidden)return;
   let last=null,elapsed=0;

@@ -223,15 +223,31 @@
   const stale=(held,w)=>!!held&&held.id===w.pointerId&&(
     (held.kind&&w.pointerType&&held.kind!==w.pointerType)||
     (Number.isFinite(held.stamp)&&Number.isFinite(w.timeStamp)&&w.timeStamp<held.stamp));
-  const heldNow=(held,w)=>canPress()&&w.isPrimary!==false&&stage===held.stage&&
+  const heldNow=(held,w)=>canPress()&&w.isPrimary===true&&stage===held.stage&&
     solution.params.dataset===held.dataset&&revealed===held.revealed&&canvas.hasPointerCapture?.(held.id)===true&&sameLayout(held.bounds,layout());
+  const pointerKinds=['mouse','pen','touch'];
+  const plain=(w,held,up=false)=>!!w&&w.pointerId===held.id&&w.pointerType===held.kind&&w.isPrimary===true&&
+    [w.timeStamp,w.clientX,w.clientY].every(Number.isFinite)&&
+    (up?w.button===0&&w.buttons===0:(w.button===-1||w.button===0)&&w.buttons===1);
+  function pressPath(held,w,up=false){
+    if(!plain(w,held,up))return null;
+    let samples;try{samples=w.getCoalescedEvents?.()??[];}catch(_){return null;}
+    if(!Array.isArray(samples))return null;
+    let time=held.stamp,excursion=false;
+    for(const [i,p] of [...samples,w].entries()){
+      if(!plain(p,held,up&&i===samples.length)||p.timeStamp<time||p.timeStamp>w.timeStamp)return null;
+      time=p.timeStamp;
+      if(Math.hypot(p.clientX-held.sx,p.clientY-held.sy)>=5)excursion=true;
+    }
+    return {time,excursion};
+  }
   canvas.addEventListener('pointerdown',w=>{
     // A second finger aborts the first single-card choice; it is not a
     // confirmation of the original card. Nor may an uncaptured press
     // later raise a specimen after the teacher has left the viewport.
     if(pointer){if(pointer.id!==w.pointerId)stopPress();return;}
-    if(!canPress()||!w.isPrimary||w.button!==0||(Number.isFinite(w.buttons)&&w.buttons!==1)||
-      !Number.isFinite(w.pointerId))return;
+    if(!canPress()||w.isPrimary!==true||!pointerKinds.includes(w.pointerType)||w.button!==0||w.buttons!==1||
+      ![w.pointerId,w.timeStamp,w.clientX,w.clientY].every(Number.isFinite))return;
     const bounds=layout(),caseId=caseAt(w.clientX,w.clientY);
     try{canvas.setPointerCapture?.(w.pointerId);if(!canvas.hasPointerCapture?.(w.pointerId))return;}catch(_){return;}
     pointer={id:w.pointerId,kind:w.pointerType,stamp:w.timeStamp,bounds,stage,dataset:solution.params.dataset,revealed,
@@ -240,12 +256,13 @@
   canvas.addEventListener('pointermove',w=>{
     const held=pointer;
     if(!held||held.id!==w.pointerId||stale(held,w))return;
-    if(!heldNow(held,w)||(Number.isFinite(w.buttons)&&w.buttons!==1)){stopPress();return;}
+    const path=pressPath(held,w);
+    if(!heldNow(held,w)||!path){stopPress();return;}
+    held.stamp=path.time;
     if(!held.drag&&Math.hypot(w.clientX-held.sx,w.clientY-held.sy)<5){
-      // A coalesced excursion is not a stationary single-card press.
-      const samples=w.getCoalescedEvents?.()??[];
-      if(samples.some(p=>!Number.isFinite(p.clientX)||!Number.isFinite(p.clientY)||
-        (Number.isFinite(p.buttons)&&p.buttons!==1)||Math.hypot(p.clientX-held.sx,p.clientY-held.sy)>=5))stopPress();
+      // Preserve the original cancelled excursion; a short tap may never
+      // use a foreign or a travelled-and-returned coalesced sample.
+      if(path.excursion)stopPress();
       return;
     }
     held.drag=true;orbit((held.x-w.clientX)*.6,(w.clientY-held.y)*.6);
@@ -255,16 +272,23 @@
   function end(w,pick){
     const held=pointer;
     if(!held||held.id!==w.pointerId||stale(held,w))return;
-    const owns=heldNow(held,w);stopPress();
+    const owns=heldNow(held,w),path=pick?pressPath(held,w,true):null;stopPress();
     // The same physical card, actual viewport, authored deck and evidence
-    // state must still belong to this one captured contact.
-    if(!pick||!owns||(Number.isFinite(w.button)&&w.button!==0)||(Number.isFinite(w.buttons)&&w.buttons!==0)||
-      held.drag||!held.caseId||!(Math.hypot(w.clientX-held.sx,w.clientY-held.sy)<5))return;
+    // state must still belong to this one captured contact and its full path.
+    if(!pick||!owns||!path||path.excursion||held.drag||!held.caseId)return;
     if(caseAt(w.clientX,w.clientY)===held.caseId)setCase(held.caseId);
   }
   canvas.addEventListener('pointerup',w=>end(w,true));
   for(const t of ['pointercancel','lostpointercapture'])canvas.addEventListener(t,w=>end(w,false));
   canvas.addEventListener('blur',stopPress);
+  // The teacher may put a second finger on the controls outside this
+  // canvas. Retire only the held touch choice; leave that new control alone.
+  globalThis.addEventListener?.('pointerdown',w=>{
+    const held=pointer;
+    if(held?.kind==='touch'&&w.pointerType==='touch'&&w.isPrimary===false&&w.pointerId!==held.id&&
+      [w.pointerId,w.timeStamp,w.clientX,w.clientY].every(Number.isFinite)&&w.timeStamp>=held.stamp&&
+      w.button===0&&w.buttons===1&&!canvas.contains(w.target))stopPress();
+  },true);
   globalThis.addEventListener?.('blur',stopPress);
   document.addEventListener('visibilitychange',()=>{if(document.hidden||document.visibilityState==='hidden'||pageAway)stopPress();else paintScene();});
   // Page history can depart before a visibility notification. Retire the

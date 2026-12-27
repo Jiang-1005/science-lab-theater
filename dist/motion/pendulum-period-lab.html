@@ -45,6 +45,7 @@
   <details id="other-conditions"><summary>摆球质量与释放角</summary>
     <label for="mass-a">A <output id="mass-a-value">0.10 kg</output></label><input type="range" id="mass-a" min=".05" max=".50" step=".01" value=".10">
     <label for="mass-b">B <output id="mass-b-value">0.10 kg</output></label><input type="range" id="mass-b" min=".05" max=".50" step=".01" value=".10">
+    <button id="swap-bobs" type="button" hidden disabled title="只互换两个摆球的质量；保留摆长和释放角，新一轮计时从零开始">互换摆球</button>
     <label for="release-angle">释放角</label><select id="release-angle" aria-label="释放角方案"><option value="small">双摆 5°（小角度）</option><option id="finite-release" value="finite">A 5° / B 15°（有限角度）</option></select>
     <label id="angle-a-label" for="angle-a" title="计时前也可直接拖 A 摆球" hidden>A 释放角 <output id="angle-a-value">5°</output></label><input id="angle-a" type="range" min="5" max="15" value="5" step="1" hidden>
     <label id="angle-b-label" for="angle-b" title="计时前也可直接拖 B 摆球" hidden>B 释放角 <output id="angle-b-value">15°</output></label><input id="angle-b" type="range" min="5" max="15" value="15" step="1" hidden>

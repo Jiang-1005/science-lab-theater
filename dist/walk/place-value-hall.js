@@ -7,6 +7,38 @@ const freeze=Object.freeze,SCALE=.019,GROUND=-1.15,
   STATIC=/^(floor-seated plinth pad|metal plinth upright|front and rear apron under the stage|stone stage bottom apron|matte wood stage top)$/,
   modes=new Set(['overview','bundles','loose','bundle','row','label']);
 const overview=()=>freeze({kind:'overview',id:null});
+// Real mounted rods use the same three ordered lifting/translation/landing phases as the independent apparatus, without a second renderer or changing its source.
+function captureTransfer(T,app,core,donor,state,selected,bundleId,action){
+ const before=core.model(state),after=core.model(action.state),flight=app.root.getObjectByName('actual-ten-rod-transfer'),ids=[...action.stickIds],
+ all=q=>[...q.bundles.flatMap(b=>b.stickIds),...q.loose],sorted=q=>all(q).sort().join('|');
+ if(!flight?.isGroup||flight.children.length||before?.ok!==true||after?.ok!==true||before.total!==after.total||sorted(before)!==sorted(after)||ids.length!==10||new Set(ids).size!==10)return null;
+ const tie=(action.kind==='bundle'?after:before).bundles.find(b=>b.id===action.bundleId);
+ if(!tie||tie.stickIds.some((id,i)=>id!==ids[i]))return null;
+ const local=q=>{app.root.updateWorldMatrix(true,true);return new Map(all(q).map(id=>{const o=app.rod(id);return [id,{rod:o,center:app.root.worldToLocal(o.getWorldPosition(new T.Vector3()))}];}));};
+ const start=local(before),bounds0=app.localBounds();if(!bounds0||[...start.values()].some(a=>!a.rod?.isMesh))return null;
+ let goal,bounds1;try{if(!app.applyState(action.state,{showSelection:false}))return null;goal=local(after);bounds1=app.localBounds();}finally{app.applyState(state,{selected,selectedBundle:bundleId});}
+ if(!bounds1||start.size!==goal.size||[...start].some(([id,v])=>goal.get(id)?.rod!==v.rod))return null;
+ const R=donor.stickRadius,L=donor.stickLength,lift=Math.max(bounds0.max[1],bounds1.max[1])+R+1.55,spacing=2*Math.fround(R)+.095,
+ paths=ids.map((id,i)=>({id,rod:start.get(id).rod,source:start.get(id).center,target:goal.get(id).center,lane:lift+i*spacing}));
+ const min=bounds0.min.map((x,i)=>Math.min(x,bounds1.min[i])),max=bounds0.max.map((x,i)=>Math.max(x,bounds1.max[i]));
+ for(const p of paths){min[0]=Math.min(min[0],p.source.x-R,p.target.x-R);max[0]=Math.max(max[0],p.source.x+R,p.target.x+R);min[2]=Math.min(min[2],p.source.z-L/2,p.target.z-L/2);max[2]=Math.max(max[2],p.source.z+L/2,p.target.z+L/2);max[1]=Math.max(max[1],p.lane+R);}
+ return {before,after,paths,flight,start,goal,bounds:{min,max}};
+}
+const transferSmooth=t=>t*t*(3-2*t);
+function transferPosition(T,p,t){
+ if(t<.30){const k=transferSmooth(t/.30);return new T.Vector3(p.source.x,p.source.y+(p.lane-p.source.y)*k,p.source.z);}
+ if(t<.68){const k=transferSmooth((t-.30)/.38);return new T.Vector3(p.source.x+(p.target.x-p.source.x)*k,p.lane,p.source.z+(p.target.z-p.source.z)*k);}
+ const k=transferSmooth((t-.68)/.32);return new T.Vector3(p.target.x,p.lane+(p.target.y-p.lane)*k,p.target.z);
+}
+function unbindTransfer(app,id){const node=app.root.getObjectByName('bundle-'+id);if(!node)return false;for(const o of node.children)if(!o.userData.physicalStick&&!o.name.startsWith('selected-bundle-outline-'))o.visible=false;return true;}
+function poseTransfer(T,app,m,state,a,t){
+ if(t>=1){app.applyState(state,{showSelection:false});return app.applyState(a.state,{showSelection:false});}
+ if(t>=.68&&!m.placed){if(!app.applyState(a.state,{showSelection:false}))return false;m.placed=true;if(a.kind==='bundle'&&!unbindTransfer(app,a.bundleId))return false;}
+ if(t<.68&&a.kind==='unbundle')unbindTransfer(app,a.bundleId);
+ for(const p of m.paths){if(p.rod.parent!==m.flight)m.flight.add(p.rod);p.rod.position.copy(transferPosition(T,p,t));}
+ return true;
+}
+function restoreTransfer(app,state,selection,bundleId,a){app.applyState(a.state,{showSelection:false});return app.applyState(state,{selected:selection,selectedBundle:bundleId});}
 function build(T,table,{core=g.PlaceValueCore,evidence=g.PlaceValueEvidence,donor=g.PlaceValueStage,
   makeCanvas=()=>g.document?.createElement?.('canvas'),readHost}={}){
   if(!T?.Box3||!table?.isObject3D||!core?.initial||!evidence?.create||!donor?.createApparatus||typeof readHost!=='function')return null;
@@ -26,11 +58,11 @@ function build(T,table,{core=g.PlaceValueCore,evidence=g.PlaceValueEvidence,dono
      Math.abs(fitted.min.y-tb.max.y)>1e-8){app.dispose();return null;}
   const store=evidence.create(),ray=new T.Raycaster(),viewport=new T.Vector4();
   let state=core.initial(),selected=freeze([]),bundleId=null,transition=null,
-    focus=overview(),pending=null,lease=null,receipt=null,trial=null,planned=null,revision=0,dead=false;
+    focus=overview(),pending=null,motion=null,lease=null,receipt=null,trial=null,planned=null,revision=0,dead=false;
   if(!core.model(state)?.ok||!app.applyState(state)){app.dispose();return null;}
   const visibleChain=(o,s)=>{for(let p=o;p;p=p.parent){if(!p.visible)return false;if(p===s)return true;}return false;};
   const descends=(o,s)=>{for(let p=o;p;p=p.parent)if(p===s)return true;return false;};
-  const visual=()=>pending??{state,selected,bundleId,transition,focus};
+  const visual=()=>pending??motion?.view??{state,selected,bundleId,transition,focus};
   const model=()=>core.model(visual().state);
   function getHost(){try{return readHost()??null;}catch(_){return null;}}
   function hostCurrent(){
@@ -69,13 +101,17 @@ function build(T,table,{core=g.PlaceValueCore,evidence=g.PlaceValueEvidence,dono
   function retire(){const t=trial;trial=null;restoreHooks(t);receipt=null;planned=null;}
   function rollback(){
     retire();
+    if(motion){const m=motion;motion=null;revision++;
+      restoreTransfer(app,state,selected,bundleId,m.action);
+      return true;
+    }
     if(!pending)return false;
     pending=null;revision++;
     app.applyState(state,{selected,selectedBundle:bundleId});
     return true;
   }
   function enter(){
-    if(lease||dead||pending||root.parent)return false;
+    if(lease||dead||pending||motion||root.parent)return false;
     const h=hostCurrent();if(!h)return false;
     const members=table.children.map(o=>({o,visible:o.visible,fixed:STATIC.test(o.name)}));
     if(!members.some(p=>p.o===top&&p.fixed&&p.visible))return false;
@@ -140,7 +176,10 @@ function build(T,table,{core=g.PlaceValueCore,evidence=g.PlaceValueEvidence,dono
   }
   function viewPoints(f,q){
     const points=[];
-    if(f.kind==='overview'){
+    if(motion){
+      const b=motion.bounds;
+      for(const x of [b.min[0],b.max[0]])for(const y of [b.min[1],b.max[1]])for(const z of [b.min[2],b.max[2]])points.push(root.localToWorld(V(x,y,z)));
+    }else if(f.kind==='overview'){
       const b=app.localBounds();if(!b)return null;
       for(const x of [b.min[0],b.max[0]])for(const y of [b.min[1],b.max[1]])for(const z of [b.min[2],b.max[2]])points.push(root.localToWorld(V(x,y,z)));
     }else if(f.kind==='bundles'||f.kind==='loose'){
@@ -258,16 +297,47 @@ function build(T,table,{core=g.PlaceValueCore,evidence=g.PlaceValueEvidence,dono
     trial=null;restoreHooks(t);
     const h=hostCurrent(),f=t.surface.f+1;
     if(!t.ended||t.seen.size!==t.parts.length||t.direct.size!==t.parts.length||!current(t,h,f)){rollback();return false;}
-    if(pending){state=pending.state;selected=pending.selected;bundleId=pending.bundleId;transition=pending.transition;focus=pending.focus;pending=null;}
+    if(motion){
+      const m=motion;m.lastFrame=f;m.presented=m.progress;
+      if(!m.final){receipt=null;return true;}
+      state=m.action.state;selected=t.selection;bundleId=null;transition=m.change;focus=t.focus;motion=null;
+    }else if(pending){state=pending.state;selected=pending.selected;bundleId=pending.bundleId;transition=pending.transition;focus=pending.focus;pending=null;}
     receipt={...t,frame:f};return true;
   }
-  function ready(){const h=hostCurrent();if(!receipt||trial||pending||!current(receipt,h,receipt.frame)){receipt=null;return false;}return true;}
+  function ready(){const h=hostCurrent();if(!receipt||trial||pending||motion||!current(receipt,h,receipt.frame)){receipt=null;return false;}return true;}
+  const reduceMotion=()=>g.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
+  function beginTransfer(action){
+    const after=core.model(action.state),before=core.model(state),change={before,after,action};
+    if(reduceMotion())return stageChange(action.state,[],null,change,overview());
+    const h=hostCurrent(),s=h&&surface(h);
+    if(!s||!receipt||receipt.frame!==s.f||motion||pending||trial)return false;
+    const m=captureTransfer(T,app,core,donor,state,selected,bundleId,action),fresh=surface(h),now=g.performance?.now?.();
+    if(!m||!sameSurface(s,fresh)||s.f!==fresh.f||!Number.isFinite(now)||!exclusive())return false;
+    // The fixed whole-flight envelope must be inside the authored tabletop.
+    const footprint=new T.Box3(V(...m.bounds.min),V(...m.bounds.max)).applyMatrix4(root.matrix);
+    if(footprint.min.x<tb.min.x+.024||footprint.max.x>tb.max.x-.024||footprint.min.z<tb.min.z+.024||footprint.max.z>tb.max.z-.024)return false;
+    retire();revision++;
+    motion=Object.assign(m,{action,change,surface:s,start:now,last:now,lastFrame:s.f,progress:0,presented:0,final:false,
+      view:{state,selected:freeze([]),bundleId:null,transition,focus:overview()}});
+    if(!app.applyState(state,{showSelection:false})||!poseTransfer(T,app,m,state,action,0)){rollback();return false;}
+    return true;
+  }
+  function advanceTransfer(now){
+    const m=motion;if(!m)return false;
+    const h=hostCurrent(),s=h&&surface(h);
+    if(!s||!sameSurface(s,m.surface)||s.f!==m.lastFrame||!Number.isFinite(now)||now<m.last||now-m.last>160||reduceMotion()||!exclusive()){
+      rollback();return false;
+    }
+    const t=Math.max(0,Math.min(1,(now-m.start)/820));
+    if(!poseTransfer(T,app,m,state,m.action,t)){rollback();return false;}
+    m.last=now;m.progress=t;m.final=t===1;m.view.state=app.getState();return true;
+  }
   function stageChange(next,sel,bid,change,mode){
     if(!core.model(next)?.ok||!app.applyState(next,{selected:sel,selectedBundle:bid}))return false;
     pending={state:next,selected:freeze(sel.slice()),bundleId:bid,transition:change,focus:mode};receipt=null;planned=null;revision++;return true;
   }
   function setFocus(kind,id=null){
-    if(!lease||!hostCurrent()||!exclusive()||pending||trial||!modes.has(kind))return false;
+    if(!lease||!hostCurrent()||!exclusive()||pending||motion||trial||!modes.has(kind))return false;
     if(kind!=='overview'&&!ready())return false;
     const f=freeze({kind,id:['bundle','row','label'].includes(kind)?id:null}),q=core.model(state);
     if(kind==='label'&&!['bundle','loose'].includes(id)||kind==='row'&&!Number.isSafeInteger(id)||!targetIds(f,q))return false;
@@ -313,18 +383,18 @@ function build(T,table,{core=g.PlaceValueCore,evidence=g.PlaceValueEvidence,dono
   }
   function tie(){
     if(!ready()||!['overview','loose'].includes(focus.kind))return false;const a=core.bundle(state,selected.slice());
-    return a.ok&&stageChange(a.state,[],null,{before:core.model(state),after:core.model(a.state),action:a},overview());
+    return a.ok&&beginTransfer(a);
   }
   function untie(){
     if(!ready()||!['overview','bundles','bundle'].includes(focus.kind)||!bundleId)return false;
-    const a=core.unbundle(state,bundleId);return a.ok&&stageChange(a.state,[],null,{before:core.model(state),after:core.model(a.state),action:a},overview());
+    const a=core.unbundle(state,bundleId);return a.ok&&beginTransfer(a);
   }
   function save(){return ready()&&focus.kind==='overview'?store.record(core.model(state),{transition}):freeze({ok:false,code:'not-observed'});}
   function clearRecords(){return ready()&&focus.kind==='overview'?store.clear():false;}
-  function snapshot(){return freeze({state,model:core.model(state),selected,bundleId,transition,focus,pending:!!pending,records:store.getRecords(),active:!!lease});}
+  function snapshot(){return freeze({state,model:core.model(state),selected,bundleId,transition,focus,pending:!!pending||!!motion,moving:!!motion,motionProgress:motion?.presented??null,records:store.getRecords(),active:!!lease});}
   function dispose(){if(dead)return;leave();retire();dead=true;app.dispose();}
   return freeze({root,rod:id=>app.rod(id),physicalBounds:()=>app.localBounds(),enter,leave,dispose,snapshot,rows:()=>freeze(rows()),setFocus,makeView,prepareFrame,finishFrame,ready,
-    actualPick,selectAt,selectExact,fillTen,clearSelection,configure,tie,untie,save,clearRecords,cancelPending:rollback});
+    actualPick,selectAt,selectExact,fillTen,clearSelection,configure,tie,untie,save,clearRecords,advanceTransfer,cancelPending:rollback});
 }
 g.SciencePlaceValueHall=freeze({build});
 })(globalThis);

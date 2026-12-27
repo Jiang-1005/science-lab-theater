@@ -429,7 +429,7 @@
     // The interchangeable equal-diameter plug and ideal pore are NOT another mineral
     // sample or a hole punched into the working filter paper. The two share
     // one linear enlargement; the exact solver decides the equality case.
-    let gaugePlate=null;const inspectionEnvelope=[];
+    let gaugePlate=null;const gaugeRear=[],inspectionEnvelope=[];
     const poreComparator=(()=>{
       const stand=group(fixtures.getObjectByName('funnel-rack'),'calibrated-gauge-assembly'),tilt=.68,outer=.83,faceY=.079,ref=.57,segments=72,
         rack=group(stand,'ideal-pore-comparator',0,4.12,1.49);
@@ -469,6 +469,14 @@
       const legends=texture(384,112),label=face(stand,1.84,.52,flat(0xffffff,{map:legends}),0,3.00,.264);
       label.name='pore-comparator-etched-key';
       gaugePlate=label;
+      // Two real rear inscriptions on the existing metal plate, leaving
+      // the original centre clamp and upright completely exposed.
+      const rearInk=[texture(224,160),texture(224,160)];
+      for(const [i,x] of [.60,-.60].entries()){
+        const mark=face(stand,.618,.490,flat(0xffffff,{map:rearInk[i]}),x,3.00,.182);
+        mark.rotation.y=PI;mark.name=i?'pore-comparator-rear-diameters':'pore-comparator-rear-result';
+        gaugeRear.push(mark);
+      }
       // Frozen measuring volume includes both mechanical stops and the nameplate.
       // Frame the same actual rack at every batch, never its current cylinder size.
       for(const [node,X,Y,Z] of [[rack,[-.95,.98],[-.70,1.71],[-.85,.85]],
@@ -528,6 +536,15 @@
         for(const x of [left,right])c.fillRect(x-1,85,2,17);
         text(c,labelVal(String(limit))+' mm',192,94,21,'#d4e8d4',100,digit);
         legends.needsUpdate=true;
+        const [relationInk,diameterInk]=rearInk.map(t=>t.image.getContext('2d'));
+        for(const k of [relationInk,diameterInk]){k.fillStyle='#25463f';k.fillRect(0,0,224,160);}
+        text(relationInk,sample.id.toUpperCase()+' 批',112,27,49,'#fff8dc',202);
+        text(relationInk,chosen?({smaller:'小于孔',equal:'等孔径',larger:'大于孔'})[sample.relation]:'等径量规',112,81,43,'#d4e8d4',202);
+        text(relationInk,chosen?(sample.passes?'通过':'截留'):'',112,134,42,'#f5df9b',202);
+        text(diameterInk,'粒 '+labelVal(grainText),112,32,43,'#fff8dc',204,digit);
+        text(diameterInk,'孔 '+labelVal(poreText),112,89,43,'#f5df9b',204,digit);
+        text(diameterInk,'mm',112,137,36,'#d4e8d4',180,digit);
+        rearInk.forEach(t=>t.needsUpdate=true);
       };
     })();
     const sphere=shapeSphere,shapes={a:sphere,b:own(new T.ConeGeometry(.94,1.61,5)),c:own(new T.IcosahedronGeometry(1,0))};
@@ -1180,7 +1197,7 @@
       saved.forEach(a=>a.dispose());saved.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';
     }
-    return Object.freeze({render,destroy,hitGauge:(x,y)=>gaugePlate.parent.visible&&hitPart(x,y,gaugePlate),hitPump:(x,y)=>hitPart(x,y,head),hitReceiver:(x,y)=>hitPart(x,y,grip)});
+    return Object.freeze({render,destroy,hitGauge:(x,y)=>gaugePlate.parent.visible&&(hitPart(x,y,gaugePlate)||gaugeRear.some(part=>hitPart(x,y,part))),hitPump:(x,y)=>hitPart(x,y,head),hitReceiver:(x,y)=>hitPart(x,y,grip)});
   }
   return Object.freeze({create,defaults,level,waterBase:Z,waterCapacity:CAP,particleCount:pebbleCount,particleUnitG:UNIT});
 });

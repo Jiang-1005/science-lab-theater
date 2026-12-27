@@ -129,15 +129,15 @@
     return m.ok ? [m.exact.u,m.exact.s,m.exact.f,m.exact.a,m.blurExact,m.projectionScale].join('/') : '';
   }
 
-  function caption(q) {
+  function caption(q,targetKind='r') {
     const m = model(q);
     if (!m.ok) return '没有可保存的模型读数';
     return '物距 '+cm(m.u)+' · 感光面 '+cm(m.s)+'\n焦距 '+cm(m.f)+' · 入瞳半径 '+cm(m.a)+'\n'+m.badge+
-      (m.frameStatus==='clipped'&&(m.state==='aligned'||m.state==='near')?' · 感光面接不全':'');
+      (m.frameStatus==='clipped'&&(m.state==='aligned'||m.state==='near')?' · 感光面接不全':'')+(targetKind==='arrow'?'\n物标：上箭靶':'');
   }
 
   // Same x and y cm scales. Keyboard/table alternatives remain in the root controller.
-  function diagramMarkup(m,{showRays=false,showTheory=false,prefix='cte-diagram'}={}) {
+  function diagramMarkup(m,{showRays=false,showTheory=false,prefix='cte-diagram',targetKind='r'}={}) {
     if (!m?.ok || !/^[\w-]+$/.test(prefix)) return '';
     const d=m.diagram, left=xAt(S_MIN), right=xAt(S_MAX);
     let ticks='', labels='';
@@ -197,12 +197,12 @@
       '<g data-drag="s" style="cursor:ew-resize"><rect x="'+(s-24)+'" y="75" width="48" height="183" fill="#fff" fill-opacity="0"/>'+
         '<path d="M'+s+' '+bottom+'V244" stroke="#587d88" stroke-width="5"/><rect data-camera-sensor="glass" x="'+(s-3.5)+'" y="'+top+'" width="7" height="'+(bottom-top)+'" rx="2.6" fill="#fff7db" stroke="#2b6772" stroke-width="1.8"/>'+
         '<rect x="'+(s-22)+'" y="241" width="44" height="11" rx="3" fill="#306e7a"/></g>'+optics+theory+
-      '<g font-size="28" font-weight="750" fill="#234d5a" text-anchor="middle" paint-order="stroke" stroke="#f5fcfb" stroke-width="4"><text x="'+o+'" y="94">物标</text><text x="'+LENS+'" y="70">镜头</text><text x="'+s+'" y="94">感光面</text></g>'+
+      '<g font-size="28" font-weight="750" fill="#234d5a" text-anchor="middle" paint-order="stroke" stroke="#f5fcfb" stroke-width="4"><text x="'+o+'" y="94">'+(targetKind==='arrow'?'上箭靶':'物标')+'</text><text x="'+LENS+'" y="70">镜头</text><text x="'+s+'" y="94">感光面</text></g>'+
       '<text x="35" y="325" fill="#254d5a" font-size="24" font-weight="650">'+e(footer)+'</text>'+
       (note?'<text x="35" y="351" fill="#345962" font-size="23" font-weight="650">'+e(note)+'</text>':'')+'</g>';
   }
 
-  function renderDiagram(svg,{solution,showRays=false,showTheory=false}={}) {
+  function renderDiagram(svg,{solution,showRays=false,showTheory=false,targetKind='r'}={}) {
     if (!svg || typeof svg.setAttribute!=='function') return false;
     const m=model(solution);
     if (!m.ok) { svg.innerHTML=''; svg.setAttribute('aria-label','没有可用的模型数据');return false; }
@@ -210,8 +210,8 @@
     svg.setAttribute('viewBox','0 0 750 365');
     svg.setAttribute('role','img');
     svg.setAttribute('aria-label','照相机正侧示意。物距 '+cm(m.u)+'，感光面 '+cm(m.s)+'，焦距 '+cm(m.f)+'，入瞳半径 '+cm(m.a)+'。'+
-      (showRays?'单点几何弥散半径 '+m.blurLabel+'。'+(m.diagram.mark?.status==='outside'?'标记点的光未落板。':m.diagram.mark?.status==='clipped'?'标记点的光部分落板。':''):'')+(m.frameStatus==='clipped'?'物标投影有边缘超出感光面。':'')+(showTheory?m.theory+'。':''));
-    svg.innerHTML=diagramMarkup(m,{showRays,showTheory,prefix:ids.get(svg)});
+      (showRays?'单点几何弥散半径 '+m.blurLabel+'。'+(m.diagram.mark?.status==='outside'?'标记点的光未落板。':m.diagram.mark?.status==='clipped'?'标记点的光部分落板。':''):'')+(m.frameStatus==='clipped'?'物标投影有边缘超出感光面。':'')+(showTheory?m.theory+'。':'')+(targetKind==='arrow'?'物标：上箭靶。':''));
+    svg.innerHTML=diagramMarkup(m,{showRays,showTheory,prefix:ids.get(svg),targetKind});
     return true;
   }
 
@@ -220,10 +220,10 @@
   }
   function aperturePair(records,withIdentity=false) {
     if (!Array.isArray(records)) return null;
-    const list=records.map((q,index)=>({reading:model(q?.solution??q),index})).filter(x=>x.reading.ok);
+    const list=records.map((q,index)=>({reading:model(q?.solution??q),index,targetKind:q?.targetKind??'r'})).filter(x=>x.reading.ok&&['r','arrow'].includes(x.targetKind));
     for (let b=list.length-1;b>0;b--) for(let a=b-1;a>=0;a--) {
       const x=list[a].reading, y=list[b].reading;
-      if (!['u','s','f'].every(k=>sameField(x,y,k)) || sameField(x,y,'a')) continue;
+      if (list[a].targetKind!==list[b].targetKind||!['u','s','f'].every(k=>sameField(x,y,k)) || sameField(x,y,'a')) continue;
       const pupilOrder=order(x.exact.a,y.exact.a,x.a,y.a);
       const [small,large]=pupilOrder<0?[x,y]:[y,x];
       // Input a is the only change. A prior visual crop or camera rotation cannot change v.
@@ -245,7 +245,8 @@
     const m=model(solution);
     if (!m.ok) { host.innerHTML=''; return false; }
     const pair=aperturePair(records,true);
-    const helper='<p style="margin:.4em 0;color:#345862">固定物距、感光面和焦距，只改入瞳。各留一张全幅，比较细条和像面。</p>';
+    const alternate=Array.isArray(records)&&records.some(r=>r?.targetKind==='arrow');
+    const helper='<p style="margin:.4em 0;color:#345862">固定'+(alternate?'物标、':'')+'物距、感光面和焦距，只改入瞳。各留一张全幅，比较细条和像面。</p>';
     let panel='';
     if (pair) {
       const {small,large,blurOrder,smallIndex,largeIndex}=pair;
@@ -255,7 +256,7 @@
         '两组存在细小差异；按面板精度取值后可能显示相同。':'';
       const vNote=!showTheory?'想核对像位，打开「看理论像位」。':small.kind==='parallel'?'两张都没有有限的理论像位。':
         '两张的'+(small.kind==='virtual'?'虚像位置':'实像位置')+'相同，'+small.theory.split('；')[0]+'。';
-      panel='<div data-camera-aperture-comparison="true" data-camera-compare-small="'+smallIndex+'" data-camera-compare-large="'+largeIndex+'" style="line-height:1.45"><p style="margin:.45em 0;color:#345862">同物距、感光面、焦距 · 上：入瞳半径，下面：弥散半径</p>'+
+      panel='<div data-camera-aperture-comparison="true" data-camera-compare-small="'+smallIndex+'" data-camera-compare-large="'+largeIndex+'" style="line-height:1.45"><p style="margin:.45em 0;color:#345862">'+(alternate?'同物标（'+(records[smallIndex]?.targetKind==='arrow'?'上箭靶':'R 字母')+'） · ':'')+'同物距、感光面、焦距 · 上：入瞳半径，下面：弥散半径</p>'+
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em">'+cols(small,'①')+cols(large,'②')+'</div>'+
         '<p style="margin:.6em 0 .28em">'+e(blurNote)+' '+e(rounding)+' '+e(vNote)+'</p></div>';
     }

@@ -15,7 +15,7 @@
   input.title='拖动调时；Enter 精确输入到分钟';
   ref.dd.setAttribute('role','button');ref.dd.tabIndex=0;ref.dd.style.cursor='pointer';ref.dd.style.textDecoration='underline dotted';
   ref.dd.title='精确调时（时:分）';
-  let editing=null,confirmedHour=6,visibleClock='06:00';
+  let editing=null,placeEdit=null,currentState=null,confirmedHour=6,visibleClock='06:00';
   function closeExact(focus,compact=true){
    const old=editing;if(!old)return false;editing=null;
    input.type='range';input.inputMode='';input.enterKeyHint='';input.placeholder='';input.style.font='';input.style.textAlign='';
@@ -26,6 +26,7 @@
    return true;
   }
   function openExact(from){
+   if(placeEdit)closePlace(false);
    if(el.hidden||editing||from===input&&input.hidden||from===ref.dd&&profile&&adjust)return false;
    editing={hour:confirmedHour,adjust};
    if(profile&&!adjust)present(true);
@@ -33,10 +34,73 @@
    input.removeAttribute('aria-valuetext');input.setAttribute('aria-label','精确参考太阳时，时:分，零至二十四时');
    input.title='输入时:分，Enter 确认，Esc 取消';input.value=visibleClock;input.focus?.({preventScroll:true});input.select?.();return true;
   }
+  const placeLabels={a,b};
+  function paintPlace(){
+   if(!withPair)return;
+   for(const [site,item] of Object.entries(placeLabels)){
+    const enabled=!pairActive&&(!profile||!adjust),selected=placeEdit?.site===site;
+    const cell=item.dt.parentElement;cell.setAttribute('data-earth-place-cell','');cell.setAttribute('data-earth-place-enabled',String(enabled));cell.setAttribute('data-earth-place-active',String(selected));
+    item.dt.tabIndex=enabled?0:-1;item.dt.setAttribute('role','button');item.dt.setAttribute('aria-pressed',String(selected));
+    item.dt.setAttribute('aria-disabled',String(!enabled));
+    if(currentState?.[site])updateLocal(item,currentState[site]);
+   }
+   if(control&&profile&&placeEdit){word.textContent='取消';control.setAttribute('aria-label','取消'+placeLabels[placeEdit.site].label+'选点');}
+  }
+  function closePlace(focus,restore=true){
+   const old=placeEdit;if(!old)return false;placeEdit=null;
+   input.type='range';input.inputMode='';input.enterKeyHint='';input.placeholder='';input.style.font='';input.style.textAlign='';
+   input.setCustomValidity?.('');input.removeAttribute('aria-invalid');input.setAttribute('aria-label',rangeName);
+   input.title='拖动调时；Enter 精确输入到分钟';input.value=String(visibleStop);input.setAttribute('aria-valuetext',visibleClock);
+   if(profile&&restore)present(old.adjust);
+   paintPlace();
+   if(focus){const node=profile&&adjust?input:placeLabels[old.site].dt;node.focus?.({preventScroll:true});}
+   return true;
+  }
+  function openPlace(site,keyboard=false){
+   if(!withPair||el.hidden||pairActive||profile&&adjust||!currentState?.solution?.ok)return false;
+   if(placeEdit?.site===site)return closePlace(true);
+   if(placeEdit)closePlace(false);
+   if(editing)closeExact(false);
+   if(onAction('earth-place-arm',site)!==true)return false;
+   placeEdit={site,state:currentState,adjust};
+   if(profile&&!adjust)present(true);
+   input.type='text';input.inputMode='text';input.enterKeyHint='done';input.placeholder=placeLabels[site].label+' 点球/经,纬';
+   input.style.font='inherit';input.style.textAlign='center';input.removeAttribute('aria-valuetext');
+   const p=currentState.solution.paramsExact[site];input.value=placeLabels[site].label+' '+p.longitude+','+p.latitude;
+   input.setAttribute('aria-label','换'+placeLabels[site].label+'地点，点球或输入经度,纬度；再点取消。当前 '+p.longitude+','+p.latitude);
+   input.title='东正西负、北正南负；经度−180至180，纬度−60至60。点真实球面或输入经度,纬度，Enter确认；再次点取消。当前 '+p.longitude+','+p.latitude;
+   paintPlace();
+   if(keyboard){input.focus?.({preventScroll:true});input.select?.();}
+   else (profile?control:placeLabels[site].dt)?.focus?.({preventScroll:true});
+   return true;
+  }
+  if(withPair)for(const [site,item] of Object.entries(placeLabels)){
+   item.dt.parentElement.addEventListener('click',event=>{if(openPlace(site)){event.preventDefault();event.stopPropagation();}});
+   item.dt.addEventListener('keydown',event=>{
+    if(!event.defaultPrevented&&!event.isComposing&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&(event.key==='Enter'||event.key===' ')&&openPlace(site,true)){
+     event.preventDefault();event.stopPropagation();
+    }
+   });
+  }
   ref.dd.addEventListener('click',e=>{if(openExact(ref.dd)){e.preventDefault();e.stopPropagation();}});
   ref.dd.addEventListener('keydown',e=>{if(!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key==='Enter'||e.key===' ')&&openExact(ref.dd)){e.preventDefault();e.stopPropagation();}});
   input.addEventListener('keydown',e=>{
    if(e.defaultPrevented||e.isComposing)return;
+   if(placeEdit){
+    e.stopPropagation();
+    if(e.key==='Escape'){e.preventDefault();closePlace(true);return;}
+    if(e.key!=='Enter'||e.altKey||e.ctrlKey||e.metaKey)return;
+    e.preventDefault();
+    const old=placeEdit,params=old.state.solution.paramsExact,prefix=placeLabels[old.site].label;
+    const raw=input.value.trim(),parts=(raw.startsWith(prefix)?raw.slice(prefix.length).trim():raw).split(/[,，]/).map(v=>v.trim());
+    const point=parts.length===2&&parts.every(Boolean)?{longitude:parts[0],latitude:parts[1]}:null;
+    const q=point&&g.EarthRotationCore?.solve({...params,[old.site]:point});
+    if(!q?.ok){
+     input.setAttribute('aria-invalid','true');input.setCustomValidity?.(q?.message||'请输入经度,纬度（东正西负，北正南负）。');input.reportValidity?.();return;
+    }
+    if(onAction('earth-place-commit',{site:old.site,...q.paramsExact[old.site],expected:old.state})===true)closePlace(true);
+    return;
+   }
    if(!editing){if(e.key==='Enter'&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&openExact(input)){e.preventDefault();e.stopPropagation();}return;}
    e.stopPropagation();
    if(e.key==='Escape'){e.preventDefault();closeExact(true);return;}
@@ -54,7 +118,7 @@
   let pairAvailable=false,pairActive=false;
   if(pair){
    pair.type='button';pair.hidden=true;pair.className='earth-pair-look';
-   pair.addEventListener('click',()=>{if(!el.hidden&&!pair.hidden)onAction('earth-pair');});
+   pair.addEventListener('click',()=>{if(!el.hidden&&!pair.hidden){closePlace(false);onAction('earth-pair');}});
   }
   function paintPair(){
    if(!pair)return;
@@ -67,7 +131,7 @@
    pair.setAttribute('aria-pressed',String(pairActive));
   }
   input.addEventListener('input',()=>{
-   if(editing){input.removeAttribute('aria-invalid');input.setCustomValidity?.('');return;}
+   if(editing||placeEdit){input.removeAttribute('aria-invalid');input.setCustomValidity?.('');return;}
    if(profile&&(!adjust||el.hidden)){input.value=String(visibleStop);return;}
    const raw=input.value,n=Number(raw);
    if(raw&&Number.isFinite(n)&&n>=0&&n<=24&&Math.abs(n*20-Math.round(n*20))<1e-8)onAction('hour',n);
@@ -81,23 +145,28 @@
    const time=group?.localClock;if(typeof time!=='string')return;
    // Use the solved light at the marker's surface, not the apparent cap position.
    const state=sunlight[group.status==='dawn'||group.status==='dusk'?group.status:group.light];
-   const mark=state?label+' '+state[0]:label;
+   const site=dt.getAttribute('data-earth-site'),mark=placeEdit?.site===site?label+'取消':state?label+' '+state[0]:label;
    if(dt.textContent!==mark)dt.textContent=mark;
    const name=state?full+'，'+state[1]:full;
-   if(dt.getAttribute('aria-label')!==name)dt.setAttribute('aria-label',name);
+   const exact=withPair&&site&&currentState?.solution?.paramsExact?.[site];
+   const named=exact?name+'；'+(placeEdit?.site===site?'取消选点':'点选更换地点')+'，经度 '+exact.longitude+'°，纬度 '+exact.latitude+'°':name;
+   if(dt.getAttribute('aria-label')!==named)dt.setAttribute('aria-label',named);
+   if(exact)dt.title=named;
    const match=/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time),txt=match?time.slice(0,5):'—';
    if(node.textContent!==txt)node.textContent=txt;
    if(match&&node.getAttribute('aria-label')!==time){node.setAttribute('aria-label',time);node.title=time;}
   }
   function update(s={}){
+   if(placeEdit&&placeEdit.state!==s)closePlace(false);
+   currentState=s;
    const n=s.referenceHour;if(Number.isFinite(n)&&n>=0&&n<=24){visibleStop=n===24?24:n===0?0:Math.max(.05,Math.min(23.95,Math.round(n*20)/20));
     confirmedHour=n;visibleClock=shortRef(clip(n));
     if(editing&&editing.hour!==n)closeExact(false);
-    if(!editing&&Number(input.value)!==visibleStop)input.value=String(visibleStop);
+    if(!editing&&!placeEdit&&Number(input.value)!==visibleStop)input.value=String(visibleStop);
     const time=visibleClock;if(ref.dd.textContent!==time)ref.dd.textContent=time;
     const title='参考太阳时 '+time+'，精确调时';
     if(ref.dd.getAttribute('aria-label')!==title)ref.dd.setAttribute('aria-label',title);
-    if(!editing&&input.getAttribute('aria-valuetext')!==time)input.setAttribute('aria-valuetext',time);
+    if(!editing&&!placeEdit&&input.getAttribute('aria-valuetext')!==time)input.setAttribute('aria-valuetext',time);
    }
    updateLocal(a,s.a);updateLocal(b,s.b);
   }
@@ -159,6 +228,7 @@
    return fitCache.valid?FIT:'';
   }
   function present(next){
+   if(!next&&placeEdit)closePlace(false,false);
    if(!next&&editing)closeExact(false,false);
    ref.dd.tabIndex=next?-1:0;if(next)ref.dd.setAttribute('aria-disabled','true');else ref.dd.removeAttribute('aria-disabled');
    adjust=next;el.setAttribute(profile,next?'adjust':'read');
@@ -168,6 +238,7 @@
    control.setAttribute('aria-expanded',String(next));
    control.setAttribute('aria-label',next?'读时，查看三组太阳时':'调时，打开参考太阳时滑杆');
    word.textContent=next?'读时':'调时';
+   paintPlace();
   }
   function install(){
    const id='walk-earth-reference-'+(++nextRangeId);
@@ -178,6 +249,7 @@
    control.append(word);el.append(control);
    control.addEventListener('click',()=>{
     if(!profile||el.hidden||control.hidden)return;
+    if(placeEdit){closePlace(true);return;}
     refreshCompact();
     if(!profile)return;
     present(!adjust);
@@ -189,7 +261,7 @@
    if(next===profile)return;
    if(next){
     if(!control)install();
-    const nextAdjust=profile?adjust:d.activeElement===input;
+    const nextAdjust=placeEdit?true:profile?adjust:d.activeElement===input;
     if(profile)el.removeAttribute(profile);
     profile=next;
     // A focused native slider is never hidden by a font/size change.
@@ -199,7 +271,7 @@
    const restore=d.activeElement===control;
    el.removeAttribute(profile);profile='';adjust=false;input.hidden=false;control.hidden=true;ref.dd.tabIndex=0;ref.dd.removeAttribute('aria-disabled');
    if(restore)input.focus?.({preventScroll:true});
-   paintPair();
+   paintPair();paintPlace();
   }
   function fontSettled(){fitCache=null;refreshCompact();}
   function watch(){
@@ -217,21 +289,22 @@
    d.fonts?.removeEventListener?.('loadingdone',fontSettled);d.fonts?.removeEventListener?.('loadingerror',fontSettled);
    fitCache=null;watching=false;
   }
-  el.append(reads,input);if(pair)el.append(pair);parent.append(el);update({referenceHour:6});paintPair();
+  el.append(reads,input);if(pair)el.append(pair);parent.append(el);update({referenceHour:6});paintPair();paintPlace();
   el.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&!e.defaultPrevented&&placeEdit){e.preventDefault();e.stopPropagation();closePlace(true);return;}
    if(e.key!=='Escape'||e.defaultPrevented||typeof onExitFocus!=='function')return;
    e.preventDefault();e.stopPropagation();
    if(profile&&adjust)present(false);
    onExitFocus();
   });
-  return {element:el,update, ...(pair&&{setPairObservation(available,active){
+  return {element:el,update,...(withPair&&{placeSelection:()=>!el.hidden&&placeEdit?.state===currentState?placeEdit:null,cancelPlace:focus=>closePlace(!!focus)}), ...(pair&&{setPairObservation(available,active){
    const a=available===true,b=active===true;
    if(a===pairAvailable&&b===pairActive)return;
-   pairAvailable=a;pairActive=b;paintPair();
+   pairAvailable=a;pairActive=b;if(b)closePlace(false);paintPair();paintPlace();
   }}),setVisible(v){
-   if(v){el.hidden=false;refreshCompact();watch();paintPair();return;}
+   if(v){el.hidden=false;refreshCompact();watch();paintPair();paintPlace();return;}
    const restore=!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function';
-   closeExact(false,false);
+   closePlace(false,false);closeExact(false,false);
    if(profile)adjust=false;
    if(restore)onExitFocus();
    el.hidden=true;

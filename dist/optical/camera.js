@@ -10,11 +10,11 @@
   const cm=n=>`${Number(n).toFixed(1)} cm`;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   let scene=null, parked=null, view='orbit', camera={...START}, q=C.solve(C.defaults),dirty=false,rays=false, theory=false, magnify=false;
-  let projectionKey='', viewerKey='', projectionRevision=0, frame=0, captured=[], drag=null, fingers=new Map();
+  let projectionKey='', viewerKey='', projectionRevision=0, frame=0, captured=[], drag=null, fingers=new Map(),targetKind='r',paintedTargetKind=null;
   let cameraPending=true,dial=null,shutter=null,presented=null,pageAway=false;
   const quickValue=(n)=>Math.round(n*10)/10, degree=x=>((Math.round(x)%360)+360)%360;
   const text=(id,value)=>{const n=el(id);if(n.textContent!==value)n.textContent=value;};
-  P.drawTarget(target);
+  if(P.drawTarget(target))paintedTargetKind='r';
   try{scene=globalThis.CameraStage?.create(canvas,sensor,target)??null;}catch(_){scene=null;}
   if(!scene)view='side';
   function appearance(s){
@@ -24,7 +24,7 @@
     }
     if(s.reach==='out-of-range')return {kind:'beyond',badge:'实像在轨道外',description:s.railPosition==='before'?'倒立实像在感光面能到的最近位置之前。':'倒立实像在感光面能到的最远位置之外。'};
     if(s.focus)return {kind:'clear',badge:s.exactFocus?'已对焦':'半格内合焦',description:s.frame?.clipped?'在合焦读数范围内；但是感光面接不全。':s.exactFocus?'已对准像面。对照改变物距或入瞳。':'已在半个刻度内，几何弥散未必为零。'};
-    return {kind:'blur',badge:'未合焦',description:'感光面已超出合焦读数范围；移动感光面，观察字母边缘和细条的变化。'};
+    return {kind:'blur',badge:'未合焦',description:'感光面已超出合焦读数范围；移动感光面，观察'+(targetKind==='arrow'?'箭头':'字母')+'边缘和细条的变化。'};
   }
   function theoretical(s){
     if(s.kind==='parallel')return '物距等于焦距；没有有限的理论像位。';
@@ -44,7 +44,9 @@
     if(places<=1)return cm(q[k]);
     return (places<=3?actual:'≈'+q[k].toFixed(3))+' cm';
   }
+  function photoLabel(){return (magnify?'感光面中央 2 倍放大，未改变相机成像':'从镜头侧观察感光面上的投影')+(targetKind==='arrow'?'；上箭靶':'');}
   function sync(){
+    photo.setAttribute('aria-label',photoLabel());
     const a=appearance(q);
     for(const k of fields){text(k+'-value',distance(k));el(k+'-value').title=q.paramsExact[k]+' cm';}
     text('quality',a.badge);text('status',a.description);
@@ -74,22 +76,24 @@
     if(captured.length)redrawNotes();
   }
   function renderProjection(){
-    const key=E.projectionKey(q);
-    if(key!==projectionKey){P.draw(sensor,q);projectionRevision++;projectionKey=key;}
+    const key=E.projectionKey(q)+(targetKind==='r'?'':'/'+targetKind);
+    if(paintedTargetKind!==targetKind){if(!P.drawTarget(target,targetKind))return false;paintedTargetKind=targetKind;}
+    if(key!==projectionKey){if(!P.draw(sensor,q,{targetKind}))return false;projectionRevision++;projectionKey=key;}
+    if(target.cameraTargetKind!==targetKind||sensor.cameraTargetKind!==targetKind)return false;
     const vkey=key+'/'+magnify;
-    if(vkey===viewerKey)return;
-    const ctx=photo.getContext('2d');
+    if(vkey===viewerKey)return true;
+    const ctx=photo.getContext('2d');if(!ctx)return false;
     if(magnify){
       const size=sensor.width;
       ctx.drawImage(sensor,size/4,size/4,size/2,size/2,0,0,photo.width,photo.height);
     }else ctx.drawImage(sensor,0,0,photo.width,photo.height);
-    viewerKey=vkey;
+    viewerKey=vkey;return true;
   }
   function markPresented(){
-    presented={solution:q,revision:projectionRevision,mode:view,stage:scene};
+    presented={solution:q,revision:projectionRevision,mode:view,stage:scene,targetKind};
   }
   function drawDiagram(){
-    if(E.renderDiagram(diagram,{solution:q,showRays:rays,showTheory:theory}))markPresented();
+    if(E.renderDiagram(diagram,{solution:q,showRays:rays,showTheory:theory,targetKind}))markPresented();
   }
   function paint(){
     frame=0;presented=null;
@@ -103,11 +107,11 @@
     if(drag?.next!==undefined){
       const next=drag.next;delete drag.next;dragTo(drag,next,true);
     }
-    renderProjection();
+    if(!renderProjection()){cameraPending=!!scene;return;}
     if(!scene){drawDiagram();return;}
     try{
-      if(scene.render({solution:q,camera,view,rays,showFoci:theory,projectionRevision,shutterDown:!!shutter})===true&&
-         scene.hasPresented?.(q,projectionRevision,view)===true){
+      if(scene.render({solution:q,camera,view,rays,showFoci:theory,projectionRevision,shutterDown:!!shutter,targetKind})===true&&
+         scene.hasPresented?.(q,projectionRevision,view,targetKind)===true){
         cameraPending=false;markPresented();
       }else cameraPending=true;
       if(drag?.rail&&!railValid(drag))stop();
@@ -120,9 +124,10 @@
   }
   function queue(){if(!frame)frame=requestAnimationFrame(paint);}
   function presentCamera(){cameraPending=!!scene;queue();}
-  function setFields(){for(const k of fields)el(k+'-exact').value=q.paramsExact[k];}
+  function setFields(){for(const k of fields)el(k+'-exact').value=q.paramsExact[k];el('target').value=targetKind;}
   function clearError(){el('error').hidden=true;text('error','');for(const k of fields)el(k+'-exact').removeAttribute('aria-invalid');}
-  function apply(values,full=false,inFrame=false){
+  function apply(values,full=false,inFrame=false,nextTargetKind=targetKind){
+    if(!P.targets.includes(nextTargetKind)){el('error').hidden=false;text('error','未知物标，上一组保持不变。');return false;}
     const next=C.commit(q,values);
     if(!next?.ok){
       el('error').hidden=false;text('error',next?.message||'参数超出模型范围，上一组保持不变。');
@@ -130,7 +135,7 @@
       return false;
     }
     if(shutter)endShutter(false,false);
-    q=next.solution;dirty=false;clearError();setFields();
+    q=next.solution;targetKind=nextTargetKind;dirty=false;clearError();setFields();
     text('params-note',full?'已应用。':'');sync();if(!inFrame)queue();return true;
   }
   function update(key,val){
@@ -350,7 +355,7 @@
       const mark=index===small?'① ':index===large?'② ':'',caption=record.node.querySelector('figcaption');
       if(mark)record.node.setAttribute('data-camera-aperture-pair',index===small?'small':'large');
       else record.node.removeAttribute('data-camera-aperture-pair');
-      const text=mark+E.caption(record.solution);
+      const text=mark+E.caption(record.solution,record.targetKind);
       if(caption&&caption.textContent!==text)caption.textContent=text;
     });
   }
@@ -358,8 +363,8 @@
     const visible=scene?canvas:diagram,box=visible.getBoundingClientRect?.();
     return !pageAway&&!document.hidden&&!visible.hidden&&box?.width>0&&box?.height>0&&
       presented?.solution===q&&presented.revision===projectionRevision&&
-      presented.mode===view&&presented.stage===scene&&
-      (!scene||!cameraPending&&scene.hasPresented?.(q,projectionRevision,view)===true);
+      presented.mode===view&&presented.stage===scene&&presented.targetKind===targetKind&&
+      (!scene||!cameraPending&&scene.hasPresented?.(q,projectionRevision,view,targetKind)===true);
   }
   function snapshot(){
     if(dirty||dial||shutter||drag||pageAway||document.hidden)return;
@@ -377,10 +382,10 @@
     }
     const pic=document.createElement('canvas');pic.width=pic.height=112;
     pic.getContext('2d').drawImage(sensor,0,0,112,112);pic.setAttribute('aria-hidden','true');
-    const container=document.createElement('figure');container.className='shot';
-    const cap=document.createElement('figcaption');cap.textContent=E.caption(q);
-    cap.title=fields.map(k=>k+'='+q.paramsExact[k]+' cm').join('；');
-    container.append(pic,cap);captured.push({node:container,solution:q});if(captured.length>6)captured.shift();
+    const container=document.createElement('figure');container.className='shot';container.dataset.cameraTarget=targetKind;
+    const cap=document.createElement('figcaption');cap.textContent=E.caption(q,targetKind);
+    cap.title=fields.map(k=>k+'='+q.paramsExact[k]+' cm').join('；')+(targetKind==='arrow'?'；物标：上箭靶':'');
+    container.append(pic,cap);captured.push({node:container,solution:q,targetKind});if(captured.length>6)captured.shift();
     el('snapshots').replaceChildren(...captured.map(r=>r.node));el('log').hidden=false;redrawNotes();text('capture-status',magnify?'已记录全幅。':'已记录这一组调焦画面。');return true;
   }
   for(const k of ['orbit','side','pupil','rear'])el(k).addEventListener('click',()=>{
@@ -391,10 +396,13 @@
   for(const k of fields)el(k+'-exact').addEventListener('input',()=>{
     stop();dirty=true;clearError();text('params-note','参数尚未应用。');sync();
   });
-  el('custom-form').addEventListener('submit',e=>{
-    e.preventDefault();if(dial)endDial();apply(Object.fromEntries(fields.map(k=>[k,el(k+'-exact').value])),true);
+  el('target').addEventListener('change',()=>{
+    stop();dirty=true;clearError();text('params-note','物标尚未应用。');sync();
   });
-  el('classroom').addEventListener('click',()=>{stop();apply(C.defaults,true);text('params-note','已恢复课堂起点；手记保留。');});
+  el('custom-form').addEventListener('submit',e=>{
+    e.preventDefault();if(dial)endDial();apply(Object.fromEntries(fields.map(k=>[k,el(k+'-exact').value])),true,false,el('target').value);
+  });
+  el('classroom').addEventListener('click',()=>{stop();apply(C.defaults,true,false,'r');text('params-note','已恢复课堂起点；手记保留。');});
   for(const k of ['u','s'])el(k).addEventListener('input',e=>{if(drag||dial)stop();update(k,e.target.valueAsNumber);});
   el('far').addEventListener('click',()=>presetSubject(30));el('near').addEventListener('click',()=>presetSubject(12));
   el('s-minus').addEventListener('click',()=>stepByTenth('s',-1));el('s-plus').addEventListener('click',()=>stepByTenth('s',1));
@@ -403,7 +411,7 @@
   el('capture').addEventListener('click',snapshot);
   el('magnify').addEventListener('click',()=>{
     magnify=!magnify;el('magnify').setAttribute('aria-pressed',String(magnify));
-    photo.setAttribute('aria-label',magnify?'感光面中央 2 倍放大，未改变相机成像':'从镜头侧观察感光面上的投影');
+    photo.setAttribute('aria-label',photoLabel());
     text('magnify',magnify?'看全幅':'放大 2×');
     text('capture',magnify?'记录全幅':'记录当前画面');queue();
   });

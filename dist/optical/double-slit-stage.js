@@ -334,18 +334,20 @@
     const seatGeometry=new T.ExtrudeGeometry(seatProfile,{depth:.94,bevelEnabled:false});
     seatGeometry.translate(0,0,-.47);seatGeometry.rotateY(Math.PI/2);resources.add(seatGeometry);
     mesh('slit-aperture-lower-fit',aFace,seatGeometry,matSteel,[0,0,0]);
+    // Each fixed jamb is a real open guide, not a solid block through the
+    // interchangeable teaching plate. Retain the original fixed rail centres,
+    // outer envelope, finish and left front relief for the existing cassette.
+    // The plate spans z = +/- .059; the small bevel leaves a .063 half-slot.
     for(const x of [-1.07,1.07]){
-      if(x>0)box('slit-aperture-side-grip',aFace,.156,1.71,.240,.074,pearl,x,0,0);
-      else{
-        // A recessed aluminium jamb lets the parked blade and its two
-        // rails pass the inner edge at the largest 0.50 mm slit spacing.
-        // Open the front/inner corner; do not run the blade through metal.
-        const bevel=.003,outline=[[-.075,-.117],[.075,-.117],[.075,.051],[.011,.051],[.011,.117],[-.075,.117]],
-          shape=new T.Shape(outline.map(([u,z])=>new T.Vector2(u,-z))),
-          geo=new T.ExtrudeGeometry(shape,{depth:1.71-2*bevel,bevelEnabled:true,bevelSegments:2,bevelSize:bevel,bevelThickness:bevel});
-        geo.translate(0,0,-(1.71-2*bevel)/2);geo.rotateX(-Math.PI/2);
-        mesh('slit-aperture-side-grip',aFace,geo,pearl,[x,0,0]);
-      }
+      const bevel=.003,outline=x<0?
+        [[-.075,-.117],[.075,-.117],[.075,-.066],[.008,-.066],
+         [.008,.066],[.011,.066],[.011,.117],[-.075,.117]]:
+        [[-.075,-.117],[.075,-.117],[.075,.117],[-.075,.117],
+         [-.075,.066],[-.008,.066],[-.008,-.066],[-.075,-.066]],
+        shape=new T.Shape(outline.map(([u,z])=>new T.Vector2(u,-z))),
+        geo=new T.ExtrudeGeometry(shape,{depth:1.71-2*bevel,bevelEnabled:true,bevelSegments:2,bevelSize:bevel,bevelThickness:bevel});
+      geo.translate(0,0,-(1.71-2*bevel)/2);geo.rotateX(-Math.PI/2);
+      mesh('slit-aperture-side-grip',aFace,geo,pearl,[x,0,0]);
       const pin=cyl('slit-aperture-side-fastener',aFace,.063,.052,bronze,[x,.582,.130],16);pin.rotation.x=Math.PI/2;
     }
     const aLabel=G('slit-scale-legend-housing',aFace,[0,-1.143,.051]);

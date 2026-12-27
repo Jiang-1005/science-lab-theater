@@ -149,7 +149,7 @@
     // The lunar surface is synchronously rotated in the original 3D stage.
     // Orthographic albedo of that same local +Z face (model right = local +X).
     // The original analytic lighting paths, not the terrain, determine the phase.
-    const terrain='<image href="moon-phase-nearside.png" x="'+(x-r)+'" y="'+(y-r)+'" width="'+(2*r)+'" height="'+(2*r)+'" preserveAspectRatio="none" opacity=".76"/>';
+    const terrain='<image href="../astronomy/moon-phase-nearside.png" x="'+(x-r)+'" y="'+(y-r)+'" width="'+(2*r)+'" height="'+(2*r)+'" preserveAspectRatio="none" opacity=".76"/>';
     const text=(x,y,label,size,color,align='start')=>'<text x="'+x+'" y="'+y+'" fill="'+color+'" font-size="'+size+
       '" text-anchor="'+align+'" font-weight="690">'+esc(label)+'</text>';
     return '<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 '+w+' '+h+'" aria-label="地球视窗，'+sideName(q)+'，可见亮面 '+visible(q)+

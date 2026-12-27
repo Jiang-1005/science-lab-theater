@@ -110,6 +110,11 @@
       if(c.info.textContent!==text)c.info.textContent=text;
     }
   }
+  function showRunAction(){
+    const el=at('run');
+    const label=running?'暂停过滤':q.status==='complete'?'重新过滤':q.status==='transferring'?'继续过滤':'开始过滤';
+    if(el.textContent!==label)el.textContent=label;
+  }
   function syncProgress(){
     const now=at('now'),progress=at('progress'),shown=fmt(q.params.progress);
     const label=shown==='100'&&q.paramsExact.progress!=='100'?'接近 100%':shown+'%';
@@ -129,7 +134,7 @@
       duplicateProgress=null;
       if(status.textContent===failedReceipt)status.textContent='';
     }
-    syncProgress();
+    syncProgress();showRunAction();
     for(const c of cards){
       const v=q[c.key];
       c.amount.textContent=fmt(v.total)+' g';
@@ -151,7 +156,7 @@
       const next=C.solve({...params,progress:String(t*5/6)});
       if(next.ok){dockReceiver();q=next;updateCheckState();locks();draw();}
     },
-    onStatus(s){clearPumpPress();running=s.running;if(running)dockReceiver();syncDrawer();at('run').textContent=running?'暂停过滤':'开始过滤';presentStage();}
+    onStatus(s){clearPumpPress();running=s.running;if(running)dockReceiver();syncDrawer();showRunAction();presentStage();}
   });
   transport.setSpeed(10);
   function clear(msg,targets=[]){
@@ -160,10 +165,16 @@
   function invalid(msg,el,error){
     msg.hidden=false;msg.textContent=error;el?.setAttribute('aria-invalid','true');el?.focus();
   }
+  // Keep one receipt and show it beside the action that produced it.
+  function report(by,text){
+    const status=at('evidence-status');
+    if(status.previousElementSibling!==at(by))at(by).after(status);
+    status.textContent=text;
+  }
   function updateCheckState(){
     if(checked&&(!q.filtrate.containsLiquid||q.initial.salt<=0)){
       checked=false;
-      at('evidence-status').textContent=q.filtrate.containsLiquid?'这轮没有加入盐，不能检验盐的去向。':'还没有滤液，不能核对这杯。';
+      report('check',q.filtrate.containsLiquid?'这轮没有加入盐，不能检验盐的去向。':'还没有滤液，不能核对这杯。');
     }
   }
   function syncDrawer(unavailable=false){
@@ -199,6 +210,8 @@
     }
     clearPumpPress();cancelGestures();
     if(gaugeChoice==='overview'&&choice!=='overview'){gaugeCamera={...gaugeHome};gaugeView='orbit';}
+    // A tap directly on the gauge must also expose the way back to the bench.
+    if(choice!=='overview')at('view-options').open=true;
     gaugeChoice=choice;syncGauge();presentStage();
   }
   at('gauge-batch').addEventListener('change',e=>setGauge(e.target.value));
@@ -233,6 +246,14 @@
     return d?params.diameters[+d[1]-1]:params[key];
   }
   function syncFields(){for(const key of fields)at(key).value=appliedField(key);}
+  const poreChoices=[['pore-fine','0.02'],['pore-wide','0.1']];
+  function showAppliedPore(){
+    // Compare the model's exact, canonical text. Drafts do not affect this indicator.
+    for(const [name,value] of poreChoices)at(name).setAttribute('aria-pressed',String(params.pore===value));
+    const custom=at('custom-pore');
+    custom.hidden=poreChoices.some(([,value])=>params.pore===value);
+    custom.textContent=custom.hidden?'':'当前孔径 '+params.pore+' mm';
+  }
   function configure(next,progress,retains){
     if(pageInactive())return false;
     clearPumpPress();
@@ -241,7 +262,7 @@
     if(!res.ok){invalid(at('error'),inputFor(res.field),res.message);return false;}
     dockReceiver();params=configOf(res);
     transport.seek(res.params.progress*6/5);q=res;dirty=false;checked=false;
-    syncFields();clear(at('error'),fields.map(at));clear(at('seek-error'),[at('progress-exact')]);
+    syncFields();showAppliedPore();clear(at('error'),fields.map(at));clear(at('seek-error'),[at('progress-exact')]);
     at('param-status').textContent=retains?'只改孔径；保留同一进度作对照。':'已应用，从 0% 开始。';
     duplicateProgress=null;at('evidence-status').textContent='';locks();draw();return true;
   }
@@ -271,7 +292,7 @@
   });
   at('form').addEventListener('submit',e=>{e.preventDefault();configure(lists(),'0',false);});
   at('preset').addEventListener('click',()=>configure(C.defaults,'0',false));
-  for(const [name,value] of [['pore-fine','0.02'],['pore-wide','0.1']])at(name).addEventListener('click',()=>{
+  for(const [name,value] of poreChoices)at(name).addEventListener('click',()=>{
     if(!dirty&&params.pore!==value)configure({...params,pore:value},q.paramsExact.progress,true);
   });
   at('progress').addEventListener('input',e=>{if(pageInactive()){syncProgress();return;}seek(e.target.value);});
@@ -420,16 +441,16 @@
   });
   at('check').addEventListener('click',()=>{
     if(pageInactive()||!q.filtrate.containsLiquid||q.initial.salt<=0)return;
-    checked=true;seeEvidence();at('evidence-status').textContent='已核对；可以对照下方盐的去向。';
+    checked=true;seeEvidence();report('check','已核对；可以对照下方盐的去向。');
   });
   at('store').addEventListener('click',()=>{
     if(pageInactive()||dirty||!journal)return;
     const r=journal.record(q);
     duplicateProgress=r?.code==='duplicate'?q.paramsExact.progress:null;
-    at('evidence-status').textContent=r?.ok?saveReceipt:failedReceipt;
+    report('sample-actions',r?.ok?saveReceipt:failedReceipt);
     seeEvidence();locks();
   });
-  at('clear').addEventListener('click',()=>{if(pageInactive())return;journal?.clear?.();duplicateProgress=null;seeEvidence();locks();at('evidence-status').textContent='已清空记录。';});
+  at('clear').addEventListener('click',()=>{if(pageInactive())return;journal?.clear?.();duplicateProgress=null;seeEvidence();locks();report('check','已清空记录。');});
   at('full').addEventListener('click',async()=>{try{fullFrom=at('full');await lab.requestFullscreen();}
     catch(_){at('full-status').textContent='当前窗口未能全屏，仍可直接投屏使用。';}});
   at('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});
@@ -437,5 +458,5 @@
     const active=document.fullscreenElement===lab;at('exit').hidden=!active;
     if(active)(stage?canvas:at('exit')).focus();else{fullFrom?.focus();fullFrom=null;}nextStage();
   });
-  draw();locks();
+  showAppliedPore();draw();locks();
 })();

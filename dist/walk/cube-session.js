@@ -70,6 +70,16 @@
     if(typeof value!=='string'||value.length!==1||!ids.slice(1).includes(value))return work;
     return update({tile:work.tile===value?null:value,message:''});
    }
+   if(type==='swap'){
+    if(work.angleDegrees!==0||work.edit!=='place'||!value||typeof value!=='object'||work.tile!==value.from)return work;
+    const {from,to}=value;
+    if(typeof from!=='string'||typeof to!=='string'||from.length!==1||to.length!==1||from==='A'||to==='A'||from===to||!ids.slice(1).includes(from)||!ids.slice(1).includes(to))return work;
+    const a=work.faces.find(f=>f.id===from),b=work.faces.find(f=>f.id===to);
+    if(!a||!b)return work;
+    // Only an explicitly selected existing label changes places. The six
+    // occupied squares, fixed center A, Core and immutable records stay the same.
+    return reflow(work.faces.map(f=>f.id===from?{id:from,x:b.x,y:b.y}:f.id===to?{id:to,x:a.x,y:a.y}:f),'已交换 '+from+' 与 '+to+'。');
+   }
    if(type==='move'){
     if(work.angleDegrees!==0||work.edit!=='place'||!value||typeof value!=='object')return work;
     const {id,x,y}=value,old=work.faces.find(p=>p.id===id);

@@ -33,7 +33,7 @@ function install({T,scene,stage,hall,core,donor,document:doc}={}){
  try{
   // Initial original solution and all authored closed-cup meshes are used;
   // no physical donor part is rebuilt, rescaled individually, or replaced.
-  apparatus=donor.buildApparatus(T,{parent:carrier,document:doc});solution=core.solve(core.DEFAULTS);
+  apparatus=donor.buildApparatus(T,{parent:carrier,document:doc,sectionSeat:true});solution=core.solve(core.DEFAULTS);
   if(!apparatus?.root||!solution?.ok||!apparatus.applySolution(solution)||!apparatus.setSelection(null,null)){cleanup();return null;}
   const modelBox=bounds(T,apparatus.root,apparatus.root),mid=board.getCenter(new T.Vector3());
   if(modelBox.isEmpty()||!close(modelBox.min.y,-.165)||!close(modelBox.max.y,3.277)){cleanup();return null;}

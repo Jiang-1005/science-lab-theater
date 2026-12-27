@@ -22,7 +22,7 @@ function install({T,scene,mount,room,renderer,canvas,root,controlsHost,motion,bo
  const nearToggle=button('reliability-hall-near','近观',()=>toggleNear());nearToggle.setAttribute('aria-pressed','false');nearToggle.title='拖动自由转镜，滚轮或加减键缩放，Esc 回全景';head.append(caption,nearToggle);
  const nearBar=node('div','reliability-hall-nearbar');nearBar.className='reliability-hall-row';nearBar.hidden=true;
  const target=node('select','reliability-hall-near-target');target.setAttribute('aria-label','近观原实体');
- for(const [v,t] of [['card','当前图签'],['a','甲仪器'],['b','乙仪器']]){const n=node('option',null,t);n.value=v;target.append(n);}
+ for(const [v,t] of [['card','当前图签'],['a','甲仪器'],['b','乙仪器'],['both','甲乙对照']]){const n=node('option',null,t);n.value=v;target.append(n);}
  target.addEventListener('change',()=>{if(!held&&nearLens?.focus(target.value))paint();else if(nearLens)target.value=nearLens.focusKey??'card';});
  const zoomOut=button('reliability-hall-zoom-out','−',()=>zoomLens(-.16)),zoomIn=button('reliability-hall-zoom-in','+',()=>zoomLens(.16));zoomOut.setAttribute('aria-label','缩小真实近观视野');zoomIn.setAttribute('aria-label','放大真实近观视野');nearBar.append(target,zoomOut,zoomIn);
  const first=node('div','reliability-hall-first');first.className='reliability-hall-row';
@@ -109,7 +109,8 @@ function install({T,scene,mount,room,renderer,canvas,root,controlsHost,motion,bo
  function authority(){const full=nearLens?.active?nearLens.proof():overview(),layout=scopeLayout();if(!full||!layout||mount.awaiting||!eq(layout,full.draw.layout))return null;return full;}
  function recenter(){if(nearLens?.active){if(held||mount.awaiting)return false;const ok=nearLens.recenter();paint();return ok;}const s=scope();if(held||mount.awaiting||!active||s?.room!==station||!s.atBench||!scopeOK(s))return false;mount.revoke();const ok=requestFront(station);paint();return ok;}
  function toggleNear(){if(!nearLens||held)return false;if(nearLens.active){closeJournal();nearLens.leave();paint();returnFocus();return true;}if(!authority()||mount.awaiting)return false;
-   if(!nearLens.enter('card'))return false;detail.open=false;paint();returnFocus();return true;}
+   const q=mount.state,compare=q.revealed&&q.selected===null;
+   if(!(compare&&nearLens.enter('both'))&&!nearLens.enter('card'))return false;detail.open=false;paint();returnFocus();return true;}
  function zoomLens(delta){if(held||!nearLens?.active)return false;const ok=nearLens.zoom(delta);paint();return ok;}
  function wheel(e){if(!nearLens?.active&&!nearLens?.handback)return false;if(!held&&nearLens.active&&Number.isFinite(e.deltaY)&&e.deltaY!==0)zoomLens(-Math.sign(e.deltaY)*.12);return true;}
  function key(e,k){if(!nearLens?.active&&!nearLens?.handback)return false;

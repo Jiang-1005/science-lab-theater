@@ -42,7 +42,8 @@
   // remains the sole measurement / drag / record authority. A virtual camera
   // must not move through the actual table, its legs, glass or the room walls.
   const orbitEye=new T.PerspectiveCamera(72,1,.005,120),orbitBoxes=new WeakMap();
-  let orbitTicket=null;
+  let orbitTicket=null,visualReceipt=null;
+  const areaKey=a=>a&&[a.left,a.top,a.width,a.height];
   const wrap=v=>((v%360)+360)%360;
   const initialAngle=()=>F({az:0,el:0});
   function orbitPoint(a){
@@ -51,16 +52,27 @@
     front=mount.carrier.localToWorld(V(0,0,1)).sub(origin).normalize(),
     theta=a.az*Math.PI/180,phi=a.el*Math.PI/180,c=Math.cos(phi),s=Math.sin(phi),
     signed=v=>Math.sign(v)*Math.pow(Math.abs(v)<1e-12?0:Math.abs(v),.38),
-    x=signed(Math.sin(theta))*signed(c),z=signed(Math.cos(theta))*signed(c);
-   const p=center.clone().addScaledVector(long,x*(x>=0?1.175:1.4)).addScaledVector(front,z*(z>=0?.49:.37));
-   p.y=center.y+s*(s>=0?1.35:.64);
+    radial=Math.abs(signed(c)),hx=Math.sin(theta)*Math.sign(c),hz=Math.cos(theta)*Math.sign(c),
+    smooth=t=>{const v=Math.max(0,Math.min(1,t));return v*v*(3-2*v);},
+    west=Math.abs(hx),baseX=signed(hx)*(hx>=0?1.175:1.4);
+   let x=baseX,extra=hz>0?.33*hz:0;
+   // The actual aisle extends in front of the long bench; its west neighbour
+   // does not. Retract to the original radius before rounding that real
+   // worktop corner. The same swept mesh and inner wall gates remain below.
+   if(hz>0&&hx<0&&west<.5){
+    if(west<.12){x=-.036*west/.12;extra*=1-smooth(west/.12);}
+    else{x=-(.036+(-baseX-.036)*smooth((west-.12)/.38));extra=0;}
+   }else if(hz>0&&hx<0)extra=0;
+   const z=signed(hz)*(hz>=0?.49+extra:.395);
+   const p=center.clone().addScaledVector(long,x*radial).addScaledVector(front,z*radial);
+   p.y=center.y+s*(s>=0?1.55:.64);
    const up=V(0,c,0).addScaledVector(long,-Math.sin(theta)*s).addScaledVector(front,-Math.cos(theta)*s);
    return {p,center,up};
   }
   function solidBounds(){
    if(!mount?.healthy())return null;
    mount.hall.updateWorldMatrix(true,true);
-   const result=[],center=mount.anchor.getWorldPosition(V()),region=new T.Box3(center.clone().add(V(-1.52,-.88,-.45)),center.clone().add(V(1.26,1.46,.57)));
+   const result=[],center=mount.anchor.getWorldPosition(V()),region=new T.Box3(center.clone().add(V(-1.52,-.88,-.45)),center.clone().add(V(1.26,1.66,.92)));
    mount.hall.traverseVisible(o=>{
     if(!o.isMesh||!o.geometry?.attributes?.position?.count||o.name.includes('shadow')||![].concat(o.material??[]).some(m=>m?.visible!==false))return;
     const g=o.geometry,p=g.attributes.position,im=o.instanceMatrix,old=orbitBoxes.get(o);
@@ -108,41 +120,107 @@
      (!o.frustumCulled||fr.intersectsObject(o))&&[].concat(o.material??[]).every(opaque))out.push(o);
    });return out;
   }
-  function revokeOrbit(){if(orbitTicket){orbitTicket.restore();orbitTicket=null;}}
-  function prepareOrbit(area,a){
+  function revokeOrbit(){visualReceipt=null;if(orbitTicket){orbitTicket.restore();orbitTicket=null;}}
+  // Optical-only inspection of the two original, genuinely touching
+  // opposing end assemblies. Retain the same safe room orbit, position,
+  // scene and renderer; no mesh hiding, magnified geometry or readout lease.
+  function contactParts(q){
+   if(!mount?.healthy()||!runtime?.active||q!==runtime.frame||q!==mount.frame||q?.touching!==true)return null;
+   const a=mount.model.carts.a,b=mount.model.carts.b;if(!a||!b||a.userData.centerMeters!==q.carts.a.x||b.userData.centerMeters!==q.carts.b.x)return null;
+   const aa=a.getObjectByName('cart-a-contact-right'),bb=b.getObjectByName('cart-b-contact-left');
+   if(!aa||!bb||aa.parent!==a||bb.parent!==b||aa.userData.trueFaceX!==Stage.cartLength/2||bb.userData.trueFaceX!==-Stage.cartLength/2||!shown(aa)||!shown(bb))return null;
+   const pads=[aa,bb].map(n=>n.getObjectByName('real-energy-model-end-pad'));
+   if(pads.some((n,i)=>!n?.isMesh||n.parent!==[aa,bb][i]||!shown(n)||!opaque(n.material)||n.material.depthWrite===false||
+     !n.geometry?.attributes?.position?.count||n.geometry.drawRange.start!==0||n.geometry.drawRange.count<(n.geometry.index?.count??n.geometry.attributes.position.count)))return null;
+   aa.updateWorldMatrix(true,false);bb.updateWorldMatrix(true,false);for(const n of pads)n.updateWorldMatrix(true,false);
+   const scale=mount.carrier.getWorldScale(V()).x,p=aa.getWorldPosition(V()),other=bb.getWorldPosition(V());
+   if(!finite(scale)||scale<=0||p.distanceTo(other)>scale*1e-7)return null;
+   // The optical mode studies an actual contact, not merely two group
+   // origins or a Core flag. The three interior rays per original pad
+   // must strike the genuine opposed flat face at its original local
+   // X datum. A translated, missing or malformed physical pad fails.
+   const faceRay=new T.Raycaster();
+   for(const [i,g] of [aa,bb].entries())for(const [y,z] of [[0,0],[.019,.043],[-.021,-.051]]){
+    const sign=i===0?1:-1,datum=g.localToWorld(V(0,y,z)),out=g.localToWorld(V(sign,y,z)).sub(datum).normalize();
+    const o=datum.clone().addScaledVector(out,scale*.02);faceRay.set(o,out.clone().negate());faceRay.near=0;faceRay.far=scale*.09;
+    const hit=faceRay.intersectObject(pads[i],false)[0];if(!hit||hit.point.distanceTo(datum)>scale*1e-7)return null;
+   }
+   return {q,pads,groups:[aa,bb],scale};
+  }
+  function contactSubject(q){
+   const parts=contactParts(q);if(!parts)return null;
+   const subject=new T.Box3();
+   for(const n of parts.groups){n.updateWorldMatrix(true,true);n.traverseVisible(o=>{if(o.isMesh&&o.geometry?.attributes?.position?.count){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();subject.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));}});}
+   if(subject.isEmpty())return null;
+   // Real local seating context; a 0.06 donor-unit margin, not another
+   // model or a material-dependent contact size.
+   subject.expandByScalar(parts.scale*.06);
+   return {...parts,subject,aim:subject.getCenter(V())};
+  }
+  function focusAvailable(q){return !!contactParts(q);}
+  function prepareOrbit(area,a,focus=false){
    revokeOrbit();if(!base()||!runtime?.active||!mount?.healthy()||mount.pendingFrame)return null;
    const s=surface(),boxes=solidBounds(),p=orbitPoint(a);
    if(!s||!area||!boxes||!safeOrbitPoint(p.p,boxes)||!fullDraw(s))return null;
    // Genuine perspective. The finite virtual lens can show a local portion
    // near a room boundary; it never removes a wall, deck or other obstacle.
    // Full-scale readout remains available in the unchanged orthographic view.
-   orbitEye.position.copy(p.p);orbitEye.up.copy(p.up);orbitEye.lookAt(p.center);orbitEye.updateMatrixWorld(true);
+   const bodies=['a','b'].map(id=>mount.model.carts[id].getObjectByName('car-'+id+'-body'));
+   if(bodies.some(b=>!b||!shown(b)))return null;
+   const focused=focus?contactSubject(runtime.frame):null;
+   if(focus&&!focused)return null;
+   const aim=focused?focused.aim:bodies[0].getWorldPosition(V()).add(bodies[1].getWorldPosition(V())).multiplyScalar(.5);
+   orbitEye.position.copy(p.p);orbitEye.up.copy(p.up);orbitEye.lookAt(aim);orbitEye.updateMatrixWorld(true);
    if(!mount.model.layoutVectors(orbitEye))return null;mount.holder.updateWorldMatrix(true,true);
-   let tangent=.35;mount.model.rig.traverseVisible(o=>{
+   // This visual mode studies the actual two vehicles, not the entire
+   // fifteen-unit rail. The unchanged fixed reading mode fits the full rail.
+   let tangent=focused ? .01 : .35;
+   if(focused){
+    const b=focused.subject,maxX=area.width-32,maxY=area.height-32;
+    if(maxX<=0||maxY<=0)return null;
+    for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+     const q=V(x,y,z).applyMatrix4(orbitEye.matrixWorldInverse);if(q.z>=-.008)return null;
+     tangent=Math.max(tangent,Math.abs(q.x/q.z)*s.r.height/maxX,Math.abs(q.y/q.z)*s.r.height/maxY);
+    }
+   }else for(const cart of Object.values(mount.model.carts))cart.traverseVisible(o=>{
     if(!o.isMesh||!o.geometry?.attributes?.position?.count)return;
     if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b=o.geometry.boundingBox;
     for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
      const q=V(x,y,z).applyMatrix4(o.matrixWorld).applyMatrix4(orbitEye.matrixWorldInverse);
-     if(q.z<-.008)tangent=Math.max(tangent,Math.abs(q.x/q.z)*s.r.height/(area.width-24),Math.abs(q.y/q.z)*s.r.height/(area.height-24));
+     if(q.z<-.008)tangent=Math.max(tangent,Math.abs(q.x/q.z)*s.r.height/(area.width-32),Math.abs(q.y/q.z)*s.r.height/(area.height-32));
     }
    });
-   orbitEye.fov=Math.max(42,Math.min(116,2*Math.atan(tangent)*180/Math.PI));orbitEye.aspect=s.r.width/s.r.height;
+   const aspect=s.r.width/s.r.height;
+   // Let the actual subjects determine the exceptional wide lens. A hard
+   // landscape cap hid both stopped carts at opposite ends near the wall.
+   // Typical views still use the narrow fitted lens; only a real wide span
+   // may reach the former 116° ceiling.
+   const required=2*Math.atan(tangent)*180/Math.PI;if(focused&&required>116)return null;
+   orbitEye.fov=Math.max(focused?4:48,Math.min(116,required));orbitEye.aspect=aspect;
    const dx=(area.left+area.width/2)-(s.r.left+s.r.width/2),dy=(area.top+area.height/2)-(s.r.top+s.r.height/2);
    orbitEye.setViewOffset(s.r.width,s.r.height,-dx,-dy,s.r.width,s.r.height);orbitEye.updateProjectionMatrix();orbitEye.updateMatrixWorld(true);
-   const targets=inspectionTargets(orbitEye);if(!targets.length)return null;
+   const targets=inspectionTargets(orbitEye);if(!targets.length||focused&&focused.pads.some(o=>!targets.includes(o)))return null;
    const w=watch(orbitEye,s,targets);if(!w)return null;
-   orbitTicket={...w,s,targets,camera:orbitEye,pose:cameraPose(orbitEye),angle:a};
+   orbitTicket={...w,s,targets,camera:orbitEye,pose:cameraPose(orbitEye),angle:a,focused,area:areaKey(area)};
    return orbitTicket;
   }
   function presentOrbit(ticket){
    if(!ticket||ticket!==orbitTicket){revokeOrbit();return false;}orbitTicket=null;
    const f=surface(),targets=inspectionTargets(orbitEye);
    let ok=false;try{ok=base()&&runtime?.active&&!!f&&f.gl===ticket.s.gl&&f.frame===ticket.s.frame+1&&same(f.layout,ticket.s.layout)&&
-    same(cameraPose(orbitEye),ticket.pose)&&same(targets,ticket.targets)&&ticket.valid();}
+    same(cameraPose(orbitEye),ticket.pose)&&same(targets,ticket.targets)&&(!ticket.focused||ticket.focused.q===runtime.frame&&!!contactParts(ticket.focused.q)&&same(areaKey(freeArea(runtime.panel)),ticket.area))&&ticket.valid();}
    finally{ok=ticket.restore()&&ok;}
+   visualReceipt=null;
+   if(ok){const part=contactParts(runtime.frame);
+    if(part&&part.pads.every(n=>targets.includes(n))&&same(areaKey(freeArea(runtime.panel)),ticket.area))visualReceipt={q:part.q,angle:ticket.angle,focused:!!ticket.focused,s:f,pose:ticket.pose,area:ticket.area,pins:part.pads.map(n=>({n,g:n.geometry,p:n.geometry.attributes.position,pa:n.geometry.attributes.position.array,pv:n.geometry.attributes.position.version,i:n.geometry.index,ia:n.geometry.index?.array,iv:n.geometry.index?.version,m:n.material,matrix:n.matrixWorld.clone() }))};}
    return ok;
   }
-  const inspection=F({initial:initialAngle,move:moveOrbit,prepare:prepareOrbit,present:presentOrbit,revoke:revokeOrbit});
+  function visualCurrent(q,a,focus){
+   const r=visualReceipt,s=surface(),parts=contactParts(q);
+   return !!r&&!!s&&!!parts&&base()&&r.q===q&&r.angle===a&&r.focused===focus&&s.gl===r.s.gl&&s.frame===r.s.frame&&same(s.layout,r.s.layout)&&
+    same(cameraPose(orbitEye),r.pose)&&same(areaKey(freeArea(runtime.panel)),r.area)&&fullDraw(s)&&same(parts.pads,r.pins.map(p=>p.n))&&r.pins.every(p=>p.n.geometry===p.g&&p.g.attributes.position===p.p&&p.p.array===p.pa&&p.p.version===p.pv&&p.g.index===p.i&&p.i?.array===p.ia&&p.i?.version===p.iv&&p.n.material===p.m&&p.n.matrixWorld.equals(p.matrix));
+  }
+  const inspection=F({initial:initialAngle,move:moveOrbit,prepare:prepareOrbit,present:presentOrbit,revoke:revokeOrbit,focusAvailable,visualCurrent});
   try{
    mount=Mount.install({T,scene,renderer,canvas,prism,peers,Core,Stage,motion,bounds,makeCanvas,scope:nativeScope,radius});
    if(!mount)return null;

@@ -54,10 +54,12 @@
   function endPair(){
     const d=pairDrag;pairDrag=null;if(d)try{frame.releasePointerCapture?.(d.id);}catch(_){}
   }
+  let pairAway=false;
   function pairDown(e){
-    if(!pairMode||!stage||view!=='orbit'||document.hidden||dirty||pending||shot||!observationReady()||ruleFrame?.q!==result||ruleFrame.pose!==pairPose||ruleFrame.zoom!==pairZoom||
-       touches.size||!Number.isFinite(e.pointerId)||e.isPrimary===false||e.altKey||e.ctrlKey||e.metaKey||
-       (e.button!==0&&e.button!==undefined)||(Number.isFinite(e.buttons)&&e.buttons!==1))return false;
+    if(pairAway||!pairMode||!stage||view!=='orbit'||document.hidden||dirty||pending||shot||!observationReady()||stage.hasRulePresented?.(result)!==true||ruleFrame?.q!==result||ruleFrame.pose!==pairPose||ruleFrame.zoom!==pairZoom||
+       touches.size||!Number.isInteger(e.pointerId)||e.pointerId<0||!['mouse','touch','pen'].includes(e.pointerType)||e.isPrimary!==true||
+       e.button!==0||e.buttons!==1||!zeroPoint(e)||!zeroTime(e)||!zeroModifiers(e))return false;
+    const samples=zeroSamples(e);if(!samples||samples.length)return false;
     const v=stage.ruleDragAt?.(e.clientX,e.clientY,true,true);
     if(v==='short'){
       try{frame.focus({preventScroll:true});}catch(_){}
@@ -65,41 +67,73 @@
       e.preventDefault();return true;
     }
     if(!Number.isFinite(v))return false;
+    const owner=stage,q=result,pose=pairPose,zoom=pairZoom;
     try{
       frame.setPointerCapture(e.pointerId);
-      if(frame.hasPointerCapture?.(e.pointerId)===false)return false;
+      if(frame.hasPointerCapture?.(e.pointerId)!==true)return false;
       frame.focus({preventScroll:true});
     }catch(_){return false;}
+    if(pairAway||document.hidden||stage!==owner||q!==result||pose!==pairPose||zoom!==pairZoom||
+       !pairMode||view!=='orbit'||dirty||pending||shot||!observationReady()||owner.hasRulePresented?.(q)!==true){
+      try{frame.releasePointerCapture(e.pointerId);}catch(_){}
+      return true;
+    }
     const b=frame.getBoundingClientRect();
-    pairDrag={id:e.pointerId,type:e.pointerType,at:e.timeStamp,v,p:result.progress,params:result.params,rect:[b.left,b.top,b.width,b.height]};
+    pairDrag={id:e.pointerId,type:e.pointerType,at:e.timeStamp,sampleAt:e.timeStamp,v,p:q.progress,params:q.params,q,stage:owner,pose,zoom,rect:[b.left,b.top,b.width,b.height]};
     e.preventDefault();return true;
   }
-  // An event with a reused pointer ID or older delivery time cannot own the
-  // currently grabbed physical ruler. A real last release can still sample.
-  function samePairPointer(d,e){
-    return e.isPrimary!==false&&(!d.type||!e.pointerType||d.type===e.pointerType)&&
-      !(Number.isFinite(d.at)&&Number.isFinite(e.timeStamp)&&e.timeStamp<d.at);
+  function pairOwned(d,requireFrame=true){
+    const rect=frame.getBoundingClientRect(),next=[rect.left,rect.top,rect.width,rect.height];
+    return pairDrag===d&&!pairAway&&!document.hidden&&pairMode&&stage===d.stage&&canObserve(false)&&view==='orbit'&&
+      !dirty&&!pending&&!shot&&d.q===result&&d.params===result.params&&d.pose===pairPose&&d.zoom===pairZoom&&
+      frame.hasPointerCapture?.(d.id)===true&&next.every((n,i)=>n===d.rect[i])&&(!requireFrame||
+      observationReady()&&d.stage.hasRulePresented?.(result)===true&&ruleFrame?.q===result&&ruleFrame.pose===d.pose&&ruleFrame.zoom===d.zoom);
+  }
+  // Preview one exact solution on the current physical ruler; only publish
+  // its model and ledger when the original stage confirms that submission.
+  function presentPair(d,progress){
+    const prior=result,owner=d.stage,previousReceipt=receipt,previousRule=ruleFrame;
+    const snapshot=C.solve(applied,progress);
+    if(!snapshot.ok||snapshot.params!==d.params){endPair();return false;}
+    let submitted=false;
+    try{
+      submitted=owner.render({result:snapshot,camera:{...d.pose,zoom:d.zoom},view:'orbit',amountRule:true,
+        scaleReference:refFrame(snapshot),progress:snapshot.progress})===true&&owner.hasRulePresented?.(snapshot)===true;
+    }catch(_){}
+    if(!submitted||!pairOwned(d,false)||receipt!==previousReceipt||ruleFrame!==previousRule){
+      if(pairDrag===d)endPair();
+      // The stage may already have updated its geometry without actually
+      // drawing it. Keep the last accepted model and let the existing draw
+      // path restore that state (or select its original data fallback).
+      if(result===prior&&stage===owner&&pairMode&&view==='orbit'){
+        presented=null;receipt=null;ruleFrame=null;
+        if(!pairAway&&!document.hidden)draw();
+        panel();
+      }
+      return false;
+    }
+    result=snapshot;d.q=snapshot;painted3D=true;
+    markPresented();ruleFrame={q:snapshot,pose:d.pose,zoom:d.zoom};
+    pairRead(snapshot);panel();return true;
   }
   function pairMove(e,final=false){
     const d=pairDrag;if(!d||d.id!==e.pointerId)return false;
-    if(!samePairPointer(d,e)||e.altKey||e.ctrlKey||e.metaKey)return true;
-    const rect=frame.getBoundingClientRect(),next=[rect.left,rect.top,rect.width,rect.height];
-    if(!pairMode||!stage||!canObserve(false)||view!=='orbit'||dirty||pending||shot||!observationReady()||
-        d.params!==result.params||frame.hasPointerCapture?.(d.id)===false||next.some((n,i)=>n!==d.rect[i])||
-        (Number.isFinite(e.buttons)&&e.buttons!==(final?0:1))||
-        (final&&e.button!==0&&e.button!==undefined)){endPair();return true;}
+    // The physical ruler uses the same complete owned hardware packet
+    // validation as the original linked zero key, not merely its endpoint.
+    const sequence=zeroSequence(d,e,final);
+    if(!sequence||!pairOwned(d)){endPair();return true;}
     const v=stage.ruleDragAt?.(e.clientX,e.clientY,false);
     if(!Number.isFinite(v)){endPair();return true;}
-    if(Number.isFinite(e.timeStamp))d.at=e.timeStamp;
+    d.at=e.timeStamp;d.sampleAt=sequence.at;
     const p=Math.max(0,Math.min(100,Math.round((d.p+(v-d.v))*100)))/100;
-    if(p!==result.progress)solve(p);
+    if(p!==result.progress)presentPair(d,p);
     e.preventDefault();return true;
   }
   function pairUp(e,kind){
     const d=pairDrag;if(!d||d.id!==e.pointerId)return false;
-    if(!samePairPointer(d,e)||(kind==='lostpointercapture'&&frame.hasPointerCapture?.(d.id)===true))return true;
+    if(kind==='lostpointercapture'&&frame.hasPointerCapture?.(d.id)===true)return true;
     if(kind==='pointerup')pairMove(e,true);
-    endPair();return true;
+    if(pairDrag===d)endPair();return true;
   }
   // This changes the readout's reference, never the mass, boundary or simulation time.
   let balanceRef=null,zeroPress=null;
@@ -111,9 +145,9 @@
     const digits=n<.001?Math.min(6,Math.max(3,Math.ceil(-Math.log10(n)))):3;
     return {value:prefix+n.toFixed(digits),small:''};
   }
-  function refFrame(){
+  function refFrame(sample=result){
     if(!balanceRef||!C.scaleChange)return null;
-    const d=C.scaleChange(balanceRef,result);if(!d.ok)return null;
+    const d=C.scaleChange(balanceRef,sample);if(!d.ok)return null;
     const pct=String(Number((balanceRef.progress*100).toFixed(3))),s={pct};
     for(const key of ['retained','open']){
       const side=deltaNumber(d[key],d[key+'Sign']);
@@ -197,7 +231,8 @@
         !sequence.samples.some(p=>Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)&&stage?.zeroKeyAt?.(e.clientX,e.clientY)===s.k;
     stopZero();if(commit)setZero();return true;
   }
-  window.addEventListener('pagehide',()=>stopZero());
+  window.addEventListener('pagehide',()=>{pairAway=true;stopZero();endPair();});
+  window.addEventListener('pageshow',()=>{pairAway=false;queue();});
   $('delta-set').addEventListener('click',setZero);
   $('delta-clear').addEventListener('click',()=>{if(!balanceRef||!canZero())return;stopZero();balanceRef=null;draw();panel();});
   function panel(){

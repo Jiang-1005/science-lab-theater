@@ -107,7 +107,11 @@
       const [card,highlight,shadow,ink]=style[id],im=map.image,w=im.width,h=im.height,c=im.getContext('2d');
       c.clearRect(0,0,w,h);c.save();rounded(c,5,5,w-10,h-10,14);c.clip();
       const g=c.createLinearGradient(0,0,w,h);
-      g.addColorStop(0,highlight);g.addColorStop(.55,card);g.addColorStop(1,k>0?card:shadow+'80');
+      // The back is shaded paper, not a transparent coating: the cutout
+      // remains only the existing rounded paper silhouette. Pre-mix the
+      // former 50% shadow with the paper's own base colour, fully opaque.
+      const backTone='#'+[1,3,5].map(i=>Math.round((parseInt(card.slice(i,i+2),16)+parseInt(shadow.slice(i,i+2),16))*.5).toString(16).padStart(2,'0')).join('');
+      g.addColorStop(0,highlight);g.addColorStop(.55,card);g.addColorStop(1,k>0?card:backTone);
       c.fillStyle=g;c.fillRect(0,0,w,h);oxide(c,w,h,id);
       c.strokeStyle=shadow+'83';c.lineWidth=2.5;rounded(c,13,13,w-26,h-26,17);c.stroke();
       c.strokeStyle='#fffff0bd';c.lineWidth=3;rounded(c,17,17,w-34,h-34,15);c.stroke();
@@ -133,7 +137,9 @@
         c.beginPath();c.arc(x,y+R+48,6,0,TAU);c.fillStyle=shadow;c.fill();
       }
       if(selected){
-        c.strokeStyle='#355f77';c.lineWidth=11;c.setLineDash([18,7]);rounded(c,27,27,w-54,h-54,18);c.stroke();
+        // Selection is printed farther inside the same card, clear of the
+        // real original fold inlays. No selection edge masquerades as a crease.
+        c.strokeStyle='#355f77';c.lineWidth=11;c.setLineDash([18,7]);rounded(c,62,62,w-124,h-124,18);c.stroke();
         c.setLineDash([]);
       }
       c.restore();

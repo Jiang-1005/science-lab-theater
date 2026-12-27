@@ -9,6 +9,7 @@ function mount(opts){
  let renderer=null,model=null,scene=null,cam=null,ready=false,show=true,lost=false,enabled=true,deferredStart=false,pageAway=false,
     snap=null,frame=null,drag=null,paintJob=0,pr=0,w=0,h=0,yaw=0,pitch=0,zoom=1,touchPair=null,canvasTouched=false,eyeEpoch=0;
  const pointers=new Map(), owned=[], links=[], pan=new T.Vector3();
+ const unitMarks=new Map();let unitInk=null;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),
    box=()=>canvas.getBoundingClientRect(), finite=Number.isFinite,
    sameRect=(a,b)=>a&&b&&['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<.01),
@@ -70,10 +71,46 @@ function mount(opts){
    o.scale.set(px*a.w/g.width,px*a.h/g.height,1);
    o.position.x=center-((a.left+a.right)/2-a.w/2)*px;o.position.y=yy+((a.top+a.bottom)/2-a.h/2)*px;
  }
+ // Front-face score ink matches the flat board's internal equal-cell ticks.
+ // Every color strip remains one solid piece; these are printed divisions,
+ // not extra tiles, solid geometry, or extra grab targets.
+ function prepareUnitInk(entry,unit){
+   const count=entry.body.userData.length;if(count<2||entry.group.getObjectByName('standalone fraction unit score ink'))return;
+   if(!unitInk){
+     unitInk=[new T.MeshBasicMaterial({color:'#3b5849',transparent:true,opacity:.60,depthWrite:false}),
+       new T.MeshBasicMaterial({color:'#fffef5',transparent:true,opacity:.40,depthWrite:false})];
+     owned.push(...unitInk);
+   }
+   let shape=unitMarks.get(count);
+   if(!shape){
+     const pos=[],index=[],groups=[];
+     // Every dark center is exactly the shared teacher-grid boundary.
+     // A fine lighter edge makes it read as ink on one continuous strip.
+     for(const [material,dx,width] of [[0,0,.0039],[1,.0028,.0016]]){
+       const start=index.length;
+       for(let i=1;i<count;i++){
+         const x=(i-count/2)*unit+dx,l=pos.length/3;
+         pos.push(x-width/2,-.019,0,x+width/2,-.019,0,x+width/2,.019,0,x-width/2,.019,0);
+         index.push(l,l+1,l+2,l,l+2,l+3);
+       }
+       groups.push([start,index.length-start,material]);
+     }
+     shape=new T.BufferGeometry();shape.setAttribute('position',new T.Float32BufferAttribute(pos,3));shape.setIndex(index);
+     for(const a of groups)shape.addGroup(...a);
+     shape.computeBoundingSphere();unitMarks.set(count,shape);owned.push(shape);
+   }
+   entry.body.geometry.computeBoundingBox();
+   const score=new T.Mesh(shape,unitInk);score.name='standalone fraction unit score ink';
+   // Seat ink on the real front face, below the original length/ID ink.
+   // Opaque body depth still hides every mark from behind the board.
+   score.position.z=entry.body.geometry.boundingBox.max.z+.00008;score.renderOrder=-1;
+   entry.group.add(score);
+ }
  function prepareInk(v){
    if(!v.layout||v.snapshot.board===printBoard)return;printBoard=v.snapshot.board;const by=v.boardCenterY;
    for(const entry of v.pieces){
      const n=entry.body.userData.length,half=n*v.unit*.5,one=n===1,id=entry.group.children.find(o=>o.name==='actual strip id ink '+entry.id);
+     prepareUnitInk(entry,v.unit);
      if(!id)continue;const number=entry.ink;
      // One cell has two narrow slots. Longer strips have enough face for a normal-size left ID.
      const reserve=one?.028:n===2?.050:.082,lo=-half+.0035,hi=half-.0035;

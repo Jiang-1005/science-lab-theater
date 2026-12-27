@@ -56,7 +56,16 @@
     return size.every(n=>Number.isFinite(n)&&n>=30)?size:null;
   }
   function sameDrawSurface(a,b){return !!a&&!!b&&a.every((n,i)=>n===b[i]);}
-  function forgetVisibleDraw(){lastDrawn3D=null;lastDrawnSurface=null;lcdDraw=null;}
+  function wideViewLabel(different=false){
+    // Same four-character footprint as the original four-column button.
+    const button=get('meniscus'),label=different?'非同倍率':'平视液面',
+      accessible=different?'平视凹液面；与窄筒非同倍率，按刻度比较体积':'平视凹液面';
+    if(button.textContent!==label)button.textContent=label;
+    if(button.getAttribute('aria-label')!==accessible)button.setAttribute('aria-label',accessible);
+    if(different)button.setAttribute('title','与同容量窄筒非同倍率，不直接比较画面高度。');
+    else if(button.hasAttribute('title'))button.removeAttribute('title');
+  }
+  function forgetVisibleDraw(){lastDrawn3D=null;lastDrawnSurface=null;lcdDraw=null;wideViewLabel();}
   function currentVisibleDraw(){
     const epoch=pageEpoch,bench=stage,shown=lastDrawn3D,receipt=lastDrawnSurface,
       valid=!!(sameDrawSurface(receipt,visibleDrawSurface())&&bench?.presented?.(shown));
@@ -121,7 +130,7 @@
   const cards=['本轮干样','量筒当前读数','存下的初读','存下的末读'].map(title=>{
     const card=document.createElement('article'),heading=document.createElement('strong'),value=document.createElement('span');
     heading.textContent=title;value.className='local-time';card.append(heading,value);get('overview').append(card);
-    return {card,value};
+    return {card,heading,value};
   });
   const precision=document.createElement('details'),summary=document.createElement('summary');
   precision.id='dm-exact-readings';precision.hidden=true;precision.className='hint';
@@ -198,7 +207,13 @@
       if(h&&hold===h)restAir=q.immersion===0&&h.air!==null?{owner:q,y:h.air}:null;
       lastDrawn3D=q;lastDrawnSurface=delivered;syncFinalGate();
       lcdDraw=q.phase==='awaiting-mass'?{model:q,bench,eye:camera,view,side:lcdSide,epoch:pageEpoch}:null;
-      if(lcdSide||view!=='meniscus'||!canvas.dataset?.meniscusWindow){
+      const comparing=!lcdSide&&view==='meniscus'&&q.vessel==='wide',different=comparing&&canvas.dataset?.wideCompareScale==='different';
+      wideViewLabel(different);
+      if(comparing){
+        const help=(canvas.dataset?.meniscusWindow?'平视原宽筒液面刻度局部；':'平视原宽筒液面刻度；')+
+          (different?'与同容量窄筒非同倍率，不直接比较画面高度。':'与同容量窄筒同倍率，可比较模型内实际液面上升高度。');
+        if(canvas.getAttribute('aria-label')!==help)canvas.setAttribute('aria-label',help);
+      }else if(lcdSide||view!=='meniscus'||!canvas.dataset?.meniscusWindow){
         const help=lcdSide?'原秤屏近观。再双击秤屏、按回车或 Esc 返回。':canvasText+(q.phase==='awaiting-mass'?' '+lcdHelp:'');
         if(canvas.getAttribute('aria-label')!==help)canvas.setAttribute('aria-label',help);
       }
@@ -239,6 +254,8 @@
     const live=q.cylinderReading===0?'无水位':liquidReading(q.cylinderReading,q.cylinderReadingExact).text;
     const dryMass=r.mass?(E?.massReading?.(r.mass.value,r.mass.exact)??fmt(r.mass.value)+' g'):'未称量';
     const vals=[dryMass,live,initial?.text??'未记录',final?.text??'未记录'];
+    const caption=q.vessel==='wide'?'宽筒当前读数':'量筒当前读数';
+    if(cards[1].heading.textContent!==caption)cards[1].heading.textContent=caption;
     cards.forEach((c,i)=>{c.value.textContent=vals[i];c.card.dataset.currentPhase=q.phase;});
     precisionReadings(initial,final);
     syncFinalGate();
@@ -292,7 +309,7 @@
     locks();draw();return true;
   }
   function setConfig(){
-    for(const key of fields){get(key).value=q.paramsExact[key];get(key).removeAttribute('aria-invalid');}
+    for(const key of fields){get(key).value=key==='capacity'&&q.vessel==='wide'?'250-wide':q.paramsExact[key];get(key).removeAttribute('aria-invalid');}
   }
   for(const key of fields){
     get(key).addEventListener(key==='capacity'?'change':'input',()=>{
@@ -302,7 +319,10 @@
   }
   get('form').addEventListener('submit',e=>{
     e.preventDefault();
-    const result=C.configure(state,Object.fromEntries(fields.map(k=>[k,get(k).value])));
+    const changes=Object.fromEntries(fields.map(k=>[k,get(k).value]));
+    changes.vessel=changes.capacity==='250-wide'?'wide':'standard';
+    if(changes.vessel==='wide')changes.capacity='250';
+    const result=C.configure(state,changes);
     if(result.ok&&result.state===state)act(C.reset(state),true);
     else act(result,true);
   });

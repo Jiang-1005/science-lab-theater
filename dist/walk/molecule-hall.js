@@ -158,7 +158,7 @@ function install({T,scene,wet,filter,titration,galvanic,donor,orbit,document,onR
   const value=k==='preset-water'?['H2O','CO2']:k==='preset-tetra'?['NH3','CH4']:k.startsWith('choice-')?Number(k.slice(7)):v;
   if(k==='exit-quiz'&&!state.q.quiz)return state;
   const q=donor.reduce(state.q,action,value);if(!q)return state;
-  const pose=k==='reset'?orbit.DEFAULT:action==='preset'?orbit.FRONT:state.orientation;
+  const pose=k==='reset'||action==='preset'?orbit.DEFAULT:state.orientation;
   if(JSON.stringify(q)===JSON.stringify(state.q)&&pose.yaw===state.orientation.yaw&&pose.pitch===state.orientation.pitch)return state;
   // The original 109-state source geometry has already been compared
   // byte-for-byte. Do not introduce any second VSEPR model or parameter.

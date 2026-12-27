@@ -28,13 +28,15 @@
   readout.appendChild(phase);
   for(const key of fields){const l=el('label',{},labels[key]),n=el('input',{id:'collision-hall-'+key,type:'text',inputmode:'decimal',autocomplete:'off','aria-label':labels[key]});l.appendChild(n);form.appendChild(l);inputs[key]=n;}
   const apply=el('button',{id:'collision-hall-apply',type:'submit'},'应用条件'),defaults=btn('defaults','示例',form),e0=btn('e0','e = 0',form),e1=btn('e1','e = 1',form);form.appendChild(apply);
-  const settings=btn('settings','隐藏参数',top),orbitButton=inspection?btn('orbit','自由观察',top):null;
+  const settings=btn('settings','隐藏参数',top),orbitButton=inspection?btn('orbit','自由观察',top):null,
+   contactView=typeof inspection?.focusAvailable==='function'?btn('contact-view','看接触端',top):null;
+  if(contactView){contactView.hidden=true;contactView.setAttribute('aria-pressed','false');contactView.setAttribute('aria-label','仅放大当前真实接触的两个端垫，不用于读数');}
   const logBox=el('details',{id:'collision-hall-journal'}),summary=el('summary',{},'碰撞证据与手记'),tools=el('div',{className:'collision-hall-journal-tools'}),store=btn('store','保存本次碰后',tools),clear=btn('clear','清空手记',tools),prediction=el('select',{id:'collision-hall-prediction','aria-label':'预测'}),check=btn('check','核对预测',tools),evidenceHost=el('div',{className:'collision-hall-evidence'});
   for(const [v,title] of [['','先预测'],['p','只有总动量都守恒'],['k','只有总动能都守恒'],['both','总动量和总动能都守恒'],['neither','两者都不守恒']]){const o=el('option',{value:v},title);o.value=v;prediction.appendChild(o);}
   tools.appendChild(prediction);logBox.append(summary,tools,evidenceHost);panel.append(top,form,control,qbox,readout,status,logBox);controlsHost.appendChild(panel);
   const retiredDown=new WeakSet();
   let dead=false,active=false,armed=null,command=null,recordIntent=null,published=null,lastReceipt=null,dirty=false,
-   playing=false,started=false,gapStreak=0,vectorKind='velocity',vectors=false,hold=null,records=[],guess=null,checked=false,lastEvidence=-Infinity,settingsOpen=true,viewMode='rail',logOpen=false,orbitAngle=null,orbitHold=null,orbitLimited=false;
+   playing=false,started=false,gapStreak=0,vectorKind='velocity',vectors=false,hold=null,records=[],guess=null,checked=false,lastEvidence=-Infinity,settingsOpen=true,viewMode='rail',logOpen=false,orbitAngle=null,orbitHold=null,orbitLimited=false,orbitFocus=false,orbitPresented=false;
   const on=(o,k,fn,options)=>{o?.addEventListener(k,fn,options);cleanup.push(()=>o?.removeEventListener(k,fn,options));};
   const text=(n,t)=>{if(n.textContent!==t)n.textContent=t;};
   const setStatus=t=>text(status,t||'');
@@ -43,7 +45,7 @@
   function stopCredit(){started=false;gapStreak=0;clock.pause();}
   function retireHold(){const h=hold;hold=null;if(!h)return;try{if(canvas.hasPointerCapture?.(h.id))canvas.releasePointerCapture(h.id);}catch(_){}}
   function retireOrbitHold(){const h=orbitHold;orbitHold=null;if(h)try{if(canvas.hasPointerCapture?.(h.id))canvas.releasePointerCapture(h.id);}catch(_){}}
-  function revoke(){retireHold();retireOrbitHold();inspection?.revoke();mount.revoke();armed=null;command=null;recordIntent=null;lastReceipt=null;}
+  function revoke(){orbitPresented=false;retireHold();retireOrbitHold();inspection?.revoke();mount.revoke();armed=null;command=null;recordIntent=null;lastReceipt=null;}
   function suspend(reason='画面暂不可用，等待真实画面。'){if(dead)return;pause();revoke();setStatus(reason);locks();}
   function priorIdentity(){return state()&&published&&mount.frame===published&&!command&&!armed&&lastReceipt?.q===published?lastReceipt:null;}
   function liveLease(){const prior=priorIdentity();if(!prior)return null;const r=mount.receipt();return r===prior?r:null;}
@@ -59,6 +61,7 @@
    if(logOpen){if(!force&&finite(now)&&now-lastEvidence<280&&Evidence.advancePresented?.(evidenceHost,q)===true)return;
     const series=Core.series(q.paramsExact,{until:q.timeExact,count:65});Evidence.render(evidenceHost,{solution:q,series,records,prediction:guess,checked,showMethod:false});lastEvidence=finite(now)?now:0;}
   }
+  function contactAvailable(){return !!(orbitAngle&&published?.touching===true&&!playing&&mount.frame===published&&inspection?.focusAvailable?.(published));}
   function locks(){
    const visual=!!orbitAngle,waiting=!!(command||armed||recordIntent),ok=active&&!dead&&!!lastReceipt&&!!published&&!waiting&&!hold&&!visual;
    for(const n of [step,contact,reset,seek,timeInput,play,vector])n.disabled=!ok;
@@ -70,6 +73,7 @@
    check.disabled=!ok||dirty||!guess||!Evidence.canCheck(published,records);
    prediction.disabled=visual||!active||dead||waiting;settings.disabled=visual||!active||dead||waiting||!!hold;close.disabled=!active||dead;
    if(orbitButton){orbitButton.disabled=!active||dead||(!visual&&(waiting||!!hold||dirty||!lastReceipt));orbitButton.setAttribute('aria-pressed',String(visual));text(orbitButton,visual?'正视读数':'自由观察');}
+   if(contactView){const available=contactAvailable();contactView.hidden=!visual||(!available&&!orbitFocus);contactView.disabled=!active||dead||!visual||waiting||!!orbitHold||(!orbitFocus&&(!available||!orbitPresented||!inspection.visualCurrent?.(published,orbitAngle,false)));contactView.setAttribute('aria-pressed',String(orbitFocus));contactView.setAttribute('aria-label',orbitFocus?'回到同一场景的双车自由观察':'近看当前真实接触端垫，仅观察不记录');text(contactView,orbitFocus?'看双车':'看接触端');}
    text(play,playing?'暂停':published?.ended?'重播':published?.timeExact==='0'?'开始':'继续');
    text(vector,vectorKind==='velocity'?'速度箭 m/s':'动量箭 kg·m/s');vector.setAttribute('aria-pressed',String(vectorKind==='momentum'));
    e0.setAttribute('aria-pressed',String(published?.paramsExact.e==='0'));e1.setAttribute('aria-pressed',String(published?.paramsExact.e==='1'));
@@ -87,13 +91,13 @@
    if(!pending){lastReceipt=null;stopCredit();setStatus('等待当前画面，未改变模型。');locks();return false;}
    command={kind,q:pending,newTrial,newVector,visibleVectors};lastReceipt=null;if(kind!=='clock')setStatus('等待真实画面确认。');locks();return true;
   }
-  function fail(reason){pause();inspection?.revoke();retireOrbitHold();mount.revoke();armed=null;command=null;recordIntent=null;lastReceipt=null;retireHold();setStatus(reason);locks();}
+  function fail(reason){orbitPresented=false;pause();inspection?.revoke();retireOrbitHold();mount.revoke();armed=null;command=null;recordIntent=null;lastReceipt=null;retireHold();setStatus(reason);locks();}
   function prepare(now){
    if(!state()){if(active)suspend();return null;}
    if(armed){fail('上一帧未确认，已回退。');}
-   if(orbitAngle){let area=null;try{area=freeArea(panel,viewMode);}catch(_){}const p=area&&inspection.prepare(area,orbitAngle);
-    if(!p){setStatus('此角度画面暂不可用；可继续转动或回正视。');return null;}
-    armed=F({token:p,cam:p.camera,scene,renderer,now,visual:true});return armed;
+   if(orbitAngle){let area=null;try{area=freeArea(panel,viewMode);}catch(_){}const p=area&&inspection.prepare(area,orbitAngle,orbitFocus);
+    if(!p){orbitPresented=false;setStatus(orbitFocus?'接触端画面暂不可用；可看双车或回正视。':'此角度画面暂不可用；可继续转动或回正视。');locks();return null;}
+    armed=F({token:p,cam:p.camera,scene,renderer,now,visual:true,focus:orbitFocus});return armed;
    }
    // A real captured body press owns its previously displayed static
    // image; the walk host must not issue another camera draw while held.
@@ -120,8 +124,10 @@
   }
   function present(packet){
    if(dead||!active)return false;if(!packet||packet!==armed||!state()){fail('画面已失效。');return false;}
-   armed=null;if(packet.visual){const ok=!!orbitAngle&&inspection.present(packet.token);if(!ok){setStatus('该自由视角未完整呈现；请等待下一帧或回正视。');return false;}
-    setStatus(orbitLimited?'已到真实器材边界；沿其他方向继续观察。':'拖动环视（方向键亦可）；实物自然遮挡，正视后操作和记录。');return true;}
+   armed=null;if(packet.visual){
+    const ok=!!orbitAngle&&packet.focus===orbitFocus&&inspection.present(packet.token);orbitPresented=ok;
+    if(!ok){inspection.revoke();setStatus(orbitFocus?'接触端未完整呈现；可等待下一帧或看双车。':'该自由视角未完整呈现；请等待下一帧或回正视。');locks();return false;}
+    setStatus(orbitLimited?'已到真实器材边界；沿其他方向继续观察。':orbitFocus?'真实接触端；实物自然遮挡，正视后操作和记录。':'拖动环视（方向键亦可）；实物自然遮挡，正视后操作和记录。');locks();return true;}
    const issued=command,save=recordIntent,ok=mount.present(packet.token);
    if(!ok){fail('该帧未完整呈现，保留上次读数。');return false;}
    command=null;recordIntent=null;const q=mount.frame,receipt=mount.receipt();
@@ -150,7 +156,7 @@
    }
    h.last=e.timeStamp;return true;
   }
-  function rotateOrbit(da,de){if(!orbitAngle||!state())return false;const next=inspection.move(orbitAngle,da,de);if(!next)return false;orbitAngle=next.angle;orbitLimited=next.limited;return true;}
+  function rotateOrbit(da,de){if(!orbitAngle||!state())return false;const next=inspection.move(orbitAngle,da,de);if(!next)return false;orbitAngle=next.angle;orbitLimited=next.limited;orbitPresented=false;locks();return true;}
   function orbitDown(e){if(orbitHold){retireOrbitHold();return;}const s=state();if(!s||armed||e.button!==0||e.buttons!==1||!['mouse','touch','pen'].includes(e.pointerType)||e.isPrimary!==true||mods(e)||![e.pointerId,e.clientX,e.clientY,e.timeStamp].every(finite)||!s.pointVisible(e.clientX,e.clientY))return;
    try{canvas.setPointerCapture(e.pointerId);}catch(_){return;}if(!canvas.hasPointerCapture?.(e.pointerId))return;
    orbitHold={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,last:e.timeStamp};e.preventDefault?.();e.stopPropagation?.();}
@@ -183,11 +189,11 @@
   }
   function cancelPointer(e){if(orbitHold&&(!finite(e?.pointerId)||e.pointerId===orbitHold.id))retireOrbitHold();if(hold&&(!finite(e?.pointerId)||e.pointerId===hold.id)){retireHold();setStatus('已取消拖动。');locks();}}
   function activate(){
-   if(dead||active||!mount.healthy())return false;orbitAngle=null;orbitLimited=false;active=true;panel.hidden=false;canvas.classList?.add('collision-hall-rail-active');retireHold();revoke();pause();vectors=false;
+   if(dead||active||!mount.healthy())return false;orbitAngle=null;orbitLimited=false;orbitFocus=false;orbitPresented=false;active=true;panel.hidden=false;canvas.classList?.add('collision-hall-rail-active');retireHold();revoke();pause();vectors=false;
    if(!published)fill(mount.frame);setStatus('等待真实全轨画面。');locks();if(!state()){active=false;panel.hidden=true;canvas.classList?.remove('collision-hall-rail-active');locks();return false;}return true;
   }
   function leave(){
-   if(!active||dead)return false;pause();revoke();orbitAngle=null;orbitLimited=false;viewMode=settingsOpen?'rail':'rail-expanded';panel.setAttribute('data-view-mode',viewMode);mount.park();active=false;vectors=false;panel.hidden=true;canvas.classList?.remove('collision-hall-rail-active');setStatus('');locks();returnView();return true;
+   if(!active||dead)return false;pause();revoke();orbitAngle=null;orbitLimited=false;orbitFocus=false;orbitPresented=false;viewMode=settingsOpen?'rail':'rail-expanded';panel.setAttribute('data-view-mode',viewMode);mount.park();active=false;vectors=false;panel.hidden=true;canvas.classList?.remove('collision-hall-rail-active');setStatus('');locks();returnView();return true;
   }
   function dispose(){
    if(dead)return false;if(active)leave();else{pause();revoke();}
@@ -206,10 +212,16 @@
   on(vector,'click',()=>{if(!vector.disabled&&published&&!dirty)queue(published.paramsExact,published.requestedTimeExact??published.timeExact,'vector',{newVector:vectorKind==='velocity'?'momentum':'velocity'});});
   on(settings,'click',()=>{if(settings.disabled||dirty)return;settingsOpen=!settingsOpen;form.hidden=!settingsOpen;text(settings,settingsOpen?'隐藏参数':'显示参数');viewMode=settingsOpen?'rail':'rail-expanded';panel.setAttribute('data-view-mode',viewMode);retireHold();mount.revoke();lastReceipt=null;stopCredit();setStatus('等待新机位真实画面。');locks();});
   if(orbitButton){on(orbitButton,'click',()=>{if(orbitButton.disabled||!state())return;
-   if(orbitAngle){revoke();orbitAngle=null;orbitLimited=false;viewMode=settingsOpen?'rail':'rail-expanded';setStatus('等待正视真实画面。');}
-   else{if(!liveLease())return;pause();revoke();orbitAngle=inspection.initial();orbitLimited=false;viewMode='orbit';setStatus('等待自由观察真实画面。');}
+   if(orbitAngle){revoke();orbitAngle=null;orbitLimited=false;orbitFocus=false;orbitPresented=false;viewMode=settingsOpen?'rail':'rail-expanded';setStatus('等待正视真实画面。');}
+   else{if(!liveLease())return;pause();revoke();orbitAngle=inspection.initial();orbitLimited=false;orbitFocus=false;orbitPresented=false;viewMode='orbit';setStatus('等待自由观察真实画面。');}
    panel.setAttribute('data-view-mode',viewMode);locks();});
    on(orbitButton,'keydown',e=>{if(!orbitAngle||e.target!==orbitButton||mods(e)||e.repeat)return;const turn={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,12],ArrowDown:[0,-12]}[e.key];if(turn){rotateOrbit(...turn);e.preventDefault?.();e.stopPropagation?.();}});}
+  if(contactView)on(contactView,'click',()=>{
+   if(!state()||contactView.hidden||contactView.disabled||!orbitAngle||armed||orbitHold)return;
+   if(!orbitFocus&&(!contactAvailable()||!orbitPresented||!inspection.visualCurrent?.(published,orbitAngle,false)))return;
+   inspection.revoke();orbitFocus=!orbitFocus;orbitPresented=false;setStatus(orbitFocus?'等待真实接触端画面。':'等待真实双车画面。');locks();
+  });
+  if(contactView)on(contactView,'keydown',e=>{if(!orbitAngle||contactView.hidden||e.target!==contactView||mods(e)||e.repeat)return;const turn={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,12],ArrowDown:[0,-12]}[e.key];if(turn){rotateOrbit(...turn);e.preventDefault?.();e.stopPropagation?.();}});
   on(close,'click',()=>{if(!close.disabled)leave();});
   on(logBox,'toggle',()=>{if(dead||!active||orbitAngle)return;logOpen=!!logBox.open;retireHold();mount.revoke();armed=null;command=null;recordIntent=null;lastReceipt=null;stopCredit();lastEvidence=-Infinity;locks();});
   on(store,'click',()=>{if(store.disabled||!published||dirty||!liveLease()||!Evidence.canRecord(published))return;pause();recordIntent={q:published};setStatus('等待本次真实画面确认后保存。');locks();});
@@ -223,7 +235,7 @@
   on(w,'blur',()=>{if(active)suspend('窗口失焦，播放暂停。');});
   on(canvas,'webglcontextlost',()=>{if(active)suspend('三维画面已失效。');});
   on(w,'resize',()=>{if(active)suspend('画布尺寸变更，等待新画面。');});
-  locks();return F({panel,activate,leave,park:leave,suspend,prepare,present,dispose,get active(){return active&&!dead;},get playing(){return playing;},get frame(){return published;},get pending(){return command?.q??null;},get records(){return F(records.slice());},get held(){return !!hold||!!orbitHold;},get view(){return viewMode;},get orbit(){return orbitAngle;},get controls(){return F({inputs:F({...inputs}),form,apply,play,step,contact,reset,vector,settings,orbit:orbitButton,close,logBox,store,clear,prediction,check,timeInput,qbox,phase,evidenceHost,meters:F({...meters})});}});
+  locks();return F({panel,activate,leave,park:leave,suspend,prepare,present,dispose,get active(){return active&&!dead;},get playing(){return playing;},get frame(){return published;},get pending(){return command?.q??null;},get records(){return F(records.slice());},get held(){return !!hold||!!orbitHold;},get view(){return viewMode;},get orbit(){return orbitAngle;},get contactFocus(){return orbitFocus;},get controls(){return F({inputs:F({...inputs}),form,apply,play,step,contact,reset,vector,settings,orbit:orbitButton,contactView,close,logBox,store,clear,prediction,check,timeInput,qbox,phase,evidenceHost,meters:F({...meters})});}});
  }
  return F({install});
 });

@@ -79,7 +79,18 @@
    }
   });
   const full=raw.getSize(V()),actualCenter=raw.getCenter(V());
-  if(badGeometry||nMeshes!==95||vertices.length<3000||!close(raw.min.y,.84,5e-6)||
+  // The connected-glass native donor has one real vessel mesh per cup
+  // instead of a vessel plus two intersecting transparent rings. Retain
+  // the exact original mesh-count contract for the independent old donor.
+  const joinedGlass=['a','b'].every(k=>{
+   const s=apparatus.stations[k],b=s.beaker,g=b.geometry,m=b.material;
+   return g.type==='LatheGeometry'&&g.parameters?.segments===112&&g.parameters.points.length===25&&
+    g.getAttribute('color')?.itemSize===4&&g.getAttribute('color').count===g.getAttribute('position').count&&
+    m.vertexColors===true&&m.transparent===true&&m.opacity===.635&&
+    !s.root.getObjectByName('stir-dissolve-rolled-glass-rim-'+k)&&
+    !s.root.getObjectByName('stir-dissolve-bottom-glass-ring-'+k);
+  });
+  if(badGeometry||nMeshes!==(joinedGlass?91:95)||vertices.length<3000||!close(raw.min.y,.84,5e-6)||
      !close(full.x,.3765514297405055,5e-6)||!close(full.y,.34214999944269664,5e-6)||
      !close(full.z,.7110000004172363,5e-6)||actualCenter.distanceToSquared(center)>1e-10)return null;
   const points=new Float64Array(vertices);

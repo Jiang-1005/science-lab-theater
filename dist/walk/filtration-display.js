@@ -30,13 +30,102 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
   const o=put(n,new T.TorusGeometry(r,t,8,N),m,x,y,z);o.rotation.x=-Math.PI/2;return o;
  }
  const groundTop=.945, X=.176, Z=.010, postX=-.328;
- for(const x of [-.55,.55])for(const z of [-.227,.227]){
-  box('bench rubber contact',x,.023,z,.139,.046,.119,grip);
-  box('bench steel upright',x,.467,z,.091,.848,.090,frame);
+ // Closed, radiused bench members with real end faces. The laminate's
+ // darker core is on the actual worktop side wall, not a floating strip.
+ // Keep the existing tabletop's support plane, height and maximum outline.
+ function benchMember(w,h,d,r,b,laminate=false){
+  const X=w/2,Y=h/2,Z=d/2,samples=5,pos=[],uv=[],idx=[],groups=[];
+  const levels=laminate?[[-Y,b],[-Y+b,0],[Y-.010,0],[Y-b,0],[Y,b]]:
+   [[-Y,b],[-Y+b,0],[Y-b,0],[Y,b]];
+  function ring([y,inset]){
+   const c=r-inset,x=X-inset,z=Z-inset,loop=[];
+   for(let k=0;k<4;k++){
+    const cx=(k===0||k===3?1:-1)*(x-c),cz=(k<2?1:-1)*(z-c);
+    for(let i=0;i<samples;i++){
+     const t=(k+i/(samples-1))*Math.PI/2,px=cx+c*Math.cos(t),pz=cz+c*Math.sin(t);
+     loop.push(pos.length/3);pos.push(px,y,pz);uv.push((px+X)/w,(pz+Z)/d);
+    }
+   }
+   return loop;
+  }
+  function cap(level,top,mat){
+   const a=ring(level),center=pos.length/3,start=idx.length;
+   pos.push(0,level[0],0);uv.push(.5,.5);
+   for(let i=0;i<a.length;i++){const j=(i+1)%a.length;idx.push(center,a[top?j:i],a[top?i:j]);}
+   groups.push([start,idx.length-start,mat]);
+  }
+  cap(levels[0],false,laminate?1:0);
+  for(let k=0;k<levels.length-1;k++){
+   const a=ring(levels[k]),u=ring(levels[k+1]),start=idx.length;
+   for(let i=0;i<a.length;i++){const j=(i+1)%a.length;idx.push(a[i],u[i],a[j],a[j],u[i],u[j]);}
+   groups.push([start,idx.length-start,laminate&&k<2?1:0]);
+  }
+  cap(levels.at(-1),true,0);
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+  if(laminate)for(const [start,count,material] of groups){
+   const last=g.groups.at(-1);
+   if(last?.materialIndex===material&&last.start+last.count===start)last.count+=count;
+   else g.addGroup(start,count,material);
+  }
+  return g;
  }
- for(const z of [-.227,.227])box('attached bench apron',0,.856,z,1.193,.092,.076,frame);
- box('mineral laboratory top',0,.908,0,1.39,.074,.752,work);
- box('iron stand foot',-.062,.968,.0,.686,.046,.548,iron);
+ const edgeCore=mat('#74766b',.64,.04),tableBottom=groundTop-.074,
+  footTop=.046,legHeight=tableBottom-footTop,legWidth=.091,
+  apronBottom=.810,apronHeight=tableBottom-apronBottom,apronWidth=1.10-legWidth;
+ const pad=benchMember(.139,footTop,.119,.010,.003),
+  upright=benchMember(legWidth,legHeight,.090,.006,.002),
+  apron=benchMember(apronWidth,apronHeight,.076,.006,.002),
+  tabletop=benchMember(1.39,.074,.752,.010,.004,true);
+ for(const x of [-.55,.55])for(const z of [-.227,.227]){
+  put('bench rubber contact',pad,grip,x,footTop/2,z);
+  put('bench steel upright',upright,frame,x,(footTop+tableBottom)/2,z);
+ }
+ // The beams meet the inner leg faces and the underside of the board;
+ // no metal is drawn through the laboratory slab or the rubber pads.
+ for(const z of [-.227,.227])
+  put('attached bench apron',apron,frame,0,(apronBottom+tableBottom)/2,z);
+ put('mineral laboratory top',tabletop,[work,edgeCore],0,groundTop-.037,0);
+ // One powder-coated cast foot, with a radiused plan and a real rising
+ // bevel, not overlapping trim boxes. Preserve the original deck and
+ // post/bolt plane; extend only the receiver end to carry the glass heel.
+ const castFoot=new T.BufferGeometry(),footP=[],footI=[],footRings=[
+  [.945,-.399,.329,.268,.041],
+  [.950,-.405,.335,.274,.045],
+  [.968,-.405,.335,.274,.045],
+  [.981,-.399,.329,.268,.043],
+  [.991,-.394,.324,.263,.040]
+ ],cornerSteps=8,loop=4*(cornerSteps+1);
+ for(const [y,left,right,depth,radius] of footRings){
+  for(let i=0;i<4;i++){
+   const a=i*Math.PI/2,cx=i===0||i===3?right-radius:left+radius,
+    cz=i===0||i===1?depth-radius:-depth+radius;
+   for(let j=0;j<=cornerSteps;j++){
+    const q=a+j*Math.PI/(2*cornerSteps);
+    footP.push(cx+radius*Math.cos(q)+.062,y-.968,cz+radius*Math.sin(q));
+   }
+  }
+ }
+ for(let k=0;k<footRings.length-1;k++)for(let i=0;i<loop;i++){
+  const j=(i+1)%loop,a=k*loop+i,b=k*loop+j,c=(k+1)*loop+i,d=(k+1)*loop+j;
+  footI.push(a,c,b,b,c,d);
+ }
+ // Duplicate each rim only for the cap's distinct planar normals.
+ for(const k of [0,footRings.length-1]){
+  const offset=footP.length/3,[y,left,right]=footRings[k];
+  for(let j=0;j<loop;j++){const i=3*(k*loop+j);footP.push(footP[i],footP[i+1],footP[i+2]);}
+  const centre=footP.length/3;footP.push((left+right)/2+.062,y-.968,0);
+  for(let j=0;j<loop;j++){
+   const a=offset+j,b=offset+(j+1)%loop;
+   if(k===0)footI.push(centre,a,b);else footI.push(centre,b,a);
+  }
+ }
+ castFoot.setAttribute('position',new T.Float32BufferAttribute(footP,3));castFoot.setIndex(footI);
+ castFoot.computeVertexNormals();castFoot.computeBoundingBox();castFoot.computeBoundingSphere();
+ const powderCoat=mat('#3e4a48',.64,.08);
+ put('iron stand foot',castFoot,powderCoat,-.062,.968,0);
  for(const x of [-.352,.228])for(const z of [-.234,.234])cyl('captured foot bolt',x,.993,z,.016,.016,.009,steel,8);
  cyl('standing rod socket',postX,1.025,Z,.049,.064,.071,iron);
  rod('real steel retort stand rod',[postX,1.044,Z],[postX,1.777,Z],.021,steel,20);

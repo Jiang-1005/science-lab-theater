@@ -42,7 +42,8 @@
    const number=control('input','angle');number.type='text';number.inputMode='decimal';number.setAttribute('aria-label','月球绕行角度 0 至 360 度');number.value=committed.angleExact;
    const apply=control('button','apply','应用'),step=control('button','step','+15°'),play=control('button','play','播放');
    const turn=control('button','turn','环看30°'),top=control('button','top','俯看'),restore=control('button','reset','示例');
-   const desk=control('button','evidence','地球视盘'),mirror=control('button','mirror','镜像'),save=control('button','record','记录'),clear=control('button','clear','清空');
+   const desk=control('button','evidence','地球视盘·更多'),mirror=control('button','mirror','镜像'),save=control('button','record','记录'),clear=control('button','clear','清空');
+   desk.setAttribute('aria-label','地球视盘与更多操作');
    const back=control('button','return','返回原视角');
    const slot=control('select','slot');slot.setAttribute('aria-label','选择要替换的月相记录');slot.hidden=true;
    for(const [v,n] of [['','不替换'],['1','替换1'],['2','替换2']]){let o=doc.createElement('option');o.value=v;o.textContent=n;slot.append(o);}slot.value='';
@@ -53,7 +54,15 @@
    const g1=vbtn('地球挡光',()=>guess('shadow')),g2=vbtn('观察角度',()=>guess('view')),check=vbtn('核对',()=>{if(fresh(true)&&prediction){checked=!checked;paint();}});
    const evidenceHost=doc.createElement('div');panel.append(evidenceHost);controlsHost.append(row);
    const dirty=()=>norm(number.value)!==committed.angleExact;
-   function sync(){row.hidden=!active;panel.hidden=!showEvidence;desk.setAttribute('aria-expanded',String(showEvidence));mirror.setAttribute('aria-pressed',String(mirrored));
+   // First observation: choose an angle, confirm it or record the actual
+   // current view, and retain direct free observation and the real exit.
+   // The original evidence disclosure also reveals the secondary controls
+   // in their original order. During playback, Pause never hides on folding.
+   const secondary=[step,turn,top,restore,mirror,clear];
+   function sync(){const previous=doc.activeElement,editing=dirty(),inPlay=playing||start;
+     row.hidden=!active;panel.hidden=!showEvidence;desk.setAttribute('aria-expanded',String(showEvidence));mirror.setAttribute('aria-pressed',String(mirrored));
+     apply.hidden=!editing;save.hidden=editing||inPlay;play.hidden=!showEvidence&&!inPlay;
+     for(const n of secondary)n.hidden=!showEvidence;
      play.textContent=playing||start?'暂停':'播放';top.textContent=pitch===90?'斜看':'俯看';const records=book.getRecords(),full=records.length===2;
      slot.hidden=!full||!showEvidence;if(slot.hidden)slot.value='';clear.disabled=!active||!records.length||!!grab;const ready=fresh();
      save.disabled=!ready||dirty()||playing||start||!!pending||!!grab||!!rollbackBase||full&&(slot.hidden||!['1','2'].includes(slot.value));
@@ -62,6 +71,12 @@
      status.textContent=(ready?committed.angleExact+'° · 当前三维观察':'保留 '+committed.angleExact+'° · '+(reason||'等待当前完整三维画面'));
      status.title=committed.angleExact+'°';status.setAttribute('data-angle',committed.angleExact);
      row.setAttribute('data-moon-presented',ready?'true':'false');
+     // Moving focus only when its own button becomes contextually hidden
+     // avoids sending a keyboard user to the document or stealing input focus.
+     if(active&&!parked&&!grab&&previous?.hidden&&[apply,save,play,...secondary].includes(previous)){
+       const next=secondary.includes(previous)?desk:(editing?[apply,desk]:inPlay?[play,desk]:[save,desk]).find(n=>!n.hidden&&!n.disabled);
+       if(next&&!next.hidden&&!next.disabled)next.focus?.({preventScroll:true});
+     }
    }
    function paint(){book.render(evidenceHost,{solution:committed,mirror:mirrored,prediction,checked,showMethod:checked});sync();}
    function guess(k){if(!fresh(true)||dirty())return;prediction=k;checked=false;paint();}

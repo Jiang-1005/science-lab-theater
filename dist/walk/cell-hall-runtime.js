@@ -13,7 +13,7 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   box=F({minX:Math.min(p0.x,p1.x),maxX:Math.max(p0.x,p1.x),minZ:Math.min(p0.z,p1.z),maxZ:Math.max(p0.z,p1.z)}),
   view=F(old.toWorld(0,2.01)),via=F(old.toWorld(.02,.36));
  if(old.rects.some(r=>box.minX<r.maxX&&box.maxX>r.minX&&box.minZ<r.maxZ&&box.maxZ>r.minZ)||old.classify(view)!=='inside')return null;
- let door=old,hull=null,model,panel,entry;
+ let door=old,hull=null,nextHull=null,model,panel,entry;
  const mount=new T.Group();mount.name='cell | open four-corner display support';mount.position.set(X,0,Z);hall.add(mount);
  const rig=new T.Group();rig.name='cell | original uniformly scaled specimen datum';rig.position.y=TOP-sole*scale;rig.rotation.y=-Math.PI/2;rig.scale.setScalar(scale);mount.add(rig);
  const resources=new Set(),mat=(color,roughness,metalness=0)=>{const m=new T.MeshStandardMaterial({color,roughness,metalness});resources.add(m);return m;},steel=mat(0x355d51,.52,.3),oak=mat(0xc0a17f,.72),pad=mat(0x42554c,.95);
@@ -70,6 +70,16 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
  hideLabels();
  function mounted(r){if(!r||r.door!==door||disposed)return false;if(r!==station)return peers.includes(r)&&leaf.mounted(r);
   return mount.parent===hall&&rig.parent===mount&&anchor.parent===rig&&[mount,rig,anchor].every(o=>scene.getObjectById(o.id)===o&&shown(o));}
+ // The fourth owner's private door must move with the real fifth lease.
+ function extendHull(rect,extra){
+  if(disposed||nextHull||typeof hull?.extend!=='function'||!extra?.anchor||extra.door!==door||!peers.every(mounted)||!mounted(station))return null;
+  const prior=door,lease=hull.extend(rect,extra);if(!lease)return null;
+  door=lease.door;nextHull=lease;
+  return F({door,release(){
+   if(nextHull!==lease||!lease.release())return false;
+   door=prior;nextHull=null;return true;
+  }});
+ }
  const connected=(a,b)=>!!a&&!!b&&(a===station&&[...peers,station].includes(b)||b===station&&peers.includes(a));
  const healthy=(a,b)=>connected(a,b)&&mounted(a)&&mounted(b)&&door.rects.includes(box);
  function free(p,margin=radius+.012){return finite(p?.x,p?.z)&&door.classify(p)==='inside'&&!door.rects.some(b=>p.x>b.minX-margin+1e-9&&p.x<b.maxX+margin-1e-9&&p.z>b.minZ-margin+1e-9&&p.z<b.maxZ+margin-1e-9);}
@@ -282,10 +292,10 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
  }
  function key(e){if(!near&&!image||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return false;const k=String(e.key||'').toLowerCase();if(k==='escape'&&!e.shiftKey){if(held){retire();data(false);}else if(near)setNear(false);e.preventDefault();return true;}
   if(e.target?.matches?.('input,select,textarea,button,[contenteditable]'))return false;if(!['w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown','home','+','=','-',' '].includes(k))return false;e.preventDefault();if(!near)return true;const n=e.shiftKey?30:15,axes={arrowleft:[n,0],arrowright:[-n,0],arrowup:[0,n],arrowdown:[0,-n]};if(k==='home'){viewTo('default');return true;}if(k==='+'||k==='='){zoomBy(1.12);return true;}if(k==='-'){zoomBy(1/1.12);return true;}if(axes[k]&&!held&&!sectionMode){pose=orbit.turn(pose,...axes[k]);pointed=false;updateState();data(false);}return true;}
- function dispose(){if(disposed)return;disposed=true;suspend();root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisible);entry.remove();panel.remove();for(const [o,orig] of proofs)o.onAfterRender=orig;proofs.clear();hull.release();model.destroy();mount.removeFromParent();for(const x of resources)x.dispose?.();}
+ function dispose(){if(disposed)return;if(nextHull){nextHull.release();nextHull=null;door=hull.door;}disposed=true;suspend();root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisible);entry.remove();panel.remove();for(const [o,orig] of proofs)o.onAfterRender=orig;proofs.clear();hull.release();model.destroy();mount.removeFromParent();for(const x of resources)x.dispose?.();}
  data(false);
  root.addEventListener('blur',cancelPinch);globalThis.addEventListener?.('blur',cancelPinch);globalThis.addEventListener?.('pagehide',cancelPinch);d.addEventListener('visibilitychange',pinchVisible);
- return F({station,connected,tripOwns:connected,healthy,mounted,nearPeer,plan,activate,prepare,draw,present,ordinaryDraw,updateNav,adjustLayout,suspend,park,resume,dispose,key,pointerDown,pointerMove,pointerEnd,secondContact,root:mount,model,
+ return F({station,connected,tripOwns:connected,healthy,mounted,nearPeer,plan,extendHull,activate,prepare,draw,present,ordinaryDraw,updateNav,adjustLayout,suspend,park,resume,dispose,key,pointerDown,pointerMove,pointerEnd,secondContact,root:mount,model,
   get near(){return near;},get image(){return image;},get holding(){return !!held;},get state(){return sessionState;}});
  }catch(e){reject();throw e;}
 }

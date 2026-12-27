@@ -8,8 +8,8 @@
  let seq=0;
  const GROUPS=['a','b'],group=k=>GROUPS.includes(k),day=d=>Number.isInteger(d)&&d>=0&&d<=10;
  const LOOKS=[['front','正面'],['back','背面'],['whole','环看']],modelLook=k=>k==='whole'||k==='spatial';
- const water=['dry','moist'];
- function boxOk(x){return !!x&&Number.isInteger(x.count)&&x.count>=1&&x.count<=30&&water.includes(x.water);}
+ const water=['dry','moist'],air=['open','limited'],airOf=x=>x?.air??null;
+ function boxOk(x){return !!x&&Number.isInteger(x.count)&&x.count>=1&&x.count<=30&&water.includes(x.water)&&(airOf(x)===null||air.includes(airOf(x)));}
  function cellOk(x,n){return x===null||x?.total===n&&Number.isInteger(x.germinated)&&x.germinated>=0&&x.germinated<=n;}
  function valid(s){
   return !!s&&['manual','sample'].includes(s.source)&&day(s.day)&&s.row?.day===s.day&&
@@ -41,17 +41,23 @@
   looks.options[0].disabled=true;
   const near=button('near','近看','近看所选的真实种子盒');
   const record=button('record','记数','记录该盒当天的累计露胚根颗数');
-  const setupToggle=button('setup','条件','设置供水对照');
+  const setupToggle=button('setup','条件','设置种子盒对照条件');
   let form,input,submit,remove;
   bar.append(days,boxes,looks,near,record,setupToggle);
 
   const setup=node('div','seed-hall-setup');
-  setup.id=prefix+'-setup';attr(setup,'role','group');attr(setup,'aria-label','供水条件，不会生成萌发数据');
+  setup.id=prefix+'-setup';attr(setup,'role','group');attr(setup,'aria-label','供水、起始数量与通气条件，不会生成萌发数据');
   const sides={a:select('water-a','A 盒供水',[['dry','A 干'],['moist','A 湿']]),
    b:select('water-b','B 盒供水',[['dry','B 干'],['moist','B 湿']])};
-  const apply=button('apply','应用','应用供水条件并开始空白轮');
+  const apply=button('apply','应用','应用条件和起始种子数并开始空白轮');
   const example=button('example','看示例','显式查看虚构示例，不导入课堂观察');
-  setup.append(sides.a,sides.b,apply,example);
+  const countOptions=k=>Array.from({length:30},(_,i)=>[i+1,k.toUpperCase()+' '+(i+1)+' 粒']);
+  const counts={a:select('count-a','A 盒起始种子数（粒）',countOptions('a')),
+   b:select('count-b','B 盒起始种子数（粒）',countOptions('b'))};
+  const airOptions=k=>[['',k+' 未录'],['open',k+' 通气'],['limited',k+' 限气']];
+  const vents={a:select('air-a','A 盒通气条件（带孔盖表示通气受限，不密封）',airOptions('A')),
+   b:select('air-b','B 盒通气条件（带孔盖表示通气受限，不密封）',airOptions('B'))};
+  setup.append(sides.a,sides.b,apply,example,counts.a,counts.b,vents.a,vents.b);
   el.append(status,bar,setup);parent.append(el);
 
   let state=null,panel='closed',owner=null,feedback='',conditions=null,ticket,applyPress=null;
@@ -66,7 +72,11 @@
   const editing=()=>recording()&&panel==='entry'&&owner===context();
   const copyOnly=()=>shown()&&stale()&&state.source==='manual'&&group(view.tray)&&(state.pending[view.tray]||state.stale==='local');
   const copying=()=>copyOnly()&&panel==='entry'&&owner===context();
-  const hasLocalDraft=()=>panel==='setup'&&!!conditions&&!!state&&GROUPS.some(k=>conditions[k]!==state[k].water);
+  const countKey=k=>k==='a'?'countA':'countB';
+  const airKey=k=>k==='a'?'airA':'airB';
+  const initialConditions=()=>({a:state.a.water,b:state.b.water,countA:state.a.count,countB:state.b.count,airA:airOf(state.a),airB:airOf(state.b)});
+  const draftSignature=()=>conditions?JSON.stringify(conditions):null;
+  const hasLocalDraft=()=>panel==='setup'&&!!conditions&&!!state&&GROUPS.some(k=>conditions[k]!==state[k].water||conditions[countKey(k)]!==state[k].count||conditions[airKey(k)]!==airOf(state[k]));
   const configuring=()=>writable()&&panel==='setup'&&!view.near;
   const restoringRound=()=>configuring()&&state.source==='manual'&&state.canRestore&&!hasLocalDraft();
   const canNear=()=>!!view.near||!stale()&&view.available.includes(view.tray);
@@ -85,8 +95,10 @@
    if(!group(view.tray))return type+'第'+state.day+'天 · 选盒观察';
    if(modelLook(view.look))return type+'第'+state.day+'天 · '+view.tray.toUpperCase()+'盒 · 环看（不记数）';
    if(!readingReady())return type+'第'+state.day+'天 · '+view.tray.toUpperCase()+'盒 · 近看未就绪';
-   const r=state.row[view.tray],base=type+'第'+state.day+'天 '+view.tray.toUpperCase()+'盒 · '+(r===null?'未记录':r.germinated+'/'+r.total);
-   const detail=feedback||(state.dirty?'条件未应用':state.pending[view.tray]?'输入未保存':'');
+   const r=state.row[view.tray],base=type+'第'+state.day+'天 '+view.tray.toUpperCase()+'盒 · '+(r===null?'未记录 · 设'+state[view.tray].count+'粒':r.germinated+'/'+r.total);
+   const detail=feedback||(state.dirty?'条件未应用':state.pending[view.tray]?'输入未保存':
+    panel==='setup'&&conditions?.countA!==conditions?.countB?'草稿非等量':state.a.count!==state.b.count?'非等量对照':
+    (panel==='setup'&&conditions?(conditions.airA===null||conditions.airB===null):GROUPS.some(k=>airOf(state[k])===null))?'通气未记录':'');
    return base+(detail?' · '+detail:'');
   }
   function recoverFocus(preferSetup=false){
@@ -128,13 +140,15 @@
    submit.disabled=!editing();remove.disabled=!editing()||state.row[view.tray]===null;
    if(edit) value(input,state.draft[view.tray]);
    else value(input,'');
-   sides.a.disabled=sides.b.disabled=example.disabled=!configuring();
+   sides.a.disabled=sides.b.disabled=counts.a.disabled=counts.b.disabled=vents.a.disabled=vents.b.disabled=example.disabled=!configuring();
    // Reuse the existing inactive Apply slot: no second row, and no
    // accidental switch while a different supply condition is still a draft.
    const restore=restoringRound();
-   text(apply,restore?'上轮':'应用');attr(apply,'aria-label',restore?'返回上一轮观察，当前轮仍保留':'应用供水条件并开始空白轮');
+   text(apply,restore?'上轮':'应用');attr(apply,'aria-label',restore?'返回上一轮观察，当前轮仍保留':'应用条件和起始种子数并开始空白轮');
    if(settings){
-    for(const k of GROUPS)value(sides[k],conditions[k]);
+    for(const k of GROUPS){value(sides[k],conditions[k]);value(counts[k],conditions[countKey(k)]);
+     // 未记录只来自旧条件；不把它默认当通气，也不把已知条件改为未记录。
+     vents[k].options[0].disabled=airOf(state[k])!==null;value(vents[k],conditions[airKey(k)]??'');}
     apply.disabled=!configuring()||!restore&&!hasLocalDraft();
    }else apply.disabled=true;
    if(restoreFocus&&!el.hidden&&prev&&el.contains(prev)){
@@ -152,7 +166,7 @@
    const lost=retire?retireEntry():null;
    state=valid(next)?next:null;
    ticket=state?frame:undefined;
-   if(retire&&panel==='setup'&&state)conditions={a:state.a.water,b:state.b.water};
+   if(retire&&panel==='setup'&&state)conditions=initialConditions();
    // The session preserves row identity for text-only drafts. A new committed
    // row needs fresh visual proof, even before the host pairs this update with setView.
    if(view.near&&(row!==state?.row||scope!==state?.source))view={...view,readable:false};
@@ -192,7 +206,7 @@
   }
   function activatePanel(next,canFocus=true){
    resetPanel();panel=next;owner=context();
-   if(panel==='setup')conditions={a:state.a.water,b:state.b.water};
+   if(panel==='setup')conditions=initialConditions();
    paint();
    if(canFocus){
     if(next==='entry')focus(input);else if(next==='setup')focus(sides.a);
@@ -262,7 +276,17 @@
    if(configuring()&&water.includes(sides[k].value))conditions[k]=sides[k].value;
    paint();
   });
-  function applyIntent(kind){applyPress={kind,restore:restoringRound(),ticket};}
+  for(const k of GROUPS)counts[k].addEventListener('change',()=>{
+   const raw=counts[k].value,n=Number(raw);
+   if(configuring()&&Number.isInteger(n)&&n>=1&&n<=30&&String(n)===raw)conditions[countKey(k)]=n;
+   paint();
+  });
+  for(const k of GROUPS)vents[k].addEventListener('change',()=>{
+   const raw=vents[k].value;
+   if(configuring()&&(air.includes(raw)||raw===''&&airOf(state[k])===null))conditions[airKey(k)]=raw||null;
+   paint();
+  });
+  function applyIntent(kind){applyPress={kind,restore:restoringRound(),ticket,draft:draftSignature()};}
   apply.addEventListener('pointerdown',e=>{if(e.isPrimary===true&&e.button===0)applyIntent('pointer');else applyPress=null;});
   apply.addEventListener('pointercancel',()=>{applyPress=null;});
   apply.addEventListener('keydown',e=>{if(!e.repeat&&(e.key==='Enter'||e.key===' '))applyIntent('key');});
@@ -272,9 +296,9 @@
    const restore=restoringRound();
    // A press on the former action must not become a different action
    // after its label or real committed frame has changed.
-   if(pressed&&(pressed.kind!=='pointer'||e.detail!==0)&&(pressed.restore!==restore||pressed.ticket!==ticket))return;
+   if(pressed&&(pressed.kind!=='pointer'||e.detail!==0)&&(pressed.restore!==restore||pressed.ticket!==ticket||pressed.draft!==draftSignature()))return;
    if(restore){if(action('restore',undefined,ticket)&&panel==='setup')activatePanel('closed');return;}
-   if(action('conditions',{a:{...state.a,water:conditions.a},b:{...state.b,water:conditions.b}})&&panel==='setup')activatePanel('closed');
+   if(action('conditions',{a:{...state.a,water:conditions.a,count:conditions.countA,air:conditions.airA},b:{...state.b,water:conditions.b,count:conditions.countB,air:conditions.airB}})&&panel==='setup')activatePanel('closed');
   });
   example.addEventListener('click',()=>{if(configuring())action('example','controlled');});
   function editActivate(e){

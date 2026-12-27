@@ -493,6 +493,8 @@
     const sig=[p.depth,p.height,p.diameter,p.pressure].join('|');
     if(sig===key)return true;
     const next=core.solve(p);if(next?.ok!==true)return false;
+    // A failed two-model update must not let the old key mask a partial change.
+    key=null;
     for(const [mode,model] of Object.entries(models))if(model.update(next,mode,next[mode])===false)return false;
     key=sig;q=next;return true;
    }
@@ -536,10 +538,63 @@
      return Math.abs(delta)<1e-8?z:clamp(Math.round((z+delta)*10+1e-9)/10,0,45);
     }});
    }
+   // Optional paired-height experiment: the existing viewport, not a
+   // second renderer. A full real submission of both original apparatus
+   // assemblies is required before their new height can be acknowledged.
+   function watchHeightFrame(display,origin,camera,canvas,rect,panel,bar){
+    if(!q?.ok||!display||display.domElement!==canvas||!origin?.isScene||!camera?.isPerspectiveCamera||!rect||
+       !stage.parent||!shown(stage)||![rect.left,rect.top,rect.width,rect.height,canvas.width,canvas.height].every(Number.isFinite))return null;
+    let owner=stage;while(owner.parent)owner=owner.parent;if(owner!==origin)return null;
+    const gl=display.getContext?.(),frame=display.info?.render?.frame,W=gl?.drawingBufferWidth,H=gl?.drawingBufferHeight;
+    if(!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||!Number.isSafeInteger(frame)||!(W>1&&H>1)||
+       display.getRenderTarget?.()!==null||display.getScissorTest?.()===true)return null;
+    const rootOf=()=>{let o=stage;while(o.parent)o=o.parent;return o;};
+    const projected=new T.Vector3(),inside=(x,y)=>x>=rect.left+2&&x<=rect.right-2&&y>=rect.top+2&&y<=rect.bottom-2;
+    stage.updateWorldMatrix(true,true);
+    const targets=new Map(),fullBox=o=>{const b=new T.Box3().setFromObject(o,true);if(b.isEmpty())return false;
+      const bounds=[Infinity,Infinity,-Infinity,-Infinity];for(const x of[b.min.x,b.max.x])for(const y of[b.min.y,b.max.y])for(const z of[b.min.z,b.max.z]){projected.set(x,y,z).project(camera);
+       const u=rect.left+(projected.x+1)*rect.width*.5,v=rect.top+(1-projected.y)*rect.height*.5;
+       if(!inside(u,v)||Math.abs(projected.z)>=1)return null;bounds[0]=Math.min(bounds[0],u);bounds[1]=Math.min(bounds[1],v);bounds[2]=Math.max(bounds[2],u);bounds[3]=Math.max(bounds[3],v);}
+      for(const p of [panel,bar])if(p&&p.width>0&&p.height>0&&bounds[0]<p.right&&bounds[2]>p.left&&bounds[1]<p.bottom&&bounds[3]>p.top)return null;return bounds;};
+    // All genuine opaque foreground geometry remains a blocker. Cup glass
+    // itself is the existing intentional transparent handhold, not a hole.
+    function realCup(m,b){const ray=new T.Raycaster(),sx=(b[0]+b[2])*.5,sy=(b[1]+b[3])*.5;for(const yy of [sy,b[1]+(b[3]-b[1])*.32,b[1]+(b[3]-b[1])*.68]){
+      ray.far=Infinity;ray.setFromCamera({x:(sx-rect.left)*2/rect.width-1,y:1-(yy-rect.top)*2/rect.height},camera);const hit=ray.intersectObjects(grips,false).find(h=>shown(h.object));if(!hit||!m.firstPickMeshes.includes(hit.object))continue;
+      ray.far=hit.distance-1e-7;if(!ray.intersectObject(origin,true).some(h=>{const o=h.object,k=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;return o.isMesh&&shown(o)&&k?.visible&&k.colorWrite&&k.depthTest&&k.depthWrite&&!k.transparent&&!(k.alphaTest>0&&(k.map||k.alphaMap));}))return true;}return false;}
+    const add=(n)=>{if(!n?.isMesh||!shown(n)||targets.has(n))return true;const g=n.geometry,m=n.material,p=g?.attributes?.position,i=g?.index,total=i?.count??p?.count;
+      if(!p||!Number.isSafeInteger(total)||total<3||total%3||Array.isArray(m)||m?.visible===false||m.colorWrite===false||m.depthTest===false||g.drawRange.start!==0||g.drawRange.count<total)return false;
+      targets.set(n,{n,g,m,p,i,pa:p.array,pv:p.version,ia:i?.array,iv:i?.version,total,world:n.matrixWorld.clone(),side:m.side,expected:m.transparent&&m.side===T.DoubleSide&&!m.forceSinglePass?2:1,seen:[]});return true;};
+    for(const m of Object.values(models)){
+      const bounds=fullBox(m.firstPickMeshes[0]);if(!bounds||!realCup(m,bounds))return null;
+      const n=[...m.firstPickMeshes,m.paper,m.outerSheet,m.innerSheet,m.innerLine];
+      for(const k of ['cup-contained-liquid-column','transparent-air-space-wall','vent-through-roof','fixed-length flexible vent sleeve','vent-open-end-glint','vent-roof-gasket','vent-liquid-column','vent-liquid-surface']){const o=m.rig.getObjectByName(k);if(o)n.push(o);}
+      for(const o of n)if(!add(o))return null;
+    }
+    if(targets.size<8)return null;
+    const solution=q,world=camera.matrixWorld.clone(),lens=camera.projectionMatrix.clone(),
+      context=()=>display.getContext?.()===gl&&gl.isContextLost?.()===false&&gl.drawingBufferWidth===W&&gl.drawingBufferHeight===H&&display.getRenderTarget?.()===null&&display.getScissorTest?.()!==true,
+      pins=()=>q===solution&&rootOf()===origin&&shown(stage)&&world.equals(camera.matrixWorld)&&lens.equals(camera.projectionMatrix)&&[...targets.values()].every(p=>shown(p.n)&&p.n.geometry===p.g&&p.n.material===p.m&&p.m.side===p.side&&p.m.visible!==false&&p.m.colorWrite!==false&&p.m.depthTest!==false&&p.g.drawRange.start===0&&p.g.drawRange.count>=p.total&&p.g.attributes.position===p.p&&p.p.array===p.pa&&p.p.version===p.pv&&p.g.index===p.i&&p.i?.array===p.ia&&p.i?.version===p.iv&&p.world.equals(p.n.matrixWorld));
+    function borrow(o,k,make){const previous=o[k],descriptor=Object.getOwnPropertyDescriptor(o,k);if(typeof previous!=='function')return null;const wrap=make(previous);try{o[k]=wrap;}catch(_){return null;}if(o[k]!==wrap)return null;
+      return ()=>{if(o[k]!==wrap)return false;try{if(descriptor)Object.defineProperty(o,k,descriptor);else delete o[k];return o[k]===previous;}catch(_){return false;}};}
+    let bad=false,closed=false;
+    function painted(p,invoke){let count=0,returned=0,ok=true;const side=p.m.side,guards=[];
+      try{for(const name of ['drawArrays','drawElements']){const un=borrow(gl,name,old=>function(...args){count++;try{const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[p.i?.array.BYTES_PER_ELEMENT],vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK),full=p.i?name==='drawElements'&&args.length===4&&args[1]===p.total&&args[2]===type&&type!==undefined&&args[3]===0:name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===p.total;
+       if(this!==gl||!context()||args[0]!==gl.TRIANGLES||!full||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isEnabled(gl.SCISSOR_TEST)||!vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==W||vp[3]!==H||!mask||mask.length!==4||!Array.from(mask).every(x=>x===true))ok=false;
+       }catch(_){ok=false;}const value=Reflect.apply(old,this,args);returned++;return value;});if(!un){ok=false;break;}guards.push(un);}
+       const before=display.info.render.calls,value=invoke();if(!ok||count!==1||returned!==1||display.info.render.calls!==before+1)bad=true;else p.seen.push(side);return value;
+      }finally{for(const undo of guards.reverse())if(!undo())bad=true;}}
+    const un=borrow(display,'renderBufferDirect',old=>function(c,s,g,m,n,group){const p=targets.get(n),invoke=()=>Reflect.apply(old,this,[c,s,g,m,n,group]);if(!p)return invoke();
+      if(this!==display||s!==origin||c!==camera||p.g!==g||p.m!==m||group||!context()||!world.equals(c.matrixWorld)||!lens.equals(c.projectionMatrix)||!p.world.equals(n.matrixWorld)){bad=true;return invoke();}
+      return painted(p,invoke);});if(!un)return null;
+    function finish(drawn){if(closed)return null;closed=true;if(!un())bad=true;if(!drawn||bad||!context()||!pins()||display.info?.render?.frame!==frame+1)return null;
+      for(const p of targets.values())if(p.seen.length!==p.expected||(p.expected===2&&!(p.seen.includes(T.FrontSide)&&p.seen.includes(T.BackSide))))return null;
+      return Object.freeze({solution,valid:()=>context()&&pins()&&display.info?.render?.frame===frame+1,parts:targets.size});}
+    return {finish};
+   }
    function dispose(){stage.removeFromParent();for(const r of Object.values(models))r.dispose();for(const o of owned)o.dispose();owned.clear();}
    const base=core.solve({...core.defaults,depth:0});
    if(!update(base)){dispose();return null;}
-   return {root:stage,anchor,update,dispose,planCupLift,
+   return {root:stage,anchor,update,dispose,planCupLift,watchHeightFrame,
     getWorldAnchor:()=>anchor.getWorldPosition(new T.Vector3()),
     pickables:grips,
     view:()=>({solution:q,models,groundHeight,support,scale:K})};

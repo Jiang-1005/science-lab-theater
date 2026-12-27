@@ -5,7 +5,7 @@ function build(T,scene,{mountLens=null}={}){
  // Reuse the original opaque geometry even after static batching. These
  // tiny draw-triangle ranges are hit provenance, not invisible handles.
  const mathReferencePieces=new WeakSet(),mathReferenceFaces=new WeakMap(),mathReferenceBounds=new T.Box3();
- let greenhouse=null,waterBench=null,prismBench=null,lensBench=null,filterBench=null,microscopeBench=null,mathCubeBench=null,mathFractionBench=null,mathToolDisplay=null,earthBench=null,informationBench=null,scienceBench=null;
+ let greenhouse=null,waterBench=null,prismBench=null,lensBench=null,filterBench=null,microscopeBench=null,mathCubeBench=null,mathFractionBench=null,mathToolDisplay=null,mathRadiusStudy=null,earthBench=null,informationBench=null,scienceBench=null;
  const mat=(name,color,roughness=.76,metalness=0)=>m[name]=new T.MeshStandardMaterial({color,roughness,metalness});
  mat('ivory',0xe9dfc8);mat('ash',0xcbbca4);mat('seam',0xd7ccb9);mat('stone',0xcab998);mat('warm',0xf2dcc0);mat('brick',0x9e644a);mat('dark',0x334643);mat('oak',0x956a47);mat('cedar',0xb08254);mat('brass',0xa98447,.36,.54);mat('steel',0x57675d,.46,.35);mat('glass',0x81aea2,.23,.12);mat('ice',0xa3c4c0,.39);mat('water',0x60a8a0,.31,.17);mat('reed',0x68875e);mat('leaf',0x718b53);mat('leaf2',0x89a163);mat('grass',0xa7b47f);mat('night',0x394853);mat('berry',0xc6896c);
  const tint=(c)=>new T.MeshStandardMaterial({color:c,roughness:.68});
@@ -663,7 +663,7 @@ function build(T,scene,{mountLens=null}={}){
   if(id==='math'&&g.ScienceMathStructure){
    g.ScienceMathStructure.build(T,p,{w,d});
    g.ScienceMathEntrySign?.build(T,p,{d});
-   const radiusStudy=g.ScienceMathRadiusStudy?.build(T,p,{w,d});
+   const radiusStudy=mathRadiusStudy=g.ScienceMathRadiusStudy?.build(T,p,{w,d,interactive:true});
    // The fixed circular study is solid teaching furniture, just like the
    // fixed cube reference. Its original visible first-hit triangles own a
    // tap; looking through the disc must not become a floor-navigation trip.
@@ -883,7 +883,7 @@ function build(T,scene,{mountLens=null}={}){
   return mathReferencePieces.has(first.object)||mathReferenceFaces.get(first.object)
    ?.some(([lo,hi])=>first.faceIndex>=lo&&first.faceIndex<hi)===true;
  }
- return {root,greenhouse,waterBench,prismBench,lensBench,filterBench,microscopeBench,mathCubeBench,mathFractionBench,mathToolDisplay,earthBench,informationBench,scienceBench,scienceFloor,mathReferenceOwnsClick,portals,colliders,bounds:{minX:-28,maxX:28,minZ:-28,maxZ:28},start:{x:0,z:8,y:1.65},look:{x:0,y:1.65,z:-14}};
+ return {root,greenhouse,waterBench,prismBench,lensBench,filterBench,microscopeBench,mathCubeBench,mathFractionBench,mathToolDisplay,mathRadiusStudy,earthBench,informationBench,scienceBench,scienceFloor,mathReferenceOwnsClick,portals,colliders,bounds:{minX:-28,maxX:28,minZ:-28,maxZ:28},start:{x:0,z:8,y:1.65},look:{x:0,y:1.65,z:-14}};
 }
 g.ScienceWalkCampus={build};
 })(typeof window!=='undefined'?window:globalThis);

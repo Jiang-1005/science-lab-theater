@@ -14,7 +14,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
  const recordLimit=32;let records=[],recordEpoch=0,recordIntent=null,recordMessage='',historyOpen=false,clearArmed=false;
  const mount=new T.Group(),datum=new T.Group();mount.name='transformer | read-only display cradle';datum.name='transformer | original teaching model datum';datum.scale.setScalar(.075);mount.add(datum);
  const owned=new Set(),proofs=new Map(),originalInk=new Map();
- let model=null,active=false,image=false,disposed=false,boardWas=true,pose=defaultPose(),held=null,pending=null,receipt=null,queued=null,finder=null;
+ let model=null,active=false,image=false,disposed=false,boardWas=true,pose=defaultPose(),detail=null,overviewPose=null,zoom=1,held=null,pending=null,receipt=null,queued=null,finder=null,focusRestore=null,focusBroken=false;
  const node=(tag,id,txt)=>{const e=d.createElement(tag);if(id)e.id=id;if(txt!=null)e.textContent=txt;return e;};
  const button=(id,txt,fn)=>{const b=node('button',id,txt);b.type='button';b.addEventListener('click',fn);return b;};
  const entry=button('transformer-display-entry','观察变压器',()=>enter()),panel=node('section','transformer-display-controls');
@@ -50,7 +50,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   if(!r||!c||rectKey(r)!==rectKey(c)||r.width<90||r.height<90||!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||!Number.isSafeInteger(frame)||!finite(w,h)||w<=0||h<=0||v&&(v.scale!==1||v.offsetLeft||v.offsetTop))return null;
   return {r,p,gl,frame,w,h,key:[rectKey(r),requireActive&&p?rectKey(p):'',w,h].join('|')};
  }
- function clear(){pending=receipt=null;queued=null;recordEpoch++;}
+ function clear(){finishFocus();pending=receipt=null;queued=null;recordEpoch++;}
  function retire(){const x=held;held=null;finder=null;if(x)try{if(root.hasPointerCapture(x.id))root.releasePointerCapture(x.id);}catch(_){}clear();}
  function cameraPose(c){return [...c.matrixWorld.elements,...c.projectionMatrix.elements];}
  function valid(){const s=surface(),p=receipt;return !!(s&&p&&!queued&&p.plan.solution===q&&model.current(p.plan)&&p.surface.key===s.key&&p.surface.gl===s.gl&&p.surface.frame===s.frame&&same(p.pose,cameraPose(p.cam)));}
@@ -79,7 +79,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   return true;
  }
  function solid(h){const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;return o.isMesh&&visible(o)&&m?.visible!==false&&m?.colorWrite!==false&&m?.depthWrite!==false&&m?.depthTest!==false&&!m?.transparent&&m?.opacity>=.999;}
- function canEdit(blocking=false){const s=surface();return !!(!historyOpen&&s&&valid()&&meters(receipt,s,blocking,true));}
+ function canEdit(blocking=false){const s=surface();return !!(!detail&&zoom===1&&!historyOpen&&s&&valid()&&meters(receipt,s,blocking,true));}
  function inkReceiptCurrent(p){if(!p?.recordInk)return false;for(const side of ['primary','secondary']){const m=model.root.getObjectByName('transformer-'+side+'-display'),snap=p.recordInk.get(m),original=originalInk.get(m),u=m?.userData,tex=m?.material?.map;if(!m||!snap||!original||original.parent!==m.parent||original.material!==m.material||original.texture!==tex||original.geometry!==m.geometry||snap.material!==m.material||snap.texture!==tex||snap.version!==tex?.version||snap.image!==tex?.image||snap.geometry!==m.geometry||snap.geometryVersion!==m.geometry?.attributes?.position?.version||!same(snap.reading,[u.volts,u.voltsExact,u.powered,u.turns]))return false;m.updateWorldMatrix(true,false);if(!same(original.local,m.matrix.elements)||!same(snap.matrix,m.matrixWorld.elements))return false;}return true;}
  function canRecord(blocking=false){return !held&&canEdit(blocking)&&inkReceiptCurrent(receipt);}
  function equalSettings(a,b){return !!(a&&b&&['n1','n2','u1','powered'].every(k=>a.params[k]===b.params[k]));}
@@ -225,12 +225,12 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   table.add(mount);table.updateWorldMatrix(true,true);
   if(!model){try{if(!makeCradle()){disposeModel();return false;}}catch(e){disposeModel();return false;}}
   if(!model||model.root.parent!==datum){disposeModel();return false;}
-  retireCircuit();board.visible=false;active=true;image=true;pose=defaultPose();
+  retireCircuit();board.visible=false;active=true;image=true;pose=defaultPose();detail=overviewPose=null;zoom=1;
   root.classList.add('transformer-display-near');entry.hidden=entry.disabled=true;panel.hidden=false;returnFocus();updateNav();return true;
  }
  function suspend(refocus=false){
   cancelFinder();if(!active&&!held)return false;
-  closeHistory();retire();active=false;mount.removeFromParent();if(board.parent===table)board.visible=boardWas;
+  closeHistory();retire();active=false;detail=overviewPose=null;zoom=1;mount.removeFromParent();if(board.parent===table)board.visible=boardWas;
   root.classList.remove('transformer-display-near');panel.hidden=true;entry.hidden=entry.disabled=true;
   if(refocus)returnFocus();return true;
  }
@@ -250,19 +250,46 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   if(c.position.y<=new T.Box3().setFromObject(inlay,true).max.y+.008)return null;
   const ux=(c.right-c.left)/a.w,uy=(c.top-c.bottom)/a.h;
   c.left-=a.l*ux;c.right=c.left+s.r.width*ux;c.top+=a.t*uy;c.bottom=c.top-s.r.height*uy;c.near=.005;c.far=3;
-  c.updateMatrixWorld(true);c.updateProjectionMatrix();return c;
+  c.updateMatrixWorld(true);c.updateProjectionMatrix();
+  // Explicit further magnification of a winding may crop the rest of the
+  // instrument, but never pan the selected real ruler out of the view.
+  // Leave the original whole and first close compositions byte-identical.
+  if(detail&&zoom>1&&!keepCoilReadArea(c,s,a))return null;
+  return c;
+ }
+ function keepCoilReadArea(c,s,a){
+  const k=detail.slice(5),parts=['turns-scale','insulated-thumb'].map(n=>model.root.getObjectByName('transformer-'+k+'-'+n));
+  const l=a.l+5,r=a.right-5,t=a.t+5,b=a.b-5;if(r<=l||b<=t||parts.some(o=>!o?.isMesh||!visible(o)||world.getObjectById(o.id)!==o))return false;
+  function bounds(){
+   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+   const v=V();for(const o of parts){const p=o.geometry?.attributes?.position;if(!p?.count)return null;o.updateWorldMatrix(true,false);
+    for(let j=0;j<p.count;j++){v.fromBufferAttribute(p,j).applyMatrix4(o.matrixWorld).project(c);if(!finite(v.x,v.y,v.z))return null;
+     const x=(v.x+1)*s.r.width*.5,y=(1-v.y)*s.r.height*.5;
+     x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+   }
+   return {x0,x1,y0,y1};
+  }
+  let q=bounds();if(!q)return false;
+  const fit=Math.max(1,(q.x1-q.x0)/(r-l),(q.y1-q.y0)/(b-t));
+  if(fit>1){const cx=(c.left+c.right)*.5,cy=(c.top+c.bottom)*.5;
+   c.left=cx+(c.left-cx)*fit;c.right=cx+(c.right-cx)*fit;
+   c.top=cy+(c.top-cy)*fit;c.bottom=cy+(c.bottom-cy)*fit;c.updateProjectionMatrix();q=bounds();if(!q)return false;}
+  const dx=Math.max(l-q.x0,Math.min(0,r-q.x1)),dy=Math.max(t-q.y0,Math.min(0,b-q.y1));
+  if(dx||dy){const px=(c.right-c.left)/s.r.width,py=(c.top-c.bottom)/s.r.height;
+   c.left-=dx*px;c.right-=dx*px;c.top+=dy*py;c.bottom+=dy*py;c.updateProjectionMatrix();}
+  return true;
  }
  function bind(){model.root.traverseVisible(o=>{if(!o.isMesh||!o.geometry?.attributes?.position?.count||proofs.has(o))return;const before=o.onAfterRender;proofs.set(o,before);
   o.onAfterRender=function(display,scene,eye,...args){before?.call(this,display,scene,eye,...args);if(pending&&display===renderer&&scene===world&&eye===pending.cam&&model.current(pending.plan)){pending.submitted.add(o);if(o.name==='transformer-primary-display'||o.name==='transformer-secondary-display'){const material=args[1]??o.material,tex=material?.map,u=o.userData;if(material===o.material&&tex?.isCanvasTexture)pending.recordInk.set(o,{material,texture:tex,version:tex.version,image:tex.image,geometry:o.geometry,geometryVersion:o.geometry?.attributes?.position?.version,matrix:[...o.matrixWorld.elements],reading:[u.volts,u.voltsExact,u.powered,u.turns]});}}};});}
  function prepare(){
-  if(!active)return null;const s=surface(),a=s&&area(s);if(!s||!a){suspend();return null;}
-  const plan=model.prepare({solution:queued?.to??q,view:'orbit',camera:{...pose,zoom:1}},{width:a.w,height:a.h});const cam=plan&&eye(plan,s,a);
-  if(!cam){suspend();return null;}bind();const sight=orbit.angles(pose),front=Math.abs(sight.azimuth)<1e-8&&Math.abs(sight.elevation-24)<1e-8;
-  const p={plan,cam,surface:s,pose:cameraPose(cam),front,submitted:new Set(),recordInk:new Map()};pending=p;return p;
+  finishFocus();if(!active)return null;const s=surface(),a=s&&area(s);if(!s||!a){suspend();return null;}
+  const plan=model.prepare({solution:queued?.to??q,view:detail??'orbit',camera:{...pose,zoom,allowCrop:!detail&&zoom>1}},{width:a.w,height:a.h});const cam=plan&&eye(plan,s,a);
+  if(!cam){suspend();return null;}bind();const sight=orbit.angles(pose),front=!detail&&zoom===1&&Math.abs(sight.azimuth)<1e-8&&Math.abs(sight.elevation-24)<1e-8;
+  const p={plan,cam,surface:s,pose:cameraPose(cam),front,submitted:new Set(),recordInk:new Map(),focus:new Map(),focusFrame:s.frame+1};pending=p;if(!detail&&zoom===1)watchFocus(p);return p;
  }
  function onCanvas(x,y,s){if(!finite(x,y)||x<s.r.left||y<s.r.top||x>=s.r.right||y>=s.r.bottom)return false;const layer=d.elementFromPoint?.(x,y);return layer===canvas||layer===root;}
  function present(p){
-  const s=surface();if(!s||pending!==p||!model.current(p.plan)||s.key!==p.surface.key||s.gl!==p.surface.gl||s.frame<=p.surface.frame||
+  if(!finishFocus())p?.focus?.clear();const s=surface();if(!s||pending!==p||!model.current(p.plan)||s.key!==p.surface.key||s.gl!==p.surface.gl||s.frame<=p.surface.frame||
     !same(p.pose,cameraPose(p.cam))||!(renderer.info?.render?.triangles>0)||!p.submitted.size){retire();updateNav();return false;}
   function inFrame(o){if(!visible(o)||!o.geometry?.attributes?.position?.count)return false;const b=o.geometry.boundingBox;if(!b)return false;
    const x=o.localToWorld(b.getCenter(V())).project(p.cam);return Math.abs(x.z)<1&&onCanvas(s.r.left+(x.x+1)*s.r.width*.5,s.r.top+(1-x.y)*s.r.height*.5,s);}
@@ -270,10 +297,121 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   if(queued){if(!p.front||queued.from!==q||queued.to!==p.plan.solution){retire();updateNav();return false;}q=queued.to;queued=null;}
   receipt={...p,surface:s};pending=null;updateNav();return true;
  }
- function setView(k){if(historyOpen||!valid())return false;retire();pose=k==='top'?{azimuth:0,elevation:90}:k==='bottom'?{azimuth:0,elevation:-90}:defaultPose();returnFocus();updateNav();return true;}
+ function setView(k){if(historyOpen||!valid())return false;retire();detail=overviewPose=null;zoom=1;pose=k==='top'?{azimuth:0,elevation:90}:k==='bottom'?{azimuth:0,elevation:-90}:defaultPose();returnFocus();updateNav();return true;}
  function rotate(dx,dy){pose=orbit.turn(pose,dx,dy);clear();}
  function rayFor(e,s,p=receipt){const ray=new T.Raycaster();ray.setFromCamera({x:(e.clientX-s.r.left)*2/s.r.width-1,y:1-(e.clientY-s.r.top)*2/s.r.height},p.cam);ray.near=p.cam.near;ray.far=p.cam.far;return ray;}
  function plain(e){return !e.shiftKey&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.defaultPrevented&&!e.isComposing;}
+ // Read-only close observation of the same original winding and guide. No
+ // extra renderer, copied geometry, inferred hit area or scientific grant.
+ function canvasFocus(e){return (e.target===canvas||e.target===root)&&(d.activeElement===canvas||d.activeElement===root);}
+ // Only the new read-only wheel entrance needs this target-specific
+ // actual draw witness. Ordinary meter-record/edit ownership is unchanged.
+ const coilName=/^transformer-(primary|secondary)-(turns-scale|insulated-thumb|helical-conductor)$/;
+ // A target is in the original real scene only while its actual, visible
+ // parent links all agree with the corresponding children lists. Avoid a
+ // full campus search at each primitive; do not trust a detached parent tag.
+ function focusOwned(o){
+  let modelSeen=false;for(let n=o;n;n=n.parent){
+   if(!n.visible)return false;if(n===model?.root)modelSeen=true;if(n===world)return modelSeen;
+   if(!n.parent||!n.parent.children.includes(n))return false;
+  }return false;
+ }
+ function focusOpaque(m){return !!m&&!Array.isArray(m)&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false&&m.depthTest!==false&&!m.transparent&&m.opacity>=.999&&!m.wireframe;}
+ function focusPart(o){
+  // Initial lookup supplies the exact authored mesh. Subsequent witnesses
+  // compare that same reference and actual ancestry rather than searching.
+  if(!o?.isMesh||o.isInstancedMesh||!coilName.test(o.name)||!focusOwned(o))return null;
+  const g=o.geometry,m=o.material,p=g?.attributes?.position,i=g?.index,range=g?.drawRange,source=i??p;
+  if(!p||!source||!range||range.start!==0||!focusOpaque(m))return null;
+  const count=Math.min(source.count,range.count);
+  if(!Number.isSafeInteger(count)||count<3||count%3)return null;
+  o.updateWorldMatrix(true,false);
+  return {o,name:o.name,g,m,p,i,count,range:range.count,parent:o.parent,matrix:o.matrixWorld.clone(),positions:p.array,indices:i?.array,pv:p.version,iv:i?.version,
+   map:m.map,mapVersion:m.map?.version,side:m.side,color:m.color?.getHex?.()};
+ }
+ function sameFocus(p,a){
+  if(!a)return false;const o=a.o,g=o.geometry,m=o.material,position=g?.attributes?.position,index=g?.index,range=g?.drawRange;
+  if(!o.isMesh||o.isInstancedMesh||o.name!==a.name||o.parent!==a.parent||!focusOwned(o)||!o.layers.test(p.cam.layers)||
+   g!==a.g||m!==a.m||!focusOpaque(m)||position!==a.p||index!==a.i||!range||range.start!==0||range.count!==a.range||
+   Math.min((index??position).count,range.count)!==a.count||position.array!==a.positions||index?.array!==a.indices||position.version!==a.pv||index?.version!==a.iv||
+   m.map!==a.map||m.map?.version!==a.mapVersion||m.side!==a.side||m.color?.getHex?.()!==a.color)return false;
+  o.updateWorldMatrix(true,false);return o.matrixWorld.equals(a.matrix);
+ }
+ function focusGL(p,ink=false){
+  try{const s=p.surface,gl=s.gl,v=gl.getParameter(gl.VIEWPORT),mask=ink?gl.getParameter(gl.COLOR_WRITEMASK):null;
+   return renderer.getContext()===gl&&gl.canvas===canvas&&gl.isContextLost()===false&&gl.drawingBufferWidth===s.w&&gl.drawingBufferHeight===s.h&&
+    renderer.getRenderTarget?.()===null&&gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&!gl.isEnabled(gl.SCISSOR_TEST)&&
+    v?.length===4&&v[0]===0&&v[1]===0&&v[2]===s.w&&v[3]===s.h&&renderer.info?.render?.frame===p.focusFrame&&
+    (!ink||mask?.length===4&&Array.from(mask).every(v=>v===true));
+  }catch(_){return false;}
+ }
+ function borrowFocus(owner,key,call){
+  const before=Object.getOwnPropertyDescriptor(owner,key),original=owner[key];if(typeof original!=='function'||before&&!Object.hasOwn(before,'value'))return null;
+  const wrap=function(...args){return call(original,this,args);},desc=before?{...before,value:wrap}:{value:wrap,writable:true,configurable:true,enumerable:false};
+  try{Object.defineProperty(owner,key,desc);}catch(_){return null;}
+  return ()=>{const d=Object.getOwnPropertyDescriptor(owner,key);if(!d||d.value!==wrap)return false;
+   try{if(before)Object.defineProperty(owner,key,before);else delete owner[key];}catch(_){return false;}
+   const end=Object.getOwnPropertyDescriptor(owner,key);return owner[key]===original&&(before?!!end&&Reflect.ownKeys(before).length===Reflect.ownKeys(end).length&&Reflect.ownKeys(before).every(k=>before[k]===end[k]):end===undefined);};
+ }
+ function finishFocus(){const restore=focusRestore;focusRestore=null;if(!restore)return true;const ok=restore();if(!ok)focusBroken=true;return ok;}
+ function watchFocus(p){
+  if(focusBroken)return;const parts=new Map(),seen=new Set();
+  for(const k of ['primary','secondary'])for(const n of ['turns-scale','insulated-thumb','helical-conductor']){
+   const o=model.root.getObjectByName('transformer-'+k+'-'+n),a=focusPart(o);if(a)parts.set(o,a);
+  }
+  if(!parts.size)return;let active=null;
+  focusRestore=borrowFocus(renderer,'renderBufferDirect',(direct,self,args)=>{
+   const [camera,scene,g,m,o,group]=args,a=parts.get(o);
+   if(active){active.bad=true;return Reflect.apply(direct,self,args);}
+   if(!a)return Reflect.apply(direct,self,args);
+   if(seen.has(o)){p.focus.delete(o);return Reflect.apply(direct,self,args);}seen.add(o);
+   if(self!==renderer||pending!==p||camera!==p.cam||scene!==world||g!==a.g||m!==a.m||group!=null||!focusGL(p)||!sameFocus(p,a))return Reflect.apply(direct,self,args);
+   const gl=p.surface.gl,stats=renderer.info.render,calls=stats.calls,triangles=stats.triangles,d={bad:!Number.isSafeInteger(calls)||!Number.isSafeInteger(triangles),primitive:0,complete:0},releases=[];
+   for(const key of ['drawArrays','drawElements']){
+    const release=borrowFocus(gl,key,(draw,owner,argv)=>{
+     d.primitive++;
+     const type=a.i&&({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[a.i.array.BYTES_PER_ELEMENT]);
+     if(owner!==gl||argv[0]!==gl.TRIANGLES||!focusGL(p,true)||!sameFocus(p,a)||
+      (a.i?!(key==='drawElements'&&argv.length===4&&argv[1]===a.count&&type!==undefined&&argv[2]===type&&argv[3]===0):!(key==='drawArrays'&&argv.length===3&&argv[1]===0&&argv[2]===a.count)))d.bad=true;
+     const value=Reflect.apply(draw,owner,argv);d.complete++;return value;
+    });
+    if(!release){d.bad=true;break;}releases.push(release);
+   }
+   let returned=false;active=d;
+   try{const value=Reflect.apply(direct,self,args);returned=true;return value;}
+   finally{active=null;for(const release of releases.reverse())if(!release()){d.bad=true;focusBroken=true;}
+    if(returned&&!d.bad&&d.primitive===1&&d.complete===1&&stats.calls===calls+1&&stats.triangles===triangles+a.count/3&&focusGL(p)&&sameFocus(p,a))p.focus.set(o,a);
+   }
+  });
+ }
+ function coilAt(e,s,p){
+  const ray=rayFor(e,s,p);if(!ray?.camera)return null;
+  const hit=ray.intersectObject(model.root,true).find(solid),o=hit?.object;
+  if(!o||focusBroken||!p.submitted.has(o)||!sameFocus(p,p.focus.get(o))||!focusGL(p)||world.getObjectById(o.id)!==o)return null;
+  const m=coilName.exec(o.name);
+  if(!m||model.root.getObjectByName(o.name)!==o)return null;
+  // The device itself and all real surrounding opaque geometry can occlude
+  // the target. A projected scale rectangle is not an entrance to a close view.
+  world.updateMatrixWorld(true);const external=[];world.traverseVisible(n=>{if(n.isMesh&&n.geometry?.attributes?.position?.count&&n.layers.test(p.cam.layers))external.push(n);});
+  ray.far=hit.distance-1e-6;if(ray.intersectObjects(external,false).some(solid))return null;
+  return 'coil-'+m[1];
+ }
+ function magnify(direction){
+  if(direction<0&&detail&&zoom===1){detail=null;pose=overviewPose??defaultPose();overviewPose=null;}
+  else{const levels=detail?[1,1.25,1.5]:[1,1.25,1.5625,1.953125,2.44140625,2.55],i=levels.indexOf(zoom);
+   if(i<0)return false;const next=levels[Math.max(0,Math.min(levels.length-1,i+direction))];if(next===zoom)return false;zoom=next;}
+  clear();updateNav();return true;
+ }
+ function wheel(e){
+  if(!active||historyOpen||held||queued||!plain(e)||!canvasFocus(e)||!finite(e.deltaY,e.clientX,e.clientY)||!e.deltaY||!valid())return;
+  const s=surface(),p=receipt;if(!s||!onCanvas(e.clientX,e.clientY,s))return;
+  if(!detail&&zoom===1){
+   if(e.deltaY>0)return;const view=coilAt(e,s,p);
+   if(!view)return;overviewPose={...pose};detail=view;zoom=1;clear();updateNav();
+  }else if(!magnify(e.deltaY<0?1:-1))return;
+  e.preventDefault();
+ }
+ root.addEventListener('wheel',wheel,{passive:false});
  function modelControl(e,s){
   if(!plain(e)||!canEdit())return null;const p=receipt,ray=rayFor(e,s,p),plan=p.plan;
   const powerHit=model.pickPower(ray,plan),grip=powerHit?null:model.pickTurnsGrip(ray,plan,p.cam,s.r),dial=powerHit||grip?null:model.pickSelector(ray,plan);
@@ -329,9 +467,9 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   if(e.target?.matches?.('input,select,textarea,button,[contenteditable]'))return false;
   if(!['w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown','home','+','=','-',' '].includes(k))return false;e.preventDefault();if(!active||historyOpen||!valid()||held)return true;
   const n=e.shiftKey?30:15,axis={arrowleft:[n,0],arrowright:[-n,0],arrowup:[0,n],arrowdown:[0,-n]};
-  if(k==='home')setView('front');else if(axis[k])rotate(...axis[k]);return true;
+  if(k==='home')setView('front');else if(axis[k])rotate(...axis[k]);else if(canvasFocus(e)&&(k==='+'||k==='='||k==='-'))magnify(k==='-'?-1:1);return true;
  }
- function dispose(){if(disposed)return;suspend();disposed=true;disposeModel();entry.remove();panel.remove();}
+ function dispose(){if(disposed)return;suspend();disposed=true;root.removeEventListener('wheel',wheel);disposeModel();entry.remove();panel.remove();}
  return F({enter,suspend,adjustLayout,ordinaryDraw,updateNav,prepare,present,key,pointerDown,pointerMove,pointerEnd,secondContact,dispose,finderAvailable,requestFinder,cancelFinder,finishFinder,
   get active(){return active;},get image(){return image;},get blocks(){return active||image;},get holding(){return !!held;},get root(){return mount;},get model(){return model;},get solution(){return q;},get records(){return F(records.slice());},get recordLimit(){return recordLimit;}});
 }

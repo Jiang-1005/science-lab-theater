@@ -23,6 +23,12 @@
   function create(canvas){
     const T=root.THREE,O=root.BuoyancyOrbit;
     if(!T||!O||!canvas||!root.document?.createElement)return null;
+    // Radius changes only for the explicitly selected wide kit. Keep the
+    // original specimen, balance, physical y datum and narrow apparatus.
+    let bore=1;
+    const boreArea=()=>bore===1?AREA:AREA*bore*bore;
+    const waterY=ml=>bore===1?level(ml):CENTER_ZERO+ml/boreArea();
+    const mouthY=cap=>bore===1?rim(cap):waterY(cap)+DISH;
     let renderer;
     try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});}catch(_){return null;}
     renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xecf6ed,0);
@@ -211,8 +217,9 @@
     const glassVariants=new Map();
     let baseVessel=null;
     function glassModel(capacity){
-      if(glassVariants.has(capacity))return glassVariants.get(capacity);
-      const top=rim(capacity),y0=FLOOR;
+      const key=bore===1?capacity:capacity+'-wide';
+      if(glassVariants.has(key))return glassVariants.get(key);
+      const top=mouthY(capacity),y0=FLOOR;
       // The maximum valid fill reaches the original straight inner wall.
       // Neither the wet floor nor the mouth/lip is moved. The two material
       // meshes retain common seam vertices/normals and no internal end caps.
@@ -253,7 +260,7 @@
       if(!baseVessel)baseVessel=part(0,3,[12,13]);
       const wallPart=part(3,12);
       full.dispose();assets.delete(full);
-      glassVariants.set(capacity,wallPart);return wallPart;
+      glassVariants.set(key,wallPart);return wallPart;
     }
     const firstWall=glassModel(200);
     mesh(tube,baseVessel,footglass,'cylinder-clear-bottom').renderOrder=10;
@@ -292,12 +299,12 @@
     function setLiquid(q,size,air=null){
       // At an actual 0% first contact the liquid-solid face replaces the
       // air-liquid cap beneath the flat sample, without displacing water.
-      const y=level(q.cylinderReading),top=y+DISH,space=top-FLOOR,hasSample=q.immersion>0||air===y;
+      const y=waterY(q.cylinderReading),top=y+DISH,space=top-FLOOR,hasSample=q.immersion>0||air===y;
       liquidWall.position.y=FLOOR+space*.5;liquidWall.scale.y=space;
       dishMesh.position.y=centralRing.position.y=y;outerRing.position.y=top;
-      rebuildDish(hasSample?size.radius:0);
+      rebuildDish(hasSample?size.radius/bore:0);
       liquid.userData={readingMl:q.cylinderReading,initialWaterMl:q.params.water,
-        displacedMl:q.displacedVolume,meniscusY:y,wallContactY:top,innerRadius:R,areaCm2:AREA,noOverflow:true};
+        displacedMl:q.displacedVolume,meniscusY:y,wallContactY:top,innerRadius:R*bore,areaCm2:boreArea(),noOverflow:true};
       dishMesh.userData={readAtLowestPoint:true,readingMl:q.cylinderReading,centerY:y,rimY:top,
         bubbleFree:true,solidOccupiesCenter:hasSample};
     }
@@ -336,15 +343,15 @@
       tick.userData={ml,y:level(ml),printedPosition:true};ticks.set(ml,tick);
     }
     function scaleTexture(cap,sign){
-      const key=cap+':'+sign;
+      const key=cap+':'+sign+(bore===1?'':':wide');
       if(plates.has(key))return plates.get(key);
-      const height=cap/AREA+1.30,base=CENTER_ZERO-.37;
+      const height=cap/boreArea()+1.30,base=CENTER_ZERO-.37;
       const mapping=map(128,1024,(c,w,h)=>{
         const px=w/faceWidth,py=h/height,mark=sign>0 ? .078*px : w-.078*px;
         c.fillStyle='#f7f4df';c.fillRect(0,0,w,h);c.fillStyle='#e6eee2';c.fillRect(2,0,w-4,h);
         c.fillStyle='#a6bdb2';c.fillRect(sign>0?2:w-4,0,2,h);
         for(let ml=0;ml<=cap;ml+=5){
-          const y=(1-(level(ml)-base)/height)*h,major=ml%50===0,
+          const y=(1-(waterY(ml)-base)/height)*h,major=ml%50===0,
             mid=ml%10===0,l=(major ? .422 : mid ? .33 : .249)*px;
           c.beginPath();c.moveTo(mark,y);c.lineTo(mark+sign*l,y);
           c.strokeStyle=major?'#3f6460':'#244a46';c.lineWidth=(major ? .071 : mid ? .062 : .056)*py;c.stroke();
@@ -358,17 +365,18 @@
     }
     let activeCapacity=null;
     function setRuler(cap){
-      if(cap===activeCapacity)return;
-      activeCapacity=cap;wall.geometry=glassModel(cap);mouth.position.y=rim(cap)+.005;
-      upperCleat.position.y=rim(cap)-.280;
-      const height=cap/AREA+1.30,y=CENTER_ZERO-.37+height*.5;
+      const key=bore===1?cap:cap+'-wide';
+      if(key===activeCapacity)return;
+      activeCapacity=key;wall.geometry=glassModel(cap);mouth.position.y=mouthY(cap)+.005;
+      upperCleat.position.y=mouthY(cap)-.280;
+      const height=cap/boreArea()+1.30,y=CENTER_ZERO-.37+height*.5;
       stick.position.y=y;stick.scale.y=height;
       for(let i=0;i<rulers.length;i++){
         const a=rulers[i];a.position.y=y;a.scale.y=height;a.material=scaleTexture(cap,i===0?-1:1);
       }
-      for(const [ml,tick] of ticks)tick.visible=ml<=cap;
-      marks.userData={capacityMl:cap,tickEveryMl:5,sameCmPerMl:1/AREA,flatPrintedScale:true};
-      tube.userData={capacityMl:cap,mouthY:rim(cap),innerAreaCm2:AREA,innerFloorY:FLOOR,openGlass:true};
+      for(const [ml,tick] of ticks){tick.visible=ml<=cap;tick.position.y=tick.userData.y=waterY(ml);}
+      marks.userData={capacityMl:cap,tickEveryMl:5,sameCmPerMl:1/boreArea(),flatPrintedScale:true};
+      tube.userData={capacityMl:cap,mouthY:mouthY(cap),innerAreaCm2:boreArea(),innerFloorY:FLOOR,openGlass:true,...(bore===1?{}:{vessel:'wide',innerRadiusCm:R*bore})};
     }
     function sideMap(){
       return map(386,174,(c,w,h)=>{
@@ -445,7 +453,7 @@
       // The 0% control is "take out", not "place at the liquid surface".
       // Saving the initial reading must also leave the specimen over the rim.
       const dry=q.phase==='awaiting-mass',park=!dry&&q.immersion===0,
-        f=q.immersion*.01,Y=level(q.cylinderReading),Rim=rim(q.params.capacity),
+        f=q.immersion*.01,Y=waterY(q.cylinderReading),Rim=mouthY(q.params.capacity),
         bottom=dry?REST:park?(Number.isFinite(air)?clamp(air,Y,Rim+.43):Rim+.43):Y-size.height*f,
         x=dry?SX:CX,heightOfArm=Rim+7.54,half=size.height*.5,top=bottom+size.height;
       sample.position.set(x,bottom+half,0);
@@ -514,9 +522,10 @@
       readWindow(false);shadeScale.visible=shadeTube.visible=true;guide.visible=false;return true;
     }
     function frame(o,q){
+      canvas.removeAttribute?.('data-wide-compare-scale');
       if(o.view==='balance'&&q.phase==='awaiting-mass'&&frameBalance(o.lcdSide))return;
-      const c=o.camera??{},which=o.view||'orbit',cap=q.params.capacity,topY=rim(cap)+7.81,aspect=width/height,
-        target=which==='meniscus'?[CX+1.16,level(q.cylinderReading),0]:[.34,topY*.47,0];
+      const c=o.camera??{},which=o.view||'orbit',cap=q.params.capacity,topY=mouthY(cap)+7.81,aspect=width/height,
+        target=which==='meniscus'?[CX+1.16*bore,waterY(q.cylinderReading),0]:[.34,topY*.47,0];
       if(which==='front'||which==='side'||which==='meniscus'){
         camera.position.set(target[0],target[1],55);camera.up.set(0,1,0);
       }else if(which==='top'){
@@ -527,10 +536,10 @@
       }
       camera.lookAt(...target);camera.updateMatrixWorld(true);
       const bounds=which==='meniscus'
-        ?[[CX-R-.52,CX+SCALE_OFFSET+.49+extension,.36,rim(cap)+.95,-2.86,2.87]]
+        ?[[bore===1?CX-R-.52:CX-(R+.52)*bore,bore===1?CX+SCALE_OFFSET+.49+extension:CX+(SCALE_OFFSET+.49+extension)*bore,.36,mouthY(cap)+.95,-2.86*bore,2.87*bore]]
         :[[SX-3.38,SX+3.38,-.24,7.26,-3.74,3.74],
-          [CX-3.69,CX+3.86,-.18,topY,-3.70,3.70],
-          [CX+3.73,CX+POST_OFFSET+1.10,-.18,topY,-2.18,.84]];
+          [CX-3.69*bore,CX+3.86*bore,-.18,topY,-3.70*bore,3.70*bore],
+          [CX+3.73*bore,bore===1?CX+POST_OFFSET+1.10:CX+(POST_OFFSET+1.10)*bore,-.18,topY,-2.18*bore,.84*bore]];
       const a=camera.matrixWorldInverse.elements;
       let L=Infinity,U=-Infinity,B=Infinity,P=-Infinity;
       for(const [x0,x1,y0,y1,z0,z1] of bounds)for(const x of [x0,x1])for(const y of [y0,y1])for(const z of [z0,z1]){
@@ -549,13 +558,31 @@
       // and scale horizontally, never replace their calibration or ink.
       if(which==='meniscus'&&height/(2*framing)<25){
         const lo=clamp(q.cylinderReading-50,0,cap-100),hi=lo+100,
-          lowY=level(lo)-.70,highY=level(hi)+.70,
+          lowY=waterY(lo)-.70,highY=waterY(hi)+.70,
           candidate=Math.max(halfW/wPad,(highY-lowY)/(2*hPad),2.0);
         // The conservative original glyph height is .40 model cm; only
         // offer this crop if its projection can preserve at least 10 px.
         if(height/(2*candidate)>=25){
           framing=candidate;B=lowY-target[1];P=highY-target[1];local=true;
         }
+      }
+      if(which==='meniscus'&&bore!==1){
+        // Compare the original 250 mL narrow cylinder using its ORIGINAL
+        // model-centimetres-per-pixel policy, not a fresh auto-magnification
+        // of the shorter wide cylinder. Only the new wide view is affected.
+        // Fit the actual wide cylinder regardless; if horizontal room is
+        // insufficient, present a smaller non-comparable view, never crop.
+        const narrowHalfW=((CX+SCALE_OFFSET+.49+extension)-(CX-R-.52))/(2*aspect),
+          narrowHalfH=(rim(cap)+.95-.36)*.5;
+        let reference=Math.max(narrowHalfW/.94,narrowHalfH/.89,2);
+        if(height/(2*reference)<25){
+          const low=clamp(q.cylinderReading-50,0,cap-100),
+            span=(level(low+100)+.70)-(level(low)-.70),
+            candidate=Math.max(narrowHalfW/.94,span/(2*.89),2);
+          if(height/(2*candidate)>=25)reference=candidate;
+        }
+        framing=Math.max(framing,reference);
+        if(canvas.dataset)canvas.dataset.wideCompareScale=Math.abs(framing-reference)<1e-8?'same':'different';
       }
       readWindow(local);
       const F=which==='meniscus'?framing:c.allowCrop?framing/factor:Math.max(minSafe,framing/factor),
@@ -568,7 +595,7 @@
       shadeScale.visible=shadeTube.visible=viewDirection.y<-.045&&which!=='meniscus';
       guide.visible=which==='meniscus';
       guide.userData={eyeLevelVector:[viewDirection.x,viewDirection.y,viewDirection.z],
-        referenceY:level(q.cylinderReading),notSurfaceRim:true};
+        referenceY:waterY(q.cylinderReading),notSurfaceRim:true};
     }
     let shownFrame=null,oldAir=null;
     function surfaceStamp(){
@@ -703,7 +730,7 @@
       const e=camera.matrixWorldInverse.elements,
         x=e[4]*camera.zoom*r.width/(camera.right-camera.left),
         y=-e[5]*camera.zoom*r.height/(camera.top-camera.bottom),s=Math.hypot(x,y),
-        travel=sampleSize(q.params.volume).height-q.params.volume/AREA;
+        travel=sampleSize(q.params.volume).height-q.params.volume/boreArea();
       return Math.abs(e[5])>=.25&&s*travel>=7?{x,y,s}:null;
     }
     function orbitGripShown(q){
@@ -724,19 +751,21 @@
         if(!shown)continue;if(!grip)return null;
         // Level rises by V/A while the body lowers h - V/A from first contact
         // to full immersion. Converting screen travel only by h overstates it.
-        return {bottom:sample.userData.bottomY,water:level(q.params.water),park:rim(q.params.capacity)+.43,
-          travel:sampleSize(q.params.volume).height-q.params.volume/AREA,dy:(camera.top-camera.bottom)/(camera.zoom*r.height),rect:r,
+        return {bottom:sample.userData.bottomY,water:waterY(q.params.water),park:mouthY(q.params.capacity)+.43,
+          travel:sampleSize(q.params.volume).height-q.params.volume/boreArea(),dy:(camera.top-camera.bottom)/(camera.zoom*r.height),rect:r,
           axis:shownFrame.orbit?orbitAxis(q,r):null};
       }
       return null;
     }
     function render(o={}){
       const q=o.model??o.solution??o.snapshot;
-      if(disposed||!q?.params||!Number.isFinite(q.cylinderReading))return false;
+      if(disposed||!q?.params||!Number.isFinite(q.cylinderReading)||q.vessel!==undefined&&(q.vessel!=='wide'||q.params.capacity!==250))return false;
       const W=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,H=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1,
         d=Math.min(root.devicePixelRatio||1,W>840?1.47:1.67);
       if(width!==W||height!==H||dpr!==d){width=W;height=H;dpr=d;renderer.setPixelRatio(d);renderer.setSize(W,H,false);}
-      readY=level(q.cylinderReading);
+      const nextBore=q.vessel==='wide'?28/25:1;
+      if(nextBore!==bore){bore=nextBore;tube.scale.set(bore,1,bore);}
+      readY=waterY(q.cylinderReading);
       const old=snapshot;const air=q.canImmerse&&Number.isFinite(o.airBottom)&&q.immersion===0?o.airBottom:null;
       if(q!==snapshot){
         snapshot=q;

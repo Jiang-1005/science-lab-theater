@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#eef6f6"><title>用显微镜观察植物细胞 · 科学实验剧场</title>
 <link rel="stylesheet" href="microscope-lab.css">
 <script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script><script defer src="../fluids/buoyancy-orbit.js"></script>
-<script defer src="microscope-core.js"></script><script defer src="microscope-slide.js"></script><script defer src="microscope-stage.js"></script><script defer src="microscope-lab.js"></script>
+<script defer src="microscope-core.js"></script><script defer src="microscope-slide.js"></script><script defer src="../walk/microscope-samples.js"></script><script defer src="../walk/microscope-sample-rack.js"></script><script defer src="microscope-independent-exchange.js"></script><script defer src="microscope-stage.js"></script><script defer src="microscope-lab.js"></script>
 </head>
 <body>
 <a class="skip" href="#micro-experiment">跳到教具</a>
@@ -20,7 +20,7 @@
         <dl class="stats"><div><dt>物镜</dt><dd id="micro-objective-value">4×</dd></div><div><dt>总放大倍率</dt><dd id="micro-magnification">40×</dd></div><div><dt>视野直径</dt><dd id="micro-field">4.50 mm</dd></div></dl>
       </section>
       <section class="viewer" aria-label="目镜内看到的标本">
-        <div class="viewer-head"><h2>洋葱表皮·模拟</h2><span id="micro-quality" data-status="blur">未调清</span></div>
+        <div class="viewer-head"><h2 id="micro-sample-title">洋葱表皮·模拟</h2><span id="micro-quality" data-status="blur">未调清</span></div>
         <div class="ocular" id="micro-ocular"><canvas id="micro-slide" width="480" height="480" role="img" aria-label="普通洋葱表皮标本的模拟目镜视野"></canvas><div class="bar-scale" id="micro-bar-scale" aria-hidden="true"><i></i><b id="micro-bar-label">1 mm</b></div><span class="measure-guide" id="micro-measure-guide" hidden aria-hidden="true"><i></i><i></i></span></div>
         <p id="micro-mark-legend" class="mark-legend" hidden><span data-kind="nucleus" hidden><i aria-hidden="true"></i>细胞核</span><span data-kind="wall" hidden><i aria-hidden="true"></i>细胞壁</span></p>
         <p id="micro-status" class="status" role="status">先用低倍找标本，再转动调焦旋钮看清细胞边界。</p>
@@ -33,25 +33,26 @@
         </details>
       </section>
       <section class="commands" aria-label="操作显微镜">
+        <div class="command coarse" id="micro-focus-main"><div class="command-head"><h2>调焦</h2><output id="micro-z-value">+76 μm</output></div>
+        <div class="group" id="micro-coarse-pair" role="group" aria-label="粗调焦"><button id="micro-coarse-down" type="button" aria-label="粗调焦 减 20">粗调 −</button><button id="micro-coarse-up" type="button" aria-label="粗调焦 加 20">粗调 ＋</button></div></div>
         <div class="command powers"><h2>换物镜</h2><div class="group" aria-label="物镜倍率">
           <button type="button" data-micro-objective="4" aria-pressed="true">4×</button><button type="button" data-micro-objective="10" aria-pressed="false">10×</button><button type="button" data-micro-objective="40" aria-pressed="false">40×</button>
         </div></div>
-        <div class="command coarse" id="micro-focus-main"><div class="command-head"><h2>调焦</h2><output id="micro-z-value">+76 μm</output></div>
-        <div class="group" id="micro-coarse-pair" role="group" aria-label="粗调焦"><button id="micro-coarse-down" type="button" aria-label="粗调焦 减 20">粗调 −</button><button id="micro-coarse-up" type="button" aria-label="粗调焦 加 20">粗调 ＋</button></div></div>
         <div class="command xy"><div class="command-head"><h2>移台</h2><button id="micro-xy-reset" type="button" aria-label="标本台归中">归中</button></div>
           <div class="axis"><div class="rangerow"><label for="micro-x">左右</label><output id="micro-x-value">+0 μm</output></div><input id="micro-x" type="range" min="-2400" max="2400" step="10" value="0"></div>
           <div class="axis"><div class="rangerow"><label for="micro-y">前后</label><output id="micro-y-value">+0 μm</output></div><input id="micro-y" type="range" min="-1700" max="1700" step="10" value="0"></div>
         </div>
+        <button type="button" id="micro-record">记录视野</button>
       </section>
     </div>
-    <details class="setup"><summary>照明、精确调焦与观察记录</summary><div class="setup-grid">
+    <details class="setup"><summary>精确调焦、照明与标注</summary><div class="setup-grid">
       <div class="command"><div class="rangerow"><label for="micro-light">照明</label><output id="micro-light-value">64%</output></div><input id="micro-light" type="range" min="0" max="100" step="1" value="64"></div>
       <div class="command" id="micro-focus-advanced"><div class="group" id="micro-fine-pair" role="group" aria-label="细调焦"><button id="micro-fine-down" type="button" aria-label="细调焦 减 2">细调 −</button><button id="micro-fine-up" type="button" aria-label="细调焦 加 2">细调 ＋</button></div><div class="rangerow"><label for="micro-z">调焦位置</label></div><input id="micro-z" type="range" min="-200" max="200" step="1" value="76"></div>
-      <div class="command view-tools"><label><input type="checkbox" id="micro-labels">看结构标注</label><button type="button" id="micro-record">记录这个视野</button></div>
+      <div class="command view-tools"><label><input type="checkbox" id="micro-labels">看结构标注</label><button id="micro-sample-exchange" type="button" hidden title="低倍 4× 更换模拟标本">换标本</button></div>
     </div></details>
     <section class="journal" id="micro-journal" hidden aria-labelledby="micro-journal-title"><div class="journal-head"><h2 id="micro-journal-title">洋葱表皮·模拟对照</h2><button id="micro-clear" type="button">清空</button></div><div class="observations" id="micro-observations"></div></section>
   </section>
-  <footer class="footer"><details><summary>模型边界</summary><p>画面是原创的普通洋葱鳞片叶内表皮示意，不是真实显微照片；细胞核的颜色是染色效果示意。本教具固定 10× 目镜和 18 mm 视场数。总倍率是目镜与物镜倍率的乘积；视野直径按 18 mm ÷ 物镜倍率计算。调焦位置、亮度和细胞形态是模拟设定。测距只按模拟视野估读，不是实际标定数据。</p></details><a href="../learning/routes.html?route=biology&amp;node=microscope-plant#route-workbench">返回原知识点</a></footer>
+  <footer class="footer"><details><summary>模型边界</summary><p>画面是原创的普通洋葱鳞片叶内表皮示意，不是真实显微照片；低倍还可换口腔上皮示意或空白玻片，均为模拟。细胞核的颜色是染色效果示意。本教具固定 10× 目镜和 18 mm 视场数。总倍率是目镜与物镜倍率的乘积；视野直径按 18 mm ÷ 物镜倍率计算。调焦位置、亮度和细胞形态是模拟设定。测距只按模拟视野估读，不是实际标定数据。</p></details><a href="../learning/routes.html?route=biology&amp;node=microscope-plant#route-workbench">返回原知识点</a></footer>
 </main>
 <noscript><p>开启 JavaScript 后可操作显微镜。</p></noscript>
 </body>

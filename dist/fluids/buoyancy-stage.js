@@ -15,7 +15,7 @@
   // Renderer-free source of the actual original scientific apparatus. Build
   // in an identity datum so existing per-material geometry merging produces
   // the same model bytes even when its final parent is a scaled room carrier.
-  function buildModel(T,parent,{document,maxAnisotropy=1,core=null,legacyRect,legacyCamera=null}={}){
+  function buildModel(T,parent,{document,maxAnisotropy=1,core=null,legacyRect,legacyCamera=null,specimenShapes=false}={}){
     if(!T||!parent?.isObject3D||!document?.createElement)return null;
     const orbit=root.BuoyancyOrbit,neutral=new T.Group();
     let camera=legacyCamera,viewSpace=null;
@@ -257,6 +257,19 @@
     const wallBack=optical(0,T.BackSide),wallFront=optical(0,T.FrontSide),
       faceBack=optical(1,T.BackSide),faceFront=optical(1,T.FrontSide),cap=optical(2,T.DoubleSide);
     cap.forceSinglePass=true;
+    // Optional equal-section teaching specimen. Keep the original square
+    // shader, material and vertices exactly in its default mode.
+    const sides=96,roundRadius=specimenShapes?Math.sqrt(2*(core?.blockArea??20)/(sides*Math.sin(TAU/sides))):0;
+    let specimenKey='rectangular',roundCap=null;
+    if(specimenShapes){
+      if(Math.abs(core?.blockArea-20)>1e-12||core?.blockHeight!==4||!(roundRadius>0))throw Error('equal specimen area');
+      roundCap=own(cap.clone());roundCap.uniforms={brine:liquid,wetLevel:wet};roundCap.forceSinglePass=true;
+      // The rendered polygon has 96 exact edges, so the actual water
+      // contact highlight follows its support lines rather than the
+      // original square perimeter or a guessed circle.
+      roundCap.fragmentShader=cap.fragmentShader.replace('float pane=max(abs(p.x)-2.,abs(p.y)-2.5);',
+        'float seg='+String(TAU/sides)+';float phase=mod(atan(p.x,p.y),seg)-.5*seg;float pane=length(p)*cos(phase)-'+String(roundRadius*Math.cos(PI/sides))+';');
+    }
     const water=group(tank,'water');
     const level=face(tank,0,8,0,12,12,cap,4,true);level.name='water-surface';
     const sideMark=texture(200,1200,(c,w,h)=>{
@@ -323,6 +336,15 @@
       ].join('\n')
     })),0,12,0);
     block.name='block';
+    const rectangularGeo=block.geometry,rectangularMat=block.material,
+      roundGeo=specimenShapes?own(new T.CylinderGeometry(roundRadius,roundRadius,4,sides,1,false)):null,
+      roundMat=specimenShapes?own(rectangularMat.clone()):null;
+    if(roundMat){
+      roundMat.uniforms={wetLevel:wet,brine:liquid};
+      roundMat.fragmentShader=rectangularMat.fragmentShader.replace(
+        'float edge=min(b.x,b.y);float lip=1.-smoothstep(.0,.024,edge);',
+        'float endEdge=2.-abs(localP.y);float rimEdge=abs('+String(roundRadius)+'-length(localP.xz));float lip=(1.-smoothstep(.0,.075,endEdge))*(1.-smoothstep(.0,.09,rimEdge));');
+    }
     const suspension=group(apparatus,'block-fittings');
     const stampMap=texture(420,140),stamp=flat('#fff',{map:stampMap,transparent:true,depthWrite:false});
     function stampMass(mass){
@@ -330,9 +352,17 @@
       print(c,mass+' g',210,72,132,'#fff9d7',405);
       print(c,mass+' g',210,69,126,'#55340c',399);stampMap.needsUpdate=true;
     }
+    const rectangleLabels=[],roundLabels=[];
     for(let i=0;i<4;i++){
       const side=group(suspension,'mass-'+i);side.rotation.y=i*HALF;
-      face(side,0,1.11,i%2?2.011:2.511,2.95,.98,stamp,0);
+      rectangleLabels.push(side);face(side,0,1.11,i%2?2.011:2.511,2.95,.98,stamp,0);
+      if(specimenShapes){
+        // Same original mass ink but genuinely wrapped over the curved
+        // surface. The transparent decal is slightly outside its exact
+        // polygon; none of the old flat rectangular labels floats in air.
+        const arc=2.95/roundRadius,geo=new T.CylinderGeometry(roundRadius+.012,roundRadius+.012,.98,24,1,true,i*HALF-arc*.5,arc);
+        const label=mesh(suspension,geo,stamp,0,1.11,0);label.name='round-mass-'+i;label.visible=false;roundLabels.push(label);
+      }
     }
     const flange=rod(suspension,0,2.06,0,.40,.12,darkMetal),
       stud=rod(suspension,0,2.15,0,.20,.18,steel),eye=torus(suspension,0,2.47,0,.301,.074,steel,'x');
@@ -375,6 +405,21 @@
     }
     const inner=[[-2,-2.5],[2,-2.5],[2,2.5],[-2,2.5]];
     const blockOutline=inner.map((a,i)=>[a,inner[(i+1)%4]]);
+    // The cutout uses the exact rendered Float32 perimeter, not an
+    // idealized circle or a rectangular hole hidden behind glass.
+    const circularPerimeter=[];
+    if(roundGeo){
+      const p=roundGeo.attributes.position,seen=new Map();
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+        if(Math.abs(y-2)>1e-7||Math.hypot(x,z)<1e-6)continue;
+        seen.set([x,z].map(v=>Math.round(v*1e7)).join(','),[x,z]);
+      }
+      circularPerimeter.push(...[...seen.values()].sort((a,b)=>Math.atan2(a[0],a[1])-Math.atan2(b[0],b[1])));
+      const area=Math.abs(circularPerimeter.reduce((n,a,i)=>{const b=circularPerimeter[(i+1)%circularPerimeter.length];return n+a[0]*b[1]-a[1]*b[0];},0))*.5;
+      if(circularPerimeter.length!==sides||Math.abs(area-20)>1e-5)throw Error('rendered specimen cross-section');
+    }
+    const roundOutline=circularPerimeter.map((a,i)=>[a,circularPerimeter[(i+1)%circularPerimeter.length]]);
     function exposedTrapezoids(outlines){
       // Each contour edge is linear through one x strip; add every
       // crossing between parts so overlapping fittings are unioned.
@@ -427,14 +472,14 @@
       return polygons;
     }
     let sampledCap=null,capCapacity=0,lastSection=null;
-    const blockCap=exposedTrapezoids([blockOutline]);
+    const blockCap=exposedTrapezoids([blockOutline]),roundBlockCap=roundGeo?exposedTrapezoids([roundOutline]):null;
     function setWaterCap(q){
       const y=q.waterline-(q.bottom+2),tol=4*Number.EPSILON*Math.max(1,q.waterline,q.bottom),
-        touches=y>=-2-tol&&y<=2+tol,key=touches?'sample':y< -2?'air':y;
+        touches=y>=-2-tol&&y<=2+tol,key=touches?(specimenKey==='rectangular'?'sample':'sample:round'):y< -2?'air':y;
       if(key===lastSection)return;lastSection=key;
       const hit=touches?[]:y>2?sections.map(s=>sectionAt(s,y)).filter(e=>e.length):[];
       if(!touches&&!hit.length){level.geometry=baseCap;return;}
-      const quads=touches?blockCap:exposedTrapezoids(hit),count=quads.length*6;
+      const quads=touches?(specimenKey==='round'?roundBlockCap:blockCap):exposedTrapezoids(hit),count=quads.length*6;
       if(count>capCapacity){
         if(sampledCap){owned.delete(sampledCap);sampledCap.dispose();}
         capCapacity=Math.max(240,2**Math.ceil(Math.log2(count)));
@@ -978,7 +1023,7 @@
       water.userData.waterline=q.waterline;water.userData.density=q.density;
       for(const mark of arrows)mark.position.y=q.waterline;
       sampleShade.material.opacity=.43-.026*q.bottom;
-      sampleShade.scale.x=5.6+.42*q.bottom;sampleShade.scale.y=6.86+.42*q.bottom;
+      sampleShade.scale.x=(specimenKey==='round'?6.23:5.6)+.42*q.bottom;sampleShade.scale.y=(specimenKey==='round'?6.23:6.86)+.42*q.bottom;
     }
     function paintForces(q,pixel,vectors){
       forces.visible=!!vectors;
@@ -1064,7 +1109,10 @@
         equal(a.model.matrix.elements,b.model.matrix.elements)&&equal(a.world.elements,b.world.elements)&&equal(a.lens.elements,b.lens.elements);
     }
     function physicalMatches(q){
-      return q&&block.userData.bottom===q.bottom&&block.userData.mass===q.mass&&block.userData.immersed===q.immersed&&
+      return q&&(!specimenShapes||(block.geometry===(specimenKey==='round'?roundGeo:rectangularGeo)&&
+        block.material===(specimenKey==='round'?roundMat:rectangularMat)&&level.material===(specimenKey==='round'?roundCap:cap)&&
+        rectangleLabels.every(o=>o.visible===(specimenKey==='rectangular'))&&roundLabels.every(o=>o.visible===(specimenKey==='round'))))&&
+        block.userData.bottom===q.bottom&&block.userData.mass===q.mass&&block.userData.immersed===q.immersed&&
         block.userData.volume===q.volume&&block.position.y===q.bottom+2&&lift.position.y===q.bottom+liftHeight&&
         readout.userData.tension===q.tension&&level.position.y===q.waterline&&water.userData.density===q.density&&water.userData.waterline===q.waterline;
     }
@@ -1078,9 +1126,26 @@
         equal(view.world.elements,external.matrixWorld.elements)&&equal(view.lens.elements,external.projectionMatrix.elements);
     }
     function liveFrame(ticket,currentRect=ticket?.rect){
-      return !!sharedFrame&&sharedFrame.ticket===ticket&&physicalMatches(ticket.solution)&&liveView(sharedFrame.view,ticket.camera,currentRect);
+      return !!sharedFrame&&sharedFrame.ticket===ticket&&sharedFrame.specimen===specimenKey&&physicalMatches(ticket.solution)&&liveView(sharedFrame.view,ticket.camera,currentRect);
     }
     function retireSharedView(){sharedFrame=null;sharedGrip=null;viewSpace=null;forces.visible=false;}
+    // Owner-authorized geometry only. Never change the accepted science
+    // state; reject a stale or different q. The mounted host must bind
+    // this provisional shape to its own next actual renderer submission
+    // (and roll it back if cancelled or not fully presented).
+    function setSpecimenShape(next,q){
+      const actual=checkedSolution(q);
+      if(!specimenShapes||!['rectangular','round'].includes(next)||!mounted()||!actual||!physicalMatches(actual))return false;
+      if(next===specimenKey)return true;
+      retireSharedView();specimenKey=next;
+      const round=next==='round';
+      block.geometry=round?roundGeo:rectangularGeo;block.material=round?roundMat:rectangularMat;
+      level.material=round?roundCap:cap;
+      for(const o of rectangleLabels)o.visible=!round;
+      for(const o of roundLabels)o.visible=round;
+      applyPhysical(actual);apparatus.updateWorldMatrix(true,true);forces.updateWorldMatrix(true,true);
+      return physicalMatches(actual);
+    }
     function applySharedSolution(q){
       const actual=checkedSolution(q);
       retireSharedView();if(!mounted()||!actual)return false;
@@ -1103,7 +1168,7 @@
       paintForces(actual,view.local?(view.local.top-view.local.bottom)/view.rect.height:0,!!vectors);
       apparatus.updateWorldMatrix(true,true);forces.updateWorldMatrix(true,true);
       const ticket=Object.freeze({solution:actual,rect:view.rect,camera:external,vectors:!!vectors});
-      sharedFrame={ticket,view};return ticket;
+      sharedFrame={ticket,view,specimen:specimenKey};return ticket;
     }
     function projectedShared(view,x,y,z){
       const v=new T.Vector3(x,y,z).applyMatrix4(view.model.matrix).project(view.external),r=view.rect;
@@ -1189,8 +1254,15 @@
       if(dead)return false;dead=true;locked=null;previous=null;retireSharedView();
       apparatus.removeFromParent();forces.removeFromParent();owned.forEach(a=>a.dispose());owned.clear();return true;
     }
-    const shared=Object.freeze({root:apparatus,forceOverlay:forces,applySolution:applySharedSolution,
-      prepareShared,projectShared,pickShared,beginSharedGrip,sharedGripDelta,endSharedGrip,retireSharedView,dispose});
+    const sharedAPI={root:apparatus,forceOverlay:forces,applySolution:applySharedSolution,
+      prepareShared,projectShared,pickShared,beginSharedGrip,sharedGripDelta,endSharedGrip,retireSharedView,dispose};
+    if(specimenShapes){
+      sharedAPI.setSpecimenShape=setSpecimenShape;
+      Object.defineProperty(sharedAPI,'specimenShape',{enumerable:true,get:()=>specimenKey});
+      sharedAPI.specimenWitnesses=()=>Object.freeze({shape:specimenKey,body:block,waterCap:level,
+        massLabels:Object.freeze(specimenKey==='round'?[...roundLabels]:rectangleLabels.map(g=>g.children[0]))});
+    }
+    const shared=Object.freeze(sharedAPI);
     return {shared,applyPhysical,frameLegacy,paintForces,pick,pickInstrument,project,handlePosition,verticalDelta,
       beginDrag(){locked=rail();},endDrag(){locked=null;},matches(q){return block.userData.bottom===q.bottom&&readout.userData.tension===q.tension&&level.position.y===q.waterline;},dispose};
     }catch(_){
@@ -1199,9 +1271,9 @@
       owned.clear();return null;
     }
   }
-  function buildApparatus(T,parent,{document=root.document,maxAnisotropy=1,core=root.BuoyancyCore}={}){
+  function buildApparatus(T,parent,{document=root.document,maxAnisotropy=1,core=root.BuoyancyCore,specimenShapes=false}={}){
     if(typeof core?.solve!=='function')return null;
-    return buildModel(T,parent,{document,maxAnisotropy,core})?.shared??null;
+    return buildModel(T,parent,{document,maxAnisotropy,core,specimenShapes:specimenShapes===true})?.shared??null;
   }
   function create(canvas){
     const T=root.THREE,orbit=root.BuoyancyOrbit;

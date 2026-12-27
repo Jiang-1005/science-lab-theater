@@ -24,7 +24,10 @@
   function turn(s,yaw=0,pitch=0) { return shared.turn(state(s),yaw,pitch); }
   function magnify(s,factor) {
     const q=state(s);
-    return {...q,zoom:clampZoom(q.zoom*(Number.isFinite(factor)&&factor>0?factor:1))};
+    const out={...q,zoom:clampZoom(q.zoom*(Number.isFinite(factor)&&factor>0?factor:1))};
+    // Returning to the original overview scale releases a detail anchor.
+    if(out.focusAnchor&&out.zoom<=out.focusAnchor.startZoom+1e-9)delete out.focusAnchor;
+    return out;
   }
   function pose(s,target=[0,0,0],radius=ORBIT_RADIUS) {
     return shared.pose(state(s),target,Number.isFinite(radius)&&radius>0?radius:ORBIT_RADIUS);
@@ -79,6 +82,17 @@
       else rectangle([minX,0,-maxY],[maxX,Math.max(4,beamHeight*2.8),-minY],include);
       half=Math.max(legacyHalf,Math.max(Math.abs(loY),Math.abs(hiY))+.85,
         (Math.max(Math.abs(loX),Math.abs(hiX))+.85)/aspect)/q.zoom;
+      // A real first-face wheel anchor is a fixed world observation point,
+      // not an object transform or a new camera. At its starting scale the
+      // original frame is exact; near the ordinary max zoom it reaches the
+      // centre. Orthographic view offsets preserve true world proportions
+      // and the actual free orbit/occlusions, even through either pole.
+      const a=q.focusAnchor;
+      if(Array.isArray(a?.point)&&a.point.length===3&&a.point.every(Number.isFinite)&&
+         Number.isFinite(a.startZoom)&&a.startZoom>=ZOOM.min&&a.startZoom<ZOOM.max&&q.zoom>a.startZoom){
+        const blend=Math.max(0,Math.min(1,(1-a.startZoom/q.zoom)/(1-a.startZoom/ZOOM.max))),p=sub(a.point,target);
+        mx=dot(right,p)*blend;my=dot(aim.up,p)*blend;
+      }
     }else{
       // Preserve the teaching presets' original direction and composition.
       rectangle([minX-.68,view==='top'?0:-1.38,-maxY-.59],

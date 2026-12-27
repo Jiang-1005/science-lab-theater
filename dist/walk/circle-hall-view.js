@@ -319,7 +319,38 @@ function build({parent,onAction,onExitFocus,E}={}){
  let current=null,mode='wheel',zoom=1,presented=false,keepReady=false,running=false,holding=false;
  const say=(o,v)=>{if(o.textContent!==v)o.textContent=v;};
  const range=(aria,min,max,value,key)=>{const x=make('input');x.type='range';x.min=String(min);x.max=String(max);x.step='1';x.value=String(value);x.setAttribute('aria-label',aria);x.addEventListener('input',()=>{if(!x.disabled&&onAction('model',{key,value:x.value})===false&&current)update(current);});return x;};
- const settings=make('details'),summary=make('summary','调整条件'),params=row(),diam=range('车轮直径（厘米）',6,18,10,'diameterCm'),diamText=make('output','10 cm'),diamLabel=make('label','直径');diamLabel.append(diam,diamText);
+ const settings=make('details'),summary=make('summary','调整条件'),params=row(),diam=range('车轮直径（厘米）',6,18,10,'diameterCm'),diamText=make('input'),diamLabel=make('div'),diamName=make('label','直径');
+ // Use the existing value slot for millimetre-sized conditions. The same
+ // ideal wheel and original ruler already represent 0.1 cm graduations.
+ diam.step='.1';diam.id='circle-hall-diameter-slider';diamName.setAttribute('for',diam.id);diamLabel.className='circle-hall-diameter';
+ diamText.type='number';diamText.min='6';diamText.max='18';diamText.step='.1';diamText.value='10';diamText.inputMode='decimal';
+ diamText.setAttribute('aria-label','精确车轮直径（厘米）');diamText.title='6 至 18 cm，精确到 0.1 cm；回车确认';
+ diamLabel.append(diamName,diam,diamText,make('span','cm'));
+ let diameterDraft=false;
+ function syncExactDiameter(){if(current)diamText.value=current.q.paramsExact.diameterCm;diameterDraft=false;diamText.removeAttribute('aria-invalid');diamText.setCustomValidity?.('');}
+ function exactTenth(raw){
+  const m=/^(\d+)(?:\.(\d+))?$/u.exec(String(raw).trim());if(!m)return null;
+  const f=(m[2]||'').replace(/0+$/u,'');if(f.length>1)return null;
+  const n=Number(m[1])*10+Number(f||'0');return Number.isSafeInteger(n)&&n>=60&&n<=180?String(n/10):null;
+ }
+ function commitExactDiameter(){
+  if(!current||!presented||diamText.disabled)return false;
+  const value=exactTenth(diamText.value);
+  if(value===null){diamText.setAttribute('aria-invalid','true');diamText.setCustomValidity?.('请输入 6 至 18 cm、精确到 0.1 cm 的直径');return false;}
+  diameterDraft=false;
+  if(value===current.q.paramsExact.diameterCm){syncExactDiameter();return true;}
+  const accepted=onAction('model',{key:'diameterCm',value})!==false;
+  syncExactDiameter();return accepted;
+ }
+ diamText.addEventListener('input',()=>{if(!diamText.disabled){diameterDraft=true;diamText.removeAttribute('aria-invalid');diamText.setCustomValidity?.('');}});
+ diamText.addEventListener('change',()=>{if(diameterDraft||diamText.value!==current?.q.paramsExact.diameterCm)commitExactDiameter();});
+ diamText.addEventListener('keydown',e=>{
+  if(e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||diamText.disabled)return;
+  if(e.key==='Enter'){e.preventDefault();e.stopPropagation();if(!commitExactDiameter())diamText.reportValidity?.();}
+  if(e.key==='Escape'&&diameterDraft){e.preventDefault();e.stopPropagation();syncExactDiameter();}
+ });
+ diamText.addEventListener('blur',()=>{if(diameterDraft&&presented)syncExactDiameter();});
+ diam.addEventListener('input',()=>{if(!diam.disabled)syncExactDiameter();});
  const kind=make('select');kind.setAttribute('aria-label','运动方式');for(const [v,t] of [['roll','沿轨滚动'],['spin','原地转动']]){const o=make('option',t);o.value=v;kind.append(o);}kind.value='roll';kind.addEventListener('change',()=>{if(!kind.disabled&&onAction('model',{key:'mode',value:kind.value})===false&&current)update(current);});params.append(diamLabel,kind);settings.append(summary,params);
  const angleRow=row(),angle=range('转角（度）',0,720,0,'angleDeg'),angleValue=make('output','0°'),angleLabel=make('label','转角');angleLabel.append(angle,angleValue);angleRow.append(angleLabel);
  angle.addEventListener('keydown',e=>{
@@ -399,7 +430,7 @@ function build({parent,onAction,onExitFocus,E}={}){
 
  function refresh(){const fixed=mode==='live'||mode==='saved';for(const [k,o] of Object.entries(buttons))o.setAttribute('aria-pressed',String(mode===k));
   for(const o of [front,top,bottom])o.disabled=fixed;minus.disabled=fixed||zoom<=.75;plus.disabled=fixed||zoom>=1.6;
-  for(const o of [angle,diam,kind,reset])o.disabled=!presented;
+  for(const o of [angle,diam,diamText,kind,reset])o.disabled=!presented;
   const q=current?.q;
   run.disabled=!running&&(!presented||!q||q.angleDeg>=720);
   say(run,running?'暂停':q?.angleDeg>=720?'已转两圈':q&&q.angleDeg%360!==0?'转到整圈':'转一圈');
@@ -408,18 +439,18 @@ function build({parent,onAction,onExitFocus,E}={}){
   buttons.saved.hidden=!current?.reference;el.setAttribute('data-circle-presented',String(presented));el.setAttribute('data-circle-view-mode',mode);
   el.setAttribute('data-circle-keep-ready',String(keepReady));el.setAttribute('data-circle-running',String(running));el.setAttribute('data-circle-holding',String(holding));syncDiameter();
  }
- function update(state){if(!state?.q?.ok)return;current=state;const q=state.q,x=E.reading(q),a=q.paramsExact.angleDeg.split('.'),part=a[1]?.slice(0,2).replace(/0+$/u,'');
+ function update(state){if(!state?.q?.ok)return;const oldDiameter=current?.q.paramsExact.diameterCm;current=state;const q=state.q,x=E.reading(q),a=q.paramsExact.angleDeg.split('.'),part=a[1]?.slice(0,2).replace(/0+$/u,'');
   say(travel,'路程 '+x.travel+' cm');say(report,'周长 '+x.report+(x.report==='—'?'':' cm'));say(ratio,'比值 '+x.ratio);
   const text=a.length===1?a[0]:part?'约 '+a[0]+'.'+part:'略大于 '+a[0];
   if(diam.value!==String(q.params.diameterCm))diam.value=String(q.params.diameterCm);if(kind.value!==q.params.mode)kind.value=q.params.mode;if(angle.value!==String(Math.floor(q.angleDeg)))angle.value=String(Math.floor(q.angleDeg));
-  say(diamText,q.params.diameterCm+' cm');say(angleValue,text+'°');angle.setAttribute('aria-valuetext',text+' 度');diam.setAttribute('aria-valuetext',q.params.diameterCm+' 厘米');
+  if(!diameterDraft||oldDiameter!==q.paramsExact.diameterCm)syncExactDiameter();say(angleValue,text+'°');angle.setAttribute('aria-valuetext',text+' 度');diam.setAttribute('aria-valuetext',q.paramsExact.diameterCm+' 厘米');
   const old=state.reference;ref.hidden=!old;say(ref,old?'对照 '+old.diameterCm+' cm · 一圈 '+old.reportCm.toFixed(2)+' cm · 比值 '+old.ratio.toFixed(3):'');
   el.setAttribute('data-circle-angle',q.paramsExact.angleDeg);el.setAttribute('data-circle-diameter',q.paramsExact.diameterCm);el.setAttribute('data-circle-mode',q.params.mode);
   el.setAttribute('data-circle-travel',String(q.travelCm));el.setAttribute('data-circle-reference',old?String(old.reportCm):'');refresh();
  }
  function setView(v){mode=v.mode;zoom=v.zoom;refresh();}
  function setPresented(v,flags={}){presented=v===true;keepReady=presented&&flags.keep===true;running=flags.running===true;holding=flags.holding===true;refresh();}
- function setVisible(v){const visible=v===true;if(!visible){relinquishDiameter();presented=false;keepReady=false;running=false;holding=false;if(el.contains(d.activeElement))onExitFocus?.();}el.hidden=!visible;refresh();}
+ function setVisible(v){const visible=v===true;if(!visible){relinquishDiameter();syncExactDiameter();presented=false;keepReady=false;running=false;holding=false;if(el.contains(d.activeElement))onExitFocus?.();}el.hidden=!visible;refresh();}
  return F({element:el,update,setView,setPresented,setVisible});
 }
 g.ScienceCircleHallView=F({makeView,build,DEFAULT,wrap,arm,actualSubmission,readable,visibleSurface,actualGrip,gripBounds,gripAngle,gripView,edgePressure,carryWheel});

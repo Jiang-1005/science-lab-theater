@@ -423,10 +423,42 @@
       coilNormal.needsUpdate=true;
     }
     coil.frustumCulled=false;
+    // Preserve every original centre station and cross-section radius.
+    // Translating the old rings alone left them oblique to the stretched
+    // centreline, so the steel actually narrowed across the local tangent.
+    // Rotate the existing ring offsets into the current centreline frame;
+    // no new turns, vertices, material, endpoints or per-frame topology.
+    const ringCount=station.length,restCentres=[],restAxes=[],liveCentres=[];
+    const ringCentre=new T.Vector3(),ringP=new T.Vector3(),ringQ=new T.Vector3(),
+      ringTangent=new T.Vector3(),ringOffset=new T.Vector3(),ringTurn=new T.Quaternion();
+    for(let i=0;i<ringCount;i++){
+      const start=i*stride*3,c=new T.Vector3();
+      for(let j=0;j<radial;j++)c.add(ringP.fromArray(original,start+j*3));
+      c.divideScalar(radial);restCentres.push(c);liveCentres.push(c.clone());
+      ringP.fromArray(original,start).sub(c);ringQ.fromArray(original,start+6).sub(c);
+      restAxes.push(ringP.clone().cross(ringQ).normalize());
+    }
+    for(let i=0;i<ringCount;i++){
+      ringTangent.subVectors(restCentres[Math.min(i+1,ringCount-1)],restCentres[Math.max(i-1,0)]);
+      if(restAxes[i].dot(ringTangent)<0)restAxes[i].negate();
+    }
     let priorLength=rest;
     function extend(length) {
       if(Math.abs(length-priorLength)<1e-7)return;
-      for(let i=0;i<pos.count;++i)pos.setX(i,original[i*3]+(length-rest)*station[Math.floor(i/10)]);
+      if(length===rest)pos.array.set(original);
+      else {
+        const change=length-rest;
+        for(let i=0;i<ringCount;i++){liveCentres[i].copy(restCentres[i]);liveCentres[i].x+=change*station[i];}
+        for(let i=0;i<ringCount;i++){
+          const old=restCentres[i],centre=liveCentres[i],start=i*stride;
+          ringTangent.subVectors(liveCentres[Math.min(i+1,ringCount-1)],liveCentres[Math.max(i-1,0)]).normalize();
+          ringTurn.setFromUnitVectors(restAxes[i],ringTangent);
+          for(let j=0;j<stride;j++){
+            ringOffset.fromArray(original,(start+j)*3).sub(old).applyQuaternion(ringTurn).add(centre);
+            pos.setXYZ(start+j,ringOffset.x,ringOffset.y,ringOffset.z);
+          }
+        }
+      }
       pos.needsUpdate=true;updateCoilNormals(length);coilBounds(length);priorLength=length;
     }
     // The stretched coil is a real occluder. Keep its broad phase current

@@ -596,14 +596,15 @@
       const MarkLine=traceEnvelope?T.LineSegments:T.LineLoop;
       const highlight=at(parent,new MarkLine(stock,keep(new T.LineBasicMaterial({color:'#b87842',
         transparent:true,opacity:.85,depthWrite:false}))));highlight.name='selected-outline-'+n;highlight.renderOrder=base+26;highlight.visible=false;
-      let last,lastPockets=null,wholeMark=null;
+      let last,lastPockets=null,wholeMark=null,lastOuterDetail,lastInnerDetail;
       function retune(plane,enabled,selected,pockets=null){
         const zz=Math.min(finite(plane,zMax(outer)),zMax(outer));
         const viable=enabled&&zz>zMin(outer)+.00001;
         parent.visible=viable;parent.userData={part:n,extent:[zMin(outer),zMax(outer)],sectionZ:zz,
           measuredOutline:outer.outline.length,hollow:!!inner};
         if(!viable)return;
-        const depthChanged=zz!==last,isCut=zz<zMax(outer)-1e-6;
+        const depthChanged=zz!==last||outer.detailVersion!==lastOuterDetail||
+          inner?.detailVersion!==lastInnerDetail,isCut=zz<zMax(outer)-1e-6;
         if(depthChanged){
           // Both facings refer to actual rebuilt vertices, never two screen
           // masks or rotations of the whole model pretending to be section.
@@ -631,7 +632,7 @@
           }
         }
         if(depthChanged||pockets!==lastPockets){
-          last=zz;lastPockets=pockets;
+          last=zz;lastPockets=pockets;lastOuterDetail=outer.detailVersion;lastInnerDetail=inner?.detailVersion;
           replace(cut,isCut?exposedCap(outer,inner,zz,pockets):null);
         }
         if(traceEnvelope&&selected&&!isCut){
@@ -829,10 +830,8 @@
       const membrane=d.animal?wall:shellOutline(d,rim,.953,.924),innerMem=d.animal?shellOutline(d,rim,.982,.956):shellOutline(d,rim,.944,.910);
       // The cytoplasm fills the membrane up to its inner surface. Otherwise
       // the first peel through the membrane exposes an empty disc.
-      // The independent specimen's large fluid cavity has a visible
-      // faceted arc at the teacher's existing maximum zoom. Bisect only
-      // its original circle samples; the wall, plastid stations and
-      // mounted teaching-hall geometry preserve their authored density.
+      // The independent specimen retains its original fine circle. The
+      // shared teaching specimen starts with the original lower density.
       const vacOutline=standalone?Array.from({length:N*2},(_,i)=>[Math.cos(TAU*i/(N*2)),Math.sin(TAU*i/(N*2))]):circle;
       const cyto=innerMem,vac=d.animal?null:origin({...d.vac,outline:vacOutline}),nuc=origin(d.nuc);
       fixedSectionSkin(wall,d.animal?14:13,true);
@@ -852,16 +851,34 @@
         nuc.sliceProfile=[rings[0],middle(rings[0],rings[1]),...rings.slice(1,-1),
           middle(rings.at(-2),rings.at(-1)),rings.at(-1)];
       }
+      let tuneVacResolution=null;
       if(vac){
-        // One fixed solid: retain each original band and cut the exact profile at
-        // every native knife detent. The cytoplasm cavity shares this same skin.
+        // One exact solid at either density: retain the same axial stations
+        // and all knife detents. The cytoplasm cavity uses this very shape.
         const lo=zMin(vac),hi=zMax(vac),front=zMax(wall);
         const levels=Array.from({length:15},(_,j)=>lo+(hi-lo)*j/14);
         for(let pct=0;pct<=100;pct++){
           const z=cutPlane(front,pct);if(z>lo+1e-9&&z<hi-1e-9)levels.push(z);
         }
         levels.sort((a,b)=>a-b);
-        vac.sliceProfile=levels.filter((z,i)=>i===0||z-levels[i-1]>1e-9).map(z=>({z,rim:section(vac,z)}));
+        const stations=levels.filter((z,i)=>i===0||z-levels[i-1]>1e-9),profiles=new Map();
+        tuneVacResolution=detail=>{
+          const version=standalone||detail?N*2:N;
+          if(vac.detailVersion===version)return;
+          let p=profiles.get(version);
+          if(!p){
+            const outline=version===N?circle:standalone?vacOutline:
+              Array.from({length:N*2},(_,i)=>[Math.cos(TAU*i/(N*2)),Math.sin(TAU*i/(N*2))]);
+            const shape={...vac,outline};
+            p={outline,profile:stations.map(z=>({z,rim:section(shape,z,true)})),skins:[]};
+            profiles.set(version,p);
+          }
+          // Atomically change one shape, not two independently drawn rims.
+          // The next synchronous component retune invalidates both the
+          // installed body and host cavity before a new frame is prepared.
+          vac.outline=p.outline;vac.sliceProfile=p.profile;vac.profileSkins=p.skins;vac.detailVersion=version;
+        };
+        tuneVacResolution(standalone);
       }
       const parts=d.animal?{
         membrane:component(g,'membrane',membrane,innerMem,{color:'#ba87a8',opacity:.25,sectionOpacity:.96,base:2,edge:'#79536c'}),
@@ -936,7 +953,7 @@
       // Cache the four assembly choices so changing selection/labels never
       // replaces a cut that has not moved.
       const cutouts={nucleolus:[nucleolus],both:[nuc,...chloroplastCuts],plastids:chloroplastCuts,nucleus:[nuc]};
-      backs.set(key,{g,d,wall,parts,ids,innerNuc,stageGrip,tags,labelAlt,cutouts,orderFaces,cradles,cradleSkin:null});
+      backs.set(key,{g,d,wall,parts,ids,innerNuc,stageGrip,tags,labelAlt,cutouts,orderFaces,cradles,cradleSkin:null,tuneVacResolution});
     }
     buildSample('onion');buildSample('leaf');
     const cutDirection=group(scene,'slice-ruler');
@@ -958,9 +975,10 @@
       if(at<0)return false;
       toModel(mesh.localToWorld(out));return true;
     }
-    function tune(state,marked,sectionView,pointPart){
+    function tune(state,marked,sectionView,pointPart,detailVac){
       if(state.sample==='cheek'&&!backs.has('cheek'))buildSample('cheek');
       const key=backs.has(state.sample)?state.sample:'onion', active=backs.get(key);
+      active.tuneVacResolution?.(detailVac);
       const placed=new Set(Array.isArray(state.placed)?state.placed:state.placed instanceof Set?state.placed:[]),
         actual=clamp(finite(state.slice),0,100);
       const front=zMax(active.wall), back=zMin(active.wall);
@@ -991,6 +1009,7 @@
             else unmarkSection(line);
           };
           mark(s.parts.vacuole,'vacuole');
+          mark(s.parts.cytoplasm,'cytoplasm');
           for(const p of s.parts.chloroplast?.children??[])mark(p.envelope,'chloroplast');
         }
         // Model cavities remain available with the next part removed.
@@ -1053,7 +1072,7 @@
           label:!!state.labels,illustrative:true};
       }
     }
-    let width=1,height=1,dead=false,prepared=null,sharedSectionDrawing=false;
+    let width=1,height=1,dead=false,prepared=null,sharedSectionDrawing=false,detailVac=false;
     const anchorClip=new T.Vector3(), surfacePoint=new T.Vector3(), surfaceClip=new T.Vector3(), eyeClip=new T.Matrix4();
     function visibleSelectionAnchor(tag){
       tag.pointedBody=tag.referent;
@@ -1386,8 +1405,13 @@
       // the donor's private Section Layer.
       if(sectionView&&!standalone&&!sharedSection)return null;
       width=w;height=h;
-      const next=JSON.stringify([o.state.sample,o.state.placed instanceof Set?[...o.state.placed]:o.state.placed,o.state.slice,o.state.labels,o.selected,sectionView,standalone?o.pointPart:null]);
-      if(next!==signature){signature=next;tune(o.state,o.selected,sectionView,o.pointPart);}
+      // Only the currently requested native close magnification, or the
+      // real shared section pass, warrants extra rim samples. Hysteresis
+      // keeps a small pinch fluctuation from rebuilding the two surfaces.
+      const magnification=finite(o.camera?.zoom,1);
+      if(!standalone)detailVac=sharedSection||magnification>=1.7||detailVac&&magnification>1.5;
+      const next=JSON.stringify([o.state.sample,o.state.placed instanceof Set?[...o.state.placed]:o.state.placed,o.state.slice,o.state.labels,o.selected,sectionView,standalone?o.pointPart:null,detailVac]);
+      if(next!==signature){tune(o.state,o.selected,sectionView,o.pointPart,detailVac);signature=next;}
       // The standalone orbit also accepts a first tap on the exposed nucleus.
       // Reserve its cut before selection. Shared hosts still opt in explicitly.
       cameraFrame(o.camera,sectionView?'front':o.view,!sectionView&&(standalone?!o.selected:o.protectExposedNucleus===true),
@@ -1479,16 +1503,26 @@
     // A second independent selection path, for the actual exposed cut
     // of the existing organelle. Keep the shared/standalone nucleus picker
     // unchanged, and do not pick the transparent whole cell silhouette.
-    function pickExposedOrganelle(raycaster,receipt,pointLayers){
+    function sectionCytoplasm(receipt){
+      if(!standalone||dead||prepared!==receipt||!receipt.sectionView)return null;
+      const part=backs.get(scene.userData.sample)?.parts.cytoplasm;
+      return hasCap(part)?part.cap:null;
+    }
+    function pickExposedOrganelle(raycaster,receipt,pointLayers,cytoplasmOnly=false){
       if(!standalone||dead||!raycaster?.ray||prepared!==receipt||!pointLayers)return null;
       for(let p=scene;p;p=p.parent)if(!p.visible)return null;
       scene.updateWorldMatrix(true,false);if(!modelMatrix.equals(scene.matrixWorld)||raycaster.ray.direction.z>=0)return null;
       const sample=backs.get(scene.userData.sample),parts=new Map();
       if(!sample?.g?.visible)return null;
-      if(hasCap(sample.parts.vacuole))parts.set(sample.parts.vacuole.cap,'vacuole');
-      const plastids=sample.parts.chloroplast;
-      if(plastids?.parent.visible)for(const item of plastids.children){
-        for(const part of [item.envelope,...item.loops])if(hasCap(part))parts.set(part.cap,'chloroplast');
+      if(cytoplasmOnly){
+        const cap=sectionCytoplasm(receipt);if(!cap)return null;
+        parts.set(cap,'cytoplasm');
+      }else{
+        if(hasCap(sample.parts.vacuole))parts.set(sample.parts.vacuole.cap,'vacuole');
+        const plastids=sample.parts.chloroplast;
+        if(plastids?.parent.visible)for(const item of plastids.children){
+          for(const part of [item.envelope,...item.loops])if(hasCap(part))parts.set(part.cap,'chloroplast');
+        }
       }
       if(!parts.size)return null;
       const ray=raycaster,oldFar=ray.far,oldLayers=ray.layers.mask;
@@ -1516,7 +1550,7 @@
       for(const node of roots)node.removeFromParent();
       roots.length=0;scene.userData=priorData;
     }
-    return Object.freeze({root:scene,prepare,prepareSharedSection,withSharedSection,withOriginalSection,pickExposedNucleus,...(standalone?{pickExposedOrganelle}:{}),destroy,
+    return Object.freeze({root:scene,prepare,prepareSharedSection,withSharedSection,withOriginalSection,pickExposedNucleus,...(standalone?{pickExposedOrganelle,sectionCytoplasm}:{}),destroy,
       get prepared(){return prepared;},get disposed(){return dead;}});
   }
   function create(canvas){
@@ -1531,10 +1565,80 @@
     const scene=new T.Scene(),apparatus=buildApparatus(T,{parent:scene,document:root.document,orbit,
       maxAnisotropy:()=>renderer.capabilities?.getMaxAnisotropy?.()||1,standalone:true});
     if(!apparatus){renderer.dispose();if(canvas.style)canvas.style.background=original||'';return null;}
-    let width=1,height=1,px=0,dead=false,pointLayers=0,receipt=null,organellesPresented=null;
+    let width=1,height=1,px=0,dead=false,pointLayers=0,receipt=null,organellesPresented=null,cytoplasmPresented=null;
+    const nativeGL=renderer.getContext?.(),nativeMethods=new Map(['drawElements','drawArrays'].map(k=>[k,nativeGL?.[k]]));
+    function cytoplasmStamp(mesh){
+      const g=mesh?.geometry,idx=g?.index,a=g?.attributes;
+      if(!mesh?.visible||!mesh?.parent?.visible||!g?.isBufferGeometry||!idx?.count||idx.count%3||
+         g.drawRange.start!==0||g.drawRange.count<idx.count||!a?.position)return null;
+      return {mesh,g,idx,count:idx.count,iv:idx.version,ia:idx.array,world:mesh.matrixWorld.clone(),
+        attrs:Object.entries(a).map(([k,x])=>[k,x,x.array,x.version,x.count])};
+    }
+    function sameCytoplasm(s){
+      const n=s&&cytoplasmStamp(s.mesh);
+      return !!n&&s.g===n.g&&s.idx===n.idx&&s.count===n.count&&s.iv===n.iv&&s.ia===n.ia&&s.world.equals(n.world)&&
+        s.attrs.length===n.attrs.length&&s.attrs.every((a,i)=>a.every((v,j)=>v===n.attrs[i][j]));
+    }
+    // Only the new independent cross-section point needs a local native
+    // receipt. Its original matte cap must actually write all triangles to
+    // the same canvas, not merely share the stage's positive triangle count.
+    function drawCytoplasm(mesh,eye,gl,w,h){
+      const original=cytoplasmStamp(mesh),mat=mesh?.material,changes=[];
+      let valid=!!original&&gl===nativeGL&&Array.from(nativeMethods.values()).every(fn=>typeof fn==='function')&&mat?.visible===true&&mat.colorWrite===true&&
+        mat.depthWrite===true&&mat.depthTest===true&&!mat.transparent&&mat.opacity===1&&!mat.wireframe,
+        active=true,inTarget=false,attempts=0,done=0;
+      const eyeWorld=eye.matrixWorld.clone(),lens=eye.projectionMatrix.clone();
+      const wrap=(owner,key,make,expected=null)=>{
+        const old=owner[key],desc=Object.getOwnPropertyDescriptor(owner,key);
+        if(typeof old!=='function'||expected&&expected!==old)throw Error('draw owner');
+        const fn=make(old);Object.defineProperty(owner,key,desc&&Object.hasOwn(desc,'value')?
+          {...desc,value:fn}:{value:fn,writable:true,configurable:true,enumerable:desc?.enumerable??false});
+        if(owner[key]!==fn)throw Error('draw owner');
+        changes.push({owner,key,fn,desc});
+      };
+      function painted(name,self,args){
+        try{
+          const mask=gl.getParameter(gl.COLOR_WRITEMASK),vp=gl.getParameter(gl.VIEWPORT),
+            type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[original.idx.array.BYTES_PER_ELEMENT];
+          return self===gl&&name==='drawElements'&&args.length===4&&args[0]===gl.TRIANGLES&&args[1]===original.count&&
+            type!==undefined&&args[2]===type&&args[3]===0&&renderer.getContext()===gl&&!gl.isContextLost()&&
+            renderer.getRenderTarget()===null&&gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&
+            gl.isEnabled(gl.DEPTH_TEST)&&gl.getParameter(gl.DEPTH_WRITEMASK)===true&&!gl.isEnabled(gl.SCISSOR_TEST)&&
+            mask?.length===4&&Array.from(mask).every(x=>x===true)&&vp?.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===w&&vp[3]===h;
+        }catch(_){return false;}
+      }
+      try{
+        if(valid){
+          for(const key of ['drawElements','drawArrays'])wrap(gl,key,old=>function(...args){
+            if(!active||!inTarget)return old.apply(this,args);
+            attempts++;const ok=painted(key,this,args),out=old.apply(this,args);if(ok)done++;return out;
+          },nativeMethods.get(key));
+          wrap(renderer,'renderBufferDirect',old=>function(c,s,g,m,o,group){
+            if(!active||o!==mesh)return old.apply(this,arguments);
+            const matches=this===renderer&&c===eye&&s===scene&&g===original.g&&m===mat&&group==null&&
+              mesh.material===mat&&sameCytoplasm(original);
+            if(!matches)valid=false;
+            const before=renderer.info.render.calls;inTarget=matches;
+            try{return old.apply(this,arguments);}
+            finally{inTarget=false;if(renderer.info.render.calls!==before+1)valid=false;}
+          });
+        }
+      }catch(_){valid=false;}
+      try{renderer.render(scene,eye);}
+      finally{
+        active=false;
+        for(const {owner,key,fn,desc} of changes.reverse()){
+          if(owner[key]!==fn){valid=false;continue;}
+          try{if(desc)Object.defineProperty(owner,key,desc);else if(!Reflect.deleteProperty(owner,key))valid=false;}
+          catch(_){valid=false;}
+        }
+      }
+      return valid&&attempts===1&&done===1&&sameCytoplasm(original)&&eyeWorld.equals(eye.matrixWorld)&&lens.equals(eye.projectionMatrix)?
+        {original,eyeWorld,lens}:null;
+    }
     const contextLost=()=>dead||renderer.getContext?.()?.isContextLost?.()===true;
     function render(o={}){
-      pointLayers=0;receipt=null;organellesPresented=null;
+      pointLayers=0;receipt=null;organellesPresented=null;cytoplasmPresented=null;
       if(!o.state||contextLost())return null;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1,
         h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -1550,7 +1654,8 @@
           dw>1&&dh>1&&gl.drawingBufferWidth===dw&&gl.drawingBufferHeight===dh?box:null;
       };
       const start=surface();if(!start){px=0;return null;}
-      let presented=false;
+      let presented=false,localCytoplasm=null;
+      const cap=p.sectionView?apparatus.sectionCytoplasm(p):null,capMaterial=cap?.material;
       const submit=eye=>{
         // Match the actual dedicated scene/camera submitted by the native
         // renderer, including the original isolated section pass.
@@ -1559,7 +1664,7 @@
           if(r===renderer&&actual===scene&&view===eye)presented=true;
           prior?.call(this,r,actual,view,...rest);
         };
-        try{renderer.render(scene,eye);}finally{scene.onAfterRender=prior;}
+        try{if(cap)localCytoplasm=drawCytoplasm(cap,eye,gl,dw,dh);else renderer.render(scene,eye);}finally{scene.onAfterRender=prior;}
       };
       if(!p.sectionView)submit(camera);
       else apparatus.withOriginalSection(p,submit);
@@ -1573,6 +1678,8 @@
          box.width!==start.width||box.height!==start.height||!(triangles>0||emptySection&&triangles===0))return null;
       pointLayers=p.sectionView?1<<1:camera.layers.mask;receipt=p;
       organellesPresented={receipt:p,gl,frame,width:box.width,height:box.height,dw,dh};
+      if(localCytoplasm&&cap.material===capMaterial&&sameCytoplasm(localCytoplasm.original))
+        cytoplasmPresented={...localCytoplasm,material:capMaterial,presentation:organellesPresented};
       return {sectionHidden:p.sectionHidden,sectionMissed:p.sectionMissed,underView:p.underView,referenceCutDepth:p.referenceCutDepth};
     }
     const pointRay=new T.Raycaster(),pointUV=new T.Vector2();
@@ -1583,6 +1690,14 @@
       pointRay.setFromCamera(pointUV,receipt.camera);
       return apparatus.pickExposedNucleus(pointRay,receipt,pointLayers);
     }
+    function hasCytoplasmPresentation(){
+      const c=cytoplasmPresented,p=organellesPresented,box=canvas.getBoundingClientRect?.();
+      return !!c&&c.presentation===p&&!contextLost()&&!root.document?.hidden&&!canvas.hidden&&
+        p.receipt===receipt&&apparatus.sectionCytoplasm(receipt)===c.original.mesh&&c.original.mesh.material===c.material&&
+        sameCytoplasm(c.original)&&c.eyeWorld.equals(receipt.camera.matrixWorld)&&c.lens.equals(receipt.camera.projectionMatrix)&&
+        p.gl===renderer.getContext?.()&&renderer.info?.render?.frame===p.frame&&
+        p.gl.drawingBufferWidth===p.dw&&p.gl.drawingBufferHeight===p.dh&&box?.width===p.width&&box.height===p.height;
+    }
     function pickExposedOrganelle(x,y){
       const p=organellesPresented,box=canvas.getBoundingClientRect?.();
       if(contextLost()||root.document?.hidden||!p||p.receipt!==receipt||p.gl!==renderer.getContext?.()||
@@ -1591,13 +1706,14 @@
          !Number.isFinite(x)||!Number.isFinite(y)||x<box.left||x>box.left+box.width||y<box.top||y>box.top+box.height)return null;
       pointUV.set(2*(x-box.left)/box.width-1,1-2*(y-box.top)/box.height);
       pointRay.setFromCamera(pointUV,receipt.camera);
-      return apparatus.pickExposedOrganelle(pointRay,receipt,pointLayers);
+      const old=apparatus.pickExposedOrganelle(pointRay,receipt,pointLayers);
+      return old??(hasCytoplasmPresentation()?apparatus.pickExposedOrganelle(pointRay,receipt,pointLayers,true):null);
     }
     function destroy(){
       if(dead)return;dead=true;receipt=null;pointLayers=0;apparatus.destroy();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original||'';
     }
-    return Object.freeze({render,pickExposedNucleus,pickExposedOrganelle,destroy});
+    return Object.freeze({render,pickExposedNucleus,pickExposedOrganelle,hasCytoplasmPresentation,destroy});
   }
   return Object.freeze({create,buildApparatus});
 });

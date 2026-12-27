@@ -170,7 +170,7 @@ function create({T,scene,renderer,canvas,camera,document:d,wet,rear,door,prior,o
  function action(r,a){if(a?.kind==='whole'&&nearView&&admitted()&&!pending&&!effect){restoreCam(wholeCam);nearView=false;clear();return F({ok:true});}const current=read();if(!current||current!==r||!a||pending||effect)return deny('unsubmitted');const s=committed;let next=null,kind=null;
   if(a.kind==='near'||a.kind==='whole'){if(a.kind==='near'&&!nearView){if(!aim(true))return deny('near-unavailable');nearView=true;}else return deny('view');clear();return F({ok:true});}
   if(nearView)return deny('detail-only');
-  if(a.kind==='draft'&&s.phase==='weigh'&&['salt','water'].includes(a.key)&&num(a.value)&&a.value>=0&&a.value<=core.limits[a.key+'Max']&&Number.isInteger(a.value*(a.key==='salt'?2:1)))next=change(s,{draft:F({...s.draft,[a.key]:a.value}),weighItem:a.key});
+  if(a.kind==='draft'&&s.phase==='weigh'&&['salt','water'].includes(a.key)&&num(a.value)&&a.value>=0&&a.value<=core.limits[a.key+'Max']&&Number.isInteger(a.value*10))next=change(s,{draft:F({...s.draft,[a.key]:a.value}),weighItem:a.key});
   if(a.kind==='mix'&&s.phase==='weigh'){const q=core.prepare(s.draft.salt,s.draft.water);if(q){next=change(s,{phase:'prepared',stock:q});kind='mix';}}
   if(a.kind==='split'&&s.phase==='prepared'){const q=core.split(s.stock);if(q){next=change(s,{phase:'compare',...q});kind='split';}}
   if(a.kind==='water'&&s.phase==='compare'&&num(a.amount)&&a.amount>=.5&&a.amount<=maxA(s)&&Number.isInteger(a.amount*2)){const q=core.addWater(s.a,a.amount);if(q){next=change(s,{a:q});kind='water';}}

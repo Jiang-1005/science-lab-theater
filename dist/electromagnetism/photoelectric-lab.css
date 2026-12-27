@@ -22,6 +22,7 @@ main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}.skip{position:absolu
 .exact-control .with-preview:not(:focus)+.exact-preview{display:grid;place-items:center;position:absolute;inset:2px;pointer-events:none;font-size:clamp(.78rem,1vw,.91rem);font-variant-numeric:tabular-nums;color:#143d50;overflow-wrap:anywhere}
 .theory{display:inline-flex;gap:.4rem;align-items:center;min-height:44px;font-size:.88rem}.stage-hint{padding:0 var(--pad) .56rem}.theater .readouts{padding:0 var(--pad) .48rem;grid-template-columns:repeat(3,minmax(0,1fr))}.readouts .local-time{font-size:1.07rem}.fields [aria-invalid=true]{border-color:#9e3322!important}.presets button{font-size:.82rem}
 
+.lab:fullscreen{grid-auto-rows:max-content}
 /* Keep the two classroom controls and final arrival readout reachable
    with the apparatus still on screen; optional setup below them can unfold. */
 .viewport canvas{height:clamp(310px,calc(100svh - 310px),521px)}

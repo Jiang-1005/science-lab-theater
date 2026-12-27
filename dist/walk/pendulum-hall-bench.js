@@ -17,7 +17,7 @@ function build({T,hall,scene,door,core,donor,tableFactory,renderer,canvas,docume
  const footprint=table.collisionBounds(),seat=freeze(door.toWorld(-2.85,-.39));if(!footprint||door.classify(seat)!=='inside'||door.rects.some(r=>footprint.minX<r.maxX&&footprint.maxX>r.minX&&footprint.minZ<r.maxZ&&footprint.maxZ>r.minZ))return reject();
  const carrier=new T.Group();carrier.name='original dual pendulum | shared local datum';carrier.position.y=.8470699998623132;carrier.scale.setScalar(.07);table.root.add(carrier);
  const anchor=new T.Object3D();anchor.name='dual pendulum observation centre';anchor.position.set(0,6.46,-.39);carrier.add(anchor);
- model=donor.buildApparatus(T,carrier,{document,maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1});if(!model)return reject();
+ model=donor.buildApparatus(T,carrier,{document,maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,stableFiniteLayout:true});if(!model)return reject();
  let q=core.solve(core.DEFAULTS),frame=core.sample(q,0),time=0,speed=1,running=false,last=null,rateStamp=null,rateOffset=0,receipt=null,pending=null,editLease=null,command=null,detailPending=null,dead=false;
  if(!model.applyFrame(q,frame))return reject();
  const mounted=()=>!dead&&table.root.parent===hall&&carrier.parent===table.root&&anchor.parent===carrier&&model.root.parent===carrier&&belongs(hall,scene)&&shown(hall)&&shown(model.root);

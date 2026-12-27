@@ -40,12 +40,17 @@
    const note=E('small',r.shared?'所选格点由 '+r.shared.pieces+' 个晶胞共享，本晶胞 '+r.shared.referenceFraction+'；球和边线仅为结构示意。':'本晶胞计数不包含邻格；球与边线仅为结构示意。');reading.replaceChildren(head,dim,tab,note);if(r.coordination){const s=r.coordination,center=s.center,counts=Object.entries(s.elementCounts).map(([k,n])=>(k==='Na'?'Na⁺':k==='Cl'?'Cl⁻':'X')+' '+n).join(' · ');const read=E('p','中心 '+(center.element==='Na'?'Na⁺':center.element==='Cl'?'Cl⁻':'X')+' · '+s.count+' 个最近邻（'+counts+'） · '+Number(s.distanceNm.toPrecision(7))+' nm');read.id='crystal-hall-coord-reading';reading.append(read,E('small','原周期几何模型；含胞外 '+s.outsideReferenceCount+' 个邻点。导线只是最近邻示意，不表示化学键。'));}if(r.modelCountDensity!==null)reading.append(E('small','模型数密度 ≈ '+r.modelCountDensity+' 式单位/nm³'));
   }
   function paintRecords(a){rows.replaceChildren();if(!a.length){rows.append(E('p','还没有模型记录。'));return;}const tab=E('table'),head=E('tr');for(const x of ['结构','边长 nm','本胞计数','观察'])head.append(E('th',x));tab.append(head);
-   for(const x of a){const tr=E('tr'),cell=E('td',x.read.aExact);cell.title='精确模型体积 '+x.read.volumeExact+' nm³';cell.append(E('small','V '+(x.read.volumeExact.length<=18?x.read.volumeExact:'≈ '+x.read.volumeNm3.toFixed(8))));tr.append(E('td',core.structures[x.structure].label),cell,E('td',textCount(x.read)),E('td',x.config.mode==='coord'?'配位 '+x.read.coordination.count+' · '+Number(x.read.coordination.distanceNm.toPrecision(7))+' nm':x.config.mode==='share'?'共享 '+x.read.shared?.referenceFraction:x.config.mode==='cut'?'切开':'完整'));tab.append(tr);}rows.append(tab);
+   for(const x of a){const tr=E('tr'),cell=E('td',x.read.aExact),observation=E('td');
+    if(x.config.mode==='coord'){const q=x.read.coordination,ion=k=>k==='Na'?'Na⁺':k==='Cl'?'Cl⁻':'X';
+     observation.textContent='配位 '+ion(q.center.element)+'→'+Object.entries(q.elementCounts).map(([k,n])=>n+ion(k)).join(' · ');
+     observation.append(E('small','('+q.center.grid.map(n=>n===1?'½':String(n/2)).join(',')+') · '+Number(q.distanceNm.toPrecision(7))+' nm'));
+    }else observation.textContent=x.config.mode==='share'?'共享 '+x.read.shared?.referenceFraction:x.config.mode==='cut'?'切开':'完整';
+    cell.title='精确模型体积 '+x.read.volumeExact+' nm³';cell.append(E('small','V '+(x.read.volumeExact.length<=18?x.read.volumeExact:'≈ '+x.read.volumeNm3.toFixed(8))));tr.append(E('td',core.structures[x.structure].label),cell,E('td',textCount(x.read)),observation);tab.append(tr);}rows.append(tab);
   }
   function paint(next=phase,ready=present){if(dead)return;phase=next;present=ready;const t=lesson.state(),r=t.current;root.hidden=!['ready','verify'].includes(phase);
    more.hidden=mode!=='edit'||root.hidden;records.hidden=mode!=='history'||root.hidden;edit.disabled=!present;take.disabled=!present||mode!=='bar'||!t.recordEligible;history.disabled=!present||t.dirty||mode==='edit';submit.disabled=!present;dismiss.disabled=!present;
    if(mode!=='edit')for(const n of fields)n.disabled=true;else{for(const n of fields)n.disabled=!present;adapt();}
-   if(rev!==r.revision){rev=r.revision;setText(take,'记一次');ledger(r);if(!t.dirty)sync();}
+   if(rev!==r.revision){rev=r.revision;const c=r.read.coordination,ion=c?.center.element==='Na'?'Na⁺':c?.center.element==='Cl'?'Cl⁻':'X';setText(edit,c?ion+' · '+c.count+'邻':'参数 / 计数');edit.setAttribute('aria-label',c?ion+'中心，'+c.count+'个最近邻；参数 / 计数':'参数 / 计数');edit.title=c?'查看配位详细数据；点可见格点重新选择中心':'参数 / 计数；单胞全部位置可点格点看配位';setText(take,'记一次');ledger(r);if(!t.dirty)sync();}
    if(recordsCount!==t.records.length){recordsCount=t.records.length;setText(history,'记录 '+recordsCount+'/'+t.recordLimit);paintRecords(t.records);}
    if(dirtyWas!==t.dirty){dirtyWas=t.dirty;if(!t.dirty&&mode==='edit')sync();}
    setText(error,message);take.title=message;root.setAttribute('data-expanded',mode==='bar'?'false':'true');

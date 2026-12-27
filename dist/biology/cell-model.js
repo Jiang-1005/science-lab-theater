@@ -112,6 +112,14 @@
           frame=scene.render({state,camera:{...pose,zoom:section?1:zoom},view:section?'section':undefined,selected,pointPart:pointedPart,addedNucleus:!section&&addedNucleus}),
           hidden=section?frame?.sectionMissed:frame?.sectionHidden;
         if(!frame){pendingDiagram();return;}
+        // The new cytoplasm point owns only a complete current local field.
+        // A missed frame retires its hold even if a later same-pose draw recovers.
+        if(mode==='section'&&!scene.hasCytoplasmPresentation?.()){
+          if(pointPress?.part==='cytoplasm')release();
+          if(pointedPart==='cytoplasm'){
+            pointedPart=null;pointFrame=null;if(canvas.style)canvas.style.visibility='hidden';schedule();return;
+          }
+        }
         waiting3D=false;retry3D=0;
         if(canvas.style)canvas.style.visibility='';
         pointFrame={scene,state,pose,zoom,selected,mode,rect:pointRect(),pointEpoch};

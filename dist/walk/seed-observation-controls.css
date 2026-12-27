@@ -32,3 +32,12 @@
  display:grid;grid-template-columns:minmax(57px,1fr) minmax(57px,1fr) 44px minmax(56px,1fr);
  gap:4px;min-width:0;
 }
+.seed-hall-setup > :is([data-seed-field="count-a"],[data-seed-field="count-b"],[data-seed-field="air-a"],[data-seed-field="air-b"]){
+ grid-column:span 2;min-width:44px;width:100%;font-variant-numeric:tabular-nums;
+}
+/* On the existing short-screen seat keep the condition editor within its
+   original two-row height, leaving the walking controls available. */
+@media(max-width:650px) and (min-height:380px) and (max-height:500px){
+ .seed-hall-setup{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .seed-hall-setup > :is([data-seed-field="count-a"],[data-seed-field="count-b"],[data-seed-field="air-a"],[data-seed-field="air-b"]){grid-column:auto}
+}

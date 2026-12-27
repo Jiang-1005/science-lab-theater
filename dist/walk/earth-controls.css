@@ -14,6 +14,12 @@
 .earth-bench-controls input:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
 
 .earth-bench-readouts [data-earth-site]{display:flex;align-items:center;gap:.24rem}
+.earth-bench-readouts [data-earth-site][role=button]:not([aria-disabled=true]){cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px}
+.earth-bench-readouts [data-earth-site][role=button]:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
+.earth-bench-readouts [data-earth-site][aria-pressed=true]{color:#174d5a;font-weight:750}
+.earth-bench-readouts [data-earth-site][aria-pressed=true]::before{display:none}
+.earth-bench-readouts>[data-earth-place-cell][data-earth-place-enabled=true]{cursor:pointer}
+.earth-bench-readouts>[data-earth-place-cell][data-earth-place-active=true]{border-radius:.18rem;background:#e6f0eb;box-shadow:inset 0 0 0 1px #8fb6b0}
 .earth-bench-readouts [data-earth-site]::before{
  content:'';flex:none;box-sizing:border-box;width:8px;height:8px;border:1px solid
 }

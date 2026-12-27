@@ -1,0 +1,60 @@
+/* Only the instrument's existing switch groups. Leave primary actions, vector
+   colours, data, target geometry, and answer feedback to each experiment. */
+:is(
+  #experiment :is(.segments, .camera-controls, .case-switch, .evidence-controls),
+  .experiment :is(.tools, .choices, .bc-kind),
+  #scene .ghost, .preset,
+  .model-bar .buttons, .instrument > .buttons,
+  .studio-tools, .switch, .crystal-camera,
+  .molecule-workshop :is(.tabs, .filters),
+  .stage-rail .stage-mode, .stage-rail .stage-quick
+) > button:not(.record) {
+  touch-action: manipulation;
+
+  /* The inset edge survives a lingering touch hover without changing geometry.
+     Buttons that name the return action do not name the current choice. */
+  &[aria-pressed="true"]:not(:where(.stage-focus, #scene #front, #inspect-film, #inspect-virtual)) {
+    background: #d6f1e8;
+    color: #093e37;
+    border-color: #096355;
+    box-shadow: inset 0 -3px #096355;
+    @media (forced-colors: active) {
+      text-decoration: underline 2px;
+      text-underline-offset: 3px;
+    }
+  }
+  &:disabled {
+    opacity: 1;
+    color: #526973;
+    background: #edf1f2;
+    border-color: #8da1a7;
+    border-style: dashed;
+    cursor: not-allowed;
+  }
+  &:enabled:active {
+    color: white;
+    background: #114c44;
+    border-color: #114c44;
+    box-shadow: inset 0 0 0 2px #81c4b3;
+  }
+  &:focus-visible {
+    outline: 3px solid var(--control-focus, #2145a5);
+    outline-offset: 1px;
+  }
+
+  @media (forced-colors: active) {
+    &:focus-visible { outline-color: Highlight }
+  }
+}
+
+/* Match an actual captured carriage or side-view drag to its existing field. */
+#experiment:is([data-grip="object"], :has(.viewport.active[data-mode="object"])) .object-field,
+#experiment:is([data-grip="screen"], :has(.viewport.active[data-mode="screen"])) .screen-field {
+  background: var(--tint);
+  outline: 2px solid var(--paint);
+}
+
+/* Allow for both the light optics rail and the dark projection rail. */
+body:not([data-experiment="optics"]) .stage-rail { --control-focus: #ffda91 }
+/* Use the existing rail height for the link. No new border or extra row. */
+.stage-rail .stage-back { display: inline-flex; align-items: center; align-self: stretch }

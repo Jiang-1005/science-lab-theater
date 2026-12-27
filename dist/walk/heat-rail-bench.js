@@ -104,6 +104,7 @@
        recordHudMatches(s){return current()&&controls.recordHudMatches(s);},
        recordHistoryOpen(){return current()&&controls.recordHistoryOpen();}
      }:{}),
+     ...(typeof controls.openMaterial==='function'?{openMaterial(k){return current()&&canActivate()&&controls.openMaterial(k)===true;}}:{}),
      ...(typeof controls.backInspection==='function'?{backInspection(){return current()&&controls.backInspection();}}:{})});
    const old=binding;binding=provisional;releaseControl(old);
    return provisional.interface;

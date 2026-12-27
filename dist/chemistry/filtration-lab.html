@@ -19,21 +19,27 @@
 <div class="pore-compare" role="group" aria-labelledby="wf-pore-compare-label">
 <span class="pore-caption" id="wf-pore-compare-label">同进度换孔径</span>
 <button id="wf-pore-fine" type="button" aria-label="改用 0.02 毫米筛孔">0.02 mm</button><button id="wf-pore-wide" type="button" aria-label="改用 0.10 毫米筛孔">0.10 mm</button>
-<label class="pore-caption" for="wf-gauge-batch">矿粒试规</label>
-<select id="wf-gauge-batch" aria-controls="wf-canvas" style="grid-column:span 2" title="近看时三批使用同一倍率，换批不改配料、进度或记录">
-<option value="overview">全台 · 默认 A 批</option><option value="a">近看 A 批</option><option value="b">近看 B 批</option><option value="c">近看 C 批</option></select>
+<span id="wf-custom-pore" hidden></span>
+</div>
+<div class="sample-actions" id="wf-sample-actions">
+<button id="wf-receiver-slide" type="button" aria-controls="wf-canvas" aria-pressed="false" title="有滤液且已暂停时可抽出接收杯" disabled>抽出接收杯</button>
+<button id="wf-store" type="button">记录读数</button>
 </div>
 <div class="pore-status"><p class="hint" id="wf-param-status" role="status"></p><button id="wf-revert-draft" type="button" hidden>放弃草稿</button></div>
 <details id="wf-view-options" class="bench-details">
-<summary>视角设置</summary>
+<summary>矿粒试规与视角</summary>
+<div class="gauge-row">
+<label for="wf-gauge-batch">矿粒试规</label>
+<select id="wf-gauge-batch" aria-controls="wf-canvas" title="近看时三批使用同一倍率，换批不改配料、进度或记录">
+<option value="overview">全台 · 默认 A 批</option><option value="a">近看 A 批</option><option value="b">近看 B 批</option><option value="c">近看 C 批</option></select>
+</div>
 <div class="buttons" role="group" aria-label="观察机位">
-<button id="wf-orbit" type="button" aria-pressed="true">自由 3D</button><button id="wf-front" type="button" aria-pressed="false">正面看去向</button><button id="wf-top" type="button" aria-pressed="false">俯视滤纸</button><button id="wf-receiver-slide" type="button" aria-controls="wf-canvas" aria-pressed="false" disabled>抽出接收杯</button>
+<button id="wf-orbit" type="button" aria-pressed="true">自由 3D</button><button id="wf-front" type="button" aria-pressed="false">正面看去向</button><button id="wf-top" type="button" aria-pressed="false">俯视滤纸</button>
 </div>
 <div class="tools camera"><div class="buttons">
 <button id="wf-yaw" type="button" aria-label="水平转 30 度">横转 30°</button><button id="wf-pitch" type="button" aria-label="竖直转 30 度">竖转 30°</button><button id="wf-view-reset" type="button">复位视角</button>
 </div><label><input id="wf-particles" type="checkbox" checked>显示矿物颗粒</label><span class="hint" id="wf-angle"></span></div>
 </details>
-</div></section>
 <aside class="panel" aria-label="精确实验条件">
 <details id="wf-parameters" class="bench-details">
 <summary>精确孔径、配料与跳转</summary>
@@ -61,8 +67,9 @@
 </div><p class="error" id="wf-seek-error" role="alert" hidden></p></form>
 </details>
 </aside>
+</div></section>
 <section class="evidence" aria-label="过滤质量账与取证"><div class="tools"><h2>物料去哪了？</h2><div class="buttons">
-<button id="wf-store" type="button">存这一刻</button><button id="wf-clear" type="button" disabled>清空记录</button>
+<button id="wf-clear" type="button" disabled>清空记录</button>
 </div></div>
 <fieldset class="guess"><legend>已有滤液、且最初加了盐时，滤液里还有溶解的盐吗？</legend>
 <label><input type="radio" name="wf-prediction" value="remains">还有</label>

@@ -383,7 +383,7 @@
         visibleOpening:h.section?.openingClip??null};
       const steps=26,ring=12;
       for(const s of [-1,1]){
-        const points=[],cuts=id==='sample'?[new Map(),new Map()]:null;
+        const points=[],smooth=[],cuts=id==='sample'?[new Map(),new Map()]:null;
         const width=guardSpan(h,s);
         function vx(i,j){
           const u=(-Math.cos(PI*i/steps)), f=Math.sqrt(Math.max(0,1-u*u)),a=TAU*j/ring,
@@ -393,6 +393,31 @@
             y=height(x,z,-1)-.070+(.147*f)*Math.sin(a);
           return [x,y,z];
         }
+        // Keep the existing faceted solid and knife intersections. Average
+        // only the continuous authored guard surface, before the knife cut,
+        // so moving the knife cannot change the shading of retained tissue.
+        // Its flat cap remains a separate face with its original hard normal.
+        const skinNormals=new Map(),key=v=>v.map(Math.fround).join('|'),
+          A=p(),B=p(),C=p(),U=p(),V=p(),normal=p(),bary=p(),at=p();
+        const lanes=Array.from({length:steps+1},(_,i)=>Array.from({length:ring+1},(_,j)=>vx(i,j)));
+        function faceNormal(a,b,c){
+          A.fromArray(a);B.fromArray(b);C.fromArray(c);
+          U.subVectors(B,A);V.subVectors(C,A);return normal.crossVectors(U,V);
+        }
+        function skinFace(a,b,c){
+          const n=faceNormal(a,b,c);
+          if(n.lengthSq()<1e-24)return;
+          for(const v of [a,b,c]){
+            const id=key(v);let sum=skinNormals.get(id);
+            if(!sum){sum=p();skinNormals.set(id,sum);}
+            sum.add(n);
+          }
+        }
+        for(let i=0;i<steps;i++)for(let j=0;j<ring;j++){
+          skinFace(lanes[i][j],lanes[i][j+1],lanes[i+1][j]);
+          skinFace(lanes[i+1][j],lanes[i][j+1],lanes[i+1][j+1]);
+        }
+        for(const n of skinNormals.values())n.normalize();
         function triangle(a,b,c) {
           let v=zClip([a,b,c],z0,1);if(v.length<3)return;
           v=zClip(v,z1,-1);if(v.length<3)return;
@@ -404,16 +429,29 @@
             const k=a.key<b.key?a.key+';'+b.key:b.key+';'+a.key,edges=cuts[end];
             if(edges.has(k))edges.delete(k);else edges.set(k,{a,b});
           }
-          for(let i=1;i<v.length-1;i++)points.push(...v[0],...v[i],...v[i+1]);
+          const na=skinNormals.get(key(a)),nb=skinNormals.get(key(b)),nc=skinNormals.get(key(c));
+          A.fromArray(a);B.fromArray(b);C.fromArray(c);
+          for(let i=1;i<v.length-1;i++)for(const pt of [v[0],v[i],v[i+1]]){
+            points.push(...pt);
+            let n=pt===a?na:pt===b?nb:pt===c?nc:null;
+            if(!n&&na&&nb&&nc&&T.Triangle.getBarycoord(at.fromArray(pt),A,B,C,bary)){
+              n=normal.copy(na).multiplyScalar(bary.x).addScaledVector(nb,bary.y).addScaledVector(nc,bary.z).normalize();
+            }
+            if(width>1e-7&&n&&n.lengthSq()>.5)smooth.push(n.x,n.y,n.z);
+            else smooth.push(0,0,0);
+          }
         }
         for(let i=0;i<steps;i++)for(let j=0;j<ring;j++){
-          triangle(vx(i,j),vx(i,j+1),vx(i+1,j));triangle(vx(i+1,j),vx(i,j+1),vx(i+1,j+1));
+          triangle(lanes[i][j],lanes[i][j+1],lanes[i+1][j]);triangle(lanes[i+1][j],lanes[i][j+1],lanes[i+1][j+1]);
         }
         // Close only this guard cell's cut boundary. Never bridge the central
         // aperture between the separate physical lips.
         if(cuts){sealGuardCut(points,cuts[0],-1);sealGuardCut(points,cuts[1],1);}
         if(points.length){
-          const q=mesh(g,'guard-cell-'+h.id+'-'+(s<0?'inner':'outer'),geom(id,points),guardMat);
+          const geometry=geom(id,points),N=geometry.attributes.normal;
+          for(let i=0;i<smooth.length;i+=3)if(smooth[i]||smooth[i+1]||smooth[i+2])
+            N.setXYZ(i/3,smooth[i],smooth[i+1],smooth[i+2]);
+          const q=mesh(g,'guard-cell-'+h.id+'-'+(s<0?'inner':'outer'),geometry,guardMat);
           q.userData={side:s,stoma:h.id,realInnerEdge:h.z+s*h.halfGap};
         }
         // Trace the exposed guard surface itself. A constant offset floats

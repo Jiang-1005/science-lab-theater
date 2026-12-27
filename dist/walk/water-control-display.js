@@ -38,12 +38,63 @@ function build(T,parent,{exteriorFrontWindow=false}={}){
  // startup height from the core when the full campus scripts are present.
  const initialCm=global.WaterFeedbackCore?.defaults.initial??50;
  const waterY=floorY+(yTop-floorY)*initialCm/80;
- for(const x of [-.596,.596])for(const z of [-.227,.227]){
-  box('soft shoe resting on floor',x,.024,z,.140,.048,.122,pad);
-  box('square bench upright',x,.412,z,.094,.739,.092,iron);
+ // A continuous instrument bench, not four unfinished cuboids. The
+ // original top plane, support centres and outer envelope are unchanged.
+ // Closed, small radius steel/pad and laminated worktop profiles remain
+ // actual geometry under the old tanks and controls, with no fake panel.
+ const frameFinish=mat('#526866',.59,.16),footFinish=mat('#37443e',.89,.02),
+  sealedEdge=mat('#52645f',.62,.10);
+ bench.color.set('#b9baaf');bench.roughness=.72;bench.metalness=.02;
+ function benchMember(w,h,d,r,bevel,layered=false){
+  const X=w/2,Y=h/2,Z=d/2;
+  const levels=layered?[[-Y,bevel],[-Y+bevel,0],[-Y+.012,0],[Y-bevel,0],[Y,bevel]]:
+   [[-Y,bevel],[-Y+bevel,0],[Y-bevel,0],[Y,bevel]];
+  const positions=[],indices=[],uvs=[],groups=[],steps=5;
+  function ring(l){
+   const [y,inset]=l,corner=r-inset,x=X-inset,z=Z-inset,ids=[];
+   for(let k=0;k<4;k++){
+    const cx=(k===0||k===3?1:-1)*(x-corner),cz=(k<2?1:-1)*(z-corner);
+    for(let j=0;j<steps;j++){
+     const t=(k+j/(steps-1))*Math.PI/2,px=cx+corner*Math.cos(t),pz=cz+corner*Math.sin(t);
+     ids.push(positions.length/3);positions.push(px,y,pz);uvs.push(px/w+.5,pz/d+.5);
+    }
+   }
+   return ids;
+  }
+  const cap=(l,top,m)=>{
+   const a=ring(l),i0=indices.length,center=positions.length/3;positions.push(0,l[0],0);uvs.push(.5,.5);
+   for(let i=0;i<a.length;i++){const j=(i+1)%a.length;indices.push(center,a[top?j:i],a[top?i:j]);}
+   groups.push([i0,indices.length-i0,m]);
+  };
+  cap(levels[0],false,layered?1:0);
+  for(let k=0;k<levels.length-1;k++){
+   const a=ring(levels[k]),b=ring(levels[k+1]),i0=indices.length;
+   for(let i=0;i<a.length;i++){const j=(i+1)%a.length;indices.push(a[i],b[i],a[j],a[j],b[i],b[j]);}
+   groups.push([i0,indices.length-i0,layered&&k<2?1:0]);
+  }
+  cap(levels.at(-1),true,0);
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));g.setIndex(indices);g.computeVertexNormals();
+  g.computeBoundingBox();g.computeBoundingSphere();
+  if(layered)for(const [start,count,material]of groups){
+   const last=g.groups.at(-1);if(last?.materialIndex===material&&last.start+last.count===start)last.count+=count;
+   else g.addGroup(start,count,material);
+  }
+  return g;
  }
- for(const z of [-.227,.227])box('load frame under bench',0,.753,z,1.276,.080,.078,iron);
- box('leveled lab worktop',0,.787,0,1.418,.038,.699,bench);
+ for(const x of [-.596,.596])for(const z of [-.227,.227]){
+  put('soft shoe resting on floor',benchMember(.140,.048,.122,.014,.004),footFinish,x,.024,z);
+  put('square bench upright',benchMember(.094,.739,.092,.009,.0035),frameFinish,x,.412,z);
+ }
+ for(const z of [-.227,.227])put('load frame under bench',benchMember(1.276,.080,.078,.008,.0035),frameFinish,0,.753,z);
+ // These matching perimeter rails terminate into the two actual existing
+ // long load frames (6 mm seated into each), no extra protrusion into
+ // the feet, aisle or tank supports.
+ for(const x of [-.596,.596])put('side worktop load rail',benchMember(.076,.070,.388,.007,.003),frameFinish,x,.753,0);
+ // A rear anti-racking crossbar seats eleven millimetres into the two
+ // original rear uprights; no front access obstruction or extra foot.
+ put('rear bench lower crossbar',benchMember(1.120,.046,.054,.006,.0025),frameFinish,0,.300,-.227);
+ put('leveled lab worktop',benchMember(1.418,.038,.699,.016,.003,true),[bench,sealedEdge],0,.787,0);
  for(const key of ['timer','feedback']){
   const sensor=key==='feedback',x=sensor?.356:-.356,role=sensor?sense:timer;
   box(key+' underlying steel cradle',x,.834,zTank,.428,.056,.372,iron);

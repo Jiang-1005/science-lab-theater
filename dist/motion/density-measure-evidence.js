@@ -72,6 +72,8 @@
       !(typeof q.trial==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(q.trial)||Number.isSafeInteger(q.trial)&&q.trial>=0))return null;
     const trial=q.trial,capacity=first(q.params,['capacity','cylinderCapacity','capacityMl']),graduationMl=q.graduationMl;
     if((capacity!==200&&capacity!==250)||!Number.isInteger(graduationMl)||graduationMl<1||capacity%graduationMl!==0)return null;
+    if(q.vessel!==undefined&&(q.vessel!=='wide'||capacity!==250))return null;
+    const wide=q.vessel==='wide';
     const mark={};
     for(const key of Object.keys(NAMES)){
       const p=recorded(q.records[key],trial);
@@ -102,11 +104,11 @@
         !num(m.mass)||!num(m.initial)||!num(m.final)||m.mass!==mark.mass.v||m.initial!==mark.initial.v||m.final!==mark.final.v)return null;
       result=f({volume:measuredVol,density:rho});
     }
-    const configKey=['mass','volume','water','capacity'].map(k=>String(q.paramsExact?.[k]??q.params[k]??'')).join('|');
+    const configKey=['mass','volume','water','capacity'].map(k=>String(q.paramsExact?.[k]??q.params[k]??'')).join('|')+(wide?'|wide':'');
     const records=f(mark);
     const label=q.canWeigh===true?'等待称干样':q.canRecordInitial===true?'等待登记初水':
       result?'本轮三份记录已齐':full?'已全浸，待存末读':'等待同一量筒末读';
-    return f({ok:true,trial,capacity,graduationMl,records,liveVolume,immersion,inWater,full,fullNumber,shift,result,configKey,label});
+    return f({ok:true,trial,capacity,graduationMl,records,liveVolume,immersion,inWater,full,fullNumber,shift,result,configKey,label,...(wide?{vessel:'wide'}:{})});
   }
   function formatFraction(r){return r.n.toString()+'/'+r.d.toString();}
   const journal=new WeakSet();
@@ -161,12 +163,12 @@
   const exactWater=(r,q)=>exactText(volumeText(r,'mL',q.capacity));
   const exactVolume=r=>exactText(volumeText(r,'cm³'));
   const axisX=(q,v)=>Number((G.l+(G.r-G.l)*v/q.capacity).toFixed(7));
-  const scaleText=q=>q.capacity+' mL 量筒，同一刻度 · 每小格 '+q.graduationMl+' mL';
+  const scaleText=q=>q.vessel==='wide'?'250 mL 宽筒 · 体积尺，每小格 '+q.graduationMl+' mL':q.capacity+' mL 量筒，同一刻度 · 每小格 '+q.graduationMl+' mL';
   function current(q){
     if(!q.records.initial||!q.inWater)return null;
     return q.records.final??q.liveVolume;
   }
-  const diagramLabel=(q,now=current(q))=>'同一量筒毫升尺。初读 '+exactWater(q.records.initial,q)+'；'+(q.records.final?'已登记末读 ':'当前观察 ')+exactWater(now,q);
+  const diagramLabel=(q,now=current(q))=>(q.vessel==='wide'?'宽筒毫升尺（非高度图）。初读 ':'同一量筒毫升尺。初读 ')+exactWater(q.records.initial,q)+'；'+(q.records.final?'已登记末读 ':'当前观察 ')+exactWater(now,q);
   function diagram(q,now=current(q)){
     const ticks=Array.from({length:q.capacity/50+1},(_,i)=>i*50).map(v=>{
       const x=axisX(q,v);
@@ -251,7 +253,7 @@
   function history(q){
     return '<section class="dm-e-history" aria-label="手动取证记录"><strong>我的取证</strong>'+
       (q.observations.length?'<ol>'+q.observations.map((r,i)=>'<li data-density-measure-record="'+(i+1)+'" data-trial="'+r.snap.trial+'"><b>'+
-        (r.snap.trial===q.trial?'本轮 · 第':'第')+esc(r.snap.trial)+'轮 · '+r.snap.capacity+' mL 量筒</b><br>'+esc(recordText(r.snap,q.showResult||r.snap.trial!==q.trial))+'</li>').join('')+'</ol>':
+        (r.snap.trial===q.trial?'本轮 · 第':'第')+esc(r.snap.trial)+'轮 · '+r.snap.capacity+(r.snap.vessel==='wide'?' mL 宽筒':' mL 量筒')+'</b><br>'+esc(recordText(r.snap,q.showResult||r.snap.trial!==q.trial))+'</li>').join('')+'</ol>':
         '<p class="dm-e-note">还没有手动记录。</p>')+'</section>';
   }
   const CSS='<style>'+

@@ -274,7 +274,7 @@ function install({T,scene,mount,peers,renderer,canvas,root,camera,motion,bounds,
    const cancelLabel=waiting?'撤销待呈现':'还原草稿';if(reset.textContent!==cancelLabel)reset.textContent=cancelLabel;
    printData(!close&&!historyOpen&&full&&!dirty&&!waiting?full:null);
    const canSave=!!full&&!!recordAuthority(false,full);saveRecord.hidden=close||historyOpen;saveRecord.disabled=!canSave;
-   journal.hidden=!historyOpen;historyButton.hidden=close;historyButton.disabled=!historyOpen&&(!pageActive||!full||dirty||waiting||!rows.length);
+   journal.hidden=!historyOpen;historyButton.hidden=close||!historyOpen&&!rows.length;historyButton.disabled=!historyOpen&&(!pageActive||!full||dirty||waiting||!rows.length);
    const historyLabel=historyOpen?'收起记录':'记录('+rows.length+')';if(historyButton.textContent!==historyLabel)historyButton.textContent=historyLabel;
    historyButton.setAttribute('aria-expanded',String(historyOpen));
    if(close&&select.value!==near.key)select.value=near.key;

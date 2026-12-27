@@ -118,6 +118,25 @@
     return success(snapshot(state.a,state.b,state.pieces.map(p=>p===old?next:p),meta.get(state)));
   }
 
+  // Exchange one real strip in place. Validation happens before allocating
+  // the new piece identity or publishing any change to the original board.
+  function replace(state,id,length) {
+    if (!meta.has(state)) return invalidState();
+    const old=state.pieces.find(p=>p.id===id);
+    if (!old) return failure(state,'piece-not-found','没有找到这条色条。');
+    const n=inclusive(length,limits.piece);
+    if (n===null) return failure(state,'invalid-length','色条长度须是 1 至 16 的整数格。');
+    if (n===old.length) return success(state,id);
+    const where=site(old.track,old.start,n,state);
+    if (where.code) return failure(state,where.code,where.message);
+    const used=new Set(state.pieces.map(p=>p.id));
+    let next=meta.get(state);
+    while (used.has('p'+next)) next++;
+    const freshId='p'+next;
+    const p=freeze({id:freshId,length:n,track:where.track,start:where.start});
+    return success(snapshot(state.a,state.b,state.pieces.map(v=>v===old?p:v),next+1),freshId);
+  }
+
   function remove(state,id) {
     if (!meta.has(state)) return invalidState();
     const remaining=state.pieces.filter(p=>p.id!==id);
@@ -155,5 +174,5 @@
     return freeze({ok:true,tracks:freeze({a:inspect(state,'a'),b:inspect(state,'b')}),bank:freeze(bank)});
   }
 
-  return freeze({defaults,limits,initial,configure,add,move,remove,analyse});
+  return freeze({defaults,limits,initial,configure,add,move,replace,remove,analyse});
 });

@@ -93,21 +93,22 @@
       }
     }
     if(!q.equilibrated)dedup(frames,q);
-    const notes=[];
+    const notes=[];let reviewed=null;const reviewButtons=args.reviewButtons===true;
     if(Array.isArray(args.records)){
-      for(const entry of args.records){
+      for(const [index,entry] of args.records.entries()){
         const original=snap(entry),frame=read(original);
         if(!frame)continue;
         const from=args.savedStroke?.get?.(original),different=frame.key!==q.key;
         const sameSettingsOldStroke=!different&&Number.isSafeInteger(from)&&from>=0&&Number.isSafeInteger(args.stroke)&&from<args.stroke;
-        notes.push({frame,phase:phase(frame),different,sameSettingsOldStroke,
+        if(reviewButtons&&args.reviewIndex===index&&original===args.solution)reviewed=index;
+        notes.push({...(reviewButtons?{index}:{}),frame,phase:phase(frame),different,sameSettingsOldStroke,
           baseline:different&&frame.profile===q.profile&&frame.delta===0&&frame.exact.n===0n&&trueStop(frame)&&frame.sealed.x===0&&frame.open.x===0});
       }
     }
     const voted=args.prediction==='yes'||args.prediction==='no';
     const canCheck=!!testable(q);
     const feedback=args.checked!==true||!voted?null:!canCheck?{kind:'pending'}:{kind:args.prediction==='no'?'correct':'explain'};
-    return {ok:true,q,frames,notes,feedback,canCheck,showTheory:args.showTheory===true};
+    return {ok:true,q,frames,notes,feedback,canCheck,showTheory:args.showTheory===true,...(reviewButtons?{reviewed,reviewButtons}: {})};
   }
 
   const sky='#176477',amber='#895123',grid='#dcebee',ink='#214a54',paper='#f3f9fa';
@@ -142,7 +143,7 @@
     const T=fixed(X(m.q.time));
     const shared=Math.abs(dots.sealed[1]-dots.open[1])<3; // retain both glyphs without moving their centers
     const title=id==='volume'?'体积变化 / 模型 mL':'气流 / 模型 mL/s';
-    const descr=title+'，横轴模型时间。'+(m.q.equilibrated?'当前点来自直接设定的模型平衡，不是走到此刻的轨迹。':'实线与虚线只连接已观察点。')+
+    const descr=title+'，横轴模型时间。'+(Number.isSafeInteger(m.reviewed)?'回看第 '+(m.reviewed+1)+' 笔，只显示实际保存的点。':'')+(m.q.equilibrated?'当前点来自直接设定的模型平衡，不是走到此刻的轨迹。':'实线与虚线只连接已观察点。')+
       keys.map(k=>labels[k]+' '+(id==='volume'?volume(m.q[k].x)+' 模型 mL':flow(m.q[k])+'，模型 mL/s')).join('；');
     return {W,H,left,right,top,bottom,X,Y,limit,domain,field,paths,dots,T,title,descr,shared};
   }
@@ -199,10 +200,11 @@
     const units=['模型 mL','模型 mL','模型 mL/kPa','模型秒'];
     const varied=fields.map((_,i)=>m.notes.some(({frame})=>frame.conditions[i]!==m.q.conditions[i]));
     const settings=q=>names.map((name,i)=>varied[i]?name+' '+esc(q.conditions[i])+' '+units[i]:'').filter(Boolean).join('；');
-    const rows=m.notes.map(({frame:q,phase:p,different,baseline,sameSettingsOldStroke},i)=>'<li data-breathing-record="'+p+'"><p class="cbe-index">第 '+(i+1)+' 笔 · '+
+    const rows=m.notes.map(({index,frame:q,phase:p,different,baseline,sameSettingsOldStroke},i)=>'<li data-breathing-record="'+p+'"><p class="cbe-index">第 '+(i+1)+' 笔 · '+
       phases[p]+' · '+esc(num(q.time,3))+' s'+(baseline?' <span class="cbe-archive">改动作前的同条件基线；只作参照</span>':
         different?' <span class="cbe-archive">另一步条件；不连入本图</span>':
         sameSettingsOldStroke?' <span class="cbe-archive">同设置的旧段；不连入本图</span>':'')+(q.equilibrated?' · 直接设定模型平衡':'')+
+      (m.reviewButtons?' <button type="button" data-breathing-review="'+index+'" aria-pressed="'+String(m.reviewed===index)+'" aria-label="'+(m.reviewed===index?'返回当前实验':'回看第 '+(i+1)+' 笔真实模型')+'" disabled>'+(m.reviewed===index?'返回当前':'回看')+'</button>':'')+
       '</p>'+(varied.some(Boolean)?'<p class="cbe-archive" data-breathing-settings>该笔条件：'+settings(q)+'</p>':'')+'<div class="cbe-record-inset">'+keys.map(k=>'<p>'+labels[k]+'<br>ΔV '+esc(volume(q[k].x))+' mL · '+esc(flow(q[k]))+'（mL/s）</p>').join('')+'</div></li>').join('');
     return '<h3>手记 <small>· 起点、变化中、平衡</small></h3>'+(rows?'<ol>'+rows+'</ol>':'<p class="cbe-note">用「存这一刻」留观察。这里不会自己补结果。</p>');
   }
@@ -226,7 +228,7 @@
       '<p class="cbe-note" data-cbe-slot="detail"></p><div class="cbe-readout" data-cbe-slot="readout"></div><section class="cbe-journal" data-cbe-slot="journal"></section>'+
       '<div data-cbe-slot="feedback"></div><div data-cbe-slot="method"></div></section>';
     const parts={
-      detail:m.q.equilibrated?'空心点是直接设定的模型平衡对照，不接到过程线上。':'仅连接已经观察的模型帧。体积从起始基线算，0 是不变，不是没肺袋。',
+      detail:Number.isSafeInteger(m.reviewed)?'回看保存的这一刻，只显示该笔，不复原未保存的过程。':m.q.equilibrated?'空心点是直接设定的模型平衡对照，不接到过程线上。':'仅连接已经观察的模型帧。体积从起始基线算，0 是不变，不是没肺袋。',
       readout:readout(m),journal:journal(m),feedback:feedback(m),method:m.showTheory?
       '<p class="cbe-method">气流随压差而变；体积是到这一刻的状态。此钟罩并非人体或测量。<a href="'+official+'" target="_blank" rel="noreferrer noopener">实验目录 #34</a> · <a href="'+baseConditions+'" target="_blank" rel="noreferrer noopener">呼吸过程</a></p>':''};
     let old=layers.get(host);

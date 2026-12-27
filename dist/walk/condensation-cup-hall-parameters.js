@@ -49,7 +49,7 @@ function build({doc,host,logic,onAction}={}){
  const panel=node('section','condensation-hall-parameters');panel.className='condensation-cup-parameters';panel.hidden=true;panel.setAttribute('aria-label','杯壁凝结实验参数');
  const header=node('div');header.className='cold-hall-heading';const status=node('output','cold-hall-status','等待同一画面'),dew=node('output','cold-hall-dew','');status.setAttribute('aria-live','polite');header.append(dew,status);
  const grid=node('div');grid.className='cold-hall-ranges';const inputs={},reads={};
- let displayed=logic.initial,shown=false,enabled=new Set(),currentReceipt=false,blockedView=false;
+ let displayed=logic.initial,shown=false,enabled=new Set(),currentReceipt=false,blockedView=false,sectionView=false;
  function text(n,v){v=String(v);if(n.textContent!==v)n.textContent=v;}
  function attr(n,k,v){v=String(v);if(n.getAttribute(k)!==v)n.setAttribute(k,v);}
  function setHidden(n,h){if(n.hidden!==h)n.hidden=h;}
@@ -63,18 +63,18 @@ function build({doc,host,logic,onAction}={}){
    const d=e.key==='ArrowUp'||e.key==='ArrowRight'?1:e.key==='ArrowDown'||e.key==='ArrowLeft'?-1:0,adj=logic.adjacent(displayed,k,d,Number(i.value));if(adj===null)return;e.preventDefault();if(!onAction(k,adj))paint(displayed,{shown,ready:currentReceipt,obscured:blockedView,enabled});});
  }
  const results=node('div');results.className='cold-hall-results';const a=node('output','cold-hall-result-a'),b=node('output','cold-hall-result-b');results.append(a,b);
- const actions=node('div');actions.className='cold-hall-actions';const buttons={};
+ const actions=node('div');actions.className='cold-hall-actions';const helperActions=node('div');helperActions.className='cold-hall-actions cold-hall-helper-actions';const buttons={};
  for(const [k,label,aria] of [['swap','交换','交换两杯壁温'],['equal','同室温','两杯都与室内同温'],['reference-a','A=露点','A 杯壁设为当前模型露点'],['reference-b','B=露点','B 杯壁设为当前模型露点'],['reveal','隐藏结果','隐藏或显示结果']]){
-  const n=node('button','cold-hall-'+k,label);n.type='button';n.setAttribute('aria-label',aria);n.addEventListener('click',()=>{if(!n.disabled&&shown&&currentReceipt)onAction(k);});buttons[k]=n;actions.append(n);
+  const n=node('button','cold-hall-'+k,label),helper=k==='equal'||k.startsWith('reference-');n.type='button';n.setAttribute('aria-label',aria);n.addEventListener('click',()=>{if(!n.disabled&&shown&&currentReceipt&&(helper?details.open&&!details.hidden:!details.open||details.hidden))onAction(k);});buttons[k]=n;(helper?helperActions:actions).append(n);
  }
- const details=node('details','cold-hall-onset'),summary=node('summary',null,'湿度起点'),onset=node('output','cold-hall-onset-read');details.append(summary,onset);details.addEventListener('toggle',()=>paint(displayed,{shown,ready:currentReceipt,obscured:blockedView,enabled}));
+ const details=node('details','cold-hall-onset'),summary=node('summary',null,'辅助对照'),onset=node('output','cold-hall-onset-read');summary.setAttribute('aria-label','辅助对照：同室温、设为露点、湿度起点');details.append(summary,helperActions,onset);details.addEventListener('toggle',()=>paint(displayed,{shown,ready:currentReceipt,obscured:blockedView,section:sectionView,enabled}));
  panel.append(header,grid,results,actions,details);host.append(panel);
  function result(n,c,q){const threshold=c.state==='threshold',below=c.state==='droplets',mag=Math.abs(c.gapC),amount=(mag<.01?'<0.01':mag.toFixed(2))+' °C';
   const tie=c.state!=='threshold'&&c.wallC.toFixed(2)===q.dewC.toFixed(2),verdict=tie?(below?'略低于露点':'略高于露点'):labels[c.state];
   text(n,c.id+' '+verdict+(threshold?'':' · '+(below?'低 ':'高 ')+amount));attr(n,'data-state',c.state);attr(n,'aria-label',c.id+' 杯壁'+(threshold?'刚到露点':(below?'低于露点':'高于露点')+(mag<.01?'不到 0.01 °C':amount))+'，'+verdict);
  }
  function paint(s,{shown:see=false,ready=false,obscured=false,section=false,enabled:allow=[]}={}){
-  displayed=s;shown=!!see;currentReceipt=!!(shown&&ready);blockedView=shown&&obscured||false;enabled=new Set(allow);const visibleResult=currentReceipt&&s.revealed,q=s.q;
+  displayed=s;shown=!!see;currentReceipt=!!(shown&&ready);blockedView=shown&&obscured||false;sectionView=!!section;enabled=new Set(allow);const visibleResult=currentReceipt&&s.revealed,q=s.q;
   setHidden(panel,!shown);attr(panel,'data-cold-ready',currentReceipt);
   for(const k of fields){const n=setting(q,k),off=offDetent(s,k),v=off?Math.round(n*10)/10:n,label=wall(k)?wallText(s,k):k==='rhPct'?n+'%':temp(n);
    value(inputs[k],v);text(reads[k],label);attr(inputs[k],'aria-valuetext',off?label+'，滑条位置 '+temp(v)+'，步长 0.1 °C':label);disable(inputs[k],!shown||!enabled.has(k));}
@@ -84,7 +84,11 @@ function build({doc,host,logic,onAction}={}){
   const alias=visibleResult&&q.cups.some(c=>c.state!=='threshold'&&c.wallC.toFixed(2)===q.dewC.toFixed(2));
   text(status,!currentReceipt?(section?'剖面观察；返回双杯调整与记录':blockedView?(typeof blockedView==='string'?blockedView:'杯体被遮挡，转回观察'):'等待同一画面'):!s.revealed?'结果已隐藏':!logic.allowed(q)?'露点在壁温范围外':alias?'显示值四舍五入':'');setHidden(status,currentReceipt&&s.revealed&&logic.allowed(q)&&!alias);
   setHidden(results,!visibleResult);if(visibleResult){result(a,q.cups[0],q);result(b,q.cups[1],q);}else for(const n of [a,b]){text(n,'');n.removeAttribute('data-state');n.removeAttribute('aria-label');}
-  setHidden(details,!visibleResult);text(onset,visibleResult&&details.open?logic.onset(s):'');
+  // The existing disclosure borrows, rather than stacks over, the original
+  // action row. Prediction may still use same-room temperature, but never
+  // reveals the humidity onset or enables the exact dew-point shortcuts.
+  const helpers=shown&&!sectionView;setHidden(details,!helpers);if(!helpers&&details.open)details.open=false;
+  setHidden(actions,helpers&&details.open);setHidden(onset,!visibleResult);text(onset,visibleResult&&details.open?logic.onset(s):'');
  }
  paint(logic.initial);return Object.freeze({panel,actions,inputs,buttons,paint,dispose:()=>panel.remove()});
 }

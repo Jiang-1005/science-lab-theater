@@ -62,6 +62,9 @@
     if(!stage||contextLost||restoredPending||document.hidden)return;
     try{
       if(stage.render({solution:q,camera,view,terminalPlate,showPhotons:get('photons').checked,showElectrons:get('electrons').checked,elapsedMs})===false){fallback();return;}
+      // A missing intermediate submission retires the physical model
+      // selector's short contact; a later healthy frame cannot redeem it.
+      if(biasTap&&!liveBiasHit(biasTap,biasTap.x,biasTap.y))biasTap=null;
       const deg=n=>Math.round((n+360)%360)%360;
       get('angle').textContent=view==='orbit'&&!terminalPlate?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
     }catch(err){console.warn('Photoelectric stage render failed.',err);fallback();}
@@ -213,8 +216,9 @@
   get('threshold').addEventListener('click',()=>boundary('frequency',q.thresholdFrequencyExact));
   get('stop-exact').addEventListener('click',()=>boundary('reverseVoltage',q.stoppingVoltageExact));
 
-  let freqDrag=null;
+  let freqDrag=null,biasTap=null,biasClick=null;
   function releaseDial(){
+    biasTap=null;biasClick=null;
     if(!freqDrag)return;
     const id=freqDrag.id;freqDrag=null;
     try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch(_){}
@@ -224,9 +228,66 @@
     const n=String(Math.max(350,Math.min(1100,Math.round(f))));
     if(q.paramsExact.frequency!==n)change({...q.paramsExact,frequency:n},true);
   }
+  // The new virtual bias selector is a real scale-face short click only.
+  // Its existing original precision input is not replaced, no captured
+  // drag ever writes it, and an ordinary orbit may still use movement.
+  const biasEvents=new WeakSet(),plainBias=e=>!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+  function liveBiasHit(t,x,y){
+    if(!t||!dialUsable()||freqDrag||t.owner!==q||t.stage!==stage||
+       t.camera!==camera||t.view!==view||t.near!==terminalPlate)return null;
+    const h=stage.biasPoint?.(x,y,view,terminalPlate);
+    return h&&h.value===t.value&&h.rect.every((n,i)=>n===t.rect[i])?h:null;
+  }
+  function biasSamples(e,t,end){
+    if(e.pointerId!==t.id||e.pointerType!==t.kind||e.isPrimary!==true||!plainBias(e)||
+       ![e.clientX,e.clientY,e.timeStamp].every(Number.isFinite)||e.timeStamp<t.last||e.timeStamp-t.t>750||
+       e.buttons!==(end?0:1)||(end?e.button!==0:![-1,0].includes(e.button)))return false;
+    let batch;
+    try{batch=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+    if(!Array.isArray(batch))return false;
+    let last=t.last;
+    for(let i=0;i<batch.length;i++){
+      const v=batch[i],release=end&&i===batch.length-1&&v?.timeStamp===e.timeStamp&&v.clientX===e.clientX&&v.clientY===e.clientY&&v.button===0&&v.buttons===0;
+      if(!v||v.pointerId!==t.id||v.pointerType!==t.kind||v.isPrimary!==true||!plainBias(v)||
+        ![v.clientX,v.clientY,v.timeStamp].every(Number.isFinite)||v.timeStamp<last||v.timeStamp>e.timeStamp||
+        (!release&&(![-1,0].includes(v.button)||v.buttons!==1))||Math.hypot(v.clientX-t.x,v.clientY-t.y)>t.slop)return false;
+      last=v.timeStamp;
+    }
+    return Math.hypot(e.clientX-t.x,e.clientY-t.y)<=t.slop;
+  }
+  canvas.addEventListener('pointerdown',e=>{
+    if(biasTap){biasEvents.add(e);biasTap=null;return;}
+    if(freqDrag||orbit?.hasActiveContacts?.()||!dialUsable()||e.defaultPrevented||e.isPrimary!==true||e.button!==0||e.buttons!==1||
+       !['mouse','pen','touch'].includes(e.pointerType)||!plainBias(e)||![e.pointerId,e.clientX,e.clientY,e.timeStamp].every(Number.isFinite))return;
+    const hit=stage.biasPoint?.(e.clientX,e.clientY,view,terminalPlate);
+    if(!hit)return;
+    biasEvents.add(e);forgetTaps();
+    biasTap={id:e.pointerId,kind:e.pointerType,t:e.timeStamp,last:e.timeStamp,x:e.clientX,y:e.clientY,
+      owner:q,stage,camera,view,near:terminalPlate,value:hit.value,rect:hit.rect,slop:e.pointerType==='touch'?5:3};
+  });
+  canvas.addEventListener('pointermove',e=>{
+    const t=biasTap;
+    if(!t||e.pointerId!==t.id)return;
+    if(!biasSamples(e,t,false)||!liveBiasHit(t,e.clientX,e.clientY)){biasTap=null;return;}
+    t.last=e.timeStamp;
+  });
+  canvas.addEventListener('pointerup',e=>{
+    const t=biasTap;if(!t||e.pointerId!==t.id)return;biasTap=null;
+    const hit=biasSamples(e,t,true)&&liveBiasHit(t,e.clientX,e.clientY);
+    if(!hit)return;
+    biasEvents.add(e);forgetTaps();e.preventDefault?.();
+    const n=String(hit.value);
+    if(q.paramsExact.reverseVoltage!==n)change({...q.paramsExact,reverseVoltage:n});
+    biasClick={t:e.timeStamp,x:e.clientX,y:e.clientY};
+  });
+  window.addEventListener('pointerdown',e=>{if(biasTap&&e.pointerId!==biasTap.id)biasTap=null;});
+  window.addEventListener('pointerup',e=>{if(e.pointerId===biasTap?.id)biasTap=null;});
+  for(const key of ['pointercancel','lostpointercapture'])canvas.addEventListener(key,e=>{if(e.pointerId===biasTap?.id)biasTap=null;});
+  canvas.addEventListener('blur',()=>{biasTap=null;biasClick=null;});
   // Native range/text fields still work when WebGL is unavailable. An
   // unfinished exact-value draft is never replaced by a touch on the lamp.
   canvas.addEventListener('pointerdown',ev=>{
+    if(biasTap||biasEvents.has(ev))return;
     if(freqDrag){if(ev.pointerId!==freqDrag.id)releaseDial();return;}
     if(terminalPlate||!dialUsable()||ev.isPrimary===false||(ev.button??0)!==0||ev.ctrlKey||ev.metaKey||ev.altKey||!Number.isFinite(ev.pointerId))return;
     if(ev.pointerType==='mouse'&&Number.isFinite(ev.buttons)&&ev.buttons!==1)return;
@@ -294,7 +355,7 @@
   window.addEventListener('pagehide',()=>{pageActive=false;forgetTaps();releaseDial();stage?.retireDial?.();});
   window.addEventListener('pageshow',()=>{pageActive=true;releaseDial();stage?.retireDial?.();presentCondition();});
   canvas.addEventListener('keydown',ev=>{
-    if(ev.key==='Escape'&&freqDrag&&!ev.defaultPrevented&&!ev.isComposing&&ev.keyCode!==229&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!ev.shiftKey){releaseDial();ev.preventDefault();}
+    if(ev.key==='Escape'&&(freqDrag||biasTap)&&!ev.defaultPrevented&&!ev.isComposing&&ev.keyCode!==229&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!ev.shiftKey){releaseDial();ev.preventDefault();}
   });
   const orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,enabled:()=>Boolean(stage)&&!contextLost&&!restoredPending&&!freqDrag&&!terminalPlate&&view==='orbit',
     onCamera(n){camera=n;scheduleScene();}});
@@ -321,8 +382,8 @@
   const stamp=e=>Number.isFinite(e.timeStamp)?e.timeStamp:performance.now();
   function target(e){
     if(!stage||!pageActive||contextLost||restoredPending||document.hidden||canvas.hidden||
-       document.hasFocus?.()===false||freqDrag||!unmodified(e)||draft)return null;
-    if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;
+       document.hasFocus?.()===false||freqDrag||biasTap||biasEvents.has(e)||!unmodified(e)||draft)return null;
+    if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||stage.biasPoint?.(e.clientX,e.clientY,view,terminalPlate))return null;
     if(terminalPlate){
       const r=canvas.getBoundingClientRect();return r.width>1&&r.height>1&&e.clientX>=r.left&&e.clientX<=r.left+r.width&&e.clientY>=r.top&&e.clientY<=r.top+r.height?'return':null;
     }
@@ -333,6 +394,9 @@
   canvas.addEventListener('dblclick',e=>{
     if(e.button!==0||e.isPrimary===false||!unmodified(e)||orbit?.hasActiveContacts?.())return;
     const suppressed=touchDouble,t=stamp(e);
+    if(biasClick&&t>=biasClick.t&&t-biasClick.t<=650&&Math.hypot(e.clientX-biasClick.x,e.clientY-biasClick.y)<=16){
+      biasClick=null;return;
+    }
     if(suppressed&&t>=suppressed.t&&t-suppressed.t<=650&&Math.hypot(e.clientX-suppressed.x,e.clientY-suppressed.y)<=16){touchDouble=null;return;}
     const k=target(e);if(!k)return;
     e.preventDefault?.();toggleTarget(k);

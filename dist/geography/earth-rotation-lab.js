@@ -30,7 +30,7 @@
   let contextLost = false, withheld = false, returnCanvasFocus = false;
   let current = C?.solve(), coords = current && { a: current.paramsExact.a, b: current.paramsExact.b };
   let comparison = C?.series(coords), predicted = null, checked = false, running = false;
-  let polarHand = null, movingSite = null, placeTap = null, priorSiteHint = '';
+  let polarHand = null, movingSite = null, placeTap = null;
   const orbitLabel = canvas.getAttribute('aria-label');
   let draft = false, lastStageFrame = 0, settingTime = false, fullTrigger = null, presentedPose = null, pageAway = false;
   const journal = Evidence?.create?.();
@@ -54,6 +54,7 @@
     canvas.hidden = true; fallback.hidden = false;
     fallback.textContent = message;
     get('stage-note').hidden = true;
+    get('gesture').hidden = true;
     [...viewButtons,...gestureButtons,get('grid'),get('rays')].forEach(el => { el.disabled = true; });
     get('camera-angle').textContent = '';
   }
@@ -105,6 +106,7 @@
   function restoreStage() {
     if (!withheld) return;
     withheld=false;fallback.hidden=true;get('stage-note').hidden=false;
+    showGesture();
     [...viewButtons,get('grid'),get('rays')].forEach(el=>{el.disabled=false;});
     gestureButtons.forEach(el=>{el.disabled=view!=='orbit';});
     if (returnCanvasFocus&&(!document.activeElement||document.activeElement===document.body||document.activeElement===canvas))
@@ -299,6 +301,7 @@
     return true;
   }
   function checkLocks() {
+    showGesture();
     get('store').disabled = !journal || draft;
     get('check').disabled = !predicted || draft;
     for (const choice of guesses) choice.disabled = draft;
@@ -375,8 +378,7 @@
   function switchView(next) {
     releasePolar();cancelPlace(); optics?.cancel();
     view = next;
-    canvas.setAttribute('aria-label',next==='top'?'从北极俯视，绕地轴拖动球面。逆时针向东，每15°前进1小时；左右方向键可逐小时倒拨或前拨。':orbitLabel);
-    canvas.title=next==='top'?'沿球面绕北极拨动，向东15°为1小时':'点标钉或钟牌，再点球面换地点';
+    showGesture();
     ['orbit','sun','top'].forEach((key,i) => viewButtons[i].setAttribute('aria-pressed',String(key === next)));
     gestureButtons.forEach(el => { el.disabled = !stage || contextLost || withheld || view !== 'orbit'; });
     stageSoon();
@@ -509,6 +511,26 @@
     clock.suspend();seekHours(polarTime(current.paramsExact.referenceHour,
       e.key==='ArrowRight'?60:-60));e.preventDefault();
   });
+  function showGesture(message) {
+    const guide = get('gesture'), top = view === 'top';
+    // Keep the site's saved result in the panel, out of sight during a new pick.
+    get('params-status').hidden = !!movingSite;
+    guide.hidden = !stage || contextLost || withheld || draft || !(top ? stage.polarGrip : stage.siteContact);
+    let label = orbitLabel;
+    if (draft) label = '地点待应用，暂不能换地点或拨钟。';
+    else if (top) label = '从北极俯视，绕地轴拖动球面。逆时针向东，每15°前进1小时；左右方向键可逐小时倒拨或前拨。';
+    else if (view === 'sun') label = '向阳面，点标钉或钟牌（或按 A、B），再点球面移动地点。';
+    if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label',label);
+    if (guide.hidden) return;
+    let text = '点 A 或 B 钟牌，再点球面换地点';
+    if (top) text = '绕北极拖动，向东 15° 前进 1 小时';
+    else if (movingSite) {
+      const site = movingSite === 'a' ? '甲 A' : '乙 B';
+      text = message || '已选'+site+' · 点球面放置，点 '+movingSite.toUpperCase()+' 取消';
+    }
+    guide.dataset.site = movingSite || '';
+    if (guide.textContent !== text) guide.textContent = text;
+  }
   // Tap a real stud (or its attached letter), then a visible patch of
   // Earth. A drag, a pinch, a rear-side projection or an interrupted tap
   // never writes either site's coordinates. No synthetic camera events.
@@ -516,7 +538,7 @@
     const t=placeTap;placeTap=null;
     if(t?.owns){try{if(canvas.hasPointerCapture?.(t.id))canvas.releasePointerCapture(t.id);}catch(_){}}
     if(!movingSite)return;
-    movingSite=null;get('params-status').textContent=priorSiteHint;if(stage&&!contextLost&&!withheld)stageSoon();
+    movingSite=null;showGesture();if(stage&&!contextLost&&!withheld)stageSoon();
   }
   const canPlace=()=>stage?.siteContact&&!draft&&(view==='orbit'||view==='sun')&&deviceReady();
   const drawnPose=()=>view==='sun'?'sun':[view,camera.azimuth,camera.elevation,camera.zoom,camera.allowCrop].join('|');
@@ -524,9 +546,8 @@
   const pickSite=id=>{
     if(!canPlace())return;
     if(movingSite===id){cancelPlace();return;}
-    if(!movingSite)priorSiteHint=get('params-status').textContent;
     clock.suspend();movingSite=id;
-    get('params-status').textContent='已选'+(id==='a'?'甲 A':'乙 B')+'。点球面放置；点另一标钉可比对同一地点。Esc 取消。';
+    showGesture();
     stagePresent();
   };
   const clearTap=()=>{
@@ -590,12 +611,12 @@
       // rounded coordinates. Its two clock plates subsequently distinguish
       // which marker the teacher wants to move away.
       const id=movingSite,target=last.id;
-      if(applyPlaces({...coords,[id]:coords[target]}))get('params-status').textContent='甲乙已在同一地点。点甲或乙钟牌可分开放置。';
+      if(applyPlaces({...coords,[id]:coords[target]}))get('params-status').textContent='甲乙已在同一地点。';
       return;
     }
     if(!movingSite)return;
     if(last.kind==='outside'){
-      get('params-status').textContent='可布点范围是南纬 60° 至北纬 60°。请另选球面位置。';return;
+      showGesture('请点南纬 60° 至北纬 60° 之间');return;
     }
     const id=movingSite;
     if(applyPlaces({...coords,[id]:{longitude:last.longitude,latitude:last.latitude}}))

@@ -2,7 +2,7 @@
   'use strict';
   const {HeatRailCore:C,HeatRailStage:G,HeatRailEvidence:E}=globalThis;
   const ids='heat-canvas heat-diagram heat-viewport heat-scale heat-note heat-time heat-delta heat-memory-action heat-memory-clear heat-reference heat-reference-status view-tools material-a material-b dist-a dist-b dist-a-value dist-b-value bath bath-value bath-settings bath-summary start-temp start-temp-value arrival-target temp-a temp-b rail-a rail-b crossing-a crossing-b run reset speed view-front view-top view-meters view-probes view-materials zoom-in zoom-out'.split(' ');
-  const e=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
+  const e=Object.fromEntries([...ids,'swap','swap-label','angles','plate-guide','bath-tip','reading-a','reading-b'].map(id=>[id,document.getElementById(id)]));
   const canvas=e['heat-canvas'],diagram=e['heat-diagram'],viewport=e['heat-viewport'],tools=e['view-tools'],note=e['heat-note'];
   if(!C||!E||!canvas||!viewport||!e.run){if(note)note.textContent='教具未完整加载，请刷新。';return;}
   const wrap=r=>((r%(2*Math.PI))+2*Math.PI)%(2*Math.PI),inc=Math.PI/12;
@@ -23,10 +23,21 @@
       measurable()&&(stage?shown&&!!stage.presentedRect():!diagram.hidden);
   }
   function mark(sample){observed={q,frame:sample,surface:stage||diagram};return true;}
+  function swapLabels(ready){
+    const same=q.params.materialA===q.params.materialB;
+    e.swap.disabled=!ready||same||running;
+    set(e['swap-label'],running?'暂停后互换':same?'试样相同':'互换试样');
+    const move=drag?.exchange;
+    set(e['plate-guide'],running?'暂停后可换材':same?'点任一材料牌换材':move?.target?'松开互换 · 测距不变':
+      move?.moving?'拖到 '+move.to+' 牌 · 移开取消':'点牌换材 · 拖到另一块牌互换');
+    e.reset.hidden=!running&&time===0;
+    e['heat-memory-action'].hidden=!reference&&!running&&time===0;
+  }
   function memoryLabels(){
     const key=e['heat-memory-action'],out=e['heat-reference'];
     if(!key||!out)return;
     const ready=presented();
+    swapLabels(ready);
     key.disabled=!ready||(reference?running||time>=reference.time:time<=0);
     set(key,reference?(goal!==null?'同刻复测中':'跑到参照时刻'):'记作参照');
     key.title=reference?'按当前设置实跑，到参照的模拟时刻自动暂停':'保留屏幕此刻已经显示的双轨读数和实验条件';
@@ -121,14 +132,15 @@
     attr(viewport,'time',time);attr(viewport,'running',running);attr(viewport,'speed',rate);memoryLabels();
   }
   function bathSummary(available=shown&&stage?.stageState?.bathFocusAvailable===true){
-    set(e['bath-summary'],'热端 '+q.params.bathC+'°C · 起始 '+q.baseC+'°C'+(q.thresholdC!==35?' · 目标 '+targetText():'')+
-      (available?' · 双点刻度环近看':''));
+    set(e['bath-summary'],'测距与温度 · 热端 '+q.params.bathC+'°C · 初温 '+q.baseC+'°C · '+rate+'×'+(q.thresholdC!==35?' · 目标 '+targetText():''));
+    e['bath-tip'].hidden=!available;
   }
   function controls(sync=false){
     if(sync){for(const [id,key] of inputs)e[id].value=String(q.params[key]);e['arrival-target'].value=String(q.thresholdC);}
     for(const k of ['a','b']){
       const cm=ease(q[k].dist*100)+' cm';
-      set(e['dist-'+k+'-value'],cm);
+      attr(e['rail-'+k],'metal',q.params['material'+k.toUpperCase()]);
+      set(e['dist-'+k+'-value'],cm);set(e['reading-'+k],cm);
       e['dist-'+k].setAttribute('aria-valuetext',cm);
     }
     set(e['bath-value'],q.params.bathC+'°C');
@@ -193,12 +205,12 @@
   function materialTools(info){
     const b=e['view-materials'];if(!b)return;
     const active=clockFocus?.kind==='material',show=shown&&info?.materialFocusAvailable===true&&!probeFocus&&(!clockFocus||active);
-    if(b.hidden===show)b.hidden=!show;if(b.disabled===show)b.disabled=!show;set(b,active?'返回':'近材');
-    const pressed=String(active),label=active?'返回原双轨全景':'近看两轨材料牌';
+    if(probeFocus||clockFocus&&!active)e.angles.open=true;
+    if(b.hidden===show)b.hidden=!show;if(b.disabled===show)b.disabled=!show;set(b,active?'返回全景':'近看换材');
+    const pressed=String(active),label=active?'返回全景':'近看换材，查看两轨材料牌';
     if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
     if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);
     attr(viewport,'materialFocus',active);
-    attr(viewport,'materialCompact',show&&stage?.presentedRect()?.width<=420);
   }
   function toggleMaterialFocus(){
     const b=e['view-materials'];if(!b||b.hidden||b.disabled||pageAway||document.hidden||!shown)return;
@@ -262,7 +274,10 @@
     if(!measurable()){shown=false;observed=null;endDrag();bathSummary(false);memoryLabels();return false;}
     if(!stage&&!restoreRetained()){flatten(sample);mark(sample);if(sample===frame)memoryLabels();return true;}
     try{
-      const active=stage,ok=active.render(q,sample,{...camera,allowCrop:camera.zoom>1,clockLabel:displayClock(sample.t),clockRunning:running&&sample.t<q.limitSec&&(goal===null||sample.t<goal),reference:matchingReference(sample.t),probeFocus,clockFocus});
+      const exchange=drag?.exchange;
+      const active=stage,ok=active.render(q,sample,{...camera,allowCrop:camera.zoom>1,clockLabel:displayClock(sample.t),clockRunning:running&&sample.t<q.limitSec&&(goal===null||sample.t<goal),reference:matchingReference(sample.t),probeFocus,clockFocus,
+        movingProbe:drag?.moved&&!!drag.probe,
+        couponDrag:exchange?.moving&&exchange.focus===clockFocus?{from:drag.material,target:exchange.target}:null});
       if(stage===active){
         if(ok===false)fallback(active.stageState.presentationBlocked===true);
         else{
@@ -327,6 +342,21 @@
   function change(nextQ){
     clockTap=null;pause();trial++;q=nextQ;time=0;frame=C.sample(q,0);controls(true);labels();render();
   }
+  // One new trial. Only the metal changes lanes. Each thermometer, the
+  // common bath and the teacher's saved measurement stay in place.
+  function swapMaterials(){
+    if(drag||running||!presented())return;
+    const {materialA,materialB}=q.params;
+    if(materialA===materialB)return;
+    const next=C.solve({...q.params,materialA:materialB,materialB:materialA});
+    if(!next?.ok)return;
+    if(probeFocus&&!stage?.focusUsable?.(probeFocus,next))dropProbeFocus();
+    const keyboard=document.activeElement===e.swap;
+    change(next);
+    if(keyboard)e.swap.focus({preventScroll:true});
+    if(presented())set(note,'已互换，A '+sel(materialB)+'、B '+sel(materialA)+'。'+readNote(false,false));
+  }
+  e.swap.addEventListener('click',swapMaterials);
   function toggleRun(){
     clockTap=null;
     if(pageAway)return;
@@ -403,6 +433,12 @@
       if(hit.material&&(running||p.ctrlKey||p.metaKey||p.altKey||p.shiftKey)){endDrag();return;}
       if(Number.isFinite(p.buttons)&&p.buttons!==1){endDrag();return;}
       drag.clock={stage,model:q,running,kind:p.pointerType,time:p.timeStamp,lap:hit.lap===true,material:hit.material??null,reference};
+      // A distinct drag is available only on the two optically qualified
+      // material keys. The overview keeps its stationary tap semantics.
+      if(hit.material&&clockFocus?.kind==='material'&&q.params.materialA!==q.params.materialB&&
+         p.isTrusted&&p.buttons===1&&Number.isFinite(p.timeStamp)&&['mouse','touch','pen'].includes(p.pointerType)&&presented()){
+        drag.exchange={focus:clockFocus,to:hit.material==='A'?'B':'A',moving:false,target:null};
+      }
     }
     if(hit.probe){
       if(p.isPrimary!==true||p.buttons!==1||p.ctrlKey||p.altKey||p.metaKey||!Number.isFinite(p.pointerId)||!Number.isFinite(p.timeStamp)){endDrag();return;}
@@ -442,12 +478,33 @@
     }
     return {history,complete};
   }
+  function moveCoupon(p){
+    const c=drag.clock,s=drag.exchange;
+    const packet=probePacket(p,c);
+    if(!packet?.complete||!p.isTrusted||p.shiftKey||packet.history.some(v=>v.shiftKey)||
+       c.stage!==stage||c.model!==q||c.reference!==reference||s.focus!==clockFocus||running||!presented()){
+      endDrag();return true;
+    }
+    const swept=v=>Math.hypot(v.clientX-drag.x,v.clientY-drag.y)>=4;
+    if(!s.moving&&!swept(p)&&!packet.history.some(swept))return false;
+    // Require actual travel while held. A displaced release alone is
+    // neither a tap nor an exchange. Check the first visible mesh again.
+    if(!s.moving&&p.type==='pointerup'){endDrag();return true;}
+    c.time=p.timeStamp;
+    const over=document.elementFromPoint(p.clientX,p.clientY)===canvas&&
+      stage.pickControls(p.clientX,p.clientY).material===s.to?s.to:null;
+    const changed=!s.moving||over!==s.target;
+    s.moving=true;s.target=over;
+    if(changed&&p.type==='pointermove')render();
+    return true;
+  }
   function move(p){
     if(drag?.id!==p.pointerId)return;
     const box=inputBox();
     if(!box||box.some((v,i)=>v!==drag.box[i])){clockTap=null;endDrag();return;}
     const x=p.clientX-drag.x,y=p.clientY-drag.y,probe=drag.probe;
-    if(!Number.isFinite(x+y)){if(drag.bath||probe)endDrag();return;}
+    if(!Number.isFinite(x+y)){if(drag.bath||probe||drag.exchange)endDrag();return;}
+    if(drag.exchange&&moveCoupon(p))return;
     const packet=probe?probePacket(p,drag.probeLease):null,probeHistory=packet?.history;
     let probeValue=null,probeIntent=false;
     if(probe){
@@ -549,11 +606,24 @@
   }
   function endDrag(){
     if(!drag)return;
-    const {id,bath}=drag;drag=null;
+    const {id,bath,exchange}=drag;drag=null;
+    if(exchange?.moving&&shown&&clockFocus&&!document.hidden)render();
     if(bath?.lease){bath.dial.close(bath.lease);if(shown&&!document.hidden)render();}
     try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch(_){}
   }
   canvas.addEventListener('pointermove',move);
+  // Avoid a native fling swallowing the next tap on Start. Only consume
+  // travel that the material drag already owns, never taps or page scroll.
+  canvas.addEventListener('touchmove',ev=>{
+    if(drag?.exchange?.moving&&ev.touches.length===1&&ev.cancelable)ev.preventDefault();
+  },{passive:false});
+  // A touch can capture the canvas without moving keyboard focus to it.
+  document.addEventListener('keydown',ev=>{
+    if(drag?.exchange&&ev.key==='Escape'&&!ev.isComposing&&!ev.defaultPrevented){ev.preventDefault();endDrag();}
+  },true);
+  document.addEventListener('pointerdown',ev=>{
+    if(drag?.exchange&&ev.target!==canvas&&ev.pointerId!==drag.id)endDrag();
+  },true);
   canvas.addEventListener('blur',()=>{clockTap=null;endDrag();});
   globalThis.addEventListener?.('blur',()=>{clockTap=null;if(drag?.probe||drag?.bath||drag?.clock?.lap||drag?.clock?.material||drag?.clockFace)endDrag();});
   for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,p=>{
@@ -585,6 +655,11 @@
       }
       if(c.kind!=null&&p.pointerType!=null&&c.kind!==p.pointerType)return;
       move(p);
+      if(drag?.exchange?.moving){
+        const matched=drag.exchange.target;
+        if(matched)drag.exchange.moving=false; // change() paints both final coupons together.
+        endDrag();if(matched)swapMaterials();return;
+      }
       const commit=name==='pointerup'&&drag?.clock&&
         (p.button===0||p.button==null)&&(!Number.isFinite(p.buttons)||p.buttons===0)&&
         (c.material?stage?.pickControls?.(p.clientX,p.clientY)?.material===c.material:stage?.pickControls?.(p.clientX,p.clientY)[c.lap?'lap':'clock']);

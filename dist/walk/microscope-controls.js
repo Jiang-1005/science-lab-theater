@@ -54,6 +54,8 @@
    }
    for(const [n,b] of opts){const active=String(s.objective===n);if(b.getAttribute('aria-pressed')!==active)b.setAttribute('aria-pressed',active);}
    for(const b of coarse){if(s.objective===40&&d.activeElement===b)opts[2][1].focus({preventScroll:true});b.disabled=s.objective===40;}
+   const prompt=s.error?.field==='specimen'&&s.error.code==='use-low-power-for-exchange'?'先换4×':'调焦位置';
+   if(label.textContent!==prompt)label.textContent=prompt;
    const n=s.z,txt=Number.isFinite(n)?(n>0?'+':'')+n+' μm':'—';if(value.textContent!==txt)value.textContent=txt;
   }
   update();

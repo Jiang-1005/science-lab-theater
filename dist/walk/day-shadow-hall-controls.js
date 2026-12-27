@@ -3,7 +3,7 @@
 'use strict';
 function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayShadowEvidence}={}){
  if(!parent?.ownerDocument||typeof onAction!=='function'||typeof core?.solve!=='function'||typeof evidence?.reading!=='function')return null;
- const d=parent.ownerDocument,fields={},keys=['latitudeDeg','rodCm'],dirty=new Set();
+ const d=parent.ownerDocument,fields={},keys=['latitudeDeg','rodCm','minutes'],dirty=new Set();
  let q=core.solve(core.DEFAULTS),issue=null,looking=false,available=false,returning=false,layoutBlocked=false,focusFrom=null,playReady=false,playing=false;
  const node=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;return e;};
  const button=(txt)=>{const e=node('button','',txt);e.type='button';return e;};
@@ -12,7 +12,7 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
  const clock=node('div','day-shadow-hall-clock'),form=node('form','day-shadow-hall-setup');
  form.id='day-shadow-hall-setup';form.hidden=true;form.setAttribute('novalidate','');
  const label=node('label'),caption=node('span','day-shadow-hall-time-caption','地方真太阳时'),timeText=node('output'),t=node('input');
- t.type='range';[t.min,t.max]=core.LIMITS.minutes.map(String);t.step='5';t.setAttribute('aria-label','地方真太阳时');
+ t.type='range';[t.min,t.max]=core.LIMITS.minutes.map(String);t.step='1';t.setAttribute('aria-label','地方真太阳时');
  caption.append(timeText);label.append(caption,t);clock.append(label);
  const shortcuts=[540,720,900].map(v=>{
    const title=String(v/60).padStart(2,'0')+':00',b=button(title);
@@ -26,21 +26,23 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
  out.id='day-shadow-hall-results';out.setAttribute('role','status');out.setAttribute('aria-atomic','true');out.append(read,scope);
  const apply=button('应用');apply.type='submit';
  const footer=node('div','day-shadow-hall-footer');footer.append(out,actions);
- function write(k){const i=fields[k];const v=String(q.params[k]);if(i.value!==v)i.value=v;dirty.delete(k);}
+ function write(k){const i=fields[k];const v=k==='minutes'?q.timeLabel:String(q.params[k]);if(i.value!==v)i.value=v;dirty.delete(k);}
  function field(k,title,name){
-   const l=node('label'),i=node('input');i.type='number';i.inputMode='numeric';
-   [i.min,i.max]=core.LIMITS[k].map(String);i.step='1';i.setAttribute('aria-label',name);i.setAttribute('data-day-shadow-field',k);fields[k]=i;
+   const l=node('label'),i=node('input');
+   if(k==='minutes'){l.className='day-shadow-hall-exact-time';i.type='time';i.min='08:00';i.max='16:00';i.step='60';}
+   else{i.type='number';i.inputMode='numeric';[i.min,i.max]=core.LIMITS[k].map(String);i.step='1';}
+   i.setAttribute('aria-label',name);i.setAttribute('data-day-shadow-field',k);fields[k]=i;
    i.addEventListener('input',()=>{dirty.add(k);if(issue?.field===k)mark(null);});
    write(k);l.append(node('span','',title),i);return l;
  }
- form.append(field('latitudeDeg','北纬 °','北纬，度'),field('rodCm','杆高 cm','杆高，厘米'),apply);
+ form.append(field('latitudeDeg','北纬 °','北纬，度'),field('rodCm','杆高 cm','杆高，厘米'),field('minutes','真太阳时','地方真太阳时，整分钟'),apply);
  el.append(clock,footer,form);parent.append(el);
  function paint(){
    const p=q.params,r=evidence.reading(q),timeValue=String(p.minutes);
    if(t.value!==timeValue)t.value=timeValue;
    text(timeText,q.timeLabel);t.setAttribute('aria-valuetext',q.timeLabel);
    for(const [b,m] of shortcuts)b.setAttribute('aria-pressed',String(p.minutes===m));
-   conditions.setAttribute('aria-label','条件：北纬 '+p.latitudeDeg+'°，杆高 '+p.rodCm+' 厘米');
+   conditions.setAttribute('aria-label','条件：北纬 '+p.latitudeDeg+'°，杆高 '+p.rodCm+' 厘米，地方真太阳时 '+q.timeLabel);
    text(read,issue?.message||'影长 '+r.length+' cm · '+r.direction);
    text(scope,issue?'':'太阳高度 '+r.altitude+'° · 春分/秋分');
  }
@@ -107,10 +109,11 @@ function build({parent,onAction,onExitFocus,core=g.DayShadowCore,evidence=g.DayS
  conditions.addEventListener('click',()=>{if(playing)onAction('play-stop');toggle(form.hidden,true);});
  for(const type of ['input','change'])t.addEventListener(type,()=>time(t.value));
  form.addEventListener('submit',e=>{
-   e.preventDefault();const next=core.solve({...q.params,latitudeDeg:fields.latitudeDeg.value,rodCm:fields.rodCm.value});
+   e.preventDefault();const parsed=/^(\d{2}):([0-5]\d)$/.exec(fields.minutes.value),minutes=parsed?Number(parsed[1])*60+Number(parsed[2]):NaN;
+   const next=core.solve({...q.params,latitudeDeg:fields.latitudeDeg.value,rodCm:fields.rodCm.value,minutes});
    if(!next.ok){mark(next);fields[next.field]?.focus({preventScroll:true});return;}
-   const {latitudeDeg,rodCm}=next.params;
-   if(keys.some(k=>next.params[k]!==q.params[k]))onAction('conditions',{latitudeDeg,rodCm});
+   const {latitudeDeg,rodCm,minutes:chosen}=next.params;
+   if(keys.some(k=>next.params[k]!==q.params[k]))onAction('conditions',{latitudeDeg,rodCm,minutes:chosen});
    if(keys.some(k=>next.params[k]!==q.params[k])){mark({message:'条件未应用。'});return;}
    toggle(false,true);
  });

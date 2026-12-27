@@ -685,6 +685,167 @@
       if(shadow)shadow.visible=false;
       sizeRenderer(rect);
     }
+    // The spare wheels are the authored wheel's actual solid components
+    // at three known diameters, all on the same centimeter scale. The
+    // sizing bench is independent of the measuring rail and saved clip.
+    let stock=null,stockMode=false,stockReceipt=null,stockTx=null;
+    const stockAssets=new Set(),stockTickets=new WeakMap(),stockRay=new T.Raycaster(),
+      stockGL=renderer.getContext?.(),stockNative=new Map(['drawElements','drawArrays'].map(k=>[k,stockGL?.[k]])),
+      currentWheelParts=[],mountedIdentity=new Map();
+    wheel.traverseVisible(n=>{if(n.isMesh){currentWheelParts.push(n);mountedIdentity.set(n,{g:n.geometry,m:n.material,map:n.material.map});}});
+    const ownStock=x=>{stockAssets.add(x);return x;};
+    function buildStock(){
+      if(stock)return stock;
+      const root=new T.Group();root.name='circle-roll-prepared-wheel-bench';root.position.set(-44,0,0);scene.add(root);
+      const wood=ownStock(new T.MeshStandardMaterial({color:0xd6c4a5,roughness:.65})),
+        satin=ownStock(new T.MeshStandardMaterial({color:0x81998f,roughness:.50,metalness:.20})),
+        silver=ownStock(new T.MeshStandardMaterial({color:0x98b5aa,roughness:.40,metalness:.35})),
+        deep=ownStock(new T.MeshStandardMaterial({color:0x577d73,roughness:.70})),
+        plaqueMat=ownStock(new T.MeshStandardMaterial({color:0xe9e5ce,roughness:.63}));
+      const put=(n,g,m,x,y,z)=>{const o=new T.Mesh(ownStock(g),m);o.name=n;o.position.set(x,y,z);root.add(o);return o;};
+      const block=(n,w,h,d,m,x,y,z)=>put(n,new T.BoxGeometry(w,h,d),m,x,y,z);
+      block('stock-wheel-deck',50,.30,7.8,wood,0,3.20,0);
+      for(const x of [-23,23])for(const z of [-3.45,3.45])
+        block('stock-wheel-grounded-leg',.65,4.009,.65,satin,x,1.0455,z);
+      block('stock-wheel-front-fascia',49,2.75,.26,wood,0,1.675,3.77);
+      for(const z of BEARING_Z)block('stock-wheel-actual-bearing-rail',48,.65,.133,silver,0,3.675,z);
+      const slots=[],parts=new Map(),identity=new Map();
+      for(const [i,d] of [6,10,18].entries()){
+        const r=d/2,x=[-15,-3,14][i],w=d===6?6:7.5,clone=wheel.clone(true);
+        clone.name='stock-wheel-'+d;clone.position.set(x,4+r,0);clone.scale.setScalar(r);
+        clone.userData={stockDiameterCm:d};root.add(clone);
+        const local=[];
+        clone.traverseVisible(n=>{
+          if(n.isMesh){n.name='stock-wheel-'+d+'-'+local.length+'-'+n.name;local.push(n);}
+        });
+        // The two low stops meet the actual raised bearing rails and do not
+        // penetrate the tire, whose lower tangent remains at support height.
+        const y=.19,offset=Math.sqrt(Math.max(0,r*r-(r-2*y)**2))+.22;
+        for(const s of [-1,1])block('stock-wheel-retaining-stop-'+d,.36,.38,1.8,deep,x+s*offset,4+y,0);
+        const plaque=block('stock-wheel-plaque-'+d,w,2.6,.10,plaqueMat,x,1.675,3.95);
+        const c=doc.createElement('canvas');c.width=384;c.height=176;const ctx=c.getContext('2d');
+        if(!ctx)return null;
+        ctx.fillStyle='#f5f1df';ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle='#88a698';ctx.lineWidth=4;ctx.strokeRect(7,7,c.width-14,c.height-14);
+        ctx.font='700 150px '+FONT;ctx.fillStyle='#254b47';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(d+' cm',192,88,352);
+        const map=ownStock(new T.CanvasTexture(c));map.colorSpace=T.SRGBColorSpace;
+        const printed=put('stock-wheel-printed-size-'+d,new T.PlaneGeometry(w,2.6),
+          ownStock(new T.MeshBasicMaterial({map,toneMapped:false})),x,1.675,4.002);
+        const slot=Object.freeze({diameterCm:d,pieces:Object.freeze([...local,plaque,printed]),wheel:clone,plaque,printed});
+        slots.push(slot);
+        for(const n of slot.pieces){parts.set(n,slot);identity.set(n,{g:n.geometry,m:n.material,map:n.material.map});}
+      }
+      root.visible=false;
+      stock={root,slots,parts,identity};return stock;
+    }
+    function orientStock(rect){
+      stock.root.updateMatrixWorld(true);
+      const target=new T.Vector3(-44,11.5,0),dir=new T.Vector3(.015,.14,1).normalize();
+      camera.position.copy(target).addScaledVector(dir,80);camera.up.set(0,1,0);camera.lookAt(target);camera.updateMatrixWorld(true);
+      let ex=0,ey=0;
+      for(const s of stock.slots)for(const n of [s.wheel,s.plaque,s.printed]){
+        const b=new T.Box3().setFromObject(n);
+        for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+          const v=new T.Vector3(x,y,z).applyMatrix4(camera.matrixWorldInverse);ex=Math.max(ex,Math.abs(v.x));ey=Math.max(ey,Math.abs(v.y));
+        }
+      }
+      const aspect=rect.width/rect.height,h=Math.max(ey,ex/aspect)*1.08;
+      camera.left=-h*aspect;camera.right=h*aspect;camera.top=h;camera.bottom=-h;camera.updateProjectionMatrix();
+      if(shadow)shadow.visible=false;sizeRenderer(rect);
+    }
+    function stockStamp(n){
+      const identity=(stockMode?stock.identity:mountedIdentity).get(n),g=n?.geometry,m=n?.material,
+        a=g?.attributes,total=g?.index?.count??a?.position?.count;
+      if(!identity||identity.g!==g||identity.m!==m||identity.map!==m?.map||!g?.isBufferGeometry||
+        !m?.visible||!m.colorWrite||m.transparent||m.opacity!==1||m.wireframe||!m.depthWrite||!m.depthTest||
+        !Number.isSafeInteger(total)||total<=0||total%3||g.drawRange.start!==0||g.drawRange.count<total||
+        !n.layers.test(camera.layers))return null;
+      for(let x=n;x;x=x.parent)if(!x.visible)return null;
+      return {n,g,m,total,index:g.index,iv:g.index?.version,ia:g.index?.array,parent:n.parent,world:n.matrixWorld.clone(),
+        attrs:Object.entries(a).map(([k,v])=>[k,v,v.version,v.array,v.count]),ink:[m.version,m.map,m.map?.version,m.map?.offset?.x,m.side,m.color?.getHex()]};
+    }
+    function sameStock(a){
+      const b=a&&stockStamp(a.n);return !!b&&a.g===b.g&&a.m===b.m&&a.total===b.total&&a.index===b.index&&a.iv===b.iv&&a.ia===b.ia&&a.parent===b.parent&&
+        a.world.equals(b.world)&&a.ink.every((v,i)=>v===b.ink[i])&&a.attrs.length===b.attrs.length&&a.attrs.every((v,i)=>v.every((x,j)=>x===b.attrs[i][j]));
+    }
+    function borrowStock(owner,key,make,expected=null){
+      const old=owner[key],d=Object.getOwnPropertyDescriptor(owner,key);
+      if(typeof old!=='function'||expected&&old!==expected)return null;
+      const token={active:true},fn=make(old,token);
+      try{Object.defineProperty(owner,key,d&&Object.hasOwn(d,'value')?{...d,value:fn}:{value:fn,writable:true,configurable:true,enumerable:d?.enumerable??false});}
+      catch(_){return null;}
+      if(owner[key]!==fn)return null;
+      return ()=>{token.active=false;if(owner[key]!==fn)return false;
+        try{if(d)Object.defineProperty(owner,key,d);else if(!Reflect.deleteProperty(owner,key))return false;return owner[key]===old;}catch(_){return false;}};
+    }
+    function nativeStock(p,invoke,gl,w,h){
+      const restores=[];let valid=gl===stockGL&&!!gl,calls=0,done=0,out;
+      const read=(name,self,args)=>{
+        try{
+          const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[p.ia?.BYTES_PER_ELEMENT],
+            full=p.index?name==='drawElements'&&args.length===4&&args[1]===p.total&&args[2]===type&&args[3]===0:
+              name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===p.total,
+            vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+          return self===gl&&full&&args[0]===gl.TRIANGLES&&sameStock(p)&&renderer.getContext()===gl&&!gl.isContextLost()&&renderer.getRenderTarget()===null&&
+            gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&!gl.isEnabled(gl.SCISSOR_TEST)&&gl.isEnabled(gl.DEPTH_TEST)&&gl.getParameter(gl.DEPTH_WRITEMASK)===true&&
+            vp?.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===w&&vp[3]===h&&mask?.length===4&&Array.from(mask).every(x=>x===true);
+        }catch(_){return false;}
+      };
+      try{
+        if(valid)for(const k of ['drawElements','drawArrays']){
+          const restore=borrowStock(gl,k,(old,token)=>function(...a){
+            if(!token.active)return old.apply(this,a);calls++;const ok=read(k,this,a),result=old.apply(this,a);if(ok)done++;return result;
+          },stockNative.get(k));if(!restore){valid=false;break;}restores.push(restore);
+        }out=invoke();
+      }finally{for(const restore of restores.reverse())if(!restore())valid=false;}
+      return {out,ok:valid&&calls===1&&done===1&&sameStock(p)};
+    }
+    function drawStock(q,gl,rect){
+      stockReceipt=null;const selected=stockMode?[...stock.parts.keys()]:currentWheelParts,
+        target=new Map(selected.map(n=>[n,stockStamp(n)])),drawn=new Map(),world=camera.matrixWorld.clone(),lens=camera.projectionMatrix.clone(),
+        w=canvas.width,h=canvas.height,frame=renderer.info.render.frame;
+      if(gl!==stockGL||!gl){renderer.render(scene,camera);return;}
+      const give=borrowStock(renderer,'renderBufferDirect',(old,token)=>function(c,s,g,m,n,part){
+        const p=target.get(n),invoke=()=>old.apply(this,arguments);
+        if(!token.active||!p||c!==camera||s!==scene||this!==renderer||g!==p.g||m!==p.m||part||!sameStock(p))return invoke();
+        const before=renderer.info.render.calls,a=nativeStock(p,invoke,gl,w,h);
+        if(a.ok&&renderer.info.render.calls===before+1)drawn.set(n,p);
+        return a.out;
+      });
+      let restored=false;try{renderer.render(scene,camera);}finally{restored=give?.()===true;}
+      if(!restored||gl!==renderer.getContext()||gl.isContextLost()||renderer.getRenderTarget()!==null||renderer.info.render.frame<=frame||
+        canvas.width!==w||canvas.height!==h||!sameRect([rect.left,rect.top,rect.width,rect.height],rectNow())||
+        !world.equals(camera.matrixWorld)||!lens.equals(camera.projectionMatrix))return;
+      stockReceipt={q,gl,w,h,frame:renderer.info.render.frame,box:rectNow(),world,lens,drawn,stockMode,
+        buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight]};
+    }
+    function stockCurrent(q){
+      const r=stockReceipt;
+      return !!r&&r.q===q&&apparatus.snapshot===q&&r.stockMode===stockMode&&!dead&&!lost&&!canvas.hidden&&!doc?.hidden&&
+        r.gl===renderer.getContext()&&!r.gl.isContextLost()&&renderer.getRenderTarget()===null&&renderer.info.render.frame===r.frame&&
+        r.w===canvas.width&&r.h===canvas.height&&r.buffer[0]===r.gl.drawingBufferWidth&&r.buffer[1]===r.gl.drawingBufferHeight&&
+        sameRect(r.box,rectNow())&&r.world.equals(camera.matrixWorld)&&r.lens.equals(camera.projectionMatrix);
+    }
+    const completeStock=slot=>slot.pieces.every(n=>stockReceipt?.drawn.has(n)&&sameStock(stockReceipt.drawn.get(n)));
+    function stockReady(q){return stockMode&&stockCurrent(q)&&stock.slots.some(completeStock);}
+    function stockPick(q,x,y){
+      if(!stockReady(q)||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const [l,t,w,h]=stockReceipt.box;if(x<l||x>l+w||y<t||y>t+h)return null;
+      stockRay.setFromCamera(new T.Vector2((x-l)*2/w-1,1-(y-t)*2/h),camera);
+      const solids=[];scene.traverseVisible(n=>{if(n.isMesh&&n.material?.visible!==false)solids.push(n);});
+      const part=stockRay.intersectObjects(solids,false)[0]?.object,slot=stock.parts.get(part);
+      if(!slot||!completeStock(slot))return null;
+      const ticket=Object.freeze({diameterCm:slot.diameterCm});stockTickets.set(ticket,{slot,receipt:stockReceipt});return ticket;
+    }
+    function stockBegin(ticket,before,after){
+      const t=stockTickets.get(ticket);
+      if(stockTx||!t||!stockReady(before)||t.receipt!==stockReceipt||!completeStock(t.slot)||before.angleDeg!==0||!validSnapshot(after)||
+        after.params.diameterCm!==t.slot.diameterCm||after.angleDeg!==0||after.params.mode!==before.params.mode)return null;
+      const tx={before,after};stockTx=tx;stockReceipt=null;
+      const verified=()=>stockTx===tx&&!stockMode&&stockCurrent(after)&&wheel.userData.radiusCm===after.radiusCm&&wheel.scale.x===after.radiusCm&&
+        currentWheelParts.every(n=>stockReceipt.drawn.has(n)&&sameStock(stockReceipt.drawn.get(n)));
+      return Object.freeze({verified,commit(){if(!verified())return false;stockTx=null;stockReceipt=null;return true;},
+        rollback(){if(stockTx!==tx)return false;stockTx=null;stockReceipt=null;return true;}});
+    }
     function render(q,c=FRONT_VIEW,reference=null){
       receipt=null;
       if(dead||lost||renderer.getContext?.()?.isContextLost?.())return false;
@@ -694,9 +855,12 @@
       const r=q.radiusCm,pinned=reference?.reportCm;
       const readRule=(c.readRule==='live'||c.readRule==='saved')&&rect.width>=270&&rect.height>=200,
         fixed=c.wheelGesture;
-      if(readRule)orientRule(rect,c.readRule==='saved'&&referenceClip.visible?pinned:q.travelCm);
-      else if(!fixed||!sameRect(fixed.bounds,rectNow()))orient(rect,c,q);
-      else{
+      stockMode=c.stockMode===true&&q.angleDeg===0&&!readRule&&!fixed;
+      if(stockMode){if(!buildStock())return false;if(stock.root.parent!==scene)scene.add(stock.root);stock.root.visible=true;orientStock(rect);}
+      else if(stock){stock.root.visible=false;stock.root.removeFromParent();}
+      if(!stockMode&&readRule)orientRule(rect,c.readRule==='saved'&&referenceClip.visible?pinned:q.travelCm);
+      else if(!stockMode&&(!fixed||!sameRect(fixed.bounds,rectNow())))orient(rect,c,q);
+      else if(!stockMode){
         if(!fixed.spin){
           camera.position.copy(fixed.cam.position);
           camera.position.x+=fixed.trackDeg*r*DEG;camera.updateMatrixWorld(true);
@@ -705,7 +869,8 @@
       }
       scene.updateMatrixWorld(true);
       const before=renderer.info?.render?.frame,gl=renderer.getContext?.();
-      renderer.render(scene,camera);
+      if(stockMode||stockTx)drawStock(q,gl,rect);else{stockReceipt=null;renderer.render(scene,camera);}
+      if(stockMode){surface=null;drawn=state.ready=false;return !!stockReceipt;}
       const after=canvas.getBoundingClientRect(),report=renderer.info?.render;
       if(lost||renderer.getContext?.()?.isContextLost?.())return false;
       // The computed wheel at a full turn is not proof that its real scene
@@ -732,15 +897,16 @@
       return {x:rect.left+(1+point.x)*rect.width*.5,y:rect.top+(1-point.y)*rect.height*.5,
         visible:Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))<=1};
     }
-    function lose(e){e.preventDefault?.();receipt=null;lost=true;state.contextLost=true;drawn=state.ready=false;}
+    function lose(e){e.preventDefault?.();receipt=null;stockReceipt=null;lost=true;state.contextLost=true;drawn=state.ready=false;}
     function restore(){receipt=null;lost=false;state.contextLost=false;priorSize=null;}
     canvas.addEventListener?.('webglcontextlost',lose);canvas.addEventListener?.('webglcontextrestored',restore);
     function dispose(){
       if(dead)return;receipt=null;dead=true;drawn=state.ready=false;
       canvas.removeEventListener?.('webglcontextlost',lose);canvas.removeEventListener?.('webglcontextrestored',restore);
+      for(const a of stockAssets)a.dispose?.();stockAssets.clear();stock?.root.removeFromParent();stockReceipt=null;stockTx=null;
       apparatus.dispose({detach:false});renderer.dispose?.();
     }
-    return Object.freeze({render,project,observation,beginWheel,wheelAngle,edgePressure,followWheel,gripReady:g=>available(g.bounds),dispose,get stageState(){return Object.freeze({...state,framing:framing?.slice()||null});}});
+    return Object.freeze({render,project,observation,beginWheel,wheelAngle,edgePressure,followWheel,gripReady:g=>available(g.bounds),stockReady,stockPick,stockBegin,dispose,get stageState(){return Object.freeze({...state,framing:framing?.slice()||null});}});
   }
   return Object.freeze({createStage,createApparatus,FRONT_VIEW,CM_PER_WORLD:1});
 });

@@ -7,7 +7,7 @@
   const orderNames=['','单键','双键','三键'],sub='₀₁₂₃₄₅₆₇₈₉';
   const numberText=x=>String(x).replace(/[0-9]/g,s=>sub[Number(s)]);
   let state=C?.initial?.(),answer=state&&C.analyze(state),stage=null,orb=null,camera={...angles},view='orbit',raf=0,focusBefore=null,renderedState=null;
-  let selected=[],records=[],guess=null,checked=false,domains=false,gesture=null,history=[],atomButtons=new Map();
+  let selected=[],records=[],guess=null,checked=false,domains=false,gesture=null,history=[],atomButtons=new Map(),replaceDraft=null,palettePress=null;
   let retainedStage=null,recoveryFrame=0,contextEpoch=0,returnFocus=null;
   // Save the actual immutable builder state, not a new reference specimen.
   const savedGraphs=new Map();
@@ -60,7 +60,7 @@
     if(recoveryFrame){cancelAnimationFrame(recoveryFrame);recoveryFrame=0;}
     // Pause DOM-to-3D projection without discarding the original Three
     // context listeners and objects. A render/create error is not recoverable.
-    stage=null;renderedState=null;gesture=null;orb?.cancel?.();
+    stage=null;renderedState=null;gesture=null;orb?.cancel?.();if(replaceDraft){replaceDraft=null;paintSelection();}
     if(recoverable){if(previous)retainedStage=previous;}
     else{
       (previous??retainedStage)?.destroy?.();retainedStage=null;returnFocus=null;
@@ -134,7 +134,7 @@
     if(!atom(id))return;
     // An explicit valid atom choice supersedes a pending older canvas tap.
     // A completed canvas tap already clears its own gesture before here.
-    gesture=null;
+    gesture=null;replaceDraft=null;
     error();
     selected=selected.includes(id)?selected.filter(x=>x!==id):selected.length>=2?[id]:[...selected,id];
     const b=selectedBond();
@@ -173,10 +173,24 @@
     });
     list.replaceChildren(...entries);
   }
+  function replaceValid(){
+    return !!replaceDraft&&replaceDraft.state===state&&selected.length===1&&selected[0]===replaceDraft.id&&atom(replaceDraft.id)===replaceDraft.atom;
+  }
   function paintSelection(){
+    if(!replaceValid())replaceDraft=null;
+    const one=selected.length===1&&!!atom(selected[0]),replacing=!!replaceDraft,swap=I('replace-atom');
+    swap.hidden=!one;swap.disabled=!one;swap.setAttribute('aria-pressed',String(replacing));note('replace-atom',replacing?'取消换原子':'换原子');
+    const palette=work.querySelector('.atom-palette');
+    if(palette)palette.setAttribute('aria-label',replacing?'替换所选原子（虚拟结构编辑）':'添加原子');
+    for(const btn of document.querySelectorAll('[data-add]')){
+      const k=btn.dataset.add,caption=btn.querySelector('span'),text=replacing?'换为'+elements[k]:elements[k],aria=(replacing?'替换为':'添加')+elements[k]+' '+k;
+      if(caption&&caption.textContent!==text)caption.textContent=text;
+      if(btn.getAttribute('aria-label')!==aria)btn.setAttribute('aria-label',aria);
+      btn.disabled=!replacing&&state.atoms.length>=8;
+    }
     for(const [id,b] of atomButtons)b.setAttribute('aria-pressed',String(selected.includes(id)));
     const b=selectedBond();
-    note('selection',selected.length?'已选 '+selected.map(x=>label(atom(x))).join('、'):'选两个原子可以连键。');
+    note('selection',replacing?'换 '+label(replaceDraft.atom)+'：点上方元素，保留原键':selected.length?'已选 '+selected.map(x=>label(atom(x))).join('、'):'选两个原子可以连键。');
     I('rem-atom').disabled=selected.length!==1;
     I('rem-bond').disabled=!b;
     I('bond').disabled=selected.length!==2;
@@ -187,8 +201,7 @@
     const active=document.activeElement;
     I('empty').hidden=state.atoms.length>0||!stage;
     I('undo').disabled=!history.length;I('clear').disabled=!state.atoms.length;
-    document.querySelectorAll('[data-add]').forEach(b=>{b.disabled=state.atoms.length>=8;});
-    I('domains').disabled=!answer.model?.centers?.some?.(x=>x.lonePairs>0);
+     I('domains').disabled=!answer.model?.centers?.some?.(x=>x.lonePairs>0);
     if(I('domains').disabled)domains=false;
     I('domains').setAttribute('aria-pressed',String(domains));
     syncStore();
@@ -203,15 +216,43 @@
     if(!next?.ok){error(next?.message||'这次不能连接，原有结构未变。');return false;}
     if(next.state===state){error();return true;}
     history=[...history.slice(-95),state];
-    gesture=null;
+    gesture=null;replaceDraft=null;
     state=next.state;answer=C.analyze(state);selected=selected.filter(x=>!!atom(x));syncOrder();error();if(!keepChecked)clearEvidenceFeedback();note('notice',message);paint();return true;
   }
-  for(const b of document.querySelectorAll('[data-add]'))b.addEventListener('click',()=>{
-    const x=b.dataset.add,result=C.addAtom(state,x);
+  I('replace-atom').addEventListener('click',()=>{
+    if(document.hidden||selected.length!==1||!atom(selected[0]))return;
+    gesture=null;error();
+    replaceDraft=replaceValid()?null:{state,id:selected[0],atom:atom(selected[0])};paintSelection();
+  });
+  for(const b of document.querySelectorAll('[data-add]')){
+    b.addEventListener('pointerdown',e=>{
+      palettePress={button:b,draft:replaceDraft,state,id:e.pointerId,valid:e.isPrimary!==false&&e.button===0};
+    });
+    b.addEventListener('pointercancel',e=>{
+      if(palettePress?.button===b&&palettePress.id===e.pointerId)palettePress.valid=false;
+    });
+    b.addEventListener('click',e=>{
+    const oldPress=palettePress;palettePress=null;
+    if(document.hidden)return;
+    // Explicit native pointer clicks keep the action that was visible at
+    // pointerdown; an expired substitution must never become a normal add.
+    // Keyboard/assistive clicks choose the presently labelled action.
+    if(oldPress&&(oldPress.draft||replaceDraft)&&(e.detail>0||['mouse','pen','touch'].includes(e.pointerType))&&
+      (oldPress.button!==b||!oldPress.valid||oldPress.draft!==replaceDraft||oldPress.state!==state||
+       Number.isFinite(e.pointerId)&&oldPress.id!==e.pointerId))return;
+    const x=b.dataset.add;
+    if(replaceDraft){
+      if(document.hidden||!replaceValid()){replaceDraft=null;paintSelection();return;}
+      const old=state,result=C.replaceAtom(state,replaceDraft.id,x);
+      if(accept(result,'已将所选原子换为'+elements[x]+'，保留原有连接。')&&state===old){replaceDraft=null;note('notice','元素未变。');paintSelection();}
+      return;
+    }
+    const result=C.addAtom(state,x);
     if(accept(result,'已添加'+elements[x]+'原子。')&&result.id){
       selected=[result.id];paintSelection();ev();later();
     }
-  });
+    });
+  }
   I('rem-atom').addEventListener('click',()=>{if(selected.length===1)accept(C.removeAtom(state,selected[0]),'已删除原子及与它相连的键。');});
   I('bond').addEventListener('click',()=>{
     if(selected.length!==2)return;
@@ -316,7 +357,7 @@
     });
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){invalidate();return;}
+    if(document.hidden){if(replaceDraft){replaceDraft=null;paintSelection();}invalidate();return;}
     if(stage)later();else{paintFallback();currentReference();}
     syncStore();
   });

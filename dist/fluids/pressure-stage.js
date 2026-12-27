@@ -186,16 +186,16 @@
     const glassRim=mat('#83b3bd','#eafffd',131,{transparent:true,opacity:.72,depthWrite:false,
       envMap:studio,reflectivity:.24,combine:T.MixOperation});
     const gfloor=box(tank,glassFloorW,.20,glassFloorD,acrylic,0,-.100,0,.040);gfloor.name='glass-floor';
-    const panes=[];
+    const panes=[],vesselShell=[];
     for(const s of [-1,1]){
       const side=box(tank,.19,H,D+.34,glassTint,s*(W*.5+.095),H*.5,0,.022);
-      side.name='glass-side-'+s;panes.push({part:side,key:'x',s});
+      side.name='glass-side-'+s;panes.push({part:side,key:'x',s});vesselShell.push(side);
       const end=box(tank,W,H,.19,glassTint,0,H*.5,s*(D*.5+.095),.022);
-      end.name='glass-end-'+s;panes.push({part:end,key:'z',s});
-      const rimZ=box(tank,W+.38,.116,.203,glassRim,0,H-.026,s*(D*.5+.092),.026);rimZ.renderOrder=8;
-      const rimX=box(tank,.203,.116,D+.34,glassRim,s*(W*.5+.093),H-.026,0,.026);rimX.renderOrder=8;
+      end.name='glass-end-'+s;panes.push({part:end,key:'z',s});vesselShell.push(end);
+      const rimZ=box(tank,W+.38,.116,.203,glassRim,0,H-.026,s*(D*.5+.092),.026);rimZ.renderOrder=8;vesselShell.push(rimZ);
+      const rimX=box(tank,.203,.116,D+.34,glassRim,s*(W*.5+.093),H-.026,0,.026);rimX.renderOrder=8;vesselShell.push(rimX);
       for(const t of [-1,1]){
-        box(tank,.135,H+.027,.131,glassRim,s*(W*.5+.155),H*.5,t*(D*.5+.153),.022).renderOrder=8;
+        const corner=box(tank,.135,H+.027,.131,glassRim,s*(W*.5+.155),H*.5,t*(D*.5+.153),.022);corner.renderOrder=8;vesselShell.push(corner);
         box(tank,.52,.08,.40,steel,s*(W*.5+.074),-.067,t*(D*.5+.114),.022);
       }
     }
@@ -215,11 +215,77 @@
     const waterline=group(tank,'waterline');
     const cap=face(waterline,W-.012,D-.012,waterFace,0,0,0,-HALF);
     cap.name='water-surface';cap.renderOrder=5;
-    const line=flat('#408c9e',{transparent:true,opacity:.75,depthWrite:false});
+    const line=flat('#408c9e',{transparent:true,opacity:.75,depthWrite:false}),meniscus=[];
     for(const s of [-1,1]){
-      box(waterline,W-.015,.036,.035,line,0,.009,s*(D*.5-.022)).renderOrder=7;
-      box(waterline,.035,.036,D-.025,line,s*(W*.5-.022),.009,0).renderOrder=7;
+      const a=box(waterline,W-.015,.036,.035,line,0,.009,s*(D*.5-.022));a.renderOrder=7;
+      const b=box(waterline,.035,.036,D-.025,line,s*(W*.5-.022),.009,0);b.renderOrder=7;
+      meniscus.push(a,b);
     }
+    // Virtual alternative vessel: same bottom and depth datum; only the
+    // transverse section narrows upwards. It changes capacity, not the
+    // pressure at any fixed depth. The original rectangular stock, meshes,
+    // material leases and probe locations remain exactly reusable.
+    const taper=.28,wallStock=new Map(vesselShell.map(o=>[o,o.geometry])),
+      meniscusStock=meniscus.map(o=>({o,x:o.position.x,scale:o.scale.x}));
+    let vesselShape='rectangular',taperedWater=null,waterLevelForShape=NaN;
+    const taperedWall=new Map(),factor=(y)=>1-taper*clamp(y/H,0,1);
+    function deformWall(part,stock){
+      // Apply the same continuous physical-space map to every original
+      // closed pane/rim/corner triangle so old shared seams stay together.
+      part.updateMatrix();const matrix=part.matrix,inverse=matrix.clone().invert(),normalMatrix=new T.Matrix3().getNormalMatrix(matrix),
+        inverseNormal=normalMatrix.clone().invert(),geo=keep(stock.clone()),p=geo.attributes.position,n=geo.attributes.normal,
+        v=new T.Vector3(),q=new T.Vector3();
+      for(let i=0;i<p.count;i++){
+        v.fromBufferAttribute(stock.attributes.position,i).applyMatrix4(matrix);
+        const f=factor(v.y),df=v.y>0&&v.y<H?-taper/H:0;
+        q.fromBufferAttribute(stock.attributes.normal,i).applyMatrix3(normalMatrix).normalize();
+        q.set(q.x/f,q.y-df*v.x*q.x/f,q.z).applyMatrix3(inverseNormal).normalize();n.setXYZ(i,q.x,q.y,q.z);
+        v.x*=f;v.applyMatrix4(inverse);p.setXYZ(i,v.x,v.y,v.z);
+      }
+      p.needsUpdate=n.needsUpdate=true;geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
+    }
+    function alternateLiquid(level){
+      if(!taperedWater)taperedWater=keep(verticalWater.clone());
+      const p=taperedWater.attributes.position,n=taperedWater.attributes.normal,
+        P=verticalWater.attributes.position,N=verticalWater.attributes.normal,
+        slope=-taper*level/H,tmp=new T.Vector3();
+      for(let i=0;i<p.count;i++){
+        const x=P.getX(i),y=P.getY(i),f=factor((y+.5)*level),nx=N.getX(i);
+        p.setXYZ(i,x*f,y,P.getZ(i));
+        tmp.set(nx/f,N.getY(i)-slope*x*nx/f,N.getZ(i)).normalize();n.setXYZ(i,tmp.x,tmp.y,tmp.z);
+      }
+      p.needsUpdate=n.needsUpdate=true;taperedWater.computeBoundingBox();taperedWater.computeBoundingSphere();
+      return taperedWater;
+    }
+    function refreshVessel(level){
+      if(vesselShape==='rectangular'){
+        if(farFill.geometry!==verticalWater){farFill.geometry=fill.geometry=verticalWater;cap.scale.x=W-.012;
+          for(const {o,x,scale} of meniscusStock){o.position.x=x;o.scale.x=scale;}}
+        surfaceW=W-.012;
+      }else if(level!==waterLevelForShape){
+        const f=factor(level);farFill.geometry=fill.geometry=alternateLiquid(level);surfaceW=(W-.012)*f;cap.scale.x=surfaceW;
+        for(const {o,x,scale} of meniscusStock){o.position.x=x*f;o.scale.x=scale*f;}
+      }
+      waterLevelForShape=level;
+    }
+    function useVesselShape(next,q,selected){
+      if(!['rectangular','tapered'].includes(next)||!q?.ok)return false;
+      if(next===vesselShape)return true;
+      if(next==='tapered')for(const [o,stock] of wallStock){
+        if(!taperedWall.has(o))taperedWall.set(o,deformWall(o,stock));
+      }
+      for(const [o,stock] of wallStock)o.geometry=next==='tapered'?taperedWall.get(o):stock;
+      vesselShape=next;waterLevelForShape=NaN;surfaceKey='';update(q,selected);return true;
+    }
+    function vesselProfile(level){
+      if(!Number.isFinite(level)||level<0||level>H)return null;
+      const f=vesselShape==='tapered'?factor(level):1;
+      // Gross vessel envelope, before probe displacement. Not the actual
+      // water inventory or a claim that the two shapes hold equal volume.
+      const gross=W*D*level*(vesselShape==='tapered'?(1-taper*level/(2*H)):1);
+      return Object.freeze({shape:vesselShape,level,widthAtSurface:W*f,depth:D,grossVolume:gross});
+    }
+
 
     // Small duplicate faces make the rulers readable from the back without
     // ever swapping the y datum. Style alone distinguishes fixed vs moving 0.
@@ -547,8 +613,8 @@
       for(let n=o;n&&n!==m.arm;n=n.parent)if(n===m.arrow)return;
       surfaceSolids[id].push(o);
     });
-    const surfaceBase=cap.geometry,sectionTol=1e-7,
-      surfaceW=W-.012,surfaceD=D-.012;
+    const surfaceBase=cap.geometry,sectionTol=1e-7,surfaceD=D-.012;
+    let surfaceW=W-.012;
     let surfaceCut=null,surfaceCapacity=0,surfaceKey='';
     const sectionCache=new WeakMap();
     function meshTopology(g){
@@ -672,13 +738,13 @@
       return quads;
     }
     function updateSurface(q){
-      const y=q.params.level,key=[y,...['a','b'].flatMap(id=>[q.probes[id].height,q.probes[id].angle])].join('|');
+      const y=q.params.level,key=[vesselShape,y,...['a','b'].flatMap(id=>[q.probes[id].height,q.probes[id].angle])].join('|');
       if(key===surfaceKey)return;surfaceKey=key;
       // The two probe assemblies never cross the tank centre (their
       // axes are ±4.35 cm apart). Cache each exact half independently:
       // dragging A does not recut unchanged B; a level change recuts both.
       for(const id of ['a','b']){
-        const partKey=[y,q.probes[id].height,q.probes[id].angle].join('|');
+        const partKey=[vesselShape,y,q.probes[id].height,q.probes[id].angle].join('|');
         if(surfaceHalves[id]?.key===partKey)continue;
         things[id].arm.updateMatrixWorld(true);
         const cuts=surfaceSolids[id].map(part=>sectionAt(part,y)).filter(e=>e.length),
@@ -741,7 +807,7 @@
     }
 
     function update(q,selected){
-      const yy=q.params.level;
+      const yy=q.params.level;refreshVessel(yy);
       for(const mesh of [farFill,fill]){mesh.position.y=yy*.5;mesh.scale.y=yy;}
       waterline.position.y=yy;
       fill.userData={level:yy,rho:q.params.rho};
@@ -760,8 +826,71 @@
       scene.userData={level:yy,g:q.params.g,rho:q.params.rho,probeA:q.probes.a,probeB:q.probes.b,selected};
     }
 
-    return {things,height,depth,opaque,gripOwner,sliderOwner,placeProbe,panes,glassTint,glassBack,update};
+    // Only a native owner that explicitly installs comparison samples uses
+    // these representative identification colors. The original independent
+    // experiment retains its original water material at every density.
+    const setSampleTint=rho=>{
+      const swatch=rho===800?['#dbc38b','#c8a064','#e5ce9e','#b28b42']:rho===1200?['#afd0c8','#75aaa0','#b7d8d0','#508b83']:['#84c6d8','#67b5cf','#91cfdc','#408c9e'];
+      [waterFar,waterNear,waterFace,line].forEach((m,i)=>m.color.set(swatch[i]));
+    };
+    return {things,height,depth,opaque,gripOwner,sliderOwner,placeProbe,panes,glassTint,glassBack,update,useVesselShape,vesselProfile,setSampleTint,
+      vesselParts:Object.freeze([...vesselShell,gfloor,farFill,fill,cap,...meniscus]),get vesselShape(){return vesselShape;}};
   }
+  function buildComparisonTray(T,r,document){
+ const root=new T.Group();root.name='comparison-liquid horizontal sample tray';root.position.set(0,-1.9595,9.98);r.add(root);const mats=[],geos=[];
+ const mat=(color,opts={})=>{const m=new T.MeshStandardMaterial({color,roughness:.46,metalness:.13,...opts});mats.push(m);return m;};
+ const ivory=mat('#e6efeb'),steel=mat('#9caeb0',{metalness:.45}),dark=mat('#26464c'),rubber=mat('#25343c',{roughness:.88}),samples=[];
+ function mesh(p,name,g,m,x=0,y=0,z=0){const o=new T.Mesh(g,m);o.name=name;o.position.set(x,y,z);p.add(o);geos.push(g);return o;}
+ function box(p,name,w,h,d,m,x=0,y=0,z=0){return mesh(p,name,new T.BoxGeometry(w,h,d),m,x,y,z);}
+ const base=box(root,'comparison tray seated body',10.0,.14,2.15,ivory,0,.11,0);
+ for(const z of [-.74,.74])for(const x of [-4.30,0,4.30])box(root,'tray non-slip footing',.70,.04,.42,rubber,x,.02,z);
+ for(const z of [-.95,.95])box(root,'tray raised keeper rail',9.84,.14,.19,dark,0,.22,z);
+ for(const x of [-4.92,4.92])box(root,'tray end rim',.14,.14,1.85,steel,x,.22,0);
+ const rhos=[800,1000,1200],colors=['#cfa46b','#74bcd6','#7ca9a0'];
+ for(let i=0;i<3;i++){
+  const x=[-3.25,0,3.25][i],rho=rhos[i],g=new T.Group();g.name='comparison sample '+rho;g.position.x=x;root.add(g);
+  // Two actual concave rubber saddles: a circular relief seats the
+  // horizontal vial without a solid box occupying its lower body.
+  for(const dx of [-.64,.57]){
+    const groove=.3595,y0=.55,top=.44,baseY=.18,half=.48,alpha=Math.asin((top-y0)/groove),shape=new T.Shape();
+    const xL=-groove*Math.cos(alpha),xR=-xL;shape.moveTo(-half,baseY);shape.lineTo(-half,top);shape.lineTo(xL,top);
+    for(let k=0;k<=40;k++){const a=Math.PI-alpha+(Math.PI+2*alpha)*k/40;shape.lineTo(groove*Math.cos(a),y0+groove*Math.sin(a));}
+    shape.lineTo(half,top);shape.lineTo(half,baseY);shape.closePath();
+    const saddle=new T.ExtrudeGeometry(shape,{depth:.27,steps:1,bevelEnabled:false});saddle.translate(0,0,-.135);saddle.rotateY(Math.PI/2);
+    mesh(g,'closed concave rubber vial cradle',saddle,rubber,dx,0,-.26);
+  }
+  const glass=mat('#e7f5fb',{transparent:true,opacity:.32,depthWrite:false,roughness:.13,metalness:0});
+  const profile=[[0,-1.03],[.31,-1.03],[.36,-.93],[.36,.67],[.31,.82],[.24,.91],[.24,1.12],[0,1.12]].map(([x,y])=>new T.Vector2(x,y));
+  const bottle=mesh(g,'real closed horizontal vial',new T.LatheGeometry(profile,48),glass,0,.55,-.26);bottle.rotation.z=-Math.PI/2;
+  // Actual horizontal fluid in the sealed reference sample. The fill
+  // occupies a circular-segment cross-section, with a real flat chord.
+  const R=.29,alpha=Math.asin(.05/R),shape=new T.Shape();for(let k=0;k<=48;k++){const t=Math.PI-alpha+(Math.PI+2*alpha)*k/48,x=R*Math.cos(t),y=R*Math.sin(t);if(k===0)shape.moveTo(x,y);else shape.lineTo(x,y);}shape.closePath();
+  const liquidGeo=new T.ExtrudeGeometry(shape,{depth:1.78,steps:1,bevelEnabled:false});liquidGeo.translate(0,0,-.89);liquidGeo.rotateY(Math.PI/2);
+  const liquid=mesh(g,'actual sample liquid horizontal level',liquidGeo,mat(colors[i],{transparent:true,opacity:.58,depthWrite:false,roughness:.19,metalness:0}),-.10,.55,-.26);
+  const cap=mesh(g,'closed horizontal sample cap',new T.CylinderGeometry(.285,.285,.33,40),dark,1.16,.55,-.26);cap.rotation.z=-Math.PI/2;
+  for(let k=0;k<24;k++){const t=k*Math.PI*2/24,o=box(g,'cap machined grip',.24,.026,.036,steel,1.16,.55+.287*Math.sin(t),-.26+.287*Math.cos(t));o.rotation.x=-t;}
+  // An actual low supported label plaque in each tray bay is readable
+  // without falsely treating the representative liquid hue as density.
+  const glyph=document.createElement('canvas');glyph.width=520;glyph.height=158;const ctx=glyph.getContext('2d');ctx.fillStyle='#e5efeb';ctx.fillRect(0,0,520,158);ctx.strokeStyle='#9eaead';ctx.lineWidth=4;ctx.strokeRect(4,4,512,150);ctx.fillStyle='#173e49';ctx.font='bold 112px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(rho),200,71,350);ctx.font='bold 47px Arial,sans-serif';ctx.fillText('kg/m³',423,83,150);
+  const map=new T.CanvasTexture(glyph);map.colorSpace=T.SRGBColorSpace;const ink=new T.MeshBasicMaterial({map});mats.push(ink);
+  // Seed the ink on the real inclined physical plaque, seated on its heel.
+  const y=.35,z=.61,plate=box(g,'sample density engraved plaque '+rho,2.8,.48,.07,ivory,0,y,z);plate.rotation.x=-.55;
+  const plaqueFace=mesh(plate,'actual sample density ink '+rho,new T.PlaneGeometry(2.68,.43),ink,0,0,.037);
+  for(const dx of [-1.13,1.13])box(g,'label heel seat',.23,.16,.20,steel,dx,.24,.73);
+  const essential=Object.freeze([bottle,cap,liquid,plate,plaqueFace]);
+  samples.push(Object.freeze({rho,group:g,cap,plate,liquid,bottle,essential}));
+ }
+ const handle=box(root,'comparison tray front physical grasp rail',9.40,.17,.13,steel,0,.31,1.00);
+ const selectedMat=mat('#b9dfce',{roughness:.48}),parts=[],owners=new Map();
+ root.traverse(o=>{if(o.isMesh)parts.push(o);});
+ for(const sample of samples)sample.group.traverse(o=>{if(o.isMesh)owners.set(o,sample);});
+ const bounds=new T.Box3();root.updateWorldMatrix(true,true);
+ for(const o of parts){const p=o.geometry.attributes.position,v=new T.Vector3();for(let i=0;i<p.count;i++)bounds.expandByPoint(r.worldToLocal(o.localToWorld(v.fromBufferAttribute(p,i))));}
+ const select=rho=>{for(const sample of samples)sample.plate.material=rho===sample.rho?selectedMat:ivory;};
+ return Object.freeze({root,samples:Object.freeze(samples),base,handle,parts:Object.freeze(parts),bounds,owner:o=>owners.get(o)??null,select,
+   dispose(){root.removeFromParent();geos.forEach(g=>g.dispose());mats.forEach(m=>{m.map?.dispose?.();m.dispose();});}});
+  }
+
   function fitLocalCamera(target,rig,view,w,h,orbit,aimShift){
     const aspect=w/h,aim=[0,9.57,0];
     if(view==='front'||view==='side'){
@@ -804,13 +933,13 @@
   // 2D engraving textures. No hidden renderer, iframe, animation clock,
   // global lights, or read/save authority is created or borrowed here.
   function buildApparatus(T,{parent=null,document:doc=root.document,core=root.PressureCore,
-      orbit=root.BuoyancyOrbit,maxAnisotropy=1}={}){
+      orbit=root.BuoyancyOrbit,maxAnisotropy=1,comparisonSamples=false}={}){
     if(!T?.Group||!doc?.createElement||!core?.solve||!core?.observationKey||!orbit?.pose||
       (parent!==null&&!parent?.isObject3D))return null;
     const rig=new T.Group(),own=new Set();rig.name='pressure apparatus | original dual hydrostatic probes (cm)';
-    let body,current=null,selection=null,disposed=false;
+    let body,sampleTray=null,current=null,selection=null,disposed=false;
     function dispose(){
-      if(disposed)return false;disposed=true;rig.removeFromParent();
+      if(disposed)return false;disposed=true;sampleTray?.dispose();rig.removeFromParent();
       for(const asset of own)asset.dispose?.();
       own.clear();rig.clear();return true;
     }
@@ -841,7 +970,13 @@
       const q=core.solve(raw.ok===true?raw.params:raw);if(!q?.ok)return false;
       const key=core.observationKey(q.params);
       if(!current||key!==core.observationKey(current.params)||selected!==selection)body.update(q,selected);
+      if(sampleTray){sampleTray.select(q.params.rho);body.setSampleTint(q.params.rho);}
       current=q;selection=selected;rig.updateWorldMatrix(true,true);return true;
+    }
+    // Geometry only: any UI owner must still authorize the exact fresh draw.
+    function setVesselShape(shape){
+      if(disposed||!current||!scaleNow()||!body.useVesselShape(shape,current,selection))return false;
+      rig.updateWorldMatrix(true,true);return true;
     }
     // Pose an *owner-provided* free-standing orthographic inspection camera
     // to the original rig's framing. The camera is not stored, added, drawn
@@ -862,13 +997,36 @@
       camera.near=.01*k;camera.far=130*k;camera.zoom=1;camera.updateMatrixWorld(true);camera.updateProjectionMatrix();
       return true;
     }
+    // Same actual orthographic eye, same rig and scene; a temporary close
+    // crop of the real sample tray. No independent renderer, fake image or
+    // overlay target. Original full-orbit camera stays owned by the hall.
+    function poseSampleNear(camera,view={},w,h){
+      if(!sampleTray||disposed||!current||!camera?.isOrthographicCamera||camera.parent||![w,h].every(Number.isFinite)||w<30||h<30||!shown(rig))return false;
+      const k=scaleNow();if(!k)return false;
+      const aim=sampleTray.bounds.getCenter(V()),pose=orbit.pose(view,aim.toArray(),76/3);
+      camera.position.set(...pose.position);camera.up.set(...pose.up);camera.lookAt(aim);camera.updateMatrixWorld(true);
+      // The tray shell is immutable. Conservatively frame its exact
+      // rig-local bounds once rather than traversing every mesh each frame.
+      const b=new T.Box2(),z=sampleTray.bounds;for(const x of [z.min.x,z.max.x])for(const y of [z.min.y,z.max.y])for(const q of [z.min.z,z.max.z]){const v=V(x,y,q).applyMatrix4(camera.matrixWorldInverse);b.expandByPoint(new T.Vector2(v.x,v.y));}
+      const centre=b.getCenter(new T.Vector2()),size=b.getSize(new T.Vector2()),m=camera.matrixWorldInverse.elements;
+      shift.set(m[0]*centre.x+m[1]*centre.y,m[4]*centre.x+m[5]*centre.y,m[8]*centre.x+m[9]*centre.y);
+      camera.position.add(shift).applyMatrix4(rig.matrixWorld);sceneQ.setFromRotationMatrix(localAxes.extractRotation(rig.matrixWorld));
+      camera.quaternion.premultiply(sceneQ);camera.up.applyQuaternion(sceneQ);
+      const unit=Math.max((size.x+.46)/w,(size.y+.46)/h)*k;camera.left=-w*unit/2;camera.right=w*unit/2;camera.top=h*unit/2;camera.bottom=-h*unit/2;
+      camera.near=.01*k;camera.far=130*k;camera.zoom=1;camera.updateMatrixWorld(true);camera.updateProjectionMatrix();return true;
+    }
     // Pane sorting follows the actual outside camera, in instrument space.
     function faceCamera(camera){
       if(disposed||!current||!camera?.isCamera||!shown(rig)||!scaleNow())return false;
       camera.updateWorldMatrix(true,false);camera.getWorldPosition(eyeLocal);
       eyeLocal.applyMatrix4(inverse.copy(rig.matrixWorld).invert());
       if(!eyeLocal.toArray().every(Number.isFinite))return false;
-      for(const p of body.panes){const front=Math.sign(eyeLocal[p.key])===p.s;
+      const view=body.vesselShape==='tapered'&&camera.isOrthographicCamera?camera.getWorldDirection(V()).transformDirection(inverse).negate():null;
+      for(const p of body.panes){let front=Math.sign(eyeLocal[p.key])===p.s;
+        if(body.vesselShape==='tapered'&&p.key==='x'){
+          const edge=W/2+.19,slope=.28*edge/H;
+          front=view?p.s*view.x+slope*view.y>0:p.s*eyeLocal.x+slope*eyeLocal.y>edge;
+        }
         p.part.renderOrder=front?6:1;p.part.material=front?body.glassTint:body.glassBack;}
       return true;
     }
@@ -938,6 +1096,61 @@
       w.traverseVisible(o=>{if(o.isMesh&&o.layers.test(c.layers)&&[].concat(o.material||[]).some(controlSolid)&&controlView.intersectsObject(o))blockers.push(o);});
       return controlRay.intersectObjects(blockers,false).find(h=>controlSolid(materialAt(h))&&screenOf(h.point,c,b))??null;
     }
+    // Return only the actual solid first hit. The hall still owns all
+    // camera/frame authorization, pointer capture, tap and sample commit.
+    function sampleAt(camera,world,box,x,y){
+      if(!sampleTray||disposed||!current||!camera?.isOrthographicCamera||!world?.isScene||!under(rig,world)||!shown(rig)||!scaleNow())return null;
+      if(!validBox(box)||![x,y].every(Number.isFinite))return null;
+      const edge=sampleTray.bounds,area=new T.Box2();
+      // Exact projected conservative local bounds only reject distant
+      // points. Actual authority remains the same current first-solid ray.
+      rig.updateWorldMatrix(true,false);camera.updateWorldMatrix(true,false);
+      let complete=true;
+      for(const a of [edge.min.x,edge.max.x])for(const b of [edge.min.y,edge.max.y])for(const c of [edge.min.z,edge.max.z]){
+        const v=rig.localToWorld(V(a,b,c)).project(camera);if(!v.toArray().every(Number.isFinite)||Math.abs(v.z)>=1){complete=false;continue;}
+        area.expandByPoint(new T.Vector2(box.left+(v.x+1)*box.width*.5,box.top+(1-v.y)*box.height*.5));
+      }
+      if(complete&&(x<area.min.x||x>area.max.x||y<area.min.y||y>area.max.y))return null;
+      const direct=firstShared(camera,world,box,x,y),own=h=>!!h&&under(h.object,sampleTray.root);
+      if(own(direct)){const sample=sampleTray.owner(direct.object);return Object.freeze({part:direct.object,sample,rho:sample?.rho??null,x,y});}
+      // The separate accessible density-row entry makes opening a thin
+      // physical tray possible without enlarging a hit region through a
+      // neighbouring instrument or supporting bench. No offset rays.
+      return null;
+    }
+    // A teaching sample may be physically reachable from its unprinted
+    // back, but that does not make its density identifiable. Authorize a
+    // visible numeral only on the real current label, with front-facing
+    // physical geometry, enough projected size and the true first rays.
+    function sampleIdentity(camera,world,box,sample){
+      if(!sampleTray?.samples.includes(sample)||disposed||!current||!camera?.isOrthographicCamera||!world?.isScene||
+        !under(rig,world)||!shown(rig)||!validBox(box)||!scaleNow())return null;
+      const ink=sample.essential[4],geo=ink?.geometry,mat=ink?.material;
+      if(!ink?.isMesh||!geo?.attributes?.position?.count||!mat?.map||!shown(ink)||!controlSolid(mat))return null;
+      world.updateMatrixWorld(true);camera.updateWorldMatrix(true,false);
+      const normal=V(0,0,1).transformDirection(ink.matrixWorld),toward=camera.getWorldDirection(V()).negate();
+      if(normal.dot(toward)<.35)return null;
+      geo.computeBoundingBox();const z=geo.boundingBox;if(!z||!z.min.toArray().every(Number.isFinite)||!z.max.toArray().every(Number.isFinite))return null;
+      const point=(x,y)=>screenOf(ink.localToWorld(V(z.min.x+(z.max.x-z.min.x)*x,z.min.y+(z.max.y-z.min.y)*y,0)),camera,box),
+        corners=[[0,0],[1,0],[1,1],[0,1]].map(p=>point(...p));
+      if(corners.some(x=>!x))return null;
+      const [a,b,c]=corners,w=Math.hypot(b.x-a.x,b.y-a.y),h=Math.hypot(c.x-b.x,c.y-b.y),
+        area=Math.abs((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x));
+      if(w<36||h<10||area<340)return null;
+      // All rays in this operation share one exact, immutable current
+      // scene/camera candidate list. No reuse across draws or gestures.
+      controlRay.layers.mask=camera.layers.mask;controlRay.near=0;controlRay.far=Infinity;
+      controlView.setFromProjectionMatrix(controlMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));const blockers=[];
+      world.traverseVisible(o=>{if(o.isMesh&&o.layers.test(camera.layers)&&[].concat(o.material||[]).some(controlSolid)&&controlView.intersectsObject(o))blockers.push(o);});
+      const points=[];
+      for(const x of [.18,.38,.57])for(const y of [.30,.70]){
+        const p=point(x,y);if(!p)return null;
+        controlRay.setFromCamera(controlNdc.set(2*(p.x-box.left)/box.width-1,1-2*(p.y-box.top)/box.height),camera);
+        const h=controlRay.intersectObjects(blockers,false).find(v=>controlSolid(materialAt(v))&&screenOf(v.point,camera,box));
+        if(h?.object!==ink)return null;points.push(p);
+      }
+      return Object.freeze({ink,points:Object.freeze([...corners,...points]),width:w,height:h,area});
+    }
     function beginSharedControl(camera,world,box,x,y){
       if(disposed||!current||!camera?.isOrthographicCamera||!world?.isScene||!under(rig,world)||!shown(rig)||!scaleNow()||!validBox(box))return null;
       const b=Object.freeze({left:box.left,top:box.top,width:box.width,height:box.height});
@@ -1001,6 +1214,7 @@
 
     try{
       body=makeInstrument(T,rig,doc,Math.min(8,Math.max(1,finite(maxAnisotropy,1))),own);
+      if(comparisonSamples===true)sampleTray=buildComparisonTray(T,rig,doc);
       for(const end of ['front','rear'])for(const id of ['a','b'])
         meters[end+id]=rig.getObjectByName('lcd-'+(end==='rear'?'rear-':'')+id);
       controls=Object.freeze(body.opaque.filter(o=>purpose(o)));
@@ -1008,7 +1222,9 @@
       if(!applySolution(core.defaults)){dispose();return null;}
     }catch(error){dispose();throw error;}
     return Object.freeze({root:rig,applySolution,poseNear,faceCamera,inspectMeters,beginSharedControl,controlParts:controls,dispose,
-      get solution(){return current;},get disposed(){return disposed;}});
+      setVesselShape,vesselParts:body.vesselParts,vesselProfile:()=>current?body.vesselProfile(current.params.level):null,
+      sampleTray,poseSampleNear,sampleAt,sampleIdentity,
+      get vesselShape(){return body.vesselShape;},get solution(){return current;},get disposed(){return disposed;}});
   }
 
   function create(canvas){

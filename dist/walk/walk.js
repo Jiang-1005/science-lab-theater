@@ -23,7 +23,7 @@ class HeldWalkKeys {
  has(key){return this.#owners.has(key);}
 }
 const keys=new HeldWalkKeys();
-let hall='',prevFocus=null,currentLab=null,frame=null,renderer=null,camera=null,campus=null,scene=null,landmark=null;
+let hall='',prevFocus=null,currentLab=null,frame=null,renderer=null,camera=null,campus=null,scene=null,landmark=null,mathRadiusVisit=null;
 let pos={x:0,z:8},yaw=0,pitch=0,drag=null,near=null,last=null,path=[],routeMark=null,ray=null,ground=null,destination=null;
 const roomMap=new Map();
 let physicalRoom=null,roomTransit=false,screenDrag=null,lastGrabProbe=0;
@@ -329,7 +329,7 @@ let massAdapter=null,massPhysicalSlots=null,massTicket=null,massPending=null,mas
 let leftPorcelainGate=null,leftPorcelain=null,leftAcetateUI=null,leftRateUI=null,leftRateFocus=null,leftSaltUI=null;
 let physicsBuoyancy=null,physicsAccelerationMount=null,physicsAccelerationHall=null,physicsPendulumMount=null,physicsPendulumHall=null,physicsInclineMount=null,physicsInclineHall=null,physicsSoundMount=null,physicsSoundHall=null,physicsCollisionHall=null;
 let biologyLeaf=null;
-let biologyCell=null;
+let biologyCell=null,biologyCirculation=null;
 let microscopeInspection=null,microscopeNear=null;
 let reliabilityMount=null,reliabilityHall=null;
 let moonHall=null;
@@ -1108,10 +1108,70 @@ function forceDraw(t){
  return true;
 }
 const heatInspection=(r=physicalRoom)=>r&&heatViewport?.station===r?heatViewport.input:null;
-function cancelHeatInspection(r=physicalRoom){if(heatInspection(r)?.cancel()){keys.clear();last=null;}}
+function cancelHeatInspection(r=physicalRoom){if(heatInspection(r)?.cancel()){retireHeatEnds();keys.clear();last=null;}}
 // Only a successfully presented, unchanged, original close-view frame may turn
 // the thermostat. An already-running or previously heated trial is never cleared here.
 let bathDialDraw=null,bathObservationPageActive=true;
+// End material selection only opens the actual existing material selector.
+// An end observation must be actually submitted; no new scientific authority.
+let heatEndsRequest=null,heatEndsDraw=null,heatEndsPage=true;
+function retireHeatEnds(){heatEndsRequest=heatEndsDraw=null;}
+addEventListener('pagehide',()=>{heatEndsPage=false;retireHeatEnds();});addEventListener('pageshow',()=>{heatEndsPage=true;retireHeatEnds();});
+addEventListener('blur',retireHeatEnds);document.addEventListener('visibilitychange',()=>{if(document.hidden)retireHeatEnds();});
+function heatEndsScope(r,view){const s=r?.session?.getState(),h=heatInspection(r);return heatEndsPage&&document.hasFocus?.()!==false&&r===heatHallStation&&r===physicalRoom&&closeToBench()&&h?.active()&&h.endAvailable()&&h.endCamera()===view&&view?.isOrthographicCamera&&!!s&&!s.running&&!s.error&&
+ r.controls?.element?.hidden===false&&r.controls.element.getAttribute('data-heat-panel')==='closed'&&!roomTransit&&!path.length&&!drag&&!screenDrag&&!inspectionRoom&&!busy()&&!document.hidden&&!$('destinations').open&&worldVisible(r.stage?.root);}
+function requestHeatEnds(r){const h=heatInspection(r),view=h?.endCamera();if(h?.endsActive()){retireHeatEnds();return h.toggleEnds(false);}
+ const s=forceReadSurface(renderer),layout=heatRecordBoxes(r),state=r.session.getState(),prior=bathDialDraw;
+ if(!heatEndsScope(r,view)||heatEndsRequest||!s||!layout||!prior||prior.r!==r||prior.view!==view||prior.state!==state||prior.gl!==s.gl||!prior.cam.equals(view.matrixWorld)||!prior.lens.equals(view.projectionMatrix)||prior.key!==bathDrawKey())return false;
+ heatEndsRequest={r,view,s,layout,state,cam:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};return true;}
+function heatEndSurface(r,view){const T=window.THREE,root0=r.stage.root,layout=heatRecordBoxes(r),s=forceReadSurface(renderer);if(!T||!layout||!s||scene.getObjectById(root0.id)!==root0)return null;
+ const targets=[],groups={},eye=view,fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse));
+ for(const id of ['A','B']){const m=root0.getObjectByName('heat-rail-metal-'+id),label=root0.getObjectByName('heat-rail-letter-'+id),parts=[m,label];
+  root0.traverse(n=>{if(new RegExp('^heat-rail-thermal-(?:top|under|side-(?:near|far))-'+id+'$').test(n.name)&&worldVisible(n)&&(!n.frustumCulled||fr.intersectsObject(n)))parts.push(n);});
+  if(!m?.isMesh||!label?.isMesh||!worldVisible(m)||!worldVisible(label)||!fr.intersectsObject(m)||!fr.intersectsObject(label))return null;groups[id]={m,label,parts};targets.push(...parts);}
+ const {v,boxes}=layout,V=(...a)=>new T.Vector3(...a),ray=new T.Raycaster();
+ const clear=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>v.left+3&&x<v.left+v.width-3&&y>v.top+3&&y<v.top+v.height-3&&!boxes.some(b=>b.width>0&&b.height>0&&x>=b.left&&x<=b.left+b.width&&y>=b.top&&y<=b.top+b.height)&&[canvas,root].includes(document.elementFromPoint?.(x,y));
+ const solid=h=>{const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;return o.isMesh&&worldVisible(o)&&m?.visible!==false&&m?.depthWrite!==false&&m?.depthTest!==false&&m?.colorWrite!==false&&m?.transparent!==true&&(m?.opacity??0)>=.999;};
+ const cast=(x,y)=>{if(!clear(x,y))return [];ray.layers.mask=eye.layers.mask;ray.setFromCamera(new T.Vector2((x-v.left)*2/v.width-1,1-(y-v.top)*2/v.height),eye);ray.near=eye.near;ray.far=eye.far;return ray.intersectObject(scene,true).filter(solid);};
+ const project=p=>{const q=p.project(eye);return Math.abs(q.z)<1?[v.left+(q.x+1)*v.width/2,v.top+(1-q.y)*v.height/2]:null;};
+ function identity(id,minSize=0){const {label}=groups[id],b=label.geometry.boundingBox||((label.geometry.computeBoundingBox(),label.geometry.boundingBox)),corners=[];
+  for(const x of[b.min.x,b.max.x])for(const y of[b.min.y,b.max.y]){const f=project(label.localToWorld(V(x,y,b.max.z)));if(!f)return false;corners.push(f);}
+  const width=Math.max(...corners.map(p=>p[0]))-Math.min(...corners.map(p=>p[0])),height=Math.max(...corners.map(p=>p[1]))-Math.min(...corners.map(p=>p[1]));if(width<minSize||height<minSize)return false;
+  return [.5,.26,.74].some(x=>[.5,.26,.74].some(y=>{const p=project(label.localToWorld(V(b.min.x+(b.max.x-b.min.x)*x,b.min.y+(b.max.y-b.min.y)*y,b.max.z)));return p&&cast(...p)[0]?.object===label;}));}
+ function owner(x,y){const hits=cast(x,y),first=hits[0]?.object,name=first?.name||'',m=/^heat-rail-(?:metal|thermal-(?:top|under|side-(?:near|far)))-([AB])$/.exec(name);if(!m)return null;const id=m[1],group=groups[id],stock=hits.find(k=>!k.object.name.startsWith('heat-rail-thermal-'));if(!group.parts.includes(first)||stock?.object!==group.m)return null;const q=stock.point.clone().applyMatrix4(group.m.matrixWorld.clone().invert());group.m.geometry.computeBoundingBox();if(q.x<group.m.geometry.boundingBox.max.x-1.5-1e-7)return null;return id;}
+ return {targets,identity,owner,layout,s};}
+function heatEndPrimitiveWatch(parts,display,origin,eye,s){
+ const gl=s.gl,W=gl.drawingBufferWidth,H=gl.drawingBufferHeight,pins=new Map(),world=eye.matrixWorld.clone(),lens=eye.projectionMatrix.clone();
+ for(const n of parts){const g=n.geometry,m=n.material,p=g?.attributes?.position,i=g?.index,total=i?.count??p?.count;if(!p||Array.isArray(m)||m?.visible===false||m.colorWrite===false||m.depthTest===false||!Number.isSafeInteger(total)||total<3||total%3||g.drawRange.start!==0||g.drawRange.count<total)return null;
+  pins.set(n,{n,g,m,p,i,pa:p.array,ia:i?.array,pv:p.version,iv:i?.version,total,world:n.matrixWorld.clone(),side:m.side,map:m.map,mv:m.map?.version,depthWrite:m.depthWrite,wanted:m.transparent&&m.side===window.THREE.DoubleSide&&!m.forceSinglePass?2:1,seen:[]});}
+ let bad=false,closed=false;
+ const same=()=>world.equals(eye.matrixWorld)&&lens.equals(eye.projectionMatrix)&&display===renderer&&origin===scene&&display.getContext?.()===gl&&gl.isContextLost?.()===false&&display.getRenderTarget?.()===null&&display.getScissorTest?.()!==true&&
+  [...pins.values()].every(p=>worldVisible(p.n)&&p.n.geometry===p.g&&p.n.material===p.m&&p.m.side===p.side&&p.m.map===p.map&&p.m.map?.version===p.mv&&p.m.depthWrite===p.depthWrite&&p.m.visible!==false&&p.m.colorWrite!==false&&p.m.depthTest!==false&&p.g.drawRange.start===0&&p.g.drawRange.count>=p.total&&p.g.attributes.position===p.p&&p.p.array===p.pa&&p.p.version===p.pv&&p.g.index===p.i&&p.i?.array===p.ia&&p.i?.version===p.iv&&p.world.equals(p.n.matrixWorld));
+ function borrow(o,k,make){const old=o[k],desc=Object.getOwnPropertyDescriptor(o,k);if(typeof old!=='function')return null;const w=make(old);try{o[k]=w;}catch(_){return null;}if(o[k]!==w)return null;return ()=>{if(o[k]!==w)return false;try{if(desc)Object.defineProperty(o,k,desc);else delete o[k];return o[k]===old;}catch(_){return false;}};}
+ function primitive(p,invoke){let calls=0,ends=0,ok=true;const undo=[],side=p.m.side;try{for(const name of ['drawArrays','drawElements']){const b=borrow(gl,name,old=>function(...a){calls++;try{const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[p.i?.array.BYTES_PER_ELEMENT],vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK),full=p.i?name==='drawElements'&&a.length===4&&a[1]===p.total&&a[2]===type&&type!==undefined&&a[3]===0:name==='drawArrays'&&a.length===3&&a[1]===0&&a[2]===p.total;
+   if(this!==gl||display.getContext?.()!==gl||gl.isContextLost?.()!==false||display.getRenderTarget?.()!==null||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isEnabled(gl.SCISSOR_TEST)||a[0]!==gl.TRIANGLES||!full||!vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==W||vp[3]!==H||!mask||mask.length!==4||!Array.from(mask).every(x=>x===true))ok=false;
+  }catch(_){ok=false;}const v=Reflect.apply(old,this,a);ends++;return v;});if(!b){ok=false;break;}undo.push(b);}
+  const before=display.info.render.calls,result=invoke();if(!ok||calls!==1||ends!==1||display.info.render.calls!==before+1)bad=true;else p.seen.push(side);return result;
+ }finally{for(const f of undo.reverse())if(!f())bad=true;}}
+ const restore=borrow(display,'renderBufferDirect',old=>function(c,o,g,m,n,group){const p=pins.get(n),invoke=()=>Reflect.apply(old,this,[c,o,g,m,n,group]);if(!p)return invoke();if(this!==display||o!==origin||c!==eye||g!==p.g||m!==p.m||group||!p.world.equals(n.matrixWorld)||!world.equals(c.matrixWorld)||!lens.equals(c.projectionMatrix)){bad=true;return invoke();}return primitive(p,invoke);});
+ if(!restore)return null;return {finish(drawn){if(closed)return null;closed=true;if(!restore())bad=true;if(!drawn||bad||!same()||display.info.render.frame!==s.frame+1)return null;for(const p of pins.values())if(p.seen.length!==p.wanted||p.wanted===2&&!(p.seen.includes(window.THREE.FrontSide)&&p.seen.includes(window.THREE.BackSide)))return null;return {valid:()=>same()&&display.info.render.frame===s.frame+1,parts:pins.size};}};
+}
+function prepareHeatEnds(r,view){const h=heatInspection(r),p=heatEndsRequest;heatEndsDraw=null;
+ if(!heatEndsScope(r,view)||(!p&&!h.endsActive())){heatEndsRequest=null;return null;}
+ const state=r.session.getState(),m=heatEndSurface(r,view);if(!m||p&&(p.r!==r||p.state!==state||p.view!==view||p.s.gl!==m.s.gl||p.s.layout!==m.s.layout||p.layout.key!==m.layout.key||!p.cam.equals(view.matrixWorld)||!p.lens.equals(view.projectionMatrix))){heatEndsRequest=null;return null;}
+ let w;try{w=heatEndPrimitiveWatch(m.targets,renderer,scene,view,m.s);}catch(_){}if(!w){heatEndsRequest=null;return null;}return {r,view,m,state,p,w,cam:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};}
+function finishHeatEnds(t,drawn){if(!t)return;let w=null;try{w=t.w.finish(drawn);}catch(_){}const s=forceReadSurface(renderer),h=heatInspection(t.r),ok=w&&s&&heatEndsScope(t.r,t.view)&&t.state===t.r.session.getState()&&s.gl===t.m.s.gl&&s.layout===t.m.s.layout&&s.frame===t.m.s.frame+1&&heatRecordBoxes(t.r)?.key===t.m.layout.key&&w.valid();
+ if(t.p){const p=heatEndsRequest;heatEndsRequest=null;if(ok&&p===t.p&&t.m.identity('A')&&t.m.identity('B'))h.toggleEnds(true);return;}
+ if(ok&&h.endsActive())heatEndsDraw={...t,witness:w,s};}
+function prepareEndSelection(station,event,view){const t=heatEndsDraw,id=event.pointerId,type=event.pointerType,px=event.clientX,py=event.clientY,started=event.timeStamp,slop=type==='touch'?8:5;
+ const current=()=>{const d=heatEndsDraw,s=forceReadSurface(renderer);return d&&t&&d.r===station&&d.state===t.state&&d.state===station.session.getState()&&d.view===view&&d.cam.equals(t.cam)&&d.lens.equals(t.lens)&&d.m.layout.key===t.m.layout.key&&d.m.layout.key===heatRecordBoxes(station)?.key&&s&&d.s.gl===s.gl&&d.s.layout===s.layout&&d.s.frame===s.frame&&d.witness.valid()&&heatEndsScope(station,view)&&heatInspection(station)?.endsActive()&&root.hasPointerCapture?.(id)?d:null;};
+ const d=current(),lane=d?.m.owner(px,py);if(!lane||!d.m.identity(lane,18)||!d.m.identity(lane==='A'?'B':'A',18)||!Number.isFinite(started))return null;
+ let live=true,last=started;function cancel(){live=false;}
+ function point(e,release){if(!live||!current()||e.pointerId!==id||e.pointerType!==type||e.isPrimary!==true||e.buttons!==(release?0:1)||(release?e.button!==0:e.button!==-1&&e.button!==0)||!Number.isFinite(e.timeStamp)||e.timeStamp<last||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)){cancel();return false;}last=e.timeStamp;
+  if(Math.hypot(e.clientX-px,e.clientY-py)>slop){cancel();return release?false:'orbit';}if(last-started>450){cancel();return false;}return true;}
+ function path(e,release){let rows;try{rows=e.getCoalescedEvents?.()??[];}catch(_){cancel();return false;}if(!Array.isArray(rows)){cancel();return false;}for(const p of rows){const z=point(p,false);if(z!==true)return z;}return point(e,release);}
+ return {exclusive:true,endSelect:true,at:()=>last,move:e=>path(e,false),finish(e){const ok=path(e,true),d=current();cancel();if(ok===true&&d?.m.owner(e.clientX,e.clientY)===lane&&d.m.identity(lane,18)&&station===physicalRoom){retireHeatEnds();heatInspection(station)?.toggleEnds(false);station.controls.openMaterial?.(lane);}},cancel};}
+
 // A paused warm reading never gets a new observation ticket between
 // pagehide and the next pageshow plus actual committed heat view.
 addEventListener('pagehide',()=>{bathObservationPageActive=false;if(bathDialDraw?.write===false)bathDialDraw=null;});
@@ -1338,8 +1398,8 @@ function installHeatViewport(link,prepareProbe){
  function prepareOwnedProbe(opts){
   const revision=trialRevision,probe=prepareProbe(opts);
   if(!probe)return null;
-  const wrapped={exclusive:probe.exclusive===true,at:probe.at,
-   move(e){if(revision===trialRevision)probe.move(e);else wrapped.cancel();},
+  const wrapped={exclusive:probe.exclusive===true,endSelect:probe.endSelect===true,at:probe.at,
+   move(e){if(revision===trialRevision)return probe.move(e);else wrapped.cancel();},
    finish(e){if(exclusive===wrapped)exclusive=null;if(revision===trialRevision)probe.finish(e);else probe.cancel();},
    cancel(){if(exclusive===wrapped)exclusive=null;probe.cancel();}};
   if(wrapped.exclusive)exclusive=wrapped;
@@ -1358,6 +1418,7 @@ function installHeatViewport(link,prepareProbe){
 function prepareHeatProbe(station,mount,{event,camera:drawCamera,rect}){
  const T=window.THREE,state=station.session?.getState();
  if(!state?.params||physicalRoom!==station||!closeToBench())return null;
+ if(heatInspection(station)?.endsActive())return prepareEndSelection(station,event,drawCamera);
  const pointer=new T.Raycaster();
  const px=event.clientX,py=event.clientY,slop=event.pointerType==='touch'?8:5;
  const at=(x,y)=>{
@@ -1956,6 +2017,21 @@ function clearFrontRecords(r){
     document.hidden||!r.controls?.recordHistoryOpen?.()||!r.frontRecords)return false;
  r.frontRecords.clear();r.frontRecordProof=null;syncFrontRecords(r,false);return true;
 }
+function recallFrontRecord(r,row){
+ if(!r?.frontRecords||r!==physicalRoom||!closeToBench()||inspectionRoom||roomTransit||path.length||busy()||drag||screenDrag||
+    document.hidden||document.hasFocus?.()===false||opticalBenchImageOnCanvas||!r.controls?.recordRecallAllowed?.(row)||
+    !r.frontRecords.getRows().includes(row)||typeof r.session?.restoreRecord!=='function')return false;
+ // This is the ordinary installed bench's existing current-frame authority,
+ // not a fresh near-view or a new authorization to record the old data.
+ const d=frontLiftDraw,s=forceReadSurface(renderer),before=r.session.getState();
+ if(!d||d.recall?.shown!==true||!s||d.r!==r||d.near||d.view!==camera||d.state!==before||!frontLiftScope(r,false)||
+    d.display!==renderer||d.origin!==scene||d.gl!==s.gl||d.surface.layout!==s.layout||d.surface.frame!==s.frame||
+    d.rect.key!==microscopeObjectiveRect()?.key||!d.world.equals(camera.matrixWorld)||!d.lens.equals(camera.projectionMatrix)||
+    scene.getObjectById(r.stage.root.id)!==r.stage.root||!worldVisible(r.stage.root))return false;
+ const next=r.session.restoreRecord(row.inputs);
+ if(!next?.solution?.ok||next.feedback||!Object.keys(window.ColdFrontCore.defaults).every(k=>String(next.inputs[k])===row.inputs[k]))return false;
+ frontLiftDraw=null;retireFrontRecordSurface(r);paintRoom(r,next);return true;
+}
 function refreshFrontRuler(r,state){
  const active=inspectionRoom===r&&r.frontLooking===true,section=active&&r.frontSectionLooking===true,
   ruler=!!frontRulerView(r,state),canSwitch=active&&!!(section?ruler:frontRulerView(r,state,true));
@@ -2011,6 +2087,7 @@ function refreshEarthPair(r,state,known){
  r.controls.setPairObservation(!!(known??earthPairView(r,state)),showing);
 }
 function toggleEarthPair(r){
+ cancelEarthPlace(r);
  if(inspectionRoom===r&&r.earthPairLooking)return endBenchInspection();
  if(inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||drag||screenDrag||!earthPairView(r))return false;
  keys.clear();last=null;inspectionRoom=r;r.earthPairLooking=true;inspectionDirty=true;
@@ -2062,9 +2139,25 @@ function waterProbeView(r){
               {left:14,right:w-14,top,bottom:end}];
  return r.stage?.readerView?.({w,h,zones,opaqueRoot:campus.root,inside:p=>r.door.classify(p)==='inside'})??null;
 }
+// This optional setup is not a measurement receipt. Require the actual
+// current zero-second close view and its genuine LCD submission.
+function waterFaultSetupReady(r,view=waterProbeView(r)){
+ const p=r?.waterFaultSetup,face=r?.stage?.readerFace,s=sensorSurface(renderer),q=r?.session?.getState();
+ face?.updateWorldMatrix(true,false);
+ return !!(p&&view&&s&&r===physicalRoom&&inspectionRoom===r&&r.waterProbeLooking&&r.waterProbeDraw&&
+  !drag&&!screenDrag&&document.hasFocus?.()!==false&&q===p.state&&q.t===0&&!q.running&&
+  p.display===renderer&&p.scene===scene&&p.view===view&&p.gl===s.gl&&p.frame===s.frame&&p.layout===s.layout&&
+  face===p.face&&worldVisible(face)&&scene.getObjectById(face.id)===face&&face.geometry===p.geometry&&face.material===p.material&&
+  face.material.map===p.map&&face.material.visible!==false&&face.material.colorWrite!==false&&face.material.depthWrite!==false&&
+  face.material.depthTest!==false&&face.material.transparent!==true&&(face.material.opacity??1)>=.999&&
+  face.geometry.attributes.position===p.position&&face.geometry.index===p.index&&face.geometry.attributes.position.version===p.pv&&
+  face.geometry.index?.version===p.iv&&face.geometry.drawRange.start===p.start&&face.geometry.drawRange.count===p.count&&
+  face.matrixWorld.equals(p.faceWorld)&&view.matrixWorld.equals(p.world)&&view.projectionMatrix.equals(p.lens));
+}
 function refreshWaterProbe(r,view){
  if(!r?.controls?.setSampleReader)return;
- r.controls.setSampleReader(!!(view??waterProbeView(r)),inspectionRoom===r&&!!r.waterProbeLooking&&!!r.waterProbeDraw);
+ const v=view??waterProbeView(r);
+ r.controls.setSampleReader(!!v,inspectionRoom===r&&!!r.waterProbeLooking&&!!r.waterProbeDraw,waterFaultSetupReady(r,v));
 }
 function toggleWaterProbe(r){
  if(inspectionRoom===r&&r.waterProbeLooking)return endBenchInspection();
@@ -2194,7 +2287,7 @@ function leftPorcelainInstall(T,wet){
  if(!leftPorcelain){leftRateFocus.dispose();leftRateFocus=null;return false;}
  const client=Object.freeze({...leftPorcelain,read:()=>leftPorcelainAfterClient(leftPorcelain.read()),action:(...args)=>leftPorcelainAfterClient(leftPorcelain.action(...args)),rateInterval:(...args)=>leftPorcelainAfterClient(leftPorcelain.rateInterval(...args)),interrupt:(reason)=>leftPorcelainAfterClient(leftPorcelain.interrupt(reason))});
  const returnFocus=()=>{keys.clear();root.focus({preventScroll:true});};
- leftAcetateUI=window.ScienceAcetatePorcelainUI.create({document,root,client,core:window.AcetateFreeCore,returnFocus});
+ leftAcetateUI=window.ScienceAcetatePorcelainUI.create({document,root,canvas,client,core:window.AcetateFreeCore,returnFocus});
  leftRateUI=window.ScienceReactionRateUI.create({document,root,client,core:window.ReactionRateCore,returnFocus,onExit:()=>leftPorcelainStop('return-rate')});
  leftSaltUI=window.ScienceSaltPorcelainUI.create({document,root,client,core:window.SaltCore,returnFocus});
  if(!leftAcetateUI||!leftRateUI||!leftSaltUI){leftPorcelainDispose();return false;}return true;
@@ -2389,7 +2482,7 @@ function endBenchInspection(){
  if(fractionView?.room===room)return closeFractionView();
  if(circleView?.room===room)return closeCircleView();
  inspectionRoom=null;keys.clear();last=null;
- if(room.throughJointLooking){room.throughJointLooking=false;room.throughJointLookDraw=room.throughJointLookOrigin=null;retireThroughJointLookOffer();throughJointLookButton(null);$('enter-hall').hidden=true;return true;}
+ if(room.throughJointLooking){cancelJointLookTap();const hint=room.throughJointLookOrigin?.place;if(hint!==undefined)$('place').textContent=hint;room.throughJointLooking=false;room.throughJointMode=null;room.throughJointLookDraw=room.throughJointLookOrigin=null;retireThroughJointLookOffer();throughJointLookButton(null);$('enter-hall').hidden=true;return true;}
  if(room===moleculeHall?.station&&room.moleculeLooking){moleculeHall.cancelPointer();room.moleculeLooking=false;room.controls?.setNear(false);root.parentElement?.removeAttribute?.('data-molecule-near');moleculeHall.revoke();return true;}
  if(room===galvanicHall?.station&&room.galvLooking){clearScreenDrag();room.galvLooking=false;room.session.dispatch('return');room.controls?.setNear(false);root.parentElement?.removeAttribute?.('data-galvanic-near');galvanicHall.revoke();return true;}
  if(room.cockNear){stopTitrationPress();room.cockNear=false;titrationValveReceipt=null;room.controls?.setValve?.(false,false);refreshTitrationLevel(room);return true;}
@@ -2505,6 +2598,7 @@ function clearScreenDrag(){
      const restored=r.session.dispatch('screen',g.seen.screenShift);if(restored!==g.live)paintRoom(r,restored);
    }
  }
+ if(g?.plan.kind==='microscopeSample'&&g.carry)g.station.sampleWitness?.cancelCarry?.();
  if(g?.plan.kind==='microscopeTraverse'){
    const r=g.station,axis=g.plan.axis;
    microscopeTraverseDraw=null;r.stage?.retireTraverse?.();
@@ -2513,8 +2607,9 @@ function clearScreenDrag(){
    }
  }
  if(g?.plan.kind==='waterTarget')waterTargetDraw=null;
+ if(g?.plan.kind==='earthPlace')g.station.earthPlaceDraw=null;
  if(g?.plan.kind==='galvanicTap')galvanicHall?.native.showKeyPress(null);
- if(g?.plan.kind==='cubeLayout')g.station.stage?.clearWorkshopPreview?.();
+ if(g?.plan.kind==='cubeLayout'){g.station.stage?.clearWorkshopPreview?.();if(g.plan.swap)g.station.controls?.cancelSwap?.();}
  if(g?.plan.kind==='frontLift'&&g.plan.parameter==='front'){
    const r=g.station;r.frontRecords?.revoke();r.frontRecordProof=null;r.opticalScreenDraw=null;frontLiftDraw=null;inspectionDirty=true;
  }
@@ -2706,7 +2801,7 @@ function claimCircuitSurface(e){
 }
 // Current-visit ocular observations use the actual two displays. This is
 // the original simulated slide, not a new measurement or a second model.
-function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
+function microscopeVisitJournal(r,ctl,shot,sample,specimen,label,observed,measured){
  const main=shot.parentElement,menu=element('div'),panel=element('section'),list=element('div'),title=element('strong'),clearNav=element('div'),status=element('output');
  menu.id='micro-ocular-journal-menu';menu.hidden=true;menu.setAttribute('aria-label','目镜观察记录');
  panel.id='micro-ocular-journal';panel.hidden=true;panel.setAttribute('aria-label','本次参观目镜对照');
@@ -2787,32 +2882,42 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
      scaleBar.setAttribute('data-scale-um',String(u));scaleBar.setAttribute('data-scale-frame',String(t.surface.frame));
    }catch(_){hideScale();}
  }
+ function sampleInfo(state=r.session.getState()){
+   const s=r.samples?.sample(state.sampleId);
+   return {id:s?.id??'onion',kind:s?.kind??'virtual-onion-ocular-observation',label:s?.label??'洋葱表皮示意',
+     short:s?.id==='cheek'?'口腔':s?.id==='blank'?'空片':'洋葱',name:s&&s.id!=='onion'?s.label+'的实时模拟目镜视野':specimen};
+ }
+ function setIdentity(s){
+   if(label.textContent!==s.label)label.textContent=s.label;
+   if(label.dataset.short!==s.short)label.dataset.short=s.short;
+ }
  function unavailable(){
    paint=null;invalidate();shot.setAttribute('data-ocular-unavailable','true');
+   const spec=sampleInfo();setIdentity(spec);
    if(measured.textContent!=='视野暂不可用')measured.textContent='视野暂不可用';
-   const name=specimen+'。视野暂不可用。';if(sample.getAttribute('aria-label')!==name)sample.setAttribute('aria-label',name);
+   const name=spec.name+'。视野暂不可用。';if(sample.getAttribute('aria-label')!==name)sample.setAttribute('aria-label',name);
    if(observed.textContent)observed.textContent='';observed.hidden=true;
  }
  function caption(state){
-   const q=state.solution,field=(q.fovUm/1000).toFixed(2)+' mm',off=state.lightStatus==='off'?'照明已关闭':'';
+   const spec=sampleInfo(state),q=state.solution,field=(q.fovUm/1000).toFixed(2)+' mm',off=state.lightStatus==='off'?'照明已关闭':'';
    const reading=off||q.magnification+'× · '+field;
-   const name=specimen+'。'+(off?off+'。':'')+'总放大 '+q.magnification+' 倍；视野直径 '+field+'。';
-   const mood=off?'':({blur:'未调清',sharp:'清晰',dim:'偏暗',glare:'偏亮'}[state.observation]||'');
-   return {reading,name,mood};
+   const name=spec.name+'。'+(off?off+'。':'')+'总放大 '+q.magnification+' 倍；视野直径 '+field+'。';
+   const mood=off?'':({blur:'未调清',sharp:'清晰',dim:'偏暗',glare:'偏亮',blank:'无细胞'}[state.observation]||'');
+   return {reading,name,mood,spec};
  }
  function shownText(c){return c&&measured.textContent===c.reading&&sample.getAttribute('aria-label')===c.name&&
-   observed.textContent===c.mood&&observed.hidden===!c.mood;}
+   observed.textContent===c.mood&&observed.hidden===!c.mood&&label.textContent===c.spec.label&&label.dataset.short===c.spec.short;}
  function draw(){
    paint=null;invalidate();
    if(shot.hidden){refresh();return;}
    try{
      const state=r.session.getState(),q=state.solution,before=surface();
-     if(!before||r.stage.view().state!==q||r.stage.drawOcular(sample)!==true)throw Error('unshown ocular');
+     if(!before||r.stage.view().state!==q||r.samples&&!r.stage.sampleMounted?.(state.sampleId)||r.stage.drawOcular(sample)!==true)throw Error('unshown ocular');
      const after=surface();
      if(!matches(before,after)||r.session.getState().solution!==q||r.stage.view().state!==q)throw Error('changed ocular');
      const image=after.ctx.getImageData(0,0,after.w,after.h);
      if(!image||image.width!==after.w||image.height!==after.h||image.data.length!==after.w*after.h*4||after.ctx.isContextLost?.())throw Error('unshown pixels');
-     const text=caption(state);
+     const text=caption(state);setIdentity(text.spec);
      if(measured.textContent!==text.reading)measured.textContent=text.reading;
      if(sample.getAttribute('aria-label')!==text.name)sample.setAttribute('aria-label',text.name);
      if(observed.textContent!==text.mood)observed.textContent=text.mood;
@@ -2847,7 +2952,7 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
  }
  function samePose(p){const now=pose();return now.every((m,i)=>m.equals(p[i]));}
  function paintGood(s,q){return matches(paint,s)&&paint.q===q&&shownText(paint.text)&&visiblePupil()&&
-   r.stage.view().state===q&&shot.getAttribute('data-ocular-unavailable')!== 'true';}
+   r.stage.view().state===q&&(!r.samples||r.stage.sampleMounted?.(r.session.getState().sampleId)&&paint.text.spec.id===r.session.getState().sampleId)&&shot.getAttribute('data-ocular-unavailable')!== 'true';}
  function prepare(display,world,eye){
    invalidate(false);
    if(!scope()||!mounted()){hideScale();refresh();return null;}
@@ -2893,11 +2998,11 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
      const pixels=pc.getImageData(0,0,140,140);
      if(pixels.data.length!==140*140*4||pc.isContextLost?.()||current()?.t!==t)throw Error('record not current');
      if(reticle?.open){const same=reticle.snapshot(t,scaleGeometry(surface()));if(!same.ready||same.reticle!==measure.reticle)throw Error('reticle not current');}
-     const q=t.q,p=t.paint,row=Object.freeze({sequence:rows.length+1,kind:'virtual-onion-ocular-observation',measured:false,q,
+     const q=t.q,p=t.paint,row=Object.freeze({sequence:rows.length+1,kind:p.text.spec.kind,measured:false,q,...(p.text.spec.id==='onion'?{}:{sampleId:p.text.spec.id}),
        observation:p.observation,lightStatus:p.lightStatus,hostFrame:t.surface.frame,
        sourceWidth:p.w,sourceHeight:p.h,thumbnailWidth:140,thumbnailHeight:140,...(measure.reticle?{reticle:measure.reticle}:{})});
      const figure=element('figure'),cap=element('figcaption'),signed=n=>(n>0?'+':'')+n+' μm';
-     cap.append(element('strong','第 '+row.sequence+' 张 · '+q.magnification+'× · '+(q.fovUm/1000).toFixed(2)+' mm'),
+     cap.append(element('strong','第 '+row.sequence+' 张 · '+p.text.spec.short+' · '+q.magnification+'× · '+(q.fovUm/1000).toFixed(2)+' mm'),
       element('span',p.lightStatus==='off'?'照明已关闭':p.text.mood),
       element('span','左右 '+signed(q.x)+' · 前后 '+signed(q.y)),element('span','调焦 '+signed(q.z)+' · 照明 '+q.light+'%'));
      figure.append(preview,cap);if(row.reticle)reticle?.appendRecord(figure,cap,preview,row.reticle);list.append(figure);rows=Object.freeze([...rows,row]);
@@ -2915,7 +3020,7 @@ function microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured){
    set(history,'对照'+rows.length);history.setAttribute('aria-label','查看对照 '+rows.length+'/'+limit+' 张');
    const live=current(),ready=live&&(!reticle?.open||reticle.snapshot(live.t,scaleGeometry(live.s)).ready);
    save.disabled=rows.length>=limit||!ready;set(save,rows.length>=limit?'已满':'记一次');
-   set(title,'洋葱表皮 · 模拟视野 '+rows.length+'/'+limit+' 张'+(rows.length>=limit?'（已满）':''));
+   set(title,'模拟标本视野 '+rows.length+'/'+limit+' 张'+(rows.length>=limit?'（已满）':''));
    arm.hidden=armed;arm.disabled=!rows.length||!historyOpen;confirm.hidden=!armed;confirm.disabled=!armed||!historyOpen;cancel.hidden=!armed;cancel.disabled=!armed;
    set(confirm,'确认清空 '+rows.length+' 张');set(status,notice);
  }
@@ -2971,6 +3076,90 @@ function microscopePresentedInput(r,e,expected){
  if(r.ocularJournal?.blocks(e))return null;
  return draw;
 }
+function microscopeSampleScope(r){
+ return !!(r?.sampleWitness&&microscopeObjectiveScope(r)&&!microscopeNear?.owns(r)&&
+   document.hasFocus?.()!==false&&document.visibilityState!=='hidden'&&!drag&&
+   (!screenDrag||screenDrag.station===r&&screenDrag.plan.kind==='microscopeSample')&&
+   !['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k))&&
+   $('micro-ocular-journal')?.hidden!==false);
+}
+function stopMicroscopeSample(){
+ if(screenDrag?.plan.kind==='microscopeSample')clearScreenDrag();
+ roomMap.get('biology')?.sampleWitness?.retire();
+}
+function microscopeSamplePick(r,e,expected){
+ if(!microscopeSampleScope(r)||!microscopeTraverseCanvas(e))return null;
+ const draw=microscopePresentedInput(r,e,expected);
+ if(!draw||draw.solution!==r.session.getState().solution)return null;
+ const s=forceReadSurface(renderer),cast=s&&screenRay(e),pick=cast&&r.sampleWitness.pick(cast,camera,s);
+ return pick?{pick,draw,surface:s}:null;
+}
+// A real prepared slide can be held only by the original low-power
+// sample gesture, with the original camera, scene and current specimen.
+// Its physical path and true destination are owned by the same stock
+// witness; no synthetic receiving plane authorizes a science operation.
+function microscopeSampleHeldContext(g){
+ const r=g?.station,p=g?.plan,a=p?.draw,rect=microscopeObjectiveRect(),s=forceReadSurface(renderer);
+ if(!r||p.kind!=='microscopeSample'||p.pick.q.objective!==4||!microscopeSampleScope(r)||
+    !root.hasPointerCapture?.(g.id)||!s||!rect||rect.key!==a?.box||s.gl!==a?.gl||
+    a.scene!==scene||a.camera!==camera||!a.world.equals(camera.matrixWorld)||!a.lens.equals(camera.projectionMatrix)||
+    r.session.getState().solution!==p.pick.q||r.session.getState().sampleId!==p.pick.from||r.stage.view().state!==p.pick.q)return null;
+ const allowed=(x,y)=>{const e={clientX:x,clientY:y};return microscopeTraverseCanvas(e)&&!!microscopePresentedInput(r,e,a);};
+ return {r,p,s,rect:rect.v,allowed};
+}
+function drawMicroscopeSampleHeld(g){
+ const h=microscopeSampleHeldContext(g);if(!h){clearScreenDrag();return false;}
+ const witness=h.r.sampleWitness,token=witness.prepare(camera,h.s,h.p.pick.q,h.p.pick.from);
+ if(!token){clearScreenDrag();return false;}
+ try{renderer.render(scene,camera);}catch(_){witness.retire();clearScreenDrag();return false;}
+ const drawn=forceReadSurface(renderer);
+ if(screenDrag!==g||!dayDrawCommitted(renderer,scene,h.s.gl,h.s.frame)||!witness.present(token,drawn)||
+    !(g.carry?witness.validCarry(g.carry,camera,drawn,h.rect,h.allowed):witness.validHold(h.p.pick,camera,drawn))){
+   witness.retire();clearScreenDrag();return false;
+ }
+ return true;
+}
+function moveMicroscopeSampleHeld(g,e,previous){
+ const h=microscopeSampleHeldContext(g);
+ if(!h){clearScreenDrag();return false;}
+ if(!g.carry){
+   if(!h.r.sampleWitness.validHold(h.p.pick,camera,h.s)){clearScreenDrag();return false;}
+   g.carry=h.r.sampleWitness.beginCarry?.(h.p.pick,camera,h.s,h.rect);
+   if(!g.carry){clearScreenDrag();return false;}
+ }else if(!h.r.sampleWitness.validCarry(g.carry,camera,h.s,h.rect,h.allowed)){clearScreenDrag();return false;}
+ let points;try{points=e.getCoalescedEvents?.()??[];}catch(_){clearScreenDrag();return false;}
+ if(!Array.isArray(points)||flowerPetalTravel(e,g.id,g.pointerType,previous,g.x,g.y,'move')===null){clearScreenDrag();return false;}
+ // Captured movement may cross native HUD without acting on it. This
+ // is not a new pick or release; those still require the real clear canvas
+ // and an actual submitted physical target. The held glass's own visible
+ // surface proof also continues to exclude every HUD occlusion.
+ for(const sample of [...points,e]){
+   const {clientX:x,clientY:y}=sample,b=h.rect;
+   if(!Number.isFinite(x)||!Number.isFinite(y)||x<b.left||x>=b.left+b.width||y<b.top||y>=b.top+b.height||!g.carry.move(x,y)){
+     clearScreenDrag();return false;
+   }
+ }
+ return drawMicroscopeSampleHeld(g);
+}
+function completeMicroscopeSampleHeld(g,e,travel){
+ const h=microscopeSampleHeldContext(g);
+ if(!h||travel===null||!g.carry.moved||!h.allowed(e.clientX,e.clientY)){clearScreenDrag();return;}
+ const witness=h.r.sampleWitness,ray=screenRay(e);
+ if(!witness.dropAt(g.carry,ray,camera,h.s,h.rect,h.allowed)||!g.carry.finish()||!drawMicroscopeSampleHeld(g)){
+   if(screenDrag===g)clearScreenDrag();return;
+ }
+ const final=microscopeSampleHeldContext(g),fresh=screenRay(e);
+ if(!final||!g.carry.atHover||!witness.dropAt(g.carry,fresh,camera,final.s,final.rect,final.allowed)){
+   clearScreenDrag();return;
+ }
+ const r=h.r,id=g.carry.id,before=r.session.getState();
+ clearScreenDrag(); // restore the original unmounted glass to its own slot
+ // Commit the established low-power prepared-slide exchange, only after
+ // both the carried glass and the genuine occupied holder were presented.
+ if(r.session.getState()!==before||before.objective!==4)return;
+ const next=r.session.dispatch('specimen',id);
+ if(next!==before){if(next.sampleId!==before.sampleId){stopMicroscopeTraverse();microscopeObjectiveDraw=null;}paintRoom(r,next);}
+}
 function microscopeObjectivePick(r,e,expected){
  const draw=microscopePresentedInput(r,e,expected);
  if(!draw||draw.solution!==r.session.getState().solution)return null;
@@ -2999,6 +3188,7 @@ function microscopeTraverseCanvas(e){
  return top===canvas||top===root;
 }
 function stopMicroscopeTraverse(){
+ stopMicroscopeSample();
  if(screenDrag?.plan.kind==='microscopeTraverse')clearScreenDrag();
  microscopeTraverseDraw?.r.stage?.retireTraverse?.();microscopeTraverseDraw=null;
 }
@@ -3136,7 +3326,33 @@ function frontLiftFrame(r,view,near,display,origin){
  frontLiftDraw=null;
  if(!frontLiftScope(r,near)||typeof canvas==='undefined'||display?.domElement!==canvas)return null;
  const surface=forceReadSurface(display),rect=surface&&microscopeObjectiveRect();
- return rect?{r,view,near,display,origin,rect,gl:surface.gl,state:r.session.getState(),frame:surface.frame,surface}:null;
+ if(!rect)return null;
+ const t={r,view,near,display,origin,rect,gl:surface.gl,state:r.session.getState(),frame:surface.frame,surface};
+ // Recall is a new teacher action, and only the open history needs this
+ // submission witness. Ordinary measurement and all grips keep their old lease.
+ if(!near&&r.controls?.recordHistoryOpen?.()){
+  const sheet=r.stage.root.getObjectByName('front-inclined-sheet'),geometry=sheet?.geometry,material=sheet?.material,
+   total=geometry?.index?.count??geometry?.attributes?.position?.count;
+  if(sheet?.isMesh&&geometry&&material&&!Array.isArray(material)&&Number.isInteger(total)&&total>=3){
+   const prior=sheet.onAfterRender,previousScene=origin.onAfterRender;
+   let primitive=false,sceneShown=false;
+   const token=t.recall={shown:false,finish(){
+    if(sheet.onAfterRender===after)sheet.onAfterRender=prior;
+    if(origin.onAfterRender===afterScene)origin.onAfterRender=previousScene;
+    token.shown=primitive&&sceneShown&&display.info?.render?.frame===t.frame+1;
+   }};
+   const after=function(rr,ss,cc,gg,mm,group){
+    prior.apply(this,arguments);
+    if(rr===display&&ss===origin&&cc===view&&gg===geometry&&mm===material&&group==null&&
+       geometry===sheet.geometry&&material===sheet.material&&geometry.drawRange.start===0&&geometry.drawRange.count>=total&&
+       material.visible!==false&&material.colorWrite!==false&&(material.opacity??1)>0&&worldVisible(sheet)&&
+       origin.getObjectById(sheet.id)===sheet)primitive=true;
+   };
+   const afterScene=function(rr,ss,cc){previousScene.apply(this,arguments);if(rr===display&&ss===origin&&cc===view)sceneShown=true;};
+   sheet.onAfterRender=after;origin.onAfterRender=afterScene;
+  }
+ }
+ return t;
 }
 function presentFrontLift(t){
  const surface=t&&forceReadSurface(t.display);
@@ -3207,7 +3423,39 @@ function commitFrontLift(g,e,up){
  g.live=r.session.dispatch('lift',lift);paintRoom(r,g.live);
 }
 let cupLiftDraw=null;
-function invalidateCupLiftFrame(){cupLiftDraw=null;}
+let cupHeightPending=null,cupHeightSeen=null,cupHeightPageActive=true;
+function cupHeightPanelKey(r){const b=r?.controls?.element?.getBoundingClientRect?.(),a=document.querySelector?.('.topbar')?.getBoundingClientRect?.();return b&&a&&[b.left,b.top,b.width,b.height,a.left,a.top,a.width,a.height].every(Number.isFinite)?[b.left,b.top,b.width,b.height,a.left,a.top,a.width,a.height].join('|'):null;}
+function cupHeightExact(r,q){const p=r.stage?.view()?.solution?.paramsExact,other=q?.paramsExact;return !!p&&!!other&&Object.keys(other).every(k=>p[k]===other[k]);}
+function cupHeightScope(r){return cupHeightPageActive&&document.hasFocus?.()!==false&&cupLiftScope(r)&&r.controls?.heightOpen?.()===true&&!screenDrag&&!drag&&!cupPaperOnCanvas&&
+ !['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k));}
+function cupHeightCancel(r=null){
+ const p=cupHeightPending;if(p&&(!r||p.r===r)){cupHeightPending=null;p.r.session?.discardHeight();if(p.applied){cupLiftDraw=null;try{if(p.r.stage?.update(p.before)!==true)cupLiftDraw=null;}catch(_){cupLiftDraw=null;}}p.r.controls?.heightState(false,false,'换杯未完成');}
+ if(!r||cupHeightSeen?.r===r){const old=cupHeightSeen;cupHeightSeen=null;if(!p)(r??old?.r)?.controls?.heightState(false,false);}
+}
+function cupHeightRequest(r,value){
+ const t=cupHeightSeen,s=forceReadSurface(renderer);if(cupHeightPending||!cupHeightScope(r)||!t||t.r!==r||t.state!==r.session.getState()||!s||s.gl!==t.surface.gl||s.layout!==t.surface.layout||s.frame!==t.surface.frame||!t.panel||t.panel!==cupHeightPanelKey(r)||!cupHeightExact(r,t.state.solution)||!t.witness.valid())return false;
+ const ticket=r.session.previewHeight(value);if(!ticket)return false;
+ cupHeightPending={r,ticket,before:t.state,layout:s.layout,gl:s.gl,world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone(),applied:false};cupHeightSeen=null;cupLiftDraw=null;r.controls.heightState(false,true,'换杯中');return true;
+}
+function cupHeightFrame(r,display,origin,view){
+ const p=cupHeightPending;cupHeightSeen=null;
+ if(!cupHeightScope(r)||display!==renderer||origin!==scene||view!==camera){if(p)cupHeightCancel();else r?.controls?.heightState?.(false,false);return null;}
+ const s=forceReadSurface(display),state=r.session.getState(),panel=cupHeightPanelKey(r);
+ if(!s||!panel||!cupHeightExact(r,state.solution)||p&&(p.r!==r||p.before!==state||s.layout!==p.layout||s.gl!==p.gl||!p.world.equals(view.matrixWorld)||!p.lens.equals(view.projectionMatrix))){if(p)cupHeightCancel();else r.controls.heightState(false,false);return null;}
+ let watch=null;try{if(p){p.applied=true;if(r.stage.update(p.ticket.next)!==true){cupHeightCancel();return null;}}
+ watch=r.stage.watchHeightFrame(display,origin,view,canvas,root.getBoundingClientRect(),r.controls.element.getBoundingClientRect(),document.querySelector('.topbar')?.getBoundingClientRect());}catch(_){if(p)cupHeightCancel();else r.controls.heightState(false,false);return null;}
+ if(!watch){if(p)cupHeightCancel();else r.controls.heightState(false,false);return null;}
+ return {r,s,state,p,watch,panel};
+}
+function finishCupHeight(t,drawn){
+ if(!t)return;const {r,s,state,p,watch,panel}=t;let w=null;try{w=watch.finish(drawn);}catch(_){}const current=forceReadSurface(renderer);
+ const ok=!!w&&cupHeightScope(r)&&state===r.session.getState()&&current&&current.gl===s.gl&&current.layout===s.layout&&current.frame===s.frame+1&&panel===cupHeightPanelKey(r)&&w.valid()&&cupHeightExact(r,p?p.ticket.next:state.solution);
+ if(!ok){if(p&&p===cupHeightPending)cupHeightCancel();else r.controls.heightState(false,false);return;}
+ if(p){if(p!==cupHeightPending){r.stage.update(state);return;}if(!Object.keys(p.ticket.next.paramsExact).every(k=>p.ticket.next.paramsExact[k]===w.solution.paramsExact[k])){cupHeightCancel();return;}cupHeightPending=null;const next=r.session.commitHeight(p.ticket);if(next===state){r.stage.update(state);r.controls.heightState(false,false,'换杯未完成');return;}
+   paintRoom(r,next);r.controls.heightState(true,false,'');cupHeightSeen={r,state:next,surface:current,witness:w,panel};return;}
+ cupHeightSeen={r,state,surface:current,witness:w,panel};r.controls.heightState(true,false);
+}
+function invalidateCupLiftFrame(){cupLiftDraw=null;cupHeightCancel();}
 function cupLiftScope(r){
  return r?.labName==='倒扣杯'&&r===physicalRoom&&!condensationHall?.blocksOld(r)&&typeof r.stage?.planCupLift==='function'&&
    typeof canvas!=='undefined'&&r.controls?.element.hidden===false&&closeToBench()&&!roomTransit&&!path.length&&
@@ -3216,7 +3464,7 @@ function cupLiftScope(r){
 }
 function cupLiftFrame(r,display,origin,view){
  const previous=cupLiftDraw;cupLiftDraw=null;
- if(!cupLiftScope(r)||display?.domElement!==canvas||view!==camera)return null;
+ if(cupHeightPending?.r===r||!cupLiftScope(r)||display?.domElement!==canvas||view!==camera)return null;
  const gl=dayCanvasWitness(display),rect=gl&&microscopeObjectiveRect();
  if(!rect)return null;
  return {r,display,origin,view,rect,gl,state:r.session.getState(),frame:display.info?.render?.frame,previous};
@@ -3458,6 +3706,133 @@ function earthWheelGesture(g,e){
    d.origin===scene&&d.display===renderer&&d.gl===dayCanvasWitness(renderer)&&
    d.key===microscopeObjectiveRect()?.key&&d.world.equals(camera.matrixWorld)&&d.lens.equals(camera.projectionMatrix);
 }
+// The selected A/B location belongs to the existing physical globe, not to
+// a new camera or a background hit proxy. Only a current submitted surface
+// (or actual existing pin) may provide a screen-to-coordinate tap.
+function earthPlaceBase(r){
+ return !!(r?.labName==='地球自转与昼夜'&&r===physicalRoom&&closeToBench()&&inRoom()&&
+   r.controls?.element.hidden===false&&r.stage?.view?.().active&&r.stage.view().state===r.session?.getState().solution&&
+   r.stage.root&&scene?.getObjectById(r.stage.root.id)===r.stage.root&&worldVisible(r.stage.root)&&
+   !roomTransit&&!path.length&&!inspectionRoom&&!opticalBenchImageOnCanvas&&!busy()&&!$('destinations').open&&
+   !document.hidden&&document.visibilityState!=='hidden'&&document.hasFocus?.()!==false&&!drag&&
+   (!screenDrag||screenDrag.plan.kind==='earthPlace'&&screenDrag.station===r)&&dayCanvasWitness(renderer));
+}
+function cancelEarthPlace(r=physicalRoom,focus=false){
+ if(r?.labName!=='地球自转与昼夜')return false;
+ if(screenDrag?.plan.kind==='earthPlace'&&screenDrag.station===r)clearScreenDrag();
+ r.earthPlaceDraw=null;return r.controls?.cancelPlace?.(focus)===true;
+}
+function earthPlaceScope(r){
+ const select=r?.controls?.placeSelection?.();
+ return select&&earthPlaceBase(r)&&select.state===r.session.getState()?select:null;
+}
+function validEarthPlacePart(p){
+ return fullWaterPart(p)&&p.position===p.geometry.attributes.position&&p.position.version===p.posVersion&&
+  p.source.version===p.sourceVersion&&p.world.equals(p.mesh.matrixWorld);
+}
+function prepareEarthPlaceFrame(r,display,origin,view){
+ if(r?.labName!=='地球自转与昼夜')return null;
+ r.earthPlaceDraw=null;
+ const selection=earthPlaceScope(r);
+ if(!selection||display!==renderer||origin!==scene||view!==camera)return null;
+ const rect=microscopeObjectiveRect(),surface=rect&&forceReadSurface(display),stage=r.stage;
+ if(!surface)return null;
+ stage.root.updateWorldMatrix(true,true);view.updateMatrixWorld(true);
+ const T=window.THREE,fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
+ const packed=[];
+ const add=(mesh,site=null)=>{
+  if(!mesh?.isMesh||!worldVisible(mesh)||!mesh.layers.test(view.layers)||mesh.frustumCulled&&!fr.intersectsObject(mesh))return;
+  const geometry=mesh.geometry,source=geometry.index??geometry.attributes.position,position=geometry.attributes.position;
+  const p={mesh,site,parent:mesh.parent,geometry,material:mesh.material,source,count:source?.count,position,posVersion:position?.version,
+   sourceVersion:source?.version,world:mesh.matrixWorld.clone()};
+  if(validEarthPlacePart(p))packed.push(p);
+ };
+ for(const mesh of stage.pickables)add(mesh);
+ for(const [site,pin] of Object.entries(stage.view().pins))if(worldVisible(pin))
+  for(const mesh of pin.children)if(mesh.isMesh&&!mesh.material.transparent)add(mesh,site);
+ if(!packed.some(p=>!p.site))return null;
+ return {r,stage,selection,display,origin,view,rect,surface,parts:packed,world:view.matrixWorld.clone(),lens:view.projectionMatrix.clone(),
+   model:stage.root.matrixWorld.clone(),finish:watchWaterClip(display,origin,view,packed)};
+}
+function presentEarthPlaceFrame(p,frame){
+ if(!p)return;
+ const s=forceReadSurface(p.display);
+ if(frame!==s?.frame||!Number.isSafeInteger(frame)||frame!==p.surface.frame+1||
+    s.gl!==p.surface.gl||s.layout!==p.surface.layout||!dayDrawCommitted(p.display,p.origin,s.gl,p.surface.frame)||
+    p.display!==renderer||p.origin!==scene||p.view!==camera||p.stage!==p.r.stage||earthPlaceScope(p.r)!==p.selection||
+    p.rect.key!==microscopeObjectiveRect()?.key||!p.world.equals(camera.matrixWorld)||!p.lens.equals(camera.projectionMatrix)||
+    !p.model.equals(p.stage.root.matrixWorld)||!p.parts.every(validEarthPlacePart))return;
+ p.r.earthPlaceDraw={...p,surface:s};
+}
+function earthPlacePresented(r,e){
+ const p=r?.earthPlaceDraw,s=p&&forceReadSurface(renderer),rect=microscopeObjectiveRect();
+ if(!p||!s||earthPlaceScope(r)!==p.selection||p.display!==renderer||p.origin!==scene||p.view!==camera||p.stage!==r.stage||
+    p.surface.frame!==s.frame||p.surface.gl!==s.gl||p.surface.layout!==s.layout||rect?.key!==p.rect.key||
+    !p.world.equals(camera.matrixWorld)||!p.lens.equals(camera.projectionMatrix)||!p.model.equals(p.stage.root.matrixWorld)||
+    !p.parts.every(validEarthPlacePart)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return null;
+ const {left,top,width,height}=rect.v,layer=document.elementFromPoint?.(e.clientX,e.clientY);
+ return e.clientX>=left&&e.clientY>=top&&e.clientX<left+width&&e.clientY<top+height&&(layer===canvas||layer===root)?p:null;
+}
+function earthPlaceContact(p,e){
+ const cast=screenRay(e);
+ if(!cast)return null;
+ const hit=window.ScienceLiveEarthGrab?.placeContact(window.THREE,{stage:p.stage,raycaster:cast,parts:p.parts,scene:p.origin,state:p.selection.state,site:p.selection.site});
+ return hit?{...hit,owner:p.parts.find(part=>part.mesh===hit.mesh)?.site??'surface'}:null;
+}
+function commitEarthPlace(r,value,focus=false){
+ const selected=earthPlaceScope(r);
+ if(screenDrag||!selected||selected.state!==value?.expected||selected.site!==value.site)return false;
+ const point={longitude:value.longitude,latitude:value.latitude};
+ const solution=window.EarthRotationCore.solve({...selected.state.solution.paramsExact,[selected.site]:point});
+ if(!solution.ok)return false;
+ const next=r.session.dispatch('place',{site:selected.site,...solution.paramsExact[selected.site]});
+ if(next.solution.paramsExact[selected.site].longitude!==solution.paramsExact[selected.site].longitude||
+    next.solution.paramsExact[selected.site].latitude!==solution.paramsExact[selected.site].latitude)return false;
+ cancelEarthPlace(r,focus);
+ if(next!==selected.state)paintRoom(r,next);
+ return true;
+}
+function startEarthPlace(e){
+ const r=physicalRoom,selection=r?.controls?.placeSelection?.();
+ if(!selection||r.labName!=='地球自转与昼夜')return false;
+ e.preventDefault();
+ if(!lensRailPacket(e,e.pointerId,e.pointerType,e.timeStamp,'down')||drag||screenDrag)return true;
+ const p=earthPlacePresented(r,e),hit=p&&earthPlaceContact(p,e);
+ if(!hit)return true;
+ keys.clear();last=null;
+ try{root.setPointerCapture(e.pointerId);}catch(_){return true;}
+ if(!root.hasPointerCapture?.(e.pointerId))return true;
+ screenDrag={id:e.pointerId,x:e.clientX,y:e.clientY,pointerTime:e.timeStamp,station:r,plan:{kind:'earthPlace',type:e.pointerType,draw:p,owner:hit.owner}};
+ root.classList.add('screen-grabbing');root.focus({preventScroll:true});return true;
+}
+function earthPlaceMove(g,e,up){
+ if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime)return;
+ const travel=root.hasPointerCapture?.(g.id)?flowerPetalTravel(e,g.id,g.plan.type,g.pointerTime,g.x,g.y,up?'up':'move'):null;
+ const p=travel!==null&&travel<4?earthPlacePresented(g.station,e):null,old=g.plan.draw;
+ const fresh=p&&p.selection===old.selection&&p.origin===old.origin&&p.view===old.view&&p.display===old.display&&
+   p.surface.gl===old.surface.gl&&p.surface.layout===old.surface.layout&&p.world.equals(old.world)&&p.lens.equals(old.lens)&&p.model.equals(old.model);
+ if(!fresh){clearScreenDrag();return;}
+ g.pointerTime=e.timeStamp;
+ if(!up)return;
+ const hit=earthPlaceContact(p,e);
+ clearScreenDrag();
+ if(hit&&hit.owner===g.plan.owner)commitEarthPlace(g.station,{site:p.selection.site,longitude:hit.longitude,latitude:hit.latitude,expected:p.selection.state});
+}
+function drawEarthPlaceHeld(g){
+ const token=prepareEarthPlaceFrame(g.station,renderer,scene,camera);
+ if(!token){clearScreenDrag();return;}
+ let frame,done=false;
+ try{renderer.render(scene,camera);done=true;}finally{frame=token.finish();if(!done)clearScreenDrag();}
+ if(done)presentEarthPlaceFrame(token,frame);
+ if(!g.station.earthPlaceDraw)clearScreenDrag();
+}
+addEventListener('blur',()=>cancelEarthPlace());
+addEventListener('resize',()=>cancelEarthPlace());
+addEventListener('pagehide',()=>cancelEarthPlace());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelEarthPlace();});
+root.addEventListener('wheel',()=>cancelEarthPlace(),{passive:true});
+root.addEventListener('scroll',()=>cancelEarthPlace(),true);
+canvas.addEventListener('webglcontextlost',()=>cancelEarthPlace());
 // The two-tank classroom is only the original idealized software model.
 // Keep a separate actual ordinary draw receipt for observations; the target
 // clip receipt is intentionally limited to the zero-second adjustment.
@@ -3484,6 +3859,12 @@ function waterRecordGeometry(d,rayCheck=false){
   cast.layers.mask=eye.layers.mask;cast.setFromCamera(new T.Vector2(ndc.x,ndc.y),eye);cast.far=Infinity;
   const own=cast.intersectObject(o,false).find(k=>{const m=Array.isArray(o.material)?o.material[k.face?.materialIndex]:o.material;return m?.visible!==false;});
   if(!own)return false;cast.far=own.distance-.00008;const blocked=cast.intersectObject(scene,true).some(solid);cast.far=Infinity;return !blocked;
+ }
+ // A fault-condition entry must also agree with the original held sensor
+ // actually authored by this same stage, including the absence of a readout.
+ if(q.params.sensorFaultAt!==null){
+  const held=r.stage.sampleReaderSnapshot(),wanted=q.groups.feedback.sensor;
+  if(!held||!wanted||held.status!==wanted.status||held.height!==wanted.height||held.sampledAt!==wanted.sampledAt)return false;
  }
  const close=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-8;
  for(const [id,k] of [['timer','open'],['feedback','feedback']]){
@@ -3861,18 +4242,78 @@ function finishCubePlayback(d,fold,t){
  if(x){x.state=state;x.at=t;x.credit=d.credit;if(state.angleDegrees===x.target)cubePlayback=null;}
  r.controls.setPlayback(true,cubePlayback?.room===r,cubePlayTarget(r));
 }
+let cubeSwapTrial=null;
+function cubeSwapUnhook(p=cubeSwapTrial){
+ if(!p)return;
+ if(p.display.renderBufferDirect===p.directHook)p.display.renderBufferDirect=p.directOld;
+ for(const [m,old,hook] of p.hooks)if(m.onAfterRender===hook)m.onAfterRender=old;
+ if(p.origin.onAfterRender===p.sceneHook)p.origin.onAfterRender=p.sceneOld;
+ if(cubeSwapTrial===p)cubeSwapTrial=null;
+}
+function retireCubeSwap(r){
+ if(r?.stationId!=='math')return false;
+ if(cubeSwapTrial?.r===r)cubeSwapUnhook();
+ const armed=r.controls?.cancelSwap?.()===true;
+ if(screenDrag?.station===r&&screenDrag.plan.kind==='cubeLayout'&&screenDrag.plan.swap)clearScreenDrag();
+ return armed;
+}
+function cubeSwapSame(a,p){
+ return a?.m.userData.faceId===a.id&&a.m.material.depthTest!==false&&a.m.material.depthWrite!==false&&
+  p.r.stage.view()?.faces?.includes(a.m)&&cubePlaySamePart(a,p.view,p.origin);
+}
+function cubeSwapCapture(d,physical){
+ const r=d.r,from=r.controls?.swapIntent?.();if(!from)return;
+ r.stage.active.updateWorldMatrix(true,true);
+ const parts=(physical?.faces??[]).map(m=>{const a=cubePlayPart(m,d.view,d.origin);
+   return a&&m.material.depthTest!==false&&m.material.depthWrite!==false?{...a,id:m.userData.faceId}:null;}).filter(Boolean);
+ if(parts.length!==6||new Set(parts.map(a=>a.id)).size!==6||!parts.some(a=>a.id===from)||typeof d.display.renderBufferDirect!=='function'){
+   retireCubeSwap(r);return;
+ }
+ const p={r,from,view:d.view,origin:d.origin,display:d.display,frame:d.before+1,parts,
+  byId:new Map(parts.map(a=>[a.id,a])),byObject:new Map(parts.map(a=>[a.m,a])),
+  seen:new Set(),direct:new Set(),hooks:[],sceneOld:d.origin.onAfterRender,directOld:d.display.renderBufferDirect,sceneEnded:false};
+ cubeSwapTrial=p;d.swapProof=p;
+ const current=()=>cubeSwapTrial===p&&p.display.info.render.frame===p.frame;
+ p.directHook=function(c,s,g,m,o,group){
+  const a=p.byObject.get(o),before=p.display.info.render.triangles,valid=current()&&a&&this===p.display&&c===p.view&&s===p.origin&&g===a.g&&m===a.mat&&cubeSwapSame(a,p);
+  const result=p.directOld.apply(this,arguments);
+  if(valid&&current()&&Number.isFinite(before)&&p.display.info.render.triangles>before&&cubeSwapSame(a,p))p.direct.add(o);
+  return result;
+ };
+ p.display.renderBufferDirect=p.directHook;
+ for(const a of parts){const m=a.m,old=m.onAfterRender,hook=function(renderer,scene,camera,geometry,material,...rest){
+   old?.call(this,renderer,scene,camera,geometry,material,...rest);
+   if(current()&&renderer===p.display&&scene===p.origin&&camera===p.view&&geometry===a.g&&material===a.mat&&p.direct.has(m)&&cubeSwapSame(a,p))p.seen.add(m);
+  };p.hooks.push([m,old,hook]);m.onAfterRender=hook;
+ }
+ p.sceneHook=function(renderer,scene,camera,...rest){p.sceneOld?.call(this,renderer,scene,camera,...rest);if(current()&&renderer===p.display&&scene===p.origin&&camera===p.view)p.sceneEnded=true;};
+ p.origin.onAfterRender=p.sceneHook;
+}
+function cubeSwapPartPresented(p,id){
+ const a=p.byId.get(id);return !!a&&p.direct.has(a.m)&&p.seen.has(a.m)&&cubeSwapSame(a,p);
+}
+function cubeSwapPresented(r,from,to){
+ const d=cubeFoldDraw,p=d?.swapProof;
+ return !!p&&p.r===r&&p.from===from&&r.controls?.swapIntent?.()===from&&p.sceneEnded&&p.frame===d.seq&&
+   cubeWorkshopPresented(r)&&cubeSwapPartPresented(p,from)&&cubeSwapPartPresented(p,to);
+}
+function cubeSwapSurfaceTop(e){const top=document.elementFromPoint?.(e.clientX,e.clientY);return top===root||top===renderer?.domElement;}
 function cubeFoldFrame(r,view,display,origin){
- cubeFoldDraw=null;if(!cubeFoldScope(r)||view!==cubeView(r)||display!==renderer||origin!==scene)return null;
+ if(cubeSwapTrial)retireCubeSwap(cubeSwapTrial.r);
+ cubeFoldDraw=null;if(!cubeFoldScope(r)||view!==cubeView(r)||display!==renderer||origin!==scene){retireCubeSwap(r);return null;}
  const state=r.session.getState(),physical=r.stage.view?.();
- if(state.mode==='workshop'&&(physical?.mode!=='workshop'||physical.pose!==state.pose||!physical.workshop?.visible))return null;
- const s=sensorSurface(display),rect=s&&microscopeObjectiveRect();if(!rect)return null;
- return {r,view,display,origin,gl:s.gl,layout:s.layout,before:s.frame,rect:rect.v,state,
+ if(state.mode==='workshop'&&(physical?.mode!=='workshop'||physical.pose!==state.pose||!physical.workshop?.visible)){retireCubeSwap(r);return null;}
+ const s=sensorSurface(display),rect=s&&microscopeObjectiveRect();if(!rect){retireCubeSwap(r);return null;}
+ const d={r,view,display,origin,gl:s.gl,layout:s.layout,before:s.frame,rect:rect.v,state,
    world:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};
+ cubeSwapCapture(d,physical);return d;
 }
 function presentCubeFold(d){
- if(!d||!cubeFoldScope(d.r)||d.state!==d.r.session.getState()||!dayDrawCommitted(d.display,d.origin,d.gl,d.before))return;
+ const proof=d?.swapProof;if(proof)cubeSwapUnhook(proof);
+ if(!d||!cubeFoldScope(d.r)||d.state!==d.r.session.getState()||!dayDrawCommitted(d.display,d.origin,d.gl,d.before)){retireCubeSwap(d?.r??physicalRoom);return;}
  const s=sensorSurface(d.display);
- if(!s||s.gl!==d.gl||s.layout!==d.layout||s.frame===d.before||!d.world.equals(d.view.matrixWorld)||!d.lens.equals(d.view.projectionMatrix))return;
+ if(!s||s.gl!==d.gl||s.layout!==d.layout||s.frame===d.before||!d.world.equals(d.view.matrixWorld)||!d.lens.equals(d.view.projectionMatrix)){retireCubeSwap(d.r);return;}
+ if(proof&&(!proof.sceneEnded||proof.frame!==s.frame||!cubeSwapPartPresented(proof,proof.from))){d.swapProof=null;retireCubeSwap(d.r);}
  d.seq=s.frame;cubeFoldDraw=d;
  if(screenDrag?.plan.kind==='cubeFace'&&screenDrag.station===d.r&&screenDrag.live===d.state)screenDrag.seen=d.state;
 }
@@ -3884,12 +4325,17 @@ function actualCubeFold(r,e){
    e.clientX<v.left+v.width&&e.clientY<v.top+v.height&&(!top||root.contains(top))?d:null;
 }
 function cubeFoldPlan(r,e){
- const d=actualCubeFold(r,e);if(!d||d.state!==r.session.getState())return null;
+ const d=actualCubeFold(r,e);if(!d||d.state!==r.session.getState()){if(e.type==='pointerdown')retireCubeSwap(r);return null;}
  const probeOnly=e.type!=='pointerdown';
  if(!probeOnly&&(e.button!==0||e.buttons!==1||!e.isPrimary||!Number.isFinite(e.timeStamp)))return null;
  if(d.state.mode==='workshop'){
-   const hit=r.stage.pickWorkshop(d.state,{camera:d.view,scene:d.origin,rect:d.rect,x:e.clientX,y:e.clientY});
-   return hit?{kind:'cubeLayout',draw:d,hit,type:e.pointerType,at:e.timeStamp}:null;
+   const hit=r.stage.pickWorkshop(d.state,{camera:d.view,scene:d.origin,rect:d.rect,x:e.clientX,y:e.clientY}),swap=r.controls?.swapIntent?.();
+   if(swap&&!probeOnly){
+     const move=flowerPetalTravel(e,e.pointerId,e.pointerType,e.timeStamp,e.clientX,e.clientY,'down');
+     if(!hit||!cubeSwapSurfaceTop(e)||document.hasFocus?.()===false||move===null||move>=5||
+        hit.kind==='tile'&&hit.id!=='A'&&hit.id!==swap&&!cubeSwapPresented(r,swap,hit.id)){retireCubeSwap(r);return null;}
+   }
+   return hit?{kind:'cubeLayout',draw:d,hit,type:e.pointerType,at:e.timeStamp,...(swap?{swap}:{})}:null;
  }
  const p=r.stage.planFold(d.state,{camera:d.view,scene:d.origin,rect:d.rect,x:e.clientX,y:e.clientY,probeOnly});
  return p?{...p,kind:'cubeFace',draw:d,type:e.pointerType,at:e.timeStamp}:null;
@@ -3991,6 +4437,18 @@ function moveCubeLayout(g,e,up){
  if(!d||d.state!==a.state||state!==a.state||a.gl!==d.gl||a.layout!==d.layout||
    !d.world.equals(a.world)||!d.lens.equals(a.lens))return false;
  const start=g.plan.hit,hit=r.stage.pickWorkshop(state,{camera:d.view,scene:d.origin,rect:d.rect,x:e.clientX,y:e.clientY});
+ if(g.plan.swap){
+   const travel=flowerPetalTravel(e,g.id,g.plan.type,g.pointerTime,g.x,g.y,up?'up':'move'),from=g.plan.swap;
+   if(travel===null||travel>=5||!cubeSwapSurfaceTop(e)||document.hasFocus?.()===false||r.controls?.swapIntent?.()!==from||
+      hit?.kind!=='tile'||start.kind!=='tile'||hit.id!==start.id||
+      hit.id!=='A'&&hit.id!==from&&!cubeSwapPresented(r,from,hit.id))return false;
+   g.pointerTime=e.timeStamp;
+   if(!up)return true;
+   if(hit?.kind==='tile'&&start.kind==='tile'&&hit.id===start.id&&hit.id!=='A'&&hit.id!==from){
+     const next=r.session.dispatch('swap',{from,to:hit.id});if(next!==state)paintRoom(r,next);
+   }
+   return true;
+ }
  g.pointerTime=e.timeStamp;
  if(!up){r.stage.previewWorkshop(start,hit);return true;}
  r.stage.clearWorkshopPreview();
@@ -4050,6 +4508,8 @@ function getScreenGrab(e){
    return plan.wheel===true?{...plan,draw,at:e.timeStamp,type:e.pointerType}:plan;
  }
  if(r.labName==='植物细胞显微镜'){
+   const sample=microscopeSamplePick(r,e);
+   if(sample)return {kind:'microscopeSample',...sample,at:e.timeStamp,type:e.pointerType};
    const light=microscopeLightPlan(r,e);
    if(light)return light;
    const focus=microscopeFocusPlan(r,e);if(focus)return focus;
@@ -4078,6 +4538,31 @@ function dryPaperPacket(ticket,e,phase){
  filterPaperTap.move(ticket,e);ticket.at=e.timeStamp;
  return true;
 }
+// A native data card owns one real primary short-touch path, not just
+// the last coordinates reported by a coalesced pointer event. Its existing
+// modifier behavior and the other FilterPaperTap actions are unchanged.
+function sensorCardInput(ticket,e,phase){
+ const rect=root.getBoundingClientRect();
+ const plain=p=>p&&p.pointerId===ticket.id&&p.pointerType===ticket.type&&p.isPrimary===true&&
+   [p.clientX,p.clientY,p.timeStamp].every(Number.isFinite)&&p.clientX>=rect.left&&p.clientX<rect.left+rect.width&&
+   p.clientY>=rect.top&&p.clientY<rect.top+rect.height;
+ const held=p=>plain(p)&&(p.button===-1||p.button===0)&&p.buttons===1;
+ if(!['mouse','pen','touch'].includes(ticket.type)||!Number.isFinite(ticket.at)||
+    !(rect.width>0&&rect.height>0)||!plain(e)||e.timeStamp<ticket.at||
+    (phase==='down'?(e.button!==0||e.buttons!==1):phase==='up'?(e.button!==0||e.buttons!==0):!held(e)))return false;
+ let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+ if(!Array.isArray(samples))return false;
+ let t=ticket.at;
+ for(const p of samples){if(!held(p)||p.timeStamp<t||p.timeStamp>e.timeStamp)return false;t=p.timeStamp;}
+ if(phase!=='move'){
+  const layer=document.elementFromPoint?.(e.clientX,e.clientY);
+  if(layer!==root&&layer!==canvas)return false;
+ }
+ // Validate all samples before mutating the original cumulative slop.
+ for(const p of samples)filterPaperTap.move(ticket,p);
+ filterPaperTap.move(ticket,e);ticket.at=e.timeStamp;
+ return true;
+}
 function paperTarget(e,r,state){
  if(!r||r.labName!=='过滤'||!closeToBench()||!r.controls||r.controls.element.hidden||
     state?.paperExchangeAllowed!==true)return null;
@@ -4088,15 +4573,141 @@ function paperTarget(e,r,state){
 }
 function throughJointTarget(e,r){
  const joint=typeof campus!=='undefined'&&campus?.waterBench?.joint;
- if(!joint||$('destinations').open||r?.labName!=='双水箱'||r!==physicalRoom||roomTransit||path.length||busy()||
+ if(jointLiftNeedsSeatFrame||!joint||$('destinations').open||r?.labName!=='双水箱'||r!==physicalRoom||roomTransit||path.length||busy()||
    document.hidden||!inRoom()||!Number.isFinite(e?.clientX)||!Number.isFinite(e?.clientY))return null;
  const b=root.getBoundingClientRect();
  if(e.clientX<b.left||e.clientY<b.top||e.clientX>=b.left+b.width||e.clientY>=b.top+b.height)return null;
  const cast=screenRay(e);return cast?joint.hit(cast,scene):null;
 }
+
+// Direct observation of the actual workshop beam, constrained to its existing vertical release path.
+// Keep the old short click and the old free-view drag when the first movement is not upward.
+let jointLiftReceipt=null,jointLiftNeedsSeatFrame=false;
+const jointLiftTop=(x,y)=>{const q=root.ownerDocument.elementFromPoint?.(x,y);return q===root||q===canvas;};
+function jointLiftScope(r,p=null){
+ const j=campus?.waterBench?.joint,b=j?.beam;
+ if(!j?.liftSpan||!j.liftIdentity?.()||r?.labName!=='双水箱'||r!==physicalRoom||!inRoom()||closeToBench()||r.session?.getState().running||
+    busy()||$('destinations').open||document.hidden||document.visibilityState==='hidden'||document.hasFocus?.()===false||
+    roomTransit||path.length||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||!b?.isMesh||!worldVisible(b)||scene?.getObjectById(b.id)!==b||!forceReadSurface(renderer))return null;
+ const c=b.getWorldPosition(new window.THREE.Vector3());if(Math.hypot(pos.x-c.x,pos.z-c.z)>1.10)return null;
+ if(p){
+  if(p.r!==r||p.j!==j||p.eye!==camera||!root.hasPointerCapture?.(p.id)||p.player[0]!==pos.x||p.player[1]!==pos.z||
+     p.layout!==forceReadSurface(renderer)?.layout||!p.world.equals(camera.matrixWorld)||!p.lens.equals(camera.projectionMatrix)||!jointLiftTop(p.x,p.y))return null;
+  if(p.ticket)return j.liftTicket()===p.ticket&&document.activeElement===root?j:null;
+  if(p.mode==='orbit'||p.mode==='blocked'||j.action()!==p.expect)return null;
+ }else if(drag||!j.liftSpan(j.action())&&!j.liftReturning())return null;
+ return j;
+}
+function watchJointLift(j,display,origin,eye,surface){
+ const beam=j.beam,g=beam.geometry,index=g.index,posAttr=g.attributes.position,groups=g.groups,materials=beam.material,gl=surface.gl,stats=display.info?.render,undo=[];
+ if(!index||!posAttr||!Array.isArray(materials)||groups.length!==2||groups.reduce((n,q)=>n+q.count,0)!==index.count||g.drawRange.start!==0||g.drawRange.count<index.count)return null;
+ const pose=beam.matrixWorld.clone(),pv=posAttr.version,iv=index.version,parts=groups.map(q=>({q,m:materials[q.materialIndex],map:materials[q.materialIndex]?.map,count:q.count,start:null,calls:0,done:false}));let active=null,good=true;
+ const exact=()=>beam.geometry===g&&beam.material===materials&&g.index===index&&g.attributes.position===posAttr&&index.version===iv&&posAttr.version===pv&&
+  g.drawRange.start===0&&g.drawRange.count>=index.count&&beam.matrixWorld.equals(pose)&&worldVisible(beam)&&beam.layers.test(eye.layers);
+ const safe=()=>{try{const mask=gl.getParameter(gl.COLOR_WRITEMASK),v=gl.getParameter(gl.VIEWPORT);return display.getContext?.()===gl&&gl.canvas===canvas&&gl.isContextLost?.()===false&&
+  display.getRenderTarget?.()===null&&mask?.length===4&&mask.every(Boolean)&&v?.length===4&&v[0]===0&&v[1]===0&&v[2]===gl.drawingBufferWidth&&v[3]===gl.drawingBufferHeight&&
+  gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&gl.getParameter(gl.SCISSOR_TEST)===false&&canvas.width===gl.drawingBufferWidth&&canvas.height===gl.drawingBufferHeight;}catch(_){return false;}};
+ const match=a=>{const r=parts.find(x=>x.q===a[5]);return r&&a[0]===display&&a[1]===origin&&a[2]===eye&&a[3]===g&&a[4]===r.m&&
+  materials[r.q.materialIndex]===r.m&&r.m.map===r.map&&r.m.visible!==false&&r.m.colorWrite!==false&&r.m.depthWrite!==false&&r.m.depthTest!==false&&exact()?r:null;};
+ function wrap(o,k,f){const old=Object.getOwnPropertyDescriptor(o,k),previous=o[k];if(typeof previous!=='function'||old&&!Object.hasOwn(old,'value'))return false;
+  const fn=function(...a){return f(this,a,()=>previous.apply(this,a));};try{Object.defineProperty(o,k,old?{...old,value:fn}:{value:fn,writable:true,configurable:true});}catch(_){return false;}
+  undo.push(()=>{try{if(o[k]!==fn)return false;if(old)Object.defineProperty(o,k,old);else delete o[k];return o[k]===previous;}catch(_){return false;}});return true;}
+ const finish=()=>{for(const f of undo.reverse())if(!f())good=false;undo.length=0;return good&&!active&&exact()&&stats.frame===surface.frame+1&&parts.every(r=>r.done&&r.calls===1);};
+ good=wrap(gl,'drawElements',(self,a,run)=>{if(active){const r=active;
+  if(self!==gl||r.calls!==0||a[0]!==gl.TRIANGLES||a[1]!==r.count||a[2]!==(index.array.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT)||a[3]!==r.q.start*index.array.BYTES_PER_ELEMENT||!safe()||!exact())good=false;
+  r.calls++;}return run();});
+ good=wrap(beam,'onBeforeRender',(self,a,run)=>{const v=run(),r=match(a);if(r){if(self!==beam||active||r.start!==null||stats.frame!==surface.frame+1)good=false;active=r;r.start=stats.triangles;}return v;})&&good;
+ good=wrap(beam,'onAfterRender',(self,a,run)=>{const r=match(a);if(r){if(self!==beam||active!==r||r.done||r.calls!==1||stats.triangles-r.start!==r.count/3)good=false;r.done=true;active=null;}else if(active)good=false;return run();})&&good;
+ if(!good){finish();return null;}return finish;
+}
+// Only a previously hand-moved beam needs this recovery gate; ordinary taps before a trial are unchanged.
+// Recovery can be certified by a real view from anywhere in the original room, not a synthetic near seat.
+function jointLiftRecoveryScope(r){
+ const j=campus?.waterBench?.joint,b=j?.beam;
+ return jointLiftNeedsSeatFrame&&r===physicalRoom&&r?.labName==='双水箱'&&inRoom()&&!busy()&&!$('destinations').open&&!document.hidden&&document.visibilityState!=='hidden'&&document.hasFocus?.()!==false&&
+  !roomTransit&&!path.length&&!inspectionRoom&&!opticalBenchImageOnCanvas&&j?.liftSpan(j.action())&&worldVisible(b)&&scene?.getObjectById(b.id)===b&&forceReadSurface(renderer)?j:null;
+}
+function prepareJointLiftFrame(r,display,origin,eye){
+ jointLiftReceipt=null;const p=drag?.paper?.jointLift??null,j=jointLiftScope(r,p)||jointLiftRecoveryScope(r),surface=j&&forceReadSurface(display);
+ if(!surface||origin!==scene||eye!==camera)return null;
+ const finish=watchJointLift(j,display,origin,eye,surface);
+ return finish?{r,j,display,origin,eye,surface,world:eye.matrixWorld.clone(),lens:eye.projectionMatrix.clone(),beam:j.beam.matrixWorld.clone(),
+   geometry:j.beam.geometry,materials:j.beam.material,expect:j.action(),ticket:j.liftTicket(),player:[pos.x,pos.z],finish}:null;
+}
+function presentJointLiftFrame(t,drawn){
+ const p=drag?.paper?.jointLift??null,s=t&&forceReadSurface(t.display);
+ if(t&&drawn&&s&&s.frame===t.surface.frame+1&&s.gl===t.surface.gl&&s.layout===t.surface.layout&&dayDrawCommitted(t.display,t.origin,s.gl,t.surface.frame)&&
+    (jointLiftScope(t.r,p)||jointLiftRecoveryScope(t.r))===t.j&&t.world.equals(camera.matrixWorld)&&t.lens.equals(camera.projectionMatrix)&&t.beam.equals(t.j.beam.matrixWorld)&&t.ticket===t.j.liftTicket()&&t.expect===t.j.action()){
+  jointLiftReceipt={...t,surface:s};if(t.ticket===null&&t.expect&&!t.j.liftReturning())jointLiftNeedsSeatFrame=false;return;
+ }
+ jointLiftReceipt=null;if(p?.ticket)abortPaperDrag();else campus?.waterBench?.joint?.cancelLiftReturn?.();
+}
+function jointLiftCurrent(r,p=null){
+ const d=jointLiftReceipt,s=forceReadSurface(renderer);if(!d||!s||jointLiftScope(r,p)!==d.j)return null;
+ d.j.beam.updateWorldMatrix(true,false);camera.updateMatrixWorld(true);
+ const g=d.j.beam.geometry;
+ return d.r===r&&d.origin===scene&&d.display===renderer&&d.eye===camera&&d.surface.frame===s.frame&&d.surface.gl===s.gl&&d.surface.layout===s.layout&&
+  d.world.equals(camera.matrixWorld)&&d.lens.equals(camera.projectionMatrix)&&d.beam.equals(d.j.beam.matrixWorld)&&d.geometry===g&&d.materials===d.j.beam.material&&
+  g.drawRange.start===0&&g.drawRange.count>=g.index.count&&d.j.beam.material.every(m=>m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false)&&
+  d.ticket===d.j.liftTicket()&&d.expect===d.j.action()&&d.player[0]===pos.x&&d.player[1]===pos.z?d:null;
+}
+function jointLiftPlan(r,e,expect){
+ const d=jointLiftCurrent(r),j=d?.j,span=j?.liftSpan(expect);
+ if(!span||!jointLookPlain(e)||e.button!==0||!jointLiftTop(e.clientX,e.clientY)||throughJointTarget(e,r)!==expect)return null;
+ const cast=screenRay(e),hit=cast?.intersectObject(j.beam,false).find(h=>h.object===j.beam);
+ if(!hit)return null;
+ const T=window.THREE,a=hit.point.clone(),b=a.clone().add(new T.Vector3(0,span.height,0)),box=root.getBoundingClientRect(),
+  screen=q=>{const x=q.clone().project(camera);return {x:box.left+(x.x+1)*box.width/2,y:box.top+(1-x.y)*box.height/2,z:x.z};},u=screen(a),v=screen(b),dx=v.x-u.x,dy=v.y-u.y,len=Math.hypot(dx,dy);
+ if(!(len>=28&&dy<0&&u.z>-1&&u.z<1&&v.z>-1&&v.z<1&&v.x>=box.left&&v.x<box.right&&v.y>=box.top&&v.y<box.bottom))return null;
+ return {r,j,expect,span,a,b,ux:dx/len,uy:dy/len,id:e.pointerId,type:e.pointerType,t:e.timeStamp,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,travel:0,
+  world:d.world,lens:d.lens,eye:d.eye,layout:d.surface.layout,player:d.player,mode:'pending',ticket:null};
+}
+function jointLiftSamples(p,e,up=false){
+ if(!p||e.pointerId!==p.id||!Number.isFinite(e.timeStamp)||e.timeStamp<p.t||!root.hasPointerCapture?.(p.id))return null;
+ let list;try{list=e.getCoalescedEvents?.()??[];}catch(_){return null;}if(!Array.isArray(list))return null;
+ let t=p.t;const rows=[];
+ const packet=[...list,e];for(const [i,q] of packet.entries()){const final=i===packet.length-1&&up;if(!jointLookPlain(q,final)||q.pointerId!==p.id||q.pointerType!==p.type||q.timeStamp<t||q.timeStamp>e.timeStamp||!jointLiftTop(q.clientX,q.clientY))return null;
+  rows.push(q);t=q.timeStamp;}
+ return rows;
+}
+function moveJointLift(paper,e){
+ const p=paper.jointLift;if(!p||p.mode==='orbit'||p.mode==='blocked')return false;
+ if(Number.isFinite(e.timeStamp)&&e.timeStamp<p.t)return true;
+ const rows=jointLiftSamples(p,e);
+ if(!rows||jointLiftScope(p.r,p)!==p.j){if(p.ticket){abortPaperDrag();return true;}p.mode='blocked';return false;}
+ let mode=p.mode,x=p.x,y=p.y,travel=p.travel;
+ for(const q of rows){
+  travel+=Math.hypot(q.clientX-x,q.clientY-y);x=q.clientX;y=q.clientY;
+  if(mode==='pending'&&travel>=4){const a=x-p.x0,b=y-p.y0,len=Math.hypot(a,b);
+   mode=len>=4&&a*p.ux+b*p.uy>=.84*len?'lift':'orbit';}
+ }
+ if(mode==='orbit'){p.mode=mode;return false;}
+ if(mode==='pending'){p.x=x;p.y=y;p.t=e.timeStamp;p.travel=travel;return false;}
+ if(!p.ticket){
+  if(!jointLiftCurrent(p.r,p)||throughJointTarget({clientX:p.x0,clientY:p.y0},p.r)!==p.expect){p.mode='blocked';return false;}
+  p.ticket=p.j.beginLift(p.expect);if(!p.ticket){p.mode='blocked';return false;}jointLiftNeedsSeatFrame=true;filterPaperTap.cancel(paper);
+ }
+ p.mode='lift';p.x=x;p.y=y;p.t=e.timeStamp;p.travel=travel;
+ const cast=screenRay({clientX:x,clientY:y}),onSegment=new window.THREE.Vector3();
+ if(!cast){abortPaperDrag();return true;}cast.ray.distanceSqToSegment(p.a,p.b,undefined,onSegment);
+ if(!p.j.previewLift(p.ticket,onSegment.y-p.a.y)){abortPaperDrag();return true;}
+ drag.total=Math.max(4,travel);return true;
+}
+function endJointLift(paper,e,type){
+ const p=paper?.jointLift;if(!p?.ticket)return false;
+ if(Number.isFinite(e.timeStamp)&&e.timeStamp<p.t||type==='lostpointercapture'&&root.hasPointerCapture(p.id))return true;
+ const normal=type==='pointerup'&&!!jointLiftSamples(p,e,true)&&jointLiftScope(p.r,p)===p.j&&!!jointLiftCurrent(p.r,p);
+ if(normal){p.j.endLift(p.ticket,!optionallyReduced.matches);p.ticket=null;}
+ abortPaperDrag();return true;
+}
+function stopJointLiftLifecycle(){jointLiftReceipt=null;if(drag?.paper?.jointLift?.ticket)abortPaperDrag();campus?.waterBench?.joint?.cancelLiftReturn?.();}
+addEventListener('blur',stopJointLiftLifecycle);addEventListener('pagehide',stopJointLiftLifecycle);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopJointLiftLifecycle();});
+root.addEventListener('blur',stopJointLiftLifecycle);
+addEventListener('pointerdown',()=>{if(campus?.waterBench?.joint?.liftReturning?.())campus.waterBench.joint.cancelLiftReturn();},true);
 // True detached mortise observation: a separate optical station, never a
 // moved walker or a new model. The existing timber click/E remain assembly.
-let throughJointLookReceipt=null,throughJointLookPageActive=true;
+let throughJointLookReceipt=null,throughJointLookPageActive=true,throughJointPlanEye=null,jointLookTap=null;
 function throughJointLookScope(r,active=false){
  const joint=campus?.waterBench?.joint,beam=joint?.beam;
  if(!throughJointLookPageActive||r?.labName!=='双水箱'||r!==physicalRoom||!inRoom()||closeToBench()||r.session?.getState().running||
@@ -4120,10 +4731,11 @@ function throughJointLookVisible(j,view){
 }
 function throughJointLookButton(which){
  const b=$('enter-hall');if(!which&&b.getAttribute('data-joint-look')===null)return;const k=b.querySelector('kbd');
- if(!which){b.removeAttribute('data-joint-look');if(k)k.textContent='E';return;}
+ if(!which){b.removeAttribute('data-joint-look');if(b.hasAttribute('data-joint-hint')){b.removeAttribute('data-joint-hint');b.removeAttribute('title');b.removeAttribute('aria-description');}if(k)k.textContent='E';return;}
  b.setAttribute('data-joint-look',which);b.hidden=false;
  const label=which==='return'?'返回原位':'看榫眼';
  if($('enter-text').textContent!==label)$('enter-text').textContent=label;
+ if(which==='return'){b.setAttribute('data-joint-hint','true');const hint='轻点木件或按 I 切换榫头榫眼同尺度俯视；Esc 返回原位';b.setAttribute('title',hint);b.setAttribute('aria-description',hint);}
  if(k)k.textContent=which==='return'?'Esc':'I';
 }
 function retireThroughJointLookOffer(){
@@ -4206,10 +4818,92 @@ function throughJointLookView(j){
   const q=first(p);if(q.h?.object!==beam||Math.abs(q.h.distance-q.distance)>.001)return null;
  }return eye;
 }
+// The original detached timber has real matched male/female dimensions.
+// Orthographic plan mode is an additional optical observation of those
+// same installed objects; nothing is cloned, scaled, moved or recolored.
+function throughJointComparisonView(j){
+ const T=window.THREE,b=root.getBoundingClientRect(),beam=j?.beam,base=j?.root;
+ if(!(b.width>=320&&b.height>=380)||!base?.isGroup||!beam?.isMesh||beam.parent!==base||
+    j.action()!=='reseat'||scene.getObjectById(base.id)!==base||
+    Math.abs(beam.position.x)>1e-7||Math.abs(beam.position.y-.8825)>1e-7||Math.abs(beam.position.z-.227)>1e-7||
+    Math.max(...[beam.rotation.x,beam.rotation.y,beam.rotation.z].map(Math.abs))>1e-7)return null;
+ base.updateWorldMatrix(true,true);
+ const scale=base.getWorldScale(new T.Vector3());
+ if(![scale.x,scale.y,scale.z].every(n=>Math.abs(n-1)<1e-6))return null;
+ const hole=throughJointLookView(j);if(!hole)return null;
+ const at=(x,y,z)=>base.localToWorld(new T.Vector3(x,y,z)),around=(x,y,z)=>beam.localToWorld(new T.Vector3(x,y,z));
+ const ray=new T.Raycaster(),solid=h=>{const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;
+   return o.isMesh&&worldVisible(o)&&m&&m.visible!==false&&!m.transparent&&m.colorWrite!==false&&m.depthWrite!==false;};
+ const eyePosition=at(0,2.05,.227/2),aim=at(0,1.1,.227/2),up=at(0,0,-1).sub(at(0,0,0)).normalize();
+ function safe(from){const delta=eyePosition.clone().sub(from),len=delta.length();ray.set(from,delta.normalize());ray.camera=camera;ray.near=.005;ray.far=Math.max(.005,len-.005);
+   const ok=!ray.intersectObject(scene,true).some(solid);ray.far=Infinity;return ok;}
+ if(!safe(camera.position)||!safe(hole.position))return null;
+ // Fit both actual features clear of the existing header and Walk controls.
+ // No new panel, no hidden/transparent physical occluder. A viewport which
+ // cannot show the comparison retains the original detailed mortise view.
+ let top=b.top+8,bottom=b.bottom-8;
+ const bounds=n=>{
+   if(!n||n.hidden)return null;const s=typeof getComputedStyle==='function'?getComputedStyle(n):null;
+   if(s?.display==='none'||s?.visibility==='hidden')return null;
+   const q=n.getBoundingClientRect?.();
+   return q&&[q.left,q.right,q.top,q.bottom].every(Number.isFinite)&&q.right>q.left&&q.bottom>q.top?q:null;
+ };
+ const head=bounds(document.querySelector('.topbar'));if(head)top=Math.max(top,head.bottom+8);
+ for(const n of [document.querySelector('.movement'),document.querySelector('.keys'),$('enter-hall'),document.querySelector('.statusWidget')]){
+   const q=bounds(n);if(q&&q.top>b.top+b.height*.45&&q.top<b.bottom)bottom=Math.min(bottom,q.top-8);
+ }
+ const span=bottom-top;if(span<150)return null;
+ const h=Math.max(.52,.37*b.height/span);
+ if(h>.72||.004*b.height/h<2.5)return null;
+ const w=h*b.width/b.height,cy=((top+bottom)/2-(b.top+b.bottom)/2)*h/b.height;
+ const eye=throughJointPlanEye??(throughJointPlanEye=new T.OrthographicCamera());
+ eye.left=-w/2;eye.right=w/2;eye.top=cy+h/2;eye.bottom=cy-h/2;eye.near=.005;eye.far=30;eye.zoom=1;eye.clearViewOffset();
+ eye.position.copy(eyePosition);eye.up.copy(up);eye.lookAt(aim);eye.updateProjectionMatrix();eye.updateMatrixWorld(true);
+ function inside(p){const v=p.clone().project(eye),x=b.left+(1+v.x)*b.width/2,y=b.top+(1-v.y)*b.height/2;
+   return Math.abs(v.z)<1&&x>=b.left+8&&x<=b.right-8&&y>=top&&y<=bottom;}
+ function first(p,extra=.005){const q=p.clone().project(eye);ray.setFromCamera(new T.Vector2(q.x,q.y),eye);
+   const d=p.clone().sub(ray.ray.origin).dot(ray.ray.direction);ray.near=.0001;ray.far=d+extra;
+   const h=ray.intersectObject(scene,true).find(solid);ray.far=Infinity;return {h,d};}
+ // The actual integral tongue is the original final 24 vertices in the
+ // three-material fixed timber mesh. Witness true upper surface, never a
+ // generated box or a nearby copy. The bevel is not the narrow throat.
+ let male=null;
+ const tongueHit=h=>h?.face&&[h.face.a,h.face.b,h.face.c].every(i=>Number.isInteger(i)&&i>=48&&i<72);
+ for(const x of [-.075,.075])for(const z of [-.052,.052])if(!inside(at(x,1.4195,z)))return null;
+ for(const x of [-.058,-.026,0,.026,.058])for(const z of [-.040,-.02,0,.02,.040]){
+   const p=at(x,1.4195,z),v=first(p);
+   if(!inside(p)||!tongueHit(v.h)||Math.abs(v.h.distance-v.d)>.0008)return null;
+   if(!male)male=v.h.object;else if(male!==v.h.object)return null;
+ }
+ const mg=male?.geometry,groups=mg?.groups??[];
+ if(!male?.isMesh||male.parent!==base||scene.getObjectById(male.id)!==male||
+    mg.attributes.position.count!==72||mg.index?.count!==108||
+    groups.length!==6||groups.some((q,i)=>q.start!==[0,36,48,60,84,96][i]||
+     q.count!==[36,12,12,24,12,12][i]||q.materialIndex!==[0,1,2,1,2,1][i]))return null;
+ const bg=beam.geometry;bg.computeBoundingBox();const bb=bg.boundingBox;
+ for(const x of [-.0802,.0802])for(const z of [-.0572,.0572])if(!inside(around(x,bb.max.y,z)))return null;
+ for(const x of [-.03,0,.03])for(const z of [-.02,0,.02]){
+   const p=around(x,bb.min.y-.0001,z),v=first(p,.045);if(!inside(p)||!v.h||v.h.distance-v.d<=.008)return null;
+ }
+ return {eye,male,tongueHit};
+}
+function watchThroughJointPlanMale(plan,display,origin){
+ const {male,eye}=plan,g=male.geometry,groups=g.groups,count=g.index?.count;
+ if(!count||groups.reduce((n,q)=>n+q.count,0)!==count||g.drawRange.start!==0||g.drawRange.count<count)return null;
+ const oldBefore=male.onBeforeRender,oldAfter=male.onAfterRender,started=new Map(),done=new Set();
+ const check=(d,s,c,geo,m,q)=>d===display&&s===origin&&c===eye&&geo===g&&groups.includes(q)&&
+  m===male.material[q.materialIndex]&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false&&m.depthTest!==false&&
+  g.drawRange.start===0&&g.drawRange.count>=count&&Number.isFinite(d.info?.render?.triangles);
+ const before=function(d,s,c,geo,m,q){oldBefore.apply(this,arguments);if(this===male&&check(d,s,c,geo,m,q))started.set(q,d.info.render.triangles);};
+ const after=function(d,s,c,geo,m,q){const gl=stirCanvasContext(d),mask=gl&&Number.isFinite(gl.COLOR_WRITEMASK)?gl.getParameter?.(gl.COLOR_WRITEMASK):null;
+   if(this===male&&check(d,s,c,geo,m,q)&&started.has(q)&&d.info.render.triangles-started.get(q)===q.count/3&&gl&&(!mask||Array.from(mask).every(Boolean)))done.add(q);oldAfter.apply(this,arguments);};
+ male.onBeforeRender=before;male.onAfterRender=after;
+ return ()=>{if(male.onBeforeRender===before)male.onBeforeRender=oldBefore;if(male.onAfterRender===after)male.onAfterRender=oldAfter;return groups.every(q=>done.has(q));};
+}
 function startThroughJointLook(r){
  if(!throughJointLookAvailable(r)||!throughJointLookVisible(throughJointLookReceipt.j,camera)||!throughJointLookView(throughJointLookReceipt.j))return false;
  retireThroughJointLookOffer();keys.clear();last=null;waterRecordDraw=null;syncWaterRecords(r,null);
- inspectionRoom=r;r.throughJointLooking=true;r.throughJointLookDraw=null;r.throughJointLookOrigin={player:[pos.x,pos.z],world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()};
+ inspectionRoom=r;r.throughJointLooking=true;r.throughJointMode='hole';r.throughJointLookDraw=null;r.throughJointLookOrigin={player:[pos.x,pos.z],world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone(),place:$('place').textContent};
  inspectionDirty=true;opticalBenchImageOnCanvas=true;throughJointLookButton('return');return true;
 }
 // A paused non-measuring specimen needs no repaint of an unchanged canvas.
@@ -4224,8 +4918,8 @@ function jointAttributeState(a){return a?{a,array:a.array,version:a.version,coun
 function jointAttributeSame(s,a){return s?s.a===a&&s.array===a.array&&s.version===a.version&&s.count===a.count&&s.itemSize===a.itemSize&&s.normalized===a.normalized:!a;}
 function jointUniformState(u){const v=u?.value;return {u,v,x:v?.x,y:v?.y,z:v?.z,w:v?.w,r:v?.r,g:v?.g,b:v?.b};}
 function jointUniformSame(q,u){const v=u?.value;return q.u===u&&Object.is(q.v,v)&&Object.is(q.x,v?.x)&&Object.is(q.y,v?.y)&&Object.is(q.z,v?.z)&&Object.is(q.w,v?.w)&&Object.is(q.r,v?.r)&&Object.is(q.g,v?.g)&&Object.is(q.b,v?.b);}
-function jointCameraConfig(eye){const v=eye.view;return [eye.fov,eye.aspect,eye.near,eye.far,eye.zoom,eye.layers.mask,v?.enabled,v?.fullWidth,v?.fullHeight,v?.offsetX,v?.offsetY,v?.width,v?.height];}
-function throughJointSceneState(origin,j){
+function jointCameraConfig(eye){const v=eye.view;return [eye.fov,eye.aspect,eye.near,eye.far,eye.zoom,eye.left,eye.right,eye.top,eye.bottom,eye.layers.mask,v?.enabled,v?.fullWidth,v?.fullHeight,v?.offsetX,v?.offsetY,v?.width,v?.height];}
+function throughJointSceneState(origin,j,male=null){
  const nodes=[],geometries=new Map(),materials=new Map(),textures=new Map();
  const saveTexture=t=>{if(t&&!textures.has(t))textures.set(t,{version:t.version,source:t.source,sourceVersion:t.source?.version,image:t.image});};
  const saveMaterial=m=>{
@@ -4250,7 +4944,7 @@ function throughJointSceneState(origin,j){
  });
  saveTexture(origin.environment);const raw=j.beam.geometry;
  return {origin,nodes,geometries,materials,textures,background:origin.background,environment:origin.environment,fog:origin.fog,backgroundColor:jointColorState(origin.background?.isColor?origin.background:null),fogColor:jointColorState(origin.fog?.color),
-  fogSpec:[origin.fog?.near,origin.fog?.far,origin.fog?.density],raw:[raw.index,...Object.values(raw.attributes)].map(a=>({a,array:a?.array?.slice()})),
+  fogSpec:[origin.fog?.near,origin.fog?.far,origin.fog?.density],raw:[raw,...(male?[male.geometry]:[])].flatMap(g=>[g.index,...Object.values(g.attributes)]).map(a=>({a,array:a?.array?.slice()})),
   renderSpec:[renderer.outputColorSpace,renderer.toneMapping,renderer.toneMappingExposure,renderer.shadowMap?.enabled]};
 }
 function sameThroughJointScene(s,origin,j){
@@ -4290,23 +4984,101 @@ function drawThroughJointLook(r){
  if(!s||!saved||saved.player[0]!==pos.x||saved.player[1]!==pos.z)return false;
  camera.updateMatrixWorld(true);j.beam.updateWorldMatrix(true,false);
  if(!saved.world.equals(camera.matrixWorld)||!saved.lens.equals(camera.projectionMatrix))return false;
- const prior=r.throughJointLookDraw;inspectionCamera?.updateMatrixWorld(true);
- if(!inspectionDirty&&prior&&prior.j===j&&prior.origin===origin&&prior.display===display&&prior.eye===inspectionCamera&&
+ const mode=r.throughJointMode??'hole',currentEye=mode==='compare'?throughJointPlanEye:inspectionCamera,prior=r.throughJointLookDraw;currentEye?.updateMatrixWorld(true);
+ if(!inspectionDirty&&prior&&prior.mode===mode&&prior.j===j&&prior.origin===origin&&prior.display===display&&prior.eye===currentEye&&
     prior.surface.frame===s.frame&&prior.surface.gl===s.gl&&prior.surface.layout===s.layout&&display.info.render.triangles>0&&
-    prior.world.equals(inspectionCamera.matrixWorld)&&prior.lens.equals(inspectionCamera.projectionMatrix)&&jointValuesSame(prior.eyeConfig,jointCameraConfig(inspectionCamera))&&prior.beam.equals(j.beam.matrixWorld)&&
+    prior.world.equals(currentEye.matrixWorld)&&prior.lens.equals(currentEye.projectionMatrix)&&jointValuesSame(prior.eyeConfig,jointCameraConfig(currentEye))&&prior.beam.equals(j.beam.matrixWorld)&&
     prior.subject===r.session.getState()&&sameThroughJointScene(prior.sceneState,origin,j))return true;
  r.throughJointLookDraw=null;
- const eye=throughJointLookView(j),finish=eye&&watchThroughJointLook(j,display,origin,eye);
+ const plan=mode==='compare'?throughJointComparisonView(j):null,eye=mode==='compare'?plan?.eye:throughJointLookView(j),finish=eye&&watchThroughJointLook(j,display,origin,eye);
  if(!finish)return false;
+ const maleFinish=plan&&watchThroughJointPlanMale(plan,display,origin);
+ if(plan&&!maleFinish){finish();return false;}
  const world=eye.matrixWorld.clone(),lens=eye.projectionMatrix.clone(),beam=j.beam.matrixWorld.clone();
  let drawn=false;opticalBenchImageOnCanvas=true;
- try{display.render(origin,eye);drawn=true;}catch(_){}finally{drawn=finish()&&drawn;}
+ try{display.render(origin,eye);drawn=true;}catch(_){}finally{const beamOK=finish(),maleOK=!plan||maleFinish();drawn=beamOK&&maleOK&&drawn;}
  const after=forceReadSurface(display);
  if(!drawn||!after||after.frame!==s.frame+1||after.layout!==s.layout||after.gl!==s.gl||
     !dayDrawCommitted(display,origin,s.gl,s.frame)||throughJointLookScope(r,true)!==j||!world.equals(eye.matrixWorld)||!lens.equals(eye.projectionMatrix)||!beam.equals(j.beam.matrixWorld))return false;
- r.throughJointLookDraw={j,origin,display,eye,surface:after,world,lens,eyeConfig:jointCameraConfig(eye),beam,subject:r.session.getState(),sceneState:throughJointSceneState(origin,j)};
+ r.throughJointLookDraw={j,origin,display,eye,mode,plan,surface:after,world,lens,eyeConfig:jointCameraConfig(eye),beam,subject:r.session.getState(),sceneState:throughJointSceneState(origin,j,plan?.male)};
+ const hint=mode==='compare'?'轻点榫头或榫眼：近看榫眼':'轻点榫眼木件：同尺度俯视';if($('place').textContent!==hint)$('place').textContent=hint;
  throughJointLookButton('return');inspectionDirty=false;return true;
 }
+// A short real timber contact changes only the optical view. It cannot
+// reach the ordinary unseat/reseat dispatcher or the water lesson.
+function currentJointLook(r=inspectionRoom){
+ const d=r?.throughJointLookDraw,j=d&&throughJointLookScope(r,true),s=j&&forceReadSurface(renderer),old=r?.throughJointLookOrigin,mode=r?.throughJointMode??'hole';
+ if(!s||!j||!old||old.player[0]!==pos.x||old.player[1]!==pos.z||d.j!==j||d.origin!==scene||d.display!==renderer||d.mode!==mode||
+    d.eye!==(mode==='compare'?throughJointPlanEye:inspectionCamera)||d.surface.frame!==s.frame||!(renderer.info.render.triangles>0)||d.surface.gl!==s.gl||d.surface.layout!==s.layout||
+    d.subject!==r.session.getState()||!old.world.equals(camera.matrixWorld)||!old.lens.equals(camera.projectionMatrix)||
+    !d.world.equals(d.eye.matrixWorld)||!d.lens.equals(d.eye.projectionMatrix)||!jointValuesSame(d.eyeConfig,jointCameraConfig(d.eye))||
+    !d.beam.equals(j.beam.matrixWorld)||!sameThroughJointScene(d.sceneState,scene,j)){if(d&&r?.throughJointLooking){r.throughJointLookDraw=null;inspectionDirty=true;}return null;}
+ return d;
+}
+function pickJointLook(e,d){
+ const b=root.getBoundingClientRect();
+ if(!d||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)||e.clientX<b.left||e.clientX>=b.right||e.clientY<b.top||e.clientY>=b.bottom)return null;
+ const T=window.THREE,ray=new T.Raycaster();ray.setFromCamera({x:(e.clientX-b.left)*2/b.width-1,y:1-(e.clientY-b.top)*2/b.height},d.eye);
+ const hit=ray.intersectObject(scene,true).find(h=>{const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;
+   return o.isMesh&&worldVisible(o)&&m&&m.visible!==false&&!m.transparent&&m.colorWrite!==false&&m.depthWrite!==false;});
+ if(hit?.object===d.j.beam)return hit.object;
+ if(d.plan&&hit?.object===d.plan.male&&d.plan.tongueHit(hit))return hit.object;
+ return null;
+}
+function switchJointLook(r=inspectionRoom){
+ const d=currentJointLook(r);if(!d)return false;
+ const mode=d.mode==='compare'?'hole':'compare';
+ // Preflight from the actual original objects before retiring their current
+ // frame. A too-small viewport or obstructed route keeps the old view.
+ if(mode==='compare'?!throughJointComparisonView(d.j):!throughJointLookView(d.j))return false;
+ cancelJointLookTap();r.throughJointMode=mode;r.throughJointLookDraw=null;inspectionDirty=true;return true;
+}
+function cancelJointLookTap(){
+ const g=jointLookTap;if(!g)return false;jointLookTap=null;
+ try{if(root.hasPointerCapture?.(g.id))root.releasePointerCapture(g.id);}catch(_){}
+ return true;
+}
+const jointLookPlain=(e,up=false)=>!!e&&e.isPrimary===true&&['mouse','touch','pen'].includes(e.pointerType)&&
+ !e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&Number.isInteger(e.pointerId)&&Number.isFinite(e.timeStamp)&&
+ Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&(up?e.button===0&&e.buttons===0:[-1,0].includes(e.button)&&e.buttons===1);
+function jointLookDown(e){
+ if(!inspectionRoom?.throughJointLooking||e.target!==root&&e.target!==canvas)return false;
+ e.preventDefault();if(jointLookTap){cancelJointLookTap();return true;}
+ if(!jointLookPlain(e)||e.button!==0)return true;
+ const d=currentJointLook(),object=pickJointLook(e,d);if(!object)return true;
+ const g={id:e.pointerId,type:e.pointerType,mode:d.mode,r:inspectionRoom,eye:d.eye,world:d.world.clone(),lens:d.lens.clone(),
+   subject:d.subject,object,pose:object.matrixWorld.clone(),x:e.clientX,y:e.clientY,t:e.timeStamp,travel:0};
+ jointLookTap=g;try{root.setPointerCapture(g.id);}catch(_){cancelJointLookTap();return true;}
+ if(!root.hasPointerCapture?.(g.id)){cancelJointLookTap();return true;}root.focus({preventScroll:true});return true;
+}
+function jointLookPacket(g,e,up=false){
+ if(e.pointerId!==g.id||e.timeStamp<g.t||!root.hasPointerCapture?.(g.id))return false;
+ let list;try{list=e.getCoalescedEvents?.()??[];}catch(_){return false;}if(!Array.isArray(list))return false;
+ let t=g.t,x=g.x,y=g.y,travel=g.travel;
+ const take=(p,last=false)=>{if(!jointLookPlain(p,last)||p.pointerId!==g.id||p.pointerType!==g.type||p.timeStamp<t||p.timeStamp>e.timeStamp)return false;
+   travel+=Math.hypot(p.clientX-x,p.clientY-y);x=p.clientX;y=p.clientY;t=p.timeStamp;return travel<4;};
+ for(const p of list)if(!take(p))return false;if(!take(e,up))return false;
+ g.t=t;g.x=x;g.y=y;g.travel=travel;return true;
+}
+function jointLookMove(e){
+ if(!inspectionRoom?.throughJointLooking&&!jointLookTap)return false;
+ if(!jointLookTap&&e.target!==root&&e.target!==canvas)return false;
+ e.preventDefault();const g=jointLookTap;if(g&&e.pointerId===g.id&&(!Number.isFinite(e.timeStamp)||e.timeStamp>=g.t&&!jointLookPacket(g,e)))cancelJointLookTap();
+ return true;
+}
+function jointLookEnd(e,type){
+ if(!inspectionRoom?.throughJointLooking&&!jointLookTap)return false;
+ const g=jointLookTap;if(!g&&e.target!==root&&e.target!==canvas)return false;e.preventDefault();
+ if(!g||e.pointerId!==g.id||Number.isFinite(e.timeStamp)&&e.timeStamp<g.t)return true;
+ if(type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return true;
+ const d=type==='pointerup'&&jointLookPacket(g,e,true)?currentJointLook(g.r):null;
+ const ok=d&&d.mode===g.mode&&d.eye===g.eye&&d.subject===g.subject&&g.world.equals(d.world)&&g.lens.equals(d.lens)&&
+  g.pose.equals(g.object.matrixWorld)&&pickJointLook(e,d)===g.object;
+ cancelJointLookTap();if(ok)switchJointLook(g.r);return true;
+}
+addEventListener('pointerdown',e=>{if(jointLookTap&&e.pointerId!==jointLookTap.id)cancelJointLookTap();},true);
+addEventListener('blur',cancelJointLookTap);addEventListener('pagehide',cancelJointLookTap);addEventListener('resize',cancelJointLookTap);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelJointLookTap();});
 function jointLookActionClick(b){
  const mode=b.getAttribute('data-joint-look');
  if(mode==='return'){if(inspectionRoom?.throughJointLooking)endBenchInspection();root.focus({preventScroll:true});return true;}
@@ -4338,7 +5110,7 @@ function packetTarget(e,r){
 }
 function abortPaperDrag(){
  if(!drag?.paper)return;
- const {id}=drag;filterPaperTap.cancel(drag.paper);drag=null;root.classList.remove('rotating');
+ const {id}=drag,p=drag.paper.jointLift;if(p?.ticket)p.j.endLift(p.ticket,false);if(p)jointLiftReceipt=null;filterPaperTap.cancel(drag.paper);drag=null;root.classList.remove('rotating');
  if(root.hasPointerCapture?.(id))root.releasePointerCapture(id);
 }
 const playerRadius=.38;
@@ -4638,6 +5410,7 @@ function abandonEarthTrip(reopen,restoreDepartureView=false){
  }
 }
 function stopRoute(reopenEarth=false,{pauseEntry=false}={}){
+ cancelEarthPlace();
  crystalPlazaArrival=null;
  retireSlitFinder();opticalFinderPending=null;
  inductionHall?.cancelFinder();
@@ -5231,6 +6004,7 @@ function deactivateRoom(leave=false,distanceOnly=false){
  if(massTicket||massPending)massStop('departure');if(leave)massHandback=false;
  const r=physicalRoom;if(!r)return;
  if(moonHall?.owns(r)){moonHall.depart();if(leave){delete r.earthTrip;physicalRoom=null;roomTransit=false;}return;}
+ if(biologyCirculation?.owns(r)){biologyCirculation.depart();if(leave){delete r.earthTrip;physicalRoom=null;roomTransit=false;}return;}
  if(digestivePlay?.room===r||digestivePlayDraw?.r===r)stopDigestivePlay();
  if(cubePlayback?.room===r||cubePlayDraw?.r===r)stopCubePlayback();
  if(r===roomMap.get('biology')){microscopeNear?.depart();stopMicroscopeTraverse();microscopeInspection?.depart();}
@@ -5260,7 +6034,8 @@ function deactivateRoom(leave=false,distanceOnly=false){
    // surface continues to retire it exactly as any other bench contact.
    const ownJoint=distanceOnly&&!leave&&t.action==='throughJoint'&&!t.invalid&&!t.done&&
      root.hasPointerCapture?.(t.id)===true&&throughJointTarget({clientX:t.x,clientY:t.y},r)===t.preset;
-   if(!ownJoint)abortPaperDrag();
+   const ownLift=distanceOnly&&!leave&&t.action==='throughJoint'&&t.jointLift?.ticket&&jointLiftScope(r,t.jointLift)===t.jointLift.j;
+   if(!ownJoint&&!ownLift)abortPaperDrag();
  }
  if(drag?.lensFixed&&r.stationId==='physics-lens')retireLensFixedPress();
  if(screenDrag||r.labName==='三棱镜色散')clearScreenDrag();
@@ -5322,6 +6097,7 @@ function activateRoom(){
  if(r===physicsBuoyancy?.station)return physicsBuoyancy.activate();
  if(r===biologyLeaf?.station)return biologyLeaf.activate();
  if(r===biologyCell?.station)return biologyCell.activate();
+ if(biologyCirculation?.owns(r))return biologyCirculation.activate();
  if(condensationHall?.localActive(r))return true;
  if(!r.controls){
    r.stage=r.createStage();r.session=r.createSession();
@@ -5330,6 +6106,7 @@ function activateRoom(){
     if(r===opticalHall?.room&&screenDrag?.plan.kind==='prismScreen'&&['incidence','screen','reset','mode'].includes(action))stopPrismScreen();
     if(r===roomMap.get('biology')&&microscopeInspection?.blocks())return false;
     if(condensationHall?.blocksOld(r))return false;
+    if(r.labName==='倒扣杯'){if(action==='cup-height')return cupHeightRequest(r,value);if(action==='cup-height-open'){if(value!==true)cupHeightCancel(r);return true;}cupHeightCancel(r);}
     if(tableOwns(r))return false;
     if(placeValueOwns(r)||r.mathTool==='fraction'||r.mathTool==='circle')return false;
     if(action==='sensor-read-lcd'&&r.labName==='传感数据采样与传输')return toggleSensorReader(r);
@@ -5351,16 +6128,20 @@ function activateRoom(){
     if(action==='lens-clear-records'&&r.stationId==='physics-lens'&&lensRecordScope(r)&&r.controls?.clearEligible?.()){r.lensRecords=lensRecordEmpty;retireLensRecord(r);return true;}
     if(action==='lens-screen-view'&&r.stationId==='physics-lens')return toggleLensScreenView(r);
     if(action==='prism-receiver'&&r.labName==='三棱镜色散')return togglePrismReceiver(r);
+    if(r.labName==='地球自转与昼夜'&&action==='earth-place-arm')return earthPlaceBase(r)&&!screenDrag&&['a','b'].includes(value);
+    if(r.labName==='地球自转与昼夜'&&action==='earth-place-commit')return commitEarthPlace(r,value,true);
     if(action==='earth-pair'&&r.labName==='地球自转与昼夜')return toggleEarthPair(r);
     if(action==='front-ruler'&&r.labName==='冷锋与抬升')return toggleFrontRuler(r);
     if(action==='front-section'&&r.labName==='冷锋与抬升')return toggleFrontSection(r);
     if(action==='water-read-probe'&&r.labName==='双水箱')return toggleWaterProbe(r);
+    if(action==='sensor-fault'&&r.labName==='双水箱'&&(!['normal','8'].includes(value)||!waterFaultSetupReady(r)))return false;
     if(action==='water-record-save'&&r.labName==='双水箱')return saveWaterRecord(r);
     if(action==='water-record-clear'&&r.labName==='双水箱')return clearWaterRecords(r);
     if(action==='water-record-review'&&r.labName==='双水箱'){waterRecordDraw=null;syncWaterRecords(r,null);return true;}
     if(action==='front-record-save'&&r.labName==='冷锋与抬升')return saveFrontRecord(r);
     if(action==='front-record-refresh'&&r.labName==='冷锋与抬升'){syncFrontRecords(r,inspectionRoom===r&&r.frontLooking===true);return true;}
     if(action==='front-record-clear'&&r.labName==='冷锋与抬升')return clearFrontRecords(r);
+    if(action==='front-record-recall'&&r.labName==='冷锋与抬升')return recallFrontRecord(r,value);
     if(action==='lens-stop-screen'&&r.lensLooking&&r===inspectionRoom)return endBenchInspection();
     if(r.filterLooking&&(action==='toggle'||action==='reset'))endBenchInspection();
     if(r.stationId==='science-digestive'){
@@ -5383,6 +6164,8 @@ function activateRoom(){
     }
     if(screenDrag)clearScreenDrag();
     if(r===heatHallStation){
+      if(action==='heat-end-view')return requestHeatEnds(r);
+      retireHeatEnds();
       if(action==='heat-record-save')return saveHeatRecord(r);
       if(action==='heat-record-clear')return clearHeatRecords(r);
       if(action==='heat-record-repeat')return startHeatRepeat(r,value);
@@ -5402,6 +6185,8 @@ function activateRoom(){
       return r.requestBenchAction(action,value);
     }
     const before=r.session.getState();
+    if(r.stationId==='math'&&action==='swap'&&(!value||r.controls?.swapIntent?.()!==value.from||
+      !cubeSwapPresented(r,value.from,value.to)||document.hasFocus?.()===false||screenDrag)){retireCubeSwap(r);return false;}
     if(r.stationId==='math'&&before.mode==='workshop'&&(action==='check'||action==='save')&&!cubeWorkshopPresented(r)){
       r.controls?.showMessage?.('先让当前布局显示完整，再检查或保存。');return false;
     }
@@ -5477,6 +6262,7 @@ function nearOtherGeo(){
  const pend=physicsPendulumHall?.nearPeer(physicalRoom,pos);if(pend||physicalRoom===physicsPendulumHall?.station)return pend??null;
  const cart=physicsAccelerationHall?.nearPeer(physicalRoom,pos);if(cart||physicalRoom===physicsAccelerationHall?.station)return cart??null;
  const buoy=physicsBuoyancy?.nearPeer(physicalRoom,pos);if(buoy)return buoy;
+ const heart=biologyCirculation?.nearPeer(physicalRoom,pos);if(heart||biologyCirculation?.owns(physicalRoom))return heart??null;
  const cell=biologyCell?.nearPeer(physicalRoom,pos);if(cell||physicalRoom===biologyCell?.station)return cell??null;
  const leaf=biologyLeaf?.nearPeer(physicalRoom,pos);if(leaf||physicalRoom===biologyLeaf?.station)return leaf??null;
  const routing=physicalRoom?.scienceRouting;
@@ -5508,6 +6294,7 @@ function circuitApproach(fresh=false){
 }
 function sharedChemTargetMounted(r){
  if(moonHall?.owns(r))return moonHall.healthy(r);
+ if(biologyCirculation?.owns(r))return biologyCirculation.healthy(r);
  if(r?.name!=='化学馆')return true;
  const anchor=r.anchor,mount=r.stationObject,model=r.stage?.root;
  const live=o=>!!o&&scene?.getObjectById(o.id)===o&&worldVisible(o);
@@ -5622,6 +6409,14 @@ function planGeoSwitch(r,walk=false,fromFinder=false,pressurePeer=false,leafPeer
    if(!next?.length||!roomReach(r,next.at(-1)))return false;
    return {current,sharedSwitch:true,next};
  }
+ if(biologyCirculation?.connected(current,r)){
+   const h=biologyCirculation;
+   if(!inRoom()||roomTransit||path.length||drag||screenDrag||inspectionRoom||(fromFinder?lab.open:busy())||!h.canRoute(fromFinder)||!h.healthy(current,r))return false;
+   const adjacent=h.nearPeer(current,pos)===r;
+   if(!walk)return adjacent&&roomReach(r,pos)?{current,sharedSwitch:true,next:null}:false;
+   if(!closeToBench()&&!adjacent)return false;
+   const next=h.plan(current,r,pos);return next?.length&&roomReach(r,next.at(-1))?{current,sharedSwitch:true,next}:false;
+ }
  if(biologyCell?.connected(current,r)){
    if(fromFinder&&!leafPeer||!inRoom()||roomTransit||(leafPeer?lab.open:busy())||path.length||!biologyCell.healthy(current,r))return false;
    if(!walk){if(biologyCell.nearPeer(current,pos)!==r||!roomReach(r,pos))return false;return {current,sharedSwitch:true,next:null};}
@@ -5703,6 +6498,13 @@ function cancelTravel(){
  // Keep the active hall's collision footprint until the player actually leaves.
  return true;
 }
+// Retire only the new heart visit's actual journey. Existing routes do
+// not lose their own tab/visibility policy.
+function cancelCirculationTravel(){
+ const t=physicalRoom?.earthTrip,j=path.finderJourney?.journey;
+ if(j?.itemId!=='circulation'&&!(t&&biologyCirculation?.connected(physicalRoom,t.to)))return false;
+ return cancelTravel();
+}
 const chemistryReturnPending=()=>!!physicalRoom?.chemistryReturnToSeat&&inRoom()&&!roomTransit&&!path.length&&!busy();
 let chemistryReturnMemo=null;
 function chemistryReturnRoute(){
@@ -5743,6 +6545,8 @@ function returnToChemistrySeat(){
  root.focus({preventScroll:true});return true;
 }
 function interact(trigger){
+ if(biologyCirculation?.blocks())return;
+ if(biologyCirculation?.owns(physicalRoom)&&closeToBench()&&!roomTransit&&!path.length){biologyCirculation.requestNear();return;}
  if(physicsCollisionHall?.blocksCanvas())return;
  if(moonHall?.blocks())return;
  if(moonHall?.owns(physicalRoom)&&closeToBench()&&!roomTransit&&!path.length){moonHall.requestNear();return;}
@@ -5935,6 +6739,7 @@ function finderTarget(item){
    'microscope-plant':[biology,'/biology/microscope-lab.html','显微镜','biology'],
    'leaf-light':[biologyLeaf?.station,'/biology/leaf-light-lab.html','叶片遮光对照台','biology'],
    'plant-cell-model':[biologyCell?.station,'/biology/cell-model.html','植物细胞构建台','biology'],
+   'circulation':[biologyCirculation?.healthy()?biologyCirculation.station:null,'/biology/circulation-lab.html','心脏与血液循环台','biology'],
    'sensor-sample':[information,'/information/sensor-sample-lab.html','取样台','information'],
    'ai-reliability':[reliabilityHall?.station,'/information/ai-reliability-lab.html','AI 图签核对台','information']
  };
@@ -5957,6 +6762,7 @@ function finderTarget(item){
  return {station,label,base,hallId,itemId:item.id,...(mathTool?{mathTool}:{})};
 }
 function finderInstalled(station){
+ if(biologyCirculation?.owns(station))return biologyCirculation.healthy(station);
  if(moonHall?.owns(station))return moonHall.healthy(station);
  return !!station?.anchor&&scene?.getObjectById(station.anchor.id)===station.anchor&&
     typeof station.createStage==='function'&&typeof station.createSession==='function'&&
@@ -6177,6 +6983,7 @@ function finderMassGuideTarget(target){
    scene?.getObjectById(h.table.id)===h.table&&scene?.getObjectById(h.model.id)===h.model&&worldVisible(h.model));
 }
 function finderTargetMounted(target){
+ if(target?.itemId==='circulation')return biologyCirculation?.target(target)===true;
  if(target?.itemId==='cart-collision')return finderCollisionTarget(target);
  if(target?.itemId==='moon-phase')return moonHall?.target(target)===true;
  if(target?.massGuide)return finderMassGuideTarget(target);
@@ -6193,6 +7000,11 @@ function finderTargetMounted(target){
     finderLeafTarget(target)||finderCellTarget(target)||finderReliabilityTarget(target)||finderInstalled(target?.station);
 }
 function* finderPeerProof(target,at){
+ if(target?.itemId==='circulation'){
+   if(!biologyCirculation?.target(target)||!roomReach(target.base,at))return false;
+   const route=biologyCirculation.plan(target.base,target.station,at),end=route?.length&&(yield* finderRouteProof(at,route,target.base.door.rects));
+   return !!end&&roomReach(target.station,end);
+ }
  if(target?.itemId==='cart-collision'){
    if(!finderCollisionTarget(target)||!roomReach(target.base,at))return false;
    const route=physicsCollisionHall.plan(target.base,target.station,at);
@@ -6263,6 +7075,8 @@ function* finderThermalExteriorProof(target,start){
  return end&&finderSamePoint(end,goal)&&!finderSamePoint(start,goal,.061)?{route,end}:null;
 }
 function finderJourneyEligible(target){
+ if(biologyCirculation?.blocks())return null;
+ if(target?.itemId==='circulation'&&(document.hasFocus?.()===false||!biologyCirculation?.target(target)))return null;
  if(moonHall?.blocks())return null;
  if(target?.itemId==='moon-phase'&&(document.hasFocus?.()===false||!moonHall?.target(target)))return null;
  if(target?.itemId===flowerFinderItem.id&&(!finderFlowerMounted(target)||document.hasFocus?.()===false||
@@ -6908,6 +7722,14 @@ function dcSeriesFinderChoice(item){
  return {station:r,label:'馆内串联演示',here:true,dcSeriesMode:true,ariaLabel:'返回原串联台演示；完整串并联和自由接线请打开独立教具'};
 }
 function hallFinderChoice(item,cache,allowJourney=true){
+ const heart=biologyCirculation;
+ if(heart?.peer(physicalRoom)&&heart.canRoute(true)&&inRoom()&&closeToBench()&&!roomTransit&&!path.length&&!drag&&!screenDrag&&!inspectionRoom){
+   const target=finderTarget(item);
+   if(target&&heart.peer(target.station)&&(heart.owns(physicalRoom)||heart.owns(target.station))){
+     if(target.station===physicalRoom)return {station:physicalRoom,label:target.label,here:true};
+     if(heart.connected(physicalRoom,target.station)&&planGeoSwitch(target.station,true,true))return {station:target.station,label:target.label};
+   }
+ }
  if(moonHall?.owns(physicalRoom)&&!moonHall.blocks()&&moonHall.canRoute()&&inRoom()&&closeToBench()&&!roomTransit&&!path.length&&!drag&&!screenDrag&&!inspectionRoom){
    const target=finderTarget(item);
    if(target&&moonHall.peers(target.station)){
@@ -7008,6 +7830,7 @@ function hallFinderChoice(item,cache,allowJourney=true){
 }
 function finderNativeButton(item,choice,standalone){
  const flower=item===flowerFinderItem;
+ if(biologyCirculation?.matches(item))choice={...choice,nativeLabel:choice.here?'返回心脏台':'前往心脏台，到台操作',ariaLabel:'沿真实馆内路径到血液循环实体台，到达后主动近看观察'};
  if(moonHall?.matches(item))choice={...choice,nativeLabel:choice.here?'返回月相台':'前往月相台',ariaLabel:choice.here?'返回当前地理馆月相台，实际观察后再近读':'沿已核真实路线前往地理馆月相台，到台后选择观察月相'};
  if(item.id==='cart-collision'&&item.href==='/motion/cart-collision-lab.html')choice={...choice,nativeLabel:choice.here?'返回双车实验台':'前往双车实验台，到台操作',ariaLabel:'沿真实馆内路径到双车实体实验台，到达后主动近看操作'};
  if(choice.massGuide||choice.journey?.massGuide)choice={...choice,nativeLabel:'前往原分子木台，到台再选',ariaLabel:'沿原路线前往化学馆分子木台，到达后再选择质量守恒的本地操作'};
@@ -7039,7 +7862,7 @@ function finderGeometryStamp(){
  const room=r=>r?[point(r.view),points(r.approach),points(r.depart),point(r.transfer),points(r.arrive)]:null;
  return JSON.stringify([campus?.bounds,rects(campus?.colliders),rects(physicalRoom?.door.rects),
    (campus?.portals??[]).map(p=>[p.id,p.label,p.x,p.z,p.normalX,p.normalZ,p.accessible,p.enabled,p.disabled]),
-   [...roomMap.values()].map(r=>[r.door.releaseZ,rects(r.door.rects),room(r),room(r.otherStation)]),moonHall?.stamp()??null]);
+   [...roomMap.values()].map(r=>[r.door.releaseZ,rects(r.door.rects),room(r),room(r.otherStation)]),moonHall?.stamp()??null,biologyCirculation?.stamp()??null]);
 }
 function finderPreviewScope(){
  return {renderer,scene,campus,gl:stirCanvasContext(renderer),geometry:finderGeometryStamp(),from:physicalRoom,hull:physicalRoom?.door.rects,outer:campus?.colliders,bounds:campus?.bounds,
@@ -7147,7 +7970,7 @@ function requestScienceFinderWalk(item,trigger,standalone){
    }
    Object.defineProperty(path,'finderJourney',{value:{journey:target,phase:'peer',goal:{...path.at(-1)}},configurable:true});
  }
- if(moonHall?.matches(item)&&!choice.here&&!choice.journey){
+ if((moonHall?.matches(item)||biologyCirculation?.matches(item))&&!choice.here&&!choice.journey){
    const target=finderTarget(item),from=physicalRoom;
    if(!target||!path.length||from?.earthTrip?.to!==target.station){
      if(path.length)cancelTravel();trigger.hidden=true;standalone.focus({preventScroll:true});return;
@@ -7266,6 +8089,8 @@ function refreshMenu(){
  $('entries').replaceChildren(body);scheduleFinderPreview(finderRows);
 }
 function openHall(id,trigger){
+ cupHeightCancel();retireHeatEnds();stopMicroscopeSample();
+ if(biologyCirculation?.blocks()){biologyCirculation.depart();return;}
  if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();return;}
  if(moonHall?.active())moonHall.depart();
  if(microscopeNear?.owns(physicalRoom))microscopeNear.park('directory');
@@ -7407,10 +8232,12 @@ $('destinations').addEventListener('focusout',e=>{
  // A null target can precede a real pointer click, not a Tab exit.
  if(menu.open&&e.relatedTarget&&!menu.contains(e.relatedTarget))menu.open=false;
 });
-$('destinations').addEventListener('toggle',()=>{if($('destinations').open){if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();$('destinations').open=false;return;}if(microscopeNear?.owns(physicalRoom))microscopeNear.park('destinations');microscopeInspection?.park('destinations');if(circuitCompare?.active){circuitCompare.close('返回原台');$('destinations').open=false;return;}retireSlitFinder();cancelOpticalFinder();if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);if(leftPorcelainInputOwned()){leftPorcelainStop('destinations');$('destinations').open=false;return;}if(massBlocked())massStop('destinations');cancelStir('destinations');inductionHall?.deactivate();if(crystalArea?.claimed()){$('destinations').open=false;crystalArea.back();}}});
+$('destinations').addEventListener('toggle',()=>{if($('destinations').open){stopMicroscopeSample();if(biologyCirculation?.blocks()){biologyCirculation.depart();$('destinations').open=false;return;}if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();$('destinations').open=false;return;}if(microscopeNear?.owns(physicalRoom))microscopeNear.park('destinations');microscopeInspection?.park('destinations');if(circuitCompare?.active){circuitCompare.close('返回原台');$('destinations').open=false;return;}retireSlitFinder();cancelOpticalFinder();if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);if(leftPorcelainInputOwned()){leftPorcelainStop('destinations');$('destinations').open=false;return;}if(massBlocked())massStop('destinations');cancelStir('destinations');inductionHall?.deactivate();if(crystalArea?.claimed()){$('destinations').open=false;crystalArea.back();}}});
 $('enter-hall').onclick=e=>{if(jointLookActionClick(e.currentTarget))return;if(microscopeNear?.blocksCanvas(physicalRoom)){microscopeNear.park('interact');return;}if(!path.length&&!seedActive()&&!stirViewActive()&&!heatInspection()?.active()&&!forceInspection()?.active()&&!inspectionRoom?.titrationReading&&!titrationImageOnCanvas&&!(physicalRoom?.labName==='过滤'&&(inspectionRoom?.filterLooking||opticalBenchImageOnCanvas))&&!digestiveBolusHeld())interact(e.currentTarget);};
-$('stop-travel').onclick=()=>{if(crystalArea?.claimed()){crystalArea.back();root.focus({preventScroll:true});return;}if(thermalArea?.claimed()){thermalArea.back();root.focus({preventScroll:true});return;}if(cancelTravel())root.focus({preventScroll:true});};
+$('stop-travel').onclick=()=>{if(mathRadiusVisit?.active()){mathRadiusVisit.close();return;}if(crystalArea?.claimed()){crystalArea.back();root.focus({preventScroll:true});return;}if(thermalArea?.claimed()){thermalArea.back();root.focus({preventScroll:true});return;}if(cancelTravel())root.focus({preventScroll:true});};
 function reset(){
+ mathRadiusVisit?.close(false);
+ if(biologyCirculation?.blocks()){biologyCirculation.depart();return;}
  if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();return;}
  reliabilityFinderCancel();
  cancelCellFinderTrip();
@@ -7429,6 +8256,7 @@ $('reset').onclick=()=>{reset();root.focus({preventScroll:true});};
 const motion=window.ScienceWalkMotion, greenhouseArrivalFov=86;
 const actionKeys=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','shift','e','home']);
 function plan(goal,portal=null){
+ if(biologyCirculation?.blocks()){biologyCirculation.depart();return;}
  if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();return;}
  if(microscopeNear?.blocksCanvas(physicalRoom)){microscopeNear.park('travel');return;}
  if(microscopeInspection?.blocks()){microscopeInspection.park('travel');return;}
@@ -7468,16 +8296,24 @@ addEventListener('keydown',e=>{
   const modal=lab.open?lab:directory.open?directory:null;
   if(modal&&e.target?.ownerDocument===document&&modal.contains(e.target)&&modal.contains(document.activeElement))return;
  }
+ if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!busy()&&physicalRoom?.controls?.swapIntent?.()){
+   retireCubeSwap(physicalRoom);e.preventDefault();return;
+ }
+ if(e.key==='Escape'&&!e.defaultPrevented&&!busy()&&physicalRoom?.controls?.placeSelection?.()){
+   cancelEarthPlace(physicalRoom,true);e.preventDefault();return;
+ }
  if(physicsCollisionHall?.blocksCanvas()){
    if(e.key==='Escape'){physicsCollisionHall.leave();e.preventDefault();return;}
    if(physicsCollisionHall.runtime.panel.contains(e.target)&&e.target?.matches('input,button,select,textarea,summary,a'))return;
    if(actionKeys.has(e.key.toLowerCase())||e.key===' ')e.preventDefault();return;
  }
+ if(!busy()&&biologyCirculation?.key(e,e.key.toLowerCase()))return;
  if(!busy()&&moonHall?.key(e,e.key.toLowerCase()))return;
  if(circuitCompare?.key(e))return;
  retireSlitFinder();
  if(!e.defaultPrevented&&!e.isComposing)crystalArea?.cancelFinder();
  let k=e.key.toLowerCase();
+ if(mathRadiusVisit?.key(e,k))return;
  if(microscopeInspection?.key(e,k))return;
  if(microscopeNear?.key(e,k))return;
  if(leftPorcelainInputOwned()){
@@ -7553,6 +8389,7 @@ addEventListener('keydown',e=>{
    if(turn&&e.target===root){e.preventDefault();moleculeHall.cancelPointer();moleculeRequest(inspectionRoom,turn);}
    return;
  }
+ if(inspectionRoom?.throughJointLooking&&k==='i'&&e.target===root&&!e.repeat&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();if(!jointLookTap)switchJointLook();return;}
  if(inspectionRoom){
    if(inspectionRoom.stationId==='math'&&cubeNearOwns(inspectionRoom)&&cubeNearKey(e,k))return;
    if(inspectionRoom.cockNear&&k===' '&&e.target===root){e.preventDefault();if(!e.repeat)holdValve(valveReceipt(null),null);return;}
@@ -7581,6 +8418,7 @@ addEventListener('keydown',e=>{
  if(e.target?.matches('button,a')&&!['e','home'].includes(k))return;
  if(k==='e'){
    if(e.repeat)return;
+   if(mathRadiusVisit?.openCenter(e)){e.preventDefault();return;}
    // The existing interaction key also works on the real timber, but only
    // when it is the unobstructed centre of the teacher's ordinary view.
    if(typeof throughJointTarget==='function'&&physicalRoom?.labName==='双水箱'&&e.target===root&&!drag&&!screenDrag&&!roomTransit&&!path.length){
@@ -7614,7 +8452,12 @@ addEventListener('storage',e=>{
 addEventListener('focus',refreshVisibleSeed);
 addEventListener('blur',retirePressurePeerTrip);
 addEventListener('blur',reliabilityFinderCancel);
-addEventListener('pagehide',()=>moonHall?.park());
+addEventListener('pagehide',()=>{cancelCirculationTravel();biologyCirculation?.park();});
+ addEventListener('pageshow',()=>biologyCirculation?.resume());
+ addEventListener('blur',()=>{cancelCirculationTravel();biologyCirculation?.depart();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelCirculationTravel();biologyCirculation?.depart();}});
+ canvas.addEventListener('webglcontextlost',()=>{cancelCirculationTravel();biologyCirculation?.depart();});
+ addEventListener('pagehide',()=>moonHall?.park());
  addEventListener('pageshow',()=>moonHall?.resume());
  addEventListener('blur',()=>moonHall?.depart());
  document.addEventListener('visibilitychange',()=>{if(document.hidden)moonHall?.depart();});
@@ -7644,6 +8487,11 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelCartF
 canvas.addEventListener('webglcontextlost',cancelCartFinderTrip);
 canvas.addEventListener('webglcontextlost',cancelCellFinderTrip);
 canvas.addEventListener('webglcontextlost',retireSlitFinder);
+canvas.addEventListener('webglcontextlost',()=>cupHeightCancel());
+addEventListener('blur',()=>cupHeightCancel());
+addEventListener('pagehide',()=>{cupHeightPageActive=false;cupHeightCancel();});
+addEventListener('pageshow',()=>{cupHeightPageActive=true;});
+canvas.addEventListener('webglcontextlost',retireHeatEnds);
 canvas.addEventListener('webglcontextlost',reliabilityFinderCancel);
 canvas.addEventListener('webglcontextlost',()=>{if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);});
 canvas.addEventListener('webglcontextlost',()=>{if(microscopeNear?.owns(physicalRoom))microscopeNear.park('contextlost');stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('contextlost');circuitCompare?.close('画布失效');leftPorcelainStop('contextlost');massStop('contextlost');});
@@ -7675,23 +8523,23 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('pageshow',()=>{microscopeNear?.pageShow();stopPrismScreen();prismScreenPageActive=true;weakAcidHall?.journalPageShow();moleculePageActive=true;physicsSoundHall?.resume();physicsInclineHall?.resume();physicsPendulumHall?.resume();physicsAccelerationHall?.resume();physicsBuoyancy?.resume();biologyLeaf?.resume();biologyCell?.resume();if(directory.open&&!lab.open)restartFinderPreview();});
 addEventListener('pagehide',()=>{cancelHeatRepeat();retireHeatRecords(heatHallStation);});
 addEventListener('pagehide',()=>stopDayPlayback());
-addEventListener('blur',()=>stopCubePlayback());
+addEventListener('blur',()=>{stopCubePlayback();retireCubeSwap(roomMap.get('math'));});
 addEventListener('blur',()=>stopDigestivePlay());
 addEventListener('pagehide',()=>{digestivePlayPageActive=false;stopDigestivePlay();});
 addEventListener('pageshow',()=>{digestivePlayPageActive=true;});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDigestivePlay();});
-addEventListener('pagehide',()=>{cubePlayPageActive=false;stopCubePlayback();});
+addEventListener('pagehide',()=>{cubePlayPageActive=false;stopCubePlayback();retireCubeSwap(roomMap.get('math'));});
 addEventListener('pageshow',()=>{cubePlayPageActive=true;});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCubePlayback();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopCubePlayback();retireCubeSwap(roomMap.get('math'));}});
 addEventListener('blur',()=>cancelHeatRepeat());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelHeatRepeat();});
-addEventListener('pagehide',()=>{if(placeValueRoom)closePlaceValue(placeValueRoom);microscopeNear?.park('pagehide');prismScreenPageActive=false;stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('pagehide');crystalArea?.cancelFinder();leftPorcelainStop('pagehide');massStop('pagehide');if(physicalRoom?.stationId==='physics-lens'){physicalRoom.controls?.cancelClear?.();retireLensRecord(physicalRoom);}weakAcidHall?.journalPageHide();weakAcidMount?.revoke();moleculePageActive=false;moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();condensationHall?.suspend();physicsSoundHall?.park();physicsInclineHall?.park();physicsPendulumHall?.park();physicsAccelerationHall?.park();crystalArea?.retire();thermalArea?.retire();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.park();biologyLeaf?.park();biologyCell?.park();retireScienceHereDraw();retireFinderPreview(false);if(cubeNear)cancelCubeNear();if(fractionView)closeFractionView();if(circleView)closeCircleView();cancelStir('pagehide');if(drag?.paper?.action==='paper')abortPaperDrag();if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.frontLooking)endBenchInspection();if(screenDrag?.plan.kind==='cubeLayout'||screenDrag?.plan.kind==='galvanicTap'||screenDrag?.plan.kind==='lensRail'||screenDrag?.plan.kind==='slide'||screenDrag?.plan.kind==='flowerPetal'||screenDrag?.plan.kind==='microscopeObjective')clearScreenDrag();if(inspectionRoom?.galvLooking)endBenchInspection();galvanicHall?.revoke();});
+addEventListener('pagehide',()=>{if(placeValueRoom)closePlaceValue(placeValueRoom);microscopeNear?.park('pagehide');prismScreenPageActive=false;stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('pagehide');crystalArea?.cancelFinder();leftPorcelainStop('pagehide');massStop('pagehide');if(physicalRoom?.stationId==='physics-lens'){physicalRoom.controls?.cancelClear?.();retireLensRecord(physicalRoom);}weakAcidHall?.journalPageHide();weakAcidMount?.revoke();moleculePageActive=false;moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();condensationHall?.suspend();physicsSoundHall?.park();physicsInclineHall?.park();physicsPendulumHall?.park();physicsAccelerationHall?.park();crystalArea?.retire();thermalArea?.retire();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.park();biologyLeaf?.park();biologyCell?.park();retireScienceHereDraw();retireFinderPreview(false);if(cubeNear)cancelCubeNear();if(fractionView)closeFractionView();if(circleView)closeCircleView();cancelStir('pagehide');if(drag?.paper?.action==='paper'||drag?.paper?.jointLift?.ticket)abortPaperDrag();if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.frontLooking)endBenchInspection();if(screenDrag?.plan.kind==='cubeLayout'||screenDrag?.plan.kind==='galvanicTap'||screenDrag?.plan.kind==='lensRail'||screenDrag?.plan.kind==='slide'||screenDrag?.plan.kind==='flowerPetal'||screenDrag?.plan.kind==='microscopeObjective')clearScreenDrag();if(inspectionRoom?.galvLooking)endBenchInspection();galvanicHall?.revoke();});
 addEventListener('keyup',e=>{if(e.key===' '&&titrationPress?.id===null){stopTitrationPress();e.preventDefault();}});
 addEventListener('blur',()=>{stopMicroscopeTraverse();weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();physicsSoundHall?.suspend();physicsInclineHall?.suspend();condensationHall?.suspend();invalidateOpticalHall();if(titrationPress)stopTitrationPress();});
 root.addEventListener('blur',()=>{stopPrismScreen();stopMicroscopeTraverse();clearFractionTrial();moleculeHall?.cancelPointer();if(slitOwns(physicalRoom)&&opticalHall.slit.isHeld())opticalHall.slit.release();});
 for(const button of document.querySelectorAll('[data-move]')){
  const k=button.dataset.move;
- const padBlocked=()=>physicsCollisionHall?.blocksCanvas()||circuitCompare?.active||microscopeInspection?.blocks()||microscopeNear?.blocksCanvas(physicalRoom)||leftPorcelainInputOwned()||massBlocked()||weakAcidHall?.blocked||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||reliabilityHall?.near||reliabilityHall?.handback||condensationHall?.pendingInput()||crystalArea?.claimed()||thermalArea?.claimed()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||transformerDisplay?.blocks||inductionHall?.blocks||slitOnCanvas||slitOwns(physicalRoom)||opticalNearDraw||opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null)||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image||circuitInspect||digestiveRear?.wants||digestiveBolusHeld()||seedActive()||seedSpatialImageOnCanvas||stirViewActive()||busy()||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||cubeNearOnCanvas||fractionOnCanvas||circleOnCanvas||galvanicNearOnCanvas||moleculeNearOnCanvas||cupPaperOnCanvas||dayInspection(physicalRoom)?.active()||heatInspection()?.active()||forceInspection()?.active()||drag?.paper;
+ const padBlocked=()=>biologyCirculation?.blocks()||physicsCollisionHall?.blocksCanvas()||circuitCompare?.active||microscopeInspection?.blocks()||microscopeNear?.blocksCanvas(physicalRoom)||leftPorcelainInputOwned()||massBlocked()||weakAcidHall?.blocked||physicsSoundHall?.blocksCanvas()||physicsInclineHall?.blocksCanvas()||reliabilityHall?.near||reliabilityHall?.handback||condensationHall?.pendingInput()||crystalArea?.claimed()||thermalArea?.claimed()||physicsPendulumHall?.blocksCanvas()||physicsAccelerationHall?.blocksCanvas()||transformerDisplay?.blocks||inductionHall?.blocks||slitOnCanvas||slitOwns(physicalRoom)||opticalNearDraw||opticalOwns(physicalRoom)&&(opticalHall.lab.isHeld()||opticalHall.lab.nearId()!==null)||physicsBuoyancy?.near||physicsBuoyancy?.holding||physicsBuoyancy?.image||biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image||circuitInspect||digestiveRear?.wants||digestiveBolusHeld()||seedActive()||seedSpatialImageOnCanvas||stirViewActive()||busy()||screenDrag||inspectionRoom||opticalBenchImageOnCanvas||titrationImageOnCanvas||cubeNearOnCanvas||fractionOnCanvas||circleOnCanvas||galvanicNearOnCanvas||moleculeNearOnCanvas||cupPaperOnCanvas||dayInspection(physicalRoom)?.active()||heatInspection()?.active()||forceInspection()?.active()||drag?.paper;
  const owner=id=>'pad-pointer-'+id;
  button.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
@@ -7724,25 +8572,37 @@ addEventListener('pointerdown',e=>{
  if(physicsPendulumHall?.competing(e)||physicsAccelerationHall?.competing(e)||transformerDisplay?.secondContact(e)||inductionHall?.secondContact(e)||physicsBuoyancy?.secondContact(e)||biologyLeaf?.secondContact(e)||biologyCell?.secondContact(e)){e.preventDefault();e.stopPropagation();return;}
  root.classList.add('walk-pointer-input');root.classList.remove('walk-keyboard-return');
  if(titrationPress&&titrationPress.id!==e.pointerId){stopTitrationPress();e.preventDefault();e.stopPropagation();return;}
+ if(mathRadiusVisit?.competing(e)){e.preventDefault();e.stopPropagation();return;}
  if(placeValueVisit?.competing(e)){e.preventDefault();e.stopPropagation();return;}
  if(fractionView?.trial)clearFractionTrial();
  if(fractionView?.press&&fractionView.press.id!==e.pointerId){releaseFractionPress();e.preventDefault();e.stopPropagation();return;}
  if(circleView?.press&&circleView.press.id!==e.pointerId){releaseCirclePress();e.preventDefault();e.stopPropagation();return;}
  if(cubeNear?.press&&cubeNear.press.id!==e.pointerId){clearCubeNearPress();e.preventDefault();e.stopPropagation();return;}
  if(drag?.paper?.action==='paper'&&drag.id!==e.pointerId){abortPaperDrag();e.preventDefault();e.stopPropagation();return;}
+ if(drag?.paper?.jointLift&&drag.id!==e.pointerId){const p=drag.paper.jointLift;if(p.ticket)abortPaperDrag();else p.mode='blocked';}
  if(drag?.paper)filterPaperTap.competing(drag.paper,e);
- if(screenDrag&&['microscopeObjective','microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','frontLift','cupLift','prismSource','prismScreen','circuitKnife','cubeFace','flowerPetal','galvanicTap','lensRail','slide'].includes(screenDrag.plan.kind)&&screenDrag.id!==e.pointerId){
+ if(screenDrag?.plan.kind==='earthPlace'&&screenDrag.id!==e.pointerId){
+   cancelEarthPlace(screenDrag.station);if(root.contains(e.target)){e.preventDefault();e.stopPropagation();}return;
+ }
+ if(screenDrag?.plan.kind==='cubeLayout'&&screenDrag.plan.swap&&screenDrag.id!==e.pointerId){
+   retireCubeSwap(screenDrag.station);e.preventDefault();e.stopPropagation();return;
+ }
+ if(screenDrag&&['microscopeObjective','microscopeSample','microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','frontLift','cupLift','prismSource','prismScreen','circuitKnife','cubeFace','flowerPetal','galvanicTap','lensRail','slide'].includes(screenDrag.plan.kind)&&screenDrag.id!==e.pointerId){
    clearScreenDrag();e.preventDefault();e.stopPropagation();return;
  }
  if(seedPress&&seedPress.id!==e.pointerId){resetSeedPress();e.preventDefault();e.stopPropagation();return;}
  if(forceTouch?.plan&&forceTouch.id!==e.pointerId){cancelForceTouch();e.preventDefault();e.stopPropagation();}
  if(drag?.lensFixed&&drag.id!==e.pointerId){retireLensFixedPress();e.preventDefault();e.stopPropagation();return;}
 },true);
-root.addEventListener('wheel',e=>{if(placeValueVisit?.active()||placeValueVisit?.canvasShown()){e.preventDefault();return;}if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}if(moonHall?.wheel(e))return;if(inspectionRoom?.throughJointLooking){e.preventDefault();return;}if(circuitCompare?.active){e.preventDefault();return;}if(microscopeInspection?.wheel(e))return;if(microscopeNear?.blocksCanvas(physicalRoom)){e.preventDefault();return;}reliabilityFinderCancel();cellFinderCancel();thermalArea?.cancelFinder();if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}if(massBlocked()){e.preventDefault();return;}if(inductionHall?.blocks){e.preventDefault();return;}if(weakAcidHall?.blocked){e.preventDefault();return;}if(crystalArea?.claimed()){e.preventDefault();return;}if(reliabilityHall?.wheel(e)){e.preventDefault();return;}if(physicsSoundHall?.wheel(e)||physicsInclineHall?.wheel(e))return;condensationHall?.wheel(e);},{passive:false});
+root.addEventListener('wheel',e=>{if(mathRadiusVisit?.wheel(e))return;if(placeValueVisit?.active()||placeValueVisit?.canvasShown()){e.preventDefault();return;}if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}if(biologyCirculation?.wheel(e))return;if(moonHall?.wheel(e))return;if(inspectionRoom?.throughJointLooking){e.preventDefault();return;}if(circuitCompare?.active){e.preventDefault();return;}if(microscopeInspection?.wheel(e))return;if(microscopeNear?.blocksCanvas(physicalRoom)){e.preventDefault();return;}reliabilityFinderCancel();cellFinderCancel();thermalArea?.cancelFinder();if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}if(massBlocked()){e.preventDefault();return;}if(inductionHall?.blocks){e.preventDefault();return;}if(weakAcidHall?.blocked){e.preventDefault();return;}if(crystalArea?.claimed()){e.preventDefault();return;}if(reliabilityHall?.wheel(e)){e.preventDefault();return;}if(physicsSoundHall?.wheel(e)||physicsInclineHall?.wheel(e))return;condensationHall?.wheel(e);},{passive:false});
+addEventListener('pointerdown',e=>biologyCirculation?.external(e),true);
 addEventListener('pointerdown',e=>moonHall?.external(e),true);
  root.addEventListener('pointerdown',e=>{
+ if(jointLookDown(e))return;
+ if(mathRadiusVisit?.down(e))return;
  if(placeValueVisit?.down(e))return;
  if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}
+ if(biologyCirculation?.down(e))return;
  if(moonHall?.down(e))return;
  if(digestivePlay||digestivePlayDraw)stopDigestivePlay();
  if(cubePlayback||cubePlayDraw)stopCubePlayback();
@@ -7750,7 +8610,7 @@ addEventListener('pointerdown',e=>moonHall?.external(e),true);
  if(circuitCompare?.pointerDown(e))return;
  if(microscopeInspection?.pointerDown(e)){e.preventDefault();return;}
  retireSlitFinder();
- if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target)){e.preventDefault();if(leftPorcelain.snapshot().phase==='pending')leftPorcelainStop('pending-pointer');}return;}
+ if(leftPorcelainInputOwned()){if(leftPorcelainUI()?.pointer?.(e,'pointerdown')){e.preventDefault();return;}if(!leftPorcelainOwns(e.target)){e.preventDefault();if(leftPorcelain.snapshot().phase==='pending')leftPorcelainStop('pending-pointer');}return;}
  if(massBlocked()){if(massTicket&&!massAdapter?.visit.element.contains(e.target))massAdapter?.visit.pointerDown(e);else if(massPending)massCancelPending();e.preventDefault();return;}
  if(condensationHall?.pointerDown(e))return;
  if(condensationHall?.blocksCanvas()){e.preventDefault();return;}
@@ -7837,6 +8697,7 @@ addEventListener('pointerdown',e=>moonHall?.external(e),true);
   e.preventDefault();return;
  }
  if(dayPlayback?.room===physicalRoom)stopDayPlayback(physicalRoom);
+ if(startEarthPlace(e))return;
  if(heatViewport?.input.pointerDown(e)||dayInspection(physicalRoom)?.pointerDown(e))return;
  if(drag?.paper)filterPaperTap.competing(drag.paper,e);
  if(physicalRoom?.stage?.planLift&&typeof frontLiftPlan==='function'&&e.button===0&&e.buttons===1&&e.isPrimary===true&&
@@ -7862,9 +8723,12 @@ addEventListener('pointerdown',e=>moonHall?.external(e),true);
   try{root.setPointerCapture(e.pointerId);}catch(_){drag=null;return;}
   root.focus({preventScroll:true});return;
  }
+ const swapping=physicalRoom?.stationId==='math'&&physicalRoom.controls?.swapIntent?.();
  let plan=getScreenGrab(e);
+ if(swapping&&!plan){retireCubeSwap(physicalRoom);e.preventDefault();return;}
  if(!plan&&microscopeNear?.blocksCanvas(physicalRoom)){e.preventDefault();keys.clear();return;}
  if(!plan&&prismScreenNearest(physicalRoom,e)){e.preventDefault();keys.clear();return;}
+ if(!plan&&microscopeSampleScope(physicalRoom)&&microscopeTraverseCanvas(e)&&physicalRoom.sampleWitness.nearest(screenRay(e),camera)){e.preventDefault();keys.clear();return;}
  if(!plan&&microscopeObjectiveScope(physicalRoom)&&physicalRoom.stage.isTraverseNearest?.(screenRay(e),scene)){e.preventDefault();keys.clear();return;}
  if(!plan&&physicalRoom?.stationId==='biology-brassica'&&e.buttons===1&&e.isPrimary===true&&Number.isFinite(e.timeStamp)){
    const petal=flowerPetalPick(physicalRoom,e);
@@ -7876,14 +8740,14 @@ addEventListener('pointerdown',e=>moonHall?.external(e),true);
  }
  if(plan){
   if(['lensRail','slide'].includes(plan.kind)&&!lensRailPacket(e,e.pointerId,e.pointerType,e.timeStamp,'down')){e.preventDefault();return;}
-  if(plan.kind==='flowerPetal'||plan.kind==='microscopeObjective'){
+  if(plan.kind==='flowerPetal'||plan.kind==='microscopeObjective'||plan.kind==='microscopeSample'){
    const travel=flowerPetalTravel(e,e.pointerId,e.pointerType,e.timeStamp,e.clientX,e.clientY,'down');
    if(travel===null||travel>=4){e.preventDefault();return;}
   }
   e.preventDefault();keys.clear();path=[];destination=null;if(routeMark)routeMark.visible=false;
   screenDrag={id:e.pointerId,x:e.clientX,y:e.clientY,plan,active:false,last:plan.origin??plan.screenAtOrigin,station:physicalRoom};
   if(plan.wheel===true)screenDrag.pointerTime=plan.at;
-  if(['lensRail','slide','flowerPetal','microscopeObjective'].includes(plan.kind)){screenDrag.pointerTime=e.timeStamp;screenDrag.pointerType=e.pointerType;}
+  if(['lensRail','slide','flowerPetal','microscopeObjective','microscopeSample'].includes(plan.kind)){screenDrag.pointerTime=e.timeStamp;screenDrag.pointerType=e.pointerType;}
   if(plan.kind==='cubeFace'){screenDrag.live=screenDrag.seen=plan.draw.state;screenDrag.pointerTime=plan.at;}
   if(plan.kind==='cubeLayout')screenDrag.pointerTime=plan.at;
   if(['microscopeLight','microscopeFocus','microscopeTraverse','waterTarget','cupLift','prismSource','prismScreen'].includes(plan.kind)){
@@ -7895,7 +8759,7 @@ addEventListener('pointerdown',e=>moonHall?.external(e),true);
    screenDrag.prismPress={left,top,width,height,type:e.pointerType,at:e.timeStamp};
   }
   try{root.setPointerCapture(e.pointerId);}catch(_){clearScreenDrag();return;}
-  if(['microscopeTraverse','prismScreen','lensRail','slide','flowerPetal','microscopeObjective'].includes(plan.kind)&&!root.hasPointerCapture?.(e.pointerId)){clearScreenDrag();return;}
+  if(['microscopeTraverse','prismScreen','lensRail','slide','flowerPetal','microscopeObjective','microscopeSample'].includes(plan.kind)&&!root.hasPointerCapture?.(e.pointerId)){clearScreenDrag();return;}
   root.classList.add('screen-grabbing');root.focus({preventScroll:true});return;
  }
  const state=physicalRoom?.labName==='过滤'?physicalRoom.session?.getState():null;
@@ -7909,8 +8773,12 @@ addEventListener('pointerdown',e=>moonHall?.external(e),true);
    filterPaperTap?.begin(e,physicalRoom,state?.paperExchangeAllowed,preset);
  // A real card touched during delivery still owns the tap surface, but
  // it must never become a deferred request when that other card arrives.
- if(paper?.action==='packet'&&!physicalRoom.canTapPacket?.())filterPaperTap.cancel(paper);
- if(paper?.action==='throughJoint'){paper.at=e.timeStamp;paper.type=e.pointerType;}
+ if(paper?.action==='packet'){
+   paper.at=e.timeStamp;paper.type=e.pointerType;
+   if(!sensorCardInput(paper,e,'down')){filterPaperTap.cancel(paper);e.preventDefault();return;}
+   if(!physicalRoom.canTapPacket?.())filterPaperTap.cancel(paper);
+ }
+ if(paper?.action==='throughJoint'){paper.at=e.timeStamp;paper.type=e.pointerType;paper.jointLift=jointLiftPlan(physicalRoom,e,joint);}
  if(paper?.action==='paper'){
    paper.at=e.timeStamp;paper.type=e.pointerType;
    if(!dryPaperPacket(paper,e,'down')){e.preventDefault();return;}
@@ -7923,7 +8791,7 @@ addEventListener('pointerdown',e=>moonHall?.external(e),true);
  const lensFixed=physicalRoom?.stationId==='physics-lens'&&lensFixedHit(physicalRoom,screenRay(e));
  drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0,paper,digestive,sharedPressOwner,cupPressOwner,lensFixed};
  try{root.setPointerCapture(e.pointerId);}catch(_){abortPaperDrag();drag=null;return;}
- if(paper?.action==='paper'&&!root.hasPointerCapture?.(e.pointerId)){abortPaperDrag();return;}
+ if((paper?.action==='paper'||paper?.action==='packet')&&!root.hasPointerCapture?.(e.pointerId)){abortPaperDrag();return;}
  root.classList.add('rotating');root.focus({preventScroll:true});
 });
 // The real native object/screen carriage owns one complete primary pointer packet.
@@ -8007,12 +8875,15 @@ function commitMicroscopeSlideDrag(g,offset){
  if(state!==before)paintRoom(g.station,state);
 }
 root.addEventListener('pointermove',e=>{
+ if(jointLookMove(e))return;
+ if(mathRadiusVisit?.move(e))return;
  if(placeValueVisit?.move(e))return;
  if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}
+ if(biologyCirculation?.move(e))return;
  if(moonHall?.move(e))return;
  if(circuitCompare?.pointerMove(e))return;
  if(microscopeInspection?.pointerMove(e)){e.preventDefault();return;}
- if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target))e.preventDefault();return;}
+ if(leftPorcelainInputOwned()){if(leftPorcelainUI()?.pointer?.(e,'pointermove')){e.preventDefault();return;}if(!leftPorcelainOwns(e.target))e.preventDefault();return;}
  if(massBlocked()){if(massTicket)massAdapter?.visit.pointerMove(e);e.preventDefault();return;}
  if(condensationHall?.pointerMove(e))return;
  if(condensationHall?.blocksCanvas()){e.preventDefault();return;}
@@ -8084,6 +8955,9 @@ root.addEventListener('pointermove',e=>{
    e.preventDefault();return;
  }
  if(heatViewport?.input.pointerMove(e)||dayInspection(physicalRoom)?.pointerMove(e))return;
+ if(screenDrag?.plan.kind==='earthPlace'){
+   if(screenDrag.id===e.pointerId){earthPlaceMove(screenDrag,e,false);e.preventDefault();}return;
+ }
  if(screenDrag?.plan.kind==='circuitKnife'){
    const g=screenDrag;
    if(g.id!==e.pointerId)return;
@@ -8141,12 +9015,15 @@ root.addEventListener('pointermove',e=>{
  if(screenDrag){
    if(screenDrag.id!==e.pointerId)return;
    const g=screenDrag;
-   if(g.plan.kind==='microscopeObjective'||g.plan.kind==='flowerPetal'){
+   if(g.plan.kind==='microscopeObjective'||g.plan.kind==='microscopeSample'||g.plan.kind==='flowerPetal'){
      const travel=Math.hypot(e.clientX-g.x,e.clientY-g.y);
      if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime)return;
-     const maximum=root.hasPointerCapture?.(g.id)?flowerPetalTravel(e,g.id,g.pointerType,g.pointerTime,g.x,g.y,'move'):null;
-     if(maximum===null||maximum>=4&&!(travel>=4)){clearScreenDrag();e.preventDefault();return;}
+     const previous=g.pointerTime,maximum=root.hasPointerCapture?.(g.id)?flowerPetalTravel(e,g.id,g.pointerType,previous,g.x,g.y,'move'):null;
+     if(maximum===null||!g.carry&&maximum>=4&&!(travel>=4)){clearScreenDrag();e.preventDefault();return;}
      g.pointerTime=e.timeStamp;
+     if(g.plan.kind==='microscopeSample'&&g.plan.pick.q.objective===4&&(g.carry||travel>=4)){
+       moveMicroscopeSampleHeld(g,e,previous);e.preventDefault();return;
+     }
      if(!(travel>=4))return;
      // Wearing the same capture, a deliberate pull still turns the Walker.
      // The earlier tap can no longer change the objective at the end.
@@ -8188,9 +9065,13 @@ root.addEventListener('pointermove',e=>{
   return;
  }
  if(drag.paper){
+  if(drag.paper.action==='throughJoint'&&moveJointLift(drag.paper,e)){e.preventDefault();return;}
   if(drag.paper.action==='paper'){
    if(Number.isFinite(e.timeStamp)&&e.timeStamp<drag.paper.at)return;
    if(!root.hasPointerCapture?.(drag.id)||!dryPaperPacket(drag.paper,e,'move')){abortPaperDrag();e.preventDefault();return;}
+  }else if(drag.paper.action==='packet'){
+   if(Number.isFinite(e.timeStamp)&&e.timeStamp<drag.paper.at)return;
+   if(!root.hasPointerCapture?.(drag.id)||!sensorCardInput(drag.paper,e,'move')){abortPaperDrag();e.preventDefault();return;}
   }else filterPaperTap.move(drag.paper,e);
   drag.total=drag.paper.travel;
  }
@@ -8201,16 +9082,20 @@ root.addEventListener('pointermove',e=>{
 root.addEventListener('pointerleave',e=>{
  if(leftPorcelainInputOwned()||massBlocked())return;
  if(stirViewActive()||seedActive()||forceInspection()?.active()||heatInspection()?.active()||dayInspection(physicalRoom)?.active())return;
- if(drag?.paper&&drag.id===e.pointerId)filterPaperTap.cancel(drag.paper);
+ if(drag?.paper?.jointLift?.ticket&&drag.id===e.pointerId)abortPaperDrag();
+ else if(drag?.paper&&drag.id===e.pointerId)filterPaperTap.cancel(drag.paper);
  if(!screenDrag)root.classList.remove('screen-can-grab','slide-can-grab');
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEventListener(type,e=>{
+ if(jointLookEnd(e,type))return;
+ if(mathRadiusVisit?.end(e,type))return;
  if(placeValueVisit?.end(e,type))return;
  if(physicsCollisionHall?.blocksCanvas()){e.preventDefault();return;}
+ if(biologyCirculation?.end(e,type))return;
  if(moonHall?.end(e,type))return;
  if(circuitCompare?.pointerEnd(e,type))return;
  if(microscopeInspection?.pointerEnd(e,type)){e.preventDefault();return;}
- if(leftPorcelainInputOwned()){if(!leftPorcelainOwns(e.target)){e.preventDefault();if(type!=='pointerup')leftPorcelainStop('pointer-cancel');}return;}
+ if(leftPorcelainInputOwned()){if(leftPorcelainUI()?.pointer?.(e,type)){e.preventDefault();return;}if(!leftPorcelainOwns(e.target)){e.preventDefault();if(type!=='pointerup')leftPorcelainStop('pointer-cancel');}return;}
  if(massBlocked()){if(massTicket)massAdapter?.visit.pointerEnd(e);e.preventDefault();return;}
  if(condensationHall?.pointerUp(e,type))return;
  if(condensationHall?.blocksCanvas()){e.preventDefault();return;}
@@ -8267,6 +9152,11 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
    // original wheel gesture, even if the hardware reused the id.
    if(g.plan.wheel===true&&(e.timeStamp<g.pointerTime||
       type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)))return;
+   if(g.plan.kind==='earthPlace'){
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime||type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
+     if(type==='pointerup')earthPlaceMove(g,e,true);
+     if(screenDrag===g)clearScreenDrag();e.preventDefault();return;
+   }
    if(g.plan.kind==='circuitKnife'){
      if(e.timeStamp<g.pointerTime||type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
      const p=g.plan,d=type==='pointerup'&&p.draw&&e.isPrimary===true&&e.button===0&&e.buttons===0&&
@@ -8332,6 +9222,21 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
      if(petal){const s=r.session.dispatch('petal',petal.id);paintRoom(r,s);}
      return;
    }
+   if(g.plan.kind==='microscopeSample'){
+     const r=g.station,p=g.plan;
+     if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime||type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
+     const travel=type==='pointerup'&&root.hasPointerCapture?.(g.id)?
+       flowerPetalTravel(e,g.id,g.pointerType,g.pointerTime,g.x,g.y,'up'):null;
+     if(g.carry){e.preventDefault();completeMicroscopeSampleHeld(g,e,travel);return;}
+     const end=travel!==null&&travel<4?microscopeSamplePick(r,e,p.draw):null;
+     const valid=end&&end.pick.id===p.pick.id&&r.sampleWitness.validHold(p.pick,camera,end.surface);
+     clearScreenDrag();
+     if(valid){
+       const before=r.session.getState(),state=r.session.dispatch('specimen',end.pick.id);
+       if(state!==before){if(state.sampleId!==before.sampleId){stopMicroscopeTraverse();microscopeObjectiveDraw=null;}paintRoom(r,state);}
+     }
+     return;
+   }
    if(g.plan.kind==='microscopeObjective'){
      const r=g.station,p=g.plan;
      if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.pointerTime||type==='lostpointercapture'&&root.hasPointerCapture?.(g.id))return;
@@ -8368,12 +9273,19 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
    clearScreenDrag();return;
  }
  if(drag?.id!==e.pointerId)return;
+ if(endJointLift(drag.paper,e,type)){e.preventDefault();return;}
  const pendingDigest=drag.digestive;
  if(pendingDigest?.organ&&(Number.isFinite(pendingDigest.at)&&e.timeStamp<pendingDigest.at||
     type==='lostpointercapture'&&root.hasPointerCapture?.(e.pointerId)))return;
  if(drag.paper?.action==='throughJoint'&&(e.timeStamp<drag.paper.at||(type==='lostpointercapture'&&root.hasPointerCapture?.(e.pointerId))))return;
  if(drag.paper?.action==='paper'&&(Number.isFinite(e.timeStamp)&&e.timeStamp<drag.paper.at||
      type==='lostpointercapture'&&root.hasPointerCapture?.(e.pointerId)))return;
+ if(drag.paper?.action==='packet'){
+  // A genuinely lost capture ends this hand even if its terminal notice
+  // carries an older timestamp. An old notice cannot cancel a newer capture.
+  const captured=root.hasPointerCapture?.(e.pointerId);
+  if(captured&&(type==='lostpointercapture'||Number.isFinite(e.timeStamp)&&e.timeStamp<drag.paper.at))return;
+ }
  // A claimed solid is never a floor click, even if the final sample was
  // the first one reported off its surface. Moving it still turns the view.
  if(drag.lensFixed){retireLensFixedPress();return;}
@@ -8398,7 +9310,8 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
   }
   if(paper.action==='packet'){
    const r=physicalRoom;
-   const packet=filterPaperTap.finish(paper,e,{room:r,allowed:!busy()&&r?.canTapPacket?.()===true,
+   const owned=type==='pointerup'&&root.hasPointerCapture?.(e.pointerId)&&sensorCardInput(paper,e,'up');
+   const packet=filterPaperTap.finish(paper,e,{room:r,allowed:!!owned&&!busy()&&!document.hidden&&r?.canTapPacket?.()===true,
     plainClick:click,pick:()=>packetTarget(e,r)});
    if(packet!==null)r.requestBenchAction('press',packet);
    return;
@@ -8434,6 +9347,11 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
      }
      if(rear||digestive.organ||organ)return;
    }else if(digestive?.organ)return;
+   if(biologyCirculation?.peer(physicalRoom)&&biologyCirculation.hit(ray)){
+     if(biologyCirculation.owns(physicalRoom)){if(closeToBench())biologyCirculation.requestNear();}
+     else if(inRoom()&&!roomTransit)switchGeo(biologyCirculation.station,!roomReach(biologyCirculation.station,pos));
+     return;
+   }
    if(moonHall?.peers(physicalRoom)&&moonHall.hit(ray)){
      if(moonHall.owns(physicalRoom)){if(closeToBench())moonHall.requestNear();}
      else if(inRoom()&&!roomTransit) switchGeo(moonHall.station,!roomReach(moonHall.station,pos));
@@ -8464,7 +9382,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEve
    }
    const rStation=physicalRoom;
    // A passive opaque model is not a hole to the walking plane behind it.
-   if(rStation?.stationId==='math'&&inRoom()&&campus.mathReferenceOwnsClick?.(ray))return;
+   if(rStation?.stationId==='math'&&inRoom()&&campus.mathReferenceOwnsClick?.(ray)){mathRadiusVisit?.openFrom(ray,e);return;}
    if(inRoom()&&(filterStandFootOwnsClick(rStation,ray)||digestiveStandOwnsClick(rStation,ray)))return;
    if(closeToBench()&&rStation?.stage?.pickables?.length&&(rStation.canPressGlobe?rStation.canPressGlobe(ray):ray.intersectObjects(rStation.stage.pickables,true).length)){
      activateRoom();return;
@@ -8557,6 +9475,8 @@ function worldVisible(node){
  return true;
 }
 function resize(){
+ cupHeightCancel();
+ retireHeatEnds();
  if(digestivePlay||digestivePlayDraw)stopDigestivePlay();
  if(cubePlayback||cubePlayDraw)stopCubePlayback();
  if(microscopeNear?.owns(physicalRoom))microscopeNear.park('resize',{resize:true});
@@ -8638,6 +9558,16 @@ function resize(){
 }
 function simulate(t){
  requestAnimationFrame(simulate);
+ if(drag?.paper?.jointLift?.ticket&&jointLiftScope(physicalRoom,drag.paper.jointLift)!==drag.paper.jointLift.j)abortPaperDrag();
+ if(campus?.waterBench?.joint?.liftReturning?.()&&!jointLiftScope(physicalRoom))campus.waterBench.joint.cancelLiftReturn();
+ if(mathRadiusVisit?.draw()){$('enter-hall').hidden=true;last=null;return;}
+ if(biologyCirculation&&!biologyCirculation.healthy()){
+   const failed=biologyCirculation,trip=physicalRoom?.earthTrip;
+   if(trip&&failed.connected(physicalRoom,trip.to)){if(!cancelTravel())abandonEarthTrip(true);}
+   if(failed.owns(physicalRoom)){failed.depart();stopRoute();physicalRoom=roomMap.get('biology');roomTransit=false;}
+   failed.dispose();biologyCirculation=null;
+ }
+ if(biologyCirculation?.active()&&biologyCirculation.nearDraw(t)){$('enter-hall').hidden=true;$('stop-travel').hidden=true;last=null;return;}
  if(moonHall?.active()&&moonHall.draw(t)){const enter=$('enter-hall');enter.hidden=true;$('stop-travel').hidden=true;last=null;return;}
  if(digestivePlay&&!digestivePlayScope(digestivePlay.room))stopDigestivePlay();
  if(cubePlayback&&!cubePlayScope(cubePlayback.room))stopCubePlayback();
@@ -8671,7 +9601,7 @@ function simulate(t){
    const r=scienceHereDraw.r,item=catalog?.items?.find(x=>scienceHereCatalog(x,r));
    if(!item||!scienceHereReady(item,r))retireScienceHereDraw();
  }
- if(!renderer||document.hidden||busy()){physicsCollisionHall?.suspend();if(placeValueRoom)closePlaceValue(placeValueRoom);if(dayPlayback)stopDayPlayback();if(microscopeNear?.owns(physicalRoom))microscopeNear.park('unavailable');microscopeInspection?.park('unavailable');weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.suspend();biologyLeaf?.suspend();biologyCell?.suspend();if(fractionView)closeFractionView();if(circleView)closeCircleView();if(cubeNear)cancelCubeNear();if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.galvLooking)endBenchInspection();if(galvanicHall?.station===physicalRoom)galvanicHall.revoke();titrationValveReceipt=null;physicsCircuit?.suspend();stopDigestiveRear();cancelStir('hidden-or-menu');if(seedRuntime&&(seedRuntime.inspector.active()||seedPress||seedRuntime.pointerFrame))cancelSeedView();if(inspectionRoom)inspectionDirty=true;last=null;return;}
+ if(!renderer||document.hidden||busy()){retireCubeSwap(roomMap.get('math'));biologyCirculation?.depart();physicsCollisionHall?.suspend();if(placeValueRoom)closePlaceValue(placeValueRoom);if(dayPlayback)stopDayPlayback();if(microscopeNear?.owns(physicalRoom))microscopeNear.park('unavailable');microscopeInspection?.park('unavailable');weakAcidHall?.suspend();weakAcidMount?.revoke();moleculeSuspend();reliabilityHall?.suspend();reliabilityMount?.revoke();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();transformerDisplay?.suspend();inductionHall?.deactivate();invalidateOpticalHall();opticalHall?.lab.leaveNear();physicsBuoyancy?.suspend();biologyLeaf?.suspend();biologyCell?.suspend();if(fractionView)closeFractionView();if(circleView)closeCircleView();if(cubeNear)cancelCubeNear();if(titrationPress)stopTitrationPress();if(inspectionRoom?.cockNear||inspectionRoom?.galvLooking)endBenchInspection();if(galvanicHall?.station===physicalRoom)galvanicHall.revoke();titrationValveReceipt=null;physicsCircuit?.suspend();stopDigestiveRear();cancelStir('hidden-or-menu');if(seedRuntime&&(seedRuntime.inspector.active()||seedPress||seedRuntime.pointerFrame))cancelSeedView();if(inspectionRoom)inspectionDirty=true;last=null;return;}
  if(physicsCollisionHall?.near){physicsCollisionHall.draw(t);last=null;return;}
  if(microscopeInspection?.draw(t)){last=null;return;}
  if(weakAcidHall?.near){
@@ -8771,10 +9701,11 @@ function simulate(t){
    const view=heat.frame(elapsed);
    if(view){
      tickHeatView(physicalRoom,elapsed);last=t;
-     const seq=renderer.info?.render?.frame,gl=dayCanvasWitness(renderer);positionBenchControls();renderer.render(scene,view);
+     const seq=renderer.info?.render?.frame,gl=dayCanvasWitness(renderer);positionBenchControls();const ends=prepareHeatEnds(physicalRoom,view);let drawn=false;
+     try{renderer.render(scene,view);drawn=true;}finally{finishHeatEnds(ends,drawn);}
      bathDrawn(physicalRoom,view,lastBathDraw,seq,gl);return;
    }
-   if(leavingHeat){keys.clear();last=null;} // Fall through to the unchanged walker draw this frame.
+   if(leavingHeat){retireHeatEnds();keys.clear();last=null;} // Fall through to the unchanged walker draw this frame.
  }
  const day=dayInspection(physicalRoom);
  if(day){
@@ -8817,16 +9748,32 @@ function simulate(t){
        // readings. Near observation neither freezes nor invents samples.
        if(r.session.getState().running&&r.session.tick)paintRoom(r,r.session.tick(dtRead)||r.session.getState());
        const view=waterProbeView(r),display=renderer,origin=scene,gl=dayCanvasWitness(display),subject=r.session.getState();
+       r.waterFaultSetup=null;
        if(view&&gl){
          const before=display.info?.render?.frame,sample=r.stage.sampleReaderSnapshot(),wanted=r.session.solutionFor(subject)?.groups?.feedback?.sensor;
          opticalBenchImageOnCanvas=true;
+         const face=subject.t===0&&!subject.running?r.stage.readerFace:null;
+         let submitted=false,triangles=null,oldBefore,oldAfter;
+         if(face){
+           oldBefore=face.onBeforeRender;oldAfter=face.onAfterRender;
+           face.onBeforeRender=function(a,b,c,g,m){oldBefore?.apply(this,arguments);
+             if(a===display&&b===origin&&c===view&&g===face.geometry&&m===face.material)triangles=display.info?.render?.triangles;};
+           face.onAfterRender=function(a,b,c,g,m){oldAfter?.apply(this,arguments);
+             if(a===display&&b===origin&&c===view&&g===face.geometry&&m===face.material&&
+                Number.isFinite(triangles)&&display.info?.render?.triangles>triangles)submitted=true;triangles=null;};
+         }
          try{
            display.render(origin,view);
            if(dayDrawCommitted(display,origin,gl,before)&&subject===r.session.getState()&&sample===r.stage.sampleReaderSnapshot()&&
               sample?.status===wanted?.status&&sample?.height===wanted?.height&&sample?.sampledAt===wanted?.sampledAt){
+             const surf=submitted&&sensorSurface(display);
+             if(surf&&surf.gl===gl)r.waterFaultSetup={state:subject,display,scene:origin,view,gl,frame:surf.frame,layout:surf.layout,
+               face,geometry:face.geometry,material:face.material,map:face.material.map,position:face.geometry.attributes.position,index:face.geometry.index,
+               pv:face.geometry.attributes.position.version,iv:face.geometry.index?.version,start:face.geometry.drawRange.start,count:face.geometry.drawRange.count,faceWorld:face.matrixWorld.clone(),world:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};
              inspectionDirty=false;r.waterProbeDraw=true;refreshWaterProbe(r,view);return;
            }
          }catch(_){/* No actual close-up was presented. Return to the seat. */}
+         finally{if(face){face.onBeforeRender=oldBefore;face.onAfterRender=oldAfter;}}
        }
      }
      else if(r.sensorLooking){
@@ -8863,20 +9810,25 @@ function simulate(t){
        const view=r.lensLooking?lensScreenView(r):r.prismLooking?prismReceiverView(r):frontRulerView(r,r.session.getState(),r.frontSectionLooking===true),display=renderer,origin=scene,
          gl=dayCanvasWitness(display),lastDraw=r.opticalScreenDraw;
        if(view&&gl&&(r.prismLooking||r.frontLooking||r.stage?.drawScreenObservation)){
+         const prism=r.prismLooking===true,prismSurface=prism?forceReadSurface(display):null;
          if(!inspectionDirty&&lastDraw?.gl===gl&&lastDraw?.origin===origin&&
-            lastDraw.world.equals(view.matrixWorld)&&lastDraw.lens.equals(view.projectionMatrix)){
+            lastDraw.world.equals(view.matrixWorld)&&lastDraw.lens.equals(view.projectionMatrix)&&
+            (!prism||r.stage.validDetectorPresentation?.(lastDraw.prismProof,display,origin,view,prismSurface))){
           if(r.frontLooking&&r.frontSwitchPresented!==frontNearPresented(r))refreshFrontRuler(r);
           return;
          }
          const before=display.info?.render?.frame,
           liftDraw=r.frontLooking&&typeof frontLiftFrame==='function'?frontLiftFrame(r,view,true,display,origin):null;
          try{
+           let prismProof=null;
            if(r.lensLooking)r.stage.drawScreenObservation(()=>display.render(origin,view));
-           else if(r.prismLooking&&r.stage?.drawDetectorObservation)r.stage.drawDetectorObservation(()=>display.render(origin,view));
+           else if(prism)prismProof=r.stage.drawDetectorPresented?.(display,origin,view,prismSurface);
            else display.render(origin,view);
-           if(dayDrawCommitted(display,origin,gl,before)){
+           const prismPresented=!prism||inspectionRoom===r&&r.prismLooking===true&&
+             r.stage.validDetectorPresentation?.(prismProof,display,origin,view,forceReadSurface(display));
+           if(dayDrawCommitted(display,origin,gl,before)&&prismPresented){
              opticalBenchImageOnCanvas=true;inspectionDirty=false;
-             r.opticalScreenDraw={origin,gl,world:view.matrixWorld.clone(),lens:view.projectionMatrix.clone()};
+             r.opticalScreenDraw={origin,gl,world:view.matrixWorld.clone(),lens:view.projectionMatrix.clone(),...(prism?{prismProof}:{})};
              if(liftDraw){presentFrontLift(liftDraw);refreshFrontRuler(r);}return;
            }
          }catch(_){/* Keep the ordinary room path and restore its ray illustration. */}
@@ -8937,6 +9889,7 @@ function simulate(t){
  const requested=path.finderJourney?.journey;
  if(requested&&(!sharedChemTargetMounted(requested.base)||!sharedChemTargetMounted(requested.station)||
    requested.itemId===flowerFinderItem.id&&(!finderFlowerMounted(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
+   requested.itemId==='circulation'&&(!biologyCirculation?.target(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
    requested.itemId==='moon-phase'&&(!moonHall?.target(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
    requested.itemId==='crystal-sharing'&&(!finderCrystalTarget(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
    requested.itemId==='boiling-water'&&(!finderThermalTarget(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
@@ -9019,6 +9972,7 @@ function simulate(t){
  const activeTrip=physicalRoom?.earthTrip,hull=activeTrip?.hull,
    activeScience=hull?physicalRoom?.scienceRouting:null,weakTrip=activeTrip&&weakAcidHall?.connected(physicalRoom,activeTrip.to);
  if(activeTrip&&activeTrip.route!==path)abandonEarthTrip(true);
+ else if(hull&&biologyCirculation?.connected(physicalRoom,activeTrip.to)&&!biologyCirculation.healthy(physicalRoom,activeTrip.to))cancelTravel();
  else if(hull&&moonHall?.connected(physicalRoom,activeTrip.to)&&!moonHall.healthy(physicalRoom,activeTrip.to))cancelTravel();
  else if(hull&&(physicalRoom.door!==hull.door||activeTrip.to.door!==hull.door||hull.door.rects!==hull.rects||
    (weakTrip?!weakAcidHall.healthy(physicalRoom,activeTrip.to):activeScience&&!activeScience.connected(physicalRoom,activeTrip.to))))cancelTravel();
@@ -9028,8 +9982,10 @@ function simulate(t){
  }
  // A held knife still needs the ordinary circuit draw receipt; other instruments own their special pass.
  if(screenDrag?.plan.kind==='prismScreen'){last=t;drawPrismScreenHeld(screenDrag);return;}
+ if(screenDrag?.plan.kind==='microscopeSample'&&screenDrag.plan.pick.q.objective===4){last=t;drawMicroscopeSampleHeld(screenDrag);return;}
  if(screenDrag?.plan.kind==='microscopeTraverse'){last=t;drawMicroscopeTraverseHeld(screenDrag);return;}
  if(screenDrag?.plan.kind==='waterTarget'){last=t;drawWaterTargetHeld(screenDrag);return;}
+ if(screenDrag?.plan.kind==='earthPlace'){last=t;drawEarthPlaceHeld(screenDrag);return;}
  if(screenDrag&&!['circuitKnife','galvanicTap'].includes(screenDrag.plan.kind)){
    last=t;
    // A changed hour restores both pins. Apply rear-side occlusion on held frames, too.
@@ -9056,6 +10012,7 @@ function simulate(t){
    const speed=roomTransit?2.8:5.3;
    let budget=dt*speed;
    while(path.length&&budget>.001){
+     if(activeTrip&&biologyCirculation?.connected(physicalRoom,activeTrip.to)&&!biologyCirculation.healthy(physicalRoom,activeTrip.to)){cancelTravel();break;}
      if(activeTrip&&moonHall?.connected(physicalRoom,activeTrip.to)&&!moonHall.healthy(physicalRoom,activeTrip.to)){cancelTravel();break;}
      const weakLeg=activeTrip&&weakAcidHall?.connected(physicalRoom,activeTrip.to);
      if(weakLeg&&!weakAcidHall.healthy(physicalRoom,activeTrip.to)){cancelTravel();break;}
@@ -9121,7 +10078,7 @@ function simulate(t){
        roomTransit=false;
        const trip=physicalRoom?.earthTrip;
        const reached=!trip||(trip.route===path&&Math.hypot(pos.x-trip.goal.x,pos.z-trip.goal.z)<.06&&roomReach(trip.to,pos));
-       const missingTarget=!!trip?.hull&&(!sharedChemTargetMounted(trip.to)||moonHall?.connected(physicalRoom,trip.to)&&!moonHall.healthy(physicalRoom,trip.to)||weakAcidHall?.connected(physicalRoom,trip.to)&&!weakAcidHall.healthy(physicalRoom,trip.to)||reliabilityHall?.connected(physicalRoom,trip.to)&&!reliabilityHall.healthy(physicalRoom,trip.to)||physicsSoundHall?.connected(physicalRoom,trip.to)&&!physicsSoundHall.healthy(physicalRoom,trip.to)||physicsInclineHall?.connected(physicalRoom,trip.to)&&!physicsInclineHall.healthy(physicalRoom,trip.to)||physicsPendulumHall?.connected(physicalRoom,trip.to)&&!physicsPendulumHall.healthy(physicalRoom,trip.to)||physicsAccelerationHall?.connected(physicalRoom,trip.to)&&!physicsAccelerationHall.healthy(physicalRoom,trip.to)||physicsCollisionHall?.connected(physicalRoom,trip.to)&&!physicsCollisionHall.healthy(physicalRoom,trip.to)||biologyLeaf?.tripOwns(physicalRoom,trip.to)&&!biologyLeaf.healthy(physicalRoom,trip.to)||biologyCell?.tripOwns(physicalRoom,trip.to)&&!biologyCell.healthy(physicalRoom,trip.to)),arrivesBuoy=trip&&physicsBuoyancy?.connected(physicalRoom,trip.to),arrived=reached&&!missingTarget&&(!arrivesBuoy||physicsBuoyancy.healthy(physicalRoom,trip.to));
+       const missingTarget=!!trip?.hull&&(!sharedChemTargetMounted(trip.to)||biologyCirculation?.connected(physicalRoom,trip.to)&&!biologyCirculation.healthy(physicalRoom,trip.to)||moonHall?.connected(physicalRoom,trip.to)&&!moonHall.healthy(physicalRoom,trip.to)||weakAcidHall?.connected(physicalRoom,trip.to)&&!weakAcidHall.healthy(physicalRoom,trip.to)||reliabilityHall?.connected(physicalRoom,trip.to)&&!reliabilityHall.healthy(physicalRoom,trip.to)||physicsSoundHall?.connected(physicalRoom,trip.to)&&!physicsSoundHall.healthy(physicalRoom,trip.to)||physicsInclineHall?.connected(physicalRoom,trip.to)&&!physicsInclineHall.healthy(physicalRoom,trip.to)||physicsPendulumHall?.connected(physicalRoom,trip.to)&&!physicsPendulumHall.healthy(physicalRoom,trip.to)||physicsAccelerationHall?.connected(physicalRoom,trip.to)&&!physicsAccelerationHall.healthy(physicalRoom,trip.to)||physicsCollisionHall?.connected(physicalRoom,trip.to)&&!physicsCollisionHall.healthy(physicalRoom,trip.to)||biologyLeaf?.tripOwns(physicalRoom,trip.to)&&!biologyLeaf.healthy(physicalRoom,trip.to)||biologyCell?.tripOwns(physicalRoom,trip.to)&&!biologyCell.healthy(physicalRoom,trip.to)),arrivesBuoy=trip&&physicsBuoyancy?.connected(physicalRoom,trip.to),arrived=reached&&!missingTarget&&(!arrivesBuoy||physicsBuoyancy.healthy(physicalRoom,trip.to));
        if(trip){
          if(arrived){releaseSharedTripPress(physicalRoom);delete physicalRoom.earthTrip;delete physicalRoom.exitGuidance;physicalRoom=trip.to;}
          else abandonEarthTrip(true,missingTarget);
@@ -9168,6 +10125,7 @@ function simulate(t){
  const atBench=closeToBench();
  if(!atBench)deactivateRoom(false,true);
  const rr=physicalRoom;
+ biologyCirculation?.navState();
  physicsCollisionHall?.updateNav();
  weakAcidHall?.updateNav(); reliabilityHall?.updateNav();physicsSoundHall?.updateNav();physicsInclineHall?.updateNav();physicsPendulumHall?.updateNav();physicsAccelerationHall?.updateNav();physicsBuoyancy?.updateNav();biologyLeaf?.updateNav();biologyCell?.updateNav();
  if(typeof campus!=='undefined')campus?.waterBench?.joint?.tick(dt);
@@ -9210,7 +10168,7 @@ function simulate(t){
  const traveling=path.length>0;
  const next=!traveling&&atBench&&!roomTransit&&!otherGeo?
    (rr.scienceRouting?rr.scienceRouting.next(rr,pos,roomReach):rr.otherStation):null;
- const jointLookEntry=throughJointLookAvailable(rr),action=jointLookEntry?'看榫眼':traveling?'':moonHall?.owns(rr)&&atBench?'观察月相':(typeof chemistryReturnRoute==='function'&&chemistryReturnRoute())?(rr===galvanicHall?.station?'返回原电池台':rr.labName==='过滤'?'返回过滤台':'返回滴定台'):otherGeo?'操作'+otherGeo.labName:circuitApproach()?'前往串联电路台':seatedCircuit?(physicsCircuit.state()?.label??'操作串联电路'):atBench&&(rr?.globeReach||rr?.transactionalTransfer||resumesMountedControls(rr))&&!hasBenchControls?'操作'+rr.labName:next?'前往'+next.labName:atBench&&!hasBenchControls?'操作'+rr.labName:!roomTransit&&near?'进入'+near.label:'';
+ const jointLookEntry=throughJointLookAvailable(rr),action=jointLookEntry?'看榫眼':traveling?'':biologyCirculation?.owns(rr)&&atBench?'观察血液循环':moonHall?.owns(rr)&&atBench?'观察月相':(typeof chemistryReturnRoute==='function'&&chemistryReturnRoute())?(rr===galvanicHall?.station?'返回原电池台':rr.labName==='过滤'?'返回过滤台':'返回滴定台'):otherGeo?'操作'+otherGeo.labName:circuitApproach()?'前往串联电路台':seatedCircuit?(physicsCircuit.state()?.label??'操作串联电路'):atBench&&(rr?.globeReach||rr?.transactionalTransfer||resumesMountedControls(rr))&&!hasBenchControls?'操作'+rr.labName:next?'前往'+next.labName:atBench&&!hasBenchControls?'操作'+rr.labName:!roomTransit&&near?'进入'+near.label:'';
  const place=rr?.exitGuidance?'先走到馆外广场，再选目的地':inRoom()?rr.name+' · '+(slitOwns(rr)?'双缝干涉':opticalOwns(rr)?'光路工坊':(condensationHall?.room===rr&&condensationHall.label)||rr.labName):near?'科学广场 · '+near.label+'门口':'科学广场 · '+(Math.hypot(pos.x-campus.start.x,pos.z-campus.start.z)<1.2?'南入口':'漫游');
  if($('place').textContent!==place)$('place').textContent=place;
  const enter=$('enter-hall'),enterText=$('enter-text');
@@ -9326,6 +10284,9 @@ function simulate(t){
  const microRect=microscopeObjectiveScope(rr)?microscopeObjectiveRect():null,
    microGL=microRect&&dayCanvasWitness(display),microSolution=microGL&&rr.session.getState().solution;
  const priorMicro=microscopeObjectiveDraw;microscopeObjectiveDraw=null;
+ const sampleSurface=microscopeSampleScope(rr)?forceReadSurface(display):null,
+   sampleFrame=sampleSurface&&rr.sampleWitness.prepare(walkCamera,sampleSurface,microSolution,rr.session.getState().sampleId);
+ if(!sampleFrame)rr?.sampleWitness?.retire();
  const traverseFrame=prepareMicroscopeTraverse(rr,display,origin,walkCamera);
  const microStructureFrame=microscopeInspection?.prepareOrdinary(walkCamera)??null;
  const ocularJournalFrame=rr?.ocularJournal?.prepare(display,origin,walkCamera)??null;
@@ -9388,8 +10349,11 @@ function simulate(t){
  const heatRecordPending=prepareHeatRecord(rr,display,origin,walkCamera);
  const condensationTicket=condensationHall?.prepare();
  const waterParts=waterSurface&&waterClipParts(rr),finishClip=waterParts&&watchWaterClip(display,origin,walkCamera,waterParts);
+ const earthPlaceToken=prepareEarthPlaceFrame(rr,display,origin,walkCamera);let earthPlaceSeq;
  const jointLookOffer=prepareThroughJointLookOffer(rr,display,origin,walkCamera);let jointLookDraw=false;
+ const jointLiftFrame=prepareJointLiftFrame(rr,display,origin,walkCamera);let jointLiftDraw=false;
  const collisionOrdinary=physicsCollisionHall?.prepareOrdinary(walkCamera,display,origin);let collisionRendered=false;
+ const heightFrame=cupHeightFrame(rr,display,origin,walkCamera);
  let waterClipFrame;
  const finishCrystalDraw=crystalPlazaArrival?watchCrystalPlazaArrival(crystalPlazaArrival,display,origin,walkCamera):null;
  let cubePlayFrame=null,digestivePlayFrame=null;
@@ -9397,11 +10361,13 @@ function simulate(t){
  cubePlayFrame=prepareCubePlayback(rr,display,origin,walkCamera,t,cubeDraw);
  digestivePlayFrame=prepareDigestivePlay(rr,display,origin,walkCamera,t);
  const moonOrdinary=moonHall?.prepareOrdinary(display,origin,walkCamera);
- try{display.render(origin,walkCamera);collisionRendered=true;}finally{moonOrdinary?.();}finishCubePlayback(cubePlayFrame,cubeDraw,t);finishDigestivePlay(digestivePlayFrame,t);const crystalSubmitted=finishCrystalDraw?.();thermalArea?.ordinary(dayBefore,display,origin,walkCamera);crystalArea?.ordinary(dayBefore,display,origin,walkCamera);finishCrystalPlazaArrival(t,dayBefore,display,origin,walkCamera,crystalSubmitted);condensationHall?.present(condensationTicket);}
- catch(error){if(digestivePlayFrame||digestivePlayTrial||digestivePlay)stopDigestivePlay();if(cubePlayFrame||cubePlayTrial||cubePlayback)stopCubePlayback();retireThroughJointLookOffer();cancelHeatRepeat();if(microscopeNear?.owns(physicalRoom))microscopeNear.park('ordinary-render-failure');receiverFrame?.stage.retireReceiver();prismScreenDraw=null;microscopeInspection?.park('ordinary-render-failure');opticalFinderPending=null;reliabilityFinderCancel();cellFinderCancel();crystalArea?.cancelFinder();thermalArea?.cancelFinder();if(slitFinderFrame)retireSlitFinder();if(lensRecordFrame)retireLensRecord(rr);leftPorcelainStop('ordinary-render-throw');massCancelPending();transformerDisplay?.cancelFinder();inductionHall?.cancelFinder();if(ocularJournalFrame)rr?.ocularJournal?.present(null);if(moleculeToken)moleculeHall.revoke();if(buoyPending)physicsBuoyancy.suspend();if(leafPending)biologyLeaf.suspend();if(cellPending)biologyCell.suspend();physicsAccelerationMount?.revoke();reliabilityMount?.revoke();weakAcidMount?.revoke();weakAcidHall?.retireRecordFrame();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();throw error;}
+ try{const heart=biologyCirculation?.renderOrdinary(display,origin,walkCamera,t);if(!heart?.owned){display.render(origin,walkCamera);collisionRendered=true;}else collisionRendered=heart.drawn;}finally{moonOrdinary?.();}finishCubePlayback(cubePlayFrame,cubeDraw,t);finishDigestivePlay(digestivePlayFrame,t);const crystalSubmitted=finishCrystalDraw?.();thermalArea?.ordinary(dayBefore,display,origin,walkCamera);crystalArea?.ordinary(dayBefore,display,origin,walkCamera);finishCrystalPlazaArrival(t,dayBefore,display,origin,walkCamera,crystalSubmitted);condensationHall?.present(condensationTicket);}
+ catch(error){if(digestivePlayFrame||digestivePlayTrial||digestivePlay)stopDigestivePlay();if(cubePlayFrame||cubePlayTrial||cubePlayback)stopCubePlayback();retireThroughJointLookOffer();stopJointLiftLifecycle();cancelHeatRepeat();if(microscopeNear?.owns(physicalRoom))microscopeNear.park('ordinary-render-failure');receiverFrame?.stage.retireReceiver();prismScreenDraw=null;microscopeInspection?.park('ordinary-render-failure');opticalFinderPending=null;reliabilityFinderCancel();cellFinderCancel();crystalArea?.cancelFinder();thermalArea?.cancelFinder();if(slitFinderFrame)retireSlitFinder();if(lensRecordFrame)retireLensRecord(rr);leftPorcelainStop('ordinary-render-throw');massCancelPending();transformerDisplay?.cancelFinder();inductionHall?.cancelFinder();if(ocularJournalFrame)rr?.ocularJournal?.present(null);if(moleculeToken)moleculeHall.revoke();if(buoyPending)physicsBuoyancy.suspend();if(leafPending)biologyLeaf.suspend();if(cellPending)biologyCell.suspend();physicsAccelerationMount?.revoke();reliabilityMount?.revoke();weakAcidMount?.revoke();weakAcidHall?.retireRecordFrame();physicsSoundHall?.suspend();physicsInclineHall?.suspend();physicsPendulumHall?.suspend();physicsAccelerationHall?.suspend();throw error;}
 
- finally{physicsCollisionHall?.finishOrdinary(collisionOrdinary,collisionRendered);digestivePlayUnhook(digestivePlayFrame);cubePlayUnhook(cubePlayFrame);finishCrystalDraw?.();jointLookDraw=jointLookOffer?.finish()===true;waterClipFrame=finishClip?.();okRear=bolusOptic?rearPass?.finishBolusDraw()===true:rearPass?.finishRearDraw()===true;}
+ finally{liftDraw?.recall?.finish();physicsCollisionHall?.finishOrdinary(collisionOrdinary,collisionRendered);finishCupHeight(heightFrame,collisionRendered);digestivePlayUnhook(digestivePlayFrame);cubePlayUnhook(cubePlayFrame);finishCrystalDraw?.();jointLiftDraw=jointLiftFrame?.finish()===true;jointLookDraw=jointLookOffer?.finish()===true;waterClipFrame=finishClip?.();earthPlaceSeq=earthPlaceToken?.finish();okRear=bolusOptic?rearPass?.finishBolusDraw()===true:rearPass?.finishRearDraw()===true;}
+ presentEarthPlaceFrame(earthPlaceToken,earthPlaceSeq);
  presentThroughJointLookOffer(jointLookOffer,jointLookDraw);
+ presentJointLiftFrame(jointLiftFrame,jointLiftDraw);
  if(slitOnCanvas&&!slitOwns(rr)&&dayDrawCommitted(display,origin,dayCanvasWitness(display),dayBefore))slitOnCanvas=false;
  if(opticalHall){if(rr===opticalHall.room)opticalOrdinaryReceipt(rr,display,origin,walkCamera,opticGL,dayBefore,opticFinderProof);else if(opticalNearDraw&&dayDrawCommitted(display,origin,dayCanvasWitness(display),dayBefore))opticalNearDraw=false;}
  if(here&&hereGL&&hereState===here.session.getState()&&hereRoot===here.stage.root&&Number.isFinite(dayBefore)&&
@@ -9450,6 +10416,9 @@ function simulate(t){
      {r:rr,scene:origin,camera:walkCamera,gl:microGL,box:microRect.key,solution:microSolution,
        world:walkCamera.matrixWorld.clone(),lens:walkCamera.projectionMatrix.clone()};
  }
+ if(sampleFrame&&microscopeSampleScope(rr)&&dayDrawCommitted(display,origin,sampleSurface.gl,sampleSurface.frame))
+   rr.sampleWitness.present(sampleFrame,forceReadSurface(display));
+ else rr?.sampleWitness?.retire();
  presentMicroscopeTraverse(traverseFrame);
  rr?.ocularJournal?.present(ocularJournalFrame);
  microscopeInspection?.presentOrdinary(microStructureFrame);
@@ -9467,6 +10436,7 @@ function simulate(t){
  presentLensRecord(lensRecordFrame,rr);presentSensorPanel(receipt);if(liftDraw)presentFrontLift(liftDraw);if(cupDraw)presentCupLift(cupDraw);
  if(sourceDraw)presentPrismSource(sourceDraw);
  if(receiverFrame)presentPrismScreen(receiverFrame);
+ mathRadiusVisit?.ordinaryFrame(display,origin,walkCamera,dayBefore);
  if(placeValueGL&&walkCamera===camera&&dayDrawCommitted(display,origin,placeValueGL,dayBefore))placeValueVisit?.retireImage();
  if(fractionOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,fractionGL,dayBefore))fractionOnCanvas=false;
  if(circleOnCanvas&&walkCamera===camera&&dayDrawCommitted(display,origin,circleGL,dayBefore))circleOnCanvas=false;
@@ -9597,7 +10567,7 @@ function showFallback(){
  retireScienceHereDraw();retireFinderPreview(false);
  if(placeValueVisit){closePlaceValue(placeValueRoom);placeValueVisit.dispose();placeValueVisit=null;placeValueRoom=null;}
  dayImageOnCanvas=false;opticalBenchImageOnCanvas=false;titrationImageOnCanvas=false;filterImageOnCanvas=false;seedSpatialImageOnCanvas=false;fractionOnCanvas=false;circleOnCanvas=false;cupPaperOnCanvas=false;
- deactivateRoom(true);physicsCollisionHall?.dispose();physicsCollisionHall=null;circuitCompare?.dispose();circuitCompare=null;inductionHall?.dispose();inductionHall=null;transformerDisplay?.dispose();transformerDisplay=null;physicsSoundHall?.dispose();physicsSoundHall=null;physicsSoundMount?.dispose();physicsSoundMount=null;physicsInclineHall?.dispose();physicsInclineHall=null;physicsInclineMount?.dispose();physicsInclineMount=null;physicsAccelerationHall?.dispose();physicsAccelerationHall=null;physicsAccelerationMount?.dispose();physicsAccelerationMount=null;physicsPendulumHall?.dispose();physicsPendulumHall=null;physicsPendulumMount?.dispose();physicsPendulumMount=null;biologyCell?.dispose();biologyCell=null;biologyLeaf?.dispose();biologyLeaf=null;moleculeHall?.dispose();moleculeHall=null;moleculeNearOnCanvas=false;galvanicHall?.dispose();galvanicHall=null;galvanicNearOnCanvas=false;retireStir();renderer?.dispose?.();renderer=null;$('no-webgl').hidden=false;$('place').textContent='目录模式';$('reset').disabled=true;$('enter-hall').hidden=true;$('stop-travel').hidden=true;document.querySelector('.movement').hidden=true;$('destinations').hidden=true;
+ deactivateRoom(true);biologyCirculation?.dispose();biologyCirculation=null;physicsCollisionHall?.dispose();physicsCollisionHall=null;circuitCompare?.dispose();circuitCompare=null;inductionHall?.dispose();inductionHall=null;transformerDisplay?.dispose();transformerDisplay=null;physicsSoundHall?.dispose();physicsSoundHall=null;physicsSoundMount?.dispose();physicsSoundMount=null;physicsInclineHall?.dispose();physicsInclineHall=null;physicsInclineMount?.dispose();physicsInclineMount=null;physicsAccelerationHall?.dispose();physicsAccelerationHall=null;physicsAccelerationMount?.dispose();physicsAccelerationMount=null;physicsPendulumHall?.dispose();physicsPendulumHall=null;physicsPendulumMount?.dispose();physicsPendulumMount=null;biologyCell?.dispose();biologyCell=null;biologyLeaf?.dispose();biologyLeaf=null;moleculeHall?.dispose();moleculeHall=null;moleculeNearOnCanvas=false;galvanicHall?.dispose();galvanicHall=null;galvanicNearOnCanvas=false;retireStir();mathRadiusVisit?.dispose();mathRadiusVisit=null;renderer?.dispose?.();renderer=null;$('no-webgl').hidden=false;$('place').textContent='目录模式';$('reset').disabled=true;$('enter-hall').hidden=true;$('stop-travel').hidden=true;document.querySelector('.movement').hidden=true;$('destinations').hidden=true;
 }
 try{
  const T=window.THREE;
@@ -9626,6 +10596,11 @@ try{
    makeCanvas:()=>document.createElement('canvas'),maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1
  }):null;
  campus=window.ScienceWalkCampus.build(T,scene,{mountLens});
+ mathRadiusVisit=window.ScienceMathRadiusStudy?.createVisit({T,model:campus.mathRadiusStudy,scene,renderer,walker:camera,viewport:root,canvas,
+   returnButton:$('stop-travel'),surface:()=>forceReadSurface(renderer),
+   scope:()=>physicalRoom===roomMap.get('math')&&inRoom()&&!closeToBench()&&!roomTransit&&!path.length&&!busy()&&!$('destinations').open&&
+     !inspectionRoom&&!drag&&!screenDrag&&!fractionView&&!circleView&&!cubeNear&&!placeValueVisit?.active()&&!placeValueVisit?.canvasShown()&&lensRecordCanvasVisible(),
+   uncovered:(x,y)=>{const h=document.elementFromPoint?.(x,y);return h===root||h===canvas;},resetKeys:()=>keys.clear()})??null;
  thermalArea=window.ScienceThermalOpenArea?.install({THREE:T,scene,camera,renderer,canvas,viewport:root,campus,motion,
    core:window.BoilingWaterCore,evidence:window.BoilingWaterEvidence,teaching:window.ScienceThermalTeaching,document,controlsHost:$('live-bench-anchor'),stage:window.BoilingWaterStage,table:window.ScienceHeatTable,court:window.ScienceThermalCourt,
    readView:window.ScienceThermalReadView,returnButton:$('stop-travel'),makeCanvas:()=>document.createElement('canvas'),
@@ -9648,7 +10623,7 @@ try{
    shellWitness:campus.scienceBench?.shellWitness,benchBounds:campus.scienceBench?.benchBounds});
  if(scienceDoor&&campus.scienceBench&&window.TrappedAirCore&&window.ScienceLiveTrappedAirSession&&window.ScienceTrappedAirControls){
    const stage=campus.scienceBench.stage;
-   roomMap.set('science',{name:'科学总馆',labName:'倒扣杯',door:scienceDoor,view:scienceDoor.toWorld(.065,2.55),
+   roomMap.set('science',{name:'科学总馆',labName:'倒扣杯',door:scienceDoor,view:scienceDoor.toWorld(.065,2.55),cancelBenchAction:()=>cupHeightCancel(roomMap.get('science')),
       approach:scienceDoor.approach,anchor:stage.anchor,pitch:-.31,inspectBench:true,
       createStage:()=>stage,createSession:()=>window.ScienceLiveTrappedAirSession.create(window.TrappedAirCore),
       createControls:(parent,onAction)=>window.ScienceTrappedAirControls.build({parent,onAction,withInspect:true,onExitFocus:()=>{
@@ -10075,12 +11050,16 @@ try{
    const savedProps=new Map(anchor.children.filter(node=>originals.has(node.name)).map(node=>[node,node.visible]));
    const r={name:'生物馆',labName:'植物细胞显微镜',door:microDoor,view:microDoor.toWorld(0,-.68),approach:microDoor.approach,anchor,get pitch(){return innerWidth<680?-.47:-.31;},hideStageOnExit:true,
      createStage(){
-       const stage=window.ScienceLiveMicroscopeStage.build(T,anchor,{core:window.MicroscopeCore,slide:window.MicroscopeSlide});
+       const C=window.MicroscopeCore,S=window.MicroscopeSlide;
+       if(window.ScienceMicroscopeSamples&&window.ScienceMicroscopeSampleRack&&window.ScienceMicroscopeSampleWitness)
+         r.samples=window.ScienceMicroscopeSamples.create(C,S);
+       const stage=window.ScienceLiveMicroscopeStage.build(T,anchor,{core:C,slide:S,samples:r.samples,sampleRack:window.ScienceMicroscopeSampleRack});
+       if(stage?.stock)r.sampleWitness=window.ScienceMicroscopeSampleWitness.install(T,{stage,scene,renderer});
        return stage;
      },
-     restoreProps(){for(const [node,visible] of savedProps)node.visible=visible;},
-     hideProps(){for(const node of savedProps.keys())node.visible=false;},
-     createSession:()=>window.ScienceLiveMicroscopeSession.create(window.MicroscopeCore,window.MicroscopeSlide),
+     restoreProps(){r.stage?.setSampleRackVisible(false);r.sampleWitness?.retire();for(const [node,visible] of savedProps)node.visible=visible;},
+     hideProps(){for(const node of savedProps.keys())node.visible=false;r.stage?.setSampleRackVisible(true);},
+     createSession:()=>window.ScienceLiveMicroscopeSession.create(window.MicroscopeCore,window.MicroscopeSlide,r.samples),
      createControls(parent,onAction){
        const shot=element('figure');shot.hidden=true;shot.id='ocular-view';
        const sample=element('canvas');sample.width=144;sample.height=144;
@@ -10094,17 +11073,17 @@ try{
        const ctl=window.ScienceMicroscopeControls.build({parent,onAction:(kind,value)=>{if(microscopeNear?.owns(r)){if(!microscopeNear.pageActive||microscopeNear.phase==='returning')return;microscopeNear.dirty('parameter');}if(screenDrag?.plan.kind==='microscopeTraverse')stopMicroscopeTraverse();onAction(kind,value);},onExitFocus:()=>{
          // The native HUD consumes Escape before the window handler. A
          // still-held physical slide must release along with any HUD grip.
-         if(screenDrag?.station===r&&['slide','microscopeLight','microscopeFocus','microscopeTraverse'].includes(screenDrag.plan?.kind))clearScreenDrag();
+         if(screenDrag?.station===r&&['slide','microscopeLight','microscopeFocus','microscopeTraverse','microscopeSample'].includes(screenDrag.plan?.kind))clearScreenDrag();
          if(microscopeNear?.owns(r))microscopeNear.park('hud-escape');
          root.focus({preventScroll:true});
        },onOcular:()=>{
          if(microscopeInspection?.blocks())return;
          if(microscopeNear?.owns(r)){if(!microscopeNear.pageActive||microscopeNear.phase==='returning')return;microscopeNear.dirty('ocular');}
-         if(screenDrag?.station===r&&['microscopeLight','microscopeFocus','microscopeTraverse'].includes(screenDrag.plan.kind))clearScreenDrag();
+         if(screenDrag?.station===r&&['microscopeLight','microscopeFocus','microscopeTraverse','microscopeSample'].includes(screenDrag.plan.kind))clearScreenDrag();
          shot.hidden=!shot.hidden;ctl.setOcularVisible(!shot.hidden);if(shot.hidden)r.ocularJournal?.park();r.drawOcular();
        }});
        ctl.ocular.setAttribute('aria-controls',shot.id);
-       r.ocularJournal=microscopeVisitJournal(r,ctl,shot,sample,specimen,observed,measured);
+       r.ocularJournal=microscopeVisitJournal(r,ctl,shot,sample,specimen,label,observed,measured);
        r.drawOcular=()=>r.ocularJournal.draw();
        r.closeOcular=()=>{if(!shot.hidden){shot.hidden=true;ctl.setOcularVisible(false);}r.ocularJournal.park();};
        microscopeInspection=window.ScienceMicroscopeInspection?.install({T,room:r,ctl,shot,scene,renderer,root,canvas,
@@ -10140,6 +11119,18 @@ try{
          inspection:!!(inspectionRoom||circuitInspect||opticalNearDraw||biologyLeaf?.near||biologyLeaf?.holding||microscopeInspection?.blocks()||microscopeNear?.blocksCanvas(physicalRoom)),drag,screenDrag,renderer,scene}),
        requestRoute:target=>switchGeo(target,true),returnFocus:()=>{keys.clear();root.focus({preventScroll:true});}})??null;
    }catch(_){biologyCell=null;}
+   if(biologyCell&&window.ScienceCirculationHallVisit)try{
+     biologyCirculation=window.ScienceCirculationHallVisit.install({T,scene,hall:campus.greenhouse,micro:r,flower,leaf:biologyLeaf,cell:biologyCell,
+       motion,bounds:campus.bounds,radius:playerRadius,renderer,canvas,walkerCamera:camera,root,controlsHost:$('live-bench-anchor'),
+       core:window.CirculationCore,donor:window.CirculationStage,orbit:window.BuoyancyOrbit,session:window.CirculationSession,evidence:window.CirculationEvidence,
+       mountApi:window.ScienceCirculationHallMount,nearApi:window.ScienceCirculationHallNear,
+       scope:()=>({room:physicalRoom,position:pos,atBench:closeToBench(),inRoom:inRoom(),busy:busy(),directory:directory.open,lab:lab.open,destination:$('destinations').open,
+         hidden:document.hidden||document.visibilityState==='hidden',focused:document.hasFocus?.()!==false,traveling:roomTransit||path.length>0,
+         inspection:!!(inspectionRoom||circuitInspect||opticalNearDraw||microscopeInspection?.blocks()||microscopeNear?.blocksCanvas(physicalRoom)||
+            biologyLeaf?.near||biologyLeaf?.holding||biologyLeaf?.image||biologyCell?.near||biologyCell?.holding||biologyCell?.image),
+         drag,screenDrag,moving:['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k)),renderer,scene}),
+       requestRoute:target=>switchGeo(target,true),returnFocus:()=>{keys.clear();last=null;root.focus({preventScroll:true});}})??null;
+   }catch(_){biologyCirculation=null;}
  }
  if(campus.greenhouse){
    window.ScienceBotanicalContext?.applyEnvironment(T,renderer,campus.greenhouse);
@@ -10157,6 +11148,7 @@ try{
    // into this hall's one-time architectural shadow map.
    biologyLeaf?.model.root.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
    biologyCell?.model.root.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
+   biologyCirculation?.mount.model.root.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
  }
  landmark=window.ScienceWalkLandmark?.build(T,scene)||null;
  for(const p of campus.portals){

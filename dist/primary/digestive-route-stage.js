@@ -19,7 +19,7 @@
         &&o.points.length>=2&&o.points.every(pt))&&model.helpers.every(o=>typeof o.id==='string'&&pt(o.center)&&pt(o.size)&&o.size.every(x=>x>0));
   }
 
-  function geometry(T,host,model){
+  function geometry(T,host,model,native=false){
     const bag=new Set(), choices=new Map(), targets=[], pickSurfaces=[];
     const front=new T.Vector3(0,0,1);
     const V=x=>new T.Vector3(...x);
@@ -352,6 +352,32 @@
         if(ind)g.setIndex(ind);
         if(pts===po)g.setAttribute('color',new T.Float32BufferAttribute(outerTone,3));
         g.computeVertexNormals();
+        if(native&&o.id==='large'&&pts===fshore){
+          // The two manufactured cut strips are continuous surfaces. Join
+          // normals only at their exact existing duplicate positions, using
+          // actual adjacent triangle area. Keep both strips, the wall/lumen
+          // crease, and any separate end lips independent.
+          const p=g.attributes.position,norm=g.attributes.normal,span=(n-1)*6,
+            A=new T.Vector3(),B=new T.Vector3(),C=new T.Vector3(),face=new T.Vector3();
+          const key=i=>[p.getX(i),p.getY(i),p.getZ(i)].join('|');
+          for(const start of [0,span]){
+            const sum=new Map(),end=start+span;
+            for(let i=start;i<end;i+=3){
+              A.fromBufferAttribute(p,i);B.fromBufferAttribute(p,i+1).sub(A);C.fromBufferAttribute(p,i+2).sub(A);
+              face.crossVectors(B,C);
+              for(let j=i;j<i+3;j++){
+                const k=key(j);let v=sum.get(k);if(!v)sum.set(k,v=new T.Vector3());
+                v.add(face);
+              }
+            }
+            for(const v of sum.values())v.normalize();
+            for(let i=start;i<end;i++){
+              const v=sum.get(key(i));
+              if(v.lengthSq()>.99)norm.setXYZ(i,v.x,v.y,v.z);
+            }
+          }
+          norm.needsUpdate=true;
+        }
         const a=mesh(name,group,g,m);
         selectMesh(a,o.id);return a;
       }
@@ -488,18 +514,75 @@
       corners.push(new T.Vector3(x,y,z));
     }
     let selected=null, current, yaw=FRONT.yaw,pitch=FRONT.pitch, dead=false,lost=false,ready=false,sized=null,active=null,presented=null,parked=false;
-    const touches=new Set();
+    const touches=new Set(),touchPositions=new Map(),pan=new T.Vector3();
+    let zoom=1,pinch=null;
     // The route clock uses a stricter receipt than the general organ-pick
     // surface: both parts of this one physical food marker must participate.
     let routeDrawing=false,routeMask=0,routeFrame=-1,routeDirectMask=0,routeDirectFrame=-1;
+    // A manually proposed camera frame is committed only after a genuine
+    // authored part submits its complete native primitive in that same
+    // scene/camera. This is not a new route/organ selection authority.
+    const viewParts=new Set([...targets,...stands,bead,band]),initialGL=renderer.getContext?.(),
+      nativeViews=new Map(['drawElements','drawArrays'].map(k=>[k,initialGL?.[k]]));
+    let viewProof=null;
+    function borrowViewNative(gl,key,call){
+      const original=gl[key],descriptor=Object.getOwnPropertyDescriptor(gl,key);
+      if(original!==nativeViews.get(key)||typeof original!=='function')return null;
+      const token={active:true};
+      const wrapper=function(...args){if(!token.active)return original.apply(this,args);return call(original,this,args);};
+      try{Object.defineProperty(gl,key,descriptor&&Object.hasOwn(descriptor,'value')?{...descriptor,value:wrapper}:
+        {value:wrapper,writable:true,configurable:true,enumerable:descriptor?.enumerable??false});}
+      catch(_){return null;}
+      if(gl[key]!==wrapper)return null;
+      return ()=>{token.active=false;if(gl[key]!==wrapper)return false;
+        try{if(descriptor)Object.defineProperty(gl,key,descriptor);else if(!Reflect.deleteProperty(gl,key))return false;
+          return gl[key]===original;}catch(_){return false;}};
+    }
+    function nativeView(g,m,part,group,invoke){
+      const gl=renderer.getContext?.(),n=g?.index?.count??g?.attributes?.position?.count;
+      if(gl!==initialGL||!gl||gl.isContextLost?.()||group||!Number.isSafeInteger(n)||n<=0||n%3||
+        g.drawRange.start!==0||g.drawRange.count<n||m.visible!==true||m.colorWrite!==true||m.wireframe||!(m.opacity>0)||
+        !part.visible||!part.layers.test(camera.layers))return {out:invoke(),ok:false};
+      const restore=[],width=canvas.width,height=canvas.height,world=camera.matrixWorld.clone(),lens=camera.projectionMatrix.clone();
+      let ok=true,calls=0,done=0,out;
+      const check=(name,original,self,args)=>{
+        calls++;
+        try{
+          const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[g.index?.array?.BYTES_PER_ELEMENT],
+            full=g.index?name==='drawElements'&&args.length===4&&args[1]===n&&args[2]===type&&args[3]===0:
+              name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===n,
+            vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+          if(self!==gl||!full||args[0]!==gl.TRIANGLES||renderer.getContext()!==gl||gl.isContextLost()||
+            renderer.getRenderTarget()!==null||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isEnabled(gl.SCISSOR_TEST)||
+            gl.isEnabled(gl.DEPTH_TEST)!==m.depthTest||gl.getParameter(gl.DEPTH_WRITEMASK)!==m.depthWrite||
+            !vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==width||vp[3]!==height||
+            !mask||mask.length!==4||!Array.from(mask).every(x=>x===true))ok=false;
+        }catch(_){ok=false;}
+        const result=original.apply(self,args);done++;return result;
+      };
+      const before=renderer.info.render.calls;
+      try{
+        for(const key of ['drawElements','drawArrays']){
+          const give=borrowViewNative(gl,key,(original,self,args)=>check(key,original,self,args));
+          if(!give){ok=false;break;}restore.push(give);
+        }
+        out=invoke();
+      }finally{for(const give of restore.reverse())if(!give())ok=false;}
+      return {out,ok:ok&&calls===1&&done===1&&renderer.info.render.calls===before+1&&part.geometry===g&&part.material===m&&
+        world.equals(camera.matrixWorld)&&lens.equals(camera.projectionMatrix)};
+    }
     const direct=renderer.renderBufferDirect;
     if(typeof direct==='function')renderer.renderBufferDirect=function(c,s,g,m,part,group){
-      const i=part===bead?0:part===band?1:-1;
-      if(!routeDrawing||i<0||this!==renderer||s!==scene||c!==camera||g!==part.geometry||m!==part.material)
+      const i=part===bead?0:part===band?1:-1,wantView=!!viewProof&&!viewProof.ok&&viewParts.has(part);
+      if(!routeDrawing||i<0&&!wantView||this!==renderer||s!==scene||c!==camera||g!==part.geometry||m!==part.material)
         return direct.apply(this,arguments);
-      const before=renderer.info?.render?.triangles,f=renderer.info?.render?.frame,
-        out=direct.apply(this,arguments),after=renderer.info?.render?.triangles;
-      if(Number.isSafeInteger(f)&&renderer.info?.render?.frame===f&&Number.isFinite(before)&&after>before){
+      const before=renderer.info?.render?.triangles,f=renderer.info?.render?.frame,invoke=()=>direct.apply(this,arguments);
+      let out;
+      if(wantView){const q=nativeView(g,m,part,group,invoke);out=q.out;
+        if(q.ok&&renderer.info.render.frame===f){viewProof.ok=true;viewProof.frame=f;}}
+      else out=invoke();
+      const after=renderer.info?.render?.triangles;
+      if(i>=0&&Number.isSafeInteger(f)&&renderer.info?.render?.frame===f&&Number.isFinite(before)&&after>before){
         if(routeDirectFrame!==f){routeDirectFrame=f;routeDirectMask=0;}
         routeDirectMask|=1<<i;
       }
@@ -574,11 +657,14 @@
     function fit(rect){
       const a=yaw*RAD,p=pitch*RAD;
       const sight=new T.Vector3(Math.sin(a)*Math.cos(p),Math.sin(p),Math.cos(a)*Math.cos(p));
-      camera.position.copy(aim).addScaledVector(sight,26);
-      camera.up.set(-Math.sin(a)*Math.sin(p),Math.cos(p),-Math.cos(a)*Math.sin(p));camera.lookAt(aim);camera.updateMatrixWorld(true);
+      const center=zoom===1?aim:aim.clone().add(pan);
+      camera.position.copy(center).addScaledVector(sight,26);
+      camera.up.set(-Math.sin(a)*Math.sin(p),Math.cos(p),-Math.cos(a)*Math.sin(p));camera.lookAt(center);camera.updateMatrixWorld(true);
       let x=0,y=0;
-      for(const k of corners){const c=k.clone().applyMatrix4(camera.matrixWorldInverse);x=Math.max(x,Math.abs(c.x));y=Math.max(y,Math.abs(c.y));}
-      const asp=rect.width/rect.height,h=Math.max((x+.26)/asp,y+.23)*1.035;
+      const origin=zoom===1?null:aim.clone().applyMatrix4(camera.matrixWorldInverse);
+      for(const k of corners){const c=k.clone().applyMatrix4(camera.matrixWorldInverse);
+        x=Math.max(x,Math.abs(origin?c.x-origin.x:c.x));y=Math.max(y,Math.abs(origin?c.y-origin.y:c.y));}
+      const asp=rect.width/rect.height,h=Math.max((x+.26)/asp,y+.23)*1.035/zoom;
       camera.left=-h*asp;camera.right=h*asp;camera.top=h;camera.bottom=-h;camera.updateProjectionMatrix();
       const dpi=clamp(finite(root.devicePixelRatio,1),1,1.52);
       if(!sized||sized[0]!==rect.width||sized[1]!==rect.height||sized[2]!==dpi){
@@ -683,10 +769,79 @@
       if(!Number.isFinite(dx)||!Number.isFinite(dy)||dead||lost)return false;
       yaw=wrap(yaw+dx);pitch=phase(pitch+dy);return draw();
     }
-    function getView(){return {yaw,pitch};}
+    function getView(){return {yaw,pitch,zoom};}
+    function drawView(requireRoute=false){
+      const proof={ok:false,frame:-1};viewProof=proof;
+      try{return draw()&&hasPresented()&&proof.ok&&proof.frame===presented.frame&&(!requireRoute||presented.routeComplete);}
+      catch(_){suspendReceipt();return false;}finally{viewProof=null;}
+    }
+    function rollbackView(oldZoom,oldPan){
+      zoom=oldZoom;pan.copy(oldPan);suspendReceipt();
+      // Restore the exact prior physical camera, not just its numeric zoom.
+      // One actual redraw is enough; never grant an unseen attempted view
+      // pointer authority or start an unbounded retry loop.
+      if(!dead&&!lost&&!parked&&!doc?.hidden&&!drawView())suspendReceipt();
+    }
+    // Manual orthographic zoom about an actual screen contact. The model,
+    // route and bead scale are unchanged, and nothing follows the food.
+    function zoomAt(factor,x,y){
+      if(options.canZoom?.()===false||!hasPresented()||!Number.isFinite(factor)||factor<=0||!Number.isFinite(x)||!Number.isFinite(y))return false;
+      const r=dims();if(r.width<28||r.height<28||x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return false;
+      const next=clamp(zoom*factor,1,4);
+      if(Math.abs(next-zoom)<1e-8)return false;
+      const prior=zoom,oldPan=pan.clone(),half=(camera.top-camera.bottom)/2,
+        delta=half*(1-prior/next),nx=(2*(x-r.left)/r.width-1)*r.width/r.height,ny=1-2*(y-r.top)/r.height;
+      const right=new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0),up=new T.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
+      pan.addScaledVector(right,nx*delta).addScaledVector(up,ny*delta);
+      // The manual point can stay close, but it cannot push the entire
+      // specimen away. At 1× the original complete framing is exact.
+      const extent=1-1/next;
+      for(const a of ['x','y','z'])pan[a]=clamp(pan[a],(frameBounds.min[a]-aim[a])*extent,(frameBounds.max[a]-aim[a])*extent);
+      if(next===1)pan.set(0,0,0);
+      zoom=next;
+      if(!drawView()){rollbackView(prior,oldPan);return false;}
+      options.onOrbit?.();return true;
+    }
+    function wheelZoom(e){
+      if(doc?.activeElement!==canvas||active||touches.size||pinch||e.ctrlKey||e.metaKey||e.altKey||
+        e.defaultPrevented||!Number.isFinite(e.deltaY)||!e.deltaY)return;
+      const scale=e.deltaMode===1?16:e.deltaMode===2?dims().height:1,
+        factor=Math.exp(-clamp(e.deltaY*scale,-200,200)*.0026);
+      if(zoomAt(factor,e.clientX,e.clientY))e.preventDefault?.();
+    }
+    // Explicit scientific navigation must not strand its physical marker
+    // off the manual crop. Only return to the original complete view when
+    // the actual continuous Core segment cannot remain submitted.
+    const routeArc=[0];
+    for(let i=1;i<model.route.length;i++){
+      const a=model.route[i-1],b=model.route[i];routeArc.push(routeArc.at(-1)+Math.hypot(...a.map((v,k)=>v-b[k])));
+    }
+    const routeAxis=routeArc.map(l=>l/routeArc.at(-1));
+    function ensureRouteView(from,to,animated){
+      if(zoom===1||from===to)return true;
+      if(!hasPresented())return false;
+      const a=C.sample(model,from),b=C.sample(model,to);
+      if(!a||!b)return false;
+      const points=animated?[a.point,...model.route.filter((p,i)=>routeAxis[i]>Math.min(from,to)&&routeAxis[i]<Math.max(from,to)),b.point]:[b.point],
+        frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)),
+        local=new T.Matrix4(),world=new T.Matrix4(),partMatrix=new T.Matrix4(),sphere=new T.Sphere();
+      const submitted=p=>{
+        local.makeScale(FOOD_RADIUS,FOOD_RADIUS,FOOD_RADIUS).setPosition(p[0],p[1],p[2]);
+        world.multiplyMatrices(exhibit.matrixWorld,local);
+        return [bead,band].every(n=>{
+          if(!n.geometry.boundingSphere)n.geometry.computeBoundingSphere();
+          partMatrix.multiplyMatrices(world,n.matrix);
+          return frustum.intersectsSphere(sphere.copy(n.geometry.boundingSphere).applyMatrix4(partMatrix));
+        });
+      };
+      if(points.every(submitted))return true;
+      const old=zoom,oldPan=pan.clone();zoom=1;pan.set(0,0,0);
+      if(!drawView(true)){rollbackView(old,oldPan);return false;}
+      return true;
+    }
     function preset(which){
       if(which!=='front'&&which!=='top'&&which!=='bottom')return false;
-      releasePress();
+      releasePress();if(pinch)clearTouches();zoom=1;pan.set(0,0,0);
       if(which==='front'){yaw=FRONT.yaw;pitch=FRONT.pitch;}
       else {yaw=0;pitch=which==='top'?90:-90;}
       return draw();
@@ -707,12 +862,40 @@
       return was;
     }
     function clearTouches(){
-      const ids=[...touches];touches.clear();ids.forEach(releaseCapture);
+      const ids=[...touches];touches.clear();touchPositions.clear();pinch=null;ids.forEach(releaseCapture);
     }
     const rectFields=['left','top','width','height'];
     function samePressFrame(press){
       const r=dims();
       return hasPresented()&&rectFields.every(k=>r[k]===press.rect[k]);
+    }
+    function startPinch(){
+      pinch=null;
+      if(touches.size!==2||touchPositions.size!==2||!hasPresented())return;
+      const ids=[...touches],a=touchPositions.get(ids[0]),b=touchPositions.get(ids[1]),r=dims();
+      if(!a||!b||!ids.every(id=>canvas.hasPointerCapture?.(id)===true))return;
+      const d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(d<12||![a,b].every(p=>p.x>=r.left&&p.x<=r.right&&p.y>=r.top&&p.y<=r.bottom))return;
+      pinch={ids,d,rect:Object.fromEntries(rectFields.map(k=>[k,r[k]]))};
+    }
+    function pinchMove(e){
+      const h=pinch;if(!h||!h.ids.includes(e.pointerId))return false;
+      const r=dims(),p=touchPositions.get(e.pointerId),valid=s=>!!p&&s.pointerType==='touch'&&s.pointerId===e.pointerId&&
+        s.isPrimary===p.primary&&(s.button===-1||s.button===0)&&s.buttons===1&&Number.isFinite(s.clientX)&&
+        Number.isFinite(s.clientY)&&Number.isFinite(s.timeStamp)&&s.timeStamp>=p.stamp&&s.clientX>=r.left&&s.clientX<=r.right&&
+        s.clientY>=r.top&&s.clientY<=r.bottom;
+      let coalesced;try{coalesced=e.getCoalescedEvents?.()??[];}catch(_){coalesced=null;}
+      if(!hasPresented()||touches.size!==2||!h.ids.every(id=>canvas.hasPointerCapture?.(id)===true)||
+        !rectFields.every(k=>r[k]===h.rect[k])||!valid(e)||!Array.isArray(coalesced)||
+        coalesced.some((s,i)=>!valid(s)||s.timeStamp>e.timeStamp||i>0&&s.timeStamp<coalesced[i-1].timeStamp)){
+        pinch=null;return true;
+      }
+      p.x=e.clientX;p.y=e.clientY;p.stamp=e.timeStamp;
+      const [a,b]=h.ids.map(id=>touchPositions.get(id)),d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(d>=12&&Math.abs(d-h.d)>.75){
+        const factor=d/h.d;h.d=d;zoomAt(factor,(a.x+b.x)/2,(a.y+b.y)/2);
+      }else if(d<12)h.d=12;
+      e.preventDefault?.();return true;
     }
     function down(e){
       const isTouch=e.pointerType==='touch';
@@ -723,7 +906,13 @@
           // A second actual contact revokes the current answer/orbit. Keep
           // touch captures only to learn when this entire contact group ends.
           if(active)releasePress(active.kind==='touch');
-          holdCapture(e.pointerId);e.preventDefault?.();return;
+          holdCapture(e.pointerId);
+          pinch=null;
+          if(touches.size===2&&canvas.hasPointerCapture?.(e.pointerId)===true&&e.isPrimary===false&&e.button===0&&e.buttons===1&&
+            Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&Number.isFinite(e.timeStamp)){
+            touchPositions.set(e.pointerId,{x:e.clientX,y:e.clientY,stamp:e.timeStamp,primary:false});startPinch();
+          }
+          e.preventDefault?.();return;
         }
       }else if(touches.size>0)return;
       if(active||!hasPresented()||!['mouse','pen','touch'].includes(e.pointerType)||e.isPrimary!==true||e.button!==0||e.buttons!==1||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
@@ -732,6 +921,8 @@
       active={pointer:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,rect,organ:pick(e.clientX,e.clientY),drag:false,stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null};
       holdCapture(e.pointerId);
       if(canvas.hasPointerCapture?.(e.pointerId)!==true){releasePress();return;}
+      if(isTouch&&Number.isFinite(e.timeStamp))touchPositions.set(e.pointerId,
+        {x:e.clientX,y:e.clientY,stamp:e.timeStamp,primary:true});
       e.preventDefault?.();
     }
     const ownsPress=press=>canvas.hasPointerCapture?.(press.pointer)===true&&samePressFrame(press);
@@ -779,11 +970,13 @@
       return true;
     }
     function move(e){
+      if(pinchMove(e))return;
       const press=active;if(!press||e.pointerId!==press.pointer)return;
       const path=pressPacket(press,e);
       if(path===false)return;
-      if(!path){releasePress();return;}
-      replayPress(press,path,e);
+      if(!path){releasePress();touchPositions.delete(e.pointerId);return;}
+      if(replayPress(press,path,e)&&e.pointerType==='touch'&&touchPositions.has(e.pointerId)&&Number.isFinite(e.timeStamp))
+        touchPositions.set(e.pointerId,{x:e.clientX,y:e.clientY,stamp:e.timeStamp,primary:true});
     }
     function end(e,commit=false,path=null){
       const press=active;if(!press||e.pointerId!==press.pointer)return;
@@ -801,11 +994,14 @@
         path=press&&commit?pressPacket(press,e,true):null;
       if(path===false)return;
       const retired=touches.delete(e.pointerId);
+      touchPositions.delete(e.pointerId);if(pinch?.ids.includes(e.pointerId))pinch=null;
       end(e,commit,path);
       if(retired)releaseCapture(e.pointerId);
     }
     const up=e=>finish(e,true),cancel=e=>finish(e,false),
-      captureLost=e=>{if(canvas.hasPointerCapture?.(e.pointerId)!==true)end(e,false);};
+      captureLost=e=>{if(canvas.hasPointerCapture?.(e.pointerId)!==true){
+        touchPositions.delete(e.pointerId);if(pinch?.ids.includes(e.pointerId))pinch=null;end(e,false);
+      }};
     // Captured groups normally end on the canvas; a genuine release outside
     // after capture loss must also retire its tracked id without answering.
     const outsideEnd=e=>{if(touches.has(e.pointerId)||active?.pointer===e.pointerId)finish(e,false);};
@@ -819,6 +1015,7 @@
     const originalTouch=canvas.style?.touchAction;
     if(canvas.style)canvas.style.touchAction='none';
     for(const [n,fn] of Object.entries(hooks))canvas.addEventListener?.(n,fn);
+    canvas.addEventListener?.('wheel',wheelZoom,{passive:false});
     doc?.addEventListener?.('visibilitychange',visible);
     root.addEventListener?.('pagehide',hide);root.addEventListener?.('pageshow',show);
     root.addEventListener?.('pointerup',outsideEnd);root.addEventListener?.('pointercancel',outsideEnd);
@@ -829,17 +1026,18 @@
       root.removeEventListener?.('pointerup',outsideEnd);root.removeEventListener?.('pointercancel',outsideEnd);
       if(canvas.style)canvas.style.touchAction=originalTouch||'';
       for(const [n,fn] of Object.entries(hooks))canvas.removeEventListener?.(n,fn);
+      canvas.removeEventListener?.('wheel',wheelZoom);
       for(const o of bag)o.dispose?.();bag.clear();targets.length=pickSurfaces.length=0;renderer.dispose?.();
     }
     update({t:0,guess:null});
-    return Object.freeze({update,rotate(dx,dy){releasePress();return rotate(dx,dy);},reset:()=>preset('front'),preset,dispose,getView,resize:draw,pick,
+    return Object.freeze({update,rotate(dx,dy){releasePress();if(pinch)clearTouches();return rotate(dx,dy);},reset:()=>preset('front'),preset,dispose,getView,resize:draw,pick,ensureRouteView,
       hasRoutePresented:()=>hasPresented()&&presented.routeComplete});
   }
   // Mount a second view of the authored rig into an existing Three scene.
   // Its perspective eye and occluders come from the host, never another canvas.
   function buildInHall(T,host,{core:C=root.DigestiveRouteCore,model=C?.buildModel?.()}={}){
     if(!T?.Group||!host?.add||!C?.sample||!supported(model))return null;
-    const g=geometry(T,host,model),cast=new T.Raycaster();
+    const g=geometry(T,host,model,true),cast=new T.Raycaster();
     const {exhibit,marker,pickSurfaces,targets,stands,bead,band,choices,cutMaterials,helperMaterials,FOOD_RADIUS}=g;
     const eye=new T.Vector3(),world=new T.Vector3(),dir=new T.Vector3(),scale=new T.Vector3(),
       across=new T.Vector3(),up=new T.Vector3(),aim=new T.Vector3(),end=new T.Vector3(),

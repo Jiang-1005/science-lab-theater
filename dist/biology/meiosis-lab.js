@@ -239,14 +239,34 @@ $('next-round').addEventListener('click',()=>{
   units.querySelector('[data-me-unit]')?.focus({preventScroll:true});
 });
 $('undo').addEventListener('click',()=>place(null));
-function reset(){
-  const next=C.initial(nMenu.value);
-  if(!next)return;
-  cancelPress();state=next;selected=null;showStable=false;lastRejection=null;feedbackRound=null;mode='orbit';inspectionZoom=home.zoom;
+// Each existing chromosome kit keeps its own unfinished worksheet in
+// this page session. The notebook and free camera remain shared.
+const kitDrafts=new Map();
+function startKit(next){
+  state=next;selected=null;showStable=false;lastRejection=null;feedbackRound=null;mode='orbit';inspectionZoom=home.zoom;
   predictionByRound={i:null,ii:null};checkedByRound={i:false,ii:false};
-  say('');draw();
+  say('');
 }
-$('reset').addEventListener('click',reset);nMenu.addEventListener('change',reset);
+function reset(){
+  retirePresentation();startKit(C.initial(model.n));draw();
+}
+function switchKit(){
+  const next=C.initial(nMenu.value);
+  if(!next||next.n===model.n){nMenu.value=String(model.n);return;}
+  retirePresentation();
+  kitDrafts.set(model.n,{state,selected,showStable,lastRejection,feedbackRound,mode,inspectionZoom,
+    secondInspectionCamera,inspectionScope,predictionByRound,checkedByRound,
+    message:$('message').textContent,error:$('message').dataset.error==='true'});
+  const saved=kitDrafts.get(next.n);
+  kitDrafts.delete(next.n);
+  if(saved){
+    ({state,selected,showStable,lastRejection,feedbackRound,mode,inspectionZoom,
+      secondInspectionCamera,inspectionScope,predictionByRound,checkedByRound}=saved);
+    say(saved.message,saved.error);
+  }else startKit(next);
+  draw();
+}
+$('reset').addEventListener('click',reset);nMenu.addEventListener('change',switchKit);
 units.addEventListener('click',e=>{const b=e.target.closest('[data-me-unit]');if(b)select(b.dataset.meUnit);});
 targets.addEventListener('click',e=>{const b=e.target.closest('[data-me-target]');if(b)place(b.dataset.meTarget);});
 $('orbit').addEventListener('click',()=>setView('orbit'));

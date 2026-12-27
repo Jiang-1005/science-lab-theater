@@ -35,7 +35,8 @@ function create({d,parent,canRecord,witness,canOpen,onChange,returnFocus}={}){
    n.append(h,setup,timing,force,other);return n;
  }));}
  function rememberFrame(){if(!visible||open||!canRecord())return false;const r=witness(),s=r?.sample,q=s?.solution;
-   if(!r||r.measurement!==false||r.solution!==q||!eligible(s)||!Number.isSafeInteger(r.seq)||r.source?.length!==3||!names.every(n=>r.source.some(x=>x.name===n&&x.point?.length===3&&x.point.every(Number.isFinite)))){message='当前完整模型画面失效，请重试';sync(visible);return false;}
+   const weight=q?.paramsExact?.mass==='2'?'calibrated-ballast-1kg':q?.paramsExact?.mass==='3'?'calibrated-ballast-2kg':null,expected=weight?[...names,weight]:names;
+   if(!r||r.measurement!==false||r.solution!==q||!eligible(s)||!Number.isSafeInteger(r.seq)||r.source?.length!==expected.length||!expected.every(n=>r.source.some(x=>x.name===n&&x.point?.length===3&&x.point.every(Number.isFinite)))){message='当前完整模型画面失效，请重试';sync(visible);return false;}
    const k=key(s);if(rows.some(x=>x.key===k)){message='此组读数已记';sync(visible);return false;}
    if(rows.length>=limit){message='已满24组；先清空再记';sync(visible);return false;}
    const row=F({key:k,model:'original-virtual-incline',observation:'model-computed',measurement:false,source:s,solution:q,paramsExact:q.paramsExact,stage:s.stage,slides:q.slides,comparison:q.comparison,

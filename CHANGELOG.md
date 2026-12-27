@@ -1,5 +1,12 @@
 # Changelog / 更新记录
 
+## Source snapshot 1472 (2026-12-27)
+
+- Improve direct manipulation of virtual apparatus: same-size camera target exchange, atomic pendulum bob/material comparisons, prepared cup and wheel choices, and physical object-focused optical workbench zoom. Original model equations and historical readings remain intact.
+- Improve material fidelity and teaching legibility: opaque cube-net paper corners and distinct fold/selection markings, printed fraction subdivisions, smoother leaf guard cell shading, actual rear filtration gauge inscriptions and the existing lunar relief shading option. Refine the independent microscope cast-arm surface and remove fake projecting prism rim cylinders while retaining the real optical planes.
+- Preserve valid instrument actions and reject stale or incomplete controlled frames in selected virtual apparatus. This is scoped to the tested components rather than an all-device or all-renderer guarantee.
+- Validate current controlled CPU Three.js/DOM/Canvas and offline source checks. Software-rendered comparison images are provided in the bilingual README. No claim of real Chrome, GPU, physical device or measured physical instrument acceptance.
+
 ## Source snapshot 1359 (2026-12)
 
 - Improve native place-value close observation, preserving actual physical subject, wood materials and original controls.

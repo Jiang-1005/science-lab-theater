@@ -31,8 +31,9 @@
  #ocular-view{right:8px;top:68px}
  #ocular-view canvas{width:90px;height:90px}
  #ocular-view figcaption{max-inline-size:90px}
- #ocular-view .ocular-specimen{display:none}
- #ocular-view .ocular-observation{display:block;margin-inline-start:0}
+ #ocular-view .ocular-specimen{display:inline;font-size:0}
+ #ocular-view .ocular-specimen::after{content:attr(data-short);font-size:11px}
+ #ocular-view .ocular-observation{display:inline;margin-inline-start:.18rem}
 }
 
 .micro-bench-illumination[hidden]{display:none}
@@ -108,7 +109,7 @@
 .micro-ocular-journal-list canvas{width:76px;height:76px;flex:none;border-radius:50%;background:#151b17}
 .micro-ocular-journal-list figcaption{display:grid;gap:1px;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .micro-ocular-journal-status:empty{display:none}
-@media(max-width:650px){#micro-ocular-journal-menu{right:8px;top:190px;width:90px}#micro-ocular-journal-menu button{font-size:11px}}
+@media(max-width:650px){#micro-ocular-journal-menu{right:8px;top:202px;width:90px}#micro-ocular-journal-menu button{font-size:11px}}
 @media (min-width:320px) and (max-width:399px) and (min-height:440px) and (max-height:500px),
        (min-width:320px) and (max-width:460px) and (380px <= height < 440px),
        (min-width:320px) and (max-width:399px) and (500px < height <= 650px){

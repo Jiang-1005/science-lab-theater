@@ -54,6 +54,17 @@ function create(core,evidence){
      const q=core.add(board,value);if(!q.ok)return changed(q,'');
      selected=q.id;previous=null;return changed(q,'新条已放进材料盒。');
    }
+   if(type==='replace'){
+     const p=pick();
+     if(!p||value?.id!==p.id||value?.board!==board||typeof core.replace!=='function')return current;
+     const q=core.replace(board,p.id,value.length);
+     if(!q.ok)return changed(q,'');
+     if(q.state===board)return changed(q,'所选条已经是 '+p.length+' 格。');
+     const next=q.state.pieces.find(v=>v.id===q.id);
+     if(!next)return current;
+     selected=q.id;previous=null;
+     return changed(q,'已原位换成 '+next.length+' 格的色条。');
+   }
    if(type==='remove'){
      const p=pick();if(!p)return current;
      const q=core.remove(board,p.id);if(!q.ok)return changed(q,'');

@@ -1887,6 +1887,7 @@ function saveHistory(old){
  $('undo').disabled=false;
 }
 function restore(s){
+ if(orbitRig.focusAnchor&&(s.preset!==preset||!s.scene.objects.some(o=>o.id===orbitRig.focusAnchor.id)))clearOrbitFocus();
  scene=E.normalize(s.scene);selected=s.selected;activeScreen=s.activeScreen;screenPinned=s.screenPinned;preset=s.preset;
  activeControls='';syncPanel();syncLesson();queue(true);
 }
@@ -1951,13 +1952,13 @@ function remove(){
  endMirrorGrip();
  if(!editingAccess().canEditFields){toast('台底只观察 · 回到台上再移除');return}
  finish();const o=opticsRef();if(!o)return;
- const old=snapshot();scene=E.normalize({version:1,objects:scene.objects.filter(v=>v.id!==o.id)});
+ const old=snapshot();if(orbitRig.focusAnchor?.id===o.id)clearOrbitFocus();scene=E.normalize({version:1,objects:scene.objects.filter(v=>v.id!==o.id)});
  selected=scene.objects[0]?.id??null;if(activeScreen===o.id){activeScreen=null;screenPinned=false;}saveHistory(old);
  syncPanel();queue(true);toast('已移除'+idName(o)+' · 可以撤销');
 }
 function setPreset(id){
  if(typeof E.presets[id]!=='function')return;
- leaveReceiverRead();
+ leaveReceiverRead();clearOrbitFocus();
  endMirrorGrip();
  finish();const old=snapshot(), next=E.normalize(E.presets[id]());scene=next;preset=id;activeScreen=null;screenPinned=false;
  const intended={dispersion:'prism',focus:'screen',slab:'glass',reflection:'mirror',tir:'source'}[id];
@@ -2185,6 +2186,10 @@ function syncOrbitStatus(){
 }
 function orbitBy(dx,dy){if(receiverRead)return;if(drag)pointerEnd();orbitRig=Orbit.turn(orbitRig,dx,dy);syncOrbitStatus();queue(false);}
 function zoomBy(factor){if(receiverRead)return;if(drag)pointerEnd();orbitRig=Orbit.magnify(orbitRig,factor);syncOrbitStatus();queue(false);}
+function clearOrbitFocus(){
+ const f=orbitRig.focusAnchor;if(!f)return;
+ const {focusAnchor,...base}=orbitRig;orbitRig={...base,zoom:Math.min(base.zoom,f.startZoom)};
+}
 function resetOrbit(){
  orbitRig={...Orbit.DEFAULT};editInOrbit=false;view('orbit');
 }
@@ -2356,7 +2361,7 @@ function makeThree(){
  }catch(e){console.warn('Optics 3D mode unavailable',e);renderer=null;return false;}
 }
 function fallback(){
- leaveReceiverRead();viewReceipt=null;
+ leaveReceiverRead();clearOrbitFocus();viewReceipt=null;
  if(drag)pointerEnd();
  if(renderer){try{renderer.dispose()}catch(_){}}
  renderer=null;renderedPose=null;renderedScene=null;
@@ -2595,12 +2600,96 @@ function sameSurface(a,mesh){
 }
 function submittedCamera(cam){return {world:cam.matrixWorld.clone(),projection:cam.projectionMatrix.clone(),layers:cam.layers.mask};}
 function sameSubmittedCamera(a,cam){return a.world.equals(cam.matrixWorld)&&a.projection.equals(cam.projectionMatrix)&&a.layers===cam.layers.mask;}
+// The optional detail camera is read-only, but still needs the actual
+// ordinary main-pass primitive of the exact authored mesh. A callback can
+// surround a skipped, replaced, color-masked or incomplete direct draw.
+// Collect this additional receipt only for normal free-orbit views; never
+// replace or broaden the existing placement/shutter/receiver authorities.
+function observeFocusDraws(cam,record,isMain){
+ const gl=renderer?.getContext?.(),borrowed=[];let valid=true,packet=null;
+ let mask,viewport,scissor,scissorOn,framebuffer;
+ try{
+  mask=Array.from(gl.getParameter(gl.COLOR_WRITEMASK));viewport=Array.from(gl.getParameter(gl.VIEWPORT));
+  scissor=Array.from(gl.getParameter(gl.SCISSOR_BOX));scissorOn=gl.isEnabled(gl.SCISSOR_TEST);
+  framebuffer=gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  if(mask.length!==4||viewport.length!==4||scissor.length!==4)throw Error('focus GL state');
+ }catch(_){return ()=>false;}
+ function borrow(owner,name,around){
+  const d=Object.getOwnPropertyDescriptor(owner,name),original=owner[name];
+  if(typeof original!=='function'||d&&!('value' in d))throw Error('focus observer unavailable');
+  const watch=function(...args){return around.call(this,original,args);};
+  const installed=d?{...d,value:watch}:{value:watch,configurable:true,writable:true,enumerable:false};
+  if(!Reflect.defineProperty(owner,name,installed))throw Error('focus observer unavailable');
+  borrowed.push({owner,name,d,watch,original});
+  if(owner[name]!==watch)throw Error('focus observer changed');
+ }
+ function close(){
+  for(const {owner,name,d,watch,original} of borrowed.slice().reverse()){
+   try{
+    if(owner[name]!==watch||!(d?Reflect.defineProperty(owner,name,d):Reflect.deleteProperty(owner,name))||owner[name]!==original)valid=false;
+   }catch(_){valid=false;}
+  }
+  return valid&&!packet;
+ }
+ const stats=()=>{const a=renderer.info?.render;return a&&Number.isSafeInteger(a.frame)&&Number.isSafeInteger(a.calls)&&Number.isFinite(a.triangles)?[a.frame,a.calls,a.triangles]:null;};
+ function safeSurface(){
+  const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+  return gl===renderer.getContext?.()&&gl.isContextLost?.()===false&&framebuffer===null&&
+   mask.length===4&&mask.every(v=>v===true)&&viewport.length===4&&viewport[0]===0&&viewport[1]===0&&viewport[2]===w&&viewport[3]===h&&
+   (!scissorOn||scissor.length===4&&scissor[0]<=0&&scissor[1]<=0&&scissor[0]+scissor[2]>=w&&scissor[1]+scissor[3]>=h);
+ }
+ function range(g,m,mesh,group,r){
+  if(!r||mesh.isInstancedMesh||g!==r.state.g||m?.visible!==true||m.colorWrite!==true||!(m.opacity>0)||m.wireframe||
+     g.drawRange.start!==0||g.drawRange.count<r.state.size)return null;
+  let lo=0,hi=r.state.size;
+  if(Array.isArray(r.state.m)){
+   if(!group||!g.groups.includes(group)||r.state.m[group.materialIndex]!==m)return null;
+   lo=Math.max(lo,group.start);hi=Math.min(hi,group.start+group.count);
+  }else if(group!==null||m!==r.state.m)return null;
+  return Number.isInteger(lo)&&Number.isInteger(hi)&&lo%3===0&&hi%3===0&&hi-lo>=3?[lo,hi]:null;
+ }
+ try{
+  // Track actual state setters once for the frame, not synchronous GL
+  // queries in every direct draw. No readPixels or second render pass.
+  for(const [name,track] of [
+   ['colorMask',a=>mask=a.slice(0,4)],['viewport',a=>viewport=a.slice(0,4)],['scissor',a=>scissor=a.slice(0,4)],
+   ['enable',a=>{if(a[0]===gl.SCISSOR_TEST)scissorOn=true;}],['disable',a=>{if(a[0]===gl.SCISSOR_TEST)scissorOn=false;}],
+   ['bindFramebuffer',a=>{if(a[0]===gl.FRAMEBUFFER||a[0]===gl.DRAW_FRAMEBUFFER)framebuffer=a[1];}]
+  ])borrow(gl,name,function(original,args){const result=Reflect.apply(original,this,args);if(this===gl)track(args);else valid=false;return result;});
+  for(const name of ['drawArrays','drawElements'])borrow(gl,name,function(original,args){
+   const a=packet;if(a){
+    a.calls++;
+    const g=a.g,r=a.range;
+    if(this!==gl||!safeSurface()||!isMain()||args[0]!==gl.TRIANGLES||
+       (!g.index?name!=='drawArrays'||args.length!==3||args[1]!==r[0]||args[2]!==r[1]-r[0]:
+        name!=='drawElements'||args.length!==4||args[1]!==r[1]-r[0]||
+        args[2]!==({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[g.index.array.BYTES_PER_ELEMENT])||
+        args[3]!==r[0]*g.index.array.BYTES_PER_ELEMENT))a.bad=true;
+   }
+   const result=Reflect.apply(original,this,args);if(a)a.completed++;return result;
+  });
+  borrow(renderer,'renderBufferDirect',function(original,args){
+   const [c,s,g,m,mesh,group]=args,r=record.get(mesh);
+   if(this!==renderer||s!==glScene||c!==cam||!isMain()||!r)return Reflect.apply(original,this,args);
+   const span=range(g,m,mesh,group,r),entry=stats();
+   if(!span||!entry||packet){r.focusBad=true;return Reflect.apply(original,this,args);}
+   const a={g,range:span,calls:0,completed:0,bad:false};packet=a;
+   try{return Reflect.apply(original,this,args);}finally{
+    packet=null;const exit=stats();
+    if(!a.bad&&a.calls===1&&a.completed===1&&exit&&entry[0]===exit[0]&&
+       exit[1]-entry[1]===1&&exit[2]-entry[2]===(span[1]-span[0])/3&&isMain())r.focusRanges.push(span);
+    else r.focusBad=true;
+   }
+  });
+ }catch(_){valid=false;close();return ()=>false;}
+ return close;
+}
 function drawPhysicalSurfaces(cam,measurement=null){
  glScene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
  const state=submittedCamera(cam),owners=new Map(),record=new Map(),saved=new Map();
  for(const [id,n] of shapes)n.g.traverse(mesh=>{
    if(!mesh.isMesh||mesh===n.ring)return;
-   owners.set(mesh,id);record.set(mesh,{state:surfaceState(mesh),ranges:[]});
+   owners.set(mesh,id);record.set(mesh,{state:surfaceState(mesh),ranges:[],focusRanges:[],focusBad:false});
  });
  // Original ray spots live in the flare layer, not under the screen.
  // Only the exact same-face marks chosen by the native near plan matter.
@@ -2609,6 +2698,7 @@ function drawPhysicalSurfaces(cam,measurement=null){
  }
  const before=glScene.onBeforeRender,after=glScene.onAfterRender;let open=false,done=false,invalid=false;
  const mainPass=()=>!renderer.getRenderTarget||renderer.getRenderTarget()===null;
+ const detailMain=()=>open&&!invalid&&mainPass()&&sameSubmittedCamera(state,cam);
  glScene.onBeforeRender=function(owner,s,c,target){
    before?.apply(this,arguments);
    if(open||done||owner!==renderer||s!==glScene||c!==cam||target!==null||!mainPass()||!sameSubmittedCamera(state,cam))invalid=true;
@@ -2634,11 +2724,14 @@ function drawPhysicalSurfaces(cam,measurement=null){
      }else if(group===null&&m===mesh.material)r.ranges.push([0,whole]);
    };
  }
+ const endFocus=!measurement&&cam===camera&&viewMode==='orbit'?observeFocusDraws(cam,record,detailMain):()=>false;
+ let focusVerified=false;
  try{renderer.render(glScene,cam);}finally{
+   focusVerified=endFocus();
    glScene.onBeforeRender=before;glScene.onAfterRender=after;
    for(const [mesh,fn] of saved)mesh.onAfterRender=fn;
  }
- return done&&!invalid&&sameSubmittedCamera(state,cam)?{scene:glScene,cam,state,owners,record}:null;
+ return done&&!invalid&&sameSubmittedCamera(state,cam)?{scene:glScene,cam,state,owners,record,focusVerified}:null;
 }
 function completeSurface(r,mesh){
  if(!sameSurface(r?.state,mesh))return false;
@@ -2847,6 +2940,25 @@ function frontPart(p,ctx=inspection(p),surface=null){
  if(body?!drawnPhysicalHit(body):!drawnPhysicalPart(part.id))return null;
  if(surface)surface.hit=body;
  return part;
+}
+function drawnFocusHit(hit){
+ const f=physicalReceipt(),r=f?.record.get(hit.object);
+ if(!f?.focusVerified||!r||r.focusBad||!completeSurface(r,hit.object))return false;
+ let end=0;for(const [lo,hi] of [...r.focusRanges].sort((a,b)=>a[0]-b[0])){if(lo>end)break;end=Math.max(end,hi);}
+ return end===r.state.size&&end>=3;
+}
+function acquireOrbitFocus(p){
+ if(!renderer||receiverRead||viewMode!=='orbit'||editInOrbit||drag||cameraDrag||cameraPointers.size||
+    dirty||framePending||!cameraPageActive||document.hidden||!poseFresh()||renderedScene!==scene||orbitRig.zoom>=Orbit.ZOOM.max)return null;
+ const ctx=inspection(p),surface={};if(!ctx?.access.canSelect||!ctx.raycaster)return null;
+ const part=frontPart(p,ctx,surface);if(!part||!surface.hit||!drawnFocusHit(surface.hit))return null;
+ // No proximity fallback, selection ring, table, or hidden part may steer
+ // a detail view. Both the original presented face and the model's real
+ // foremost solid agree on the same actual object/position.
+ const real=model.pick(ctx.raycaster,{opaqueRoots:roomFloor?[roomFloor]:[]});
+ if(!real||!model.currentPick(real)||real.id!==part.id||real.object!==surface.hit.object||
+    real.point.distanceTo(surface.hit.point)>1e-6)return null;
+ return {id:part.id,point:real.point.toArray(),startZoom:orbitRig.zoom};
 }
 function capture(p){
  const el=$('viewport');el.focus({preventScroll:true});
@@ -3323,7 +3435,9 @@ $('move-mode').addEventListener('click',()=>{if(!editingAccess().canDrag)return;
 $('zoom-in').addEventListener('click',()=>zoomBy(zoomStep));$('zoom-out').addEventListener('click',()=>zoomBy(1/zoomStep));$('camera-home').addEventListener('click',resetOrbit);
 $('viewport').addEventListener('wheel',ev=>{
  if(receiverRead||viewMode!=='orbit'||editInOrbit||document.activeElement!==$('viewport')||ev.ctrlKey)return;
- ev.preventDefault();zoomBy(Math.exp(-clamp(ev.deltaY,-220,220)*.002));
+ ev.preventDefault();const factor=Math.exp(-clamp(ev.deltaY,-220,220)*.002);
+ if(factor>1&&!orbitRig.focusAnchor){const anchor=acquireOrbitFocus(pixel(ev));if(anchor)orbitRig={...orbitRig,focusAnchor:anchor};}
+ zoomBy(factor);
 },{passive:false});
 $('screen-select').addEventListener('change',e=>{activeScreen=Number(e.target.value);screenPinned=true;queue(true)});
 $('full').addEventListener('click',async()=>{

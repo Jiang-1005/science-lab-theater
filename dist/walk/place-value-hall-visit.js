@@ -11,7 +11,9 @@ function create({T,table,dock,viewport,read,exit}){
   const viewRow=row(),view=make('select'),selection=make('select');
   view.dataset.pvHall='near';view.setAttribute('aria-label','小棒实际观察位置');
   selection.dataset.pvHall='pick';selection.setAttribute('aria-label','选择实际小棒或一捆');viewRow.append(view,selection);controls.push(view,selection);
-  const actions=row(),button=(p,key,name,fn)=>{const b=make('button',name);b.type='button';b.dataset.pvHall=key;p.append(b);b.addEventListener('click',e=>{if(e.defaultPrevented||b.disabled||b.hidden||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!canAct())return;retirePress();if(fn()!==false)sync();});controls.push(b);return b;};
+  const actions=row(),button=(p,key,name,fn)=>{const b=make('button',name);b.type='button';b.dataset.pvHall=key;p.append(b);b.addEventListener('click',e=>{if(e.defaultPrevented||b.disabled||b.hidden||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+    const cancel=key==='clear'&&app.snapshot().moving&&!!lease&&!el.hidden;if(!cancel&&!canAct())return;
+    retirePress();if((cancel?app.cancelPending():fn())!==false)sync();});controls.push(b);return b;};
   const ten=button(actions,'ten','选十根',()=>app.fillTen()),tie=button(actions,'tie','扎一捆',()=>app.tie()),untie=button(actions,'untie','拆一捆',()=>app.untie()),clear=button(actions,'clear','取消选择',()=>app.clearSelection());
   const config=make('details'),summary=make('summary','摆法与手记'),setup=make('div');setup.className='pv-hall-row';config.append(summary,setup);el.append(config);
   const count=(label,key,max)=>{const l=make('label',label),i=make('input');i.type='number';i.min='0';i.max=String(max);i.step='1';i.dataset.pvHall=key;i.setAttribute('aria-label',label);l.append(i);setup.append(l);controls.push(i);return i;};
@@ -213,8 +215,13 @@ function create({T,table,dock,viewport,read,exit}){
   const keyOf=q=>q.bundleCount+' 捆 · '+q.looseCount+' 根散棒 · '+q.total+' 根';
   function sync(){
     const x=app.snapshot(),q=x.model,mode=x.focus.kind,available=canAct();
-    const msg=keyOf(q)+(x.selected.length?' · 已选 '+x.selected.length+' 根':x.bundleId?' · 已选一捆':'');
+    const msg=x.moving?q.total+' 根 · 转移中':keyOf(q)+(x.selected.length?' · 已选 '+x.selected.length+' 根':x.bundleId?' · 已选一捆':'');
     if(readout.textContent!==msg)readout.textContent=msg;
+    // No list or uncommitted count is repainted during the physical transfer.
+    // Only the existing cancellation action is available, and the overview
+    // selector reflects the stable real flight camera while controls are locked.
+    if(x.moving){for(const n of controls)n.disabled=true;view.value='overview';
+      clear.disabled=false;if(clear.textContent!=='取消转移')clear.textContent='取消转移';return;}
     if(painted!==q){painted=q;b.value=String(q.bundleCount);l.value=String(q.looseCount);}
     const list=free?[['free','自由观察'+(free.subject.label?' · '+free.subject.label:'')],['return','返回原观察']]:[['overview','看全台'],['bundles','看整捆区'],['loose','看散棒区'],['free','自由观察'],
       ...q.bundles.map((v,i)=>['bundle:'+v.id,'数第 '+(i+1)+' 捆']),
@@ -232,6 +239,7 @@ function create({T,table,dock,viewport,read,exit}){
     tie.disabled=!available||x.selected.length!==10||!['overview','loose'].includes(mode);
     untie.disabled=!available||!x.bundleId||!['overview','bundles','bundle'].includes(mode);
     clear.disabled=!available||!x.bundleId&&!x.selected.length;
+    if(clear.textContent!=='取消选择')clear.textContent='取消选择';
     apply.disabled=b.disabled=l.disabled=save.disabled=!available||mode!=='overview';
     const rk=JSON.stringify(x.records);if(rk!==recordsKey){recordsKey=rk;history.replaceChildren(...x.records.map(rec=>{
       const t=rec.transition;return make('li',t?keyOf(t.before)+' → '+keyOf(t.after):keyOf(rec.current));
@@ -262,6 +270,7 @@ function create({T,table,dock,viewport,read,exit}){
     const c=h.renderer.domElement,r=c.getBoundingClientRect(),w=r.width,height=r.height,
       safe=w<680?[12,52,w-12,height-132]:[20,55,w-304,height-22];
     if(free)return drawFree(h,w,height,safe);
+    if(app.snapshot().moving)app.advanceTransfer(g.performance?.now?.());
     const plan=app.makeView(h.camera,{width:w,height,safeRect:safe});if(!plan){app.cancelPending();sync();return true;}
     eye=plan.camera;const token=app.prepareFrame();if(!token){sync();return true;}
     onCanvas=true;let ok=false;try{h.renderer.render(h.scene,eye);ok=app.finishFrame(token);}catch(_){app.cancelPending();}
@@ -298,12 +307,15 @@ function create({T,table,dock,viewport,read,exit}){
   }
   function competing(e){return !!press&&press.id!==e.pointerId&&retirePress();}
   function key(e,k){if(!lease)return false;if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return false;
-    if(k==='escape'){e.preventDefault();if(!retirePress()){if(free)returnFree();else if(app.snapshot().focus.kind!=='overview'){app.setFocus('overview');sync();}else exit();}return true;}
+    if(k==='escape'){e.preventDefault();if(app.snapshot().moving){retirePress();app.cancelPending();sync();return true;}if(!retirePress()){if(free)returnFree();else if(app.snapshot().focus.kind!=='overview'){app.setFocus('overview');sync();}else exit();}return true;}
     if(e.target?.matches('input,select,textarea,button,summary,[contenteditable]'))return false;
     if(free&&['arrowleft','arrowright','arrowup','arrowdown','home'].includes(k)){e.preventDefault();retirePress();if(freeReady()){const p=free.desired??free.pose;free.desired=k==='home'?initialOrbit():{yaw:wrap(p.yaw+(k==='arrowleft'?TURN:k==='arrowright'?-TURN:0)),pitch:wrap(p.pitch+(k==='arrowup'?TURN:k==='arrowdown'?-TURN:0))};}return true;}
     if(['w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown','home','end',' '].includes(k)){e.preventDefault();return true;}return false;
   }
-  function dispose(){leave();app.dispose();el.remove();onCanvas=false;}
+  function cancelMotion(){if(app.snapshot().moving){app.cancelPending();sync();}}
+  const onHidden=()=>{if(d.hidden)cancelMotion();};
+  g.addEventListener?.('blur',cancelMotion);d.addEventListener?.('visibilitychange',onHidden);
+  function dispose(){leave();g.removeEventListener?.('blur',cancelMotion);d.removeEventListener?.('visibilitychange',onHidden);app.dispose();el.remove();onCanvas=false;}
   return Object.freeze({enter,leave,draw,down,move,end,competing,key,dispose,active:()=>!!lease,
     canvasShown:()=>onCanvas,retireImage:()=>{onCanvas=false;},snapshot:()=>app.snapshot(),element:el});
 }

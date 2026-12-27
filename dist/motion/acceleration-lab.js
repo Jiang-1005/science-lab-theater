@@ -35,14 +35,29 @@ function clearSeat(commit=false,keepInput=false){
 // A real cart placement is a single primary contact transaction. An
 // invalid sample ends it without committing any unconfirmed preview.
 function badSeatButton(e,final=false,initial=false){
- return e.isPrimary===false||e.ctrlKey||e.metaKey||e.altKey||
-   (e.buttons!==undefined&&e.buttons!==(final?0:1))||
-   (e.button!==undefined&&(final||initial?e.button!==0:e.button!==-1&&e.button!==0));
+ return e.isPrimary!==true||e.ctrlKey||e.metaKey||e.altKey||
+   e.buttons!==(final?0:1)||(final||initial?e.button!==0:e.button!==-1&&e.button!==0);
 }
-function badSeatOwner(e,d,final){
- if(e.pointerType!==d.kind||badSeatButton(e,final))return true;
- const samples=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[];
- return samples.some(q=>q.pointerId===d.id&&(q.pointerType!==d.kind||badSeatButton(q)));
+function badSeatOwner(e,d,final,initial=false){
+ const [left,top,w,h]=d.axis.rect;
+ const sample=(q,ending=false,starting=false)=>!!q&&q.pointerId===d.id&&
+   Number.isFinite(d.id)&&['mouse','pen','touch'].includes(d.kind)&&q.pointerType===d.kind&&
+   [q.clientX,q.clientY,q.timeStamp].every(Number.isFinite)&&!badSeatButton(q,ending,starting)&&
+   q.clientX>=left&&q.clientX<=left+w&&q.clientY>=top&&q.clientY<=top+h;
+ // This is a single legitimate contact, even when a browser batches its
+ // historical samples. A past departure from the real rail viewport or
+ // a foreign/stale sample is not permission to commit the last coordinate.
+ if(!sample(e,final,initial)||e.timeStamp<d.stamp)return true;
+ let rows;try{rows=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[];}catch(_){return true;}
+ if(!Array.isArray(rows))return true;
+ let stamp=d.stamp;
+ for(const q of rows){
+   const duplicate=!!q&&q.timeStamp===e.timeStamp&&q.clientX===e.clientX&&q.clientY===e.clientY;
+   const ending=final&&duplicate&&q?.button===0&&q?.buttons===0;
+   if(initial&&!duplicate||!sample(q,ending,initial)||q.timeStamp<stamp||q.timeStamp>e.timeStamp)return true;
+   stamp=q.timeStamp;
+ }
+ d.stamp=e.timeStamp;return false;
 }
 function slideSeat(e,final=false){
  const d=seating;if(!d||d.id!==e.pointerId)return false;
@@ -376,8 +391,10 @@ field.addEventListener('pointerdown',e=>{
    if(stage.cartSeat&&!sameSetupFrame())return;
    const axis=stage.cartSeat?.(e.clientX,e.clientY);
    if(axis){
-     if(badSeatButton(e,false,true)){stage.freeCart?.();return;}
-     const r=field.getBoundingClientRect();seating={axis,field:[r.left,r.top,r.width,r.height],id:e.pointerId,x:e.clientX,y:e.clientY,before:live,next:live.params.x0,atStart:true,moved:false,kind:e.pointerType};
+     const r=field.getBoundingClientRect(),next={axis,field:[r.left,r.top,r.width,r.height],
+       id:e.pointerId,x:e.clientX,y:e.clientY,before:live,next:live.params.x0,atStart:true,moved:false,kind:e.pointerType,stamp:e.timeStamp};
+     if(badSeatOwner(e,next,false,true)){stage.freeCart?.();return;}
+     seating=next;
    }
  }
  if(view==='side'&&!seating)return;

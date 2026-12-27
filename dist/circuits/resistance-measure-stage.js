@@ -599,7 +599,8 @@
       box(body,0,.680,z,3.783,.125,1.49,white,.066);panel(body,0,.755,z,3.49,.917,m);
       for(const sign of [-1,1]){
         const x=sign*1.542;
-        bar(body,sign*1.167,y,z,.071,.745,steel,'x');
+        if(id==='limiter')bar(body,sign*1.445,y,z,.084,.19,steel,'x');
+        else bar(body,sign*1.167,y,z,.071,.745,steel,'x');
         box(body,x,.787,z,.355,.104,1.207,steel,.045);
         box(body,x,.924+lift*.5,z,.262,.306+lift,.431,gold,.054);
         for(const side of [-1,1])screw(body,x,.841,z+side*.431,.060);
@@ -618,14 +619,61 @@
     const knownResistor=phong('#b17d51','#ffe8ba',72),stoneMetal=phong('#9f6842','#efd7a1',51),
       targetJade=phong('#437f76','#bfe1cb',72),targetRing=phong('#335e59','#8fbcae',67);
     const lm=twoTerminalsInside(limiter,'limiter',knownResistor),rx=twoTerminalsInside(target,'target',targetJade);
-    const limiterColors={5:'#b28536',10:'#b17d51',30:'#496e91'},
-      cartridge=phong(limiterColors[10],'#ffe8ba',72);
-    const load=bar(limiter,0,lm.y,lm.z,.348,2.13,cartridge,'x');load.name='known-10-ohm-resistor';
-    // Seat each moulded rib halfway into the barrel, clear of the end caps.
-    for(let i=-8;i<=8;i++)round(limiter,i*.108,lm.y,lm.z,load.scale.x,.012,stoneMetal,'x');
-    for(const s of [-1,1]){
-      bar(limiter,s*1.005,lm.y,lm.z,.364,.198,white,'x');
-      round(limiter,s*1.119,lm.y,lm.z,.299,.025,steel,'x');
+    // One physical cartridge per rating. Each pin seats in its own socket
+    // (x 1.35..1.54). The two fixed buses, plugs and cables stay on the bench.
+    const ratings=new Map([[5,'#bc8130'],[10,'#a76038'],[30,'#366d8a']]);
+    const inventory=new Map(),rack=new T.Group();
+    rack.name='resistor-tray';
+    const wrap=keep(new T.CylinderGeometry(.355,.355,1.198,48,1,true,-PI));
+    // Put the rating on the curved enamel, readable from the front and above.
+    const tex=wrap.attributes.uv;
+    for(let i=0;i<tex.count;i++)tex.setXY(i,tex.getY(i),1-tex.getX(i));
+    function makeResistor(ohms){
+      const part=new T.Group(),color=ratings.get(ohms);
+      part.name='series-cartridge-'+ohms;part.userData.ohms=ohms;
+      bar(part,0,0,0,.348,2.13,phong(color,'#ffe8ba',58),'x').name='known-'+ohms+'-ohm-resistor';
+      const print=paint(320,600,(c,w,h)=>{
+        c.fillStyle='#fff8df';c.fillRect(0,0,w,h);
+        c.fillStyle=color;
+        for(const x of [8,w-19])c.fillRect(x,0,11,h);
+        for(const y of [h*.365,h*.865])words(c,ohms+' Ω',w/2,y,123,'#142f38',w*.81,true);
+      });
+      mesh(part,wrap,phong('#fff','#142426',23,{map:print})).rotation.z=-PI/2;
+      for(const sign of [-1,1]){
+        for(const x of [.638,.74,.842])round(part,sign*x,0,0,.348,.016,stoneMetal,'x');
+        bar(part,sign*1.005,0,0,.364,.198,white,'x');
+        round(part,sign*1.119,0,0,.299,.025,steel,'x');
+        bar(part,sign*1.233,0,0,.064,.27,gold,'x');
+      }
+      fuse(part);inventory.set(ohms,part);return part;
+    }
+    let mounted=makeResistor(10);
+    add(limiter,mounted,0,lm.y,lm.z);
+    function install(ohms){
+      if(ohms===mounted.userData.ohms||!ratings.has(ohms))return;
+      limiter.remove(mounted);
+      mounted=inventory.get(ohms)??makeResistor(ohms);
+      mounted.rotation.x=0;add(limiter,mounted,0,lm.y,lm.z);
+      limiter.userData.resistanceOhm=ohms;
+    }
+    // This shallow parts tray appears only on demand. Keep the original
+    // orthographic bench framing. Hidden spares cost no draw or picking work.
+    function presentSpares(show){
+      if(!show){if(rack.parent)scene.remove(rack);return;}
+      if(!rack.children.length){
+        box(rack,0,0,-.51,6.54,1.30,.22,edge,.105);
+        for(const sign of [-1,1])box(rack,sign*1.59,0,-.39,3.04,1.04,.10,navy,.048);
+      }
+      let x=-1.59;
+      for(const rating of ratings.keys())if(rating!==mounted.userData.ohms){
+        const part=inventory.get(rating)??makeResistor(rating);
+        if(part.parent!==rack)rack.add(part);
+        part.position.set(x,0,0);part.rotation.x=.848;x+=3.18;
+      }
+      const px=Math.min(66,width/7.05,height/5.15),unit=2*camera.top/height;
+      rack.scale.setScalar(px*unit);rack.quaternion.copy(camera.quaternion);
+      rack.position.set(0,camera.top-(.65*px+7)*unit,-6).applyMatrix4(camera.matrixWorld);
+      if(!rack.parent)scene.add(rack);
     }
     const sampleBody=bar(target,0,rx.y,rx.z,.381,2.25,targetJade,'x');
     sampleBody.name='anonymous-ceramic-sample-body';
@@ -674,7 +722,6 @@
     // Respect all physical occluders for selection, including the tops and
     // undersides of the magnetically attached meter housings.
     occlude(sampleBody);
-    occlude(load);
     limiter.userData={resistanceOhm:10,pair:['LP','LM'],definingSpec:true};
     target.userData={sampleId:null,pair:['RP','RM'],resistanceUnmarked:true};
     const place=group(scene,'measurement-placement');place.visible=true;
@@ -837,7 +884,7 @@
       return [(1+tmp.x)*width/2,(1-tmp.y)*height/2];
     }
     const hitSurfaces=[];
-    function pickTarget(clientX,clientY) {
+    function pickTarget(clientX,clientY,parts=false) {
       if(dead||!ready||!Number.isFinite(clientX)||!Number.isFinite(clientY))return null;
       const r=canvas.getBoundingClientRect?.()||{left:0,top:0,width,height};
       const x=clientX-r.left,y=clientY-r.top;
@@ -854,6 +901,10 @@
       const span=hit.object.userData.hitSpans?.find(([from,to])=>hit.faceIndex>=from&&hit.faceIndex<to);
       if(span)return span[2];
       for(let o=hit.object;o;o=o.parent){
+        if(parts){
+          if(o===mounted||o.name==='value-label-L')return 'limiter';
+          if(o.parent===rack&&inventory.get(o.userData.ohms)===o)return 'spare-'+o.userData.ohms;
+        }
         if(o===rocker){
           // Pick the actual upper half bearing the printed I or O. The casing,
           // pivot seam, reverse face and any wire in front are not a switch.
@@ -1039,11 +1090,7 @@
       knob.rotation.y=emfAngle((volts-1.5)/4.5);rocker.rotation.x=power?-.175:.175;
       lamp.color.set(protectedCircuit?'#d87851':energized?'#75bda2':'#668682');
       const limiterOhm=q.limiter?.resistance??10;
-      if(limiterOhm!==limiter.userData.resistanceOhm){
-        load.name='known-'+limiterOhm+'-ohm-resistor';
-        cartridge.color.set(limiterColors[limiterOhm]??limiterColors[10]);
-        limiter.userData.resistanceOhm=limiterOhm;
-      }
+      install(limiterOhm);
       setSign('E',emfLabel(volts,q.voltsExact??s.voltsExact));setSign('L',limiterOhm+' Ω');
       const id=rawSample.replace(/[^\p{L}\p{N}_. -]/gu,'').slice(0,20)||'R ?';
       if(target.userData.sampleId!==id){
@@ -1064,6 +1111,7 @@
       scene.userData={virtualOnly:true,meterStatus:{...meterState},sampleId:id,sourceSetting:volts,
         hasUnknownResistancePlate:false,limiterOhm,availableTerminals:Object.keys(sockets).length};
       frame(o.camera,o.view??'orbit');
+      presentSpares(o.spares===true&&!power&&!select);
       const before=submissionSurface(),shot=before&&{q,frame:before.frame+1,meshes:new Map(),
         eye:camera.matrixWorld.clone(),view:camera.matrixWorldInverse.clone(),
         lens:camera.projectionMatrix.clone(),inverse:camera.projectionMatrixInverse.clone()};

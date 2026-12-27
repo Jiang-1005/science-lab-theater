@@ -1368,7 +1368,7 @@
     }
     // A standalone pick is a receipt for the actually submitted view, not
     // just for a newly mutated scene. The shared hall keeps its own receipt.
-    let submitted=null;
+    let submitted=null,cellProof=null;
     const surfaceRect=()=>canvas?.getBoundingClientRect?.()??{width:canvas?.clientWidth,height:canvas?.clientHeight},
       validSurface=r=>!!r&&Number.isFinite(r.width)&&Number.isFinite(r.height)&&r.width>1&&r.height>1,
       sameSurface=(a,b)=>validSurface(a)&&validSurface(b)&&a.width===b.width&&a.height===b.height,
@@ -1389,7 +1389,7 @@
       return true;
     }
     function render(o={}){
-      submitted=null;
+      submitted=null;cellProof=null;
       const q=o.solution??o.snapshot??o.model;
       if(host||dead||q?.ok!==true||!q.params||!q.directions)return false;
       const gl=renderer.getContext?.(),rect=surfaceRect();
@@ -1510,6 +1510,126 @@
       }
       return target;
     }
+    // Cup selection is only an edit-field shortcut. It never changes solution,
+    // contacts, probe readings, records or the existing pick()/hall contracts.
+    const cellWalls=new Map(['zinc','copper'].map(k=>[rig.getObjectByName('glass-wall-'+k),k])),
+      cellRay=new T.Raycaster(),cellUV=new T.Vector2();let cellBroken=false;
+    const cellLive=o=>{for(let n=o;n;n=n.parent){if(n.visible===false)return false;if(n===scene)return true;}return false;};
+    function currentCellHardware(){
+      const a=[];scene.traverseVisible(n=>{
+        if(n.isMesh&&!n.userData.notHardware&&n.renderOrder>=0&&!n.name.endsWith('-contact-symbol')&&!n.name.endsWith('-path-direction-head')&&n.layers.test(camera.layers))a.push(n);
+      });return a;
+    }
+    function cellHit(x,y,requireFrame=true){
+      if(host||dead||meterSide||cellBroken||requireFrame&&!hasPresented()||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const rect=surfaceRect();if(!validSurface(rect))return null;
+      const u=(x-rect.left)/rect.width,v=(y-rect.top)/rect.height;
+      if(u<0||u>1||v<0||v>1)return null;
+      scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      for(const n of Object.values(labels)){
+        if(!n.visible)continue;
+        sourceP.copy(n.position).project(camera);
+        if(Math.abs(u*2-1-sourceP.x)<=n.scale.x/(camera.right-camera.left)&&
+           Math.abs(1-v*2-sourceP.y)<=n.scale.y/(camera.top-camera.bottom))return null;
+      }
+      cellUV.set(u*2-1,1-v*2);cellRay.setFromCamera(cellUV,camera);cellRay.near=camera.near;cellRay.far=camera.far;
+      const visible=m=>m&&m.visible!==false&&m.depthTest!==false&&m.colorWrite!==false&&m.opacity>0,
+        hitMaterial=h=>Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex??0]:h.object.material,
+        hits=cellRay.intersectObjects(currentCellHardware().filter(n=>[n.material].flat().some(visible)),false).filter(h=>visible(hitMaterial(h))),
+        wall=hits[0]?.object,id=cellWalls.get(wall);
+      if(!id||wall.material!==glass||wall.geometry!==bowl)return null;
+      // Do not choose a cup through an overlapping second vessel or an
+      // apparently solid electrode/stand seen inside the first glass wall.
+      const far=hits.filter(h=>h.object===wall).at(-1)?.distance;
+      if(!Number.isFinite(far)||hits.some(h=>cellWalls.has(h.object)&&h.object!==wall||
+        h.distance>hits[0].distance+1e-6&&h.distance<far-1e-6&&h.object!==wall&&
+        (!hitMaterial(h).transparent||hitMaterial(h).opacity>=.80)))return null;
+      return {id,wall};
+    }
+    const pickCell=(x,y)=>cellHit(x,y)?.id??null;
+    const sameProperty=(a,b)=>a===undefined?b===undefined:!!b&&Reflect.ownKeys(a).length===Reflect.ownKeys(b).length&&Reflect.ownKeys(a).every(k=>a[k]===b[k]);
+    function cellBorrow(owner,key,run){
+      const original=owner?.[key],own=Object.getOwnPropertyDescriptor(owner,key);if(typeof original!=='function'||own&&!Object.hasOwn(own,'value'))return null;
+      const wrapper=function(...args){return run(original,this,args);},desc=own?{...own,value:wrapper}:{value:wrapper,writable:true,enumerable:false,configurable:true};
+      try{Object.defineProperty(owner,key,desc);if(owner[key]!==wrapper)return null;}catch(_){return null;}
+      return ()=>{try{if(!sameProperty(desc,Object.getOwnPropertyDescriptor(owner,key)))return false;
+        if(own)Object.defineProperty(owner,key,own);else if(!Reflect.deleteProperty(owner,key))return false;
+        return owner[key]===original&&sameProperty(own,Object.getOwnPropertyDescriptor(owner,key));}catch(_){return false;}};
+    }
+    function cellStamp(){
+      scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      return [q0?.paramsExact?.zinc,q0?.paramsExact?.copper,...camera.matrixWorld.elements,...camera.projectionMatrix.elements,
+        ...currentCellHardware().flatMap(n=>{const g=n.geometry,m=n.material;return [n.id,cellLive(n),n.layers.mask,g?.id,g?.attributes?.position?.version,g?.index?.version,
+          g?.drawRange?.start,g?.drawRange?.count,...[m].flat().flatMap(t=>[t?.id,t?.visible,t?.opacity,t?.transparent,t?.depthTest,t?.colorWrite,t?.side]),...n.matrixWorld.elements];}),
+        ...Object.values(labels).flatMap(n=>[n.id,n.visible,...n.matrixWorld.elements])].join('|');
+    }
+    function currentCellProof(id){
+      const a=cellProof,r=surfaceRect(),gl=renderer.getContext?.();
+      return !!a&&a.id===id&&a.source===q0&&renderer.info?.render?.frame===a.frame&&gl===a.gl&&contextReady(gl)&&
+        sameSurface(a.rect,r)&&a.rect.left===r.left&&a.rect.top===r.top&&drawingSize(gl).every((n,i)=>n===a.buffer[i])&&cellStamp()===a.stamp;
+    }
+    function verifyCell(x,y,id,keepPress=false){
+      const mayRead=hasPresented()||currentCellProof(id);cellProof=null;
+      if(!mayRead)return false;
+      const hit=cellHit(x,y,false);if(hit?.id!==id)return false;
+      const n=hit.wall,g=n.geometry,m=n.material,pos=g.attributes.position,index=g.index,count=index?.count,gl=renderer.getContext?.(),rect=surfaceRect(),
+        size=drawingSize(gl),frame=renderer.info?.render?.frame,source=q0,stamp=cellStamp(),
+        pa=pos.array,ia=index?.array,pv=pos.version,iv=index?.version,side=m.side,matrix=n.matrixWorld.clone();
+      if(!index||!Number.isSafeInteger(count)||count<=0||count%3||g.drawRange.start!==0||g.drawRange.count<count||!gl||
+        !size.every(v=>Number.isSafeInteger(v)&&v>1)||!Number.isSafeInteger(frame)||!m.transparent||!m.forceSinglePass||m.opacity<=0||!m.colorWrite||!m.depthTest)return false;
+      const same=()=>cellLive(n)&&n.geometry===g&&n.material===m&&g.attributes.position===pos&&g.index===index&&
+        pos.array===pa&&index.array===ia&&pos.version===pv&&index.version===iv&&index.count===count&&g.drawRange.start===0&&g.drawRange.count>=count&&
+        m.visible===true&&m.transparent&&m.forceSinglePass&&m.opacity>0&&m.colorWrite&&m.depthTest&&m.side===side&&n.matrixWorld.equals(matrix);
+      const defaultSurface=()=>{try{
+        const vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+        return renderer.getContext()===gl&&gl.isContextLost()===false&&renderer.getRenderTarget()===null&&renderer.getScissorTest()===false&&
+          gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&gl.isEnabled(gl.SCISSOR_TEST)===false&&
+          vp?.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===size[0]&&vp[3]===size[1]&&mask?.length===4&&Array.from(mask).every(v=>v===true);
+      }catch(_){return false;}};
+      let good=true,running=false,calls=0,after=0,complete=0;const releases=[];
+      const retain=u=>{if(u)releases.push(u);else good=false;};
+      retain(cellBorrow(renderer,'renderBufferDirect',(direct,owner,args)=>{
+        if(running){good=false;return Reflect.apply(direct,owner,args);}
+        const [eye,world,geo,mat,obj,group]=args;if(obj!==n)return Reflect.apply(direct,owner,args);
+        if(owner!==renderer||eye!==camera||world!==scene||geo!==g||mat!==m||group!==null||!same()||renderer.info.render.frame!==frame+1)good=false;
+        calls++;let primitives=0,finished=0;const inner=[],before=renderer.info.render.triangles;
+        for(const key of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
+          if(typeof gl[key]!=='function'){if(!key.endsWith('Instanced'))good=false;continue;}
+          const release=cellBorrow(gl,key,(raw,self,a)=>{
+            primitives++;
+            const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[ia.BYTES_PER_ELEMENT];
+            if(key!=='drawElements'||self!==gl||a.length!==4||a[0]!==gl.TRIANGLES||a[1]!==count||a[2]!==type||a[3]!==0||!defaultSurface())good=false;
+            let ok=false;try{const v=Reflect.apply(raw,self,a);ok=true;return v;}finally{if(ok)finished++;else good=false;}
+          });
+          if(release)inner.push(release);else good=false;
+        }
+        running=true;try{return Reflect.apply(direct,owner,args);}finally{
+          running=false;for(const r of inner.reverse())if(!r()){good=false;cellBroken=true;}
+          if(primitives!==1||finished!==1||renderer.info.render.triangles-before!==count/3||!same())good=false;
+        }
+      }));
+      retain(cellBorrow(n,'onAfterRender',(orig,owner,a)=>{
+        const r=Reflect.apply(orig,owner,a);
+        if(owner===n&&a[0]===renderer&&a[1]===scene&&a[2]===camera&&a[3]===g&&a[4]===m&&a[5]===null&&calls===1&&same())after++;
+        return r;
+      }));
+      retain(cellBorrow(scene,'onAfterRender',(orig,owner,a)=>{
+        const r=Reflect.apply(orig,owner,a);
+        if(owner===scene&&a[0]===renderer&&a[1]===scene&&a[2]===camera&&renderer.info.render.frame===frame+1)complete++;
+        return r;
+      }));
+      // This extra draw is solely the explicit focus request. Retire the old
+      // general stage receipt; the ordinary controller schedules its own draw.
+      submitted=null;try{if(good)renderer.render(scene,camera);}catch(_){good=false;}
+      finally{for(const r of releases.reverse())if(!r()){good=false;cellBroken=true;}}
+      const next=surfaceRect(),now=drawingSize(gl);
+      if(!good||cellBroken||calls!==1||after!==1||complete!==1||renderer.info.render.frame!==frame+1||!defaultSurface()||
+        q0!==source||!same()||!sameSurface(rect,next)||rect.left!==next.left||rect.top!==next.top||now.some((n,i)=>n!==size[i])||cellStamp()!==stamp)return false;
+      if(cellHit(x,y,false)?.wall!==n)return false;
+      if(keepPress)cellProof={id,source,gl,rect:{left:next.left,top:next.top,width:next.width,height:next.height},buffer:now,frame:frame+1,stamp};
+      return true;
+    }
+    const retireCellProof=()=>{cellProof=null;};
     // Hall projection is performed from the existing world eye, not a second renderer.
     // Screen-pinned captions belong only to the standalone viewport. The same
     // engraved electrode labels, apparatus, particles and signed LCD stay here.
@@ -1596,7 +1716,7 @@
     function destroy(){if(dead)return;dead=true;submitted=null;prepared=null;hallState=null;if(host)scene.removeFromParent();scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer?.dispose();
       if(canvas?.style)canvas.style.background=former??'';}
     if(host){scene.name='Original virtual galvanic-cell apparatus in shared scene';host.parent.add(scene);return Object.freeze({root:scene,update:updateHall,present:presentHall,pick:pickHall,showKeyPress,destroy});}
-    return Object.freeze({render,hasPresented,project,pick,showKeyPress,destroy});
+    return Object.freeze({render,hasPresented,project,pick,pickCell,verifyCell,retireCellProof,showKeyPress,destroy});
   }
   return Object.freeze({create,buildInHall,defaults,liquidSurfaceY:LIQ,leftElectrodeX:-CX-.99,rightElectrodeX:CX+.99});
 });

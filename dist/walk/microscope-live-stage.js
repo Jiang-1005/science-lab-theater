@@ -12,7 +12,7 @@
     {power:10,length:1.55,radius:.343,band:'#ffbf20'},
     {power:40,length:1.86,radius:.351,band:'#258af5'}
   ];
-  function build(T,parent,{core:C,slide:Slide,makeCanvas=()=>root.document.createElement('canvas')}={}){
+  function build(T,parent,{core:C,slide:Slide,samples:Samples=null,sampleRack:Rack=null,makeCanvas=()=>root.document.createElement('canvas')}={}){
     if(!parent||!T||!C?.mount||!C?.solve)return null;
     const mount=C.mount,scene=new T.Group();
     scene.name='native compound microscope for mounted onion slide';
@@ -215,9 +215,48 @@
     }
     shade(body,0,.84,-2.13,3.9,3.16,.47);
     shade(body,0,.84,0,3.10,2.57,.59);
-    function cheeks(shape,x,depth,bevel,m) {
+    // Die-cast enamel follows the continuous original bevel and curved
+    // side: weld normals, not position/UV/index. Never blend across the
+    // actual sharp moulding/docking creases. The planar casting faces
+    // retain their exact outward normals.
+    function castFinish(geo) {
+      const p=geo.attributes.position,n=geo.attributes.normal,
+        prior=n.clone(),keys=[],corners=new Map(),cosLimit=Math.cos(28*PI/180),
+        P=i=>new T.Vector3().fromBufferAttribute(p,i),
+        N=i=>new T.Vector3().fromBufferAttribute(prior,i);
+      for(let i=0;i<p.count;i++) {
+        const key=P(i).toArray().map(v=>Math.round(v*1e7)).join(':');
+        keys.push(key);if(!corners.has(key))corners.set(key,[]);corners.get(key).push(i);
+      }
+      const others=i=>{const a=i-i%3;return [a+(i%3+1)%3,a+(i%3+2)%3];};
+      const adjacent=(i,j)=>others(i).some(a=>others(j).some(b=>keys[a]===keys[b]));
+      for(const list of corners.values()){
+        // At a moulding corner keep the original sharp split at every
+        // incident endpoint, even if the other side of the fan is smooth.
+        if(list.some(i=>list.some(j=>adjacent(i,j)&&N(i).dot(N(j))<cosLimit)))continue;
+        const pending=new Set(list);
+        while(pending.size){
+          const seed=pending.values().next().value,cluster=[seed];pending.delete(seed);
+          for(let k=0;k<cluster.length;k++)for(const j of pending){
+            const i=cluster[k];if(adjacent(i,j)&&N(i).dot(N(j))>=cosLimit){cluster.push(j);pending.delete(j);}
+          }
+          const cap=cluster.find(i=>Math.abs(prior.getZ(i))>.999999);
+          const avg=new T.Vector3();
+          if(cap!==undefined)avg.copy(N(cap));
+          else for(const i of cluster){
+            const [a,b]=others(i),v=P(i);
+            avg.addScaledVector(N(i),P(a).sub(v).angleTo(P(b).sub(v)));
+          }
+          if(avg.lengthSq()<1e-12)continue;
+          avg.normalize();for(const i of cluster)n.setXYZ(i,avg.x,avg.y,avg.z);
+        }
+      }
+      n.needsUpdate=true;
+    }
+    function cheeks(shape,x,depth,bevel,m,cast=false) {
       const geo=new T.ExtrudeGeometry(shape,{depth,curveSegments:20,bevelThickness:bevel,
         bevelSize:bevel,bevelSegments:6});
+      if(cast)castFinish(geo);
       return mesh(body,geo,m,x,0,0).rotateY(-HALF);
     }
     const arm=new T.Shape();
@@ -227,7 +266,7 @@
     arm.lineTo(.08,7.55); arm.lineTo(.08,6.70); arm.lineTo(-.79,6.70);
     arm.bezierCurveTo(-1.91,6.70,-2.33,6.23,-2.31,5.37);
     arm.bezierCurveTo(-2.24,3.84,-1.98,2.23,-1.32,.79); arm.closePath();
-    cheeks(arm,.70,1.40,.145,shell);
+    cheeks(arm,.70,1.40,.145,shell,true);
     const trim=new T.Shape();
     trim.moveTo(-2.96,1.09); trim.bezierCurveTo(-2.98,3.27,-3.48,5.39,-2.87,6.42);
     trim.bezierCurveTo(-2.46,7.14,-1.95,7.26,-1.29,7.30);
@@ -537,9 +576,11 @@
     // the image flips and without projection or focus on the physical slide.
     // A consumer with no ocular module can still show an honest plain stain.
     const atlasWidth=384,atlasHeight=Math.round(atlasWidth*mount.depthScene/mount.widthScene);
-    const stain=(()=>{
+    function stainFor(id){
+      const source=Samples?.provider(id)??Slide;
+      if(id==='blank')return null;
       const w=atlasWidth,h=atlasHeight;
-      if(typeof Slide?.raster!=='function')return texture(w,h,c=>{
+      if(typeof source?.raster!=='function')return texture(w,h,c=>{
         c.fillStyle='rgba(246,192,211,.54)'; c.fillRect(0,0,w,h);
       });
       const rgba=new Uint8ClampedArray(w*h*4);
@@ -547,7 +588,7 @@
       // Take one focused, evenly lit specimen sample. The complete
       // rectangular physical mount fits well inside the circular pupil.
       const span=Math.hypot(W,H)*1.08,n=Math.ceil(span*w/W);
-      const pixels=Slide.raster(n,{fovUm:span,fieldX:0,fieldY:0,light:75,blurRatio:0}).data;
+      const pixels=source.raster(n,{fovUm:span,fieldX:0,fieldY:0,light:75,blurRatio:0}).data;
       const axis=(i,count,size)=>(n-1)/2+(.5-(i+.5)/count)*size*n/span;
       // DataTexture starts at v=0; put the specimen's top row at v=1.
       // Upload this static material directly, not via an ocular canvas.
@@ -560,16 +601,26 @@
           const rho=((2*u+1)/n-1)**2+((2*v+1)/n-1)**2;
           // Undo the pupil's mild radial attenuation; retain the tissue
           // pattern, not the illumination of a synthetic 2D picture.
-          const deposit=clamp((245-(a*(1-ay)+b*ay)/(1-.083*rho-.05*rho*rho))/213,0,1);
-          rgba[k]=247-98*deposit;rgba[k+1]=207-149*deposit;
-          rgba[k+2]=226-111*deposit;rgba[k+3]=124+91*deposit;
+          const shade=(a*(1-ay)+b*ay)/(1-.083*rho-.05*rho*rho);
+          if(id==='onion'){
+            const deposit=clamp((245-shade)/213,0,1);
+            rgba[k]=247-98*deposit;rgba[k+1]=207-149*deposit;
+            rgba[k+2]=226-111*deposit;rgba[k+3]=124+91*deposit;
+          }else{
+            // Same analytic cheek stain from the ocular provider; remove
+            // pupil attenuation and leave unstained glass optically clear.
+            const deposit=clamp((247-shade)/163,0,1);
+            rgba[k]=247-205*deposit;rgba[k+1]=247-163*deposit;
+            rgba[k+2]=247-81*deposit;rgba[k+3]=Math.round(255*clamp(deposit*2.7,0,1));
+          }
         }
       }
       const map=own(new T.DataTexture(new Uint8Array(rgba.buffer),w,h));
       map.colorSpace=T.SRGBColorSpace;map.anisotropy=2;map.flipY=false;
       map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;
       map.needsUpdate=true;return map;
-    })();
+    }
+    const stains=new Map([['onion',stainFor('onion')]]),stain=stains.get('onion');
     const specimen=surface(carriage,0,.097,0,mount.widthScene,mount.depthScene,flat('#ffffff',{map:stain,transparent:true,depthWrite:false}));
     specimen.name='mounted-onion-specimen';specimen.renderOrder=3;slideParts.add(specimen);
     const coverY=.119, coverThickness=.032, coverBottom=coverY-coverThickness/2;
@@ -586,13 +637,59 @@
       c.fillStyle='#effbfa';c.fillRect(0,0,w,h); c.fillStyle='#13a492'; c.fillRect(0,0,32,h);
       text(c,'01',165,h/2,95,'#264654',176);
     });
-    slideParts.add(surface(carriage,-1.257,.095,.346,.542,.274,flat('#ffffff',{map:tag})));
+    const mountedTag=surface(carriage,-1.257,.095,.346,.542,.274,flat('#ffffff',{map:tag}));
+    slideParts.add(mountedTag);
     batch(carriage);
     // The merged edge finish belongs to the moving glass. At a grazing
     // angle its actual triangles can be the only visible part of the slide.
     // Include those triangles as handles, not the pressure feet or rails.
     carriage.traverse(o=>{if(o.isMesh&&o.material===edge)slideParts.add(o);});
 
+    const tags=new Map([['onion',tag]]),stockTags=new Map();
+    const namedTag=(s,stock)=>texture(288,128,(c,w,h)=>{
+      c.fillStyle='#effbfa';c.fillRect(0,0,w,h);c.fillStyle=s.id==='cheek'?'#426cab':s.id==='blank'?'#8b9290':'#13a492';c.fillRect(0,0,26,h);
+      if(stock){text(c,s.code,156,37,56,'#264654',238);text(c,s.id==='onion'?'洋葱':s.id==='cheek'?'口腔':'空片',156,96,53,'#264654',238);}
+      else text(c,s.code,165,h/2,95,'#264654',176);
+    });
+    let stock=null,sampleId='onion';
+    if(Samples&&Rack){
+      for(const s of Samples.specs){
+        if(!stains.has(s.id))stains.set(s.id,stainFor(s.id));
+        if(!tags.has(s.id))tags.set(s.id,namedTag(s,false));
+        stockTags.set(s.id,namedTag(s,true));
+      }
+      stock=Rack.build(T,parent,{specs:Samples.specs,sole:slideY-slideThickness/2,makeLegend(){
+        const t=texture(512,72,(c,w,h)=>{c.fillStyle='#426a6c';c.fillRect(0,0,w,h);text(c,'4× 换片 · 模拟标本',w/2,h/2,52,'#ffffff',w-28);});
+        return new T.Mesh(quad,flat('#ffffff',{map:t,side:T.DoubleSide}));
+      },makeSlide(group,id){
+        const parts=[];
+        for(const original of [...slideParts,mountBed]){
+          const o=original.clone(false);o.name='prepared-'+id+'-'+(original.name||'carrier');
+          o.userData.keepInstanceTransform=true;o.castShadow=false;
+          if(original===specimen){o.material=flat('#ffffff',{map:stains.get(id),transparent:true,depthWrite:false});o.visible=id!=='blank';}
+          if(original===mountedTag){o.material=flat('#ffffff',{map:stockTags.get(id)});o.name='prepared-'+id+'-frosted-label';}
+          group.add(o);if(original!==mountBed)parts.push(o);
+        }
+        return parts;
+      }});
+      if(!stock)throw Error('Prepared specimen rack unavailable');
+    }
+    function choose(id){
+      if(id===sampleId)return true;
+      if(!stock||!Samples?.sample(id)||!stock.update(id))return false;
+      sampleId=id;specimen.visible=id!=='blank';specimen.material.map=stains.get(id);specimen.material.needsUpdate=true;
+      specimen.name='mounted-'+id+'-specimen';mountedTag.material.map=tags.get(id);mountedTag.material.needsUpdate=true;
+      scene.name='native compound microscope for mounted '+id+' slide';
+      return true;
+    }
+    const mountedGeometry=specimen.geometry,tagGeometry=mountedTag.geometry;
+    function sampleMounted(id=sampleId){
+      return id===sampleId&&(!stock||stock.active===id&&stock.root.parent===parent&&
+        specimen.parent===carriage&&mountedTag.parent===carriage&&specimen.geometry===mountedGeometry&&mountedTag.geometry===tagGeometry&&
+        specimen.material.visible&&mountedTag.material.visible&&specimen.material.colorWrite&&mountedTag.material.colorWrite&&specimen.material.map===stains.get(id)&&
+        specimen.visible===(id!=='blank')&&mountedTag.material.map===tags.get(id)&&
+        [...stock.slots].every(([k,o])=>o.visible===(k!==id)));
+    }
     const dim=new T.Color('#1c3d4b'),illuminated=new T.Color('#fff4b6');
     let state=null,disposed=false;
     const anchor=group(scene,'world teacher action anchor',0,5.08,2.0);
@@ -612,6 +709,7 @@
       if(disposed)return false;
       const q=value?.solution??value;
       if(!q||!Number.isFinite(q.fovUm)||!objectives.some(o=>o.power===q.objective))return false;
+      if(value?.sampleId!==undefined&&(q.objective!==4&&value.sampleId!==sampleId||!choose(value.sampleId)))return false;
       const ix=Math.max(0,objectives.findIndex(p=>p.power===q.objective));
       const x=clamp(read(q.x)/2400,-1,1), y=clamp(read(q.y)/1700,-1,1);
       const z=clamp(read(q.z)/200,-1,1), intensity=clamp(read(q.light,75)/100,0,1);
@@ -632,7 +730,7 @@
       return true;
     }
     update(opening);
-    const opticalKey=q=>[q.objective,q.x,q.y,q.z,q.light].join('|');
+    const opticalKey=q=>[sampleId,q.objective,q.x,q.y,q.z,q.light].join('|');
     let cache=null;
     const lensMeshes=[...objectivePower.keys()],lampGrip=new Set();
     dial.traverse(o=>{if(o.isMesh)lampGrip.add(o);});
@@ -828,13 +926,14 @@
       }});
     }
     function ocularRaster(d=144){
-      if(!Slide?.raster||disposed)return null;
+      const source=Samples?.provider(sampleId)??Slide;
+      if(!source?.raster||disposed||!sampleMounted())return null;
       const key=d+'|'+opticalKey(state);
-      if(cache?.key!==key)cache={key,image:Slide.raster(d,state)};
+      if(cache?.key!==key)cache={key,image:source.raster(d,state)};
       return cache.image;
     }
     function drawOcular(canvas,options){
-      if(disposed||!Slide?.draw?.(canvas,state,options))return false;
+      if(disposed||!sampleMounted()||!(Samples?.provider(sampleId)??Slide)?.draw?.(canvas,state,options))return false;
       // A soft optical cue where the existing clear carrier ends, not a
       // new wall of tissue or an extra reticle. The original cell raster,
       // its calibration and the independent microscope page stay unchanged.
@@ -866,9 +965,9 @@
     }
     function getWorldAnchor(){return anchor.getWorldPosition(new T.Vector3());}
     function getOcularWorldAnchor(){return ocularAnchor.getWorldPosition(new T.Vector3());}
-    function dispose(){if(disposed)return;disposed=true;retireTraverse();for(const [o,old] of traverseCallbacks)o.onAfterRender=old;traverseCallbacks.clear();scene.removeFromParent();for(const x of resources)x.dispose();resources.clear();cache=null;}
-    return {root:scene,anchor,ocularAnchor,pickables:[...lensMeshes,...slideParts],pickObjective,planIllumination,planFocus,prepareTraverse,presentTraverse,validTraverse,retireTraverse,isTraverseNearest,planTraverse,update,getWorldAnchor,getOcularWorldAnchor,ocularRaster,drawOcular,dispose,
-      view(){return {state,nose,focus,carriage,ocular:ocularAnchor,illumination:beam};}};
+    function dispose(){if(disposed)return;disposed=true;retireTraverse();for(const [o,old] of traverseCallbacks)o.onAfterRender=old;traverseCallbacks.clear();stock?.dispose();scene.removeFromParent();for(const x of resources)x.dispose();resources.clear();cache=null;}
+    return {root:scene,anchor,ocularAnchor,stock,sampleMounted,setSampleRackVisible:v=>stock?.setVisible(v),pickables:[...lensMeshes,...slideParts],pickObjective,planIllumination,planFocus,prepareTraverse,presentTraverse,validTraverse,retireTraverse,isTraverseNearest,planTraverse,update,getWorldAnchor,getOcularWorldAnchor,ocularRaster,drawOcular,dispose,
+      view(){return {state,nose,focus,carriage,ocular:ocularAnchor,illumination:beam,...(stock?{sampleId,mountedSpecimen:specimen,mountedTag}: {})};}};
   }
   root.ScienceLiveMicroscopeStage=Object.freeze({build});
 })(globalThis);

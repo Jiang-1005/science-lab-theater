@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {TransformerTurnsCore:C,TurnsRatioEvidence:E,TurnsRatioStage:G,BuoyancyOrbit:O}=globalThis;
-  const ids='turns-canvas turns-diagram turns-viewport turns-orientation turns-view diagram-mode view-front view-top view-connect coil-close zoom-in zoom-out primary-turns secondary-turns primary-turns-value secondary-turns-value input-rms power-toggle primary-rms secondary-rms turns-ratio record-reading record-count record-status record-log turns-evidence reset-turns'.split(' ');
+  const ids='turns-lab turns-full turns-exit swap-turns coil-primary coil-secondary turns-canvas turns-diagram turns-viewport turns-orientation turns-view diagram-mode view-front view-top view-connect coil-close zoom-in zoom-out primary-turns secondary-turns primary-turns-value secondary-turns-value input-rms power-toggle primary-rms secondary-rms turns-ratio record-reading record-count record-status record-log turns-evidence reset-turns'.split(' ');
   const e=Object.fromEntries(ids.map(k=>[k,document.getElementById(k)]));
   if(Object.values(e).some(n=>!n))return;
   const canvas=e['turns-canvas'], svg=e['turns-diagram'], box=e['turns-viewport'];
@@ -37,6 +37,21 @@
   function details(){
     try{E?.render(e['turns-evidence'],{solution:q,records:records.slice(),comparison});}catch(_){}
   }
+  let unpoweredStart=null,exchange=null;
+  const canExchange=()=>!q.params.powered&&q.params.n1!==q.params.n2;
+  function prioritize(){
+    const current=q.params,off=!current.powered;
+    if(!off)unpoweredStart=null;
+    else if(!unpoweredStart)unpoweredStart=current;
+    const same=records.length&&eq(records.at(-1).params,current);
+    const next=off?(canExchange()&&eq(unpoweredStart,current)?'swap-turns':'power-toggle'):
+      same?'power-toggle':'record-reading';
+    for(const id of ['swap-turns','power-toggle','record-reading'])
+      e[id].classList.toggle('accent',id===next);
+    e['swap-turns'].disabled=!canExchange();
+    text('swap-turns',off?(canExchange()?'互换线圈':'匝数相同'):'断电后互换');
+    e['coil-primary'].closest('.meters').classList.toggle('exchange',canExchange());
+  }
   function facts(){
     text('primary-rms',decimal(q.primaryRms));text('secondary-rms',decimal(q.secondaryRms));
     e['primary-rms'].setAttribute('aria-label',q.primaryRmsExact+'伏，原侧有效值');
@@ -48,8 +63,8 @@
     }
     e['input-rms'].value=String(q.params.u1);
     e['power-toggle'].setAttribute('aria-checked',String(q.params.powered));
-    text('power-toggle',q.params.powered?'已供电':'已断电');
-    text('record-count',records.length);details();
+    text('power-toggle',q.params.powered?'断开电源':'接通电源');
+    text('record-count',records.length);prioritize();details();
   }
   function flat(){
     try{
@@ -112,9 +127,9 @@
     const n=C.solve({...q.params,...claim});
     if(!n.ok){recordStatus(n.message);facts();return false;}
     if(eq(q.params,n.params))return true;
-    q=n;
+    cancelExchange();q=n;
     const reference=records.at(-1);
-    if(reference)recordStatus(comparisonStatus(C.compare(reference,q)));
+    recordStatus(reference?comparisonStatus(C.compare(reference,q)):'');
     facts();draw();return true;
   }
   function observableSurface(){
@@ -139,7 +154,7 @@
     // first reference or silently renumber its original evidence.
     records=[...records,current];
     comparison=old?C.compare(old,current):null;
-    if(!comparison)recordStatus(qSaved.eligibleForTurnsEvidence?'已记。现在只改一个线圈的匝数。':'已记断电状态，不用于匝数对照。');
+    if(!comparison)recordStatus(qSaved.eligibleForTurnsEvidence?'已记。只改一侧匝数可作对照。':'已记断电状态，不用于匝数对照。');
     else recordStatus(comparisonStatus(comparison,true));
     facts();
   }
@@ -185,11 +200,63 @@
   if(!q?.ok){recordStatus('教具未完整加载，请刷新。');return;}
   for(const [id,k,ev] of [['primary-turns','n1','input'],['secondary-turns','n2','input'],['input-rms','u1','change']])
     e[id].addEventListener(ev,()=>apply({[k]:e[id].value}));
+  // Swapping the two settings is one model solve. No intermediate pair is
+  // displayed or captured, and only the existing record button saves a sample.
+  function swapTurns(){
+    if(!canExchange()||pageAway||document.hidden||pointer)return;
+    const {n1,n2}=q.params;
+    if(apply({n1:n2,n2:n1}))recordStatus('已互换，电源仍断开。');
+  }
+  e['swap-turns'].addEventListener('click',swapTurns);
+  const modifies=w=>w.altKey||w.ctrlKey||w.metaKey||w.shiftKey;
+  function cancelExchange(){
+    const d=exchange;if(!d)return;
+    exchange=null;
+    d.grip.parentElement.classList.remove('dragging');
+    d.target.classList.remove('drop');
+    if(d.grip.hasPointerCapture(d.id))d.grip.releasePointerCapture(d.id);
+  }
+  // These are the two control labels, separate from the 3D hit targets.
+  // A tap, a cancelled touch or a drop outside the opposite coil changes nothing.
+  for(const grip of [e['coil-primary'],e['coil-secondary']]){
+    grip.addEventListener('pointerdown',w=>{
+      if(!canExchange()||pointer||exchange||document.hidden||pageAway||
+        !w.isPrimary||w.button!==0||w.buttons!==1||modifies(w))return;
+      try{grip.setPointerCapture(w.pointerId);}catch(_){return;}
+      if(!grip.hasPointerCapture(w.pointerId))return;
+      const other=grip===e['coil-primary']?e['coil-secondary']:e['coil-primary'];
+      exchange={grip,id:w.pointerId,kind:w.pointerType,x:w.clientX,state:q,target:other.parentElement};
+    });
+    const overTarget=(d,w)=>Math.abs(w.clientX-d.x)>8&&
+      d.target.contains(document.elementFromPoint(w.clientX,w.clientY));
+    for(const event of ['pointermove','pointerup'])grip.addEventListener(event,w=>{
+      const d=exchange;
+      if(!d||d.grip!==grip||w.pointerId!==d.id)return;
+      const end=event==='pointerup';
+      if(!w.isPrimary||w.pointerType!==d.kind||modifies(w)||q!==d.state||
+        !grip.hasPointerCapture(d.id)||(end?w.button!==0||w.buttons!==0:w.buttons!==1)){
+        cancelExchange();return;
+      }
+      const drop=overTarget(d,w);
+      if(end){cancelExchange();if(drop)swapTurns();return;}
+      grip.parentElement.classList.toggle('dragging',Math.abs(w.clientX-d.x)>8);
+      d.target.classList.toggle('drop',drop);
+    });
+    for(const event of ['pointercancel','lostpointercapture'])grip.addEventListener(event,w=>{
+      if(exchange?.id===w.pointerId&&exchange.grip===grip)cancelExchange();
+    });
+  }
+  document.addEventListener('pointerdown',w=>{
+    if(exchange&&exchange.id!==w.pointerId)cancelExchange();
+  },true);
+  document.addEventListener('keydown',w=>{if(w.key==='Escape')cancelExchange();});
+  globalThis.addEventListener('blur',cancelExchange);
+  globalThis.addEventListener('resize',cancelExchange);
   e['power-toggle'].addEventListener('click',()=>apply({powered:!q.params.powered}));
   e['record-reading'].addEventListener('click',saved);
   e['reset-turns'].addEventListener('click',()=>{
     q=C.initial();records=[];comparison=null;e['record-log'].open=false;
-    recordStatus('先记一次，再只改副线圈匝数。');facts();fixed('connect',false);
+    cancelExchange();recordStatus('');facts();fixed('connect',false);
   });
   e['view-front'].addEventListener('click',()=>fixed('front'));
   e['view-top'].addEventListener('click',()=>fixed('top'));
@@ -202,6 +269,14 @@
   e['zoom-in'].addEventListener('click',()=>scale(.15));
   e['zoom-out'].addEventListener('click',()=>scale(-.15));
   for(const k of ['zoom-in','zoom-out'])e[k].addEventListener('blur',ownCamera);
+  // Returning from the ledger should reveal the result of a camera change.
+  function revealRig(){
+    if(box.getBoundingClientRect().top<0)box.scrollIntoView({block:'nearest'});
+  }
+  e['turns-view'].addEventListener('click',event=>{
+    if(event.target.closest('button'))revealRig();
+  });
+  e['coil-close'].addEventListener('change',revealRig);
   const bounds=()=>{const a=canvas.getBoundingClientRect();return [a.left,a.top,a.width,a.height];};
   const sameBox=(a,b)=>a.every((v,i)=>v===b[i]);
   const clampSlide=i=>Math.max(0,Math.min(6,i));
@@ -342,6 +417,7 @@
   });
   canvas.addEventListener('blur',stopDial);globalThis.addEventListener?.('blur',stopDial);
   function parkObservation(){
+    cancelExchange();
     const old=pointer;pointer=null;drawn=false;presented=null;
     if(old)try{if(canvas.hasPointerCapture?.(old.id))canvas.releasePointerCapture(old.id);}catch(_){}
   }
@@ -372,5 +448,31 @@
     if(typeof requestAnimationFrame==='function')requestAnimationFrame(resume);else setTimeout(resume,0);
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(pointer?.dial&&!sameBox(pointer.box,bounds()))stopDial();draw();}).observe(box);
+  const lab=e['turns-lab'],log=e['record-log'];
+  let logOrigin;
+  log.addEventListener('toggle',()=>{
+    const root=document.fullscreenElement||document.scrollingElement;
+    if(log.open){
+      logOrigin={root,top:root.scrollTop};
+      // Keep the disclosure, camera and first readings together on small screens.
+      const rows=log.querySelectorAll('[data-turns-record]');
+      const target=rows[Math.min(3,rows.length-1)]||e['turns-evidence'];
+      target.scrollIntoView({block:'nearest'});
+    }else if(logOrigin?.root===root)root.scrollTop=logOrigin.top;
+  });
+  if(document.fullscreenEnabled&&lab.requestFullscreen){
+    active('turns-full',true);
+    e['turns-full'].addEventListener('click',async()=>{
+      try{await lab.requestFullscreen();}catch(_){recordStatus('当前窗口不能全屏。');}
+    });
+    e['turns-exit'].addEventListener('click',()=>{
+      if(document.fullscreenElement===lab)document.exitFullscreen().catch(()=>{});
+    });
+    document.addEventListener('fullscreenchange',()=>{
+      const full=document.fullscreenElement===lab;
+      active('turns-exit',full);cancelExchange();
+      (full?e['turns-exit']:e['turns-full']).focus({preventScroll:true});
+    });
+  }
   facts();mount();
 })();

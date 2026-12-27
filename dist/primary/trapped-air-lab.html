@@ -30,7 +30,7 @@
 <label for="ta-diameter">杯内直径 <small>cm</small></label><input id="ta-diameter" type="text" inputmode="decimal" value="5">
 <label for="ta-pressure">初始气压 <small>kPa</small></label><input id="ta-pressure" type="text" inputmode="decimal" value="101.325" aria-describedby="ta-pressure-scope">
 <label for="ta-exact-depth">杯口深度 <small>cm</small></label><input id="ta-exact-depth" type="text" inputmode="decimal" value="0">
-</div><p id="ta-pressure-scope" class="hint">改气压相当于重新扣杯，存气量会变。</p><div class="buttons"><button type="submit" id="ta-apply">应用条件</button></div></form>
+</div><p id="ta-pressure-scope" class="hint">改气压相当于重新扣杯，存气量会变。</p><div class="buttons"><button type="submit" id="ta-apply">应用条件</button><button type="button" id="ta-stock" hidden title="杯口在水面时选择虚拟备杯（内高×内径）">选备杯</button></div></form>
 <p id="ta-params-status" class="hint" role="status"></p><p id="ta-error" class="error" role="alert" hidden></p>
 </details>
 </aside>

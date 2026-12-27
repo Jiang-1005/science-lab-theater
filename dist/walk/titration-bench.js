@@ -4,11 +4,48 @@
  function build(T,parent,{source,core,dims}){
   const root=new T.Group(),anchor=new T.Object3D(),support=new T.Group();
   root.name='In-hall acid–base titration workbench';
-  const porcelain=new T.MeshStandardMaterial({color:0xc2c4b5,roughness:.53});
+  const porcelain=new T.MeshStandardMaterial({color:0xc2c4b5,roughness:.69,metalness:0});
   const steel=new T.MeshStandardMaterial({color:0x617879,roughness:.62,metalness:.18});
   const {width,depth,deck,scale}=dims,h=.083;
   function box(w,h0,d,mat,x,y,z){const o=new T.Mesh(new T.BoxGeometry(w,h0,d),mat);o.position.set(x,y,z);root.add(o);return o;}
-  box(width,h,depth,porcelain,0,deck-h/2,0).name='Titration worktop';
+  // One solid low-glare lab work surface. The calibrated support plane
+  // is still deck. Exposed edges ease into the original envelope;
+  // the shallow, continuous under-edge recess is an actual open groove,
+  // outside both steel supporting side panels, not an ink stripe.
+  const bottom=deck-h,profile=[
+   [.020,deck],[.012,deck-.003],[.005,deck-.010],[0,deck-.020],
+   [0,bottom+.013],[.004,bottom+.006],[.012,bottom+.002],[.019,bottom],
+   [.029,bottom],[.034,bottom+.004],[.038,bottom+.010],
+   [.043,bottom+.010],[.048,bottom+.004],[.052,bottom]
+  ],steps=8,loop=4*(steps+1),workP=[],workI=[];
+  for(const [inset,y] of profile){
+   const a=width*.5-inset,b=depth*.5-inset,r=.058-inset;
+   for(let side=0;side<4;side++){
+    const cx=side===0||side===3?a-r:-a+r,cz=side===0||side===1?b-r:-b+r;
+    for(let i=0;i<=steps;i++){
+     const t=side*Math.PI*.5+i*Math.PI/(2*steps);
+     workP.push(cx+r*Math.cos(t),y-(deck-h*.5),cz+r*Math.sin(t));
+    }
+   }
+  }
+  for(let k=0;k<profile.length-1;k++)for(let i=0;i<loop;i++){
+   const j=(i+1)%loop,a=k*loop+i,b=k*loop+j,c=(k+1)*loop+i,d=(k+1)*loop+j;
+   workI.push(a,b,c,b,d,c);
+  }
+  // Distinct planar face normals at the true uninterrupted bearing
+  // surfaces. Both caps join the same physical perimeter.
+  for(const k of [0,profile.length-1]){
+   const offset=workP.length/3;
+   for(let i=0;i<loop;i++){const j=3*(k*loop+i);workP.push(workP[j],workP[j+1],workP[j+2]);}
+   const center=workP.length/3;workP.push(0,profile[k][1]-(deck-h*.5),0);
+   for(let i=0;i<loop;i++){
+    const a=offset+i,b=offset+(i+1)%loop;
+    if(k===0)workI.push(center,b,a);else workI.push(center,a,b);
+   }
+  }
+  const workGeo=new T.BufferGeometry();workGeo.setAttribute('position',new T.Float32BufferAttribute(workP,3));
+  workGeo.setIndex(workI);workGeo.computeVertexNormals();workGeo.computeBoundingBox();workGeo.computeBoundingSphere();
+  const worktop=new T.Mesh(workGeo,porcelain);worktop.position.y=deck-h*.5;worktop.name='Titration worktop';root.add(worktop);
   for(const side of [-1,1])box(.09,deck-h,depth-.12,steel,side*(width/2-.11),(deck-h)/2,0);
   box(width-.29,.075,.075,steel,0,.40,-depth/2+.115);
   anchor.position.set(-.012,1.66,-.02);root.add(anchor,support);parent.add(root);

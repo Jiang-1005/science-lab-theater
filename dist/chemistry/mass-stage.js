@@ -676,7 +676,7 @@
       }
       return null;
     }
-    let width=1,height=1,dpr=0,dead=false,lastResult=null,lastRefKey='',submission=null;
+    let width=1,height=1,dpr=0,dead=false,lastResult=null,lastRefKey='',submission=null,ruleSubmission=null;
     function surfaceSize(){
       const b=canvas.getBoundingClientRect?.(),w=b?.width??canvas.clientWidth??canvas.width,
         h=b?.height??canvas.clientHeight??canvas.height;
@@ -875,7 +875,10 @@
           else framePoints.push(v);
         }
       });
-      return {base,board,boardMap,rows,carriage,grip,guides,stop,occluders,framePoints,scale:null,dim:null};
+      return {base,board,boardMap,rows,carriage,grip,guides,stop,occluders,framePoints,handle:body,handleGeometry:body.geometry,handleMaterial:body.material,handleIndex:body.geometry.index,
+        handlePosition:body.geometry.attributes.position,handleCount:body.geometry.index.count,
+        handleIndexVersion:body.geometry.index.version,handlePositionVersion:body.geometry.attributes.position.version,
+        handleFields:ruleFields.map(k=>body.material[k]),scale:null,dim:null};
     }
     function rulerPrint(scale){
       const im=rule.boardMap.image,c=im.getContext('2d'),ww=im.width,hh=im.height;
@@ -978,8 +981,138 @@
           retained:result?.retained??null,open:result?.open??null};
       }
     }
+    // The independent physical pairing handle needs its own completed
+    // primitive, not merely the shared frame counter used by other views.
+    // No renderer or GL prototype is patched; temporary methods belong only
+    // to this renderer and its current context.
+    const ruleMethodRetired=new WeakMap(),ruleFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
+    const sameRuleDescriptor=(a,b)=>a===b||!!(a&&b&&'value'in a&&'value'in b&&a.value===b.value&&
+      a.writable===b.writable&&a.enumerable===b.enumerable&&a.configurable===b.configurable);
+    function borrowRuleMethod(object,key,build){
+      try{
+        const own=()=>Object.getOwnPropertyDescriptor(object,key),retired=ruleMethodRetired.get(own()?.value);
+        if(retired&&!retired())return null;
+        const prior=own(),original=object[key];if(prior&&!('value'in prior)||typeof original!=='function')return null;
+        const watch=build(original),installed=prior?{...prior,value:watch}:{value:watch,writable:true,configurable:true,enumerable:false};
+        if(!Reflect.defineProperty(object,key,installed))return null;
+        const release=()=>{
+          try{
+            if(!sameRuleDescriptor(own(),installed)||object[key]!==watch)return false;
+            return (prior?Reflect.defineProperty(object,key,prior):Reflect.deleteProperty(object,key))&&
+              sameRuleDescriptor(own(),prior)&&object[key]===original;
+          }catch(_){return false;}
+        };
+        if(!sameRuleDescriptor(own(),installed)||object[key]!==watch){ruleMethodRetired.set(watch,release);return null;}
+        return {release(){if(release())return true;ruleMethodRetired.set(watch,release);return false;}};
+      }catch(_){return null;}
+    }
+    const ruleStats=()=>{
+      const r=renderer.info?.render;return r&&Number.isSafeInteger(r.frame)&&Number.isSafeInteger(r.calls)&&Number.isFinite(r.triangles)?
+        [r.frame,r.calls,r.triangles]:null;
+    };
+    const equalRuleStats=(a,b)=>!!(a&&b&&a.every((n,i)=>n===b[i]));
+    const mainRuleSurface=()=>renderer.getRenderTarget?.()===null&&!renderer.getScissorTest?.();
+    const ruleEye=f=>f.world.equals(camera.matrixWorld)&&f.lens.equals(camera.projectionMatrix)&&f.layers===camera.layers.mask;
+    function sameRuleHandle(f){
+      const n=rule?.handle,g=n?.geometry,m=n?.material;
+      if(!f||n!==f.n||g!==f.g||m!==f.m||g!==rule.handleGeometry||m!==rule.handleMaterial||g.index!==rule.handleIndex||g.attributes.position!==rule.handlePosition||
+         g.index?.count!==rule.handleCount||g.index?.version!==rule.handleIndexVersion||g.attributes.position?.version!==rule.handlePositionVersion||
+         !ruleFields.every((k,i)=>Object.is(m[k],rule.handleFields[i]))||
+         g.index!==f.index||g.attributes.position!==f.position||g.index?.version!==f.iv||g.attributes.position?.version!==f.pv||
+         g.index?.count!==f.count||g.drawRange.start!==0||g.drawRange.count<f.count||m.version!==f.mv||
+         !ruleFields.every((k,i)=>Object.is(m[k],f.fields[i]))||!m.visible||!m.colorWrite||!(m.opacity>0)||m.transparent||
+         !n.matrixWorld.equals(f.pose)||n.layers.mask!==f.objectLayers)return false;
+      for(let p=n;p;p=p.parent)if(!p.visible)return false;
+      return true;
+    }
+    function rulePrimitiveSurface(gl){
+      try{
+        const mask=gl.getParameter(gl.COLOR_WRITEMASK),vp=gl.getParameter(gl.VIEWPORT),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+        if(!mask||mask.length!==4||!Array.from(mask).every(v=>v===true)||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||
+           !vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==w||vp[3]!==h||!(w>0&&h>0))return false;
+        if(gl.isEnabled(gl.SCISSOR_TEST)){
+          const s=gl.getParameter(gl.SCISSOR_BOX);if(!s||s.length!==4||s[0]>0||s[1]>0||s[0]+s[2]<w||s[1]+s[3]<h)return false;
+        }
+        return true;
+      }catch(_){return false;}
+    }
+    function drawRuleHandle(q){
+      scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      const n=rule.handle,g=n.geometry,m=n.material,gl=renderer.getContext?.();
+      const f={q,n,g,m,index:g.index,position:g.attributes.position,iv:g.index?.version,pv:g.attributes.position?.version,
+        count:g.index?.count,mv:m.version,fields:ruleFields.map(k=>m[k]),pose:n.matrixWorld.clone(),objectLayers:n.layers.mask,
+        world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone(),layers:camera.layers.mask,
+        gl,buffer:[gl?.drawingBufferWidth,gl?.drawingBufferHeight],dpr:root.devicePixelRatio||1,frame:null};
+      if(!gl||!Number.isInteger(f.count)||f.count<3||f.count%3||!sameRuleHandle(f)||!mainRuleSurface()){
+        renderer.render(scene,camera);return null;
+      }
+      const hooks=[];let invalid=false,open=false,done=false,hold=null,proved=false,insideTarget=false;
+      const put=(object,key,make,target=hooks)=>{
+        const h=borrowRuleMethod(object,key,make);if(h)target.push(h);else invalid=true;
+      };
+      const restore=target=>{for(const h of target.slice().reverse())if(!h.release())invalid=true;};
+      const main=(owner,s,c)=>open&&!invalid&&owner===renderer&&s===scene&&c===camera&&
+        gl===renderer.getContext?.()&&gl.isContextLost?.()===false&&mainRuleSurface()&&ruleEye(f);
+      const complete=(gg,mm,group)=>gg===g&&mm===m&&group===null&&sameRuleHandle(f);
+      put(scene,'onBeforeRender',original=>function(owner,s,c,target){
+        const x=Reflect.apply(original,this,arguments);
+        if(this!==scene||owner!==renderer||s!==scene||c!==camera||target!==null||open||done||!ruleEye(f)||!mainRuleSurface())invalid=true;
+        open=true;return x;
+      });
+      put(scene,'onAfterRender',original=>function(owner,s,c){
+        if(this!==scene||!main(owner,s,c)||hold)invalid=true;
+        open=false;done=true;return Reflect.apply(original,this,arguments);
+      });
+      put(n,'onBeforeRender',original=>function(owner,s,c,gg,mm,group){
+        const x=Reflect.apply(original,this,arguments),entry=ruleStats();
+        if(this!==n||!main(owner,s,c)||!complete(gg,mm,group)||hold||proved||!entry)invalid=true;
+        else hold={entry,direct:null};
+        return x;
+      });
+      put(renderer,'renderBufferDirect',original=>function(c,s,gg,mm,mesh,group){
+        if(mesh!==n||insideTarget){if(insideTarget)invalid=true;return Reflect.apply(original,this,arguments);}
+        insideTarget=true;
+        const entry=ruleStats(),belongs=!!hold&&!hold.direct&&main(this,s,c)&&complete(gg,mm,group)&&equalRuleStats(hold.entry,entry);
+        let calls=0,finished=0,bad=false;const borrowed=[];
+        const names=['drawElements','drawArrays',...['drawElementsInstanced','drawArraysInstanced'].filter(k=>typeof gl[k]==='function')];
+        for(const name of names)put(gl,name,write=>function(...args){
+          calls++;
+          try{
+            const type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[g.index.array.BYTES_PER_ELEMENT];
+            if(!belongs||this!==gl||!main(renderer,s,c)||!complete(gg,mm,group)||!rulePrimitiveSurface(gl)||
+               name!=='drawElements'||args.length!==4||args[0]!==gl.TRIANGLES||args[1]!==f.count||
+               type===undefined||args[2]!==type||args[3]!==0)bad=true;
+          }catch(_){bad=true;}
+          const x=Reflect.apply(write,this,args);finished++;return x;
+        },borrowed);
+        try{return Reflect.apply(original,this,arguments);}
+        finally{
+          restore(borrowed);insideTarget=false;
+          const exit=ruleStats();
+          if(!belongs||bad||calls!==1||finished!==1||!main(this,s,c)||!complete(gg,mm,group)||!exit||
+             exit[0]!==entry[0]||exit[1]-entry[1]!==1||exit[2]-entry[2]!==f.count/3)invalid=true;
+          else hold.direct=exit;
+        }
+      });
+      put(n,'onAfterRender',original=>function(owner,s,c,gg,mm,group){
+        const okay=this===n&&main(owner,s,c)&&complete(gg,mm,group)&&hold?.direct&&equalRuleStats(hold.direct,ruleStats());
+        hold=null;const x=Reflect.apply(original,this,arguments);
+        if(!okay||!main(owner,s,c)||!complete(gg,mm,group)||proved)invalid=true;else proved=true;
+        return x;
+      });
+      try{renderer.render(scene,camera);}finally{restore(hooks);}
+      const stats=ruleStats();
+      if(!done||invalid||!proved||!stats||!ruleEye(f)||!sameRuleHandle(f)||!mainRuleSurface())return null;
+      f.frame=stats[0];return f;
+    }
+    function hasRulePresented(q){
+      const f=ruleSubmission,gl=renderer.getContext?.();
+      return !!(ruleOn&&q?.maxExtent>0&&f?.q===q&&hasPresented(q)&&ruleEye(f)&&sameRuleHandle(f)&&mainRuleSurface()&&
+        f.gl===gl&&gl?.isContextLost?.()===false&&f.frame===renderer.info?.render?.frame&&
+        f.buffer[0]===gl.drawingBufferWidth&&f.buffer[1]===gl.drawingBufferHeight&&f.dpr===(root.devicePixelRatio||1));
+    }
     function render(o={}){
-      submission=null;
+      submission=null;ruleSubmission=null;
       if(dead||renderer.getContext?.()?.isContextLost?.())return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -996,7 +1129,7 @@
         node.caps.renderOrder=above?8:4;
       }
       const before=renderer.info?.render?.frame;
-      renderer.render(scene,camera);
+      if(ruleOn&&result?.maxExtent>0)ruleSubmission=drawRuleHandle(result);else renderer.render(scene,camera);
       if(renderer.getContext?.()?.isContextLost?.())return false;
       const after=renderer.info?.render?.frame,size=surfaceSize();
       // A silent render return is not a submitted observation. Keep the 3D
@@ -1087,7 +1220,7 @@
       dead=true;own.forEach(x=>x.dispose());own.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original||'';
     }
-    return Object.freeze({render,hasPresented,balanceAt,zeroKeyAt,setZeroKeyPressed,ruleDragAt,destroy});
+    return Object.freeze({render,hasPresented,hasRulePresented,balanceAt,zeroKeyAt,setZeroKeyPressed,ruleDragAt,destroy});
   }
   return Object.freeze({create,createApparatus,amountRange:fullScale});
 });

@@ -238,13 +238,43 @@
       tab.rotation.z=i*TAU/3;
     }
     frameFront.userData.fixedFrame=true;
+    // These original narrow metal guards are solid rods, not hollow
+    // tubes. Close their existing end rings in place with flat metal
+    // faces: no extra radius, axial length or new object above the cone.
+    function closeGuardEnds(g) {
+      const p=g.attributes.position,n=g.attributes.normal,uv=g.attributes.uv,
+        positions=Array.from(p.array),normals=Array.from(n.array),
+        tex=Array.from(uv.array),indices=Array.from(g.index.array),
+        {tubularSegments:N,radialSegments:S}=g.parameters;
+      for(const [i,sign] of [[0,-1],[N,1]]) {
+        const rim=Array.from({length:S},(_,j)=>v().fromBufferAttribute(p,i*(S+1)+j)),center=v(0,0,0),
+          normal=g.tangents[i].clone().multiplyScalar(sign),base=positions.length/3;
+        for(const q of rim)center.add(q);center.multiplyScalar(1/S);
+        positions.push(...center.toArray());normals.push(...normal.toArray());tex.push(.5,.5);
+        for(let j=0;j<S;j++) {
+          positions.push(...rim[j].toArray());normals.push(...normal.toArray());
+          tex.push(.5+.5*Math.cos(j*TAU/S),.5+.5*Math.sin(j*TAU/S));
+        }
+        for(let j=0;j<S;j++) {
+          const k=(j+1)%S,a=base+1+j,b=base+1+k;
+          if(rim[j].clone().sub(center).cross(rim[k].clone().sub(center)).dot(normal)>0)
+            indices.push(base,a,b);
+          else indices.push(base,b,a);
+        }
+      }
+      g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      g.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+      g.setAttribute('uv',new T.Float32BufferAttribute(tex,2));
+      g.setIndex(indices);
+    }
     for(let i=0;i<6;i++){
       const t=i*TAU/6+Math.PI/6;
       // From the rear these are a cast basket with open vents, not a can.
       trace('sound-wave-open-basket-spoke-'+i,driver,[polar(1.124,t,.375),polar(1.105,t,.245),
         polar(.965,t,.045),polar(.688,t,-.195),polar(.423,t,-.265)],.061,frameMat,24);
-      trace('sound-wave-front-grille-guard-'+i,driver,[polar(1.093,t,.545),polar(.993,t+.006,.573),
+      const guard=trace('sound-wave-front-grille-guard-'+i,driver,[polar(1.093,t,.545),polar(.993,t+.006,.573),
         polar(.890,t+.024,.579),polar(.743,t+.059,.552)],.021,satin,13);
+      closeGuardEnds(guard.geometry);
       const [x,y]=polar(1.144,t,.47);
       bolt('sound-wave-screw-'+i,driver,.034,x,y,.454);
     }

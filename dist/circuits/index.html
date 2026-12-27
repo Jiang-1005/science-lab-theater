@@ -1,84 +1,85 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>电流从哪里走？｜直流电路实验台</title>
-<link rel="stylesheet" href="./style.css">
-<link rel="stylesheet" href="./circuit-workbench-3d.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>自由搭建｜直流电路实验台</title>
+<link rel="stylesheet" href="./free.css">
 </head>
 <body>
-<header class="mast">
-  <a href="../index.html" class="back" aria-label="返回教具总览">← 教具总览</a>
-  <div class="brand"><span class="mark" aria-hidden="true">⎓</span><div><div class="small">物理实验　/　直流电路</div><h1>电流从哪里走？</h1></div></div>
-</header>
 <main>
-<section class="sheet" aria-label="电路实验台">
-  <div class="rail">
-    <nav aria-label="电路范例"><button type="button" data-preset="series">串联</button><button type="button" data-preset="parallel">并联</button><button type="button" data-preset="bridge">电桥</button><button type="button" data-preset="blank">从空白接</button></nav>
-    <button type="button" id="reset" class="reset">↺ 重置</button>
-  </div>
-  <div class="workarea">
-  <div class="stage" id="stage">
-    <div class="board-top"><div><span class="badge"><i></i> 节点实时求解</span><h2 id="mode-title">串联：只有一条路</h2></div>
-    <div id="gauges" class="gauges" aria-live="polite" aria-label="第一个电源实时读数"></div></div>
-    <div id="circuit-view-switch" role="group" aria-label="画布视图" hidden>
-      <button type="button" data-circuit-view="physical" aria-pressed="false">实物</button>
-      <button type="button" data-circuit-view="diagram" aria-pressed="true">原理图</button>
+  <header>
+    <a class="back" href="../index.html" aria-label="返回教具总览" title="返回教具总览"><svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7M8 12h12"/></svg></a>
+    <h1>直流电路 <span>自由搭建</span></h1>
+    <nav aria-label="电路工具">
+      <button id="undo" disabled><svg viewBox="0 0 24 24"><path d="M4 4v7h7M4 11l4-4a8 8 0 1 1-1 11"/></svg>撤销</button>
+      <button id="clear" disabled>清空</button>
+      <button id="menu" aria-expanded="false" aria-controls="examples">示例<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      <section id="examples" hidden aria-label="示例和高级选项">
+        <strong>载入后可继续改接</strong>
+        <button data-preset="series">串联　<span>两只电阻</span></button>
+        <button data-preset="parallel">并联　<span>两条支路</span></button>
+        <button data-preset="bridge">电桥　<span>平衡与失衡</span></button>
+        <a href="./node-editor.html" target="_blank" rel="noopener">原节点编辑台与原理图 ↗</a>
+        <button id="help">接线方法与模型范围</button>
+      </section>
+    </nav>
+  </header>
+  <section class="bench" aria-label="自由搭建三维工作台">
+    <div class="bar">
+      <output id="status" role="status" aria-live="polite"></output>
+      <button id="readings" aria-haspopup="dialog" aria-label="查看所有元件与导线读数"><span id="electrical"></span><b>读数 <span>›</span></b></button>
     </div>
-    <div class="canvas">
-      <div id="circuit-3d" hidden>
-        <canvas id="circuit-physical-canvas" tabindex="0" aria-label="三维直流电路。点元件选择，点拨杆开合；拖空白转动，捏合缩放。可用方向键转动，Home 复位。"></canvas>
+    <div id="field">
+      <canvas id="circuit-physical-canvas" tabindex="0" aria-label="三维电路台。点空位放置器材，点两个接线柱连接。拖动器材移动，拖空白旋转，双指缩放。"></canvas>
+      <div id="view-controls" role="group" aria-label="视角">
+        <button type="button" id="top" aria-label="俯视" title="俯视"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M12 5v14M4 12h16"/></svg></button>
+        <button type="button" id="home" aria-label="复位视角" title="复位视角"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
       </div>
-      <svg id="board" viewBox="0 0 920 480" aria-label="直流电路原理图。点拨杆开合，节点可拖动；也可用电路编辑台操作开关与接线。" tabindex="0" role="img">
-        <defs>
-          <radialGradient id="pinG" cx="35%" cy="28%" r="78%"><stop offset="0" stop-color="#e1fff0"/><stop offset=".45" stop-color="#86f0c4"/><stop offset="1" stop-color="#278f85"/></radialGradient>
-          <linearGradient id="chipG" x1="0%" x2="100%" y1="0%" y2="100%"><stop stop-color="#e9fcf4" stop-opacity=".22"/><stop offset="1" stop-color="#88abbd" stop-opacity=".05"/></linearGradient>
-        </defs>
-        <g id="schematic"></g>
-      </svg>
+      <div id="error" hidden><b>三维画面暂不可用</b><a href="./node-editor.html">打开原理图接线</a></div>
     </div>
-    <div class="board-foot"><output id="hint">拖动圆点调整布局。点击元件可修改读数或接线。</output><span>箭头表示约定电流方向</span></div>
-    <div class="diagnostic" id="diagnostic" hidden></div>
-  </div>
-  <aside class="console" aria-label="电路编辑">
-    <section class="inspect">
-      <div class="tag">编辑台</div>
-      <h2 id="inspect-title">观察与接线</h2>
-      <div id="inspector"></div>
-    </section>
-    <section class="toolbox" aria-label="新建元件">
-      <div class="tag">加元件</div>
-      <div class="tools"><button type="button" id="add-node">＋节点</button><button type="button" data-add="W">＋导线</button><button type="button" data-add="R">＋电阻</button><button type="button" data-add="S">＋开关</button><button type="button" data-add="E">＋电源</button></div>
-      <div id="connect" hidden>
-        <p id="connectLabel"></p>
-        <div class="formrow"><label>起点 <select id="connect-a"></select></label><label>终点 <select id="connect-b"></select></label></div>
-        <div class="actions"><button type="button" id="make" class="emphasis">接上</button><button type="button" id="cancel">取消</button></div>
+    <div id="desk">
+      <div class="working">
+        <output id="hint" aria-live="polite"></output>
+        <button id="cancel" hidden>取消</button>
+        <div id="controls" hidden>
+          <form id="adjust"><label><span id="input-name"></span><input id="value" type="number" required step="any" inputmode="decimal"></label><span id="unit"></span><button type="submit">设定</button></form>
+          <button id="switch"></button><button id="move">移动</button><button id="replace">替换</button><button id="remove"></button>
+        </div>
       </div>
-    </section>
-  </aside>
-  </div>
-  <div class="closer">
-    <details class="challenge">
-      <summary>试一试</summary>
-      <h2 id="question"></h2>
-      <div id="guesses" class="actions"></div>
-      <div id="feedback" aria-live="polite"></div>
-    </details>
-    <details class="readout">
-      <summary>全部节点电压、支路读数</summary>
-      <p>节点电压以标有地符号的节点为 0 V（仅作计算参考）。元件电压与电流按 A 端 → B 端记录，负号表示方向相反。</p>
-      <div id="table"></div>
-    </details>
-  </div>
-</section>
+      <div class="rack" role="group" aria-label="元件架">
+        <button data-tool="E"><svg viewBox="0 0 40 26"><rect x="6" y="6" width="27" height="16" rx="3"/><path d="M12 6V3h4v3m8 0V3h4v3M17 14h-6m3-3v6m9-3h5"/></svg>电池</button>
+        <button data-tool="W"><svg viewBox="0 0 40 26"><path d="M7 17v-5C7 1 20 1 20 12v3c0 9 13 9 13 0V9"/><rect x="5" y="16" width="4" height="6" rx="1"/><rect x="31" y="3" width="4" height="6" rx="1"/></svg>导线</button>
+        <button data-tool="R"><svg viewBox="0 0 40 26"><path d="M2 13h7m22 0h7"/><rect x="9" y="7" width="22" height="12" rx="4"/><path d="M14 8v10m4-10v10m7-10v10"/></svg>电阻</button>
+        <button data-tool="L"><svg viewBox="0 0 40 26"><path d="M16 18c0-3-4-4-4-8a8 8 0 0 1 16 0c0 4-4 5-4 8zm1 3h6m-5 3h4M17 9l3 3 3-3m-3 3v6"/></svg>灯泡</button>
+        <button data-tool="S"><svg viewBox="0 0 40 26"><path d="M3 19h6m22 0h6M12 17 28 6"/><circle cx="11" cy="19" r="2.4"/><circle cx="29" cy="19" r="2.4"/></svg>开关</button>
+        <button data-tool="A"><svg viewBox="0 0 40 26"><path d="M3 13h6m22 0h6"/><circle cx="20" cy="13" r="10.6"/><path d="m16 18 4-10 4 10m-6-3h4"/></svg>电流表</button>
+        <button data-tool="V"><svg viewBox="0 0 40 26"><path d="M3 13h6m22 0h6"/><circle cx="20" cy="13" r="10.6"/><path d="m16 8 4 10 4-10"/></svg>电压表</button>
+      </div>
+    </div>
+  </section>
 </main>
-<footer>只模拟稳态直流理想电路：导线和闭合开关 0 Ω，开路断开。真实电源会限流、发热或损坏，请勿用这页指导实物接线；没有电容、电感或交流。</footer>
+<dialog id="read-dialog" aria-labelledby="read-title">
+  <div class="heading"><h2 id="read-title">实时读数</h2><button data-close>关闭</button></div>
+  <p>点行选中器材。按 A → B 计算，红柱为 A 端。负电流表示反向，负功率表示输出。</p>
+  <div id="rows"></div>
+</dialog>
+<dialog id="info" aria-labelledby="info-title">
+  <div class="heading"><h2 id="info-title">搭建与测量</h2><button data-close>关闭</button></div>
+  <p><b>放器材</b>　先点元件，再点空位。也能从架上拖放。点器材可改参数、移动或删除。选“替换”再点新器材，两端接线保留，采用新器材的默认参数。拖动空处旋转，滚轮或双指缩放。</p>
+  <p><b>接线</b>　依次点两个接线柱，或从一端拖到另一端。一个柱可接多根线。交叉处绝缘。箭头沿约定电流方向。点线或在读数表中选线可拆线。</p>
+  <p><b>测量</b>　电流表串联，电压表并联，红柱接高电位。短接理想电源会使该网络无解，先拆线或断开开关。显示 — 代表未定，绝对值低于 10⁻¹² 的非零读数显示为 ≈0。</p>
+  <p><b>模型范围</b>　理想稳态直流。电池 0.5–24 V，电阻和定阻灯泡 1–1,000,000 Ω。灯丝亮度按功率示意。导线、闭合开关和电流表为零电阻，电压表内阻无限大。台面最多 20 件器材、48 根导线。</p>
+  <p>仅供虚拟演示。真实器材有电流与功率上限，严禁实物短接电池。</p>
+</dialog>
+<noscript>请启用 JavaScript 来搭建电路。</noscript>
 <script src="../exhibits/vendor/three.min.js"></script>
-<script src="../fluids/buoyancy-orbit.js"></script>
 <script src="./circuit-model-passives.js"></script>
 <script src="./circuit-model-power.js"></script>
 <script src="./circuit-model-switch.js"></script>
-<script src="./circuit-physical.js"></script>
 <script src="./circuit.js"></script>
+<script src="./free-core.js"></script>
+<script src="./free-stage.js"></script>
+<script src="./free-page.js"></script>
 </body>
 </html>

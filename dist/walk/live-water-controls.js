@@ -52,7 +52,7 @@
     };
     const toggle=make('开始','toggle','开始水位对照');
     make('＋1 秒','step','前进一秒');make('扰动','perturb',withDuration?'看两槽扰动时刻':'对两槽同时施加扰动');make('复位','reset',withDuration?'回到零秒，保留定时开泵时长':'重置水位对照');
-    let readerButton=null,readerAvailable=false,readerNear=false;
+    let readerButton=null,readerAvailable=false,readerNear=false,faultSelect=null,faultReady=false;
     let save=null,extra=null,probe=null,review=null,history=null,historyCount=null,clear=null,back=null,pickA=null,pickB=null,viewA=null,viewB=null;
     if(withRecords){
       el.className+=' live-water-with-records';
@@ -65,7 +65,15 @@
         readerButton=doc.createElement('button');readerButton.type='button';readerButton.className='live-water-probe-reader';readerButton.disabled=true;
         readerButton.setAttribute('aria-label','近看闭环探头控制箱');readerButton.setAttribute('aria-pressed','false');
         readerButton.append(probe);readerButton.addEventListener('click',()=>{if(!el.hidden&&!historyOpen&&!readerButton.disabled)onAction('water-read-probe');});
-        extra.append(readerButton,review);
+        faultSelect=doc.createElement('select');faultSelect.className='live-water-fault-select';faultSelect.hidden=true;faultSelect.disabled=true;
+        faultSelect.setAttribute('aria-label','探头模拟条件（仅零秒暂停时设置）');
+        for(const [value,label] of [['normal','探头正常'],['8','8秒模拟断线']]){const o=doc.createElement('option');o.value=value;o.textContent=label;faultSelect.append(o);}
+        faultSelect.addEventListener('change',()=>{
+          if(!el.hidden&&!historyOpen&&readerNear&&faultReady&&!faultSelect.hidden&&!faultSelect.disabled&&
+             currentState?.t===0&&!currentState.running&&['normal','8'].includes(faultSelect.value))onAction('sensor-fault',faultSelect.value);
+          faultSelect.value=currentState?.faultAt===8?'8':'normal';
+        });
+        extra.append(readerButton,faultSelect,review);
       }else extra.append(probe,review);
       history=doc.createElement('div');history.className='live-water-record-history';history.hidden=true;history.setAttribute('aria-label','双水箱模型记录对照，非实测');
       const heading=doc.createElement('div');heading.className='live-water-history-heading';
@@ -82,7 +90,8 @@
       const note=doc.createElement('small');note.textContent='原模型估算，非实测。探头保留最后采样；条件不同不能直接归因于反馈。';history.append(note);
     }
     el.append(readings,buttons);if(extra)el.append(extra,history);parent.append(el);
-    const choicesApplied=()=>!!currentState&&(!durationSelect||durationSelect.value===String(currentState.duration))&&(!targetSelect||targetSelect.value===String(currentState.target));
+    const choicesApplied=()=>!!currentState&&(!durationSelect||durationSelect.value===String(currentState.duration))&&(!targetSelect||targetSelect.value===String(currentState.target))&&
+      (!faultSelect||faultSelect.value===(currentState.faultAt===8?'8':'normal'));
     function reflectRecord(){
       if(!save)return;
       const count=recordStatus?.rows?.length??0,same=recordState===currentState,ready=!!(same&&recordStatus?.ready&&choicesApplied());
@@ -93,7 +102,13 @@
       const sample=ready?recordStatus.solution?.groups?.feedback?.sensor:null;
       const live=sample?.status==='connected'?'探头 '+fmt(sample.height,'cm')+' · '+fmt(sample.sampledAt,'s')+' 采样':
         sample?.status==='disconnected'?'探头无读数，不是零水位':'探头待画面';
-      setText(probe,readerNear?'返回双水箱':live);probe.setAttribute('title',sample?.status==='connected'?'闭环探头最后采样 '+sample.height+' cm，采样 '+sample.sampledAt+' s；不是当前液面':live);
+      const planned=currentState?.faultAt===8&&currentState.t<8?' · 8秒模拟断线':'';
+      setText(probe,readerNear?'返回双水箱':live+planned);probe.setAttribute('title',(sample?.status==='connected'?'闭环探头最后采样 '+sample.height+' cm，采样 '+sample.sampledAt+' s；不是当前液面':live)+planned);
+      if(faultSelect){
+        const visible=!el.hidden&&!historyOpen&&readerNear&&faultReady&&currentState?.t===0&&!currentState.running;
+        faultSelect.hidden=faultSelect.disabled=!visible;
+        const v=currentState?.faultAt===8?'8':'normal';if(faultSelect.value!==v)faultSelect.value=v;
+      }
       if(readerButton){
         readerButton.disabled=el.hidden||historyOpen||(!readerAvailable&&!readerNear);
         readerButton.setAttribute('aria-pressed',String(readerNear));
@@ -114,7 +129,7 @@
         const r=rows.find(x=>String(x.id)===sel.value);if(!r){setText(out,'暂无记录');return;}
         const e=r.entry,q=r.solution,s=e.feedback.sensor;
         const sample=s?.status==='connected'?'探头 '+s.height+' cm（'+s.sampledAt+' s 采样）':'探头无读数，不是0 cm';
-        setText(out,'时刻 '+e.time+' s\n定时 '+q.paramsExact.openDuration+' s · 目标 '+q.paramsExact.target+' cm\n定时槽 '+e.open.height+' cm（'+cmd[e.open.command]+'）\n反馈槽 '+e.feedback.height+' cm（'+cmd[e.feedback.command]+'）\n'+sample+'\n固定模型：'+q.paramsExact.disturbanceTime+' s 外扰，设定'+q.paramsExact.disturbanceDepth+' cm；'+(q.params.sensorFaultAt===null?'未设断线':'已设断线'));
+        setText(out,'时刻 '+e.time+' s\n定时 '+q.paramsExact.openDuration+' s · 目标 '+q.paramsExact.target+' cm\n定时槽 '+e.open.height+' cm（'+cmd[e.open.command]+'）\n反馈槽 '+e.feedback.height+' cm（'+cmd[e.feedback.command]+'）\n'+sample+'\n固定模型：'+q.paramsExact.disturbanceTime+' s 外扰，设定'+q.paramsExact.disturbanceDepth+' cm；'+(q.params.sensorFaultAt===null?'未设断线':'设 '+q.paramsExact.sensorFaultAt+' s模拟断线'));
       }
       display(pickA,viewA);display(pickB,viewB);
     }
@@ -159,7 +174,7 @@
       reflectRecord();
     }
     function setVisible(value) { el.hidden=!value;if(!value&&history){historyOpen=false;clearArmed=false;history.hidden=true;readings.hidden=false;buttons.hidden=false;extra.hidden=false;}reflectRecord(); }
-    return {element:el,update,setVisible,...(readerButton&&{setSampleReader(available,near){readerAvailable=!!available;readerNear=!!near;reflectRecord();}}),...(save&&{recordHistoryOpen:()=>historyOpen&&!el.hidden,recordInputsApplied:()=>!historyOpen&&!el.hidden&&choicesApplied(),setRecordStatus(status,state){recordStatus=status;recordState=state;reflectRecord();if(historyOpen)refreshHistory(false);}})};
+    return {element:el,update,setVisible,...(readerButton&&{setSampleReader(available,near,canFault=false){readerAvailable=!!available;readerNear=!!near;faultReady=!!canFault;reflectRecord();}}),...(save&&{recordHistoryOpen:()=>historyOpen&&!el.hidden,recordInputsApplied:()=>!historyOpen&&!el.hidden&&choicesApplied(),setRecordStatus(status,state){recordStatus=status;recordState=state;reflectRecord();if(historyOpen)refreshHistory(false);}})};
   }
   const api=Object.freeze({build});
   if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceLiveWaterControls=api;

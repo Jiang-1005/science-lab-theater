@@ -150,7 +150,7 @@ paper.addEventListener('pointerdown',e=>{
  if(mode!=='coefficients')return;
  const grip=paper.contains(e.target)&&e.target?.closest?.('[data-intercept-grip]');
  if(grip){
-  if(!visiblePage()||lastDrawn!==current||!Number.isFinite(e.pointerId)||e.isPrimary!==true||
+  if(!visiblePage()||lastDrawn!==current||![e.pointerId,e.timeStamp,e.clientX,e.clientY].every(Number.isFinite)||e.isPrimary!==true||
    !['mouse','pen','touch'].includes(e.pointerType)||((e.pointerType==='mouse'||e.pointerType==='pen')&&e.buttons!==1))return;
   const p=paperPoint(e,true),group=grip.closest?.('[data-intercept-point]');
   if(!p||!group||Number(group.getAttribute('data-world-y'))!==current.b.value||Number(group.getAttribute('data-world-x'))!==0)return;
@@ -164,7 +164,7 @@ paper.addEventListener('pointerdown',e=>{
   }else return;
   try{paper.setPointerCapture(e.pointerId);if(paper.hasPointerCapture?.(e.pointerId)!==true)return;}catch(_){return;}
   const z=selected.coefficients;
-  pointDrag={intercept:true,gripKind:kind,id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,origin:p,
+  pointDrag={intercept:true,gripKind:kind,id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,started:e.timeStamp,origin:p,
    x:e.clientX,y:e.clientY,slop:e.pointerType==='touch'?8:4,engaged:false,
    original:current.b.value,inputB:z.b,k:z.k,probeX:z.x,reference,current};
   e.preventDefault();return;
@@ -188,21 +188,24 @@ function dragPoint(e,ending=false){
   // No authority after an external edit or a missing draw. Our own
   // queued frame may still be pending while a single valid drag moves.
   if(h.current!==current||h.reference!==reference||z.k!==h.k||z.x!==h.probeX||!lastDrawn){retirePointDrag();return;}
-  if(e.isPrimary!==true||e.pointerType!==h.kind||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY)){retirePointDrag();return;}
+  if(e.isPrimary!==true||e.pointerType!==h.kind||
+     ![e.clientX,e.clientY,e.timeStamp].every(Number.isFinite)||
+     (mouse&&(ending?e.button!==0||e.buttons!==0:e.buttons!==1))){retirePointDrag();return;}
   let samples=[];try{samples=e.getCoalescedEvents?.()??[];}catch(_){retirePointDrag();return;}
   if(!Array.isArray(samples)){retirePointDrag();return;}
-  let stamp=h.stamp;
+  // Keep valid repeated history from this original drag, but never let a
+  // delayed outer packet undo a newer applied b or reacquire another press.
+  let tail=h.started;
   for(const sample of samples){
    if(!sample||sample.pointerId!==h.id||sample.pointerType!==h.kind||sample.isPrimary!==true||
-      !Number.isFinite(sample.clientX)||!Number.isFinite(sample.clientY)||!Number.isFinite(sample.timeStamp)||
-      (mouse&&sample.buttons!==1)||
-      (Number.isFinite(stamp)&&sample.timeStamp<stamp)||
-      (Number.isFinite(e.timeStamp)&&sample.timeStamp>e.timeStamp)){
+      ![sample.clientX,sample.clientY,sample.timeStamp].every(Number.isFinite)||
+      (mouse&&sample.buttons!==1)||sample.timeStamp<tail||sample.timeStamp>e.timeStamp){
     retirePointDrag();return;
    }
-   if(Number.isFinite(sample.timeStamp))stamp=sample.timeStamp;
+   tail=sample.timeStamp;
   }
   const p=paperPoint(e,true);if(!p||!samePose(h.origin.pose,p.pose)){retirePointDrag();return;}
+  h.stamp=e.timeStamp;
   if(!h.engaged&&Math.abs(e.clientY-h.y)<h.slop)return;
   h.engaged=true;
   const tick=v=>Math.max(-24,Math.min(24,Math.round(v*4))),next=tick(h.original+p.realY-h.origin.realY);

@@ -103,14 +103,14 @@ function build(T,tableRoot,{core,paintSlotFor=null,makeCanvas=()=>g.document.cre
  const bars=new T.Group();bars.name='actual movable colored fraction strips';active.add(bars);
  const preview=new T.Group();preview.name='uncommitted fraction placement';preview.visible=false;active.add(preview);
  let current=null,lastBoard=null,lastLayout=null,lastEpoch=null,ghost=null,previewId=null;
- function darkInk(text,{maxWidth=238,maxHeight=112,cache=true}={}){
-   const key=[text,maxWidth,maxHeight].join('|');
+ function darkInk(text,{maxWidth=238,maxHeight=112,cache=true,textureWidth=256}={}){
+   const key=[text,maxWidth,maxHeight].join('|')+(textureWidth===256?'':'|'+textureWidth);
    if(cache&&inkCache.has(key))return inkCache.get(key);
-   const cv=makeCanvas();cv.width=256;cv.height=128;const ctx=cv.getContext?.('2d');if(!ctx)return null;
-   ctx.clearRect(0,0,256,128);ctx.fillStyle='#203b33';ctx.font='700 128px system-ui,sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';
+   const cv=makeCanvas();cv.width=textureWidth;cv.height=128;const ctx=cv.getContext?.('2d');if(!ctx)return null;
+   ctx.clearRect(0,0,textureWidth,128);ctx.fillStyle='#203b33';ctx.font='700 128px system-ui,sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';
    const t=ctx.measureText(text),h=t.actualBoundingBoxAscent+t.actualBoundingBoxDescent,w=t.actualBoundingBoxLeft+t.actualBoundingBoxRight;
-   if(Number.isFinite(h)&&h>0&&Number.isFinite(w)&&w>0){const s=Math.min(maxHeight/h,maxWidth/w);ctx.save();ctx.translate(128,64);ctx.scale(s,s);ctx.fillText(text,-(t.actualBoundingBoxRight-t.actualBoundingBoxLeft)/2,(t.actualBoundingBoxAscent-t.actualBoundingBoxDescent)/2);ctx.restore();}
-   else{ctx.font='700 90px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,128,64);}
+   if(Number.isFinite(h)&&h>0&&Number.isFinite(w)&&w>0){const s=Math.min(maxHeight/h,maxWidth/w);ctx.save();ctx.translate(textureWidth/2,64);ctx.scale(s,s);ctx.fillText(text,-(t.actualBoundingBoxRight-t.actualBoundingBoxLeft)/2,(t.actualBoundingBoxAscent-t.actualBoundingBoxDescent)/2);ctx.restore();}
+   else{ctx.font='700 90px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,textureWidth/2,64);}
    const tx=new T.CanvasTexture(cv);tx.colorSpace=T.SRGBColorSpace;textures.add(tx);
    const result=mat(new T.MeshBasicMaterial({map:tx,transparent:true,alphaTest:.35,depthWrite:false}));
    if(cache)inkCache.set(key,result);return result;
@@ -138,8 +138,15 @@ function build(T,tableRoot,{core,paintSlotFor=null,makeCanvas=()=>g.document.cre
    // right, leaving a distinct left ID area; both real ink footprints
    // remain on the flat face. Longer bars retain their exact old marks.
    const single=p.length===1;
-   const ink=print(group,'actual strip length ink '+p.id,String(p.length),Math.min(.064,p.length*U-.007),.041,single?.014:0,0,PIECE_D/2+.00015);
-   const idInk=print(group,'actual strip id ink '+p.id,p.id.toUpperCase(),single?.034:.047,.019,single?-.017:-p.length*U/2+.029,single?0:-.003,PIECE_D/2+.00015,{maxWidth:224,maxHeight:102,cache:false});
+   // A long strip's same printed length uses more of its real flat face.
+   const long=p.length>=13;
+   const ink=print(group,'actual strip length ink '+p.id,String(p.length),Math.min(.064,p.length*U-.007),long?.0412:.041,single?.014:0,0,PIECE_D/2+.00015,long?{maxHeight:126}:undefined);
+   // A full-length observation must distinguish repeated-color long bars.
+   // Enlarge only their existing serial ink inside its original left zone.
+   // Keep the central mathematical length and every physical strip edge.
+   const idInk=print(group,'actual strip id ink '+p.id,p.id.toUpperCase(),long?.100:single?.034:.047,long?.0412:.019,
+     long?-p.length*U/2+.057:single?-.017:-p.length*U/2+.029,long||single?0:-.003,PIECE_D/2+.00015,
+     long?{maxWidth:370,maxHeight:126,textureWidth:384,cache:false}:{maxWidth:224,maxHeight:102,cache:false});
    return {group,body,ink,idInk,paint,slot,length:p.length};
  }
  function disposePiece(entry){
@@ -367,6 +374,48 @@ function build(T,tableRoot,{core,paintSlotFor=null,makeCanvas=()=>g.document.cre
    ghost.position.set(left+p.length*U/2,Math.max(by+z.bottom+.035,Math.min(by+z.top-.082,target.local?.y??by+z.firstY)),FRONT+PIECE_D/2+.0008);
    preview.visible=true;previewId=p.id;return true;
  }
+
+ // Fit the actual selected long strip, not a different model or an
+ // invented full-width ruler. Include its two real endpoint tick meshes
+ // and the nearest existing numeric scale ink when it is on a whole.
+ const visibleInkBounds=new WeakMap();
+ // The transparent borders of the existing ink planes aren't real marks.
+ // Include every nonzero-alpha texel plus one texel of filter margin.
+ function printBounds(o,b){
+   const image=o.material?.map?.image;
+   if(!o.material?.transparent||!image?.getContext||!image.width||!image.height)return b;
+   let rect=visibleInkBounds.get(image);
+   if(!rect){
+     try{
+       const {width:w,height:h}=image,p=image.getContext('2d').getImageData(0,0,w,h).data;
+       let x0=w,y0=h,x1=-1,y1=-1;
+       for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(p[(y*w+x)*4+3]){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}
+       if(x1<x0||y1<y0)return b;
+       rect=[Math.max(0,x0-1)/w,Math.max(0,y0-1)/h,Math.min(w,x1+2)/w,Math.min(h,y1+2)/h];
+       visibleInkBounds.set(image,rect);
+     }catch{return b;}
+   }
+   const w=b.max.x-b.min.x,h=b.max.y-b.min.y;
+   return new T.Box3(V(b.min.x+rect[0]*w,b.max.y-rect[3]*h,b.min.z),V(b.min.x+rect[2]*w,b.max.y-rect[1]*h,b.max.z));
+ }
+ function fullSelectedPoints(f){
+   const entry=pieceMap.get(f.id);if(!entry?.body?.visible||!entry.group.visible)return null;
+   active.updateWorldMatrix(true,true);
+   const nodes=[entry.body,entry.ink,entry.idInk].filter(Boolean);
+   if(rails.includes(f.track)){
+     const k=f.track,z=lastLayout.zones[k],ends=[f.start,f.start+f.length];if(!z||ends.some(i=>!Number.isSafeInteger(i)||i<0||i>z.whole))return null;
+     for(const i of ends){const tick=hardware.getObjectByName('whole ruler '+k+' tick '+i);if(!tick?.isMesh)return null;nodes.push(tick);}
+     const numerals=new Set(ends.flatMap(i=>[Math.floor(i/2)*2,Math.min(z.whole,Math.ceil(i/2)*2)]));
+     for(const i of numerals){const ink=hardware.getObjectByName('whole ruler '+k+' scale ink '+i);if(ink?.isMesh)nodes.push(ink);}
+   }
+   const points=[];for(const o of nodes){if(!o.visible||!o.geometry)return null;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+     let b=o.geometry.boundingBox;if(!b||b.isEmpty())return null;
+     if(f.length>=13)b=printBounds(o,b);
+     for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z])points.push(o.localToWorld(V(x,y,z)));
+   }
+   return points.length?points:null;
+ }
+
  // The teaching eye stays at the original Walker position. A separate
  // board-normal camera preserves equal projected lengths across A/B.
  // Detail uses a fixed 4-cell narrow / 6-cell wide physical window:
@@ -376,7 +425,13 @@ function build(T,tableRoot,{core,paintSlotFor=null,makeCanvas=()=>g.document.cre
    const slots=width<680?[9,54,width-9,height-118]:[16,55,width-320,height-22];
    if(slots[2]-slots[0]<=50||slots[3]-slots[1]<=50)return null;
    let points,maxRow=0,detailWindow=null;
-   if(mode==='detail'){
+   const selected=current?.selection&&lastLayout.pieces[current.selection],fixedHalf=width<680?2:3;
+   if(mode==='span'&&(!selected||selected.length<=fixedHalf*2)){mode='detail';focusPiece=selected?.id??null;}
+   if(mode==='span'){
+     track=selected.track;const z=lastLayout.zones[track];if(!z)return null;
+     cell=((selected.left+selected.right)/2-X)/U;row=selected.row;maxRow=z.rows-1;
+     points=fullSelectedPoints(selected);if(!points)return null;
+   }else if(mode==='detail'){
      const focus=focusPiece&&lastLayout.pieces[focusPiece];if(focus){track=focus.track;cell=((focus.left+focus.right)/2-X)/U;row=focus.row;}
      const z=lastLayout.zones[track];if(!z||!Number.isFinite(cell)||!Number.isFinite(row))return null;maxRow=z.rows-1;row=Math.max(0,Math.min(maxRow,row));
      // Four cells on portrait/touch-size stages give a real one-cell strip
@@ -394,7 +449,7 @@ function build(T,tableRoot,{core,paintSlotFor=null,makeCanvas=()=>g.document.cre
    if(coords.some(p=>p.z>=-walker.near))return null;
    const sx=coords.map(p=>p.x/-p.z),sy=coords.map(p=>p.y/-p.z),loX=Math.min(...sx),hiX=Math.max(...sx),loY=Math.min(...sy),hiY=Math.max(...sy),
      tx=(slots[0]+slots[2])/width-1,ty=1-(slots[1]+slots[3])/height,
-     hy=Math.max((hiX-loX)*height/((slots[2]-slots[0])*2),(hiY-loY)*height/((slots[3]-slots[1])*2))*1.09,hx=hy*width/height,
+     hy=Math.max((hiX-loX)*height/((slots[2]-slots[0])*2),(hiY-loY)*height/((slots[3]-slots[1])*2))*(mode==='span'&&selected?.length>=13?1.005:1.09),hx=hy*width/height,
      ox=(loX+hiX)/2-tx*hx,oy=(loY+hiY)/2-ty*hy;
    if(!(hy>0&&Number.isFinite(hy)))return null;
    cam.fov=2*Math.atan(hy)*180/Math.PI;cam.aspect=width/height;cam.filmOffset=0;
@@ -419,7 +474,7 @@ function build(T,tableRoot,{core,paintSlotFor=null,makeCanvas=()=>g.document.cre
        }
      }
    }
-   return {camera:cam,mode,track:mode==='detail'?track:null,cell,row,maxRow,slots,points,minCell:width<680?2:3,maxCell:width<680?14:13};
+   return {camera:cam,mode,track:mode==='detail'||mode==='span'?track:null,cell,row,maxRow,slots,points,minCell:width<680?2:3,maxCell:width<680?14:13};
  }
  function setVisible(v){if(!v)clearPreview();active.visible=!!v;}
  function destroy(){clearPreview();proofBatchCache=new WeakMap();proofBoxKey='';active.removeFromParent();for(const q of geometries)q.dispose();for(const m of materials)m.dispose();for(const x of textures)x.dispose();geometries.clear();materials.clear();textures.clear();solids.clear();pieceMap.clear();}

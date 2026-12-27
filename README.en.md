@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 1359. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 1472. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
 
 ## Experiment gallery
 
@@ -33,6 +33,26 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 </p>
 
 These illustrations are software renders of the released snapshot 602 models, not browser screenshots or photographs.
+
+### Manipulable apparatus and material details
+
+Swap same-size optical targets, pendulum bobs or wheels, and zoom toward the actual instrument under the pointer in the optical workbench. These changes preserve the existing scientific models and give teachers more direct control, rather than adding permanent interface buttons.
+
+<p align="center">
+  <img src="docs/images/cube-paper-before.png" width="48%" alt="Previous cube net back: missing paper corners and overlapping selection/crease marks">
+  <img src="docs/images/cube-paper-after.png" width="48%" alt="Revised intact paper and distinct selection marks">
+</p>
+
+<p align="center">
+  <img src="docs/images/leaf-guard-finish-comparison.png" width="91%" alt="Leaf guard-cell material comparison, previous left and revised right">
+</p>
+
+<p align="center">
+  <img src="docs/images/filter-gauge-rear-before.png" width="40%" alt="Previous unlabeled rear of the filtration gauge">
+  <img src="docs/images/filter-gauge-rear-after.png" width="40%" alt="Revised rear plate showing batch and particle/pore diameters">
+</p>
+
+These are software-rendered before-and-after views of the same source models, cameras and data. They show improvements to paper, surface shading and physical markings; they are not browser screenshots or instrument measurements.
 
 ### Apparatus evolution: making the existing feed visible
 

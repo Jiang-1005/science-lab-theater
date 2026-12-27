@@ -12,6 +12,10 @@
   const VENT_BODY=VENT_R+.069,VENT_SEAT=VENT_BODY+.0008;
   const defaults=Object.freeze({azimuth:344,elevation:11,zoom:1});
   const finite=(x,d)=>Number.isFinite(x)?x:d,clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+  const cupMeridian=(h,r,open)=>{const v=open?VENT_SEAT:0,t=CUP_T;
+    return [[r,0],[r,.082],[r,h],[v,h],[v,h+t],
+      [r+.061,h+t],[r+t,h+t-.041],[r+t,.083],[r+t-.033,.021],[r+.047,-.041],[r,0]];
+  };
   function create(canvas){
     const T=root.THREE,O=root.BuoyancyOrbit;
     if(!T||!O||!canvas||!root.document?.createElement)return null;
@@ -350,9 +354,8 @@
       const mk=[H0,r,isOpen].join('|');
       if(cupKey!==mk){
         cupKey=mk;diff(cupWall);
-        const V=isOpen?VENT_SEAT:0,t=CUP_T;
-        cupProfile=[[r,0],[r,.082],[r,H0],[V,H0],[V,H0+t],
-          [r+.061,H0+t],[r+t,H0+t-.041],[r+t,.083],[r+t-.033,.021],[r+.047,-.041],[r,0]];
+        const t=CUP_T;
+        cupProfile=cupMeridian(H0,r,isOpen);
         cupWall.geometry=keep(new T.LatheGeometry(cupProfile.map(([r,y])=>new T.Vector2(r,y)),N));
         roofRim.scale.set(r+t-.029,r+t-.029,1);
         mouthRim.scale.set(r+.061,r+.061,1);
@@ -657,6 +660,8 @@
              renderer.getRenderTarget?.()!==null||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||
              !vp||vp.length!==4||vp[0]!==0||vp[1]!==0||vp[2]!==width||vp[3]!==height||
              !mask||mask.length!==4||!Array.from(mask).every(x=>x===true))valid=false;
+          if(p.stock&&(gl.isEnabled(gl.DEPTH_TEST)!==p.m.depthTest||
+             gl.getParameter(gl.DEPTH_WRITEMASK)!==p.m.depthWrite))valid=false;
           if(gl.isEnabled(gl.SCISSOR_TEST)){
             const s=gl.getParameter(gl.SCISSOR_BOX);
             if(!s||s.length!==4||s[0]>0||s[1]>0||s[0]+s[2]<width||s[1]+s[3]<height)valid=false;
@@ -673,6 +678,130 @@
         value=invoke();returned=true;
       }finally{for(const b of guards.reverse())if(!retire(b))valid=false;}
       return {value,valid:returned&&valid&&calls===1&&completed===1};
+    }
+    // Three actual prepared size samples occupy a supported side bench.
+    // These are upright sizing specimens, not a third experiment or a
+    // simulation of opening/closing an already submerged cup.
+    const sizes=Object.freeze([[5,3],[8,5],[12,7]].map(x=>Object.freeze(x))),
+      stockTickets=new WeakMap(),stockRay=new T.Raycaster(),stockNdc=new T.Vector2();
+    let stock=null,stockReceipt=null,stockTx=null,stockMode=false;
+    function makeStock(){
+      if(stock)return stock;
+      const stand=group(scene,'prepared-cup-size-bench',26,-14,0),floorDatum=FLOOR-1.106,
+        deck=block(stand,'cup-stock-supported-deck',12.6,.65,26,softWhite,0,-.325,0),slots=[],parts=new Map();
+      for(const x of [-5.7,5.7])for(const z of [-11.9,11.9]){
+        const bottom=floorDatum-stand.position.y,top=-.65;
+        block(stand,'cup-stock-support-leg',.55,top-bottom,.55,metal,x,(top+bottom)/2,z);
+      }
+      for(const [i,[h,d]] of sizes.entries()){
+        const r=d/2,z=-8.3+i*8.3,key=h+'×'+d,u=group(stand,'stock-size-'+key,0,h+CUP_T,z);
+        u.rotation.x=PI;
+        const glass=mesh(u,keep(new T.LatheGeometry(cupMeridian(h,r,false).map(([r,y])=>new T.Vector2(r,y)),N)),
+          cupGlass,'stock-size-glass-'+key,0,0);glass.renderOrder=13;
+        const crown=ring(u,'stock-size-base-rim-'+key,r+CUP_T-.029,cupRim,0,h+CUP_T-.041);
+        const mouth=ring(u,'stock-size-mouth-rim-'+key,r+.061,cupRim,0,0);
+        crown.renderOrder=mouth.renderOrder=16;
+        const plaque=block(stand,'stock-size-plaque-'+key,2.2,.18,4.4,softTan,4.9,.09,z);
+        const map=tex(256,512,(c,w,h0)=>{
+          c.fillStyle='#f5f2e6';c.fillRect(0,0,w,h0);c.strokeStyle='#7c9793';c.lineWidth=7;c.strokeRect(14,14,w-28,h0-28);
+          c.save();c.translate(w/2,h0/2);c.rotate(-HALF);
+          text(c,key,0,0,178,'#23484b',h0*.88);c.restore();
+        });
+        const name=plate(stand,'stock-size-printed-label-'+key,2.2,4.4,simple('#ffffff',{map}),4.9,.182,z);
+        name.rotation.x=-HALF;
+        const slot=Object.freeze({key,height:h,diameter:d,pieces:Object.freeze([glass,crown,mouth,plaque,name]),u,plaque,name});
+        slots.push(slot);for(const n of slot.pieces)parts.set(n,slot);
+      }
+      stand.visible=false;
+      const identity=new Map([...parts.keys()].map(n=>[n,{g:n.geometry,m:n.material,map:n.material.map}]));
+      stock={stand,deck,slots,parts,identity};return stock;
+    }
+    function stockFrame(){
+      stock.stand.updateMatrixWorld(true);
+      const focus=new T.Vector3(26,-8,0),dir=new T.Vector3(.50,.85,.17).normalize();
+      cam.position.copy(focus).addScaledVector(dir,65);cam.up.set(0,1,0);cam.lookAt(focus);cam.updateMatrixWorld(true);
+      let ex=0,ey=0;
+      for(const s of stock.slots)for(const n of [s.u,s.plaque,s.name]){
+        const b=new T.Box3().setFromObject(n);
+        for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+          const v=new T.Vector3(x,y,z).applyMatrix4(cam.matrixWorldInverse);ex=Math.max(ex,Math.abs(v.x));ey=Math.max(ey,Math.abs(v.y));
+        }
+      }
+      const f=Math.max(ey,ex*h/w)*1.13;
+      cam.left=-f*w/h;cam.right=f*w/h;cam.top=f;cam.bottom=-f;cam.updateProjectionMatrix();
+    }
+    const mountParts=()=>[cupWall,roofRim,mouthRim,paper,airWall,...(world.mode==='open'?[ventTube,outletRim,ventGasket]:[])];
+    const mountIdentity=new Map([roofRim,mouthRim,paper,airWall,ventTube,outletRim,ventGasket,cupWall].map(n=>[n,n.material]));
+    function stockStamp(n){
+      const g=n?.geometry,m=n?.material,d=g?.drawRange,a=g?.attributes,total=g?.index?.count??a?.position?.count,
+        id=stockMode?stock?.identity.get(n):null;
+      if(stockMode?(!id||id.g!==g||id.m!==m||id.map!==m?.map):!mountParts().includes(n)||
+          (n===paper?m!==paperDry:mountIdentity.get(n)!==m))return null;
+      if(!n?.isMesh||!g?.isBufferGeometry||Array.isArray(m)||!m?.visible||!m.colorWrite||m.wireframe||
+          !(m.opacity>0)||!Number.isSafeInteger(total)||total<=0||total%3||d.start!==0||d.count<total||!a?.position||
+          !n.layers.test(cam.layers))return null;
+      for(let o=n;o;o=o.parent)if(!o.visible)return null;
+      return {stock:true,n,g,m,total,parent:n.parent,index:g.index,iv:g.index?.version,ia:g.index?.array,
+        world:n.matrixWorld.clone(),attributes:Object.entries(a).map(([k,v])=>[k,v,v.version,v.array,v.count]),
+        stamp:[m.version,m.map,m.map?.version,m.side,m.alphaTest,m.opacity,m.transparent,m.depthTest,m.depthWrite,m.color?.getHex()]};
+    }
+    function sameStock(p){
+      const q=p&&stockStamp(p.n);
+      return !!q&&p.g===q.g&&p.m===q.m&&p.total===q.total&&p.parent===q.parent&&p.index===q.index&&p.iv===q.iv&&p.ia===q.ia&&
+        p.world.equals(q.world)&&p.stamp.every((x,i)=>x===q.stamp[i])&&p.attributes.length===q.attributes.length&&
+        p.attributes.every((a,i)=>a.every((v,j)=>v===q.attributes[i][j]));
+    }
+    function stockDraw(gl,width,height,q){
+      stockReceipt=null;scene.updateMatrixWorld(true);
+      const selected=stockMode?[...stock.parts.keys()]:mountParts(),
+        expected=new Map(selected.map(n=>[n,stockStamp(n)])),drawn=new Map(),box=canvas.getBoundingClientRect(),
+        worldCam=cam.matrixWorld.clone(),lens=cam.projectionMatrix.clone(),beforeFrame=renderer.info.render.frame;
+      if(gl!==nativeGL||!gl||gl.isContextLost?.()){renderer.render(scene,cam);return;}
+      const receipt=borrow(renderer,'renderBufferDirect',(original,self,args)=>{
+        const [c,s,g,m,n,part]=args,p=expected.get(n),invoke=()=>Reflect.apply(original,self,args);
+        if(self!==renderer||s!==scene||c!==cam||!p||g!==p.g||m!==p.m||part||!sameStock(p))return invoke();
+        const before=renderer.info.render.calls,result=paintedPrimitive(gl,p,width,height,invoke);
+        if(result.valid&&renderer.info.render.calls===before+1&&sameStock(p))drawn.set(n,p);
+        return result.value;
+      });
+      let restored=false;try{renderer.render(scene,cam);}finally{restored=retire(receipt);}
+      const now=canvas.getBoundingClientRect();
+      if(!restored||!worldCam.equals(cam.matrixWorld)||!lens.equals(cam.projectionMatrix)||gl!==renderer.getContext()||
+          gl.isContextLost?.()||renderer.getRenderTarget()!==null||renderer.info.render.frame<=beforeFrame||
+          !['left','top','width','height'].every(k=>box[k]===now[k])||canvas.width!==width||canvas.height!==height)return;
+      stockReceipt={q,mode:world.mode,gl,frame:renderer.info.render.frame,box,worldCam,lens,drawn,stockMode,
+        width,height,bufferW:gl.drawingBufferWidth,bufferH:gl.drawingBufferHeight};
+    }
+    function stockCurrent(q){
+      const s=stockReceipt,r=canvas.getBoundingClientRect();
+      return !!s&&s.q===q&&world.q===q&&s.mode===world.mode&&s.stockMode===stockMode&&!canvas.hidden&&!root.document.hidden&&
+        s.gl===renderer.getContext()&&!s.gl.isContextLost()&&renderer.getRenderTarget()===null&&renderer.info.render.frame===s.frame&&
+        s.width===canvas.width&&s.height===canvas.height&&s.bufferW===s.gl.drawingBufferWidth&&s.bufferH===s.gl.drawingBufferHeight&&
+        s.worldCam.equals(cam.matrixWorld)&&s.lens.equals(cam.projectionMatrix)&&['left','top','width','height'].every(k=>s.box[k]===r[k]);
+    }
+    const stockComplete=s=>s.pieces.every(n=>stockReceipt?.drawn.has(n)&&sameStock(stockReceipt.drawn.get(n)));
+    function stockReady(q){return stockMode&&stockCurrent(q)&&stock.slots.some(stockComplete);}
+    function stockPick(q,x,y){
+      if(!stockReady(q)||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const b=stockReceipt.box;if(x<b.left||x>b.right||y<b.top||y>b.bottom)return null;
+      stockRay.setFromCamera(stockNdc.set((x-b.left)*2/b.width-1,1-(y-b.top)*2/b.height),cam);
+      const meshes=[];scene.traverseVisible(n=>{if(n.isMesh&&n.material?.visible!==false)meshes.push(n);});
+      const n=stockRay.intersectObjects(meshes,false)[0]?.object,slot=stock.parts.get(n);
+      if(!slot||!stockComplete(slot))return null;
+      const ticket=Object.freeze({key:slot.key,height:slot.height,diameter:slot.diameter});
+      stockTickets.set(ticket,{slot,receipt:stockReceipt});return ticket;
+    }
+    function stockBegin(ticket,before,after,mode){
+      const t=stockTickets.get(ticket),a=after?.paramsExact,b=before?.paramsExact;
+      if(stockTx||!t||!stockReady(before)||t.receipt!==stockReceipt||!stockComplete(t.slot)||before.params.depth!==0||
+        after.ok!==true||a.height!==String(t.slot.height)||a.diameter!==String(t.slot.diameter)||a.depth!==b.depth||
+        a.pressure!==b.pressure||mode!==world.mode)return null;
+      stockTx={before,after,mode};stockReceipt=null;const tx=stockTx;
+      const verified=()=>stockTx===tx&&!stockMode&&stockCurrent(after)&&world.mode===mode&&
+        cup.userData.trueInteriorHeightCm===after.params.height&&cup.userData.trueInnerRadiusCm===after.params.diameter/2&&
+        cup.userData.actualClosedRoof===(mode==='sealed')&&mountParts().every(n=>stockReceipt.drawn.has(n)&&sameStock(stockReceipt.drawn.get(n)));
+      return Object.freeze({verified,commit(){if(!verified())return false;stockTx=null;stockReceipt=null;return true;},
+        rollback(){if(stockTx!==tx)return false;stockTx=null;stockReceipt=null;return true;}});
     }
     function drawDepthWitness(gl,width,height,enabled){
       if(!enabled||gl!==nativeGL||!gl||typeof gl.getParameter!=='function'||typeof gl.isEnabled!=='function'){
@@ -714,11 +843,15 @@
       // Keep the actual camera/scale fixed only while a teacher is holding
       // the physical depth indicator. Automatic refitting mid-drag would turn
       // screen displacement into a different number of centimetres.
-      if(!o.holdDepthFrame||resized||!depthReceipt)frame(o);
-      depthReceipt=null;gripDraws.clear();
+      stockMode=o.stockMode===true&&q.params.depth===0;
+      if(stockMode){makeStock().stand.visible=true;field.visible=false;stockFrame();}
+      else{if(stock)stock.stand.visible=false;field.visible=true;
+        if(!o.holdDepthFrame||resized||!depthReceipt)frame(o);}
+      depthReceipt=null;gripDraws.clear();stockReceipt=null;
       const scrollX=root.scrollX,scrollY=root.scrollY;
       const gl=renderer.getContext?.(),rect=canvas.getBoundingClientRect?.(),counter=renderer.info?.render?.frame,
         width=canvas.width,height=canvas.height,bufferW=gl?.drawingBufferWidth,bufferH=gl?.drawingBufferHeight;
+      if(stockMode||stockTx){stockDraw(gl,bufferW,bufferH,q);return true;}
       drawDepthWitness(gl,bufferW,bufferH,o.view!=='top'&&!scene.userData.waterClose);
       if(rect&&rect.width>1&&rect.height>1&&!canvas.hidden&&!root.document.hidden&&
         [width,height,bufferW,bufferH].every(n=>Number.isFinite(n)&&n>1)&&!gl.isContextLost?.()&&
@@ -782,7 +915,8 @@
     }
     function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(x=>x.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=former??'';}
-    return Object.freeze({render,project,depthGrip,depthPresented,depthGripPresented,canPaperFocus,canWaterFocus,destroy});
+    return Object.freeze({render,project,depthGrip,depthPresented,depthGripPresented,canPaperFocus,canWaterFocus,destroy,
+      stockReady,stockPick,stockBegin});
   }
   return Object.freeze({create,defaults,outerLevel:OUTER_LEVEL,tankFloor:FLOOR,cupWallThickness:CUP_T});
 });

@@ -3,13 +3,14 @@
 (function(g,make){'use strict';const api=make();if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceInclineHallParameters=api;})(globalThis,function(){
 'use strict';
 const F=Object.freeze,fields=F({angle:['倾角 θ · °','0.1'],mass:['质量 m · kg','0.1'],ms:['静摩擦 μₛ','0.01'],mk:['动摩擦 μₖ','0.01'],g:['重力 g · m/s²','0.1']});
+const loads=F([F(['mass:1','空箱 1 kg','1']),F(['mass:2','加配重 2 kg（共）','2']),F(['mass:3','加配重 3 kg（共）','3'])]);
 function create({d,core,parent,getQ,canEdit,request}={}){
  if(!d?.createElement||!core?.commit||!parent?.append||typeof getQ!=='function'||typeof canEdit!=='function'||typeof request!=='function')return null;
  const el=(tag,id,t)=>{const n=d.createElement(tag);if(id)n.id=id;if(t!=null)n.textContent=t;return n;},put=(n,t)=>{if(n.textContent!==t)n.textContent=t;};
  const root=el('div','incline-hall-parameters');root.hidden=true;
  const form=el('form','incline-hall-form'),sel=el('select','incline-hall-field'),val=el('input','incline-hall-value'),apply=el('button','incline-hall-apply','应用');
  sel.setAttribute('aria-label','模型参数');val.type='text';val.setAttribute('inputmode','decimal');val.setAttribute('aria-label','精确参数值');apply.type='submit';form.noValidate=true;
- for(const [k,[name]] of Object.entries(fields)){const n=el('option',null,name);n.value=k;sel.append(n);}sel.value='angle';
+ for(const [k,[name]] of Object.entries(fields)){const n=el('option',null,name);n.value=k;sel.append(n);if(k==='mass')for(const [id,label] of loads){const o=el('option',null,label);o.value=id;sel.append(o);}}sel.value='angle';
  const read=el('output','incline-hall-readings','—'),setup=el('output','incline-hall-setup','—'),msg=el('small','incline-hall-parameter-message','');msg.setAttribute('role','status');form.append(sel,val,apply);root.append(setup,form,read,msg);parent.append(root);
  let draft=false,requested=null,message='',displayed=null;
  const fmt=v=>Number.isFinite(v)?(v===0?'0':Math.abs(v)<.0005?v.toExponential(2):v.toFixed(3).replace(/\.?0+$/,'')):'—';
@@ -24,7 +25,7 @@ function create({d,core,parent,getQ,canEdit,request}={}){
    val.removeAttribute('aria-invalid');if(Object.keys(q.paramsExact).every(k=>q.paramsExact[k]===next.solution.paramsExact[k])){draft=false;message='参数未变';updateInput();return true;}
    if(!request(next.solution)){message='未应用；请先看到板与木箱';return false;}
    requested=next.solution;message='等待新模型画面';return true;}
- sel.addEventListener('change',()=>{if(!requested){draft=false;message='';updateInput();}});
+ sel.addEventListener('change',()=>{if(!requested){const load=loads.find(v=>v[0]===sel.value);if(load){sel.value='mass';draft=true;message='输入未应用';updateInput();val.value=load[2];}else{draft=false;message='';updateInput();}}});
  val.addEventListener('input',()=>{if(!requested){draft=true;message='输入未应用';val.removeAttribute('aria-invalid');}});
  form.addEventListener('submit',e=>{e.preventDefault();edit();});
  // The controlled DOM harness also dispatches click; prevent default so a

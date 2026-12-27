@@ -14,7 +14,16 @@
    if(!next.ok||next.paramsExact.depth===q.paramsExact.depth)return s;
    q=next;return paint();
   }
+  let proposedHeight=null;
+  function previewHeight(value){
+   proposedHeight=null;if(value!=='8'&&value!=='12'||value===q.paramsExact.height)return null;
+   const next=core.solve({...q.paramsExact,height:value});if(!next.ok)return null;
+   proposedHeight=Object.freeze({before:q,next});return proposedHeight;
+  }
+  function commitHeight(t){if(!t||t!==proposedHeight||t.before!==q)return s;proposedHeight=null;q=t.next;return paint();}
+  function discardHeight(){proposedHeight=null;}
   function dispatch(action,value){
+   discardHeight();
    switch(action){
     case 'depth':return set(value);
     case 'shallow':return set(String(q.params.height/2));
@@ -26,7 +35,7 @@
     default:return s;
    }
   }
-  paint();return Object.freeze({getState:()=>s,dispatch});
+  paint();return Object.freeze({getState:()=>s,dispatch,previewHeight,commitHeight,discardHeight});
  }
  const api=Object.freeze({create});
  if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceLiveTrappedAirSession=api;

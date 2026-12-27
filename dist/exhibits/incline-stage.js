@@ -229,6 +229,62 @@
  const capMark=box(arm,0,.3606,0,.18,.004,.025,cream);capMark.name='release-thumb-mark';
  const releasePick=new Set([beam,cap,capMark,...arm.children.filter(o=>o.name==='release-contact-pad')]);
  const shell=box(crate,0,.525,0,1.17,1.04,1.09,honey);shell.name='box-body';
+ // The existing solid timber block has one coherent three-dimensional
+ // grain, running along its local X axis. Its real perpendicular end faces
+ // show cross-cut growth rings while its four long faces keep axial fibres.
+ // Keep the original box, contact sole, mass datum and all draw callbacks.
+ function blockFinish(g,source){
+   const p=g.attributes.position,uv=g.attributes.uv,index=g.index,groups=g.groups;
+   if(!p||!uv||!index||groups.length!==6)return null;
+   const tile=160,pad=5,interior=tile-2*pad,cols=3,rows=2,w=tile*cols,h=tile*rows;
+   const surface=makeCanvas('canvas');surface.width=w;surface.height=h;
+   const ctx=surface.getContext('2d');if(!ctx)return null;
+   const im=ctx.createImageData(w,h),data=im.data,corners=[],updates=[];
+   for(let face=0;face<6;face++){
+     const q=groups[face],ids=[...new Set(Array.from({length:q.count},(_,j)=>index.getX(q.start+j)))];
+     if(ids.length!==4)return null;
+     const corner=(u,v)=>ids.find(j=>Math.abs(uv.getX(j)-u)<1e-8&&Math.abs(uv.getY(j)-v)<1e-8);
+     const o=corner(0,0),a=corner(1,0),b=corner(0,1);
+     if(o===undefined||a===undefined||b===undefined)return null;
+     const v=i=>new T.Vector3().fromBufferAttribute(p,i),
+       base=v(o),du=v(a).sub(base),dv=v(b).sub(base),cx=face%cols,cy=Math.floor(face/cols);
+     corners.push({base,du,dv,cx,cy});
+     for(const i of ids){
+       // Half-texel inset samples the corresponding exact corner of this
+       // face; five duplicated border pixels protect every mip seam.
+       updates.push([i,(cx*tile+pad+.5+uv.getX(i)*(interior-1))/w,
+         1-(cy*tile+pad+.5+(1-uv.getY(i))*(interior-1))/h]);
+     }
+   }
+   const point=new T.Vector3(),rgb=(x,y,z)=>{
+     // A cut block is offset from the log pith; fibres follow X, while
+     // the radial growth rings meet all four longitudinal surfaces.
+     const yy=y+.91+.026*Math.sin(x*2.7+z*.8),
+       zz=z-.77+.024*Math.sin(x*2.1+y*.7),r=Math.hypot(yy,zz),
+       th=Math.atan2(zz,yy);
+     const band=42*r+.54*Math.sin(r*12.3)+.16*Math.sin(13*th+x*1.5),
+       winter=Math.pow((1+Math.sin(band))*.5,7),
+       early=Math.sin(band*.49+.7*Math.sin(th*3)),
+       fibres=Math.sin(yy*128+zz*85+1.7*Math.sin(x*2.2+th*7)),
+       pores=Math.pow(Math.max(0,Math.sin(yy*167+zz*92+x*2.6)*Math.sin(yy*77-zz*151+x*1.8)),4),
+       rays=Math.sin(th*53+r*6+x*.6);
+     const tone=6*early-28*winter+3.5*fibres-7*pores+2.1*rays;
+     return [235+tone,185+tone*.92,121+tone*.78];
+   };
+   for(const {base,du,dv,cx,cy} of corners)
+     for(let y=0;y<tile;y++)for(let x=0;x<tile;x++){
+       const u=clamp((x-pad)/(interior-1),0,1),v=1-clamp((y-pad)/(interior-1),0,1);
+       point.copy(base).addScaledVector(du,u).addScaledVector(dv,v);
+       const color=rgb(point.x,point.y,point.z),k=((cy*tile+y)*w+cx*tile+x)*4;
+       data[k]=color[0];data[k+1]=color[1];data[k+2]=color[2];data[k+3]=255;
+     }
+   ctx.putImageData(im,0,0);
+   const texture=new T.CanvasTexture(surface);if(T.SRGBColorSpace)texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=1;
+   const material=source.clone();material.map=texture;
+   for(const [i,u,v] of updates)uv.setXY(i,u,v);uv.needsUpdate=true;
+   return material;
+ }
+ const blockMaterial=blockFinish(shell.geometry,honey);if(blockMaterial)shell.material=blockMaterial;
  for(let s of [-1,1]){
    for(const x of [-.517,.517]){box(crate,x,.53,s*.565,.132,1.04,.067,trim);for(let y of [.107,.944])cyl(crate,x,y,s*.604,.037,.029,brass,true)}
    for(const y of [.078,.965])box(crate,0,y,s*.565,.91,.13,.068,trim);

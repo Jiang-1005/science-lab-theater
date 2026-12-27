@@ -1,27 +1,55 @@
 (() => {
   'use strict';
   const {StirDissolveCore:C,StirDissolveStage:G,StirDissolveEvidence:E}=globalThis;
-  const ids='stir-viewport stir-canvas stir-diagram stir-time stir-note time-value view-tools setting-a setting-b vessel-a vessel-b dissolved-a dissolved-b solid-a solid-b crossing-a crossing-b recent-a recent-b run reset view-front view-top zoom-out zoom-in'.split(' ');
+  const ids='stir-viewport stir-canvas stir-diagram stir-time stir-note time-value material-a material-b swap-tools view-tools view-prefix fullscreen setting-a setting-b vessel-a vessel-b dissolved-a dissolved-b solid-a solid-b crossing-a crossing-b recent-a recent-b run reset view-front view-top zoom-out zoom-in'.split(' ');
   const e=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   const canvas=e['stir-canvas'],viewport=e['stir-viewport'],diag=e['stir-diagram'],note=e['stir-note'],tools=e['view-tools'];
   if(!C||!E||!canvas||!viewport||!e.run){if(note)note.textContent='教具未完整加载，请刷新。';return;}
+  const question=note.textContent;
   const tau=2*Math.PI,wrap=x=>((x%tau)+tau)%tau,inc=Math.PI/12;
   const front={yaw:-.15,pitch:.36,zoom:1,...G?.FRONT_VIEW};
-  let q=C.solve(C.DEFAULTS),frame=C.sample(q,0),t=0,last=null,next=null,running=false,pageAway=false;
+  // A fresh pair of equal 10 g portions for every configuration. Keep the shared
+  // salt solver and thresholds intact. A removed drive is distinct from gear 0.
+  const materialLabel={salt:'食盐',sand:'细沙'};
+  function configure(a,b){
+    if(![a,b].every(x=>x&&(x.material==='salt'||x.material==='sand')&&typeof x.installed==='boolean'))return null;
+    const salt=C.solve({stirA:a.installed?a.stir:0,stirB:b.installed?b.stir:0});
+    if(!salt.ok)return null;
+    const side=(k,x)=>Object.freeze({...salt[k],material:x.material,installed:x.installed,
+      hitSec:x.material==='salt'?salt[k].hitSec:null});
+    return Object.freeze({...salt,salt,a:side('a',a),b:side('b',b)});
+  }
+  function sample(solution,time){
+    const f=C.sample(solution.salt,time);
+    if(!f.ok||(solution.a.material==='salt'&&solution.b.material==='salt'))return f;
+    const side=k=>solution[k].material==='salt'?f[k]:Object.freeze({...f[k],solidG:solution.totalG,
+      dissolvedG:0,progress:0,reached:false,complete:false});
+    return Object.freeze({...f,a:side('a'),b:side('b')});
+  }
+  const initial=stir=>({material:'salt',installed:true,stir});
+  let q=configure(initial(C.DEFAULTS.stirA),initial(C.DEFAULTS.stirB)),frame=sample(q,0),t=0,last=null,next=null,running=false,pageAway=false;
   let camera={...front},focusedDesk=null,returnPose=null,viewName='front',stage=null,retained=null,presented=false,drag=null,pending=null;
   // A meter close-up is a camera bookmark, never a second clock, meter, or mass display.
   let focusedMeter=null,meterReturn=null,firstTap=null;
   const set=(el,x)=>{const s=String(x??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,x)=>{const s=String(x??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
   function feedback(){
-    if(frame.a.reached&&frame.b.reached&&q.a.hitSec===q.b.hitSec)return '同样搅拌，两杯同时溶到 9 g。';
+    if(q.a.material!==q.b.material){
+      const different=q.a.stir!==q.b.stir||q.a.installed!==q.b.installed;
+      if(different)return '材料和搅拌条件都不同，不能只比较搅拌效果。';
+      if(!t)return '各放 10 g。搅拌条件相同，哪种材料会溶解？';
+      const salt=q.a.material==='salt'?'A':'B';
+      return salt+' 杯食盐已溶解一部分，另一杯细沙仍是固体。';
+    }
+    if(q.a.material==='sand')return '两杯各有 10 g 细沙。搅动不等于溶解。';
+    if(frame.a.reached&&frame.b.reached&&q.a.hitSec===q.b.hitSec)return q.a.stir?'同样搅拌，两杯同时溶到 9 g。':'两杯都没搅，同时溶到 9 g。';
     if(frame.a.reached||frame.b.reached){
       const first=frame.a.reached&&(!frame.b.reached||q.a.hitSec<q.b.hitSec)?'A':'B';
       return first+' 杯先溶到 9 g。更快不等于最终能溶更多。';
     }
-    return '同温同量，哪杯先溶到 9 g？';
+    return question;
   }
-  const sameCrossingSide=value=>(value>=q.a.hitSec)===frame.a.reached&&(value>=q.b.hitSec)===frame.b.reached;
+  const sameCrossingSide=value=>['a','b'].every(k=>q[k].hitSec===null||(value>=q[k].hitSec)===frame[k].reached);
   function timeThumb(shown){
     // A native range fires no input when End is pressed at an apparent
     // limit. Keep the last tick free until the experiment actually ends.
@@ -48,10 +76,14 @@
     const reading=E.reading(q,frame);
     // A backward one-model-second observation, not instantaneous rate, wall
     // time, or a hypothetical next second. Both samples use the current gear.
-    const prior=frame.t>=1?C.sample(q,frame.t-1):null;
+    const prior=frame.t>=1?sample(q,frame.t-1):null;
     for(const key of ['a','b']){
       const f=frame[key],d=q[key],panel=e['vessel-'+key];
-      if(sync)e['setting-'+key].value=String(d.stir);
+      if(sync){
+        e['setting-'+key].value=d.installed?String(d.stir):'off';
+        e['material-'+key].value=d.material;
+        attr(panel,'material',d.material);attr(panel,'installed',d.installed);
+      }
       set(e['dissolved-'+key],reading[key].dissolved);
       set(e['solid-'+key],reading[key].solid);
       const grams=prior?.ok?prior[key].solidG-f.solidG:null,recent=e['recent-'+key];
@@ -59,9 +91,14 @@
       attr(recent,'value',grams??'');
       // Label the first reachable tenth on the original timeline, not the
       // model crossing rounded to a tenth where the solute may still be <9 g.
-      const firstTick=(Math.ceil(d.hitSec*10)/10).toFixed(1);
-      set(e['crossing-'+key],f.reached?'滑条 '+firstTick+' 秒首达 9 g':'未溶到 9 g');
+      const firstTick=f.reached?(Math.ceil(d.hitSec*10)/10).toFixed(1):'';
+      set(e['crossing-'+key],d.material==='sand'?'细沙未溶解':f.reached?'滑条 '+firstTick+' 秒首达 9 g':'未溶到 9 g');
       for(const [k,x] of Object.entries({solid:f.solidG,dissolved:f.dissolvedG,stir:f.stir,reached:f.reached,hit:f.reached?d.hitSec:''}))attr(panel,k,x);
+    }
+    if(sync){
+      const swap=e['swap-tools'];
+      swap.hidden=q.a.stir===q.b.stir&&q.a.installed===q.b.installed;
+      set(swap,q.a.installed&&q.b.installed?'互换搅拌器':q.a.installed?'移到 B 杯':'移到 A 杯');
     }
     set(note,notice||feedback());
     const shown=Math.round(t*10)/10;
@@ -69,11 +106,21 @@
     const observed=clockText(shown);
     set(e['time-value'],observed);
     e['stir-time'].setAttribute('aria-valuetext','模拟 '+observed);
-    e.run.disabled=t>=q.limitSec;
-    set(e.run,t>=q.limitSec?'已结束':running?'暂停':t>0?'继续':'开始');
+    const end=t>=q.limitSec,active=document.activeElement;
+    e.run.hidden=e.run.disabled=end;
+    e.reset.hidden=!running&&t===0;
+    set(e.run,end?'已结束':running?'暂停':t>0?'继续':'开始对照');
+    if(end&&active===e.run)e.reset.focus({preventScroll:true});
+    if(e.reset.hidden&&active===e.reset)e.run.focus({preventScroll:true});
     attr(viewport,'time',t);attr(viewport,'running',running);
   }
-  function flatten(candidate=frame,solution=q){diag.innerHTML=E.renderDiagram(solution,candidate);}
+  function flatten(candidate=frame,solution=q){
+    diag.innerHTML=E.renderDiagram(solution,candidate);
+    for(const k of ['a','b']){
+      if(!solution[k].installed)diag.querySelector('[data-stir-wand="'+k+'"]')?.remove();
+      if(solution[k].material==='sand')diag.querySelector('[data-stir-solid="'+k+'"]')?.setAttribute('fill','#a77641');
+    }
+  }
   let measuredSurface=null;
   function observable(){
     if(document.hidden||pageAway)return false;
@@ -84,7 +131,8 @@
   function fallback(keep=false){
     const old=stage;stage=null;presented=false;firstTap=null;releaseDrag(drag?.id);if(focusedMeter)leaveMeter();
     if(old){if(keep)retained=old;else try{old.dispose();}catch(_){}}
-    if(document.activeElement===canvas||tools.contains(document.activeElement))e['stir-time'].focus();
+    if(document.activeElement===canvas||document.activeElement===e['view-front']||tools.contains(document.activeElement))e['stir-time'].focus();
+    e['view-front'].hidden=e['view-prefix'].hidden=true;
     canvas.hidden=true;canvas.tabIndex=-1;tools.hidden=true;diag.hidden=false;
     attr(viewport,'renderMode','2d');flatten();
   }
@@ -114,7 +162,12 @@
     ui(true,p.notice);return true;
   }
   function repaint(){return pending?applyPending():draw();}
-  function paintView(){if(!repaint())last=null;}
+  // Restore the exact previous pose in one tap, even with the camera controls folded.
+  function syncView(){
+    const back=e['view-front'];
+    back.hidden=!stage||(viewName==='front'&&camera.zoom===front.zoom);
+  }
+  function paintView(){syncView();if(!repaint())last=null;}
   // The standalone page owns this one real Three Scene. Keep the common stage and
   // native hall donor untouched. Only this standalone scene receives the coarse salt and drive controls.
   // A small interlocked speed keyboard on each original station. A real
@@ -274,7 +327,29 @@
         if(opaque(h))return null;}
       return meter?meter.action:key.userData.gearControl;
     }
-    return {set,present,pick,inspectCamera,touchRoom,meterPose,dispose(){seen=null;layouts.forEach(k=>k.group.removeFromParent());liveBits.forEach(g=>g.dispose());material.dispose();engaged.dispose();}};
+    // The drag source must be visible hardware or a visible grain, never a
+    // rectangular screen hotspot. Glass and liquid are transparent to picking.
+    function partAt(p,drop=false){
+      if(!seen||!stage||!presented||pending||focusedMeter||focusedDesk)return null;
+      const b=box(),u=(p.clientX-b[0])/b[2],v=(p.clientY-b[1])/b[3];
+      if(!(u>=0&&u<=1&&v>=0&&v<=1)||b.some((n,i)=>n!==drawn[i]))return null;
+      r.setFromCamera(new T.Vector2(2*u-1,1-2*v),seen);
+      for(const hit of r.intersectObjects(solids,false)){
+        const o=hit.object;
+        let node=o,kind=null,side=null;
+        for(;node&&node.visible;node=node.parent){
+          if(node.name.startsWith(K+'station-'))side=node.name.slice(-1);
+          if(node.name.startsWith(K+'solid-'))kind='material';
+          if(node.name.startsWith(K+'tool-')||node.name.startsWith(K+'drive-'))kind='tool';
+          if(drop&&/^stir-dissolve-(beaker|liquid|flat-liquid-top)-[ab]$/.test(node.name))kind='cup';
+        }
+        if(node)continue; // hidden ancestor
+        if(side&&kind)return {side,kind};
+        if(!o.material?.transparent)return null;
+      }
+      return null;
+    }
+    return {set,present,pick,partAt,inspectCamera,touchRoom,meterPose,dispose(){seen=null;layouts.forEach(k=>k.group.removeFromParent());liveBits.forEach(g=>g.dispose());material.dispose();engaged.dispose();}};
   }
 
   // One connected free surface on the existing water, not particles or another
@@ -404,6 +479,28 @@
     return {apply(frame){update(frame.a,frame.t,0);update(frame.b,frame.t,1);},dispose(){g.dispose();cap.dispose();optic.dispose();}};
   }
 
+  // A single immutable granular mesh at the vessel floor. It represents all
+  // undissolved sand, not grain count, volume, settling speed or suspension.
+  function sandBed(T){
+    const g=new T.BufferGeometry(),base=new T.IcosahedronGeometry(1,0);
+    const p=base.attributes.position,xyz=[],rgb=[],tone=new T.Color();
+    for(let i=0;i<224;i++){
+      const angle=i*Math.PI*(3-Math.sqrt(5)),dist=1.98*Math.sqrt((i+.5)/224);
+      const c=Math.cos(angle),s=Math.sin(angle),size=.135+.022*Math.sin(31*i);
+      tone.setHex([0xb17838,0xd29851,0xd5a566,0xe3bb77,0xa06c38][i%5]);
+      for(let j=0;j<p.count;j++){
+        const x=p.getX(j),z=p.getZ(j);
+        xyz.push(c*dist+size*(c*x-s*z),size*(.86+p.getY(j)),s*dist+size*(s*x+c*z));
+        rgb.push(tone.r,tone.g,tone.b);
+      }
+    }
+    base.dispose();
+    g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    g.computeVertexNormals();g.computeBoundingSphere();
+    return g;
+  }
+
   function coarseSaltStage(){
     const T=globalThis.THREE;if(!T?.Scene)return null;
     let scene,presentCamera,desk,flow,surfaceFrame=null;
@@ -411,7 +508,7 @@
       WebGLRenderer:{value:class extends T.WebGLRenderer{constructor(...args){super(...args);const draw=this.render.bind(this);
         this.render=(s,c,...rest)=>{if(surfaceFrame)flow?.apply(surfaceFrame);presentCamera=desk?.inspectCamera(c)||c;return draw(s,presentCamera,...rest);};}}}});
     const view=G.createStage(canvas,{THREE:engine,onError:()=>fallback()});if(!view)return null;
-    let geometry,material,indexGeometry,indexMaterial,disposed=false;const release=()=>{flow?.dispose();desk?.dispose();geometry?.dispose();material?.dispose();indexGeometry?.dispose();indexMaterial?.dispose();};
+    let geometry,material,indexGeometry,indexMaterial,sand,disposed=false;const release=()=>{sand?.dispose();flow?.dispose();desk?.dispose();geometry?.dispose();material?.dispose();indexGeometry?.dispose();indexMaterial?.dispose();};
     try{
       const beds=['a','b'].map(id=>scene.getObjectByName('stir-dissolve-solid-'+id));
       if(beds.some(s=>!s?.isMesh))throw Error('Missing original salt bed');
@@ -500,6 +597,8 @@
       if(markers.some(m=>!m?.isMesh))throw Error('Missing original rotating index');
       indexMaterial=markers[0].material.clone();indexMaterial.color.setHex(0xffffff);indexMaterial.vertexColors=true;
       for(const marker of markers){marker.geometry=indexGeometry;marker.material=indexMaterial;}
+      const drives=['a','b'].map(k=>scene.getObjectByName('stir-dissolve-station-'+k).children.filter(
+        obj=>obj.name==='stir-dissolve-tool-'+k||obj.name.startsWith('stir-dissolve-drive-')));
       flow=cupSurface(T,scene);desk=speedConsoles(T,scene,()=>presentCamera);
       function render(solution,frame,pose){
         if(disposed)return false;
@@ -508,6 +607,14 @@
           // each grain's floor anchor by (1/s - 1)*anchor so it shrinks in place.
           // Geometry, normal, color and target buffers stay immutable at every tick.
           let min=1;for(let i=0;i<2;i++){
+            const side=solution[i?'b':'a'],bed=beds[i];
+            for(const part of drives[i])part.visible=side.installed;
+            if(side.material==='sand'){
+              bed.geometry=sand??=sandBed(T);
+              bed.morphTargetInfluences[0]=0;
+              continue;
+            }
+            bed.geometry=geometry;
             const s=Math.cbrt(frame[i?'b':'a'].solidG/solution.totalG);
             if(s>0){beds[i].morphTargetInfluences[0]=1/s-1;min=Math.min(min,s);}
           }
@@ -516,7 +623,7 @@
           const b=1.69/min+.50;geometry.boundingBox.min.set(-b,0,-b);geometry.boundingBox.max.set(b,.62,b);
           geometry.boundingSphere.center.set(0,.29,0);geometry.boundingSphere.radius=b+.04;
         }
-        if(frame?.ok)desk.set(frame.a.stir,frame.b.stir);
+        if(frame?.ok)desk.set(solution.a.installed?frame.a.stir:-1,solution.b.installed?frame.b.stir:-1);
         surfaceFrame=frame?.ok?frame:null;try{const ok=view.render(solution,frame,pose);desk.present(ok&&view.presentedFrame===frame);return ok;}finally{surfaceFrame=null;}
       }
       function project(id){
@@ -526,7 +633,7 @@
         const q=canvas.getBoundingClientRect(),p=obj.getWorldPosition(new T.Vector3()).project(presentCamera);
         return {x:q.left+(p.x+1)*q.width/2,y:q.top+(1-p.y)*q.height/2,visible:Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=1};
       }
-      return Object.freeze({render,project,keyAt:desk.pick,touchRoom:desk.touchRoom,meterPose:desk.meterPose,get presentedFrame(){return view.presentedFrame;},
+      return Object.freeze({render,project,keyAt:desk.pick,partAt:desk.partAt,touchRoom:desk.touchRoom,meterPose:desk.meterPose,get presentedFrame(){return view.presentedFrame;},
         get stageState(){return view.stageState;},dispose(){if(!disposed){disposed=true;release();view.dispose();}}});
     }catch(err){release();view.dispose();throw err;}
   }
@@ -536,22 +643,22 @@
     try{stage=retained||coarseSaltStage();}catch(_){stage=null;}
     retained=null;
     if(!stage){fallback();return;}
-    tools.hidden=false;diag.hidden=true;attr(viewport,'renderMode','3d');repaint();
+    tools.hidden=e['view-prefix'].hidden=false;diag.hidden=true;attr(viewport,'renderMode','3d');syncView();repaint();
   }
   function stop(){running=false;last=null;if(next!==null){cancelAnimationFrame(next);next=null;}}
   const pendingNotice='画面恢复后显示新设置；当前保留上一次观察。';
   function requestObservation(solution,time,notice=''){
-    firstTap=null;if(drag?.key)releaseDrag(drag.id);
-    const sample=C.sample(solution,time);if(!sample?.ok){ui(true);return;}
-    stop();pending={solution,sample,notice};
+    firstTap=null;if(drag?.key||drag?.part)releaseDrag(drag.id);
+    const observation=sample(solution,time);if(!observation?.ok){ui(true);return;}
+    stop();pending={solution,sample:observation,notice};
     if(!applyPending())ui(true,pendingNotice);
   }
   function tick(stamp){
     next=null;if(!running)return;
     const time=last!==null&&stamp>=last?Math.min(q.limitSec,t+(stamp-last)*.006):t;
-    const sample=time===t?frame:C.sample(q,time);
-    if(sample?.ok&&draw(sample)){
-      frame=sample;t=sample.t;
+    const observation=time===t?frame:sample(q,time);
+    if(observation?.ok&&draw(observation)){
+      frame=observation;t=observation.t;
       if(last===null||stamp>=last)last=stamp;
       if(t>=q.limitSec)stop();
       ui(!running);
@@ -563,7 +670,7 @@
     firstTap=null;
     // Pause the last delivered sample rather than turning undelivered wall
     // time into a new observation, threshold crossing, or completed run.
-    if(drag?.key)releaseDrag(drag.id);
+    if(drag?.key||drag?.part)releaseDrag(drag.id);
     if(running)stop();
     else{
       if(pageAway||document.hidden)return;
@@ -574,26 +681,44 @@
   });
   e.reset.addEventListener('click',()=>requestObservation(pending?.solution||q,0));
   e['stir-time'].addEventListener('input',()=>requestObservation(pending?.solution||q,e['stir-time'].value));
-  function setSpeed(key,value){
+  function revise(changes,notice){
     const source=pending?.solution||q;
-    const candidate=C.solve({...source.params,[key==='a'?'stirA':'stirB']:value});
-    if(!candidate?.ok){ui(true);return;}
-    if(candidate.params.stirA===source.params.stirA&&candidate.params.stirB===source.params.stirB){
-      // A repeated native selection may differ from the last actually drawn
-      // values even when it matches the queued request. Keep both aligned.
+    const candidate=configure({...source.a,...changes.a},{...source.b,...changes.b});
+    if(!candidate){ui(true);return;}
+    if(['a','b'].every(k=>['material','installed','stir'].every(prop=>source[k][prop]===candidate[k][prop]))){
       if(pending&&!applyPending())ui(true,pendingNotice);
       return;
     }
-    const restarted=running||t>0;
-    requestObservation(candidate,0,restarted?'已换档，两杯从 0 秒重做。':'');
+    requestObservation(candidate,0,notice+(running||t>0?'两杯从 0 秒重做。':''));
   }
-  for(const key of ['a','b'])e['setting-'+key].addEventListener('change',()=>{
-    if(drag?.key)releaseDrag(drag.id);
-    setSpeed(key,e['setting-'+key].value);
-  });
-  function pressed(v){viewName=v;e['view-front'].setAttribute('aria-pressed',String(v==='front'));e['view-top'].setAttribute('aria-pressed',String(v==='top'));}
+  function setSpeed(key,value){
+    const was=(pending?.solution||q)[key].installed,installed=value!=='off';
+    revise({[key]:{installed,stir:installed?value:0}},!installed?'已取下 '+key.toUpperCase()+' 杯搅拌器。':
+      !was?'已装上 '+key.toUpperCase()+' 杯搅拌器。':running||t>0?'已换档。':'');
+  }
+  function exchange(kind){
+    const source=pending?.solution||q;
+    const part=k=>kind==='material'?{material:source[k].material}:{installed:source[k].installed,stir:source[k].stir};
+    const notice=kind==='material'?'两杯已互换材料。':
+      source.a.installed&&source.b.installed?'已互换搅拌器和档位。':'搅拌器已移到 '+(source.a.installed?'B':'A')+' 杯。';
+    revise({a:part('b'),b:part('a')},notice);
+  }
+  for(const key of ['a','b']){
+    e['setting-'+key].addEventListener('change',()=>setSpeed(key,e['setting-'+key].value));
+    e['material-'+key].addEventListener('change',()=>{
+      const material=e['material-'+key].value;
+      revise({[key]:{material}},key.toUpperCase()+' 杯换入 10 g '+materialLabel[material]+'。');
+    });
+  }
+  e['swap-tools'].addEventListener('click',()=>exchange('tool'));
+  function pressed(v){viewName=v;e['view-top'].setAttribute('aria-pressed',String(v==='top'));}
   function releaseDrag(id){
     if(!drag||drag.id!==id)return;
+    clearTimeout(drag.timer);
+    if(drag.carry){
+      delete viewport.dataset.carry;
+      for(const k of ['a','b'])delete e['vessel-'+k].dataset.carry;
+    }
     drag=null;
     try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch(_){}
   }
@@ -633,9 +758,18 @@
     pressed(which);paintView();
   }
   function turn(dx,dy){if(!stage)return;firstTap=null;camera={...camera,yaw:wrap(camera.yaw+dx),pitch:wrap(camera.pitch+dy)};pressed('orbit');paintView();}
-  function zoom(n){if(!stage)return;firstTap=null;if(drag?.key)releaseDrag(drag.id);camera={...camera,zoom:Math.max(.73,Math.min(1.55,Math.round((camera.zoom+n)*100)/100))};paintView();}
-  e['view-front'].addEventListener('click',()=>focusedMeter?backFromMeter():focusedDesk?backFromKeys():fixed('front'));e['view-top'].addEventListener('click',()=>fixed('top'));
+  function zoom(n){if(!stage)return;firstTap=null;if(drag?.key||drag?.part)releaseDrag(drag.id);camera={...camera,zoom:Math.max(.73,Math.min(1.55,Math.round((camera.zoom+n)*100)/100))};paintView();}
+  e['view-front'].addEventListener('click',()=>{
+    if(focusedMeter)backFromMeter();
+    else if(focusedDesk)backFromKeys();
+    else fixed('front',false);
+    if(stage)canvas.focus({preventScroll:true});
+  });
+  e['view-top'].addEventListener('click',()=>fixed('top'));
   e['zoom-out'].addEventListener('click',()=>zoom(-.15));e['zoom-in'].addEventListener('click',()=>zoom(.15));
+  tools.closest('details').addEventListener('toggle',event=>{
+    if(stage&&event.currentTarget.open)tools.scrollIntoView({block:'nearest'});
+  });
   const holdsKey=id=>{try{return canvas.hasPointerCapture(id);}catch(_){return false;}};
   const keyModified=p=>p.ctrlKey||p.metaKey||p.altKey||p.shiftKey;
   function keyStayed(p,d,up=false){
@@ -653,19 +787,53 @@
     }catch(_){return null;}
   }
   const stamp=p=>Number.isFinite(p.timeStamp)?p.timeStamp:performance.now();
+  function markCarry(x,y){
+    const b=drag.bounds;
+    viewport.style.setProperty('--carry-x',(x-b.left)+'px');
+    viewport.style.setProperty('--carry-y',(y-b.top-47)+'px');
+  }
+  canvas.addEventListener('contextmenu',p=>{if(drag?.part)p.preventDefault();});
   canvas.addEventListener('pointerdown',p=>{
-    if(drag&&p.pointerId!==drag.id){firstTap=null;drag.key=null;return;}
+    if(drag&&p.pointerId!==drag.id){firstTap=null;releaseDrag(drag.id);return;}
     if(!p.isPrimary||p.button!==0||p.buttons!==1)firstTap=null;
     if(!stage||!presented||pageAway||document.hidden||drag||!p.isPrimary||p.button!==0)return;
+    // Scrolling the disclosure into view can relocate the canvas without resizing it.
+    // Refresh its measured position before raycasting, never in the middle of a tap.
+    const bounds=canvas.getBoundingClientRect();
+    if(measuredSurface&&(bounds.top!==measuredSurface.top||bounds.left!==measuredSurface.left)){
+      firstTap=null;
+      if(!repaint()||!stage||!presented)return;
+    }
     const key=stage.keyAt?.(p)||null;
     if(!key?.meter||firstTap?.key!==key)firstTap=null;
     if(key&&(p.buttons!==1||keyModified(p))){firstTap=null;return;}
     drag={at:stamp(p),kind:p.pointerType,id:p.pointerId,x:p.clientX,y:p.clientY,moved:false,key,base:key?q:null,bounds:key?canvas.getBoundingClientRect():null};
     try{canvas.setPointerCapture(p.pointerId);}catch(_){if(key){firstTap=drag=null;return;}}
-    if(key&&!holdsKey(p.pointerId)){firstTap=null;releaseDrag(p.pointerId);}
+    if(key&&!holdsKey(p.pointerId)){firstTap=null;releaseDrag(p.pointerId);return;}
+    if(key||running||p.buttons!==1||keyModified(p)||!holdsKey(p.pointerId))return;
+    const part=stage.partAt(p);
+    if(!part)return;
+    const d=drag;
+    d.part=part;d.base=q;d.bounds=bounds;
+    // A normal drag still orbits. Pick up only after a deliberate stationary hold.
+    d.timer=setTimeout(()=>{
+      if(drag!==d||running||pending||pageAway||document.hidden||d.base!==q||!holdsKey(d.id))return;
+      d.carry=true;firstTap=null;
+      attr(viewport,'carry',part.kind==='tool'?'搅拌器':materialLabel[q[part.side].material]+' 10 g');
+      attr(e['vessel-'+part.side],'carry','source');
+      markCarry(d.x,d.y);
+    },320);
   });
   canvas.addEventListener('pointermove',p=>{
     if(drag?.id!==p.pointerId)return;
+    if(drag.part&&(!p.isPrimary||p.buttons!==1||keyModified(p)||!holdsKey(p.pointerId))){releaseDrag(drag.id);return;}
+    if(drag.carry){
+      markCarry(p.clientX,p.clientY);
+      const target=drag.part.side==='a'?'b':'a',panel=e['vessel-'+target];
+      if(stage?.partAt(p,true)?.side===target)attr(panel,'carry','target');
+      else delete panel.dataset.carry;
+      return;
+    }
     if(drag.key){
       const stayed=keyStayed(p,drag);
       if(p.isPrimary===false||p.buttons!==1||!holdsKey(p.pointerId)||stayed===null){firstTap=null;releaseDrag(p.pointerId);return;}
@@ -673,12 +841,20 @@
     }
     const x=p.clientX-drag.x,y=p.clientY-drag.y;
     if(!drag.moved&&Math.hypot(x,y)<4)return;
+    clearTimeout(drag.timer);
     drag={id:p.pointerId,x:p.clientX,y:p.clientY,moved:true,key:null};turn(-x*Math.PI/300,y*Math.PI/300);
   });
   canvas.addEventListener('pointerup',p=>{
     if(!drag||drag.id!==p.pointerId)return;
     const old=drag,b=old.bounds,u=b&&canvas.getBoundingClientRect(),samePlace=b&&u&&['left','top','width','height'].every(k=>b[k]===u[k]),
       hit=old.key&&p.isPrimary!==false&&holdsKey(p.pointerId)&&p.button===0&&!p.buttons&&samePlace&&!old.moved&&old.base===q&&keyStayed(p,old,true)===true?stage?.keyAt?.(p):null;
+    if(old.carry){
+      const target=samePlace&&old.base===q&&!running&&p.isPrimary&&holdsKey(p.pointerId)&&p.button===0&&
+        !p.buttons&&!keyModified(p)&&old.kind===p.pointerType&&stage?.partAt(p,true);
+      releaseDrag(p.pointerId);
+      if(target&&target.side!==old.part.side)exchange(old.part.kind);
+      return;
+    }
     releaseDrag(p.pointerId);
     if(hit!==old.key||!hit){firstTap=null;return;}
     if(hit.meter){
@@ -702,13 +878,13 @@
   // Implicit release after a successful pointerup fires lostpointercapture too;
   // only loss during a still-held action revokes a valid first tap.
   canvas.addEventListener('lostpointercapture',p=>{if(drag?.id===p.pointerId){firstTap=null;releaseDrag(p.pointerId);}});
-  canvas.addEventListener('blur',()=>{firstTap=null;if(drag?.key)releaseDrag(drag.id);});
-  globalThis.addEventListener?.('blur',()=>{firstTap=null;if(drag?.key)releaseDrag(drag.id);});
+  canvas.addEventListener('blur',()=>{firstTap=null;if(drag?.key||drag?.part)releaseDrag(drag.id);});
+  globalThis.addEventListener?.('blur',()=>{firstTap=null;if(drag?.key||drag?.part)releaseDrag(drag.id);});
   canvas.addEventListener('keydown',p=>{
     // Browser/OS shortcuts never own the classroom camera or gear keys.
     firstTap=null;
     if(!stage||pageAway||document.hidden||p.ctrlKey||p.metaKey||p.altKey)return;
-    if(drag?.key&&['Escape','Home','ArrowLeft','ArrowRight','ArrowDown','ArrowUp','+','=','-'].includes(p.key)){
+    if((drag?.key||drag?.part)&&['Escape','Home','ArrowLeft','ArrowRight','ArrowDown','ArrowUp','+','=','-'].includes(p.key)){
       releaseDrag(drag.id);if(p.key==='Escape'){p.preventDefault();return;}
     }
     if(p.key==='Escape'&&focusedMeter){p.preventDefault();backFromMeter();return;}
@@ -746,8 +922,25 @@
     else if(!pageAway)repaint();
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
-    firstTap=null;if(drag?.key)releaseDrag(drag.id);
+    firstTap=null;if(drag?.key||drag?.part)releaseDrag(drag.id);
     if(!repaint())last=null;
   }).observe(viewport);
+  // Let the browser own fullscreen, including native exit, permission policy and resizing.
+  const fullscreen=e.fullscreen;
+  if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){
+    fullscreen.hidden=false;
+    document.addEventListener('fullscreenchange',()=>{
+      const inFull=document.fullscreenElement===document.documentElement;
+      fullscreen.title=inFull?'退出全屏':'进入全屏';
+      fullscreen.setAttribute('aria-label',fullscreen.title);
+      firstTap=null;releaseDrag(drag?.id);paintView();
+    });
+    fullscreen.addEventListener('click',async()=>{
+      try{
+        if(document.fullscreenElement)await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      }catch(_){set(note,'浏览器未允许切换全屏。');}
+    });
+  }
   ui(true);install();
 })();

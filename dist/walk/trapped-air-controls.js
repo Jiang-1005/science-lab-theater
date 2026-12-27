@@ -31,6 +31,16 @@
    });
    paintInspect();
   }
+  // Low-frequency, explicit paired height selection within the original
+  // readout group. No additional default primary action or free pick area.
+  const heightItem=d.createElement('div'),heightTerm=d.createElement('dt'),heightValue=d.createElement('dd'),heightBox=d.createElement('details'),heightTitle=d.createElement('summary'),heightLabel=d.createElement('label'),heightName=d.createElement('span'),heightChoice=d.createElement('select'),heightMessage=d.createElement('span');
+  heightItem.className='trapped-air-height-row';heightTerm.hidden=true;heightTerm.textContent='共用杯内高';heightBox.className='trapped-air-height-options';heightTitle.textContent='两杯高 8 cm';heightName.textContent='两杯同高';heightChoice.setAttribute('aria-label','共同杯内高，保持杯口深度及内径不变');heightMessage.setAttribute('role','status');heightMessage.hidden=true;
+  for(const n of ['8','12']){const o=d.createElement('option');o.value=n;o.textContent=n+' cm';heightChoice.append(o);}heightChoice.value='8';heightChoice.disabled=true;
+  let shownHeight='8';
+  function heightState(ready,working=false,message){const locked=!ready||working;if(heightChoice.disabled!==locked)heightChoice.disabled=locked;if(message!==undefined){heightMessage.hidden=!message;if(heightMessage.textContent!==message)heightMessage.textContent=message;}if(!working&&heightChoice.value!==shownHeight)heightChoice.value=shownHeight;}
+  heightChoice.addEventListener('change',()=>{const n=heightChoice.value;heightChoice.value=shownHeight;if(heightChoice.disabled||n===shownHeight)return;if(onAction('cup-height',n)!==true)heightState(false,false,'先看清两杯，再换杯');});
+  heightBox.addEventListener('toggle',()=>{heightState(false,false,'');onAction('cup-height-open',heightBox.open===true);});
+  heightLabel.append(heightName,heightChoice);heightBox.append(heightTitle,heightLabel,heightMessage);heightValue.append(heightBox);heightItem.append(heightTerm,heightValue);reads.append(heightItem);
   input.addEventListener('input',()=>{
    const raw=input.value,n=Number(raw);
    if(raw&&Number.isFinite(n)&&n>=0&&n<=45&&Math.abs(n*10-Math.round(n*10))<1e-8)onAction('depth',n);
@@ -47,6 +57,7 @@
     const accessible=exact+' 厘米';if(input.getAttribute('aria-valuetext')!==accessible)input.setAttribute('aria-valuetext',accessible);
    }
    contact(sealed,s.sealed);contact(open,s.open);
+   if(s.height===8||s.height===12){shownHeight=String(s.height);const title='两杯高 '+shownHeight+' cm';if(heightTitle.textContent!==title)heightTitle.textContent=title;if(heightChoice.value!==shownHeight)heightChoice.value=shownHeight;}
    if(inspect){
     if((busy&&s.inspectBusy===false)||s.inspectRejected===true)pending=false;
     if(Object.hasOwn(modes,s.inspectView)&&s.inspectView!==view){view=s.inspectView;pending=false;}
@@ -56,7 +67,7 @@
   }
   label.append(name,value,input);el.append(reads,label);if(inspect)el.append(inspect);parent.append(el);update({depth:0});
   el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&typeof onExitFocus==='function'){e.preventDefault();e.stopPropagation();onExitFocus();}});
-  return {element:el,update,setVisible(v){if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;}};
+  return {element:el,update,heightOpen:()=>!el.hidden&&heightBox.open===true,heightState,setVisible(v){if(!v){heightBox.open=false;heightState(false,false);}if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;}};
  }
  const api=Object.freeze({build});if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceTrappedAirControls=api;
 })(globalThis);

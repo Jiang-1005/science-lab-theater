@@ -41,7 +41,9 @@ function create({T,mount,camera,region,document:doc,host,parameters,changed,canU
   let best=null;
   for(const m of faces)for(const p of centers(m)){if(p.x<0)continue;const cost=Math.abs(p.y-1.98);if(!best||cost<best.cost)best={mesh:m,p,cost};}
   if(best){const wet=best.mesh.localToWorld(best.p.clone());target.lerp(wet,.52);}
-  const dims=box(part).getSize(V());return new T.Box3().setFromCenterAndSize(target,V(dims.x*.43,dims.y*.39,Math.min(dims.z*.3,dims.x*.25)));
+  // The pedestal belongs to the whole specimen, not the microscopic wall crop.
+  const specimen=new T.Box3();for(const child of part.children)if(!child.userData.sectionSupport)specimen.union(box(child));
+  const dims=specimen.getSize(V());return new T.Box3().setFromCenterAndSize(target,V(dims.x*.43,dims.y*.39,Math.min(dims.z*.3,dims.x*.25)));
  }
  function cutView(id){
   if(!saved||dead||!canUse()||!['A','B'].includes(id))return false;

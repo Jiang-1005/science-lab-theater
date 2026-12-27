@@ -619,7 +619,7 @@
     omni.castShadow=false;scene.add(omni.target);
     scene.add(new T.HemisphereLight('#f3fff5','#c9dfdf',1.30));
     const apparatus=buildApparatus(T,scene,{makeCanvas:()=>root.document.createElement('canvas'),
-      maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1});
+      maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,lunarRelief:true});
     const {moonBody,sphere,rawMoon,moonIndex,moonPositions,moonIndexCount,moonPositionCount,
       angleGuide,orbit,rays,put,group,keep,tex}=apparatus,{earth,moon,sun:solar}=apparatus.actors;
     const badges=group(scene,'celestial-labels');

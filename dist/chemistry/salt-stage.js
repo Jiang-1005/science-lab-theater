@@ -251,7 +251,7 @@
     function optical(mode,side){
       return own(new T.ShaderMaterial({
         vertexShader,transparent:true,depthWrite:false,side,
-        defines:{KIND:mode},
+        defines:{KIND:mode,BACK_PASS:side===T.BackSide?1:0},
         fragmentShader:[
           'varying vec3 nEye; varying vec3 point; varying vec2 st;',
           'float band(float x,float mid,float w){return 1.-smoothstep(w*.46,w,abs(x-mid));}',
@@ -267,7 +267,7 @@
           '   c=mix(vec3(.63,.82,.88),dark,clamp(2.45*edge+.56*strip+.51*ends,0.,1.));',
           '   c=mix(c,pale,min(1.,shine*1.64));',
           '   k=.057+.89*edge+.16*ends+.17*strip+.6*shine;',
-          '   if(!gl_FrontFacing){k=.045+.45*edge+.07*ends+.14*strip+.17*shine;}',
+          '   if(BACK_PASS==1||!gl_FrontFacing){k=.045+.45*edge+.07*ends+.14*strip+.17*shine;}',
           ' #elif KIND==1',
           '   float spec=band(n.y,.66,.35)+.76*band(n.x,-.53,.27)+.46*band(n.y,-.54,.17);',
           '   c=mix(vec3(.22,.43,.50),pale,clamp(.25*a+spec-.48*edge,0.,1.));',
@@ -295,7 +295,7 @@
           '   c=mix(vec3(.81,.945,.978),vec3(.153,.547,.675),.48-.41*st.y+.39*edge+.21*strip);',
           '   c=mix(c,dark,.29*bottom+.63*top);c=mix(c,pale,clamp(.36*light+.34*band(st.y,.954,.013),0.,1.));',
           '   k=.37+.26*edge+.16*top+.17*bottom+.14*light;',
-          '   if(!gl_FrontFacing)k=.25+.31*edge+.28*top;',
+          '   if(BACK_PASS==1||!gl_FrontFacing)k=.25+.31*edge+.28*top;',
           ' #endif',
           ' gl_FragColor=vec4(c,clamp(k,0.,1.)); }'
         ].join('\n')

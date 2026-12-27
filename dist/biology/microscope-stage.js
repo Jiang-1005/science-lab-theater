@@ -20,7 +20,7 @@
     {power:40, length:1.86, radius:.351, band:'#258af5'}
   ];
 
-  function create(canvas) {
+  function create(canvas,preparedOptions={}) {
     const T=root.THREE, orbit=root.BuoyancyOrbit, C=root.MicroscopeCore;
     if (!T || !orbit || !C?.mount || !canvas || !root.document?.createElement) return null;
     const mount=C.mount;
@@ -237,9 +237,48 @@
     }
     shade(body,0,.84,-2.13,3.9,3.16,.47);
     shade(body,0,.84,0,3.10,2.57,.59);
-    function cheeks(shape,x,depth,bevel,m) {
+    // Die-cast enamel follows the continuous original bevel and curved
+    // side: weld normals, not position/UV/index. Never blend across the
+    // actual sharp moulding/docking creases. The planar casting faces
+    // retain their exact outward normals.
+    function castFinish(geo) {
+      const p=geo.attributes.position,n=geo.attributes.normal,
+        prior=n.clone(),keys=[],corners=new Map(),cosLimit=Math.cos(28*PI/180),
+        P=i=>new T.Vector3().fromBufferAttribute(p,i),
+        N=i=>new T.Vector3().fromBufferAttribute(prior,i);
+      for(let i=0;i<p.count;i++) {
+        const key=P(i).toArray().map(v=>Math.round(v*1e7)).join(':');
+        keys.push(key);if(!corners.has(key))corners.set(key,[]);corners.get(key).push(i);
+      }
+      const others=i=>{const a=i-i%3;return [a+(i%3+1)%3,a+(i%3+2)%3];};
+      const adjacent=(i,j)=>others(i).some(a=>others(j).some(b=>keys[a]===keys[b]));
+      for(const list of corners.values()){
+        // At a moulding corner keep the original sharp split at every
+        // incident endpoint, even if the other side of the fan is smooth.
+        if(list.some(i=>list.some(j=>adjacent(i,j)&&N(i).dot(N(j))<cosLimit)))continue;
+        const pending=new Set(list);
+        while(pending.size){
+          const seed=pending.values().next().value,cluster=[seed];pending.delete(seed);
+          for(let k=0;k<cluster.length;k++)for(const j of pending){
+            const i=cluster[k];if(adjacent(i,j)&&N(i).dot(N(j))>=cosLimit){cluster.push(j);pending.delete(j);}
+          }
+          const cap=cluster.find(i=>Math.abs(prior.getZ(i))>.999999);
+          const avg=new T.Vector3();
+          if(cap!==undefined)avg.copy(N(cap));
+          else for(const i of cluster){
+            const [a,b]=others(i),v=P(i);
+            avg.addScaledVector(N(i),P(a).sub(v).angleTo(P(b).sub(v)));
+          }
+          if(avg.lengthSq()<1e-12)continue;
+          avg.normalize();for(const i of cluster)n.setXYZ(i,avg.x,avg.y,avg.z);
+        }
+      }
+      n.needsUpdate=true;
+    }
+    function cheeks(shape,x,depth,bevel,m,cast=false) {
       const geo=new T.ExtrudeGeometry(shape,{depth,curveSegments:20,bevelThickness:bevel,
         bevelSize:bevel,bevelSegments:6});
+      if(cast)castFinish(geo);
       return mesh(body,geo,m,x,0,0).rotateY(-HALF);
     }
     const arm=new T.Shape();
@@ -249,7 +288,7 @@
     arm.lineTo(.08,7.55); arm.lineTo(.08,6.70); arm.lineTo(-.79,6.70);
     arm.bezierCurveTo(-1.91,6.70,-2.33,6.23,-2.31,5.37);
     arm.bezierCurveTo(-2.24,3.84,-1.98,2.23,-1.32,.79); arm.closePath();
-    cheeks(arm,.70,1.40,.145,shell);
+    cheeks(arm,.70,1.40,.145,shell,true);
     const trim=new T.Shape();
     trim.moveTo(-2.96,1.09); trim.bezierCurveTo(-2.98,3.27,-3.48,5.39,-2.87,6.42);
     trim.bezierCurveTo(-2.46,7.14,-1.95,7.26,-1.29,7.30);
@@ -656,7 +695,7 @@
       c.fillStyle='#effbfa';c.fillRect(0,0,w,h); c.fillStyle='#13a492'; c.fillRect(0,0,32,h);
       text(c,'01',165,h/2,95,'#264654',176);
     });
-    slideParts.add(surface(carriage,-1.257,.095,.346,.542,.274,flat('#ffffff',{map:tag})));
+    const mountedTag=surface(carriage,-1.257,.095,.346,.542,.274,flat('#ffffff',{map:tag}));slideParts.add(mountedTag);
     batch(carriage);
     // The merged edge finish belongs to the moving glass. At a grazing
     // angle its actual triangles can be the only visible part of the slide.
@@ -682,7 +721,7 @@
     const traverseMeshes=[...traverseGrips.keys()],traverseBlockers=[...gripMeshes,...occluders.filter(o=>!traverseGrips.has(o))];
     function aimPointer(clientX,clientY) {
       const rect=canvas.getBoundingClientRect?.();
-      if(!hasPresented()||!width||!height||!rect?.width||!rect.height||clientX<rect.left||clientX>rect.left+rect.width||clientY<rect.top||clientY>rect.top+rect.height)return null;
+      if(preparedExchange?.open||!hasPresented()||!width||!height||!rect?.width||!rect.height||clientX<rect.left||clientX>rect.left+rect.width||clientY<rect.top||clientY>rect.top+rect.height)return null;
       ndc.set(2*(clientX-rect.left)/rect.width-1,1-2*(clientY-rect.top)/rect.height);
       grabRay.setFromCamera(ndc,eye);
       grabRay.far=Infinity;
@@ -850,7 +889,7 @@
       scene.updateMatrixWorld(true);
       const f={camera:cameraState(),lenses:new Map(trackedMeshes.map(mesh=>[mesh,lensState(mesh)])),drawn:new Map()};
       pendingDraw=f;
-      try{renderer.render(scene,eye);}finally{pendingDraw=null;}
+      try{if(preparedExchange)preparedExchange.capture(()=>renderer.render(scene,eye));else renderer.render(scene,eye);}finally{pendingDraw=null;}
       return f.done&&!f.invalid&&sameEye(f.camera)?f:null;
     }
     const sameRect=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
@@ -858,7 +897,7 @@
     const buffer=gl=>[gl?.drawingBufferWidth,gl?.drawingBufferHeight];
     const contextLive=gl=>(!renderer.getContext||!!gl)&&(!gl?.canvas||gl.canvas===canvas)&&!gl?.isContextLost?.();
     const contextReady=gl=>contextLive(gl)&&buffer(gl).every(v=>v===undefined||Number.isFinite(v)&&v>1);
-    const invalidatePresentation=()=>{submitted=null;paintedLamp=null;};
+    const invalidatePresentation=()=>{submitted=null;paintedLamp=null;preparedExchange?.invalidate();};
     // A CSS-sized instrument is not necessarily a submitted WebGL frame.
     // Keep the exact last accepted surface/scene ownership for its handles.
     function hasPresented(){
@@ -957,7 +996,7 @@
       support(x,7.59,z); support(x*1.21,6.05,z*1.21-.64);
       envelope.push(new T.Vector3(.57*x,3.09,.57*z).applyMatrix4(tube.matrixWorld));
     }
-    let width=0,height=0,dpr=0,dead=false;
+    let width=0,height=0,dpr=0,dead=false,preparedExchange=null;
     function frame(rig,side) {
       const azimuth=side?270:read(rig?.azimuth,329);
       const elevation=side?0:read(rig?.elevation,31);
@@ -984,6 +1023,15 @@
       floorShadow.material.opacity=.54*clamp(above/(27*Math.sin(12*PI/180)),0,1);
     }
     const dim=new T.Color('#1c3d4b'), illuminated=new T.Color('#fff4b6');
+    const preparedAvailable=()=>!!(preparedOptions.samples&&root.MicroscopeIndependentExchange?.create&&root.ScienceMicroscopeSampleRack?.build);
+    function prepareExchange(){
+      if(preparedExchange||!preparedAvailable())return preparedExchange;
+      try{preparedExchange=root.MicroscopeIndependentExchange.create(T,{
+        scene,renderer,eye,canvas,core:C,samples:preparedOptions.samples(),Rack:root.ScienceMicroscopeSampleRack,
+        carriage,slideParts,mountBed,specimen,mountedTag,plate,coverslip,texture,flat,group,mesh,box,pearl,ink
+      });}catch(_){preparedExchange=null;}
+      return preparedExchange;
+    }
     function render(options={}) {
       invalidatePresentation();
       if(dead)return false;
@@ -1016,6 +1064,8 @@
       beam.position.y=1.256+beam.scale.y/2;
       pool.opacity=intensity*.092;
       frame(o.camera,o.view==='side');
+      if(o.exchange===true&&q.objective===4)prepareExchange();
+      if(preparedExchange?.setFrame(o.exchange===true,q))preparedExchange.frame(width,height);
       // All three objective elements are physically above the complete
       // mounted slide, including at maximum visual focus travel. From
       // above, their transparent front faces must composite AFTER the
@@ -1031,17 +1081,21 @@
         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before)){dpr=0;return false;}
       const bounds={left:box.left,top:box.top,width:box.width,height:box.height};
       submitted={gl,frame:after,buffer:buffer(gl),box:bounds,draw};
-      paintedLamp={q,rig:o.camera,view:o.view,box:bounds};
+      paintedLamp=preparedExchange?.open?null:{q,rig:o.camera,view:o.view,box:bounds};
       return true;
     }
     function destroy() {
       if(dead)return;
-      dead=true;invalidatePresentation();
+      dead=true;invalidatePresentation();preparedExchange?.dispose();preparedExchange=null;
       if(canvas.style)canvas.style.background=oldBackground||'';
       for(const r of resources)r.dispose();
       resources.clear(); scene.clear(); renderer.dispose();
     }
-    return Object.freeze({render,hasPresented,invalidatePresentation,beginSlide,beginFocus,beginTraverse,beginIllumination,pickObjective,destroy});
+    return Object.freeze({render,hasPresented,invalidatePresentation,beginSlide,beginFocus,beginTraverse,beginIllumination,pickObjective,destroy,
+      preparedAvailable,preparedReady:()=>hasPresented()&&preparedExchange?.ready()===true,
+      pickPreparedSlide:(x,y)=>hasPresented()?preparedExchange?.pick(x,y)??null:null,
+      beginPreparedExchange:(ticket,q)=>hasPresented()?preparedExchange?.begin(ticket,q)??null:null,
+      preparedSample:()=>preparedExchange?.active??'onion'});
   }
   return Object.freeze({create});
 });

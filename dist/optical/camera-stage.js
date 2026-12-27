@@ -280,6 +280,7 @@
     // Rear printing, visible from inside, follows the same physical coordinates.
     const active=face(target,3.4,3.4,ink('#ffffff',{map:targetMap,side:T.DoubleSide}),0,0,0);
     active.name='subject-plane';
+    target.userData.targetKind='r';
     // Front standard: field camera body, a real aperture through the barrel,
     // a convex crown, engraved lens bezel and a raised brass shutter button.
     const front=group(standard,'front-standard');front.rotation.y=-PI/2;
@@ -895,7 +896,7 @@
       });
     }
     const tmp=new T.Vector3(),caster=new T.Raycaster(),cursor=new T.Vector2();
-    let width=1,height=1,dpr=0,dead=false,moving=false,painted=false,lastBody='',lastRevision,activeView='orbit',current=null;
+    let width=1,height=1,dpr=0,dead=false,moving=false,painted=false,lastBody='',lastRevision,lastTargetKind='r',activeView='orbit',current=null;
     const axisDirection=new T.Vector3(),physicalRayPoint=new T.Vector3();
     function project(x,y=0,z=0) {
       tmp.set(x,y,z).project(eye);
@@ -1029,9 +1030,9 @@
     // The immutable observation token belongs to a genuinely submitted
     // receiver frame. The instrument hand may retain its older calibrated
     // camera lease across a drag; a new photograph must not reuse it.
-    function hasPresented(q,revision,view){
+    function hasPresented(q,revision,view,targetKind=lastTargetKind){
       const p=observationFrame,gl=renderer.getContext?.(),r=rect();
-      return !!(p&&!dead&&painted&&p.dial===dialFrame&&p.dial.q===q&&current===q&&p.q===q&&p.revision===revision&&
+      return !!(p&&!dead&&painted&&p.dial===dialFrame&&p.dial.q===q&&current===q&&p.q===q&&p.revision===revision&&p.targetKind===targetKind&&
         p.view===view&&activeView===view&&p.frame===renderer.info?.render?.frame&&p.gl===gl&&gl?.canvas===canvas&&
         gl.isContextLost?.()===false&&gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&
         p.dpr===(root.devicePixelRatio||1)&&!canvas.hidden&&!canvas.ownerDocument?.hidden&&!root.document?.hidden&&
@@ -1346,9 +1347,11 @@
       // the actual depressed release frame, not merely the old cap pose.
       return held?{valid:()=>drawnShutter(validFrame(),held),over:(u,w)=>!!over(u,w)}:null;
     }
-    function render({solution:q,camera=defaultPose,view='orbit',rays:show=false,showFoci,projectionRevision,shutterDown=false}={}) {
+    function render({solution:q,camera=defaultPose,view='orbit',rays:show=false,showFoci,projectionRevision,shutterDown=false,targetKind='r'}={}) {
       const prev=dialFrame;dialFrame=null;observationFrame=null;shutterFrame=null;
       if(dead||!q||q.ok===false||![q.u,q.s,q.f].every(Number.isFinite))return false;
+      if(!['r','arrow'].includes(targetKind)||(targetCanvas.cameraTargetKind??'r')!==targetKind||
+         (projectionCanvas.cameraTargetKind??'r')!==targetKind)return false;
       const a=q.a??defaultA;
       if(!Number.isFinite(a)||a<=0||a>1.7)return false;
       current=q;stroke(shutterDown===true);
@@ -1379,7 +1382,8 @@
       surface.userData.sensorPositionExact=q.paramsExact?.s??String(q.s);
       iris.userData.radiusExact=q.paramsExact?.a??String(a);
       const revision=projectionRevision??body;
-      if(lastRevision!==revision) {projectionMap.needsUpdate=true;lastRevision=revision;}
+      if(lastRevision!==revision||lastTargetKind!==targetKind) {projectionMap.needsUpdate=true;lastRevision=revision;}
+      if(lastTargetKind!==targetKind){targetMap.needsUpdate=true;lastTargetKind=targetKind;target.userData.targetKind=targetKind;}
       rays.visible=!!show;
       for(const ray of paths){
         ray.incoming.visible=ray.inputHasLength&&!(view==='rear'&&ray.inputBehindWindow);
@@ -1401,7 +1405,7 @@
         const prior=prev&&sameBox(prev.box,box)&&prev.gl===gl&&prev.eye.matrixWorld.equals(eye.matrixWorld)&&prev.eye.projectionMatrix.equals(eye.projectionMatrix);
         dialFrame=prior?prev:{box,gl,eye:eye.clone()};dialFrame.q=q;
         if(gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1){
-          observationFrame={dial:dialFrame,q,revision,view,frame:n.frame,gl,dpr:root.devicePixelRatio||1};
+          observationFrame={dial:dialFrame,q,revision,view,targetKind,frame:n.frame,gl,dpr:root.devicePixelRatio||1};
           if(shutterDraw&&shutterDpr===(root.devicePixelRatio||1)&&
              shutterBuffer[0]===gl.drawingBufferWidth&&shutterBuffer[1]===gl.drawingBufferHeight)
             shutterFrame={dial:dialFrame,draw:shutterDraw,frame:n.frame,gl,dpr:shutterDpr,buffer:shutterBuffer};

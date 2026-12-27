@@ -42,3 +42,14 @@
 @media (min-width:420px) and (max-width:460px) and (min-height:410px) and (height < 440px) and (orientation:landscape) and (max-aspect-ratio:11/10){
  main:has(> #live-bench-anchor > .trapped-air-bench-controls:not([hidden])) > .statusWidget{max-inline-size:132px}
 }
+
+/* Optional shared cup height; no default primary buttons. */
+.trapped-air-height-row{grid-column:1/-1;min-width:0}
+.trapped-air-height-row dd{white-space:normal}
+.trapped-air-height-options{min-width:0}
+.trapped-air-height-options summary{font-size:11px;cursor:pointer;min-height:26px;display:list-item;align-content:center;color:#405d52}
+.trapped-air-height-options label{grid-template-columns:1fr;gap:3px;font-size:11px}
+.trapped-air-height-options select{width:100%;min-height:36px;border:1px solid #adc1b7;border-radius:5px;background:#fff;color:#194c40;font:inherit}
+.trapped-air-height-options [role=status]{font-size:10px;line-height:1.1;display:block}
+.trapped-air-height-options [role=status][hidden]{display:none!important}
+@media(max-width:650px){.trapped-air-height-options summary,.trapped-air-height-options select{min-height:44px}}

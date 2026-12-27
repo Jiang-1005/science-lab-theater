@@ -294,8 +294,9 @@
   // before release. A rotation, second finger or cancellation never operates a switch.
   const validFrame=()=>stage&&plotted?.q===q&&plotted.camera===activeCamera()&&plotted.probe===(measuring?redAt:null)&&plotted.view===view&&!dirty&&onScreen&&ready()&&stage.hasPresented?.()===true;
   const point=e=>Number.isFinite(e.clientX)&&Number.isFinite(e.clientY);
-  function stopTap(){
+  function stopTap(keepCell=false){
     const t=tap;tap=null;
+    if(t&&cellTarget(t.target)&&!keepCell)stage?.retireCellProof?.();
     if(t&&loadKey(t.target)){stage?.showKeyPress?.(null);scheduleScene();}
     if(t?.manual)try{canvas.releasePointerCapture?.(t.id);}catch(_){}
   }
@@ -318,9 +319,15 @@
     if(tap){stopTap();return;}
     if(!validFrame()||!point(e)||!Number.isFinite(e.pointerId)||e.button!==0||e.isPrimary===false||e.ctrlKey||e.altKey||e.metaKey)return;
     const touch=e.pointerType==='touch',radius=touch?5:2;
-    const target=stage.pick?.(e.clientX,e.clientY,radius);
-    if(!target)return;
+    let target=stage.pick?.(e.clientX,e.clientY,radius);
+    if(!target&&!measuring){const cell=stage.pickCell?.(e.clientX,e.clientY);if(cell)target='cell-'+cell;}
+    if(!target||cellTarget(target)&&!cellPacket(e,null,'down',touch?5:3))return;
     const physical=e.pointerType==='mouse'||e.pointerType==='pen';
+    if(cellTarget(target)){
+      const owner=stage,k=target.slice(5),source=q;
+      const proved=owner.verifyCell?.(e.clientX,e.clientY,k,true);scheduleScene();
+      if(!proved||q!==source||stage!==owner||!ready()||dirty||measuring)return;
+    }
     if(primaryTarget(target)&&physical&&Number.isInteger(e.buttons)&&e.buttons!==1)return;
     const manual=!measuring&&view!=='orbit';
     if(manual){
@@ -329,10 +336,26 @@
     }
     const rect=canvas.getBoundingClientRect();
     tap={id:e.pointerId,x:e.clientX,y:e.clientY,slop:touch?5:3,radius,target,manual,
-      kind:e.pointerType,physical,primaryLease:primaryTarget(target)?[q,activeCamera(),view,measuring?redAt:null,rect.left,rect.top,rect.width,rect.height]:null};
+      kind:e.pointerType,physical,primaryLease:primaryTarget(target)?[q,activeCamera(),view,measuring?redAt:null,rect.left,rect.top,rect.width,rect.height]:null,
+      cellLease:cellTarget(target)?{q,stage,page:pageId,camera:activeCamera(),view,rect:[rect.left,rect.top,rect.width,rect.height],at:e.timeStamp,last:e.timeStamp}:null};
     if(loadKey(target)){stage.showKeyPress?.(target);scheduleScene();}
   });
   function moved(t,e){return !point(e)||Math.hypot(e.clientX-t.x,e.clientY-t.y)>=t.slop;}
+  const cellTarget=id=>id==='cell-zinc'||id==='cell-copper';
+  function cellPacket(e,t,phase,slop=t?.slop){
+    const a=t?.cellLease??{at:e.timeStamp,last:e.timeStamp},origin=t??{id:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY};
+    if(t){const r=canvas.getBoundingClientRect();if(!a||a.q!==q||a.stage!==stage||a.page!==pageId||a.camera!==activeCamera()||a.view!==view||measuring||
+      !a.rect.every((n,i)=>n===[r.left,r.top,r.width,r.height][i]))return false;}
+    const valid=(p,held)=>p&&p.pointerId===origin.id&&p.pointerType===origin.kind&&p.isPrimary===true&&
+      ['mouse','pen','touch'].includes(p.pointerType)&&!p.isComposing&&!p.ctrlKey&&!p.altKey&&!p.metaKey&&!p.shiftKey&&
+      [p.pointerId,p.clientX,p.clientY,p.timeStamp].every(Number.isFinite)&&p.timeStamp>=a.at&&p.timeStamp-a.at<=700&&
+      Math.hypot(p.clientX-origin.x,p.clientY-origin.y)<slop&&p.buttons===(held?1:0)&&(held?[0,-1].includes(p.button):p.button===0);
+    if(!valid(e,phase!=='up')||phase==='down'&&e.button!==0)return false;
+    try{const samples=e.getCoalescedEvents?.()??[];if(!Array.isArray(samples))return false;let last=a.last;
+      for(const p of samples){if(!valid(p,true)||p.timeStamp<last||p.timeStamp>e.timeStamp)return false;last=p.timeStamp;}
+      return e.timeStamp>=last;
+    }catch(_){return false;}
+  }
   const loadKey=id=>id==='load-less'||id==='load-more';
   // A true knife/bridge switch requires the same short main-contact lease
   // as the existing physical resistor keys; probe semantics remain separate.
@@ -360,16 +383,33 @@
     return unchorded(e)&&(e.getCoalescedEvents?.()??[]).every(unchorded);
   }
   canvas.addEventListener('pointermove',e=>{
-    if(tap?.id===e.pointerId&&(moved(tap,e)||loadTravelled(tap,e)||!loadOwns(tap,e)))stopTap();
+    if(tap?.id===e.pointerId&&(moved(tap,e)||loadTravelled(tap,e)||!loadOwns(tap,e)||cellTarget(tap.target)&&!cellPacket(e,tap,'move')))stopTap();
+    else if(tap?.id===e.pointerId&&tap.cellLease)tap.cellLease.last=e.timeStamp;
     if(!validFrame()||tap||e.pointerType==='touch'||e.buttons!==0||!point(e)||e.ctrlKey||e.altKey||e.metaKey)return clearHover();
     hover={x:e.clientX,y:e.clientY};
     if(!hoverFrame)hoverFrame=requestAnimationFrame(paintHover);
   });
+  // Orbit owns its normal drag and pointer capture. On the same native
+  // target's capture phase observe the actual still-held primary release,
+  // before that ordinary orbit handler processes up and releases capture.
+  canvas.addEventListener('pointerup',e=>{
+    const t=tap;if(t?.id===e.pointerId&&cellTarget(t.target)&&canvas.hasPointerCapture?.(e.pointerId)===true&&cellPacket(e,t,'up'))t.cellRelease=e;
+  },true);
   canvas.addEventListener('pointerup',e=>{
     const t=tap;if(!t||e.pointerId!==t.id)return;
-    const captured=canvas.hasPointerCapture?.(e.pointerId)!==false;
-    stopTap();
-    if(!captured||!validFrame()||moved(t,e)||loadTravelled(t,e)||!loadOwns(t,e,true))return;
+    const isCell=cellTarget(t.target),captured=isCell?t.cellRelease===e:canvas.hasPointerCapture?.(e.pointerId)!==false;
+    stopTap(isCell);
+    if(!captured||(!isCell&&!validFrame())||isCell&&(!stage||!ready()||dirty||!onScreen)||moved(t,e)||loadTravelled(t,e)||!loadOwns(t,e,true)){
+      if(isCell)stage?.retireCellProof?.();return;
+    }
+    if(isCell){
+      if(!cellPacket(e,t,'up')){stage?.retireCellProof?.();return;}
+      const id=t.target.slice(5),source=q,owner=stage;
+      const proved=owner.verifyCell?.(e.clientX,e.clientY,id);
+      scheduleScene();
+      if(!proved||q!==source||stage!==owner||!ready()||dirty||measuring||!cellPacket(e,t,'up'))return;
+      g('settings').open=true;g(id).focus();return;
+    }
     let hit=stage.pick?.(e.clientX,e.clientY,t.radius);
     // A real cap can move away from the stationary pointer during its
     // own depressed frame. On release restore the original physical cap,

@@ -292,6 +292,66 @@
       [.551,-.060],[.483,-.060],[.483,-.097]
     ].map(([r,y])=>new T.Vector2(r,y)),48)),nickel,0,0,0);
     windowRetainer.name='virtual-source-window-retaining-ring';
+    // A virtual setting console attached to the existing collector's
+    // porcelain mounting plate, not a voltage measurement, circuit or
+    // depiction of real high-voltage wiring. Keep the optical chamber,
+    // both original terminals, their markings and the lamp unaltered.
+    const biasModel=group(fixtures,'virtual-bias-setting-console'),
+      biasShoe=box(biasModel,.54,.046,.44,porcelain,5.755,-2.513,.94);
+    biasShoe.name='bias-console-mounting-shoe';
+    const outline=new T.Shape(),by0=-2.475,by1=-1.310,bz0=.69,bz1=1.22,bx=5.937;
+    for(const [i,a] of [[bz0,by0],[bz1,by0],[bz1,-2.425],[.835,by1],[bz0,by1]].entries()){
+      if(i===0)outline.moveTo(...a);else outline.lineTo(...a);
+    }
+    outline.closePath();
+    const biasWidth=.945,stock=keep(new T.ExtrudeGeometry(outline,{depth:biasWidth,bevelEnabled:true,bevelThickness:.025,bevelSize:.025,bevelSegments:3,steps:1,curveSegments:1}));
+    stock.translate(0,0,-biasWidth*.5);
+    const biasBody=mesh(biasModel,stock,dark,bx,0,0);biasBody.rotation.y=-HALF;biasBody.name='virtual-bias-console-housing';
+    const bUp=new T.Vector3(0,1.115,-.385).normalize(),bRight=new T.Vector3(1,0,0),bNormal=new T.Vector3().crossVectors(bRight,bUp).normalize(),
+      bMiddle=new T.Vector3(bx,(-2.425+by1)*.5,(bz1+.835)*.5);
+    biasBody.updateWorldMatrix(true,false);
+    const bSeat=new T.Raycaster(bMiddle.clone().addScaledVector(bNormal,1),bNormal.clone().negate()).intersectObject(biasBody,false)[0];
+    if(!bSeat)throw Error('bias setting panel seat');
+    const biasPanel=group(biasModel,'virtual-bias-console-sloped-panel');
+    biasPanel.position.copy(bSeat.point).addScaledVector(bNormal,.004);
+    biasPanel.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(bRight,bUp,bNormal));
+    const deck=box(biasPanel,.924,1.135,.022,porcelain,0,0,.013);deck.name='bias-console-enamel-panel';
+    const dialC=group(biasPanel,'virtual-bias-dial',0,.125,.026),biasR=.360,biasStart=-3*PI/4,biasSweep=3*PI/2,
+      biasAngle=n=>biasStart+biasSweep*n/3;
+    const collar=mesh(dialC,keep(new T.LatheGeometry([
+      [biasR-.004,-.004],[biasR+.038,-.004],[biasR+.038,.014],
+      [biasR+.031,.018],[biasR-.004,.018],[biasR-.004,-.004]
+    ].map(v=>new T.Vector2(...v)),72)),nickel,0,0,0);
+    collar.rotation.x=HALF;collar.name='bias-dial-metal-rim';
+    const biasInk=tex(512,512,(c,w,h)=>{
+      c.fillStyle='#e9ede0';c.fillRect(0,0,w,h);
+      for(let j=0;j<=15;j++){const a=biasAngle(j/5),major=j%5===0;
+        const X=r=>w*.5+Math.sin(a)*r,Y=r=>h*.5-Math.cos(a)*r;
+        c.beginPath();c.moveTo(X(major?184:200),Y(major?184:200));c.lineTo(X(218),Y(218));c.lineWidth=major?6:3;c.strokeStyle='#355e5d';c.stroke();
+        if(major){c.save();c.translate(X(157),Y(157));word(c,String(j/5),0,0,50,'#294e50',60,code);c.restore();}
+      }
+      word(c,'反压设定',w*.5,h*.89,52,'#3c6260',w*.46);
+    }),biasFace=mesh(dialC,keep(new T.CircleGeometry(biasR,73,.037)),base('#fff',{map:biasInk}),0,0,.003);
+    biasFace.name='virtual-bias-graduated-control';
+    const biasRotor=group(dialC,'virtual-bias-rotor',0,0,.008);
+    const biasSpindle=disk(dialC,.073,.026,nickel,0,0,.013);biasSpindle.rotation.x=HALF;biasSpindle.name='bias-dial-supported-spindle';
+    const biasGrip=disk(biasRotor,.112,.060,teal,0,0,.042);biasGrip.rotation.x=HALF;biasGrip.name='virtual-bias-rotary-grip';
+    const biasHand=box(biasRotor,.037,.143,.032,brass,0,.164,.045);biasHand.name='virtual-bias-control-index';
+    const setInk=tex(416,176),setMat=base('#fff',{map:setInk}),setDisplay=plate(biasPanel,.82,.31,setMat,0,-.40,.027);
+    setDisplay.name='bias-model-setting-readout';
+    let biasKey=null;
+    function setBias(q){
+      const raw=q.paramsExact?.reverseVoltage??String(q.params.reverseVoltage);
+      if(raw===biasKey)return;biasKey=raw;
+      const n=q.params.reverseVoltage,sharp=Number(n.toFixed(2)),exact=String(sharp)===String(raw),
+        c=setInk.image.getContext('2d'),w=setInk.image.width,h=setInk.image.height;
+      c.fillStyle='#e4ede2';c.fillRect(0,0,w,h);c.strokeStyle='#a2b0a2';c.lineWidth=4;c.strokeRect(2,2,w-4,h-4);
+      const val=n>0&&n<.005?'＜0.01':(exact?'':'≈')+sharp.toFixed(2);
+      word(c,'设 '+val+' V',w*.5,h*.52,140,'#173d3d',w*.92,code);
+      setInk.needsUpdate=true;
+      biasRotor.rotation.z=-biasAngle(n);
+      biasModel.userData={kind:'virtual model setting',reverseVoltage:n,reverseVoltageExact:String(raw),notMeasured:true};
+    }
     const rigSolids=[];
     // Only the foremost opaque part can own a press. Rays through the back
     // of the lamp, or through its support, never activate the hidden wheel.
@@ -302,7 +362,8 @@
     // A physical control owns only its complete coloured primitive submission
     // in this exact stage, not a callback or another mesh's frame counters.
     let submitting=null,drawAuditBroken=false;
-    const controls=new Map([freqFace,...rotor.children,...poleFaces.map(p=>p.mark)].map(part=>{
+    const controls=new Map([freqFace,...rotor.children,...poleFaces.map(p=>p.mark),
+      biasFace,biasGrip,biasHand,setDisplay].map(part=>{
       const geometry=part.geometry,index=geometry.index,position=geometry.attributes.position,plane=poleFaces.find(p=>p.mark===part);
       return [part,{geometry,index,position,indexArray:index?.array,positionArray:position.array,indexVersion:index?.version,
         positionVersion:position.version,indexCount:index?.count,positionCount:position.count,count:index?.count??position.count,
@@ -444,6 +505,29 @@
       });
       if(!wasDrawn(first?.object))return null;
       return poleFaces.find(p=>p.mark===first.object)?.key??null;
+    }
+    // A short click on the actual visible graduated area, not the housing
+    // or a halo. Only the explicit coarse .2 V physical detents are set;
+    // the original exact slider and value fields remain the primary precision input.
+    function biasPoint(x,y,expectedView,near=null){
+      const r=canvas.getBoundingClientRect?.();
+      if(dead||expectedView==='dial'||(near!==null&&near!=='collector-front')||
+         !dialCurrent(expectedView)||dialFitted.terminal!==near||!r||
+         ![x,y].every(Number.isFinite)||x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height||
+         ![biasFace,biasGrip,biasHand,setDisplay].every(wasDrawn)||biasFace.material.map!==biasInk||setDisplay.material.map!==setInk)return null;
+      point2.set((x-r.left)*2/r.width-1,1-(y-r.top)*2/r.height);
+      dialRay.setFromCamera(point2,cam);
+      if(captions.visible&&dialRay.intersectObjects(captions.children,false).length)return null;
+      if(!rigSolids.length)rig.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&!o.material.transparent&&o.renderOrder>=0)rigSolids.push(o);});
+      const hit=dialRay.intersectObjects(rigSolids,false).find(h=>{
+        for(let p=h.object;p;p=p.parent)if(!p.visible)return false;return h.object.material?.visible!==false;
+      });
+      if(hit?.object!==biasFace||!wasDrawn(biasFace))return null;
+      const inv=new T.Matrix4().copy(dialC.matrixWorld).invert(),dir=dialRay.ray.direction.clone().transformDirection(inv),
+        point=hit.point.clone().applyMatrix4(inv),rad=Math.hypot(point.x,point.y),angle=Math.atan2(point.x,point.y);
+      if(dir.z>=-.18||rad<.150||rad>biasR-.004||angle<biasStart-.022||angle>biasStart+biasSweep+.022)return null;
+      const value=Math.round(15*clamp((angle-biasStart)/biasSweep,0,1))/5;
+      return {value,angle,rect:[r.left,r.top,r.width,r.height]};
     }
     function frequencyPoint(x,y,initial=false,planeY=dialFaceY-.001,expectedView){
       const b=canvas.getBoundingClientRect?.();
@@ -769,6 +853,7 @@
         // loses energy going to the lower-potential collector; the signs
         // describe a difference, not a connection to a ground.
         rotor.rotation.y=frequencyAngle(q.params.frequency);
+        setBias(q);
         if(band==='illustrative')lightTint.color.copy(visibleHue(nm));
         const biased=q.params.reverseVoltage>0;
         for(const {mark,neutral,retarding,sign} of poleFaces){
@@ -815,7 +900,7 @@
       if(dead)return;dead=true;owned.forEach(x=>x.dispose());owned.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=old??'';
     }
-    return Object.freeze({render,destroy,frequencyPoint,retireDial,terminalAt});
+    return Object.freeze({render,destroy,frequencyPoint,biasPoint,retireDial,terminalAt});
   }
   return Object.freeze({create,defaults,lightBand,cathodeFace,cathodeX:CATH,collectorX:RING});
 });

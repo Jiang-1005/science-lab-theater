@@ -388,7 +388,13 @@
       const r=canvas.getBoundingClientRect();
       ndc.set(2*(e.clientX-r.left)/w-1,1-2*(e.clientY-r.top)/h);
       ray.setFromCamera(ndc,camera);
-      const hit=ray.intersectObjects(rig.hits,false)[0]?.object,item=rig.samples[1];
+      // The real force resultants are hidden when the apparatus is built.
+      // Once revealed their opaque shafts/tips must stop a ray before a
+      // slab or lift behind them, just like the fixed ruler and rim.
+      const arrows=rig.samples.flatMap(({forceVectors})=>forceVectors.flatMap(v=>v.g.visible?
+        [v.shaft,v.tip].filter(o=>o.visible&&o.material.visible!==false&&o.material.colorWrite!==false&&
+          !o.material.transparent&&(o.material.opacity??1)>=.999):[]));
+      const hit=ray.intersectObjects([...rig.hits,...arrows],false)[0]?.object,item=rig.samples[1];
       const sliding=hit===item.slab||hit?.parent===item.handle;
       const v=new T.Vector3(0,-1,0).project(camera),o=new T.Vector3(0,0,0).project(camera),px=(o.y-v.y)*h/2;
       // The vertical axis disappears when looking straight down. At this

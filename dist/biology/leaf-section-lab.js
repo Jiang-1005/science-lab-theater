@@ -185,7 +185,9 @@
     if(dirty)return;
     setSectionMode('sample');apply({...q.paramsExact,section},'');
   }
-  g('section').addEventListener('input',e=>chooseSection(e.target.value));
+  // Keep the teacher's explicitly chosen whole-leaf view while moving its real cut window.
+  // The two close-up shortcuts still enter the original local specimen.
+  g('section').addEventListener('input',e=>{if(!dirty)apply({...q.paramsExact,section:e.target.value},'');});
   g('blade').addEventListener('click',()=>chooseSection('32'));
   g('midrib').addEventListener('click',()=>chooseSection('100'));
   g('highlight').addEventListener('change',e=>{if(!dirty&&sectionMode==='sample')apply({...q.paramsExact,highlight:e.target.value},'');});

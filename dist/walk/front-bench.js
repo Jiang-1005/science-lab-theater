@@ -6,7 +6,16 @@
   let exact=freeze({...core.defaults}),solution=core.solve(exact),state;
   const show=(feedback='')=>state=freeze({solution,inputs:exact,feedback});
   show();
-  return freeze({getState:()=>state,dispatch(action,value){
+  return freeze({getState:()=>state,restoreRecord(value){
+   const keys=Object.keys(core.defaults);
+   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||
+      !keys.every(k=>Object.hasOwn(value,k)&&typeof value[k]==='string'))return state;
+   const next=Object.fromEntries(keys.map(k=>[k,value[k]])),candidate=core.solve(next);
+   if(!candidate.ok)return state;
+   if(!state.feedback&&keys.every(k=>String(exact[k])===next[k]))return state;
+   // One original model validation, no partial temperature/dewpoint state.
+   exact=freeze(next);solution=candidate;return show();
+  },dispatch(action,value){
    if(action!=='reset'&&!Object.hasOwn(core.defaults,action))return state;
    const next=action==='reset'?{...core.defaults}:{...exact,[action]:value},candidate=core.solve(next);
    if(!candidate.ok)return show(candidate.message);
@@ -17,13 +26,69 @@
   if(volume?.frame?.exaggeration!==10||typeof volume.create!=='function')throw new TypeError('Original ColdFrontVolume required');
   const model=volume.create(T),root=new T.Group(),anchor=new T.Object3D(),s=.252,y=.87;
   root.name='Cold front transect | original classroom cross section';
-  const tableMat=new T.MeshLambertMaterial({color:0xa8b3a7}),railMat=new T.MeshLambertMaterial({color:0x6f817b});
-  const table=new T.Mesh(new T.BoxGeometry(2.66,.12,1.42),tableMat);
-  table.position.set(0,y-.06,0);table.name='Cold front support table';root.add(table);
-  [-1,1].forEach(side=>{
-   const foot=new T.Mesh(new T.BoxGeometry(.16,y-.12,1.11),railMat);
-   foot.position.set(side*1.14,(y-.12)/2,0);root.add(foot);
-  });
+  // Original worktop/door envelope and the scientific model's y=.87 seat
+  // are invariant. Real rounded laminate and powder-coated trestles replace
+  // the two monolithic support blocks; this is not another measurement model.
+  const railMat=new T.MeshLambertMaterial({color:0x6f817b});
+  const finish=(color,roughness,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
+  const worktop=finish(0xb8c1b5,.68,.02),edgeFinish=finish(0x52635d,.53,.04),
+   frameFinish=finish(0x61736d,.46,.05),rubber=finish(0x353c3a,.90,0);
+  function roundMember(w,h,d,r,b,{layered=false,samples=3}={}){
+   const X=w/2,Y=h/2,Z=d/2;
+   const levels=layered?[[-Y,b],[-Y+b,0],[-Y+.022,0],[Y-b,0],[Y,b]]:
+    [[-Y,b],[-Y+b,0],[Y-b,0],[Y,b]];
+   const pos=[],idx=[],uv=[],groups=[];
+   function ring(level){
+    const [y,inset]=level,c=r-inset,x=X-inset,z=Z-inset,a=[];
+    for(let k=0;k<4;k++){
+     const cx=(k===0||k===3?1:-1)*(x-c),cz=(k<2?1:-1)*(z-c);
+     for(let i=0;i<samples;i++){
+      const t=(k+i/(samples-1))*Math.PI/2,px=cx+c*Math.cos(t),pz=cz+c*Math.sin(t);
+      a.push(pos.length/3);pos.push(px,y,pz);uv.push((px+X)/w,(pz+Z)/d);
+     }
+    }
+    return a;
+   }
+   function cap(level,top,material){
+    const a=ring(level),center=pos.length/3,start=idx.length;
+    pos.push(0,level[0],0);uv.push(.5,.5);
+    for(let i=0;i<a.length;i++){const j=(i+1)%a.length;idx.push(center,a[top?j:i],a[top?i:j]);}
+    groups.push([start,idx.length-start,material]);
+   }
+   cap(levels[0],false,layered?1:0);
+   for(let k=0;k<levels.length-1;k++){
+    const a=ring(levels[k]),b=ring(levels[k+1]),start=idx.length;
+    for(let i=0;i<a.length;i++){const j=(i+1)%a.length;idx.push(a[i],b[i],a[j],a[j],b[i],b[j]);}
+    groups.push([start,idx.length-start,layered&&k<2?1:0]);
+   }
+   cap(levels.at(-1),true,0);
+   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+   for(const [start,count,material] of groups){
+    const last=g.groups.at(-1);if(last?.materialIndex===material&&last.start+last.count===start)last.count+=count;else g.addGroup(start,count,material);
+   }
+   return g;
+  }
+  function solidMember(name,geometry,material,x,y,z){
+   const o=new T.Mesh(geometry,material);o.name=name;o.position.set(x,y,z);
+   o.castShadow=true;o.receiveShadow=true;root.add(o);return o;
+  }
+  const table=solidMember('Cold front support table',roundMember(2.66,.12,1.42,.016,.008,{layered:true,samples:5}),
+   [worktop,edgeFinish],0,y-.06,0);
+  const shoe=roundMember(.15,.032,.135,.009,.004),leg=roundMember(.112,.672,.108,.009,.004),
+   topRail=roundMember(.145,.078,1.11,.010,.004),sideRail=roundMember(.075,.066,.97,.007,.003),
+   crossTop=roundMember(2.28,.070,.086,.008,.003),crossLow=roundMember(2.28,.070,.065,.008,.003);
+  for(const side of [-1,1]){
+   const x=side*1.14,tag=side<0?'left':'right';
+   for(const direction of [-1,1]){
+    const z=direction*.470,end=direction<0?'rear':'front';
+    solidMember('Cold front trestle '+tag+' '+end+' rubber foot',shoe,rubber,x,.016,z);
+    solidMember('Cold front trestle '+tag+' '+end+' steel upright',leg,frameFinish,x,.362,z);
+   }
+   solidMember('Cold front trestle '+tag+' worktop load rail',topRail,frameFinish,x,y-.159,0);
+   solidMember('Cold front trestle '+tag+' low side tie',sideRail,frameFinish,x,.205,0);
+  }
+  for(const direction of [-1,1])solidMember('Cold front trestle '+(direction<0?'rear':'front')+' under-worktop beam',crossTop,frameFinish,0,y-.155,direction*.470);
+  solidMember('Cold front trestle rear anti-racking tie',crossLow,frameFinish,0,.215,-.470);
   const foot=model.group.getObjectByName('terrain-foot');
   if(!foot?.geometry)throw new Error('Original diorama base missing');
   foot.geometry.computeBoundingBox();

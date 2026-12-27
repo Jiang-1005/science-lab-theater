@@ -109,4 +109,10 @@
 .live-water-probe-reader:not(:disabled){text-decoration:underline;text-underline-offset:.15em}
 .live-water-probe-reader:focus-visible{outline:2px solid #1d5eac;outline-offset:2px}
 .live-water-probe-reader:disabled{cursor:default}
+.live-water-fault-select{
+ min-inline-size:44px;min-block-size:44px;max-inline-size:58%;flex:0 1 auto;
+ border:1px solid #afc4b7;border-radius:.38rem;background:#fff;color:inherit;font:inherit;
+ padding:0 .22rem;
+}
+.live-water-fault-select:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
 main[data-water-probe-reader]>.statusWidget,main[data-water-probe-reader]>.keys,main[data-water-probe-reader]>.touch-controls{display:none}

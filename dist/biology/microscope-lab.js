@@ -13,8 +13,11 @@
   const state={objective:4,x:0,y:0,z:DEPTH,light:64};
   let q=Core.solve(state),shownOcular=null,camera={...START},view='orbit',stage=null,instrumentUnavailable=false,labels=false,labelSession=0,frame=0,key='',records=[],guide='';
   const pointers=new Map();let slideDrag=null,focusDrag=null,lensPress=null,parked=null,lossEpoch=0,shownMarks=[],instrumentPicture=null,instrumentAway=false;
-  const lensSlop=4; // CSS pixels of tap tolerance; blank and slide drags remain immediate.
-  let lastMouseLensTap=null;
+  const lensSlop=4,slideTouchSlop=3; // CSS pixels. Blank drags remain immediate.
+  let lastMouseLensTap=null,sampleId='onion',shownSample=null,preparedSamples=null,exchangeMode=false,exchangePress=null,exchangeEpoch=0;
+  const samples=()=>preparedSamples??=(globalThis.ScienceMicroscopeSamples?.create(Core,Slide)??null);
+  const sampleName=()=>sampleId==='onion'?'洋葱表皮':sampleId==='cheek'?'口腔上皮':'空白玻片';
+  const labelsActive=()=>labels&&sampleId==='onion';
   // A turret selection physically moves another barrel underneath the
   // just-used screen point. Treat only a rapid repeat at that old point
   // as the same mouse action, not as a second choice of a different lens.
@@ -27,7 +30,7 @@
       multi=Number.isInteger(e.detail)&&e.detail>1;
     return dt>=0&&dt<=(multi?500:250)&&dist<=(multi?lensSlop:2);
   }
-  try{stage=globalThis.MicroscopeStage?.create(canvas)??null;}catch(_){}
+  try{stage=globalThis.MicroscopeStage?.create(canvas,{samples})??null;}catch(_){}
   if(!stage)view='side';else instrumentUnavailable=!!stage.hasPresented;
 
   const signed=n=>(n>=0?'+':'')+n+' μm';
@@ -36,8 +39,12 @@
     if(q.light===0)return ['dark','太暗','先打开照明；调焦不能让熄灯的视野变亮。'];
     if(q.light<MIN_READ_LIGHT)return ['dark','偏暗','光照太弱，调亮后再找细胞边界。'];
     if(q.light>=GLARE_LIGHT)return ['bright','偏亮','光太强时细胞边界不易辨认。可以把照明调低一点。'];
-    if(q.sharp)return ['sharp','清晰','能辨认细胞边界了。记下视野，再换一个倍率比较。'];
-    return ['blur','未调清',q.objective===4?'用低倍找标本，边看视野边调焦。':'高倍视野更小。先细调焦；找不到原位置时，可退回低倍重新找。'];
+    if(sampleId==='blank')return ['sharp','空片','空白玻片没有示意细胞，可用来对照照明。',id('record')];
+    if(q.sharp)return ['sharp','清晰','记录视野，再换物镜比较。',id('record')];
+    // Point to an existing knob. Only the user can change focus.
+    const knob=id((q.objective===4?'coarse':'fine')+(q.focusError>0?'-down':'-up'));
+    const where=q.objective===10?'在精确调焦里点':'点';
+    return ['blur','未调清',where+'「'+knob.textContent+'」看细胞边界。',knob];
   }
   function placeFocusControls(){
     const high=q.objective===40,fine=id('fine-pair'),coarse=id('coarse-pair'),
@@ -64,9 +71,9 @@
     if(high){coarse.hidden=true;limits('coarse',true);}
   }
   function refresh(){
-    const [kind,label,tip]=mood();
+    const [kind,label,tip,action]=mood();
     put('quality',label);id('quality').dataset.status=kind;
-    const waitingMarks=labels&&q.light<GLARE_LIGHT&&(!q.sharp||q.light<MIN_READ_LIGHT);
+    const waitingMarks=labelsActive()&&q.light<GLARE_LIGHT&&(!q.sharp||q.light<MIN_READ_LIGHT);
     const savedGuide=guide===SAVED_GUIDE||guide===ROLLED_GUIDE,
       correctiveSave=savedGuide&&kind!=='sharp'?(guide===ROLLED_GUIDE?ROLLED_GUIDE:'记录了这一刻。')+' '+tip:null;
     put('status',waitingMarks?'标注已开启；把视野调亮并调清后才会显示结构。'+(correctiveSave?' '+correctiveSave:guide===ROLLED_GUIDE?' '+guide:''):correctiveSave??(guide||tip));put('objective-value',q.objective+'×');put('magnification',q.magnification+'×');put('field',field(q.fovUm));
@@ -77,7 +84,24 @@
     }
     for(const b of qs)b.setAttribute('aria-pressed',String(Number(b.dataset.microObjective)===q.objective));
     placeFocusControls();
-    for(const m of ['orbit','side'])id(m).setAttribute('aria-pressed',String(m===view));
+    const previous=lab.querySelector('.suggested');
+    const next=savedGuide&&kind==='sharp'?null:action;
+    if(previous!==next){
+      previous?.classList.remove('suggested');
+      next?.classList.add('suggested');
+    }
+    for(const m of ['orbit','side'])id(m).setAttribute('aria-pressed',String(!exchangeMode&&m===view));
+    const exchangeButton=id('sample-exchange');
+    if(exchangeButton){
+      exchangeButton.hidden=!stage?.preparedAvailable?.();
+      exchangeButton.disabled=instrumentUnavailable||q.objective!==4||!stage;
+      exchangeButton.textContent=exchangeMode?'返回显微镜':'换标本';
+      id('orbit').textContent=exchangeMode?'返回显微镜':'自由 3D';
+      id('record').disabled=exchangeMode;
+      id('labels').checked=labelsActive();id('labels').disabled=sampleId!=='onion';
+      put('sample-title',sampleName()+'·模拟');
+      lab.setAttribute('aria-label','用显微镜观察'+sampleName());
+    }
     id('orbit').disabled=id('view-reset').disabled=!stage;
     const sight=O.angles(camera),visibleStage=instrumentUnavailable?null:stage,free=visibleStage&&view==='orbit';
     put('angle',visibleStage?(view==='orbit'?Math.round(sight.azimuth)%360+'° · 俯仰 '+Math.round(sight.elevation)+'°':'正侧'):'');
@@ -87,10 +111,16 @@
     vp.setAttribute('aria-label',free?'显微镜。'+(direct?adjust+'可调焦；':'')+(lamp?'转灯钮可调照明；':'')+'可见玻片可拖动；拖空白处或按方向键转视角。':
       direct?'显微镜正侧。'+adjust+'可调焦。':'显微镜。使用移台滑条移动玻片。');
     canvas.hidden=!stage;canvas.style.visibility=stage&&instrumentUnavailable?'hidden':'';schema.toggleAttribute('hidden',!!visibleStage);
-    ocular.setAttribute('aria-label','洋葱表皮模拟目镜。总放大 '+q.magnification+' 倍；视野直径 '+field(q.fovUm)+'；'+label+'。');
+    ocular.setAttribute('aria-label',sampleName()+'模拟目镜。总放大 '+q.magnification+' 倍；视野直径 '+field(q.fovUm)+'；'+label+'。');
+    id('stage-note').hidden=exchangeMode;
+    if(exchangeMode){
+      put('angle','备片俯视');put('status','低倍换片：点真实备片换入，返回可取消。');
+      vp.setAttribute('aria-label','低倍模拟备片台。选择实际备片，或返回显微镜。');
+    }
   }
   function update(next,tip='',sameWheel=false,sameSlide=false){
     lastMouseLensTap=null;
+    if(exchangeMode)retireExchange();
     if(slideDrag&&!sameSlide)stop({pointerId:slideDrag.pointer});
     if(focusDrag&&!sameWheel)stop({pointerId:focusDrag.pointer});
     Object.assign(state,next);q=Core.solve(state);
@@ -113,7 +143,7 @@
       return !blockers.some(b=>x+r>b.left&&x-r<b.right&&y+r>b.top&&y-r<b.bottom);
     }).map(m=>m.kind);
     for(const row of legend.children)row.hidden=!visible.includes(row.dataset.kind);
-    legend.hidden=!labels;
+    legend.hidden=!labelsActive();
     return visible;
   }
   function renderSlide(force=false){
@@ -121,21 +151,22 @@
     const size=id('ocular').clientWidth||300;
     id('bar-scale').style.setProperty('--scale',(u/q.fovUm*size).toFixed(2)+'px');
     put('bar-label',u>=1000?u/1000+' mm':u+' μm');
-    const paintKey=[q.objective,q.x,q.y,q.z,q.light,labels,labelSession,labels?[size,id('bar-scale').hidden]:''].join('|');
+    const activeLabels=labelsActive(),paintKey=[sampleId,q.objective,q.x,q.y,q.z,q.light,activeLabels,labelSession,activeLabels?[size,id('bar-scale').hidden]:''].join('|');
     if(force||paintKey!==key){
       const sample=q;
       let visible=[];
       const present=(marks,radius)=>(visible=presentMarks(marks,radius));
-      const shown=Slide.draw(ocular,sample,{labels,session:labelSession,...(id('mark-legend')?{present}:{})})!==false;
-      shownOcular=shown?sample:null;
+      const source=sampleId==='onion'?Slide:samples()?.provider(sampleId);
+      const shown=!!source&&source.draw(ocular,sample,{labels:activeLabels,session:labelSession,...(id('mark-legend')?{present}:{})})!==false;
+      shownOcular=shown?sample:null;shownSample=shown?sampleId:null;
       shownMarks=shown?visible:[];
       key=shown?paintKey:'';
     }
-    return shownOcular===q;
+    return shownOcular===q&&shownSample===sampleId;
   }
   function renderMeasure(){
     const guide=id('measure-guide'),bar=id('bar-scale');
-    const syncBar=hidden=>{if(bar.hidden!==hidden){bar.hidden=hidden;if(labels)queue();}};
+    const syncBar=hidden=>{if(bar.hidden!==hidden){bar.hidden=hidden;if(labelsActive())queue();}};
     if(!id('measure').open){guide.hidden=true;syncBar(q.light<=8);return;}
     const dial=id('measure-range'),span=dial.valueAsNumber,axis=id('measure-axis').value==='y'?'y':'x';
     const eye=id('ocular'),D=axis==='y'?eye.clientHeight:eye.clientWidth;
@@ -145,7 +176,8 @@
     put('measure-value',label);dial.setAttribute('aria-valuetext',label);
     // The guides live in the object-side field, not the canvas pixel grid.
     // Do not squeeze a span into a smaller eye or onto an unreadable specimen.
-    const issue=!shownOcular?'当前目镜视野不可用。':
+    const issue=!shownOcular||shownSample!==sampleId?'当前目镜视野不可用。':
+      sampleId==='blank'?'空白玻片没有示意细胞可测。':
       shownOcular.light<MIN_READ_LIGHT?'照明不足，先调亮再测距。':
       shownOcular.light>=GLARE_LIGHT?'照明过强，先调低再测距。':
       !shownOcular.sharp?'先调清标本再测距。':
@@ -172,9 +204,9 @@
       '<rect width="650" height="480" fill="#eaf5f7"/><ellipse cx="330" cy="420" rx="174" ry="25" fill="#c6dae3"/><path d="M216 381q-32 0-48 31h291q-17-30-46-32H216Z" fill="#507d90"/><path d="M402 378c99-48 107-191 31-257q-13-11-36-10l-16 34c64 18 80 130 19 170l-21 55Z" fill="url(#frame)" stroke="#7295a0" stroke-width="3"/>'+
       '<path d="M287 77h91v111h-91z" fill="#d9e9ec" stroke="#527d8d" stroke-width="3"/><rect x="275" y="64" width="115" height="23" rx="7" fill="#234d5b"/><rect x="269" y="183" width="127" height="31" rx="9" fill="#2a6472"/><rect x="311" y="213" width="47" height="'+lens+'" rx="8" fill="#92b7c1" stroke="#45909c" stroke-width="3"/>'+
       '<g transform="translate(0 '+stageMoveY+')"><rect x="245" y="299" width="176" height="18" rx="5" fill="#2e6877"/></g>'+
-      '<g transform="translate('+stageMoveX+' '+stageMoveY+')"><rect x="270" y="286" width="126" height="15" rx="4" fill="#c1e1e7" stroke="#5e9eae" stroke-width="2"/><rect x="'+specimenLeft+'" y="286" width="'+specimenWidth+'" height="15" rx="3" fill="#dbadb7"/></g>'+
+      '<g transform="translate('+stageMoveX+' '+stageMoveY+')"><rect x="270" y="286" width="126" height="15" rx="4" fill="#c1e1e7" stroke="#5e9eae" stroke-width="2"/>'+(sampleId==='blank'?'':'<rect x="'+specimenLeft+'" y="286" width="'+specimenWidth+'" height="15" rx="3" fill="#dbadb7"/>')+'</g>'+
       '<ellipse cx="335" cy="356" rx="44" ry="13" fill="'+bulb+'" stroke="#8ea7a8" stroke-width="2"/><circle cx="445" cy="272" r="30" fill="#377786" stroke="#b6ccd2" stroke-width="5"/><circle cx="445" cy="272" r="13" fill="#59919c"/><text x="334" y="243" font-size="15" font-weight="680" fill="#244e5d" text-anchor="middle">'+q.objective+'×</text>';
-    schema.setAttribute('aria-label','显微镜示意。'+q.objective+' 倍物镜、调焦位置 '+signed(q.z)+'、载物台 '+signed(q.x)+' 与 '+signed(q.y)+'。');
+    schema.setAttribute('aria-label',(sampleId==='onion'?'显微镜示意。':'显微镜示意。'+sampleName()+'·模拟。')+q.objective+' 倍物镜、调焦位置 '+signed(q.z)+'、载物台 '+signed(q.x)+' 与 '+signed(q.y)+'。');
   }
   function draw(){
     frame=0;renderSlide();renderMeasure();drawInstrument();
@@ -183,20 +215,25 @@
     if(!stage){instrumentPicture=null;fallback();return;}
     try{
       // Record the exact ordinary instrument state that actually rendered.
-      const picture={stage,solution:q,camera,view,rect:canvas.getBoundingClientRect?.()};
-      if(stage.render({solution:picture.solution,camera:picture.camera,view:picture.view})===false){
-        instrumentPicture=null;instrumentUnavailable=true;leaveInstrument();refresh();fallback();return;
+      const picture={stage,solution:q,camera,view,rect:canvas.getBoundingClientRect?.(),exchange:exchangeMode};
+      if(stage.render({solution:picture.solution,camera:picture.camera,view:picture.view,exchange:picture.exchange})===false){
+        instrumentPicture=null;instrumentUnavailable=true;retireExchange();leaveInstrument();refresh();fallback();return;
       }
+      if(exchangeMode&&!stage.preparedReady?.()){
+        retireExchange();instrumentPicture=null;instrumentUnavailable=true;
+        guide='备片画面未准备好，已返回原仪器。';refresh();queue();return;
+      }
+      if(exchangePress&&stage.pickPreparedSlide?.(exchangePress.x,exchangePress.y)?.id!==exchangePress.sample)releaseExchangePress();
       instrumentPicture=!document.hidden&&!instrumentAway?picture:null;
       if(instrumentUnavailable){instrumentUnavailable=false;refresh();}
     }
-    catch(_){instrumentPicture=null;try{stage.destroy();}catch(__){}stage=null;view='side';leaveInstrument();refresh();fallback();}
+    catch(_){instrumentPicture=null;retireExchange();try{stage.destroy();}catch(__){}stage=null;view='side';leaveInstrument();refresh();fallback();}
   }
   function queue(){if(!frame)frame=requestAnimationFrame(draw);}
   function orbit(dx,dy){
     camera=O.turn(camera,dx,dy);refresh();queue();
   }
-  function viewMode(next){lastMouseLensTap=null;view=stage?next:'side';stop();refresh();queue();}
+  function viewMode(next){lastMouseLensTap=null;retireExchange();view=stage?next:'side';stop();refresh();queue();}
   // The live ruler already requires four CSS pixels between ticks. Its
   // faithful scaled thumbnail can be too small to distinguish them: never
   // turn two exact measurement endpoints into a single apparent tick.
@@ -222,6 +259,7 @@
     const preview=document.createElement('canvas');preview.width=preview.height=140;
     preview.getContext('2d').drawImage(ocular,0,0,140,140);preview.setAttribute('aria-hidden','true');
     const cell=document.createElement('figure'),label=document.createElement('figcaption');
+    cell.dataset.sampleId=sampleId;cell.dataset.sampleLabel=sampleName()+'·模拟';
     const summary=document.createElement('div'),metrics=document.createElement('div'),position=document.createElement('div');
     const datum=text=>{const part=document.createElement('span');part.textContent=text;return part;};
     summary.className='observation-summary';metrics.className='observation-metrics';
@@ -263,15 +301,24 @@
     settings.append(datum('调焦 '+signed(exposure.z)),datum('照明 '+exposure.light+'%'));label.append(settings);
     cell.append(preview,label);records.push(cell);const rolled=records.length>JOURNAL_LIMIT;if(rolled)forgetRecord(records.shift());
     id('observations').replaceChildren(...records);id('journal').hidden=false;
-    put('journal-title','洋葱表皮·模拟对照 · 最近 6 张');
+    const mixed=records.some(n=>n.dataset.sampleId!=='onion');
+    for(const n of records){
+      let tag=n.querySelector('[data-prepared-sample]');
+      if(mixed&&!tag){
+        tag=datum(n.dataset.sampleLabel);tag.dataset.preparedSample='true';tag.className='observation-metrics';
+        n.querySelector('figcaption').prepend(tag);
+      }else if(!mixed)tag?.remove();
+    }
+    put('journal-title',mixed?'模拟标本对照 · 最近 6 张':'洋葱表皮·模拟对照 · 最近 6 张');
     if(reticle){recordObserver.observe(preview);syncRecordedReticle(preview);}
-    guide=rolled?ROLLED_GUIDE:SAVED_GUIDE;refresh();
+    guide=rolled?ROLLED_GUIDE:sampleId==='blank'?'已记录空白玻片模拟对照。':SAVED_GUIDE;refresh();
   }
   function pupilShown(){
     const r=ocular.getBoundingClientRect();
     return !document.hidden&&r.width>1&&r.height>1&&ocular.width>1&&ocular.height>1;
   }
   function recordView(){
+    if(exchangeMode)return;
     // A fresh diagram can share a canvas with the previous observation.
     // Neither stale pixels nor an unlaid-out pupil can certify this sample.
     try{
@@ -282,8 +329,8 @@
           const reticle=renderMeasure()??null;
           // A record can precede the scheduled frame: a new vertical guide
           // may hide the old scale, changing which tissue marks really show.
-          if(labels&&priorBar!==bar.hidden&&!renderSlide(true))throw Error('ocular not painted');
-          if(shownOcular===q){take(reticle,shownOcular);return;}
+          if(labelsActive()&&priorBar!==bar.hidden&&!renderSlide(true))throw Error('ocular not painted');
+          if(shownOcular===q&&shownSample===sampleId){take(reticle,shownOcular);return;}
         }
       }
     }catch(_){}
@@ -292,27 +339,29 @@
   }
   function selectObjective(objective){
     const readLight=q.light>=MIN_READ_LIGHT&&q.light<GLARE_LIGHT;
-    update({objective},!readLight?'':objective===40?'换上高倍后，请用细调看清。标本位置没变，视野变了吗？':'倍率已变，标本位置没变。视野变了吗？');
+    update({objective},!readLight?'':sampleId==='blank'?'倍率已变；空白玻片没有示意细胞，可比较视野直径。':objective===40?'换上高倍后，请用细调看清。标本位置没变，视野变了吗？':'倍率已变，标本位置没变。视野变了吗？');
   }
   for(const b of qs)b.addEventListener('click',()=>selectObjective(Number(b.dataset.microObjective)));
   for(const k of axes)id(k).addEventListener('input',e=>{if(Number.isFinite(e.target.valueAsNumber))update({[k]:e.target.valueAsNumber});});
   for(const [which,d] of [['coarse-down',-20],['coarse-up',20],['fine-down',-2],['fine-up',2]])id(which).addEventListener('click',()=>focus(d));
   id('xy-reset').addEventListener('click',()=>update({x:0,y:0},'标本台已归中，倍率和调焦保持不变。'));
-  id('labels').addEventListener('change',e=>{labels=e.target.checked;if(labels)labelSession++;guide='';refresh();queue();});
+  id('labels').addEventListener('change',e=>{if(sampleId!=='onion')return;labels=e.target.checked;if(labels)labelSession++;guide='';refresh();queue();});
   id('measure').addEventListener('toggle',renderMeasure);
   id('measure-range').addEventListener('input',renderMeasure);
   id('measure-axis').addEventListener('change',renderMeasure);
   id('record').addEventListener('click',recordView);
   id('clear').addEventListener('click',()=>{
-    const record=id('record'),setup=record.closest('details');
-    const target=setup&&!setup.open?setup.querySelector('summary'):record;
     records.forEach(forgetRecord);records=[];id('observations').replaceChildren();
-    // The record button may be inside a closed disclosure; move focus
-    // to its visible entry before hiding the journal's clear button.
-    target?.focus();id('journal').hidden=true;put('journal-title','视野对照');
+    id('record').focus();id('journal').hidden=true;put('journal-title','视野对照');
     if(guide===SAVED_GUIDE||guide===ROLLED_GUIDE){guide='';refresh();}
   });
-  id('orbit').addEventListener('click',()=>viewMode('orbit'));id('side').addEventListener('click',()=>viewMode('side'));
+  id('orbit').addEventListener('click',()=>{if(exchangeMode){retireExchange();refresh();queue();}else viewMode('orbit');});id('side').addEventListener('click',()=>viewMode('side'));
+  id('sample-exchange')?.addEventListener('click',()=>{
+    if(exchangeMode){retireExchange();refresh();queue();return;}
+    if(q.objective!==4||!stage?.preparedAvailable?.()||!instrumentReady()||instrumentAway||document.hidden)return;
+    leaveInstrument();exchangeMode=true;instrumentPicture=null;refresh();queue();
+    vp.focus({preventScroll:true});vp.scrollIntoView?.({block:'nearest'});
+  });
   id('view-reset').addEventListener('click',()=>{camera={...START};viewMode('orbit');});
   id('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}catch(_){put('status','当前浏览器不允许页面内全屏。');}});
   id('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
@@ -322,7 +371,62 @@
     if(stage){leaveInstrument();queue();}
     return false;
   }
+  function releaseExchangePress(){
+    const id=exchangePress?.id;exchangePress=null;
+    if(id!==undefined)try{if(vp.hasPointerCapture?.(id))vp.releasePointerCapture(id);}catch(_){}
+  }
+  function retireExchange(){exchangeEpoch++;releaseExchangePress();exchangeMode=false;}
+  const exchangeCurrent=()=>!!(exchangeMode&&stage&&q.objective===4&&!document.hidden&&!instrumentAway&&
+    instrumentPicture?.exchange===true&&instrumentPicture.stage===stage&&instrumentPicture.solution===q&&
+    instrumentPicture.camera===camera&&instrumentPicture.view===view&&stage.preparedReady?.()===true);
+  const sameExchangeRect=(a,b)=>!!a&&!!b&&['left','top','width','height'].every(k=>a[k]===b[k]);
+  function validExchangeSample(e,t,up=false){
+    return !!t&&e.pointerId===t.id&&e.pointerType===t.kind&&e.isPrimary===true&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&
+      Number.isFinite(e.timeStamp)&&e.timeStamp>=t.stamp&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+      Math.hypot(e.clientX-t.x,e.clientY-t.y)<=t.slop&&(up?e.button===0&&e.buttons===0:
+        (e.button===0||e.button===-1)&&e.buttons===1);
+  }
+  function enterStockPress(e){
+    if(exchangePress){releaseExchangePress();return;}
+    if(!exchangeCurrent()||e.button!==0||e.buttons!==1||e.isPrimary!==true||
+       !['mouse','pen','touch'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||
+       e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    const hit=stage.pickPreparedSlide(e.clientX,e.clientY);if(!hit)return;
+    const t={id:e.pointerId,kind:e.pointerType,x:e.clientX,y:e.clientY,slop:e.pointerType==='touch'?7:3,
+      sample:hit.id,epoch:exchangeEpoch,stamp:e.timeStamp,box:canvas.getBoundingClientRect?.(),q,stage,camera,view};
+    exchangePress=t;try{vp.focus({preventScroll:true});vp.setPointerCapture(e.pointerId);}catch(_){}
+    if(exchangePress!==t||!exchangeCurrent()||!vp.hasPointerCapture?.(t.id)){releaseExchangePress();return;}
+    e.preventDefault();
+  }
+  function ownsStockPress(e,up=false){
+    const t=exchangePress;
+    if(!t||t.epoch!==exchangeEpoch||!exchangeCurrent()||q!==t.q||stage!==t.stage||camera!==t.camera||view!==t.view||
+       !vp.hasPointerCapture?.(t.id)||!sameExchangeRect(t.box,canvas.getBoundingClientRect?.())||!validExchangeSample(e,t,up))return false;
+    try{return !(e.getCoalescedEvents?.()||[]).some(a=>!validExchangeSample(a,t,false));}catch(_){return false;}
+  }
+  function finishStockPress(e){
+    const t=exchangePress,ok=ownsStockPress(e,true),hit=ok?stage.pickPreparedSlide(e.clientX,e.clientY):null;
+    releaseExchangePress();
+    if(!ok||t.epoch!==exchangeEpoch||hit?.id!==t.sample||!exchangeCurrent()||stage.pickPreparedSlide(e.clientX,e.clientY)?.id!==t.sample)return;
+    const tx=stage.beginPreparedExchange(hit,q);if(!tx)return;
+    const previous=sampleId,session=labelSession;exchangeMode=false;instrumentPicture=null;
+    let committed=false;
+    try{
+      if(stage.render({solution:q,camera,view,exchange:false})!==false&&tx.verified()){
+        sampleId=tx.id;labelSession++;key='';shownOcular=null;shownSample=null;
+        if(renderSlide(true)&&tx.commit())committed=true;
+      }
+    }catch(_){}
+    if(!committed){
+      tx.rollback();sampleId=previous;labelSession=session;key='';shownOcular=null;shownSample=null;
+      try{renderSlide(true);}catch(_){}
+      guide='换片未完成，保留上一份模拟标本。';refresh();queue();return;
+    }
+    instrumentPicture={stage,solution:q,camera,view,rect:canvas.getBoundingClientRect?.(),exchange:false};
+    guide='已换入'+sampleName()+'模拟标本；原倍率、移台、调焦与照明保持。';refresh();renderMeasure();queue();
+  }
   vp.addEventListener('pointerdown',e=>{
+    if(exchangeMode){enterStockPress(e);return;}
     if(e.button!==0||!stage||document.hidden||instrumentAway||pointers.size>=2||!instrumentReady())return;
     // Do not acquire a new physical grip from the previous camera/model
     // while the current legitimate controls are awaiting their first draw.
@@ -348,7 +452,8 @@
       }
     }
     if(!free&&!wheel||wheel?.kind==='coarse'&&q.objective===40)return;
-    slideDrag=map?{pointer:e.pointerId,map,x:q.x,y:q.y,box:canvas.getBoundingClientRect()}:null;
+    slideDrag=map?{pointer:e.pointerId,map,x:q.x,y:q.y,box:canvas.getBoundingClientRect(),
+      touchStart:e.pointerType==='touch'?[e.clientX,e.clientY]:null}:null;
     focusDrag=wheel?{pointer:e.pointerId,wheel,x:e.clientX,y:e.clientY,z:q.z,
       startXY:q[wheel.kind],stage,camera,solution:q,moved:false,kind:e.pointerType,stamp:e.timeStamp}:null;
     const buttonOnly=e.pointerType==='mouse'||e.pointerType==='pen',
@@ -364,6 +469,14 @@
     const drag=slideDrag,rect=canvas.getBoundingClientRect(),b=drag.box,xp=e.clientX,yp=e.clientY;
     if(document.hidden||!Number.isFinite(xp)||!Number.isFinite(yp)||
         rect.left!==b.left||rect.top!==b.top||rect.width!==b.width||rect.height!==b.height){stop(e);return false;}
+    // At high power a two-pixel finger wobble can lose the entire field.
+    // Once dragging, keep the original glass anchor even on a return stroke.
+    if(drag.touchStart){
+      const [x0,y0]=drag.touchStart;
+      const moved=p=>Math.hypot(p.clientX-x0,p.clientY-y0)>=slideTouchSlop;
+      if(!moved(e)&&!e.getCoalescedEvents?.().some(moved))return true;
+      drag.touchStart=null;
+    }
     // Measure the release against the same real glass triangle as the initial press.
     const delta=drag.map(xp,yp),x=xyStep('x',drag.x+delta.x),y=xyStep('y',drag.y+delta.y);
     if(q.x!==x||q.y!==y)update({x,y},'',false,true);
@@ -419,6 +532,7 @@
   const staleLamp=e=>focusDrag?.wheel.kind==='light'&&focusDrag.pointer===e.pointerId&&
     (focusDrag.kind!==e.pointerType||Number.isFinite(focusDrag.stamp)&&Number.isFinite(e.timeStamp)&&e.timeStamp<focusDrag.stamp);
   vp.addEventListener('pointermove',e=>{
+    if(exchangeMode){if(exchangePress&&!ownsStockPress(e))releaseExchangePress();return;}
     if(staleLamp(e))return;
     if(!pointers.has(e.pointerId)||!instrumentReady())return;
     const last=pointers.get(e.pointerId),p=[e.clientX,e.clientY], other=[...pointers].find(([id])=>id!==e.pointerId)?.[1];
@@ -452,6 +566,7 @@
     for(const id of [glass,leaving])try{if(id!==undefined&&vp.hasPointerCapture?.(id))vp.releasePointerCapture(id);}catch(_){}
   }
   vp.addEventListener('pointerup',e=>{
+    if(exchangeMode){finishStockPress(e);return;}
     if(staleLamp(e)||!pointers.has(e.pointerId)||!instrumentReady())return;
     const press=lensPress?.pointer===e.pointerId?lensPress:null;
     if(slideDrag?.pointer===e.pointerId&&e.button===0)positionSlide(e);
@@ -469,28 +584,30 @@
     }
   });
   for(const k of ['pointercancel','lostpointercapture'])vp.addEventListener(k,e=>{
+    if(exchangeMode){if(exchangePress?.id===e.pointerId)releaseExchangePress();return;}
     if(staleLamp(e)||k==='lostpointercapture'&&focusDrag?.wheel.kind==='light'&&vp.hasPointerCapture?.(e.pointerId))return;
     if(pointers.has(e.pointerId))lastMouseLensTap=null;
     stop(e);
   });
-  window.addEventListener('blur',()=>{lastMouseLensTap=null;stop();});
+  window.addEventListener('blur',()=>{lastMouseLensTap=null;exchangeEpoch++;releaseExchangePress();stop();});
   // A page transition ends every physical instrument contact, including
   // a coarse/fine focus rim or objective waiting for its release sample.
   const leaveInstrument=()=>{
-    lastMouseLensTap=null;
+    exchangeEpoch++;releaseExchangePress();lastMouseLensTap=null;
     const owned=[...pointers.keys()];
     stop();
     for(const id of owned)try{
       if(vp.hasPointerCapture?.(id))vp.releasePointerCapture(id);
     }catch(_){}
   };
-  window.addEventListener('pagehide',()=>{instrumentAway=true;instrumentPicture=null;leaveInstrument();});
+  window.addEventListener('pagehide',()=>{instrumentAway=true;instrumentPicture=null;retireExchange();leaveInstrument();});
   window.addEventListener('pageshow',()=>{instrumentAway=false;if(!document.hidden)queue();});
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){instrumentPicture=null;leaveInstrument();}
+    if(document.hidden){instrumentPicture=null;retireExchange();leaveInstrument();}
     else if(!instrumentAway)queue();
   });
   vp.addEventListener('keydown',e=>{
+    if(exchangeMode){if(e.key==='Escape'){retireExchange();refresh();queue();e.preventDefault();}return;}
     if(e.key==='Escape'&&lensPress&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
       e.preventDefault();leaveInstrument();return;
     }
@@ -499,9 +616,9 @@
     if(d)orbit(...d);else if(e.key==='+'||e.key==='-'){camera=Zoom.magnify(camera,e.key==='+'?1.18:1/1.18);queue();}else return;
     e.preventDefault();
   });
-  vp.addEventListener('wheel',e=>{if(document.activeElement!==vp||!stage||view!=='orbit'||e.ctrlKey)return;e.preventDefault();if(slideDrag||focusDrag)return;camera=Zoom.magnify(camera,Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.002));queue();},{passive:false});
+  vp.addEventListener('wheel',e=>{if(exchangeMode)return;if(document.activeElement!==vp||!stage||view!=='orbit'||e.ctrlKey)return;e.preventDefault();if(slideDrag||focusDrag)return;camera=Zoom.magnify(camera,Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.002));queue();},{passive:false});
   canvas.addEventListener('webglcontextlost',e=>{
-    e.preventDefault();lossEpoch++;
+    e.preventDefault();lossEpoch++;retireExchange();
     if(stage){stage.invalidatePresentation?.();parked={stage,view};}
     stage=null;view='side';leaveInstrument();refresh();queue();
   });

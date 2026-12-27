@@ -43,7 +43,7 @@
   // The authored assembly is independent of any renderer, scene, camera or
   // input owner. The host supplies the real parent and optional Canvas factory
   // for the original physical A/B plates. All meshes remain in model space.
-  function assemble(T,{parent,document:doc=root.document}={}){
+  function assemble(T,{parent,document:doc=root.document,sectionSeat=false}={}){
     if(!T?.Group||!parent?.add)return null;
     const owned=new Set(),objects={};
     const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -364,6 +364,17 @@
         partMesh(part,name+'-skin',surf,original,order);partMesh(part,name+'-cut',cached(name+'-cut',()=>faces(fillProfile)),cutMat);
       }
       const source=n=>cup.getObjectByName('condensation-cup-'+n+'-'+k);
+      // In the physical hall retain the same half ceramic cradle. Its
+      // lower annulus remains on the real table; the independent cut stays unchanged.
+      if(sectionSeat){
+        const seat=source('open-seat'),profile=seat.geometry.parameters.points.map(p=>[p.x,p.y]);
+        round('support-seat',profile,profile,seat.material,seat.material);
+        for(const role of ['skin','cut']){
+          const support=part.getObjectByName('condensation-cup-section-support-seat-'+role+'-'+k);
+          delete support.userData.cupId;delete support.userData.sectionPart;
+          support.userData.sectionSupport=true;
+        }
+      }
       round('glass',SHELL,SHELL,glassM,sc.glass,2);
       round('liquid',LIQUID,[...LIQUID,[0,LIQUID_Y]],liquidM,sc.liquid,1);
       // Original top is an open circular sheet at a fixed level. Seal only

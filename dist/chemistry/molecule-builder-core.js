@@ -66,6 +66,19 @@
     const id='a'+previous.next,atom=freeze({id,element});
     return accept(create([...state.atoms,atom],state.bonds,previous.next+1,state),id);
   }
+  // A structural-edit operation, not a reaction or a stability prediction.
+  // An atom's identity and existing compatible bond objects remain intact.
+  function replaceAtom(state,id,element){
+    const previous=states.get(state);
+    if(!previous)return unknownState();
+    const atom=known(state,id);
+    if(!atom)return reject(state,'missing-atom','找不到所选的原子。');
+    if(typeof element!=='string'||!own(valence,element))return reject(state,'invalid-element','请选择 H、C、N 或 O。');
+    if(atom.element===element)return accept(state,id);
+    const sum=used(state,id),limit=valence[element];
+    if(sum>limit)return reject(state,'valence-limit',element+' 在这个教具中的键级总和不能超过 '+limit+'；原子及原键保持不变。',{atom:id,limit});
+    return accept(create(state.atoms.map(a=>a===atom?freeze({id,element}):a),state.bonds,previous.next,state),id);
+  }
   function removeAtom(state,id){
     const previous=states.get(state);
     if(!previous)return unknownState();
@@ -677,5 +690,5 @@
     analyses.set(state,snapshot);
     return snapshot;
   }
-  return freeze({elements,valence,maxAtoms,ids,source,initial,addAtom,removeAtom,addBond,setBond,removeBond,undo,analyze});
+  return freeze({elements,valence,maxAtoms,ids,source,initial,addAtom,replaceAtom,removeAtom,addBond,setBond,removeBond,undo,analyze});
 });

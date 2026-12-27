@@ -76,6 +76,14 @@
    const t=repeat.last;repeat=null;referenceTime=null;return select(solution,t,false);
   }
   function dispatch(action,value){
+   if(action==='material-swap'){
+    // One fresh comparison, not two intermediate one-rail experiments.
+    if(value!==state||running||repeat||state.error||solution.params.materialA===solution.params.materialB)return state;
+    const {materialA,materialB}=solution.paramsExact;
+    const next=core.solve({...solution.paramsExact,materialA:materialB,materialB:materialA});
+    if(!next.ok)return state;
+    referenceTime=null;return select(next,0,false);
+   }
    if(repeat){
     if(!fields.includes(action)&&!['run','toggle','pause','reset','speed'].includes(action))return state;
     const cancelled=cancelRepeat();

@@ -19,15 +19,16 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    get pitch(){const p=world();return Math.atan2(p.y-1.65,dist(p,mount.seat));}};
  const refs=new Map([station,...peers].map(r=>[r,{root:r.stage.root,parent:r.stage.root.parent,anchor:r.anchor,anchorParent:r.anchor.parent}]));
  const names=['inclined-board-solid','box-body','release-handbar'];const watched=names.map(n=>model.roots.map(r=>r.getObjectByName(n)).find(Boolean));
+ const ballast=model.ballastParts??[],allWatched=[...watched,...ballast],extra=f=>model.ballastFor?.(f.solution)??null;
  const caps=['release-thumb-cap','release-thumb-mark'].map(n=>model.arm.getObjectByName(n));
- if([...watched,...caps].some(o=>!o?.isMesh||!within(o,mount.carrier))||caps.some(o=>!model.releasePick.has(o)))return null;
+ if([...allWatched,...caps].some(o=>!o?.isMesh||!within(o,mount.carrier))||caps.some(o=>!model.releasePick.has(o)))return null;
  let dead=false,active=false,parked=false,home=null,ticket=null,receipt=null,viewFrame=null,image=false,pending=null,staged=null,press=null,forceWanted=false;
  const remembered=new Map(),ray=new T.Raycaster();
  const target=o=>{
    const g=o.geometry,a=g.attributes.position,i=g.index,N=i?.count??a.count,samples=[];
    for(let j=0;j<N;j+=3){const v=[0,1,2].map(k=>V().fromBufferAttribute(a,i?i.getX(j+k):j+k));samples.push(v[0].add(v[1]).add(v[2]).multiplyScalar(1/3));}
-   return {o,samples};};const targets=watched.map(target),capTargets=caps.map(target).map(({o,samples})=>({o,samples:samples.length>32?Array.from({length:32},(_,i)=>samples[Math.floor(i*(samples.length-1)/31)]):samples}));
- const hooks=[...watched,...caps].map(o=>{const old=o.onAfterRender,hook=function(draw,origin,cam,...args){old?.call(this,draw,origin,cam,...args);
+   return {o,samples};};const targets=allWatched.map(target),capTargets=caps.map(target).map(({o,samples})=>({o,samples:samples.length>32?Array.from({length:32},(_,i)=>samples[Math.floor(i*(samples.length-1)/31)]):samples}));
+ const hooks=[...allWatched,...caps].map(o=>{const old=o.onAfterRender,hook=function(draw,origin,cam,...args){old?.call(this,draw,origin,cam,...args);
    if(ticket&&draw===renderer&&origin===scene&&cam===ticket.camera&&shown(o)&&within(o,mount.carrier))ticket.drawn.add(o);};o.onAfterRender=hook;return {o,old,hook};});
  const el=(tag,id,txt)=>{const n=d.createElement(tag);if(id)n.id=id;if(txt!=null)n.textContent=txt;return n;};
  const btn=(id,label,action)=>{const n=el('button',id,label);n.type='button';n.addEventListener('click',()=>{if(!n.hidden&&!n.disabled)action();});return n;};
@@ -47,7 +48,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  const entry=btn('physics-incline-entry','斜面实验台',()=>go(station));entry.hidden=true;entry.disabled=true;root.parentElement.append(entry);
  function mounted(r){const f=refs.get(r);return !dead&&!!f&&within(hall,scene)&&r.stage?.root===f.root&&r.anchor===f.anchor&&f.root.parent===f.parent&&f.anchor.parent===f.anchorParent&&shown(f.root)&&shown(f.anchor)&&within(f.root,hall)&&within(f.anchor,hall);}
  function connected(a,b){return a===station&&peers.includes(b)||b===station&&peers.includes(a);}
- function healthy(a=null,b=null){const ok=!dead&&mount.healthy()&&mounted(station)&&watched.every(o=>shown(o)&&within(o,mount.carrier)&&scene.getObjectById(o.id)===o)&&peers.every(r=>mounted(r)&&r.door===station.door);return ok&&(!a&&!b||connected(a,b)&&mounted(a)&&mounted(b)&&a.door===b.door);}
+ function healthy(a=null,b=null){const ok=!dead&&mount.healthy()&&mounted(station)&&watched.every(o=>shown(o)&&within(o,mount.carrier)&&scene.getObjectById(o.id)===o)&&ballast.every(o=>within(o,mount.carrier)&&scene.getObjectById(o.id)===o)&&peers.every(r=>mounted(r)&&r.door===station.door);return ok&&(!a&&!b||connected(a,b)&&mounted(a)&&mounted(b)&&a.door===b.door);}
  function free(p,hull){return point(p)&&hull?.classify(p)==='inside'&&!hull.rects.some(a=>p.x>a.minX-radius-.04+1e-8&&p.x<a.maxX+radius+.04-1e-8&&p.z>a.minZ-radius-.04+1e-8&&p.z<a.maxZ+radius+.04-1e-8);}
  function context(){const gl=renderer.getContext?.(),seq=renderer.info?.render?.frame;if(!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||!Number.isSafeInteger(seq)||renderer.getRenderTarget?.()!=null||renderer.getScissorTest?.()===true||
      ![canvas.width,canvas.height,gl.drawingBufferWidth,gl.drawingBufferHeight].every(n=>Number.isFinite(n)&&n>0))return null;return {gl,seq};}
@@ -55,7 +56,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  // Menu exception authorizes only a local collision-checked walk/return; never a source receipt.
  function canRoute(menu=false){const s=scope();if(menu===true&&(pending||staged||recordUI.open||params.draft||params.requested))return false;return !near.active&&!image&&!press&&scopeOK(s,menu)&&free(s.position,s.room.door);}
  function validSeat(){const s=scope();return active&&!panel.hidden&&scopeOK(s)&&s.room===station&&s.atBench&&station.benchReach(s.position);}
- function stateMatches(f=clock.sample){const z=f.solution,held=f.stage==='ready',push=held?0:.019;return model.board.rotation.z===z.rad&&model.crate.position.x===model.reach-f.travel*model.dTravel&&model.arm.rotation.y===(held?0:Math.PI/2)&&caps[0].position.y===.329-push&&caps[1].position.y===.3606-push&&watched.every(o=>shown(o)&&within(o,mount.carrier));}
+ function stateMatches(f=clock.sample){const z=f.solution,held=f.stage==='ready',push=held?0:.019;return model.board.rotation.z===z.rad&&model.crate.position.x===model.reach-f.travel*model.dTravel&&model.arm.rotation.y===(held?0:Math.PI/2)&&caps[0].position.y===.329-push&&caps[1].position.y===.3606-push&&watched.every(o=>shown(o)&&within(o,mount.carrier))&&(!model.ballastMatches||model.ballastMatches(z));}
  function rectangle(n){const r=n?.getBoundingClientRect?.();return r&&[r.left,r.top,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0?{left:r.left,top:r.top,right:r.left+r.width,bottom:r.top+r.height,width:r.width,height:r.height}:null;}
  function area(){if(!validSeat()||root.hidden||canvas.hidden||panel.hidden||root.isConnected===false||canvas.isConnected===false||panel.isConnected===false)return null;
    const s=scope(),c=context(),r=rectangle(root),cr=rectangle(canvas),p=rectangle(panel),bar=rectangle(root.parentElement.querySelector('.topbar'));
@@ -98,8 +99,8 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    if(!matches(r,a)||!stateMatches(r.sample))return false;
    // Intervening real solids can appear even before the next RAF.
    const meshes=actualMeshes();
-   for(const v of r.source.filter(x=>names.slice(0,2).includes(x.name))){
-     const o=watched.find(o=>o.name===v.name),lp=o?.worldToLocal(V(...v.point));
+   for(const v of r.source.filter(x=>names.slice(0,2).includes(x.name)||x.name===extra(r.sample)?.name)){
+     const o=allWatched.find(o=>o.name===v.name),lp=o?.worldToLocal(V(...v.point));
      if(!o||!lp)return false;
      const h=hitPoint(o,lp,a.camera,a,meshes);
      if(!h||h.point.some((n,i)=>Math.abs(n-v.point[i])>1e-8)||h.screen.some((n,i)=>Math.abs(n-v.screen[i])>1e-6))return false;
@@ -130,7 +131,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  // envelope before/after release so the force switch itself cannot
  // secretly enlarge the remaining arrow.
  function forceDrawing(r,a,meshes){
-   const f=r.sample,z=f.solution,surf=near.surface(a),center=model.crate.localToWorld(V(0,.53,0)),p0=point2(center,a);
+   const f=r.sample,z=f.solution,surf=near.surface(a),center=model.crate.localToWorld(V(0,model.centreOfMassY?.(z)??.53,0)),p0=point2(center,a);
    if(!surf||!centerSeen(center,p0,a,meshes))return null;
    const safe={left:surf.left+7,right:surf.right-7,top:surf.top+7,bottom:surf.bottom-7};
    if(!containsRect(safe,p0))return null;
@@ -203,12 +204,12 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    forceButton.title=d0.caption+'；方向取真实投影，箭头长度共用屏幕牛顿标尺，不按透视缩短。'+(d0.omitted.length?'零力、过短或不可分辨方向不画。':'');
    forceSvg.replaceChildren(...d0.made);forceSvg.hidden=false;forceSvg.removeAttribute('hidden');
  }
- function visibility(cam,s,previous=null){const meshes=actualMeshes(),results=[];
-   for(let i=0;i<targets.length;i++){const {o,samples}=targets[i];let p=null;
+ function visibility(cam,s,previous=null,f=clock.sample){const meshes=actualMeshes(),results=[];
+   for(let i=0;i<targets.length;i++){const {o,samples}=targets[i];if(ballast.includes(o)&&o!==extra(f))continue;let p=null;
      if(previous){const old=previous.find(x=>x.name===o.name);if(old)p=hitPoint(o,old.local,cam,s,meshes);}
      else {const cached=remembered.get(o);if(cached)p=hitPoint(o,cached,cam,s,meshes);if(!p)for(const lp of samples){p=hitPoint(o,lp,cam,s,meshes);if(p)break;}}
      if(!p){continue;}remembered.set(o,p.local);results.push(p);
-   }return !near.active&&!physicalSource(results)?null:F(results);}
+   }return !near.active&&!physicalSource(results,f)?null:F(results);}
  function capEvidence(cam,s,prior=null){const meshes=actualMeshes(),out=[];
    for(const {o,samples} of capTargets){let x=null;if(prior){const v=prior.find(v=>v.name===o.name);if(v)x=hitPoint(o,v.local,cam,s,meshes);}
      else{const cached=remembered.get(o);if(cached)x=hitPoint(o,cached,cam,s,meshes);if(!x)for(const lp of samples){x=hitPoint(o,lp,cam,s,meshes);if(x)break;}}
@@ -217,10 +218,10 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  function matches(r,a=area()){return !!r&&!!a&&a.gl===r.gl&&a.seq===r.seq&&a.key===r.key&&a.camera===r.camera&&same(pose(a.camera),r.pose)&&r.version===(near.active?near.version:null);}
  function current(){if(!receipt)return false;const ok=matches(receipt)&&receipt.solution===q&&receipt.sample===clock.sample&&stateMatches()&&!pending;if(!ok){receipt=null;clock.park();}return ok;}
  function viewCurrent(){if(!viewFrame)return false;const a=area(),ok=matches(viewFrame,a)&&viewFrame.solution===q&&viewFrame.sample===clock.sample&&stateMatches()&&!pending;if(!ok){viewFrame=null;clock.park();}return ok;}
- function physicalSource(points){return names.slice(0,2).every(name=>points?.some(x=>x.name===name));}
+ function physicalSource(points,f=clock.sample){return [...names.slice(0,2),...(extra(f)?[extra(f).name]:[])].every(name=>points?.some(x=>x.name===name));}
  function authority(){return near.active&&!recordUI.open&&current()&&physicalSource(receipt.source)&&!pending;}
  function canCompare(){return near.active&&validSeat()&&!pending&&!press&&clock.sample.stage!=='run';}
- function recordCurrent(){const f=clock.sample;if(!authority()||recordUI.open||pending||press||params.draft||!recordsFactory.eligible(f)||receipt.source.length!==names.length||receipt.sample!==f||!motionUI.current(f)||!params.current(f))return null;return receipt;}
+ function recordCurrent(){const f=clock.sample;if(!authority()||recordUI.open||pending||press||params.draft||!recordsFactory.eligible(f)||receipt.source.length!==names.length+(extra(f)?1:0)||receipt.sample!==f||!motionUI.current(f)||!params.current(f))return null;return receipt;}
  function recordWitness(){const x=recordCurrent(),s=area();if(!x||!s)return null;
    const invalidate=()=>{revoke();sync();return null;};
    // Just before a deliberate record, test the same actual submitted
@@ -228,7 +229,7 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    // A changed opaque object, layout or source identity cannot reuse an
    // earlier good frame's geometry claim or shown numbers.
    scene.updateMatrixWorld(true);s.camera.updateMatrixWorld(true);if(!current()||receipt!==x)return invalidate();
-   const meshes=actualMeshes();for(const v of x.source){const o=watched.find(z=>z.name===v.name);if(!o)return invalidate();
+   const meshes=actualMeshes();for(const v of x.source){const o=allWatched.find(z=>z.name===v.name);if(!o)return invalidate();
      const lp=o.worldToLocal(V(...v.point)),h=hitPoint(o,lp,s.camera,s,meshes);
      if(!h||h.point.some((n,i)=>Math.abs(n-v.point[i])>1e-8)||h.screen.some((n,i)=>Math.abs(n-v.screen[i])>1e-6))return invalidate();}
    return recordCurrent()===x?x:invalidate();}
@@ -301,9 +302,9 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    back.hidden=near.active;back.disabled=!canRoute()||s.room!==station||!home||!healthy(station,home);
    toggle.textContent=near.active?'返回漫游':'自由观察';toggle.setAttribute('aria-pressed',String(near.active));toggle.disabled=!validSeat()||!near.active&&!current();views.hidden=!near.active;
    for(const [k,b] of Object.entries(buttons))b.disabled=!near.active||!validSeat()||!!press||k==='minus'&&near.look.zoom<=.72||k==='plus'&&near.look.zoom>=1.65;
-   const seen=current(),full=seen&&receipt.source.length===3;
+   const seen=current(),loaded=!!extra(clock.sample),full=seen&&receipt.source.length===names.length+(loaded?1:0);
    const canPredict=seen&&physicalSource(receipt.source);
-   const text=full?'已看到原斜面模型':canPredict?'板与木箱可见；挡杆未见':near.active&&viewCurrent()?'未同时看到板与木箱；可转回全台':'等待实际画面';if(status.textContent!==text)status.textContent=text;
+   const text=full?'已看到原斜面模型':canPredict?'板与木箱可见；挡杆未见':near.active&&viewCurrent()?(loaded?'未同时看到板、木箱及配重；可转回全台':'未同时看到板与木箱；可转回全台'):'等待实际画面';if(status.textContent!==text)status.textContent=text;
    params.sync(near.active&&!recordUI.open,!!canPredict,!!pending,clock.sample);motionUI.sync(near.active&&!recordUI.open,!!canPredict,pending?.kind??null);recordUI.sync(near.active);syncForce();}
  function revoke(park=true){ticket=null;receipt=null;viewFrame=null;clearForce('await-frame');if(park)clock.park();}
  function suspend(){recordUI.close(false);cancelPress();rollback();paramCancel();if(near.active){near.end();root.classList.remove('incline-hall-near');}revoke();sync();}
@@ -326,15 +327,15 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
    if(offered){staged=f;if(!model.sync(z,f.travel,f.stage)){rollback();sync();return null;}}
    if(near.active&&!near.apply(s,z,f)){rollback();sync();return null;}
    if(!stateMatches(f)){rollback();sync();return null;}scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
-   const seen=visibility(camera,s);if(!seen||offered&&!physicalSource(seen)){rollback();if(near.active)near.apply(s,q,clock.sample);sync();return null;}
-   const cap=near.active&&f.stage==='ready'&&physicalSource(seen)?capEvidence(camera,s):F([]);
+   const seen=visibility(camera,s,null,f);if(!seen||offered&&!physicalSource(seen,f)){rollback();if(near.active)near.apply(s,q,clock.sample);sync();return null;}
+   const cap=near.active&&f.stage==='ready'&&physicalSource(seen,f)?capEvidence(camera,s):F([]);
    ticket={camera,pose:F(pose(camera)),s,seen,cap,z,frame:f,offered,now,version:near.active?near.version:null,drawn:new Set()};return ticket;}
  function prepareNear(now){return near.active?prepare(scope().camera,now):null;}
  function ordinaryDraw(gl,seq){if(near.active||!image)return false;const c=context();if(!c||c.gl!==gl||c.seq!==seq+1||!(renderer.info?.render?.triangles>0))return false;image=false;sync();return true;}
  function present(t){const s=area();if(!t||t!==ticket||!s||s.camera!==t.camera||s.gl!==t.s.gl||s.seq!==t.s.seq+1||s.key!==t.s.key||!same(pose(s.camera),t.pose)||
-   !(renderer.info?.render?.triangles>0)||!stateMatches(t.frame)||t.version!==(near.active?near.version:null)||!t.seen.every(x=>t.drawn.has(watched.find(o=>o.name===x.name)))){cancelPress();rollback();revoke();sync();return false;}
-   const after=visibility(s.camera,s,t.seen);if(!after||after.length!==t.seen.length||after.some((v,i)=>v.name!==t.seen[i].name||v.point.some((x,j)=>Math.abs(x-t.seen[i].point[j])>1e-8))){cancelPress();rollback();revoke();sync();return false;}
-   if(t.offered){if(!physicalSource(after)||staged!==t.frame||pending&&pending.frame!==t.frame||!clock.commit(t.frame)){rollback();revoke();sync();return false;}q=t.z;pending=null;staged=null;}
+   !(renderer.info?.render?.triangles>0)||!stateMatches(t.frame)||t.version!==(near.active?near.version:null)||!t.seen.every(x=>t.drawn.has(allWatched.find(o=>o.name===x.name)))){cancelPress();rollback();revoke();sync();return false;}
+   const after=visibility(s.camera,s,t.seen,t.frame);if(!after||after.length!==t.seen.length||after.some((v,i)=>v.name!==t.seen[i].name||v.point.some((x,j)=>Math.abs(x-t.seen[i].point[j])>1e-8))){cancelPress();rollback();revoke();sync();return false;}
+   if(t.offered){if(!physicalSource(after,t.frame)||staged!==t.frame||pending&&pending.frame!==t.frame||!clock.commit(t.frame)){rollback();revoke();sync();return false;}q=t.z;pending=null;staged=null;}
    const actualCaps=near.active&&clock.sample.stage==='ready'&&t.cap.length?capEvidence(s.camera,s,t.cap).filter(v=>t.drawn.has(caps.find(o=>o.name===v.name))&&t.cap.some(old=>old.name===v.name&&old.point.every((x,j)=>Math.abs(x-v.point[j])<=1e-8))):[];
    const base={solution:q,sample:clock.sample,gl:s.gl,seq:s.seq,key:s.key,camera:s.camera,pose:t.pose,version:t.version,measurement:false};
    if(near.active){image=true;viewFrame=F(base);}

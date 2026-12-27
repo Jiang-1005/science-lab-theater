@@ -12,6 +12,7 @@
   let q=C?.solve({...C.defaults,depth:0}), stage=null,camera={...starter},view='orbit',mode='sealed',raf=0,fullFrom=null,paperFocus=false,waterFocus=false;
   let parkedStage=null,lossEpoch=0,restoredEpoch=-1,orbit=null;
   let dirty=false,checked=false,prediction=null,records=[],depthGrip=null,suppressDepthOrbit=false;
+  let stockMode=false,stockPress=null,stockEpoch=0,stockAway=false;
   const seen=new Set();
 
   function syncTopTool(){
@@ -39,12 +40,12 @@
   }
   function fallback(reason='平面剖面；仍可改变杯口深度。',keep=false){
     const focus=document.activeElement;
-    stopDepthGrip(false);
+    retireStock();stopDepthGrip(false);
     if(raf){cancelAnimationFrame(raf);raf=0;}
     orbit?.cancel();
     if(keep){if(stage)parkedStage=stage;}
     else{stage?.destroy?.();if(parkedStage!==stage)parkedStage?.destroy?.();parkedStage=null;restoredEpoch=-1;}
-    stage=null;canvas.hidden=true;g('fallback').hidden=false;
+    stage=null;canvas.hidden=true;g('fallback').hidden=false;syncStock();
     viewport.dataset.renderMode='2d';g('fallback-message').textContent=reason;
     [...views.map(g),...turns,g('mode')].forEach(b=>{b.disabled=true;});g('angle').textContent='';
     if(focus===canvas||focus?.closest?.('.view-tools'))g('depth').focus?.({preventScroll:true});
@@ -98,11 +99,16 @@
   }
   function paintStage(){
     if(document.hidden){stopDepthGrip(false);return;}
-    if(!stage){resumeStage();return;}
+    if(!stage){resumeStage();syncStock();return;}
     try{
       if(depthGrip&&!sameDepthSurface())stopDepthGrip(false);
-      if(stage.render({solution:q,camera,view,mode,showRelease:false,holdDepthFrame:!!depthGrip,paperFocus,waterFocus})===false){fallback();return;}
-      syncTopTool();
+      if(stage.render({solution:q,camera,view,mode,showRelease:false,holdDepthFrame:!!depthGrip,paperFocus,waterFocus,stockMode})===false){fallback();return;}
+      if(stockMode){
+        if(!stage.stockReady(q)){retireStock();g('params-status').textContent='备杯画面未准备好，保留原杯。';sceneSoon();return;}
+        if(stockPress&&stage.stockPick(q,stockPress.x,stockPress.y)?.key!==stockPress.key)releaseStock();
+        syncStock();return;
+      }
+      syncTopTool();syncStock();
       if(depthGrip&&!stage.depthPresented?.(q)){fallback('3D 暂时中断；平面剖面仍可观察。');return;}
       // Keep the last legal sample if this specific held index vanished.
       // A valid scene is refit normally, without a fictitious 2D failure.
@@ -115,9 +121,9 @@
   function canJudge(){return E?.canCheck?.(q)??(q.open.topContact&&!q.sealed.topContact);}
   function evidence(){E?.render?.(g('evidence'),{solution:q,records,prediction,checked,showMethod:false});showCurrentSection();}
   function locks(){
-    for(const id of ['depth','outside','shallow','deep'])g(id).disabled=dirty||!!depthGrip;
-    g('check').disabled=dirty||!!depthGrip||!prediction;
-    g('store').disabled=dirty||!!depthGrip||records.length>=24;g('clear').disabled=!records.length;
+    for(const id of ['depth','outside','shallow','deep'])g(id).disabled=stockMode||dirty||!!depthGrip;
+    g('check').disabled=stockMode||dirty||!!depthGrip||!prediction;
+    g('store').disabled=stockMode||dirty||!!depthGrip||records.length>=24;g('clear').disabled=!records.length;syncStock();
   }
   function render(){
     for(const x of cards){
@@ -138,6 +144,7 @@
   }
   const key=s=>Object.values(s.paramsExact).join('|');
   function apply(next,entry,fromGrip=false){
+    if(stockMode)retireStock();
     if(!fromGrip)stopDepthGrip();
     const candidate=C.solve(next);
     if(!candidate.ok){
@@ -145,6 +152,9 @@
       if(id){g('error').closest('details')?.setAttribute('open','');}
       error(candidate.message,id);render();return false;
     }
+    return install(candidate,entry);
+  }
+  function install(candidate,entry){
     const changed=key(q)!==key(candidate);
     q=candidate;dirty=false;clear();fill();
     if(changed){checked=false;noteStatus('');}
@@ -152,6 +162,7 @@
     locks();render();return true;
   }
   for(const id of Object.keys(fields))g(id).addEventListener('input',()=>{
+    if(stockMode){retireStock();sceneSoon();}
     stopDepthGrip();dirty=true;clear();g('params-status').textContent='条件还没应用，画面保留上一组。';locks();
   });
   g('form').addEventListener('submit',e=>{
@@ -182,24 +193,98 @@
     apply({...q.paramsExact,depth:String(Number(whole)+4)+(fraction?'.'+fraction:'')},false);
   });
   g('home').addEventListener('click',()=>apply({...C.defaults,depth:0},true));
-  g('mode').addEventListener('change',e=>{stopDepthGrip();mode=e.target.value;sceneSoon();});
+  g('mode').addEventListener('change',e=>{if(stockMode)retireStock();stopDepthGrip();mode=e.target.value;sceneSoon();});
   for(const el of document.querySelectorAll('[name=ta-prediction]'))el.addEventListener('change',()=>{
     prediction=el.value;checked=false;noteStatus('');locks();evidence();
   });
   g('check').addEventListener('click',()=>{
-    if(!prediction||dirty||depthGrip)return;
+    if(stockMode||!prediction||dirty||depthGrip)return;
     checked=canJudge();
     noteStatus(checked?'已核对。看两组杯顶的纸片和杯内还剩的空气。':'杯口再下压，直到杯顶至少到外水面，再核对这个题。');
     evidence();
   });
   g('store').addEventListener('click',()=>{
-    if(dirty||depthGrip)return;
+    if(stockMode||dirty||depthGrip)return;
     const k=key(q);
     if(seen.has(k)||records.length>=24){noteStatus('这组条件已经存过，或手记已满。');return;}
     seen.add(k);records=[...records,q];noteStatus('已存同一杯尺寸和深度下的两组读数。');locks();evidence();
   });
   g('clear').addEventListener('click',()=>{seen.clear();records=[];noteStatus('已清空手记。');locks();evidence();});
 
+  function syncStock(){
+    const b=g('stock');if(!b)return;
+    b.hidden=!stage?.stockPick;
+    b.disabled=!stage||dirty||!!depthGrip||q.params.depth!==0||stockAway;
+    b.textContent=stockMode?'返回倒扣杯':'选备杯';
+    g('orbit').textContent=stockMode?'返回倒扣杯':'自由 3D';
+    if(stockMode){
+      g('angle').textContent='备杯 · 内高×内径（cm）';
+      canvas.setAttribute('aria-label','虚拟备杯台，点实际玻璃杯或对应实体尺寸牌；返回可取消。');
+      for(const b of turns)b.disabled=true;
+    }else turns.forEach(b=>{b.disabled=view!=='orbit'||!stage;});
+  }
+  function releaseStock(){
+    const id=stockPress?.id;stockPress=null;
+    if(id!==undefined)try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch(_){}
+  }
+  function retireStock(){
+    stockEpoch++;releaseStock();
+    if(!stockMode)return;
+    stockMode=false;syncStock();
+    for(const id of ['depth','outside','shallow','deep'])g(id).disabled=dirty||!!depthGrip;
+    g('check').disabled=dirty||!!depthGrip||!prediction;
+    g('store').disabled=dirty||!!depthGrip||records.length>=24;
+    syncTopTool();
+  }
+  const validStock=()=>stockMode&&!dirty&&!depthGrip&&stage&&!stockAway&&!document.hidden&&!canvas.hidden&&q.params.depth===0;
+  g('stock')?.addEventListener('click',()=>{
+    if(stockMode){retireStock();sceneSoon();return;}
+    if(!stage?.stockPick||stockAway||document.hidden||dirty||depthGrip||raf||q.params.depth!==0||!stage.depthPresented(q))return;
+    orbit?.cancel();stockMode=true;locks();sceneSoon();
+    canvas.focus?.({preventScroll:true});canvas.scrollIntoView?.({block:'nearest'});
+  });
+  function stockDown(e){
+    if(stockPress){if(stockPress.id!==e.pointerId)releaseStock();return;}
+    if(!validStock()||raf||e.isPrimary!==true||e.button!==0||e.ctrlKey||
+        !['mouse','pen','touch'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||
+        (e.pointerType!=='touch'&&e.buttons!==1)||!Number.isFinite(e.timeStamp))return;
+    const s=stage.stockPick(q,e.clientX,e.clientY);if(!s)return;
+    try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId))return;}catch(_){return;}
+    const b=canvas.getBoundingClientRect();
+    stockPress={id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,q,stage,mode,camera,epoch:stockEpoch,key:s.key,
+      x:e.clientX,y:e.clientY,rect:{left:b.left,top:b.top,width:b.width,height:b.height}};
+    e.preventDefault?.();
+  }
+  function stockOwn(e,end=false){
+    const t=stockPress,b=canvas.getBoundingClientRect(),a=e.getCoalescedEvents?.()??[];
+    if(!t||!validStock()||raf||t.stage!==stage||t.q!==q||t.mode!==mode||t.camera!==camera||t.epoch!==stockEpoch||
+      !canvas.hasPointerCapture?.(t.id)||!['left','top','width','height'].every(k=>b[k]===t.rect[k]))return false;
+    const sample=(p,last)=>p.pointerId===t.id&&p.pointerType===t.kind&&p.isPrimary===true&&!p.ctrlKey&&
+      Number.isFinite(p.timeStamp)&&p.timeStamp>=t.stamp&&Number.isFinite(p.clientX)&&Number.isFinite(p.clientY)&&
+      Math.hypot(p.clientX-t.x,p.clientY-t.y)<=9&&(t.kind==='touch'||p.buttons===(last&&end?0:1))&&
+      (p.button===-1||p.button===0);
+    return a.every(x=>sample(x,false))&&sample(e,true)&&stage.stockPick(q,t.x,t.y)?.key===t.key&&
+      stage.stockPick(q,e.clientX,e.clientY)?.key===t.key;
+  }
+  function stockUp(e){
+    if(stockPress?.id!==e.pointerId)return;
+    const valid=stockOwn(e,true),t=stockPress,ticket=valid?stage.stockPick(q,e.clientX,e.clientY):null;
+    releaseStock();if(!valid||ticket?.key!==t.key)return;
+    const previous=q,candidate=C.solve({...previous.paramsExact,height:String(ticket.height),diameter:String(ticket.diameter)});
+    const tx=stage.stockBegin(ticket,previous,candidate,mode);if(!tx)return;
+    retireStock();let committed=false;
+    try{
+      committed=stage.render({solution:candidate,camera,view,mode,showRelease:false,paperFocus,waterFocus,stockMode:false})!==false&&
+        tx.verified()&&tx.commit();
+    }catch(_){}
+    if(committed){install(candidate,true);g('params-status').textContent='已换备杯；甲乙共用相同内高和内径，原气压保留。';}
+    else{
+      tx.rollback();
+      try{stage.render({solution:previous,camera,view,mode,showRelease:false,paperFocus,waterFocus,stockMode:false});}catch(_){}
+      g('params-status').textContent='备杯未换入，保留原条件。';sceneSoon();
+    }
+    e.preventDefault?.();
+  }
   function stopDepthGrip(refit=true){
     if(!depthGrip)return;
     const id=depthGrip.id;depthGrip=null;
@@ -221,6 +306,7 @@
   // Place these handlers before the shared orbit controller. A verified
   // hardware grip leases the pointer/scale; everywhere else still orbits.
   canvas.addEventListener('pointerdown',e=>{
+    if(stockMode){stockDown(e);return;}
     if(depthGrip?.kind==='touch'&&e.pointerType==='touch'&&Number.isFinite(e.pointerId)&&
       e.pointerId!==depthGrip.id&&e.button===0){
       // The second contact retires the depth tool, retaining only the already
@@ -316,15 +402,19 @@
     }
     e.preventDefault?.();
   }
-  canvas.addEventListener('pointermove',e=>moveDepthGrip(e));
-  canvas.addEventListener('pointerup',e=>{if(depthOwner(depthGrip,e)){moveDepthGrip(e,true);stopDepthGrip();}});
+  canvas.addEventListener('pointermove',e=>{if(stockMode){if(stockPress?.id===e.pointerId&&!stockOwn(e))releaseStock();return;}moveDepthGrip(e);});
+  canvas.addEventListener('pointerup',e=>{if(stockMode){stockUp(e);return;}if(depthOwner(depthGrip,e)){moveDepthGrip(e,true);stopDepthGrip();}});
   for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
+    if(stockMode){if(stockPress?.id===e.pointerId)releaseStock();return;}
     if(depthOwner(depthGrip,e))stopDepthGrip();
   });
   canvas.addEventListener('pointerleave',()=>{if(!depthGrip&&canvas.style)canvas.style.cursor='';});
-  window.addEventListener('blur',()=>stopDepthGrip());
-  orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,onCamera(n){camera=n;sceneSoon();},enabled:()=>!!stage&&view==='orbit'&&!depthGrip&&!suppressDepthOrbit});
+  window.addEventListener('blur',()=>{releaseStock();stopDepthGrip();});
+  window.addEventListener('pagehide',()=>{if(stockMode){stockAway=true;retireStock();syncStock();}});
+  window.addEventListener('pageshow',()=>{if(stockAway){stockAway=false;syncStock();sceneSoon();}});
+  orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,onCamera(n){camera=n;sceneSoon();},enabled:()=>!!stage&&view==='orbit'&&!depthGrip&&!suppressDepthOrbit&&!stockMode});
   for(const name of views)g(name).addEventListener('click',()=>{
+    if(stockMode){retireStock();if(name==='orbit'){sceneSoon();return;}}
     stopDepthGrip();orbit?.cancel();
     if(name==='top'&&view==='top'){
       if(paperFocus)paperFocus=false;
@@ -344,10 +434,11 @@
     views.forEach(v=>g(v).setAttribute('aria-pressed',String(view===v)));turns.forEach(b=>{b.disabled=view!=='orbit';});sceneSoon();
   });
   for(const n of [canvas,g('front')])n.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&stockMode){e.preventDefault?.();retireStock();sceneSoon();return;}
     if(e.key==='Escape'&&waterFocus){e.preventDefault?.();waterFocus=false;sceneSoon();}
   });
   g('yaw').addEventListener('click',()=>orbit?.turn(30,0));g('pitch').addEventListener('click',()=>orbit?.turn(0,30));
-  g('view-reset').addEventListener('click',()=>{stopDepthGrip();orbit?.cancel();camera={...starter};sceneSoon();});
+  g('view-reset').addEventListener('click',()=>{if(stockMode)retireStock();stopDepthGrip();orbit?.cancel();camera={...starter};sceneSoon();});
   canvas.addEventListener('webglcontextlost',e=>{
     if(!stage&&!parkedStage)return;
     e.preventDefault();lossEpoch++;restoredEpoch=-1;fallback('3D 暂时中断；平面剖面仍可观察。',true);
@@ -355,13 +446,13 @@
   canvas.addEventListener('webglcontextrestored',()=>{
     if(!parkedStage)return;restoredEpoch=lossEpoch;sceneSoon();
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopDepthGrip(false);orbit?.cancel();}else sceneSoon();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(stockMode)retireStock();stopDepthGrip(false);orbit?.cancel();}else sceneSoon();});
   if(typeof ResizeObserver==='function')new ResizeObserver(sceneSoon).observe(viewport);else window.addEventListener('resize',sceneSoon);
   g('full').addEventListener('click',async()=>{try{fullFrom=g('full');await lab.requestFullscreen();}
     catch(_){g('full-status').textContent='当前窗口不能全屏，仍可直接投屏。';}});
   g('exit').addEventListener('click',()=>{if(document.fullscreenElement===lab)document.exitFullscreen?.().catch(()=>{});});
   document.addEventListener('fullscreenchange',()=>{
-    stopDepthGrip();const here=document.fullscreenElement===lab;g('exit').hidden=!here;
+    if(stockMode)retireStock();stopDepthGrip();const here=document.fullscreenElement===lab;g('exit').hidden=!here;
     if(here)(stage?canvas:g('exit')).focus();else{fullFrom?.focus();fullFrom=null;}sceneSoon();
   });
   fill();locks();render();

@@ -14,14 +14,25 @@
   mode.className='cube-workshop-toggle';
   const area=make('div',undefined,'cube-workshop-controls');area.hidden=true;
   const tools=make('div',undefined,'cube-workshop-tools');
-  const place=button('拼摆','edit','place'),mark=button('标两面','edit','mark'),reset=button('恢复十字','reset-layout');
+  const place=make('button','拼摆'),mark=button('标两面','edit','mark'),reset=button('恢复十字','reset-layout');
+  place.type='button';place.addEventListener('click',e=>{
+   if(place.disabled||place.hidden||el.hidden||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+   if(canSwap()){if(swapIntent())cancelSwap();else{armed={state:current,id:current.tile};update(current);}return;}
+   onAction('edit','place');
+  });
   const near=button('近看','cube-near',null,'近距离观察闭合的六个面');near.hidden=true;
   tools.append(place,mark,reset,near);
   const note=make('p',undefined,'cube-workshop-note');note.setAttribute('role','status');
   const keyboard=make('details'),ks=make('summary','键盘摆片'),moveRow=make('div',undefined,'cube-workshop-tools');
   const face=d.createElement('select');face.setAttribute('aria-label','选择待移动方片');face.append(make('option','—'));
   face.children[0].value='';for(const id of 'BCDEF'){const opt=make('option',id);opt.value=id;face.append(opt);}
-  face.addEventListener('change',()=>onAction('tile',face.value||null));
+  face.addEventListener('change',e=>{
+   const from=swapIntent();if(!from){onAction('tile',face.value||null);return;}
+   const to=face.value;
+   if(keyboard.open&&!keyboard.hidden&&!face.disabled&&!face.hidden&&!e.defaultPrevented&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&to&&to!==from&&to!=='A')
+     onAction('swap',{from,to});
+   face.value='';
+  });
   function arrow(dx,dy){const f=current?.faces?.find(p=>p.id===current?.tile);return f?{id:f.id,x:f.x+dx,y:f.y+dy}:null;}
   const steps=[[-1,0,'←','方片左移'],[1,0,'→','方片右移'],[0,-1,'↑','方片上移'],[0,1,'↓','方片下移']];
   const dirs=steps.map(([dx,dy,text,aria])=>button(text,'move',()=>arrow(dx,dy),aria));
@@ -38,9 +49,22 @@
   const journal=make('details'),jsummary=make('summary','手记 0/6'),list=make('ol',undefined,'cube-workshop-records'),clear=button('清空手记','clear-history');
   journal.append(jsummary,list,clear);
   area.append(tools,note,keyboard,compare,checkRow,journal);
-  let angle=0,current=null,historyKey='',nearActive=false,nearReady=false,playAvailable=false,playing=false,playTarget=null;
+  let angle=0,current=null,historyKey='',nearActive=false,nearReady=false,playAvailable=false,playing=false,playTarget=null,armed=null;
   const setText=(n,s)=>{if(n.textContent!==s)n.textContent=s;};
   function showMessage(text){setText(note,text||'');}
+  function canSwap(){return current?.mode==='workshop'&&current.edit==='place'&&current.angleDegrees===0&&!nearActive&&
+    typeof current.tile==='string'&&current.tile!=='A'&&current.faces.some(f=>f.id===current.tile);}
+  function swapIntent(){return !el.hidden&&canSwap()&&armed?.state===current&&armed.id===current.tile?armed.id:null;}
+  function cancelSwap(){if(!armed)return false;armed=null;if(current)update(current);return true;}
+  function paintSwap(){
+   const from=swapIntent(),eligible=canSwap();
+   setText(place,from?'取消换位':eligible?'换位':'拼摆');
+   place.setAttribute('aria-label',from?'取消交换 '+from+' 方片':eligible?'交换所选 '+current.tile+' 方片':'拼摆');
+   place.setAttribute('aria-pressed',String(from!==null||!eligible&&current?.edit==='place'));
+   face.setAttribute('aria-label',from?'选择与 '+from+' 换位的方片':'选择待移动方片');
+   for(const o of face.children)o.disabled=!!from&&o.value===from;
+   if(from){face.value='';for(const d of dirs)d.disabled=true;showMessage('已选 '+from+'，点另一片换位（A 固定）。');}
+  }
   function paintPlay(){
    const workshop=current?.mode==='workshop',unfold=angle===90||angle>0&&playTarget===0;
    if(label.hidden===workshop)label.hidden=!workshop;if(play.hidden!==workshop)play.hidden=workshop;
@@ -55,6 +79,7 @@
   }
   function update(s={}){
    const n=s.angleDegrees;if(!Number.isFinite(n))return;
+   if(current!==s)armed=null;
    current=s;
    // Keep displayed and native stops matched, while a running fold may still be fractional.
    angle=n>=90?90:Math.max(0,Math.floor(n));
@@ -84,6 +109,7 @@
    save.disabled=!s.checked||s.angleDegrees!==90||s.history.length>=6||nearActive&&!nearReady;
    const warning=s.analysis.valid?'可折为正方体':s.analysis.reason==='overlap'?'面位冲突，先检查':s.analysis.reason==='disconnected'?'方片未连通':s.analysis.reason==='cycle'||s.analysis.reason==='hole'?'平面有闭环或空格':'先检查布局';
    showMessage(s.message||(s.edit==='place'?(s.tile?'已选 '+s.tile+'，点空格。':'拖动方片或点选后点空格。'):s.selected.length===2?'已标 '+s.selected.join('、')+'，先猜相邻或相对。':'点面或选择两个字母。')+' '+warning+'。');
+   paintSwap();
    setText(jsummary,'手记 '+s.history.length+'/6');clear.disabled=!s.history.length||nearActive&&!nearReady;
    const key=JSON.stringify(s.history);
    if(key!==historyKey){historyKey=key;list.replaceChildren(...s.history.map(row=>{
@@ -115,11 +141,11 @@
    if(input.disabled||raw===''||!Number.isInteger(n)||n<0||n>90){input.value=String(angle);return;}
    onAction('angle',n);
   });
-  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&typeof onExitFocus==='function'){e.preventDefault();e.stopPropagation();if(playing)onAction('fold-play',null);onExitFocus();}});
+  el.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&typeof onExitFocus==='function'){e.preventDefault();e.stopPropagation();if(cancelSwap())return;if(playing)onAction('fold-play',null);onExitFocus();}});
   head.append(label,play,value,mode,input);el.append(head);parent.append(el);update({angleDegrees:0});
-  function setVisible(v){if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;if(!v)setPlayback(false,false);}
+  function setVisible(v){if(!v)cancelSwap();if(!v&&!el.hidden&&el.contains(d.activeElement)&&typeof onExitFocus==='function')onExitFocus();el.hidden=!v;if(!v)setPlayback(false,false);}
   function setObservation(active,ready=false){if(nearActive===!!active&&nearReady===!!ready)return;nearActive=!!active;nearReady=!!ready;if(current)update(current);}
-  return {element:el,update,setVisible,showMessage,setObservation,setPlayback};
+  return {element:el,update,setVisible,showMessage,setObservation,setPlayback,swapIntent,cancelSwap};
  }
  const api=Object.freeze({build});if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceCubeControls=api;
 })(globalThis);

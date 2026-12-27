@@ -41,6 +41,7 @@
         <label for="camera-s-exact">感光面位置 <small>cm</small></label><input type="text" inputmode="decimal" id="camera-s-exact" value="7.5">
         <label for="camera-f-exact">焦距 <small>cm</small></label><input type="text" inputmode="decimal" id="camera-f-exact" value="6">
         <label for="camera-a-exact">入瞳半径 <small>cm</small></label><input type="text" inputmode="decimal" id="camera-a-exact" value="1.3">
+        <label for="camera-target">物标</label><select id="camera-target" title="同尺寸物片，共用定位点和分辨率条"><option value="r">R 字母</option><option value="arrow">上箭靶</option></select>
       </div><div class="camera-actions"><button id="camera-apply" type="submit">应用参数</button><button id="camera-classroom" type="button">恢复课堂起点</button></div></form>
       <p id="camera-params-note" role="status"></p><p id="camera-error" role="alert" hidden></p></details>
       <button type="button" class="capture" id="camera-capture" title="也可按模型机顶的橙色快门；两种方式都记录全幅感光面">记录当前画面</button>

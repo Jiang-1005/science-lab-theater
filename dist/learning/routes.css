@@ -8,7 +8,7 @@
 .route-page .route-hero{display:block;padding:1rem 0 .9rem}
 .route-page .route-hero h1{font-size:clamp(1.6rem,3.1vw,2.4rem);line-height:1.06;letter-spacing:-.035em;margin:0}
 .route-page .route-workbench{display:grid;grid-template-columns:minmax(244px,.36fr) minmax(0,1fr);grid-template-areas:"find content";align-items:start;gap:.8rem 1rem;padding:0;scroll-margin-top:12px;margin-bottom:1rem}
-.route-content{grid-area:content;min-width:0;display:grid;gap:.8rem}
+.route-content{grid-area:content;min-width:0;display:grid;grid-template-areas:"active" "steps";gap:.8rem}
 .route-workbench noscript{grid-column:1/-1}
 .route-workbench noscript a{margin-inline:.3em;color:var(--route-accent);text-decoration:underline}
 .route-detail,.route-browser,.route-steps,.sources{min-width:0;background:var(--route-paper);border:1px solid var(--route-border);border-radius:12px}

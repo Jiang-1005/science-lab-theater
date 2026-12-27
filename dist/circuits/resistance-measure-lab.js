@@ -24,12 +24,13 @@
   let state=C?.initial({wires:C.presets.blank}),q=state?.solution;
   let dirty=false,stage=null,armed=null,camera={...starter},view='orbit',frame=0,focusFrom=null,meterReturn=null;
   let verifyResult=null,checkedEstimate=null,showGraph=false,noted='',pointer=null,plotted=null,orbit=null;
+  let spares=false;
   let retainedStage=null,retainedDigital=true,contextEpoch=0;
   const DIGITS = C?.readoutDigits ?? 4;
   const smallReading = 10**(-DIGITS);
   const fmt=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:DIGITS,useGrouping:false});
   function fallback(reason='当前设备未能开启 3D，仍可用端子按钮接线、读表和核算。',retain=false){
-    cancelPress();orbit?.cancel?.();plotted=null;
+    spares=false;cancelPress();orbit?.cancel?.();plotted=null;
     if(stage){
       if(retain){retainedStage=stage;retainedDigital=g('digital').checked;}
       else stage.destroy?.();
@@ -59,7 +60,7 @@
   function reactionText(){
     const code=q.experiment.code;
     if(code==='ready')return '两只表都在测同一件样品。';
-    if(!q.closed)return '开关断开，可以改接线。';
+    if(!q.closed)return stage?'开关断开。点端子接线，点中间的 '+state.limiterOhms+' Ω 电阻换件。':'开关断开，可以改接线。';
     if(q.devices.V.placement==='source'&&q.devices.V.readable)return '读到了电源两端，不是样品压降。';
     return groupError[code]||'这一组不具备有效测量条件。';
   }
@@ -99,8 +100,8 @@
     if(!stage||away||document.hidden)return;
     plotted=null;
     try{
-      if(stage.render({solution:q,state,camera,view,armed,showResults:!!verifyResult})===false){fallback();return;}
-      plotted={q,camera,view,w:canvas.clientWidth,h:canvas.clientHeight};
+      if(stage.render({solution:q,state,camera,view,armed,spares,showResults:!!verifyResult})===false){fallback();return;}
+      plotted={q,camera,view,spares,w:canvas.clientWidth,h:canvas.clientHeight};
       const deg=n=>Math.round((n+360)%360)%360;
       g('angle').textContent=view==='orbit'?'机位 · 横 '+deg(camera.azimuth)+'° · 竖 '+deg(camera.elevation)+'°':'';
     }catch(err){console.warn('Resistance stage render failed.',err);fallback();}
@@ -108,7 +109,7 @@
   }
   function sceneSoon(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;paint();});}
   function draw(){
-    renderMeter();portLocks();renderWires();
+    spares=false;renderMeter();portLocks();renderWires();
     for(const id of ['volts','sample','limiter','apply','three','six','template','wrong','unwire'])g(id).disabled=state.closed;
     g('power').disabled=dirty;
     g('power').setAttribute('aria-pressed',String(state.closed));
@@ -215,13 +216,36 @@
     if(p?.manual)try{if(canvas.hasPointerCapture?.(p.id)!==false)canvas.releasePointerCapture?.(p.id);}catch(_){}
   }
   const pageReady=()=>!!stage&&!document.hidden&&!dirty&&
-    plotted?.q===q&&plotted.camera===camera&&plotted.view===view;
+    plotted?.q===q&&plotted.camera===camera&&plotted.view===view&&plotted.spares===spares;
   const hasPoint=e=>Number.isFinite(e.clientX)&&Number.isFinite(e.clientY);
   const switchSide=id=>id==='power-on'||id==='power-off';
-  const pickTarget=(x,y)=>stage.pickTarget?stage.pickTarget(x,y):stage.pick(x,y);
+  // A tray tap can only install a real spare or dismiss the tray. Never let
+  // the same release reach a terminal or the power rocker behind it.
+  const spare=id=>id?.startsWith('spare-');
+  const part=id=>id==='limiter'||id==='dismiss'||spare(id);
+  function pickTarget(x,y){
+    const id=stage.pickTarget?stage.pickTarget(x,y,true):stage.pick(x,y);
+    return spares&&!spare(id)?'dismiss':id;
+  }
+  function closeTray(){
+    if(!spares)return;
+    spares=false;portLocks();sceneSoon();
+  }
+  function selectPart(id){
+    if(id==='dismiss'){closeTray();return;}
+    if(state.closed){g('port-status').textContent='先断开开关，再换串联电阻。';return;}
+    if(dirty||armed)return;
+    if(id==='limiter'){
+      spares=true;g('port-status').textContent='点上方备件换下 '+state.limiterOhms+' Ω 电阻。点空白处取消。';sceneSoon();return;
+    }
+    const next=Number(id.slice(6));
+    if(spares&&C.limiterChoices.includes(next)&&next!==state.limiterOhms)
+      apply(C.configure(state,{limiterOhms:next}),'已换上 '+next+' Ω 串联电阻。开关仍断开。',true);
+  }
   const canvasBox=()=>{const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height];};
   const switchReady=()=>canvas.clientWidth>0&&canvas.clientHeight>0&&plotted.w===canvas.clientWidth&&plotted.h===canvas.clientHeight;
-  const permit=id=>!meterViews.includes(view)&&(switchSide(id)?switchReady():!state.closed);
+  const permit=id=>!meterViews.includes(view)&&(part(id)?
+    switchReady()&&!armed&&(id==='limiter'||(spares&&!state.closed)):switchSide(id)?switchReady():!state.closed);
   // Register before the orbit controller so pointerup can confirm capture.
   canvas.addEventListener('pointerdown',e=>{
     if(pointer){cancelPress();return;}
@@ -239,7 +263,7 @@
       canvas.focus({preventScroll:true});e.preventDefault();
     }
     pointer={id:e.pointerId,x:e.clientX,y:e.clientY,port,manual,slop:e.pointerType==='touch'?5:3,
-      toggle,kind:e.pointerType,stamp:e.timeStamp,last:e.timeStamp,box:toggle?canvasBox():null};
+      toggle,kind:e.pointerType,stamp:e.timeStamp,last:e.timeStamp,box:toggle||part(port)?canvasBox():null};
   });
   const moved=(p,e)=>!hasPoint(e)||Math.hypot(e.clientX-p.x,e.clientY-p.y)>=p.slop;
   const older=(p,e)=>Number.isFinite(e.timeStamp)&&e.timeStamp<(p.toggle?p.stamp:p.last);
@@ -275,7 +299,7 @@
     k.pointerId===p.id&&k.pointerType===p.kind&&Number.isFinite(k.timeStamp)&&
     k.timeStamp>=p.last&&k.timeStamp<=e.timeStamp);
   canvas.addEventListener('pointermove',e=>{const p=pointer;if(p?.id!==e.pointerId||older(p,e))return;
-    if(p.toggle){
+    if(p.toggle||part(p.port)){
       if(Number.isFinite(e.timeStamp)&&e.timeStamp<p.last)return;
       if(canvas.hasPointerCapture?.(p.id)===false||!switchPacket(p,e))cancelPress();else p.last=e.timeStamp;
       return;
@@ -288,8 +312,9 @@
     const p=pointer;if(!p||e.pointerId!==p.id||older(p,e))return;
     if(p.toggle&&Number.isFinite(e.timeStamp)&&e.timeStamp<p.last)return;
     const captured=p.toggle?canvas.hasPointerCapture?.(p.id)!==false:canvas.hasPointerCapture?.(p.id)===true,
-      qualified=!p.toggle||switchPacket(p,e,true);cancelPress();
+      qualified=(!p.toggle&&!part(p.port))||switchPacket(p,e,true);cancelPress();
     if(!captured||!qualified||!pageReady()||!permit(p.port)||moved(p,e)||pickTarget(e.clientX,e.clientY)!==p.port)return;
+    if(part(p.port)){selectPart(p.port);return;}
     if(p.toggle){
       if(sameSwitch(p,e)&&e.button===0&&e.buttons===0)setPower(p.port==='power-on');
     }else if(sameTerminal(p,e)&&e.button===0&&e.buttons===0)choose(p.port);
@@ -299,12 +324,13 @@
     if(type==='lostpointercapture'&&canvas.hasPointerCapture?.(p.id))return;
     cancelPress();
   });
-  function cancelInput(){cancelPress();orbit?.cancel?.();}
+  function cancelInput(){cancelPress();orbit?.cancel?.();closeTray();}
   orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,enabled:()=>!!stage&&view==='orbit',
-    onCamera(n){cancelPress();camera=n;sceneSoon();}});
+    onCamera(n){cancelPress();closeTray();camera=n;sceneSoon();}});
   canvas.addEventListener('blur',cancelInput);
   window.addEventListener('blur',cancelInput);
   canvas.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&spares){cancelInput();e.preventDefault();return;}
     if(e.key==='Escape'&&pointer&&(pointer.toggle||(!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey))){cancelInput();e.preventDefault();}
   });
   for(const name of views)g(name).addEventListener('click',()=>{

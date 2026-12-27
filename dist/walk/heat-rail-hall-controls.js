@@ -13,7 +13,7 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
  const value=(n,next)=>{const s=String(next);if(n.value!==s)n.value=s;};
  const cm=m=>String(Number((m*100).toFixed(3)))+' cm';
  const fields={},rows={};
- let state=null,panel='closed',inspection={available:false,active:false,returning:false};
+ let state=null,panel='closed',inspection={available:false,active:false,returning:false,endAvailable:false,endActive:false};
  let recordStatus=null;
  const readings=node('div','heat-rail-hall-measurements'),head=node('div','heat-rail-hall-summary');
  for(const side of ['a','b']){
@@ -71,7 +71,7 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    select('targetC','到温目标','conditions',core.TARGETS.map(v=>[v,v+'°C'])),speedField);
  setup.append(probe,conditions);
  const actions=node('div','heat-rail-hall-actions'),run=button('开始','toggle'),reset=button('重来','reset'),
-   tab=button('条件','view'),parameters=button('参数','parameters'),inspect=button('近看','inspect');
+   tab=button('条件','view'),parameters=button('参数','parameters'),inspect=button('近看','inspect'),endView=button('看端部','heat-end-view');endView.hidden=true;
  attr(parameters,'aria-controls',setup.id);attr(parameters,'aria-expanded','false');
  attr(tab,'aria-controls',conditions.id);attr(tab,'aria-expanded','false');tab.hidden=true;inspect.hidden=true;
  attr(reset,'aria-label','从零秒重来，保留参数');
@@ -136,7 +136,7 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
   if(!el.hidden)run.focus({preventScroll:true});
  });
  returnButton.addEventListener('click',()=>hideJournal(true));
- actions.append(run,reset,tab,parameters,inspect,save,history);el.append(readings,setup,actions,recordPanel);parent.append(el);
+ actions.append(run,reset,tab,parameters,inspect,endView,save,history);el.append(readings,setup,actions,recordPanel);parent.append(el);
 
  function fieldText(k,p){
    if(k==='distA'||k==='distB')return cm(p[k]);
@@ -152,6 +152,21 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    if(t>0&&t<.05)return '＜0.1';
    const v=t.toFixed(1);
    return t<limit&&Number(v)>=limit?'＜'+limit:v;
+ }
+ function canExchange(){
+   return shown()&&panel==='probe'&&!state.running&&!state.error&&!inspection.returning&&
+     state.params.materialA!==state.params.materialB&&Object.entries(fields).every(([k,v])=>{
+       const raw=v.input.value;return raw!==''&&(k.startsWith('material')?raw===state.params[k]:Number(raw)===state.params[k]);
+     });
+ }
+ function paintExchange(ready){
+   // Reuse the existing restart slot only while the material/probe fields
+   // are already open. Outside that context the original restart is intact.
+   const context=panel==='probe',allowed=context&&canExchange();
+   if(context&&!allowed&&d.activeElement===reset&&!el.hidden)parameters.focus({preventScroll:true});
+   text(reset,context?'互换':'重来');attr(reset,'data-heat-action',context?'material-swap':'reset');
+   attr(reset,'aria-label',context?'互换两轨材料，保留各测距，从共同初温重来':'从零秒重来，保留参数');
+   reset.hidden=panel!=='closed'&&!allowed;reset.disabled=!ready||context&&!allowed;
  }
  function paint(sync=false){
    const p=state?.params,frame=state?.frame,ready=!!state;
@@ -186,8 +201,9 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    }
    text(run,!ready?'开始':state.done?'已完成':state.running?'暂停':frame.t>0?'继续':'开始');
    attr(run,'aria-pressed',ready&&state.running);run.disabled=!ready||state.done;
-   reset.disabled=parameters.disabled=speed.disabled=!ready;
+   parameters.disabled=speed.disabled=!ready;paintExchange(ready);
    for(const {input} of Object.values(fields))input.disabled=!ready;
+   if(!endView.hidden)endView.disabled=inspection.returning||(!inspection.endActive&&(!inspection.endAvailable||state?.running));
    renderRecords();
  }
  function paintInspection(){
@@ -197,11 +213,12 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    text(inspect,active?'回原位':'近看');
    attr(inspect,'aria-label',active?'返回热传导台原位置':'近看同一台的两轨探夹');
    attr(inspect,'aria-pressed',active);
+   endView.hidden=hide||!active;endView.disabled=returning||(!inspection.endActive&&(!inspection.endAvailable||state?.running));text(endView,inspection.endActive?'看双轨':'看端部');attr(endView,'aria-pressed',inspection.endActive);attr(endView,'aria-label',inspection.endActive?'回同一台双轨全景':'近看真实两轨冷端并选择原材料');
    if(returning)attr(inspect,'aria-disabled','true');else inspect.removeAttribute('aria-disabled');
    renderRecords();
  }
- function setInspection({available=false,active=false,returning=false}={}){
-   inspection={available:available===true,active:available===true&&active===true,returning:available===true&&returning===true};
+ function setInspection({available=false,active=false,returning=false,endAvailable=false,endActive=false}={}){
+   inspection={available:available===true,active:available===true&&active===true,returning:available===true&&returning===true,endAvailable:endAvailable===true,endActive:endActive===true};
    paintInspection();
  }
  function shown(){return !el.hidden&&!!state;}
@@ -217,7 +234,7 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    if(panel==='history')hideJournal();
    const close=next==='closed',advanced=next==='conditions';
    const focus=d.activeElement;
-   if(close&&moveFocus&&(setup.contains(focus)||focus===tab||focus===fields.materialA.input||focus===fields.materialB.input))
+   if(close&&moveFocus&&(setup.contains(focus)||focus===tab||focus===reset&&panel==='probe'||focus===fields.materialA.input||focus===fields.materialB.input))
      parameters.focus({preventScroll:true});
    panel=next;attr(el,'data-heat-panel',panel);
    fields.materialA.wrapper.hidden=fields.materialB.wrapper.hidden=panel!=='probe';
@@ -257,9 +274,15 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    input.addEventListener('change',()=>takeInput(k));
  }
  run.addEventListener('click',()=>{if(shown()&&!state.done)onAction('toggle');});
- reset.addEventListener('click',()=>{if(shown()&&panel==='closed')onAction('reset');});
+ reset.addEventListener('click',()=>{
+   if(!shown()||reset.hidden||reset.disabled)return;
+   if(panel==='closed')onAction('reset');
+   else if(canExchange())onAction('material-swap',state);
+ });
  speed.addEventListener('click',()=>{if(shown()&&panel==='conditions')onAction('speed');});
  inspect.addEventListener('click',()=>{if(!inspect.hidden)requestInspection(!inspection.active);});
+ endView.addEventListener('click',()=>{if(shown()&&!endView.hidden&&!endView.disabled)onAction('heat-end-view');});
+ function openMaterial(side){if(!['A','B'].includes(side)||!shown()||!inspection.active||panel!=='closed')return false;setPanel('probe');const input=fields['material'+side].input;if(input.disabled||fields['material'+side].wrapper.hidden)return false;input.focus({preventScroll:true});try{input.showPicker?.();}catch(_){}return true;}
  parameters.addEventListener('click',()=>{if(shown())setPanel(panel==='closed'?'probe':'closed',true);});
  tab.addEventListener('click',()=>{if(shown()&&panel!=='closed')setPanel(panel==='conditions'?'probe':'conditions',true);});
  el.addEventListener('keydown',e=>{
@@ -288,7 +311,7 @@ function build({parent,onAction,onExitFocus,core=g.HeatRailCore}={}){
    if(el.contains(d.activeElement))onExitFocus?.();
    el.hidden=true;setPanel('closed');setInspection();
  }
- return Object.freeze({element:el,update,setVisible,setInspection,backInspection,setRecordStatus,recordFieldsApplied,recordHudMatches,recordHistoryOpen:()=>panel==='history'});
+ return Object.freeze({element:el,update,setVisible,setInspection,backInspection,openMaterial,setRecordStatus,recordFieldsApplied,recordHudMatches,recordHistoryOpen:()=>panel==='history'});
 }
 const api=Object.freeze({build});
 if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHeatRailControls=api;

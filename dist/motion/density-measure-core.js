@@ -110,10 +110,11 @@
     return { ok: true, value };
   }
 
-  function prepare(input, fallback = defaults) {
+  const vesselKey = setup => setup.vessel === 'wide' ? { vessel: 'wide' } : {};
+  function prepare(input, fallback = defaults, fallbackVessel = 'standard') {
     if (!record(input)) return error('input', 'invalid-input', '请填写样品和量筒条件。');
     for (const field of Object.keys(input)) {
-      if (!fields.includes(field)) return error(field, 'unknown-field', '这不是样品和量筒的可设参数。');
+      if (!fields.includes(field) && field !== 'vessel') return error(field, 'unknown-field', '这不是样品和量筒的可设参数。');
     }
     const raw = {};
     for (const field of fields) {
@@ -121,22 +122,36 @@
       if (!value.ok) return value;
       raw[field] = value.value;
     }
+    const vessel = own(input, 'vessel') ? input.vessel : fallbackVessel;
+    if(vessel !== 'standard' && vessel !== 'wide')
+      return error('capacity', 'invalid-vessel', '请选择现有的量筒规格。');
+    if(vessel === 'wide'){
+      if(order(raw.capacity,ratio(250n))!==0)
+        return error('capacity','invalid-vessel','宽筒规格仅为 250 mL。');
+      // Same original cylindrical specimen: A*h = V+17 in its original
+      // narrow vessel. The wide vessel radius is 28/25 times the datum.
+      // Reserve the original 3 mL-equivalent model-space clearance; this
+      // is not a real-world safety rule. Never resize the specimen or water.
+      const needed=minus(times(plus(raw.volume,ratio(20n)),ratio(784n,625n)),raw.volume);
+      if(order(raw.water,needed)<0)
+        return error('water','wide-water-clearance','宽筒中原样品无足够深度全浸；请自行把初水量设为至少 '+exact(needed)+' mL。');
+    }
     return {
-      ok: true, raw, params: freeze(Object.fromEntries(fields.map((k) => [k, numeric(raw[k])]))),
+      ok: true, raw, vessel, params: freeze(Object.fromEntries(fields.map((k) => [k, numeric(raw[k])]))),
       paramsExact: freeze(Object.fromEntries(fields.map((k) => [k, exact(raw[k])])))
     };
   }
 
   function validate(input = defaults) {
     const setup = prepare(input);
-    return setup.ok ? freeze({ ok: true, params: setup.params, paramsExact: setup.paramsExact }) : setup;
+    return setup.ok ? freeze({ ok: true, params: setup.params, paramsExact: setup.paramsExact, ...vesselKey(setup) }) : setup;
   }
 
   const publicObservation = (value, trial) => value === null ? null : freeze({ value: numeric(value), exact: exact(value), trial });
 
   function make(setup, trial, history, immersion = zero, samples = observationsNone) {
     const state = freeze({
-      trial, params: setup.params, paramsExact: setup.paramsExact, history,
+      trial, params: setup.params, paramsExact: setup.paramsExact, history, ...vesselKey(setup),
       immersion: numeric(immersion), immersionExact: exact(immersion),
       records: freeze({
         mass: publicObservation(samples.mass, trial), initial: publicObservation(samples.initial, trial),
@@ -175,7 +190,7 @@
     if (samples.mass === null && samples.initial === null && samples.final === null) return state.history;
     const measurement = measured(active.get(state), state.trial);
     return freeze([...state.history, freeze({
-      trial: state.trial, params: state.params, paramsExact: state.paramsExact,
+      trial: state.trial, params: state.params, paramsExact: state.paramsExact, ...vesselKey(state),
       records: state.records, complete: measurement !== null, measurement
     })]);
   }
@@ -183,9 +198,9 @@
   function configure(state, changes = {}) {
     if (!known(state)) return wrongState(state);
     const current = active.get(state).setup;
-    const setup = prepare(changes, current.paramsExact);
+    const setup = prepare(changes, current.paramsExact, current.vessel);
     if (!setup.ok) return failure(state, setup.field, setup.code, setup.message);
-    if (fields.every((key) => order(current.raw[key], setup.raw[key]) === 0)) return success(state);
+    if (current.vessel===setup.vessel && fields.every((key) => order(current.raw[key], setup.raw[key]) === 0)) return success(state);
     return success(make(setup, state.trial + 1, archived(state)));
   }
 
