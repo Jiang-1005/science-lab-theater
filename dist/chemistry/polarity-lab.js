@@ -16,12 +16,16 @@ function releaseGrip(drop=true,keepCapture=false){
  try{if(!keepCapture&&view.hasPointerCapture(p.id))view.releasePointerCapture(p.id);}catch{}
  // The angle grip used an immutable picking camera. Refit only after
  // releasing it so both endpoints are visible in the committed observation.
+ if(continuous)heldProofPending=true;
  queue();
 }
-let mode='water',hyp=takeHyp(defaultHyp),live=C.solve({mode:'water'}),camera=fresh(),orbit=true,stage=null,dirty=false,checking=false,guess='',raf=0,inFull=false;
+let mode='water',hyp=takeHyp(defaultHyp),live=C.solve({mode:'water'}),camera=fresh(),orbit=true,stage=null,dirty=false,checking=false,guess='',raf=0,inFull=false,continuous=false,heldProofPending=false;
 const write=(id,text)=>{const n=$(id);if(n.textContent!==text)n.textContent=text;};
 const set=(id,k,v)=>$(id).setAttribute(k,String(v));
 const shown=()=>checking&&!dirty&&!!guess;
+const demoHeld=()=>continuous&&mode==='hypothetical'&&!!grip;
+const demonstration=()=>continuous&&mode==='hypothetical'&&!dirty&&!guess&&!grip&&$('proof-toggle').checked&&$('theory').checked;
+const displayed=()=>!demoHeld()&&(shown()||demonstration());
 const angleText=()=>{const a=fmt.format(live.params.angle);return a==='180'&&!live.geometry.straight?'略小于 180':a;};
 const fill=()=>{for(const k of keys)$(k).value=hyp[k];};
 const bothZero=()=>live.bonds.every(b=>b.polarity.magnitude===0);
@@ -77,10 +81,10 @@ function flat(){
    arrow(tail,p.vector,'#286e92','7 3');
   }
  }
- if(shown()&&!live.resultant.isZero)arrow([0,0,0],live.resultant.vector,'#b45130');
+ if(displayed()&&!live.resultant.isZero)arrow([0,0,0],live.resultant.vector,'#b45130');
  // Keep atom identities above the annotations, not under a direction arrow.
  for(const {x,y,ink,name} of sites)add('text',{x,y,fill:ink,'text-anchor':'middle','font-weight':750,'font-size':26},name);
- set('flat','aria-label',labels[mode]+'的平面正投影，夹角 '+angleText()+' 度'+(shown()?'，'+(bothZero()?'A、B 均为零，合成为零':live.resultant.isZero?'严格抵消':'没有抵消'):''));
+ set('flat','aria-label',labels[mode]+'的平面正投影，夹角 '+angleText()+' 度'+(displayed()?'，'+(bothZero()?'A、B 均为零，合成为零':live.resultant.isZero?'严格抵消':'没有抵消'):''));
 }
 function lose(){releaseGrip();try{stage?.destroy();}catch{}stage=null;pointers.clear();}
 function openStage(){
@@ -92,7 +96,7 @@ function openStage(){
 function draw(){
  raf=0;let did=false;
  if(stage){
-  try{did=stage.render({solution:live,camera:orbit?camera:{azimuth:0,elevation:0,zoom:1},view:orbit?'orbit':'front',showBonds:$('bonds').checked,showResult:shown(),showAngle:true})!==false;}
+  try{did=stage.render({solution:live,camera:orbit?camera:{azimuth:0,elevation:0,zoom:1},view:orbit?'orbit':'front',showBonds:$('bonds').checked,showResult:displayed(),showAngle:true})!==false;}
   catch{lose();}
  }
  canvas.hidden=!did;
@@ -100,11 +104,17 @@ function draw(){
  $('flat').toggleAttribute('hidden',did);
  if(!did)flat();
  view.tabIndex=did&&orbit?0:-1;view.dataset.orbit=String(did&&orbit);
+ // A hypothetical terminal can also be dragged in the front view. Reserve
+ // horizontal direct manipulation there while allowing native vertical
+ // scrolling and pinch zoom. This is only gesture routing; the existing
+ // first-ray hit and actual presentation checks still own the operation.
+ view.dataset.angleEdit=String(did&&!orbit&&mode==='hypothetical'&&!dirty);
  set('view','aria-label',did&&orbit?'拖动或用方向键环视，按加减键缩放':did?'分子沿平面的正视图':'平面降级，不支持 3D 环视');
  for(const id of ['orbit','front','reset-view'])$(id).disabled=!did;
  set('orbit','aria-pressed',did&&orbit);set('front','aria-pressed',did&&!orbit);
  const a=O?.angles(camera)??camera;
- write('view-state',!did?'平面显示 · 无 3D':orbit?'横向 '+Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°':'分子平面正视');
+ write('view-state',demoHeld()?'松开原子看合成':!did?'平面显示 · 无 3D':orbit?'横向 '+Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°':'分子平面正视');
+ if(heldProofPending){heldProofPending=false;syncProof();}
 }
 function queue(){if(!raf)raf=requestAnimationFrame(draw);}
 function showCurrent(){
@@ -134,21 +144,28 @@ function syncGeometry(){
   write('distance',names[0]+' '+L.toFixed(3)+' Å · '+names[1]+'间距 ≈ '+(separation*L).toFixed(3)+' Å');
  }
 }
+function syncProof(){
+ write('notice',demoHeld()?'松开原子看合成。':shown()?statusFor():dirty?'先应用新的假想参数。':demonstration()?'连续演示，未核对本次预测。':guess?'已选预测，点核对看两条箭的合成。':'先选一个预测。');
+ if(E?.render)E.render($('evidence'),{result:live,prediction:guess,checked:shown()&&!demoHeld(),demonstration:demonstration(),showTheory:$('theory').checked,showBonds:$('bonds').checked,frame:'molecule-front'});
+}
 function refresh(){
  if(!fromGrip)releaseGrip();syncGeometry();
  for(const m of modes)set(m,'aria-pressed',m===mode);
  for(const e of radios){e.checked=e.value===guess;e.disabled=dirty;}
- $('form').hidden=mode!=='hypothetical';$('apply').disabled=!dirty;$('check').disabled=dirty||!guess;$('theory-label').hidden=!shown();
- write('notice',shown()?statusFor():dirty?'先应用新的假想参数。':guess?'已选预测，点核对看两条箭的合成。':'先选一个预测。');
+ $('form').hidden=mode!=='hypothetical';$('apply').disabled=!dirty;$('check').disabled=dirty||!guess;$('theory-label').hidden=!shown()&&!continuous;
+ write('theory-text',mode==='hypothetical'?'连续演示合成':'看合成方法');
  write('mode-note',hints[mode]);
  write('structure',labels[mode]+' · '+angleText()+'°');
- if(E?.render)E.render($('evidence'),{result:live,prediction:guess,checked:shown(),showTheory:$('theory').checked,showBonds:$('bonds').checked,frame:'molecule-front'});
+ if(!heldProofPending)syncProof();
  // The written result and the molecule belong to the same presentation.
  // Leave camera-only moves coalesced, but consume a pending draw here
  // rather than showing an old bond or result beside newly committed data.
  showCurrent();
 }
-function clearTake(){guess='';checking=false;$('theory').checked=false;}
+function clearTake(keepDemo=false){
+ guess='';checking=false;
+ if(!keepDemo||!continuous){continuous=false;$('theory').checked=false;}
+}
 function swap(m){
  if(m===mode)return;
  mode=m;dirty=false;clearTake();write('input-note','');
@@ -160,7 +177,7 @@ fill();
 for(const m of modes)$(m).addEventListener('click',()=>swap(m));
 for(const k of keys)$(k).addEventListener('input',()=>{
  if(mode!=='hypothetical')return;
- dirty=keys.some(key=>$(key).value!==hyp[key]);clearTake();
+ dirty=keys.some(key=>$(key).value!==hyp[key]);clearTake(true);
  write('input-note',dirty?'尚未应用，模型还在显示上一组条件。':'');refresh();
 });
 // A live change never accepts, rounds or discards a pending typed draft.
@@ -170,22 +187,32 @@ function applyAngle(angle,physical=false){
  const next=C.solve({mode,...hyp,angle});
  if(!next.ok){syncGeometry();return;}
  hyp={...hyp,angle};live=next;$('angle').value=angle;
- clearTake();write('input-note','');fromGrip=physical;try{refresh();}finally{fromGrip=false;}
+ clearTake(true);write('input-note','');fromGrip=physical;try{refresh();}finally{fromGrip=false;}
 }
 $('sweep').addEventListener('input',()=>applyAngle($('sweep').value));
 $('form').addEventListener('submit',e=>{
  e.preventDefault();if(mode!=='hypothetical'||!dirty)return;
  const input=Object.fromEntries(keys.map(k=>[k,$(k).value])),sol=C.solve({mode,...input});
  if(!sol.ok){write('input-note',sol.message??'这组参数没有应用。');const id=sol.field;if(keys.includes(id))$(id).focus();return;}
- hyp=input;dirty=false;live=sol;clearTake();write('input-note','新条件已应用。');refresh();
+ hyp=input;dirty=false;live=sol;clearTake(true);write('input-note','新条件已应用。');refresh();
 });
 $('reset-params').addEventListener('click',()=>{
  if(mode!=='hypothetical')return;
  hyp=takeHyp(defaultHyp);fill();live=C.solve({mode,...hyp});dirty=false;clearTake();write('input-note','已恢复假想默认参数。');refresh();
 });
-for(const e of radios)e.addEventListener('change',()=>{if(!dirty&&e.checked){guess=e.value;checking=false;$('theory').checked=false;refresh();}});
+for(const e of radios)e.addEventListener('change',()=>{if(!dirty&&e.checked){guess=e.value;checking=false;continuous=false;$('theory').checked=false;refresh();}});
 $('check').addEventListener('click',()=>{if(guess&&!dirty){checking=true;refresh();}});
-$('bonds').addEventListener('change',refresh);$('theory').addEventListener('change',refresh);
+$('bonds').addEventListener('change',refresh);
+$('theory').addEventListener('change',()=>{
+ if(mode==='hypothetical'){
+  continuous=$('theory').checked&&$('proof-toggle').checked&&(shown()||continuous);
+  if(!continuous)$('theory').checked=false;
+ }
+ refresh();
+});
+$('proof-toggle').addEventListener('change',()=>{
+ if(mode==='hypothetical'&&continuous&&!$('proof-toggle').checked){continuous=false;$('theory').checked=false;refresh();}
+});
 const turn=(dx,dy)=>{camera=O.turn(camera,dx,dy);queue();};
 const scale=z=>{camera={...camera,zoom:Math.min(2.1,Math.max(.76,camera.zoom*z))};queue();};
 const spread=()=>{const a=[...pointers.values()];return a.length===2?Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y):0;};
@@ -198,7 +225,9 @@ view.addEventListener('pointerdown',e=>{
    (!physicalButton(e)||e.button===0&&(!Number.isInteger(e.buttons)||e.buttons===1))){
   const plan=stage.pickAngle?.(live,e.clientX,e.clientY);if(plan){
    try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{plan.end(true);return;}
-   grip={id:e.pointerId,kind:e.pointerType,plan,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,startAngle:hyp.angle};e.preventDefault();return;
+   grip={id:e.pointerId,kind:e.pointerType,plan,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,startAngle:hyp.angle};
+   if(continuous){heldProofPending=true;showCurrent();}
+   e.preventDefault();return;
   }}
  if(!orbit)return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{}e.preventDefault();});
 function moveGrip(e,finish=false){if(!grip||grip.id!==e.pointerId)return false;

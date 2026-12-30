@@ -58,7 +58,7 @@ function syncControls(){
   $('ph-discard').disabled=!dirty;
 }
 function updateFields(){for(const k of fields.keys())paintInput(k);}
-function apply(patch,{fromForm=false,withDrop=false,notice='',optionsCommit=null}={}){
+function apply(patch,{fromForm=false,withDrop=false,notice='',optionsCommit=null,restoreProbe=null}={}){
   const result=optionsCommit??C.commit(latest,patch);clearErrors();
   if(!result.ok){announce(result.message+(fromForm?' 上一次有效读数未变。':''),true);
     for(const key of result.fields??[result.field])fields.get(key)?.number.setAttribute('aria-invalid','true');
@@ -66,6 +66,13 @@ function apply(patch,{fromForm=false,withDrop=false,notice='',optionsCommit=null
     if(fromForm)focus?.focus();return false;
   }
   const n=result.solution;
+  if(['immersed','parked_manually','not_immersed_shallow'].includes(restoreProbe)){
+    // The locked observation includes the actual probe choice used in its
+    // export. Restore that choice only after a valid model commit, before
+    // painting either the 2D apparatus or its same-sample 3D version.
+    // Automatic shallow docking remains automatic, not a manual latch.
+    stopPointer();probeParked=restoreProbe==='parked_manually';
+  }
   // The SVG drop is outside the liquid group: a committed change must
   // retire the previous sample's cue even if the next cup is empty.
   if(dropAnimation&&Object.keys(n.paramsExact).some(k=>n.paramsExact[k]!==latest.paramsExact[k])){
@@ -85,7 +92,15 @@ for(const x of specs){
   const places=String(x.step).split('.')[1]?.length??0;
   const control={number,slider,unit:x.unit,coarse:String(x.step),places,grid:10**places};
   fields.set(x.key,control);
-  number.addEventListener('input',()=>{clearErrors();dirty=true;announce('数值尚未应用，继续显示上组。');syncControls();});
+  number.addEventListener('input',()=>{
+    clearErrors();
+    // Only literal restoration of all five original precise input strings
+    // can leave draft mode without a commit. Never compare rounded floats,
+    // solve again, or replace the saved observation during this input.
+    dirty=[...fields].some(([key,f])=>f.number.value!==canonical(key));
+    announce(dirty?'数值尚未应用，继续显示上组。':'已恢复当前组的原数值，无需再应用。');
+    syncControls();
+  });
   slider.addEventListener('input',()=>{
     const value=x.key==='waterV'?waterRangeValue(slider.value):slider.step==='any'?
       gridValue(x.key,Math.round(Number(slider.value)*control.grid),control):slider.value;
@@ -370,7 +385,7 @@ $('ph-discard').onclick=()=>{dirty=false;clearErrors();updateFields();syncContro
 $('reset').onclick=()=>{probeParked=false;snap=null;snapProbe=null;$('example').hidden=true;$('show-example').setAttribute('aria-expanded','false');loadPreset(PRESETS[TEACHER.opening]?TEACHER.opening:'buffer');};
 $('add-water').onclick=()=>{if(!dirty&&latest.waterRemainingExact!=='0')apply({},{optionsCommit:C.addWater(latest,nextDose()),withDrop:true,notice:'已更新加水量。'});};
 $('save-snap').onclick=()=>{if(!dirty&&latest.hasLiquid){snap=latest;snapProbe=modelProbeState(latest);render();announce('已锁定起点。');}};
-$('restore-snap').onclick=()=>{if(snap)apply(snap.paramsExact,{notice:'已回到起点。'});};
+$('restore-snap').onclick=()=>{if(snap)apply(snap.paramsExact,{notice:'已回到起点。',restoreProbe:snapProbe});};
 $('dl').onclick=()=>csv(latest);$('dl-pair').onclick=()=>csv(latest,true);
 $('show-example').setAttribute('aria-controls','example');$('show-example').setAttribute('aria-expanded','false');
 $('show-example').onclick=()=>{$('example').hidden=!$('example').hidden;$('show-example').setAttribute('aria-expanded',String(!$('example').hidden));if(!$('example').hidden)examples();};

@@ -100,6 +100,24 @@ summary::after{content:"＋";font-weight:500}details[open]>summary::after{conten
 .guess legend{font-size:.92rem}
 footer{align-items:start;gap:.5rem;margin:.5rem 0;color:var(--muted);font-size:.87rem}
 footer p{max-width:65ch}footer summary{font-size:inherit}
+@media (min-width:826px) and (min-height:390px) and (max-height:535px){
+ /* The fixed 345px controls column is calibrated for the original root font. */
+ @property --at-root-size{syntax:"<length>";inherits:true;initial-value:0px}
+ :root{--at-root-size:1rem}
+ @container style(--at-root-size:16px){
+ .mast{width:345px;margin-right:max(16px,50% - 668px)}
+ .lab{position:relative}
+ .lab:fullscreen,.theater{padding-block:0}
+ .lab:not(:fullscreen) .theater{margin-top:-66px}
+ .views{position:absolute;top:5px;right:0;width:345px;gap:4px}
+ .lab:fullscreen .views{right:10px}
+ .views button{min-width:44px;padding-inline:2px;font-size:.9rem}
+ .panel{margin-top:56px}
+ .viewport canvas{height:clamp(222px,100svh - 2px,395px)}
+ .pair-captions:not([hidden]) + .viewport canvas{height:min(395px,100svh - 32px)}
+ .viewport canvas:focus-visible{outline-offset:-3px}
+ }
+}
 @media (max-width:825px){
  main,.mast{width:calc(100% - 14px)}.mast{min-height:52px;padding-block:4px}
  .lab{grid-template-columns:minmax(0,1fr);gap:6px}.lab:fullscreen{padding:5px}

@@ -54,6 +54,7 @@
   function noteText(){
     if(readRule&&!nativePending)return readRule==='saved'?'近看保留的蓝夹；返回原位后可继续操作车轮。':'近看当前刻度；返回原位后可继续操作车轮。';
     const full=q.reportCm!==null;
+    if(full&&drag?.grip)return q.angleDeg===720?'已转两圈，松手看完整刻度；周长只算一圈。':'已到一圈，松手看完整刻度。';
     return q.params.mode==='spin'?(stage&&!nativePending&&q.angleDeg===0?'沿轮缘拨动，轮心不动；不能用路程量周长。':'轮子原地转，没有前进，不能用路程量周长。'):full?(q.angleDeg===720?'尺上距起点为两圈的长度；周长只算一圈。':'记号回到最低点，尺上从零到这里的距离就是一圈周长。'):q.angleDeg===0?(stage&&!nativePending?'抓轮轴沿尺推；到画面边缘停住手，尺会接着走，到整圈松手。':'沿尺滚满一圈，再读周长。'):`尚未到${q.laps>0?'下一':''}整圈，别把当前距起点的距离当周长。`;
   }
   function labels(changed=false){

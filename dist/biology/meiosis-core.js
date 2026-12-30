@@ -145,6 +145,15 @@
       : ok(build(state.n, 'complete', state.roundOne, state.roundTwo));
   }
 
+  // Rehearse only the second split of the same confirmed first split.
+  // No new replication or reassignment of the homologs occurs.
+  function repeatSecond(state) {
+    if (!isState(state)) return badState(state);
+    if (state.phase !== 'complete')
+      return fail(state, 'wrong-phase', '先完整确认第二轮，再重做这一次分裂。');
+    return ok(build(state.n, 'division-ii', state.roundOne));
+  }
+
   function cell(id, unitIds, copiesPerChromosome) {
     return freeze({
       id, unitIds: freeze(unitIds),
@@ -197,5 +206,5 @@
     return projection;
   }
 
-  return freeze({ phases, initial, copy, assign, commit, model });
+  return freeze({ phases, initial, copy, assign, commit, repeatSecond, model });
 });

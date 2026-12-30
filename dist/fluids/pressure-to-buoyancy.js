@@ -4,7 +4,7 @@ const $=id=>document.getElementById('hydro-'+id),C=globalThis.PressureBridgeCore
  D=globalThis.PressureBridgeDiagram,H=globalThis.PressureBridgeHandoff;
 const fields=['rho','g','area','thickness','topDepth','lowering'];
 const choices=Array.from(document.querySelectorAll('input[name="hydro-guess"]'));
-let live=C.solve(C.defaults),raw=Object.fromEntries(fields.map(k=>[k,String(live.params[k])])),choice='',revealed=false,dirty=false,diagramFrame=0;
+let live=C.solve(C.defaults),raw=Object.fromEntries(fields.map(k=>[k,String(live.params[k])])),choice='',revealed=false,dirty=false,diagramFrame=0,draftReturn=null;
 const near=(a,b)=>a===b;
 const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:5,useGrouping:false});
 const fmt=n=>format.format(n);
@@ -27,7 +27,7 @@ function labelDepths(solution,dragging=false){
  };
  write('first',describe(solution,'before'));write('last',describe(solution,'after'));
  write('guide',dirty?'应用新条件后可拖动物块。':dragging?'预览下移 '+fmt(solution.params.lowering)+' cm，松手应用，Esc 取消。':
-   revealed?'橙↓顶面压力，绿↑底面压力；本组同尺，换条件重定标（非运动）。方格 1 cm²。':'拖“下移后”物块或橙柄调深度，拖空白环视。顶面每个完整方格为 1 cm²。');
+   revealed?'橙↓顶面压力，绿紫整根↑底面压力；紫段＝净向上力（浮力）。本组同尺，换条件重定标。方格 1 cm²。':'拖“下移后”物块或橙柄调深度，拖空白环视。顶面每个完整方格为 1 cm²。');
 }
 function preview(value){
  if(value===null||dirty){labelDepths(live);return null;}
@@ -116,7 +116,7 @@ function refresh(){
 }
 function activate(result,newRaw){
  stage?.cancel();
- live=result;raw=newRaw;
+ live=result;raw=newRaw;draftReturn=null;
  for(const k of fields)$(k).value=raw[k];
  choice='';revealed=false;dirty=false;write('issue','');
  write('notice',didLower()?'选一个预测，再检查上下两个面。':'当前设成了零下移。可直接查看读数，或改用大于 0 的距离核对预测。');
@@ -124,9 +124,19 @@ function activate(result,newRaw){
 }
 for(const k of fields)$(k).addEventListener('input',()=>{
  stage?.cancel();
- dirty=changed();choice='';revealed=false;
+ const wasDirty=dirty;dirty=changed();
+ if(dirty){
+   // Keep the prior teacher choice/check only as a bookmark of this exact
+   // applied model. All ordinary dirty-state controls and results stay hidden.
+   if(!wasDirty)draftReturn={live,raw,choice,revealed,notice:$('notice').textContent};
+   choice='';revealed=false;
+   write('notice','先应用你修改的条件。');
+ }else if(wasDirty){
+   const back=draftReturn;draftReturn=null;
+   if(back&&back.live===live&&back.raw===raw){choice=back.choice;revealed=back.revealed;write('notice',back.notice);}
+   else {choice='';revealed=false;write('notice',didLower()?'选一个预测，再检查上下两个面。':'当前设成了零下移，可以直接查看两次读数。');}
+ }
  write('issue',dirty?'新条件尚未应用。示意图仍是上一组设置。':'');
- write('notice',dirty?'先应用你修改的条件。':didLower()?'选一个预测，再检查上下两个面。':'当前设成了零下移，可以直接查看两次读数。');
  refresh();
 });
 $('form').addEventListener('submit',e=>{

@@ -24,7 +24,7 @@ input[type=range]{display:block;width:100%;height:44px;margin:0;cursor:pointer}
 .lab{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(350px,.94fr);gap:10px;align-items:start}
 .lab:fullscreen{padding:10px;overflow:auto;background:var(--surface)}
 .theater,.panel,.evidence{min-width:0;border:1px solid var(--line);background:white;border-radius:1rem}
-.theater{padding:10px}.views{padding-bottom:6px}
+.theater{padding:10px}.stage-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-bottom:6px;min-width:0}.stage-toolbar .views{flex:1 1 auto;min-width:0;flex-wrap:wrap;padding:0}.stage-toolbar #rr-save{flex:0 0 auto;margin-inline-start:auto;font-size:.91rem;white-space:nowrap}.stage-receipt{margin:.25rem 3px 0}
 .views button{font-size:.94rem;padding-inline:.64rem}
 .viewport{position:relative;overflow:hidden;border-radius:.7rem;background:#edf5f0}
 .viewport canvas{display:block;width:100%;height:clamp(335px,calc(100vh - 146px),590px);height:clamp(335px,calc(100svh - 146px),590px);cursor:grab;touch-action:none}
@@ -87,17 +87,44 @@ footer p{max-width:65ch}
 @media(max-width:825px){
  main,.mast{width:calc(100% - 14px)}.mast{min-height:52px}
  .lab{grid-template-columns:minmax(0,1fr);gap:6px}.lab:fullscreen{padding:5px}
- .theater{padding:5px}.views{gap:4px;padding-bottom:5px}.views button{flex:1 1 auto;font-size:.88rem;padding-inline:.24rem}
+ .theater{padding:5px}.stage-toolbar{gap:4px;padding-bottom:5px}.views{gap:4px}.views button{flex:1 1 auto;font-size:.88rem;padding-inline:.24rem}
+ .stage-toolbar #rr-save{font-size:.88rem;padding-inline:.36rem}
  .viewport canvas{height:clamp(198px,calc(100vh - 412px),400px);height:clamp(198px,calc(100svh - 412px),400px)}
  .legend{padding:4px 2px 0;font-size:.75rem;gap:.28rem .51rem}
  .panel{padding:7px;gap:4px}
  #rr-readings tbody td{font-size:1rem}
  .transport,.timeline,.seek,.time{gap:4px}.transport button{padding-inline:.22rem}.timeline output{font-size:1rem}
+ /* Keep the exact manual decimal field out of a leftover sliver beside
+    three transport buttons. Native input scrolling remains available. */
+ .transport{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .seek{grid-column:1/-1;grid-template-columns:minmax(0,1fr) max-content}
+ .target input{text-align:start;padding-inline:.48rem 1rem}
+}
+@media(max-width:560px){
+ /* Allocate more of the same table to the readings, not to padding.
+    Wrap a unit or an approximation sign before ever splitting digits. */
+ :is(#rr-readings,#rr-residuals){max-width:100%;overflow-x:auto}
+ :is(#rr-readings,#rr-residuals) table{min-width:17.5rem}
+ :is(#rr-readings,#rr-residuals) th:first-child,
+ :is(#rr-readings,#rr-residuals) table:has([data-pair-detail],[data-pair-rounded],[data-pair-temperature]) th:first-child{width:32%}
+ :is(#rr-readings,#rr-residuals) :is(td,th){padding-inline:.2rem}
+ :is(#rr-readings,#rr-residuals) tbody td{font-size:clamp(.88rem,4.2vw,1rem)}
+ :is(#rr-readings,#rr-residuals) td:is([data-pair-detail],[data-pair-rounded]){font-size:.84rem}
+ #rr-readings thead small{display:block;padding-left:0;white-space:normal}
+ .rr-reading-numeral{display:inline-block;white-space:nowrap;overflow-wrap:normal}
+}
+/* At a 320px viewport a vertical scrollbar can leave only 275px of
+   panel content. Let the two numerical columns use the saved space,
+   keeping the original digit size and a rem-scaled overflow floor. */
+@media(max-width:330px){
+ :is(#rr-readings,#rr-residuals) table{min-width:17rem}
+ :is(#rr-readings,#rr-residuals) th:first-child,
+ :is(#rr-readings,#rr-residuals) table:has([data-pair-detail],[data-pair-rounded],[data-pair-temperature]) th:first-child{width:30%}
+ :is(#rr-readings,#rr-residuals) :is(td,th){padding-inline:.15rem}
 }
 @media(max-width:360px){
  .legend{font-size:.715rem}
- .transport button{font-size:.825rem}.target input{padding-left:.13rem}
- #rr-readings thead small{display:block;padding-left:0}
+ .transport button{font-size:.825rem}
 }
 @media(max-width:300px){
  .transport{grid-template-columns:repeat(3,minmax(0,1fr))}

@@ -7,7 +7,7 @@
   const orderNames=['','单键','双键','三键'],sub='₀₁₂₃₄₅₆₇₈₉';
   const numberText=x=>String(x).replace(/[0-9]/g,s=>sub[Number(s)]);
   let state=C?.initial?.(),answer=state&&C.analyze(state),stage=null,orb=null,camera={...angles},view='orbit',raf=0,focusBefore=null,renderedState=null;
-  let selected=[],records=[],guess=null,checked=false,domains=false,gesture=null,history=[],atomButtons=new Map(),replaceDraft=null,palettePress=null;
+  let selected=[],records=[],guess=null,checked=false,domains=false,gesture=null,history=[],atomButtons=new Map(),bondButtons=new Map(),replaceDraft=null,palettePress=null;
   let retainedStage=null,recoveryFrame=0,contextEpoch=0,returnFocus=null;
   // Save the actual immutable builder state, not a new reference specimen.
   const savedGraphs=new Map();
@@ -166,12 +166,45 @@
     if(focusId&&!atomButtons.has(focusId)){
       (atomButtons.values().next().value||document.querySelector('[data-add=H]'))?.focus();
     }
-    const list=I('bond-list'),entries=state.bonds.map(b=>{
-      const li=document.createElement('li');
-      li.textContent=label(atom(b.a))+' — '+label(atom(b.b))+' · '+orderNames[b.order];
-      return li;
+    paintBonds(active?.dataset?.bondId);
+  }
+  // The existing list already identifies each physical connection. Make
+  // that row a direct way to select its two real endpoints; never create,
+  // change, remove, or certify a bond here.
+  function selectBond(id,button){
+    const edge=state.bonds.find(b=>b.id===id),entry=bondButtons.get(id);
+    if(document.hidden||!edge||entry?.button!==button||button.disabled||!I('bond-list').contains(button))return;
+    gesture=null;replaceDraft=null; // keep palettePress so a stale replacement click is still rejected
+    error();selected=[edge.a,edge.b];I('order').value=String(edge.order);
+    paintSelection();ev();later();
+  }
+  function paintBonds(focusId){
+    const list=I('bond-list');
+    for(const [id,entry] of bondButtons)if(!state.bonds.some(b=>b.id===id)){
+      entry.li.remove();bondButtons.delete(id);
+    }
+    state.bonds.forEach((b,i)=>{
+      let entry=bondButtons.get(b.id);
+      if(!entry){
+        const li=document.createElement('li'),button=document.createElement('button');
+        button.type='button';button.dataset.bondId=b.id;button.setAttribute('aria-pressed','false');
+        button.addEventListener('click',()=>selectBond(b.id,button));
+        li.append(button);entry={li,button};bondButtons.set(b.id,entry);
+      }
+      const caption=label(atom(b.a))+' — '+label(atom(b.b))+' · '+orderNames[b.order];
+      if(entry.button.textContent!==caption){
+        entry.button.textContent=caption;entry.button.setAttribute('aria-label','选择 '+caption);
+      }
+      // Keep real focus on a retained row, even when its order or atom's
+      // label changes. Do not rebuild every row when only selection changes.
+      if(list.children[i]!==entry.li)list.insertBefore(entry.li,list.children[i]??null);
     });
-    list.replaceChildren(...entries);
+    if(focusId){
+      const retained=bondButtons.get(focusId)?.button;
+      if(retained){if(document.activeElement!==retained)retained.focus();}
+      else (bondButtons.values().next().value?.button||atomButtons.get(selected[0])||
+        atomButtons.values().next().value||document.querySelector('[data-add=H]'))?.focus();
+    }
   }
   function replaceValid(){
     return !!replaceDraft&&replaceDraft.state===state&&selected.length===1&&selected[0]===replaceDraft.id&&atom(replaceDraft.id)===replaceDraft.atom;
@@ -190,6 +223,7 @@
     }
     for(const [id,b] of atomButtons)b.setAttribute('aria-pressed',String(selected.includes(id)));
     const b=selectedBond();
+    for(const [id,entry] of bondButtons)entry.button.setAttribute('aria-pressed',String(b?.id===id));
     note('selection',replacing?'换 '+label(replaceDraft.atom)+'：点上方元素，保留原键':selected.length?'已选 '+selected.map(x=>label(atom(x))).join('、'):'选两个原子可以连键。');
     I('rem-atom').disabled=selected.length!==1;
     I('rem-bond').disabled=!b;
@@ -205,7 +239,7 @@
     if(I('domains').disabled)domains=false;
     I('domains').setAttribute('aria-pressed',String(domains));
     syncStore();
-    I('erase').disabled=!records.length;I('check').disabled=!guess||!E?.canCheck;
+    I('erase').disabled=!records.length;I('check').disabled=!guess||!E?.canCheck||answer.model?.diatomic===true;
     syncRuler();paintAtoms();paintSelection();ev();syncStore();later();
     if(active?.disabled&&work.contains(active)){
       const near=atomButtons.get(selected[0])||atomButtons.values().next().value||document.querySelector('[data-add=H]');
@@ -290,7 +324,7 @@
   });
   for(const r of document.querySelectorAll('[name=mb-prediction]'))r.addEventListener('change',()=>{guess=r.value;clearEvidenceFeedback();paint();});
   I('check').addEventListener('click',()=>{
-    if(!guess)return;
+    if(!guess||answer.model?.diatomic===true)return;
     checked=!!E?.canCheck?.(answer,records);
     note('evidence-status',checked?'已核对。用两组的中心角和键方向解释。':'请先从空白分别搭出水和二氧化碳，把两种结构存下来。');ev();
   });
@@ -382,5 +416,64 @@
     if(on)(stage?canvas:I('exit')).focus();else{focusBefore?.focus();focusBefore=null;}
     later();
   });
+  // Presentation only. Let the actual page scroll and its real stage
+  // remain together while native focus walks down the existing editor.
+  const bench=work.querySelector('.molecule-workbench'),rack=work.querySelector('.theater'),
+    editor=work.querySelector('.panel'),actions=work.querySelector('.molecule-edit-actions');
+  if(bench&&rack&&editor&&actions){
+    const portrait=window.matchMedia?.('(min-width:330px) and (max-width:480px) and (min-height:600px) and (orientation:portrait)');
+    const active=()=>portrait?.matches===true&&document.fullscreenElement!==work&&!document.hidden&&!canvas.hidden;
+    const visual=()=>window.visualViewport;
+    const available=()=>{
+      const h=visual()?.height;
+      return Number.isFinite(h)&&h>0?Math.min(window.innerHeight,h):window.innerHeight;
+    };
+    const style=document.documentElement.style;
+    function syncRackSpace(){
+      if(!active()){
+        bench.removeAttribute('data-mb-rack-overfull');
+        style.removeProperty('--mb-pinned-stage-height');
+        style.removeProperty('--mb-pinned-rack-height');return;
+      }
+      const h=rack.getBoundingClientRect().height,b=actions.getBoundingClientRect().height,
+        // Both pinned and ordinary rows keep the same layout height.
+        // A small scroll margin is separate from that measured height.
+        stageHeight=Math.ceil(h+4),reserve=Math.ceil(stageHeight+b+8),room=available(),
+        zoom=visual()?.scale;
+      const tooTall=!Number.isFinite(h)||h<=0||!Number.isFinite(b)||!Number.isFinite(room)||
+        room-reserve<148||Number.isFinite(zoom)&&zoom>1.05;
+      bench.toggleAttribute('data-mb-rack-overfull',tooTall);
+      if(tooTall){style.removeProperty('--mb-pinned-stage-height');style.removeProperty('--mb-pinned-rack-height');}
+      else{style.setProperty('--mb-pinned-stage-height',stageHeight+'px');style.setProperty('--mb-pinned-rack-height',reserve+'px');}
+    }
+    if(typeof ResizeObserver==='function'){
+      const r=new ResizeObserver(syncRackSpace);r.observe(rack);r.observe(actions);
+    }
+    portrait?.addEventListener?.('change',syncRackSpace);
+    window.addEventListener('resize',syncRackSpace,{passive:true});
+    visual()?.addEventListener?.('resize',syncRackSpace,{passive:true});
+    document.addEventListener('fullscreenchange',syncRackSpace);
+    let focusFrame=0;
+    editor.addEventListener('focusin',()=>{
+      // Native select/focus scrolling can otherwise settle behind a
+      // sticky stage. Only repair a genuine newly focused editor control;
+      // scrolling the page manually must never jump back to old focus.
+      if(focusFrame)cancelAnimationFrame(focusFrame);
+      focusFrame=requestAnimationFrame(()=>{
+        focusFrame=0;
+        if(!active()||bench.hasAttribute('data-mb-rack-overfull'))return;
+        const target=document.activeElement;
+        if(!target||!editor.contains(target)||actions.contains(target))return;
+        const t=target.getBoundingClientRect(),r=rack.getBoundingClientRect(),a=actions.getBoundingClientRect(),
+          offset=Number.isFinite(visual()?.offsetTop)?visual().offsetTop:0,
+          ceiling=Math.max(offset,r.bottom,a.top<=r.bottom+8&&a.bottom>r.bottom?a.bottom:r.bottom)+6,
+          floor=offset+available()-6;
+        if(![t.top,t.bottom,ceiling,floor].every(Number.isFinite)||t.bottom-t.top>floor-ceiling)return;
+        const delta=t.top<ceiling?t.top-ceiling:t.bottom>floor?t.bottom-floor:0;
+        if(Math.abs(delta)>.5)window.scrollBy?.({top:delta,left:0,behavior:'auto'});
+      });
+    });
+    syncRackSpace();
+  }
   paint();
 })();

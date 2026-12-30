@@ -11,6 +11,7 @@ const stage=S.create(canvas);
 let state=C.initial(init),model=C.model(state),selectedBundle=null,transition=null,camera={...home},
     orbit=null,view=stage?'orbit':'tips',mode='orbit',drag=null,ready=false,contextLost=false,generation=0,transfer=null,
     resetShowsDraft=false,resetAfterDraft=false;
+let keyFollow=null;
 function allSelected(){return new Set(selectedBundle?[...sticks,selectedBundle]:sticks);}
 function dirty(){return normal(numBundles.value)!==String(model.bundleCount)||normal(numLoose.value)!==String(model.looseCount);}
 function status(message){$('status').textContent=message;}
@@ -104,7 +105,24 @@ function commitArrangement(next,action=null){
 function applyTransform(action){
   commitArrangement(action.state,action);
   cleanChoice();syncNumbers();
-  status(action.kind==='bundle'?'扎成了一捆，根数没有变。':'拆开这一捆，还是原来的十根。');
+  // Keep the actual piece(s) in hand after a completed tie or untie.
+  // No reverse operation is performed here; the teacher must activate
+  // the existing opposite button. The cancelled transfer path stays as-is.
+  const ids=action.stickIds;
+  let retained=false;
+  if(Array.isArray(ids)&&ids.length===C.bundleSize&&new Set(ids).size===C.bundleSize){
+    if(action.kind==='bundle'){
+      const tied=model.bundles.find(b=>b.id===action.bundleId&&b.stickIds.length===ids.length&&
+        b.stickIds.every((id,i)=>id===ids[i]));
+      if(tied){selectedBundle=tied.id;retained=true;}
+    }else if(action.kind==='unbundle'&&!model.bundles.some(b=>b.id===action.bundleId)&&
+      ids.every(id=>model.loose.includes(id))){
+      for(const id of ids)sticks.add(id);
+      retained=true;
+    }
+  }
+  const message=action.kind==='bundle'?'扎成了一捆，根数没有变。':'拆开这一捆，还是原来的十根。';
+  status(message+(retained?(action.kind==='bundle'?' 这捆已选中，可直接拆回。':' 这十根已选中，可直接扎回。'):''));
   draw();return true;
 }
 const reduce=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
@@ -116,6 +134,7 @@ function sameTransferSurface(a){const b=transferSurface();return a&&b&&b.every((
 function cancelMoving(message='已取消移动；原来的小棒和选择都保留。'){
   if(!transfer)return false;
   const t=transfer;transfer=null;if(t.raf!==null)cancelAnimationFrame(t.raf);
+  if(keyFollow?.from===t.focusFrom)keyFollow=null;
   stage?.cancelTransfer?.();
   status(message);draw();return true;
 }
@@ -128,12 +147,7 @@ function finishMoving(t){
   }
   transfer=null;
   const ok=applyTransform(t.action),from=t.focusFrom;
-  if(ok&&from&&from.disabled){
-    const f=document.activeElement;
-    if(!f||f===from||f===document.body||f===document.documentElement){
-      const ten=$('fill');(ten.disabled?$('form').parentElement.querySelector('summary'):ten)?.focus();
-    }
-  }
+  if(ok&&from)followCommittedTransform(from);
   return ok;
 }
 function tickMoving(t,ts){
@@ -171,6 +185,34 @@ board.addEventListener('click',e=>{
   if(r){endDrag();choose('loose',r.dataset.placeValueStick);}else if(b){endDrag();choose('bundle',b.dataset.placeValueBundle);}
 });
 const activationKey=e=>e.isTrusted&&!e.defaultPrevented&&!e.isComposing&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&(e.key==='Enter'||e.key===' ');
+const stillAtControl=from=>!document.activeElement||document.activeElement===from||
+  document.activeElement===document.body||document.activeElement===document.documentElement;
+function deliverReverseFocus(){
+  const p=keyFollow;if(!p?.after||!p.released)return;
+  keyFollow=null;
+  if(p.after!==state||dirty()||document.hidden||document.hasFocus?.()===false||!p.from.disabled||p.target.disabled||p.target.hidden||
+     !stillAtControl(p.from)||selectedBundle!==p.bundle||sticks.size!==p.ids.length||p.ids.some(id=>!sticks.has(id)))return;
+  p.target.focus({preventScroll:true});
+}
+function followCommittedTransform(from){
+  if(!from.disabled||!stillAtControl(from))return;
+  const p=keyFollow,target=from===$('bundle')?$('unbundle'):$('bundle');
+  if(p?.from===from&&!target.disabled&&!target.hidden){
+    // Do not focus the inverse while Enter is physically down: an auto-
+    // repeated activation would otherwise undo the just-completed action.
+    p.after=state;p.target=target;p.bundle=selectedBundle;p.ids=[...sticks];deliverReverseFocus();return;
+  }
+  const ten=$('fill');(ten.disabled?$('form').parentElement.querySelector('summary'):ten)?.focus();
+}
+window.addEventListener('keyup',e=>{
+  if(keyFollow&&e.isTrusted&&e.key===keyFollow.key){keyFollow.released=true;deliverReverseFocus();}
+},true);
+window.addEventListener('keydown',e=>{
+  if(keyFollow&&e.isTrusted&&(e.key!==keyFollow.key||!e.repeat))keyFollow=null;
+},true);
+window.addEventListener('pointerdown',()=>{keyFollow=null;},true);
+for(const name of ['blur','pagehide'])window.addEventListener(name,()=>{keyFollow=null;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)keyFollow=null;});
 function bindTransform(id,action){
   const from=$(id);
   let key=null;
@@ -196,11 +238,9 @@ function bindTransform(id,action){
       !e.sourceCapabilities?.firesTouchEvents&&e.target===from&&document.activeElement===from&&!from.disabled&&
       ticket?.state===state&&event&&activationKey(ticket.down)&&activationKey(event)&&elapsed>=0&&elapsed<=1000;
     const result=action();
-    if(!result||!transform(result,follow?from:null)||!follow||!from.disabled)return;
-    const focused=document.activeElement;
-    if(focused&&focused!==from&&focused!==document.body&&focused!==document.documentElement)return;
-    const ten=$('fill');
-    (ten.disabled?$('form').parentElement.querySelector('summary'):ten)?.focus();
+    keyFollow=follow?{from,key:ticket.down.key,released:ticket.down.key===' '}:null;
+    if(!result||!transform(result,follow?from:null)){keyFollow=null;return;}
+    if(follow)followCommittedTransform(from);
   });
 }
 bindTransform('bundle',()=>C.bundle(state,[...sticks]));

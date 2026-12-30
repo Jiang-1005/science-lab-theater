@@ -107,12 +107,18 @@ function refreshScene(){
   syncInspectionScope();
   const available=!!stage,isOrbit=available&&view==='orbit';
   $('orbit').disabled=$('front').disabled=!available;
-  for(const k of ['yaw','pitch','view-reset','mode-orbit'])$(k).disabled=!isOrbit||!orbit;
-  $('mode-place').disabled=!available||!live();
-  $('orbit').setAttribute('aria-pressed',String(isOrbit));
+  for(const k of ['yaw','pitch','view-reset'])$(k).disabled=!isOrbit||!orbit;
+  const canPlace=available&&live(),placeButton=$('mode-place'),frontPlacement=available&&view==='front'&&mode==='place';
+  // One explicit free-orbit action must actually return the hand to orbit,
+  // rather than changing only the camera while placement remains armed.
+  // The front-placement view still has a one-action return to 3D placement.
+  if(!canPlace&&document.activeElement===placeButton&&available)$('orbit').focus({preventScroll:true});
+  placeButton.disabled=!canPlace;placeButton.hidden=!canPlace;
+  $('orbit').setAttribute('aria-pressed',String(isOrbit&&mode==='orbit'));
+  $('front').textContent=frontPlacement?'正视摆放':'正视';
   $('front').setAttribute('aria-pressed',String(!isOrbit));
-  $('mode-orbit').setAttribute('aria-pressed',String(mode==='orbit'));
-  $('mode-place').setAttribute('aria-pressed',String(mode==='place'));
+  placeButton.textContent=frontPlacement?'3D摆放':'摆放';
+  placeButton.setAttribute('aria-pressed',String(isOrbit&&mode==='place'));
   viewport.dataset.mode=mode;canvas.hidden=!available;$('fallback').hidden=available;
   retireReflowedPress();
   const rendered=activeCamera();
@@ -156,7 +162,12 @@ function syncControls(){
   $('phase').textContent=showStable?'第一轮完成':titles[d];
   drawCounts();
   $('copy').hidden=d!=='before-copy';
-  $('commit').hidden=!working;$('commit').disabled=!working||!model.canCommit;
+  // Still one phase action: after completing both rounds, repeat the
+  // second without rebuilding the already confirmed first split.
+  const repeating=d==='complete';
+  $('commit').textContent=repeating?'重做第二轮':'确认本轮';
+  $('commit').hidden=!working&&!repeating;
+  $('commit').disabled=!repeating&&(!working||!model.canCommit);
   $('next-round').hidden=!showStable;
   $('undo').hidden=!working;$('undo').disabled=!working||!current()?.target;
   nMenu.value=String(model.n);
@@ -214,16 +225,27 @@ function place(id){
   if(!live()||!selected)return false;
   return apply(C.assign(state,selected,id));
 }
-function setView(next){
-  if(!stage)return;
-  cancelPress();orbit?.cancel();view=next;refreshScene();
-}
-function setMode(next){
-  if(!stage||(next==='place'&&!live()))return;
-  cancelPress();orbit?.cancel();mode=next;refreshScene();
+function setInteraction(nextView,nextMode){
+  if(!stage||(nextMode==='place'&&!live()))return;
+  cancelPress();orbit?.cancel();
+  view=nextView;mode=nextMode;refreshScene();
 }
 $('copy').addEventListener('click',()=>{cancelPress();orbit?.cancel();selected=null;mode=stage||parked?'place':'orbit';inspectionZoom=home.zoom;apply(C.copy(state));});
 $('commit').addEventListener('click',()=>{
+  if(model.phase==='complete'){
+    const out=C.repeatSecond(state);
+    if(!out.ok)return;
+    retirePresentation();
+    selected=null;showStable=false;feedbackRound=null;
+    mode=stage||parked?'place':'orbit';
+    // Rehearsal clears only this round's answer and transient feedback.
+    // The confirmed first round and manually saved notebook stay intact.
+    predictionByRound={...predictionByRound,ii:null};
+    checkedByRound={...checkedByRound,ii:false};
+    apply(out);
+    units.querySelector('[data-me-unit]')?.focus({preventScroll:true});
+    return;
+  }
   if(!live())return;
   const prev=currentRound(),out=C.commit(state);
   if(!out.ok){apply(out);return;}
@@ -269,10 +291,9 @@ function switchKit(){
 $('reset').addEventListener('click',reset);nMenu.addEventListener('change',switchKit);
 units.addEventListener('click',e=>{const b=e.target.closest('[data-me-unit]');if(b)select(b.dataset.meUnit);});
 targets.addEventListener('click',e=>{const b=e.target.closest('[data-me-target]');if(b)place(b.dataset.meTarget);});
-$('orbit').addEventListener('click',()=>setView('orbit'));
-$('front').addEventListener('click',()=>setView('front'));
-$('mode-orbit').addEventListener('click',()=>setMode('orbit'));
-$('mode-place').addEventListener('click',()=>setMode('place'));
+$('orbit').addEventListener('click',()=>setInteraction('orbit','orbit'));
+$('front').addEventListener('click',()=>setInteraction('front',mode));
+$('mode-place').addEventListener('click',()=>setInteraction(view==='front'&&mode==='place'?'orbit':view,'place'));
 $('yaw').addEventListener('click',()=>orbit?.turn(30,0));
 $('pitch').addEventListener('click',()=>orbit?.turn(0,30));
 $('view-reset').addEventListener('click',()=>{cancelPress();orbit?.cancel();const local=inspectionTarget();
@@ -399,7 +420,7 @@ canvas.addEventListener('webglcontextlost',e=>{
   cancelPress();orbit?.cancel();
   parked=stage;stage=null;
   const active=document.activeElement;
-  if(active===canvas||['orbit','front','mode-orbit','mode-place','yaw','pitch','view-reset'].some(k=>$(k)===active)){
+  if(active===canvas||['orbit','front','mode-place','yaw','pitch','view-reset'].some(k=>$(k)===active)){
     const target=units.querySelector('[aria-pressed="true"]')||units.querySelector('[data-me-unit]')||$('readings');
     target.focus({preventScroll:true});
   }

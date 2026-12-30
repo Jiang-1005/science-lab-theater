@@ -16,13 +16,13 @@
       <div id="cup-diagram" aria-label="双杯正面示意"></div>
     </div>
     <div class="views"><div id="view-tools" hidden>
-      <select id="cup-inspector" aria-label="观察范围"><option value="">双杯全景</option><option value="A">近看 A 杯</option><option value="B">近看 B 杯</option><option value="A-meter">读 A 杯测温片</option><option value="B-meter">读 B 杯测温片</option><option value="A-cut">剖看 A 杯</option><option value="B-cut">剖看 B 杯</option></select>
+      <select id="cup-inspector" aria-label="观察范围"><option value="">双杯全景</option><option value="A">近看 A 杯</option><option value="B">近看 B 杯</option><option value="A-meter">读 A 杯测温片</option><option value="B-meter">读 B 杯测温片</option><option value="A-cut">剖看 A 杯</option><option value="B-cut">剖看 B 杯</option><option value="both-cut">双杯剖面对照</option></select>
       <button id="cup-section" type="button">剖开看</button><button id="view-front" type="button" aria-pressed="true">回正</button><button id="view-top" type="button" aria-pressed="false">俯看</button><button id="view-bottom" type="button" aria-pressed="false">仰看</button>
     </div><button id="view-wall" type="button">平面示意</button></div>
   </section>
   <section class="experiment" aria-label="控制两只杯的外壁温度">
     <div class="wall-controls">
-      <div class="wall"><div class="control-line"><label for="wall-a">A 杯壁温</label><output id="read-a" for="wall-a">8 °C</output></div><input id="wall-a" type="range" min="2" max="36" step="0.1" value="8"><output id="result-a" class="state">有外壁水珠</output></div>
+      <div class="wall"><div class="control-line"><label for="wall-a">A 杯壁温</label><output id="read-a" for="wall-a">8 °C</output></div><input id="wall-a" type="range" min="2" max="36" step="0.1" value="8"><output id="result-a" class="state">具备结露条件</output></div>
       <div class="wall"><div class="control-line"><label for="wall-b">B 杯壁温</label><output id="read-b" for="wall-b">24 °C</output></div><input id="wall-b" type="range" min="2" max="36" step="0.1" value="24"><output id="result-b" class="state">未达结露条件</output></div>
     </div>
     <div class="actions"><button id="swap-wall" type="button">交换壁温</button><button id="toggle-reveal" type="button">隐藏结果</button></div>

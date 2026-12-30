@@ -22,6 +22,12 @@
   const standOffset=radius=>clamp((radius+.055)*.47,standHalfWidth+standClearance/2,
     GUIDE_Z-railFootHalfWidth-standHalfWidth-standClearance);
   function gaugeValue(r){return r===0?0:r/(Math.abs(r)+2);}
+  const coilSpanFor=radius=>Math.hypot(radius+.275,.62)+.90;
+  const coilEnvelopeFor=radius=>{
+    const grow=clamp((radius-1)/5,0,1);
+    return Math.max(Math.hypot(radius+.275,.62),
+      Math.hypot(radius+.44*(1+.25*grow),.96+.115*grow+.235*(1+.42*grow)));
+  };
   function windingGrouping(turns){
     return {full:Math.floor(turns/TURNS_PER_GROUP),perGroup:TURNS_PER_GROUP,remainder:turns%TURNS_PER_GROUP};
   }
@@ -364,6 +370,73 @@
       geometry.setAttribute('normal',new T.Float32BufferAttribute(n,3));geometry.setIndex(faces);
       const o=mesh(loop,geometry,material);o.name=name;bending.push(o);return o;
     }
+    // Machine the real unloaded top of each jaw to seat the annular
+    // insulating saddle instead of letting both closed solids occupy
+    // the same volume. Use the same stored 13-segment lower outline as
+    // carrierSector; preserve a rigid bottom and the original outer stock.
+    function seatJaw(post,radius,off,seat,side,footY){
+      if(post.seatRadius===radius)return;
+      const zHalf=.3125,top=.1615,bottom=-top,round=.063,baseRound=.035,land=.00025,capClear=.001,
+        stations=(r)=>Array.from({length:14},(_,j)=>{
+          const a=side*seat-.085+.17*j/13;
+          return [Math.fround(r*Math.sin(a))-side*off,AXIS+Math.fround(r*Math.cos(a))-footY];
+        });
+      const polygon=[...stations(radius+.190),...stations(radius-.128).reverse()],
+        edges=polygon.map((a,i)=>[a,polygon[(i+1)%polygon.length]]);
+      // Let the angular end caps slide into the slot without pinching
+      // at a Float32 edge. Only the two extreme z walls gain clearance.
+      const byZ=polygon.slice().sort((a,b)=>a[0]-b[0]),first=byZ[0],last=byZ.at(-1),
+        left=[first[0]-capClear,first[1]],right=[last[0]+capClear,last[1]];
+      edges.push([left,first],[last,right]);
+      // Piecewise linear upper outline of the outer rounded stock.
+      const outer=[];
+      for(const sign of [-1,1])for(let j=0;j<=6;j++){
+        const a=j*HALF/6;
+        outer.push([sign*(zHalf-round+round*Math.sin(a)),top-round+round*Math.cos(a)]);
+      }
+      outer.sort((a,b)=>a[0]-b[0]);
+      const stock=outer,
+        stockEdges=stock.slice(0,-1).map((a,i)=>[a,stock[i+1]]);
+      const lineAt=([a,b],z)=>a[1]+(b[1]-a[1])*(z-a[0])/(b[0]-a[0]),
+        spans=([a,b],z)=>Math.abs(b[0]-a[0])>1e-12&&z>Math.min(a[0],b[0])&&z<Math.max(a[0],b[0]);
+      const zs=[-zHalf,zHalf,left[0],right[0],...polygon.map(p=>p[0]),...stock.map(p=>p[0])]
+        .filter(z=>z>=-zHalf&&z<=zHalf).sort((a,b)=>a-b)
+        .filter((z,i,a)=>!i||z-a[i-1]>1e-9);
+      const profile=[],push=(z,y)=>{
+        const prior=profile.at(-1);
+        if(prior&&Math.abs(z-prior[0])+Math.abs(y-prior[1])<=1e-9)return;
+        profile.push([z,y]);
+        // Collinear subdivision stations are not a physical edge. Keep
+        // the end caps and walls on one identical closed polygon.
+        while(profile.length>=3){
+          const [a,b,c]=profile.slice(-3),u=[b[0]-a[0],b[1]-a[1]],v=[c[0]-b[0],c[1]-b[1]];
+          if(Math.abs(u[0]*v[1]-u[1]*v[0])>1e-10||u[0]*v[0]+u[1]*v[1]<0)break;
+          profile.splice(profile.length-2,1);
+        }
+      };
+      for(let i=1;i<zs.length;i++){
+        const lo=zs[i-1],hi=zs[i],mid=(lo+hi)*.5,stockEdge=stockEdges.find(e=>spans(e,mid));
+        const low=edges.filter(e=>spans(e,mid)).sort((a,b)=>lineAt(a,mid)-lineAt(b,mid))[0];
+        const sy=z=>lineAt(stockEdge,z),cut=z=>low?lineAt(low,z)+land:Infinity,
+          d0=cut(lo)-sy(lo),d1=cut(hi)-sy(hi);
+        push(lo,Math.min(sy(lo),cut(lo)));
+        if(d0*d1<0){const z=lo+(hi-lo)*d0/(d0-d1);push(z,sy(z));}
+        push(hi,Math.min(sy(hi),cut(hi)));
+      }
+      const shape=new T.Shape(),p=([z,y])=>new T.Vector2(-z,y);
+      shape.moveTo(...p(profile[0]).toArray());
+      for(const q of profile.slice(1))shape.lineTo(...p(q).toArray());
+      // Only the unused bottom corners are rounded. The through-going,
+      // open saddle seat is a machined profile, not a concealed clipping mask.
+      shape.lineTo(-zHalf,bottom+baseRound);
+      shape.quadraticCurveTo(-zHalf,bottom,-zHalf+baseRound,bottom);
+      shape.lineTo(zHalf-baseRound,bottom);
+      shape.quadraticCurveTo(zHalf,bottom,zHalf,bottom+baseRound);shape.closePath();
+      const g=keep(new T.ExtrudeGeometry(shape,{depth:.69,bevelEnabled:false,steps:1,curveSegments:6}));
+      g.translate(0,0,-.345);g.rotateY(HALF);
+      if(post.seatGeometry){post.seatGeometry.dispose();own.delete(post.seatGeometry);}
+      post.jaw.geometry=g;post.seatGeometry=g;post.seatRadius=radius;
+    }
     function replaceLoop(radius,turns){
       if(radius===lastR&&turns===lastN)return;
       lastR=radius;lastN=turns;releaseLoop();
@@ -404,7 +477,11 @@
       for(let i=0;i<aPosts.length;i++){
         const sign=i===0?-1:1,p=aPosts[i],footY=AXIS-Math.sqrt((radius+.18)**2-off**2);
         p.p.position.z=sign*off;
-        p.post.scale.y=footY-.35;p.post.position.y=(footY+.35)*.5;p.jaw.position.y=footY;
+        // Retire the top of the tube into the uncut jaw foot. Its
+        // previous end penetrated the newly open saddle recess.
+        const sleeveTop=footY-.13;
+        p.post.scale.y=sleeveTop-.35;p.post.position.y=(sleeveTop+.35)*.5;p.jaw.position.y=footY;
+        seatJaw(p,radius,off,seat,sign,footY);
       }
       const c=labelTexture.image.getContext('2d'),w=labelTexture.image.width,h=labelTexture.image.height;
       c.fillStyle='#edf4ea';c.fillRect(0,0,w,h);c.strokeStyle='#97b3a8';c.lineWidth=5;c.strokeRect(3,3,w-6,h-6);
@@ -809,7 +886,12 @@
       if(inspect){
         // Manual optical close-up of the exact same geometry. Fit its
         // whole measured radius/axial housing in either screen orientation.
-        const fr=(Math.hypot(finite(lastR,3)+.275,.62)+.90)*Math.max(1,1/ratio)/zoom;
+        const nominal=coilSpanFor(finite(lastR,3)),span=rig?.coilSpan;
+        // Only the independent teacher's explicit close session may retain
+        // a physical centimetre field. The native hall remains bit-for-bit
+        // on its existing per-radius fit when it prepares this donor.
+        const retain=standalone&&Number.isFinite(span)&&span>=coilSpanFor(1)/2.45&&span<=coilSpanFor(6)/.76;
+        const fr=retain?span*Math.max(1,1/ratio):nominal*Math.max(1,1/ratio)/zoom;
         camera.top=fr;camera.bottom=-fr;camera.left=-fr*ratio;camera.right=fr*ratio;camera.updateProjectionMatrix();
         camera.getWorldDirection(front);shadow.visible=front.y<-.038;return;
       }
@@ -997,5 +1079,5 @@
     }
     return Object.freeze({render,grip,meterFace,destroy,contextAvailable,hasPresented});
   }
-  return Object.freeze({create,buildApparatus,windingGrouping});
+  return Object.freeze({create,buildApparatus,windingGrouping,coilSpanFor,coilEnvelopeFor});
 });

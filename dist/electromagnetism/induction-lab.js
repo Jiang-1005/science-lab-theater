@@ -97,6 +97,22 @@ function closeWindingNote(turns){
   if(!full)return '绕组示意：1 组代表 '+remainder+' 匝';
   return '绕组示意：'+full+' 组 × '+perGroup+' 匝'+(remainder?'，末组 '+remainder+' 匝':'');
 }
+// A comparison close-up has a physical field in centimetres. Shrinking
+// the coil must not magnify it automatically; a larger coil may widen the
+// field enough to restore its original full teaching envelope.
+function coilFrame(rig,radius){
+  const nominal=globalThis.InductionStage?.coilSpanFor?.(radius);
+  if(!Number.isFinite(nominal)||nominal<=0)return rig;
+  if(!Number.isFinite(rig.coilSpan)||!Number.isFinite(rig.coilRadius)||!Number.isFinite(rig.coilMaxSpan))
+    return {...rig,coilRadius:radius,coilSpan:nominal/Math.max(.76,Math.min(2.45,zoom)),coilMaxSpan:nominal/.76};
+  if(radius===rig.coilRadius)return rig;
+  // The existing winding/holder and raised radius-pointer envelope must
+  // still fit through an ordinary 360-degree view. Do not enlarge merely
+  // because a modestly larger coil changes its old padded auto-fit.
+  const envelope=globalThis.InductionStage?.coilEnvelopeFor?.(radius)??nominal;
+  return {...rig,coilRadius:radius,coilSpan:radius>rig.coilRadius&&rig.coilSpan<envelope?Math.max(rig.coilSpan,nominal):rig.coilSpan,
+    coilMaxSpan:Math.max(rig.coilMaxSpan,nominal/.76)};
+}
 function draw(){
   drawId=0;painted=null;if(disposed||pageAway||document.hidden)return;
   if(owns3D()&&stage.contextAvailable?.()===false)pause3D();
@@ -114,10 +130,11 @@ function draw(){
   say('view-note',fieldKey+(!available?'3D 不可用，仍可改参数和记录。':fallback?'用「靠近」「远离」移动磁铁。':meter?'用靠近、远离观察表针；点表盘或 Esc 返回。':ruler?'拖滑座移动，松手后刻尺重新居中。':close?closeWindingNote(live.params.turns)+' · 半径标记 '+exactText(live.params.radius)+' cm':'拖动侧面的握柄或磁铁，拖空处转视角。'));
   if(fallback){canvas.style.visibility='';renderFlat();}
   else try{
-    const ok=stage.render({result:live,camera:{...camera,zoom,...(meter?{meterSide}:ruler?{rulerAnchor:hand?.rulerAnchor??live.params.distance}:{})},view:meter?'meter':ruler?'ruler':close?'coil':'orbit',showField:$('field').checked});
+    const drawCamera=close?coilFrame(camera,live.params.radius):camera;
+    const ok=stage.render({result:live,camera:{...drawCamera,zoom,...(meter?{meterSide}:ruler?{rulerAnchor:hand?.rulerAnchor??live.params.distance}:{})},view:meter?'meter':ruler?'ruler':close?'coil':'orbit',showField:$('field').checked});
     if(ok===false)renderFailed();
     else if(stage.hasPresented?.(live)===true){
-      canvas.style.visibility='';
+      canvas.style.visibility='';camera=drawCamera;
       painted={live,camera,zoom,view,focusCoil,focusRuler,meterReturn,field:$('field').checked,rect:meterRect()};
     }else{
       // Hide only the previous apparatus image, not the live calculation
@@ -307,7 +324,21 @@ $('theory').addEventListener('change',queue);
 $('field').addEventListener('change',()=>{cancelPointers();queue();});
 $('graph').closest('.evidence')?.addEventListener('toggle',queue);
 const turn=(x,y)=>{camera=O.turn(camera,x,y);queue();};
-const scale=z=>{zoom=Math.min(2.45,Math.max(.74,zoom*z));queue();};
+const scale=z=>{
+  if(focusCoil&&!focusRuler&&!meterReturn&&view==='orbit'&&Number.isFinite(z)&&z>0){
+    const nominal=globalThis.InductionStage?.coilSpanFor?.(live.params.radius);
+    if(Number.isFinite(nominal)&&nominal>0){
+      const rig=coilFrame(camera,live.params.radius),span=rig.coilSpan;
+      // Keep the session's previous physical zoom-out limit, not a moving
+      // limit derived from the current (smaller) winding. Plus and minus
+      // remain reciprocal until a real limit is reached, and the current
+      // smaller winding can still reach its original close range.
+      const next=Math.max(Math.min(span,nominal/2.45),Math.min(rig.coilMaxSpan,span/z));
+      camera=next===span?rig:{...rig,coilSpan:next};queue();return;
+    }
+  }
+  zoom=Math.min(2.45,Math.max(.74,zoom*z));queue();
+};
 const distance=()=>{const p=[...pointers.values()];return p.length===2?Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y):0;};
 const point=e=>Number.isFinite(e.clientX)&&Number.isFinite(e.clientY);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));

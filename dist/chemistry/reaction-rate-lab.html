@@ -15,14 +15,18 @@
 <main>
 <div id="rr-lab" class="lab" aria-label="比较两个理想反应">
 <section class="theater" aria-label="两组反应窗">
+<div class="stage-toolbar">
 <div class="views" role="group" aria-label="观察视角">
  <button type="button" id="rr-orbit" aria-pressed="true">自由 3D</button>
  <button type="button" id="rr-front" aria-pressed="false">正视对照</button>
  <button type="button" id="rr-exit" hidden>退出全屏</button>
  <span id="rr-angle" hidden></span>
 </div>
+<button id="rr-save" type="button" aria-describedby="rr-evidence-status" disabled>记录这一刻</button>
+</div>
 <div class="viewport" id="rr-viewport"><canvas id="rr-canvas" tabindex="0" aria-label="可横向或竖向环视两个反应窗；方向键旋转，加减键缩放。暂停在零秒时，可点底座的设温刻度；也可在反应条件输入精确温度"></canvas><div id="rr-fallback" role="group" aria-label="3D 不可用时的两组示意" tabindex="-1" hidden></div></div>
 <p class="legend" id="rr-stage-note"><span><b class="a" aria-hidden="true">●</b> A</span><span><b class="b" aria-hidden="true">■</b> B</span><span><b class="a" aria-hidden="true">●</b><b class="b" aria-hidden="true">■</b> P</span><span id="rr-symbol-unit">每格 0.05 mol/L · 不是真实分子</span><button type="button" id="rr-fine-symbols" aria-pressed="false" aria-describedby="rr-symbol-unit" hidden>细分示意格</button></p>
+<p class="hint stage-receipt" id="rr-evidence-status" role="status"></p>
 </section>
 <aside class="panel" aria-label="两组同一时刻的读数">
 <div id="rr-readings"></div>
@@ -69,8 +73,7 @@
 <div class="buttons" id="rr-window-controls" hidden><label for="rr-window-from">起点 <select id="rr-window-from"></select></label><label for="rr-window-to">终点 <select id="rr-window-to"></select></label></div></div>
 <div id="rr-evidence"></div>
 <fieldset class="guess"><legend>等反应充分，哪组产物上限更高？</legend><label><input type="radio" name="rr-guess" value="a">甲组</label><label><input type="radio" name="rr-guess" value="b">乙组</label><label><input type="radio" name="rr-guess" value="same">一样</label></fieldset>
-<div class="buttons"><button id="rr-check" type="button" disabled>核对理论上限</button><label id="rr-conversion-tools" for="rr-conversion" hidden>对照进度 <select id="rr-conversion" aria-label="对照各盘各自理论上限的比例"><option value="25">25%</option><option value="50" selected>50%</option><option value="75">75%</option></select></label><button id="rr-save" type="button" disabled>记录这一刻</button><button id="rr-clear" type="button" disabled>清空记录</button></div>
-<p class="hint" id="rr-evidence-status" role="status"></p>
+<div class="buttons"><button id="rr-check" type="button" disabled>核对理论上限</button><label id="rr-conversion-tools" for="rr-conversion" hidden>对照进度 <select id="rr-conversion" aria-label="对照各盘各自理论上限的比例"><option value="25">25%</option><option value="50" selected>50%</option><option value="75">75%</option></select></label><button id="rr-clear" type="button" disabled>清空记录</button></div>
 </details>
 </div>
 <footer><details><summary>模型边界</summary><p>默认每个符号表示 0.05 mol/L。细看时两组采用相同的格值，只改变示意比例，两组投料不变时全程不换格。正数不足一格也不画，不表示浓度为零。这里是封闭、均相的虚构一步反应 A + B → P；不是实测。所用速率式与参数仅为示例，不代表真实反应的普遍规律，也不覆盖压强、催化剂或平衡移动。120 s 只是演示上限，不代表反应结束。</p></details><a href="../learning/routes.html?route=solutions&amp;node=reaction-rate#route-workbench">返回知识路径</a></footer>

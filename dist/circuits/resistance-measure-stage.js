@@ -548,7 +548,8 @@
       for(let i=0;i<=6;i++){
         const a=emfAngle(i/6),u=-Math.sin(a),v=-Math.cos(a);
         c.beginPath();c.moveTo(x+r*.80*u,y+r*.80*v);c.lineTo(x+r*u,y+r*v);
-        c.strokeStyle='#3b6e64';c.lineWidth=i%3?2.7:4.4;c.stroke();
+        c.strokeStyle='#3b6e64';c.lineWidth=i%2?2.7:4.4;c.stroke();
+        if(i%2===0)words(c,(1.5+.75*i)+' V',x+r*1.27*u,y+r*1.27*v,23,'#264e49',56,true);
       }
     });
     cutSwitchPrint(panel(source,0,1.027,0,3.43,1.574,flat('#fff',{map:moduleFace})),
@@ -683,11 +684,19 @@
       bar(target,s*1.103,rx.y,rx.z,.397,.192,steel,'x');
       round(target,s*1.153,rx.y,rx.z,.331,.017,navy,'x');
     }
-    const sampleSeal=paint(460,135,(c,w,h)=>{
+    const sampleNames=Object.freeze({x1:'甲',x2:'乙',x3:'丙'});
+    function printSample(c,w,h,id){
       c.fillStyle='#d9ebe0';c.fillRect(0,0,w,h);
       c.strokeStyle='#69948d';c.lineWidth=4;c.strokeRect(5,5,w-10,h-10);
-      words(c,'R ?  ·  样品',w*.5,h*.52,78,'#315f5b',w*.90);
-    });
+      // Identification only, never the unknown resistance. The same fitted
+      // ceramic film is repainted when the actual sample is exchanged.
+      words(c,'R ?',w*.27,h*.52,84,'#315f5b',w*.42);
+      c.beginPath();c.moveTo(w*.49,h*.16);c.lineTo(w*.49,h*.84);c.lineWidth=3;c.stroke();
+      const letter=Object.hasOwn(sampleNames,id)?sampleNames[id]:'';
+      words(c,'样品'+letter,w*.744,h*.34,53,'#315f5b',w*.45);
+      words(c,letter?id:'—',w*.744,h*.75,43,'#315f5b',w*.40);
+    }
+    const sampleSeal=paint(460,135,(c,w,h)=>printSample(c,w,h,''));
     // The identifying film follows this exact ceramic and its shallow ribs.
     // A flat plaque over the crown leaves a visible detached edge in orbit.
     const sealW=1.25,sealD=.427,sealRows=20,sealCols=[-sealW/2,sealW/2];
@@ -718,7 +727,8 @@
     fitted.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
     fitted.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     fitted.setIndex(ix);fitted.computeVertexNormals();
-    mesh(target,fitted,flat('#fff',{map:sampleSeal}),0,rx.y,rx.z).name='sample-unknown-seal';
+    const sampleFilm=mesh(target,fitted,flat('#fff',{map:sampleSeal}),0,rx.y,rx.z);sampleFilm.name='sample-unknown-seal';
+    const sampleMeshes=new Set([sampleBody,...sampleRibs,sampleFilm]);
     // Respect all physical occluders for selection, including the tops and
     // undersides of the magnetically attached meter housings.
     occlude(sampleBody);
@@ -900,8 +910,10 @@
       if(!hit)return null;
       const span=hit.object.userData.hitSpans?.find(([from,to])=>hit.faceIndex>=from&&hit.faceIndex<to);
       if(span)return span[2];
+      if(parts&&sampleMeshes.has(hit.object))return controlPresented(hit.object,sampleMeshes)?'sample-selector':null;
       for(let o=hit.object;o;o=o.parent){
         if(parts){
+          if(o===knob)return knobPresented(hit.object)?'emf-knob':null;
           if(o===mounted||o.name==='value-label-L')return 'limiter';
           if(o.parent===rack&&inventory.get(o.userData.ohms)===o)return 'spare-'+o.userData.ohms;
         }
@@ -1024,6 +1036,36 @@
         };
       }
     }
+    // A physical knob opens the existing voltage field; it never sets a
+    // value or authenticates meter evidence. Accept only its submitted own
+    // mesh in the current main pass, not an unpainted/occluded proxy.
+    const knobMeshes=new Set();
+    knob.traverse(o=>{if(o.isMesh)knobMeshes.add(o);});
+    for(const mesh of [...knobMeshes,...sampleMeshes]){
+      let start=null;
+      const valid=(r,s,c,g,m)=>submitted&&r===renderer&&s===scene&&c===camera&&
+        g===mesh.geometry&&m===mesh.material&&m.visible&&!r.getRenderTarget()&&
+        !r.getScissorTest()&&r.info.render.frame===submitted.frame&&sameView(submitted);
+      mesh.onBeforeRender=(...args)=>{
+        const r=renderer.info.render;
+        start=valid(...args)?{shot:submitted,calls:r.calls,triangles:r.triangles,world:mesh.matrixWorld.clone()}:null;
+      };
+      mesh.onAfterRender=(...args)=>{
+        const r=renderer.info.render,n=mesh.geometry.index?.count??mesh.geometry.attributes.position.count;
+        if(start&&start.shot===submitted&&valid(...args)&&r.calls===start.calls+1&&
+           r.triangles===start.triangles+n/3&&start.world.equals(mesh.matrixWorld)&&
+           mesh.modelViewMatrix.equals(new T.Matrix4().multiplyMatrices(submitted.view,start.world))){
+          submitted.meshes.set(mesh,start.world);
+        }
+        start=null;
+      };
+    }
+    function controlPresented(mesh,parts){
+      const p=receipt,s=submissionSurface();
+      return !!(parts.has(mesh)&&p&&s&&p.gl===s.gl&&p.frame===s.frame&&p.w===s.w&&p.h===s.h&&
+        sameView(p)&&p.meshes.get(mesh)?.equals(mesh.matrixWorld));
+    }
+    function knobPresented(mesh){return controlPresented(mesh,knobMeshes);}
     function observable(kind,p){
       const {surface,blade}=scales[kind],hand=heads[kind];
       if(!p.meshes.get(surface)?.equals(surface.matrixWorld)||!p.meshes.get(blade)?.equals(blade.matrixWorld))return false;
@@ -1096,6 +1138,7 @@
       if(target.userData.sampleId!==id){
         let hash=0;for(const k of id)hash=(hash*31+k.charCodeAt(0))>>>0;
         targetJade.color.set(sampleMul[hash%sampleMul.length]);
+        const film=sampleSeal.image;printSample(film.getContext('2d'),film.width,film.height,id);sampleSeal.needsUpdate=true;
         target.userData.sampleId=id;
       }
       setSign('X',id);setSign('V',placementLabel[p]??'未跨接');

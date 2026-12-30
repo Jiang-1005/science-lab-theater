@@ -23,13 +23,20 @@
 <section class="studio" aria-label="光路搭建和测量">
 <div class="desk-grid">
  <div class="bench" id="optical-bench">
- <div class="presets" role="group" aria-label="实验预设">
-  <button type="button" data-preset="dispersion" aria-pressed="true">色散</button>
-  <button type="button" data-preset="focus" aria-pressed="false">聚焦</button>
-  <button type="button" data-preset="slab" aria-pressed="false">折射</button>
-  <button type="button" data-preset="reflection" aria-pressed="false">反射</button>
-  <button type="button" data-preset="tir" aria-pressed="false">全内反射</button>
+ <div class="presets" role="group" aria-label="搭建或课堂案例">
+  <button type="button" id="free-build" hidden>自由搭建</button>
+  <details id="optical-cases" open>
+   <summary id="optical-cases-title" hidden>课堂案例</summary>
+   <div class="preset-items" role="group" aria-label="实验预设">
+    <button type="button" data-preset="dispersion" aria-pressed="true">色散</button>
+    <button type="button" data-preset="focus" aria-pressed="false">聚焦</button>
+    <button type="button" data-preset="slab" aria-pressed="false">折射</button>
+    <button type="button" data-preset="reflection" aria-pressed="false">反射</button>
+    <button type="button" data-preset="tir" aria-pressed="false">全内反射</button>
+   </div>
+  </details>
  </div>
+ <div class="optic-live-rack">
  <div class="toolbar">
  <div class="toolbar-start"><h1>光具座</h1><span class="style-tag" id="display-mode">3D 加载中</span></div>
  <div class="toolgroup">
@@ -71,6 +78,7 @@
  </div>
  <p id="issues" class="issues" role="status" hidden></p>
  <p id="workbench-observation" class="bench-observation" aria-label="当前实验读数" hidden></p>
+ </div>
  <div class="shelf" aria-label="添加元件">
 
  <div class="parts" id="parts"></div>
@@ -92,7 +100,7 @@
   <div class="readout-table" id="readout-table"></div>
  </details>
  <details class="challenge-card" aria-labelledby="challenge-title">
-  <summary>课堂探究与模型说明</summary>
+  <summary id="optical-lesson-title">课堂探究与模型说明</summary>
   <h2 id="challenge-title"></h2>
   <p id="challenge-goal"></p>
   <ol id="challenge-steps"></ol>

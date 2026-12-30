@@ -1036,6 +1036,25 @@
         gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&renderer.info?.render?.frame===paint.frame&&
         b&&b[2]>=32&&b[3]>=32&&paint.b?.every((v,i)=>v===b[i])&&!root.document?.hidden&&!canvas.hidden);
     }
+    // A near-view gauge press can only locate its existing condition input.
+    // Keep the exact presented surface and first painted physical casing;
+    // this is not authority to change pressure or record a new observation.
+    function beginAirEdit(x,y,snap){
+      const receipt=paint,valid=()=>!!receipt&&paint===receipt&&receipt.view==='barometers'&&
+        powerGripReady(snap,'')&&strictTemperatureFrame(snap);
+      function hit(x,y){
+        if(!valid()||![x,y].every(Number.isFinite))return '';
+        const b=receipt.b;if(x<b[0]||x>b[0]+b[2]||y<b[1]||y>b[1]+b[3])return '';
+        const ray=new T.Raycaster();ray.setFromCamera({x:(x-b[0])*2/b[2]-1,y:1-(y-b[1])*2/b[3]},cam);
+        ray.near=cam.near;ray.far=cam.far;
+        for(let p=firstTemperatureSolid(ray);p;p=p.parent){
+          if(p.userData.airTarget==='a'||p.userData.airTarget==='b')return p.userData.airTarget;
+        }
+        return '';
+      }
+      const id=hit(x,y);
+      return id?Object.freeze({id,valid,hit}):null;
+    }
     function temperaturePick(x,y,snap){
       if(!strictTemperatureFrame(snap)||paint.f||paint.temperature||paint.view==='barometers'||![x,y].every(Number.isFinite))return null;
       const b=rect();if(x<b[0]||x>b[0]+b[2]||y<b[1]||y>b[1]+b[3])return null;
@@ -1194,7 +1213,7 @@
       dead=true;assets.forEach(x=>x.dispose());assets.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=old??'';
     }
-    return Object.freeze({render,destroy,observationReady,originMoved,powerGripReady,powerPick,temperaturePick,massPick,temperatureReady,airPick:(x,y,q)=>powerPick(x,y,q,'',false,true)?.id||''});
+    return Object.freeze({render,destroy,observationReady,originMoved,powerGripReady,powerPick,temperaturePick,massPick,temperatureReady,beginAirEdit,airPick:(x,y,q)=>powerPick(x,y,q,'',false,true)?.id||''});
   }
   return Object.freeze({create,createApparatus,defaults,waterline,temperatureLine,pressureNeedleAngle,probeExposed,capacity:CAP,waterBase:ZERO,radius:R});
 });

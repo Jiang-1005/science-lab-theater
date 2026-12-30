@@ -35,6 +35,7 @@
 <details class="precision" id="pressure-precision"><summary>精确参数</summary>
 <form id="pressure-form" aria-label="输入后应用，单位见各字段" autocomplete="off" novalidate>
 <h2>液体</h2>
+<div class="fields"><label for="pressure-vessel">容器形状<select id="pressure-vessel" disabled><option value="rectangular">直壁槽</option><option value="tapered">梯形槽</option></select></label></div>
 <div class="fields three">
 <label>液面距槽底 <small>cm</small><input id="pressure-level" type="number" min="3" max="18" step="any" value="12" inputmode="decimal"></label>
 <label>密度 <small>kg/m³</small><input id="pressure-rho" type="number" min="600" max="1500" step="any" value="1000" inputmode="decimal"></label>

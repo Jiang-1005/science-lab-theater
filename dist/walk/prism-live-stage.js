@@ -239,7 +239,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
  const pickables=[sourceBody,aperture,prism,screen,screenEdge,...mainScreenSolids];
  for(const o of pickables)o.userData.livePrismPickable=true;
  const anchor=new T.Object3D();anchor.name='physical prism station approach anchor';anchor.position.set(X,1.19,.38);fixture.add(anchor);
- let state=null,paths=[],freePaths=[],markPoints=[],grabEpoch=0;
+ let state=null,paintedRays=null,paths=[],freePaths=[],markPoints=[],grabEpoch=0;
  // Actual, concrete receiver submissions are separate from an ordinary scene draw.
  // A drawn floor, lamp or another mode cannot authorize this physical carriage.
  const receiverMeshes=[screen,screenEdge,...mainScreenSolids],receiverSet=new Set(receiverMeshes);
@@ -460,7 +460,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
       o.mesh.count=0;o.vertices=0;o.indices=0;o.mesh.visible=false;o.starts[0]=0;
       o.geo.setDrawRange(0,0);o.geo.boundingBox.makeEmpty();
    }
-   hitGeo.setDrawRange(0,0);hitGeo.boundingBox.makeEmpty();state=null;
+   hitGeo.setDrawRange(0,0);hitGeo.boundingBox.makeEmpty();state=null;paintedRays=null;
  }
  // A ray can emerge into air without meeting the finite detector. Keep
  // that distinction in the physical scene. Its illustrative tube is wider
@@ -506,7 +506,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
    if(!q?.ok||!q.geometry?.screen||!Array.isArray(q.rays)||!q.red?.incidentDirection)return false;
    const rays=Array.isArray(input.rays)?input.rays:q.rays;
    if(!rays.length||rays.some(r=>!q.rays.includes(r)))return false;
-   retireReceiver();pose(q);hide();state=q;
+   retireReceiver();pose(q);hide();state=q;paintedRays=rays;
    if(!visible)return true;
    prepareBeams(measured);
    const singleMaterial=q.materialDispersion==='none'&&rays.length>1;
@@ -696,10 +696,10 @@ function build(T,parent,{core=global.DispersionCore}={}){
  // This lens never modifies a ray, a screen transform or any material.
  let receiveCamera=null,receiveFit=null;
  function detectorObservation(input,{w,h,zones,walkCamera,inside,active=false}={}){
-  if(!state||input?.solution!==state||!(w>=320&&w<=980&&h>=380&&h<=620)||!zones?.length||
+  if(!state||input?.solution!==state||(Array.isArray(input.rays)?input.rays:input.solution.rays)!==paintedRays||!(w>=320&&w<=980&&h>=380&&h<=620)||!zones?.length||
      !walkCamera?.isPerspectiveCamera||typeof inside!=='function'||!active&&markPoints.length===0)return null;
   const cached=zones.map(r=>[r.x0,r.x1,r.y0,r.y1].join(',')).join('|'),
-   sameFit=receiveFit?.state===state&&receiveFit.box===cached&&receiveFit.w===w&&receiveFit.h===h;
+   sameFit=receiveFit?.state===state&&receiveFit.rays===paintedRays&&receiveFit.box===cached&&receiveFit.w===w&&receiveFit.h===h;
   if(active&&sameFit)return receiveFit.view;
   fixture.updateWorldMatrix(true,true);
   const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),center=screen.getWorldPosition(V()),
@@ -718,7 +718,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
    return null;
   }
   const remember=(view,distance)=>{
-   receiveFit={state,box:cached,w,h,view,distance};
+   receiveFit={state,rays:paintedRays,box:cached,w,h,view,distance};
    return view;
   };
   const plane=screen.geometry.getAttribute('position'),quad=[];

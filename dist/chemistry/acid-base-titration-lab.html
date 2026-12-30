@@ -50,8 +50,9 @@
      <button id="at-seek" type="submit">跳转</button>
     </form>
    </div>
-   <label class="observation-speed" for="at-observation-speed">观察速度 <select id="at-observation-speed"><option value="4" selected>正常</option><option value="1">慢放</option></select></label>
    <p id="at-seek-error" class="error" role="alert" hidden></p>
+   <details id="at-fine-controls"><summary>微量调节</summary>
+    <label class="observation-speed" for="at-observation-speed">观察速度 <select id="at-observation-speed"><option value="4" selected>正常</option><option value="1">慢放</option></select></label>
    <div class="steps" role="group" aria-label="调整虚拟加入量（mL）">
     <button id="at-step1" type="button" aria-label="增加 1 mL">＋1</button>
     <button id="at-step01" type="button" aria-label="增加 0.1 mL">＋0.1</button>
@@ -59,6 +60,7 @@
     <button id="at-step-micro" type="button" aria-label="增加 0.001 mL">＋0.001</button>
     <button id="at-back-micro" type="button" aria-label="回退 0.001 mL">−0.001</button>
    </div>
+   </details>
   </div>
   <p id="at-param-status" class="hint" role="status"></p>
   <details id="at-conditions">

@@ -5,6 +5,7 @@
   const e=Object.fromEntries(labels.map(k=>[k,document.getElementById(k)]));
   if(Object.values(e).some(x=>!x))return;
   const canvas=e['slit-canvas'],svg=e['slit-diagram'],viewport=e['slit-viewport'];
+  const pairLink=document.getElementById('slit-pair-link');let pairMode=null;
   const FRONT={azimuth:312,elevation:29,zoom:1},TOP={azimuth:312,elevation:90,zoom:1};
   const READING=G?.READING??{azimuth:270,elevation:4,zoom:1};
   let solution=C?.initial?.(),records=[],notice='',invalidEdit=false,view='front',camera={...FRONT},stage=null,retained=null,drag=null,presented=false,paintedBasis=null,readFrom=null;
@@ -80,7 +81,7 @@
     return '当前视角的条纹不可辨，请点「对正」。';
   }
   function refreshMeasurement(force=false){
-    const problem=sightProblem();
+    syncPair();const problem=sightProblem();
     if(!force&&problem===lastSightProblem)return;
     lastSightProblem=problem;
     const q=solution,m=q.measurement,reliable=!invalidEdit&&m.reliable&&!problem;
@@ -91,7 +92,7 @@
     const diagnosis=problem||notice||(reliable?'两端相距 '+read(m.separationMm)+' mm，数 '+m.inputIntervals+' 个间隔。':diagnoses[m.reason]??'请检查卡标与间隔数。');
     text('measurement-diagnosis',reliable?diagnosis:'暂不可记录：'+diagnosis);
     e['measurement-diagnosis'].setAttribute('data-capture-state',reliable?'ready':'blocked');
-    e['capture-slit'].disabled=!reliable;
+    e['capture-slit'].disabled=!reliable||!!drag?.linkedPair;
     e['capture-slit'].setAttribute('aria-describedby','measurement-diagnosis');
     e['capture-slit'].setAttribute('title',reliable?'记录当前有效测量':diagnosis);
     text('record-count',records.length);
@@ -204,12 +205,13 @@
   function draw(retrying=false){
     if(retrying!==true){retireRetry();retryBudget=6;}
     if(!solution?.ok)return;
+    if(pairMode&&!pairContext())retirePair();
     if(profileWanted)clearProfile('await-frame');
     if(!stage){flattened();refreshMeasurement();syncProfile();return;}
     const frame=basis();
     if(drag?.target&&!heldAt(drag.basis,frame))stopDrag(false);
     try{
-      if(stage.render({solution,view,clearPercent,profileWanted:profileWanted&&!drag&&!profileBlurred,camera:{...camera,allowCrop:camera.zoom>1}})===false)no3d();
+      if(stage.render({solution,view,clearPercent,profileWanted:profileWanted&&!drag&&!profileBlurred,camera:{...camera,allowCrop:camera.zoom>1},linkWitness:!!pairMode})===false)no3d();
       else{
         presented=frame.width>=30&&frame.height>=30&&stage.hasPresented?.(solution)!==false;
         paintedBasis=presented?frame:null;paintedSolution=presented?solution:null;
@@ -264,8 +266,36 @@
     if(same(solution.params,q.params)){notice='';optics();return;}
     notice='';solution=q;draw();optics();
   }
+  function pairTicks(q=solution){return {leftMm:Math.round(q.params.leftMm*20),rightMm:Math.round(q.params.rightMm*20)};}
+  function pairOptics(q=solution){const {leftMm,rightMm,...rest}=q.params;return rest;}
+  function pairSurface(){return !!stage&&view==='screen'&&!invalidEdit&&!document.hidden&&document.visibilityState!=='hidden'&&!canvas.hidden&&!profileBlurred&&document.hasFocus?.()!==false&&
+    presented&&paintedSolution===solution&&heldAt(paintedBasis,basis())&&stage.hasPresented?.(solution)!==false&&stage.readStatus?.()==='shown';}
+  function pairContext(){const p=pairMode,t=pairTicks();return !!p&&!invalidEdit&&!document.hidden&&!profileBlurred&&!canvas.hidden&&p.stage===stage&&p.view===view&&p.camera===camera&&
+    heldAt(p.basis,basis())&&t.rightMm-t.leftMm===p.span&&same(p.optics,pairOptics());}
+  function pairReady(){return pairContext()&&pairSurface()&&stage.measurementSight?.(true)==='shown';}
+  function pairAvailable(){const t=pairTicks();return !drag&&pairSurface()&&t.rightMm-t.leftMm<600&&solution.measurement.reliable&&stage.measurementSight?.()==='shown';}
+  function retirePair(){pairMode=null;if(pairLink){pairLink.setAttribute('aria-pressed','false');pairLink.textContent='同移两标';pairLink.hidden=true;}}
+  function syncPair(){if(!pairLink)return;if(pairMode&&!pairReady())retirePair();const enabled=!!pairMode;
+    pairLink.hidden=!enabled&&!pairAvailable();pairLink.setAttribute('aria-pressed',String(enabled));pairLink.textContent=enabled?'解除同移':'同移两标';}
+  function translatePair(origin,part,requested){
+    if(!pairReady()||!Number.isSafeInteger(requested)){retirePair();return false;}
+    const owner=pairMode,previous=solution,left=origin.leftMm,right=origin.rightMm,
+      delta=Math.max(-300-left,Math.min(300-right,requested-origin[part]));
+    const q=C.solve({...previous.params,leftMm:(left+delta)/20,rightMm:(right+delta)/20});
+    if(!q.ok||pairTicks(q).rightMm-pairTicks(q).leftMm!==owner.span){retirePair();return false;}
+    if(same(previous.params,q.params)){optics();return true;}
+    notice='';solution=q;draw();
+    if(pairMode!==owner||!pairReady()){
+      retirePair();stopDrag(false);solution=previous;invalidEdit=false;notice='同移画面未能呈现，保留上一对位置。';draw();optics();return false;
+    }
+    optics();return true;
+  }
+  pairLink?.addEventListener('click',()=>{
+    if(pairMode){stopDrag();retirePair();syncPair();return;}
+    if(!pairAvailable())return;const t=pairTicks();pairMode={stage,view,camera,basis:basis(),optics:pairOptics(),span:t.rightMm-t.leftMm};draw();syncPair();
+  });
   function record(){
-    if(invalidEdit||!solution.measurement.reliable)return;
+    if(invalidEdit||!solution.measurement.reliable||drag?.linkedPair)return;
     if(sightProblem()){
       refreshMeasurement();
       if(profileWanted)syncProfile();
@@ -317,7 +347,7 @@
   for(let i=1;i<=12;i++){const opt=document.createElement('option');opt.value=String(i);opt.textContent=String(i);e['interval-count'].append(opt);}
   for(const [id,key,event] of [['slit-wavelength','wavelengthNm','change'],['slit-distance','screenDistanceM','change'],
     ['slit-gap','slitGapMm','change'],['slit-filter','filterPercent','change'],['slit-width','singleWidthMm','change'],['marker-a','leftMm','input'],['marker-b','rightMm','input'],['interval-count','intervals','change']]){
-    e[id].addEventListener(event,()=>{stopDrag();adjust(key,e[id].value);});
+    e[id].addEventListener(event,()=>{const raw=e[id].value,linked=pairMode&&['leftMm','rightMm'].includes(key);stopDrag();if(linked){const tick=Number(raw)*20;if(!Number.isFinite(tick)||Math.abs(tick-Math.round(tick))>1e-7){retirePair();optics();}else if(!translatePair(pairTicks(),key,Math.round(tick)))optics();}else adjust(key,raw);});
   }
   e['slit-profile-toggle'].addEventListener('click',()=>{if(e['slit-profile-toggle'].hidden||e['slit-profile-toggle'].disabled)return;profileWanted=!profileWanted;if(profileWanted)draw();else syncProfile();});
   e['capture-slit'].addEventListener('click',record);
@@ -342,10 +372,11 @@
   e['zoom-in'].addEventListener('click',()=>zoom(.15));e['zoom-out'].addEventListener('click',()=>zoom(-.15));
   function stopDrag(redraw=true){
     if(!drag)return;
-    const id=drag.id,button=drag.source;drag=null;
+    const id=drag.id,button=drag.source,wasLinked=!!drag.linkedPair;drag=null;
     try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch(_){}
     if(button&&stage?.pressSource?.(false)&&redraw)draw();
     else if(redraw&&profileWanted&&view==='screen'&&stage)draw();else if(profileWanted)syncProfile();
+    if(wasLinked)refreshMeasurement(true);else syncPair();
   }
   function sourceContact(d,w,released){
     if(!w.isPrimary||w.pointerType!==d.pointerType||!Number.isFinite(w.timeStamp)||w.timeStamp<d.at)return false;
@@ -439,7 +470,20 @@
     return w.isPrimary!==false&&(!d.pointerType||!w.pointerType||w.pointerType===d.pointerType)&&
       (!Number.isFinite(d.at)||!Number.isFinite(w.timeStamp)||w.timeStamp>=d.at);
   }
+  function linkedCursorPacket(d,w,released){
+    if(!d.linkedPair||pairMode!==d.linkedPair.owner||!pairReady()||!canvas.hasPointerCapture?.(d.id))return false;
+    const r=basis(),end=w.timeStamp,previous=d.at,valid=(s,last)=>s&&s.pointerId===d.id&&s.pointerType===d.pointerType&&s.isPrimary===true&&
+      Number.isFinite(s.timeStamp)&&s.timeStamp>=previous&&s.timeStamp<=end&&Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&
+      s.clientX>=r.left&&s.clientX<=r.left+r.width&&s.clientY>=r.top&&s.clientY<=r.top+r.height&&!s.ctrlKey&&!s.altKey&&!s.metaKey&&
+      (last?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===-1||s.button===0));
+    if(!Number.isFinite(end)||!Number.isFinite(previous)||!valid(w,released))return false;
+    let samples;try{samples=w.getCoalescedEvents?.()??[];}catch(_){return false;}if(!Array.isArray(samples))return false;
+    let stamp=previous;for(let j=0;j<samples.length;j++){const s=samples[j],terminal=released&&j===samples.length-1&&s?.timeStamp===end&&s.clientX===w.clientX&&s.clientY===w.clientY&&s.button===0&&s.buttons===0;
+      if(!valid(s,terminal)||s.timeStamp<stamp)return false;stamp=s.timeStamp;}
+    return true;
+  }
   function cursorMotion(d,w,released=false){
+    if(d.linkedPair&&!linkedCursorPacket(d,w,released)){retirePair();stopDrag();return;}
     // Transparent or painted, a physical caliper only follows its original
     // active contact on a visible, unchanged, actually presented screen.
     if(!sameCursorContact(d,w))return;
@@ -455,7 +499,7 @@
     // sub-pixel jitter still cannot move it or consume a ruler step.
     if((!d.moved&&Math.abs(along)<1)||tick===d.lastTick)return;
     d.moved=true;
-    d.lastTick=tick;adjust(part,tick/20);
+    d.lastTick=tick;if(d.linkedPair)translatePair(d.linkedPair.origin,part,tick);else adjust(part,tick/20);
   }
   function freeOrbitContact(d,w,released=false){
     if(w.isPrimary===false||w.pointerType!==d.pointerType||
@@ -472,7 +516,7 @@
   }
   canvas.addEventListener('pointerdown',w=>{
     if(!stage||document.hidden||canvas.hidden)return;
-    if(!w.isPrimary){if(w.pointerType==='touch'&&drag?.pointerType==='touch')stopDrag();return;}
+    if(!w.isPrimary){if(w.pointerType==='touch'&&drag?.pointerType==='touch'){if(drag.linkedPair)retirePair();stopDrag();}return;}
     if(w.button!==0||drag||(Number.isFinite(w.buttons)&&!(w.buttons&1)))return;
     // A fresh primary contact may request a new frame, never acquire a
     // real grip through the image that was not submitted. The next contact
@@ -494,6 +538,10 @@
     if((source||shutter)&&w.buttons!==1){w.preventDefault();return;}
     if(cart&&(w.buttons!==1||w.ctrlKey||w.altKey||w.metaKey)){w.preventDefault();return;}
     drag={id:w.pointerId,x:w.clientX,y:w.clientY,moved:false,target,basis:target?basis():null,startTick:tick,lastTick:tick,pointerType:w.pointerType,at:w.timeStamp};
+    if(target&&pairMode&&['leftMm','rightMm'].includes(target.part)){
+      if(!pairReady()||w.buttons!==1||w.ctrlKey||w.altKey||w.metaKey||!Number.isFinite(w.timeStamp)||!['mouse','pen','touch'].includes(w.pointerType)){drag=null;retirePair();w.preventDefault();return;}
+      drag.linkedPair={owner:pairMode,origin:pairTicks()};
+    }
     if(target){canvas.focus({preventScroll:true});w.preventDefault();}
     try{canvas.setPointerCapture?.(w.pointerId);}catch(_){}
     if(!canvas.hasPointerCapture?.(w.pointerId)){stopDrag();return;}
@@ -505,7 +553,7 @@
       const i=C.limits.screenDistanceM.indexOf(solution.params.screenDistanceM);
       Object.assign(drag,{carriage:true,at:w.timeStamp,origin:i,index:i,view});
     }
-    if(profileWanted)syncProfile();
+    if(profileWanted)syncProfile();if(drag?.linkedPair)refreshMeasurement(true);else syncPair();
   });
   canvas.addEventListener('pointermove',w=>{
     if(drag?.id!==w.pointerId)return;
@@ -535,6 +583,7 @@
   });
   for(const k of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(k,w=>{
     if(drag?.id!==w.pointerId)return;
+    if(drag.linkedPair&&k==='lostpointercapture'){if(!canvas.hasPointerCapture?.(w.pointerId)){retirePair();stopDrag();}return;}
     if(k==='lostpointercapture'&&(drag.carriage||drag.shutter||drag.source||!drag.target)){
       // Real absence wins over an older notification timestamp; a still
       // captured newer hand must not be cancelled by a delayed notice.
@@ -563,16 +612,22 @@
     }else if(drag.target){
       if(!sameCursorContact(drag,w)||(k==='lostpointercapture'&&canvas.hasPointerCapture?.(w.pointerId)))return;
       if(k==='pointerup'&&w.button===0&&(!Number.isFinite(w.buttons)||w.buttons===0))cursorMotion(drag,w,true);
+      else if(drag?.linkedPair)retirePair();
     }else if(k==='pointerup'){
       if(freeOrbitContact(drag,w,true)===null)return;
     }else if(Number.isFinite(drag.at)&&Number.isFinite(w.timeStamp)&&w.timeStamp<drag.at)return;
     stopDrag();
   });
-  const cancelInstrument=()=>{if(drag)stopDrag();};
+  const cancelInstrument=()=>{if(drag){if(drag.linkedPair)retirePair();stopDrag();}};
   canvas.addEventListener('blur',cancelInstrument);
   globalThis.addEventListener?.('blur',()=>{profileBlurred=true;cancelInstrument();if(profileWanted)syncProfile();});
   globalThis.addEventListener?.('focus',()=>{profileBlurred=false;if(profileWanted)draw();});
   document.addEventListener?.('visibilitychange',()=>{if(document.hidden||document.visibilityState==='hidden'){retireRetry();cancelInstrument();if(profileWanted)syncProfile();}else if(profileWanted||stage&&(!presented||stage.hasPresented?.(solution)===false))draw();else refreshMeasurement();});
+  const retireLinkedGesture=()=>{retirePair();if(drag?.linkedPair)stopDrag(false);};
+  globalThis.addEventListener?.('blur',retireLinkedGesture);globalThis.addEventListener?.('pagehide',retireLinkedGesture);
+  document.addEventListener?.('visibilitychange',()=>{if(document.hidden||document.visibilityState==='hidden')retireLinkedGesture();});
+  globalThis.addEventListener?.('scroll',()=>{if(pairMode&&!pairContext())retireLinkedGesture();},true);
+  document.addEventListener?.('pointerdown',w=>{if(drag?.linkedPair&&drag.pointerType==='touch'&&w.pointerType==='touch'&&w.pointerId!==drag.id)retireLinkedGesture();},true);
   canvas.addEventListener('keydown',w=>{
     if(w.key==='Escape'&&drag?.target){w.preventDefault();stopDrag();return;}
     if(!stage)return;const dirs={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,15],ArrowDown:[0,-15]};

@@ -43,7 +43,7 @@
   // The authored assembly is independent of any renderer, scene, camera or
   // input owner. The host supplies the real parent and optional Canvas factory
   // for the original physical A/B plates. All meshes remain in model space.
-  function assemble(T,{parent,document:doc=root.document,sectionSeat=false}={}){
+  function assemble(T,{parent,document:doc=root.document,sectionSeat=false,pairSections=false}={}){
     if(!T?.Group||!parent?.add)return null;
     const owned=new Set(),objects={};
     const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -324,7 +324,46 @@
       }});
       return {cup,drops,optics,setMeter};
     }
+    // The original fixed cut and original fixture assets have identities
+    // independent of a later observed frame. Do not bless a visible subset
+    // or a same-sized substitute merely because the renderer submitted it.
+    const authoredFields=['visible','colorWrite','opacity','transparent','side','depthTest','depthWrite','forceSinglePass','wireframe','map','alphaTest'];
+    function capturePairTree(node){
+      const result=[];
+      node.traverse(o=>{
+        const g=o.isMesh?o.geometry:null,m=o.isMesh?o.material:null;
+        result.push({o,parent:o.parent,visible:o.visible,pos:o.position.clone(),rot:o.quaternion.clone(),scale:o.scale.clone(),
+          g,m,index:g?.index,idxArray:g?.index?.array,idxVersion:g?.index?.version,
+          attrs:g?Object.entries(g.attributes).map(([k,a])=>[k,a,a.array,a.version]):[],
+          start:g?.drawRange.start,count:g?.drawRange.count,
+          groups:g?.groups.map(a=>[a,a.start,a.count,a.materialIndex])??[],
+          fields:m?authoredFields.map(k=>m[k]):[],color:m?.color?.getHex(),mapVersion:m?.map?.version,
+          vertexShader:m?.vertexShader,fragmentShader:m?.fragmentShader,bead:m?.uniforms?.bead?.value});
+      });
+      return result;
+    }
+    function samePairTree(tree,visibility=new Map()){
+      return !!tree&&tree.every(a=>{
+        const {o,g,m}=a;
+        if(o.parent!==a.parent||o.visible!==(visibility.has(o)?visibility.get(o):a.visible)||
+          !o.position.equals(a.pos)||!o.quaternion.equals(a.rot)||!o.scale.equals(a.scale))return false;
+        if(!g)return true;
+        return o.geometry===g&&o.material===m&&g.index===a.index&&g.index?.array===a.idxArray&&g.index?.version===a.idxVersion&&
+          g.drawRange.start===a.start&&g.drawRange.count===a.count&&
+          Object.keys(g.attributes).length===a.attrs.length&&a.attrs.every(([k,v,arr,ver])=>g.attributes[k]===v&&v.array===arr&&v.version===ver)&&
+          g.groups.length===a.groups.length&&a.groups.every(([v,start,count,id],i)=>g.groups[i]===v&&v.start===start&&v.count===count&&v.materialIndex===id)&&
+          authoredFields.every((k,i)=>Object.is(m[k],a.fields[i]))&&m.color?.getHex()===a.color&&m.map?.version===a.mapVersion&&
+          m.vertexShader===a.vertexShader&&m.fragmentShader===a.fragmentShader&&m.uniforms?.bead?.value===a.bead;
+      });
+    }
     objects.A=makeCup('A',-1.62);objects.B=makeCup('B',1.62);
+    const originalPairFixtures={};
+    if(pairSections)for(const id of ['A','B']){
+      const cup=objects[id].cup,k=id.toLowerCase(),names=['open-seat-'+k,'seat-edge-'+k,'badge-top-'+k,
+        ...[0,1,2,3].map(i=>'badge-seat-'+k+'-'+i)];
+      const nodes=names.map(n=>cup.getObjectByName('condensation-cup-'+n));
+      originalPairFixtures[id]=nodes.every(Boolean)?nodes.flatMap(capturePairTree):null;
+    }
     // A virtual diametral cut, not an opened vessel. Its z=0 plane is two
     // of the real 96-sector meridians. The retained frontiers use half of
     // the *same* glass, liquid, seal, cap and drop triangles, in cup space.
@@ -427,7 +466,8 @@
         if(skin)partMesh(beads,tag+'-skin',skin,dropletM,4).userData.wallDrop=true;
         if(face)partMesh(beads,tag+'-face',face,sc.bead).userData.wallDrop=true;
       }
-      return sections[id]={part,beads};
+      const optics=[];if(pairSections)part.traverse(o=>{if(o.isMesh&&o.material.transparent)optics.push({object:o,layer:o.renderOrder});});
+      return sections[id]={part,beads,optics,fixture:null,source:pairSections?capturePairTree(part):null,fixtureSource:null};
     }
 
     const authoredLayers=Object.values(objects).flatMap(({optics})=>optics.map(o=>o.layer));
@@ -438,7 +478,8 @@
       const link=mesh(model,'condensation-cup-shared-link-'+s,new T.BoxGeometry(.91,.10,.09),endgrain,0,-.105,s*.34);
       link.rotation.y=s*.07;bridges.push(link);
     }
-    let retired=false,frontCup=null;
+    let retired=false,frontCup=null,pairView=false,pairLayerSpan=1,expectedDrops={A:false,B:false};
+    const pairBridgeSource=pairSections?bridges.flatMap(capturePairTree):null;
     const hits=[],visibleMeshes=[];
     const validId=id=>id==='A'||id==='B';
     function applySolution(q,{revealed=true,onVisibilityChange}={}){
@@ -447,6 +488,7 @@
         const row=Array.isArray(q?.cups)?q.cups.find(x=>x?.id===id):null;
         objects[id].setMeter(row?.wallC);
         const show=revealed!==false&&row?.state==='droplets';
+        if(pairSections)expectedDrops[id]=show;
         if(objects[id].drops.visible!==show)onVisibilityChange?.();
         objects[id].drops.visible=show;if(sections[id])sections[id].beads.visible=show;
       }
@@ -462,6 +504,10 @@
         for(const id of ['A','B'])for(const {object,layer} of objects[id].optics)
           object.renderOrder=layer+(id===near?layerSpan:0);
       }
+      // The half shells also share the original far-to-near optical
+      // layering, but only when the two actual cut specimens are visible.
+      if(pairView)for(const id of ['A','B'])if(sections[id])
+        for(const {object,layer} of sections[id].optics)object.renderOrder=layer+(pairView&&id===near?pairLayerSpan:0);
       return true;
     }
     function prepareSection(id){
@@ -469,15 +515,76 @@
       const piece=buildSection(id);piece.beads.visible=objects[id].drops.visible;
       return piece;
     }
+    function pairFixture(id){
+      const sec=sections[id];if(sec.fixture)return sec.fixture;
+      if(!samePairTree(originalPairFixtures[id]))return null;
+      const k=id.toLowerCase(),cup=objects[id].cup,fixture=G(sec.part,'condensation-cup-section-pair-fixture-'+k),
+        authored=new Map(objects[id].optics.map(({object,layer})=>[object,layer]));
+      // The real original ceramic support and its existing four physical
+      // A/B identifiers stay seated at their exact authored positions.
+      // They are not a new anatomical layer or evidence of condensation.
+      const clonePart=source=>{
+        if(!source)return null;
+        const p=source.clone(true),originals=[],duplicates=[];
+        source.traverse(o=>originals.push(o));p.traverse(o=>duplicates.push(o));
+        for(let i=0;i<duplicates.length;i++){
+          const o=duplicates[i],layer=authored.get(originals[i]);
+          if(layer!==undefined)o.renderOrder=layer;
+          o.name='condensation-cup-section-pair-'+o.name.replace(/^condensation-cup-/,'');
+        }
+        fixture.add(p);return p;
+      };
+      const clone=n=>clonePart(cup.getObjectByName('condensation-cup-'+n+'-'+k));
+      const seat=clone('open-seat'),edge=clone('seat-edge');let marks=0;
+      for(let i=0;i<4;i++){
+        const original=cup.getObjectByName('condensation-cup-badge-seat-'+k+'-'+i);
+        if(original?.getObjectByName('condensation-cup-badge-'+k+'-'+i)){
+          marks++;clonePart(original);
+        }
+      }
+      // Reuse the very same cap ink on the retained half of the real lid.
+      // The complete original circular ink remains inside z<=0 here.
+      const top=clone('badge-top');if(top)top.position.z=-.32;
+      if(!seat||!edge||!top||marks!==4){fixture.removeFromParent();return null;}
+      fixture.traverse(o=>{if(o.isMesh&&o.material.transparent)sec.optics.push({object:o,layer:o.renderOrder});});
+      fixture.visible=false;sec.fixture=fixture;sec.fixtureSource=capturePairTree(fixture);return fixture;
+    }
     function setSelection(inspected=null,sectionId=null){
-      if(retired||inspected!==null&&!validId(inspected)||sectionId!==null&&(!validId(sectionId)||sectionId!==inspected))return false;
-      if(sectionId&&!prepareSection(sectionId))return false;
+      const pair=sectionId==='both';
+      if(retired||inspected!==null&&!validId(inspected)||
+        (pair?(!pairSections||inspected!==null):sectionId!==null&&(!validId(sectionId)||sectionId!==inspected)))return false;
+      if(pair){for(const id of ['A','B'])if(!prepareSection(id)||!pairFixture(id))return false;}
+      else if(sectionId&&!prepareSection(sectionId))return false;
+      pairView=pair;
+      if(pair){
+        const layers=['A','B'].flatMap(k=>sections[k].optics.map(o=>o.layer));
+        pairLayerSpan=Math.max(...layers)-Math.min(...layers)+1;
+      }
       for(const k of ['A','B']){
         objects[k].cup.visible=!sectionId&&(!inspected||inspected===k);
-        if(sections[k])sections[k].part.visible=k===sectionId;
+        if(sections[k]){
+          sections[k].part.visible=pair||k===sectionId;
+          if(sections[k].fixture)sections[k].fixture.visible=pair;
+          for(const {object,layer} of sections[k].optics)object.renderOrder=layer+(pair&&k===frontCup?pairLayerSpan:0);
+        }
       }
       for(const link of bridges)link.visible=!inspected;
       return true;
+    }
+    function pairExpected(){
+      if(!pairSections||!pairView||!samePairTree(pairBridgeSource))return null;
+      const expected=new Set(pairBridgeSource.filter(a=>a.g).map(a=>a.o));
+      for(const id of ['A','B']){
+        const sec=sections[id],drop=expectedDrops[id];
+        if(!sec||objects[id].cup.visible||objects[id].drops.visible!==drop||
+          !samePairTree(sec.source,new Map([[sec.part,true],[sec.beads,drop]]))||
+          !samePairTree(sec.fixtureSource,new Map([[sec.fixture,true]])))return null;
+        for(const a of [...sec.source,...sec.fixtureSource])if(a.g){
+          if(a.o.userData.wallDrop&&!drop)continue;
+          expected.add(a.o);
+        }
+      }
+      return expected;
     }
     // Internal apparatus evidence only. The host still owns actual surface
     // presentation, physical room occlusion and gesture authorization.
@@ -497,7 +604,7 @@
       return front?.object.userData.cupId?front:null;
     }
     function dispose(detach=true){if(retired)return;retired=true;if(detach)model.removeFromParent();for(const o of owned)o.dispose?.();}
-    const api=Object.freeze({root:model,applySolution,orderForView,prepareSection,setSelection,pickSurface,
+    const api=Object.freeze({root:model,applySolution,orderForView,prepareSection,setSelection,pickSurface,...(pairSections?{pairExpected}:{}),
       cupRoot:id=>validId(id)?objects[id].cup:null,sectionRoot:id=>validId(id)?sections[id]?.part??null:null,dispose:()=>dispose(true)});
     return {api,objects,dispose};
   }
@@ -517,7 +624,7 @@
       const light=new T.DirectionalLight(color,power);light.position.set(x,y,z);scene.add(light);
     }
     const doc=options.document||canvas.ownerDocument||root.document;
-    const assembly=assemble(T,{parent:scene,document:doc});
+    const assembly=assemble(T,{parent:scene,document:doc,pairSections:true});
     const {api:apparatus,objects}=assembly;
     const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
     let sectionClose=false,sectionSide=1,preSection=null,sectionFocus=null,sectionPose=null;
@@ -560,9 +667,96 @@
       if(notify&&!dead)options.onFrameInvalid?.(transient);
       return transient?null:false;
     }
+    // Only the explicitly requested two-cut view has this additional
+    // presentation witness. It never changes the ordinary single view.
+    const pairGL=(()=>{try{return renderer.getContext?.();}catch(_){return null;}})(),
+      pairNative=new Map(['drawElements','drawArrays'].map(k=>[k,pairGL?.[k]])),
+      pairMaterial=['visible','colorWrite','opacity','transparent','forceSinglePass','wireframe','depthTest','depthWrite','map','alphaTest','polygonOffset'];
+    function pairAvailable(){try{return !!pairGL&&renderer.getContext?.()===pairGL&&typeof renderer.renderBufferDirect==='function'&&
+      [...pairNative.entries()].every(([k,v])=>typeof v==='function'&&pairGL[k]===v);}catch(_){return false;}}
+    function pairBorrow(owner,key,make,expected){
+      const old=owner?.[key],d=owner&&Object.getOwnPropertyDescriptor(owner,key);
+      if(typeof old!=='function'||expected!==undefined&&old!==expected)return null;
+      const token={active:true},fn=make(old,token);
+      try{Object.defineProperty(owner,key,d&&Object.hasOwn(d,'value')?{...d,value:fn}:{value:fn,writable:true,configurable:true,enumerable:!!d?.enumerable});}
+      catch(_){return null;}
+      if(owner[key]!==fn)return null;
+      token.restore=()=>{token.active=false;if(owner[key]!==fn)return false;
+        try{if(d)Object.defineProperty(owner,key,d);else if(!Reflect.deleteProperty(owner,key))return false;return owner[key]===old;}catch(_){return false;}};
+      return token;
+    }
+    function pairSnapshot(){
+      const parts=new Map();let good=true;
+      const expected=apparatus.pairExpected?.(),gl=renderer.getContext?.();
+      if(!expected||!pairAvailable()||gl!==pairGL||!apparatus.sectionRoot('A')?.visible||!apparatus.sectionRoot('B')?.visible)return null;
+      apparatus.root.updateMatrixWorld(true);
+      apparatus.root.traverseVisible(o=>{
+        if(!o.isMesh||!camera.layers.test(o.layers))return;
+        if(!expected.has(o)){good=false;return;}
+        const g=o.geometry,m=o.material,n=g?.index?.count??g?.attributes.position?.count;
+        if(!g||!m||Array.isArray(m)||!m.visible||!m.colorWrite||m.wireframe||o.isInstancedMesh||
+          !Number.isSafeInteger(n)||n<3||n%3||g.drawRange.start!==0||g.drawRange.count<n){good=false;return;}
+        const side=m.side,sides=m.transparent&&side===T.DoubleSide&&!m.forceSinglePass?[T.BackSide,T.FrontSide]:[side];
+        parts.set(o,{o,g,m,n,side,sides,done:0,parent:o.parent,world:o.matrixWorld.clone(),order:o.renderOrder,
+          attrs:Object.entries(g.attributes).map(([k,v])=>[k,v,v.array,v.version]),index:g.index,indexArray:g.index?.array,indexVersion:g.index?.version,
+          start:g.drawRange.start,count:g.drawRange.count,groups:g.groups.map(x=>[x,x.start,x.count,x.materialIndex]),
+          values:pairMaterial.map(k=>m[k]),mapVersion:m.map?.version,color:m.color?.getHex()});
+      });
+      return good&&parts.size===expected.size?{parts,world:camera.matrixWorld.clone(),lens:camera.projectionMatrix.clone()}:null;
+    }
+    function samePairPart(a,o,m,side=a?.side){
+      if(!a||o!==a.o||o.parent!==a.parent||o.geometry!==a.g||o.material!==m||m!==a.m||
+        !a.world.equals(o.matrixWorld)||o.renderOrder!==a.order||m.side!==side||m.map?.version!==a.mapVersion||m.color?.getHex()!==a.color)return false;
+      const g=a.g;
+      return pairMaterial.every((k,i)=>Object.is(m[k],a.values[i]))&&g.index===a.index&&g.index?.array===a.indexArray&&g.index?.version===a.indexVersion&&
+        g.drawRange.start===a.start&&g.drawRange.count===a.count&&
+        Object.keys(g.attributes).length===a.attrs.length&&a.attrs.every(([k,v,arr,ver])=>g.attributes[k]===v&&v.array===arr&&v.version===ver)&&
+        g.groups.length===a.groups.length&&a.groups.every(([v,start,count,id],i)=>g.groups[i]===v&&v.start===start&&v.count===count&&v.materialIndex===id);
+    }
+    function samePair(f){
+      if(!f||!f.world.equals(camera.matrixWorld)||!f.lens.equals(camera.projectionMatrix))return false;
+      apparatus.root.updateMatrixWorld(true);let n=0,valid=true;
+      apparatus.root.traverseVisible(o=>{if(o.isMesh&&camera.layers.test(o.layers)){n++;if(!samePairPart(f.parts.get(o),o,o.material))valid=false;}});
+      return valid&&n===f.parts.size;
+    }
+    function drawPair(f,draw){
+      if(!f){draw();return false;}
+      const gl=pairGL,guards=[];let active=null,good=true;
+      const borrow=(owner,key,make,expected)=>{
+        const t=pairBorrow(owner,key,make,expected);if(t)guards.push(t);else good=false;
+      };
+      try{
+        for(const k of ['drawElements','drawArrays'])borrow(gl,k,(old,t)=>function(...args){
+          if(!t.active||!active)return old.apply(this,args);
+          const s=active,{a,side}=s;s.calls++;let ok=false;
+          try{
+            const vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK),
+              type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[a.g.index?.array?.BYTES_PER_ELEMENT];
+            ok=this===gl&&args[0]===gl.TRIANGLES&&
+              (a.g.index?k==='drawElements'&&args.length===4&&args[1]===a.n&&args[2]===type&&args[3]===0:
+                k==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===a.n)&&samePairPart(a,a.o,a.m,side)&&
+              renderer.getRenderTarget?.()===null&&gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&gl.isContextLost()===false&&
+              !gl.isEnabled(gl.SCISSOR_TEST)&&gl.isEnabled(gl.DEPTH_TEST)===a.m.depthTest&&gl.getParameter(gl.DEPTH_WRITEMASK)===a.m.depthWrite&&
+              mask?.length===4&&Array.from(mask).every(v=>v===true)&&
+              vp?.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===canvas.width&&vp[3]===canvas.height;
+          }catch(_){}
+          const out=old.apply(this,args);if(ok)s.done++;return out;
+        },pairNative.get(k));
+        borrow(renderer,'renderBufferDirect',(old,t)=>function(c,s,g,m,o,group){
+          const out=()=>old.apply(this,arguments);if(!t.active||!good)return out();
+          const a=f.parts.get(o),side=a?.sides[a.done];
+          if(this!==renderer||c!==camera||s!==scene||!a||side===undefined||group!=null||g!==a.g||m!==a.m||!samePairPart(a,o,m,side)){good=false;return out();}
+          const previous=active,q={a,side,calls:0,done:0};active=q;
+          try{const value=out();if(q.calls===1&&q.done===1&&samePairPart(a,o,m,side))a.done++;else good=false;return value;}
+          finally{active=previous;}
+        });
+        draw();
+      }finally{for(const t of guards.reverse())if(!t.restore())good=false;}
+      return good&&samePair(f)&&[...f.parts.values()].every(a=>a.done===a.sides.length);
+    }
     function hasPresented(){
       if(!presented||dead||hasLostContext()||!sameSurface(presentation?.surface,surface())||
-         presentation.serial!==renderer.info?.render?.frame||!hasTriangles()){
+         presentation.serial!==renderer.info?.render?.frame||!hasTriangles()||sectionId==='both'&&!samePair(presentation.pair)){
         invalidFrame(!hasLostContext(),false);return false;
       }
       return true;
@@ -590,18 +784,21 @@
       apparatus.orderForView(direction);
       // A direct observation magnifies the actual visible point under the ray,
       // in the original world and sight direction (including caps and feet).
-      const pivot=sectionId?(sectionClose&&sectionFocus?sectionFocus:macroTarget.set(objects[sectionId].cup.position.x+(sectionClose?sectionSide*1.02:0),sectionClose?1.98:1.61,0)):
+      const singleSection=sectionId&&sectionId!=='both';
+      const pivot=singleSection?(sectionClose&&sectionFocus?sectionFocus:macroTarget.set(objects[sectionId].cup.position.x+(sectionClose?sectionSide*1.02:0),sectionClose?1.98:1.61,0)):
         inspected?(focusPoint||macroTarget.set(objects[inspected].cup.position.x,focusY,0)):target;
       camera.position.copy(pivot).addScaledVector(direction,16);camera.up.copy(up);camera.lookAt(pivot);
       let x=0,h=0;for(const c of corners){x=Math.max(x,Math.abs(c.dot(right)));h=Math.max(h,Math.abs(c.dot(up)));}
-      const aspect=W/H,half=sectionId?(sectionClose?Math.max(.91,.86/aspect):Math.max(Math.hypot(up.x,up.z)*1.28+Math.abs(up.y)*1.67,(Math.hypot(right.x,right.z)*1.28+Math.abs(right.y)*1.67)/aspect)+.11):inspected?Math.max(.64,.90/aspect):Math.max(h+.13,(x+.115)/aspect)*1.026;
+      const aspect=W/H,half=singleSection?(sectionClose?Math.max(.91,.86/aspect):Math.max(Math.hypot(up.x,up.z)*1.28+Math.abs(up.y)*1.67,(Math.hypot(right.x,right.z)*1.28+Math.abs(right.y)*1.67)/aspect)+.11):inspected?Math.max(.64,.90/aspect):Math.max(h+.13,(x+.115)/aspect)*1.026;
       camera.left=-half*aspect;camera.right=-camera.left;camera.bottom=-half;camera.top=half;
       camera.updateProjectionMatrix();camera.updateMatrixWorld(true);scene.updateMatrixWorld(true);
-      renderer.render(scene,camera);
+      const pair=sectionId==='both'?pairSnapshot():null;
+      const pairOK=sectionId==='both'?drawPair(pair,()=>renderer.render(scene,camera)):(renderer.render(scene,camera),true);
       if(hasLostContext())return invalidFrame(false);
+      if(!pairOK)return invalidFrame(true);
       const after=surface(),serial=renderer.info?.render?.frame;
       if(!sameSurface(before,after)||serial!==frame+1||!hasTriangles())return invalidFrame(true);
-      presentation={surface:after,serial};presented=true;return true;
+      presentation={surface:after,serial,pair};presented=true;return true;
     }
     let lastReveal;
     function update(q,{revealed=true}={}){
@@ -624,17 +821,19 @@
     }
     function visibleSelection(){apparatus.setSelection(inspected,sectionId);}
     function inspectSection(id,carryClose=false){
-      if(dead||suspended||doc?.hidden||!hasPresented()||(id!=='A'&&id!=='B'))return false;
-      const piece=apparatus.prepareSection(id);if(!piece)return false;
+      if(dead||suspended||doc?.hidden||!hasPresented()||(id!=='A'&&id!=='B'&&id!=='both'))return false;
+      const pair=id==='both';if(pair&&sectionId==='both')return true;
+      if(pair){if(!pairAvailable()||!apparatus.setSelection(null,'both'))return false;}
+      else if(!apparatus.prepareSection(id))return false;
       retire();if(!sectionId)preSection={inspected,meterView,focusY,focusPoint,current:{...current},overviewPose};
       if(!inspected)overviewPose={...current};
       // A flat A/B comparison returns to the same actual close observation.
       // Both sections have identical registered geometry; translate only
       // the selected physical focus by the other cup's centre offset.
-      const keepClose=carryClose===true&&!!sectionId&&sectionClose;
+      const keepClose=!pair&&sectionId!=='both'&&carryClose===true&&!!sectionId&&sectionClose;
       if(keepClose&&sectionFocus)
         sectionFocus=sectionFocus.clone().add(V(objects[id].cup.position.x-objects[sectionId].cup.position.x,0,0));
-      inspected=sectionId=id;meterView=false;
+      sectionId=id;inspected=pair?null:id;meterView=false;
       if(!keepClose){sectionSide=1;sectionClose=false;sectionFocus=sectionPose=null;view(0,5);}
       visibleSelection();return paint();
     }
@@ -644,7 +843,7 @@
       ({inspected,meterView,focusY,focusPoint,current,overviewPose}=prior);visibleSelection();return paint();
     }
     function sizeSection(close,world){
-      if(!sectionId||dead||suspended||doc?.hidden||!hasPresented())return false;
+      if(!sectionId||sectionId==='both'||dead||suspended||doc?.hidden||!hasPresented())return false;
       retire();
       if(close){
         if(!sectionClose)sectionPose={...current};
@@ -660,12 +859,13 @@
     }
     function inspect(id,hit,toMeter=false){
       if(dead||suspended||doc?.hidden||!hasPresented()||(id!==null&&id!=='A'&&id!=='B'))return false;
+      const wasPair=sectionId==='both';
       retire();sectionId=preSection=null;sectionClose=false;sectionFocus=sectionPose=null;
       if(id===null){
-        if(!inspected)return true;
-        current=overviewPose;overviewPose=null;inspected=null;meterView=false;focusPoint=null;
+        if(!inspected&&!wasPair)return true;
+        current=wasPair?(overviewPose||FRONT):overviewPose;overviewPose=null;inspected=null;meterView=false;focusPoint=null;
       }else{
-        if(!inspected)overviewPose={...current};
+        if(!inspected&&!wasPair)overviewPose={...current};
         inspected=id;focusY=2.21;focusPoint=null;
         meterView=toMeter||Boolean(hit?.object?.userData?.wallMeter&&hit.object.userData.cupId===id);
         // Preserve the point AND original sight direction for a direct tap.
@@ -758,7 +958,8 @@
       sample(held,e,packet);
       if(held.dragged||held.tapRevoked)return;
       const hit=surfaceHit(e.clientX,e.clientY);if(hit){
-        if(sectionId)sizeSection(!sectionClose,hit.point);
+        if(sectionId==='both')inspectSection(hit.object.userData.cupId,false);
+        else if(sectionId)sizeSection(!sectionClose,hit.point);
         else options.onPick?.(hit.object.userData.cupId,hit);
       }
     }

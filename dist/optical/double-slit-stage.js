@@ -74,6 +74,7 @@
       felt=M(0x3d5651,{roughness:.70,metalness:.09}),
       shaderGlass=M(0x93b6a7,{roughness:.24,metalness:.32}),
       apertureMat=M(0x586f63,{roughness:.44,metalness:.33}),
+      apertureInterior=M(0x26302e,{roughness:.84,metalness:.06}),
       rubber=M(0x5b7065,{roughness:.70,metalness:.04});
     const sa=M(0xe9ba63,{roughness:.40,metalness:.14}),sb=M(0x90cfd3,{roughness:.42,metalness:.11});
     if(!shared){
@@ -357,19 +358,38 @@
     function plateGeometry(d,w=0){
       const key=[d,w].join('|');
       if(holeGeo.has(key))return holeGeo.get(key);
-      const s=roundPath(T.Shape,2.11,1.85,.162);
+      const s=roundPath(T.Shape,2.11,1.85,.162),holeBounds=[];
       for(const sign of [-1,1]){
         const offset=sign*d*SLIT_MM*.5,slot=roundPath(T.Path,sign>0&&w?w*SLIT_MM:.075,1.36,.016);
         const h=new T.Path();
         const pts=slot.getPoints(10).slice(0,-1);
+        holeBounds.push({left:Math.min(...pts.map(p=>p.x))+offset,right:Math.max(...pts.map(p=>p.x))+offset,
+          bottom:Math.min(...pts.map(p=>p.y)),top:Math.max(...pts.map(p=>p.y))});
         h.moveTo(pts[0].x+offset,pts[0].y);
         for(const p of pts.slice(1))h.lineTo(p.x+offset,p.y);
         h.closePath();s.holes.push(h);
       }
       const g=new T.ExtrudeGeometry(s,{depth:.118,bevelEnabled:false,steps:1,curveSegments:7});
-      g.translate(0,0,-.059);resources.add(g);holeGeo.set(key,g);return g;
+      g.translate(0,0,-.059);
+      // Keep both original planar surfaces and the outer rounded edge.
+      // Only the actual cut walls of the two holes get the matte, dark
+      // interior finish, so an oblique view reads as a recess instead of
+      // a bright painted line. No optical transmission is inferred from
+      // this display material; the same original solver owns the light.
+      const p=g.attributes.position,n=g.attributes.normal,tol=1e-6;
+      let previous=-1,start=0;
+      g.clearGroups();
+      for(let i=0;i<p.count;i+=3){
+        const inner=[i,i+1,i+2].every(j=>Math.abs(n.getZ(j))<tol)&&
+          holeBounds.some(b=>[i,i+1,i+2].every(j=>p.getX(j)>=b.left-tol&&p.getX(j)<=b.right+tol&&
+                                                  p.getY(j)>=b.bottom-tol&&p.getY(j)<=b.top+tol));
+        const slot=inner?1:0;
+        if(slot!==previous){if(previous>=0)g.addGroup(start,i-start,previous);start=i;previous=slot;}
+      }
+      if(previous>=0)g.addGroup(start,p.count-start,previous);
+      resources.add(g);holeGeo.set(key,g);return g;
     }
-    const opticalPlate=mesh('slit-aperture-plate',aFace,plateGeometry(.30),apertureMat,[0,0,0]);
+    const opticalPlate=mesh('slit-aperture-plate',aFace,plateGeometry(.30),[apertureMat,apertureInterior],[0,0,0]);
     opticalPlate.userData.scaleWorldPerMm=SLIT_MM;
     // Local +z faces the existing source. The tagged removable insert rides only
     // the negative-slot rail position. Its backing is flush with the plate face
@@ -1520,15 +1540,17 @@
       const i=renderer.info?.render;
       return Number.isSafeInteger(i?.calls)&&Number.isFinite(i?.triangles)?[i.calls,i.triangles]:null;
     }
-    function observeMeasurementRender(q,r,before){
+    function observeMeasurementRender(q,r,before,linked=false){
       const p=glass.node,g=p.geometry,m=p.material,gl=renderer.getContext?.();
       if(!Number.isSafeInteger(before)||!g?.attributes.position||!m?.map)return null;
       const paper={q,w:r.width,h:r.height,dpi:oldSize[2],gl,buffer:[canvas.width,canvas.height],pose:camera.matrixWorld.clone(),projection:camera.projectionMatrix.clone(),paper:p.matrixWorld.clone(),
         geometry:g,position:g.attributes.position,positionVersion:g.attributes.position.version,index:g.index,indexVersion:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,material:m,texture:m.map,textureVersion:m.map.version};
-      const f={q,paper,inverse:camera.matrixWorldInverse.clone(),layers:camera.layers.mask,items:new Map(),frame:before+1};
+      const f={q,paper,inverse:camera.matrixWorldInverse.clone(),layers:camera.layers.mask,items:new Map(),frame:before+1,linked};
       if(!measureSurface(f))return null;
       measureFrustum.setFromProjectionMatrix(measureProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      for(const part of measureParts){
+      const parts=new Set(measureParts);
+      if(linked)for(const cursor of [A,B])cursor.traverseVisible(o=>{if(o.isMesh)parts.add(o);});
+      for(const part of parts){
         // Preserve intentionally cropped outer marks: a primitive outside
         // the actual near camera is not an incomplete GPU submission.
         // The real selected-band occlusion and pixel rules still run.
@@ -1544,17 +1566,40 @@
       }
       if(!f.items.has(p))return null;
       const direct=renderer.renderBufferDirect,hasDirect=typeof direct==='function',hooks=[],end=scene.onAfterRender;
-      let sceneSeen=false;
+      let sceneSeen=false,activeNative=null,nativeRestored=!linked;
+      const nativeHooks=[];
       const current=(owner,world,eye)=>owner===renderer&&world===scene&&eye===camera&&
         renderer.info?.render?.frame===f.frame&&measureSurface(f);
+      function restoreNative(){
+        let ok=true;for(const {name,old,own,wrap}of nativeHooks.reverse())try{
+          if(gl[name]!==wrap)ok=false;if(own)Object.defineProperty(gl,name,own);else if(!Reflect.deleteProperty(gl,name))ok=false;
+          if(gl[name]!==old)ok=false;
+        }catch(_){ok=false;}nativeRestored=ok;return ok;
+      }
+      if(linked){
+        if(!hasDirect||typeof gl?.getParameter!=='function'||typeof gl?.isEnabled!=='function')return null;
+        try{for(const name of ['drawArrays','drawElements']){
+          const old=gl[name],own=Object.getOwnPropertyDescriptor(gl,name);if(typeof old!=='function'||own&&!Object.hasOwn(own,'value'))throw Error('native draw unavailable');
+          const wrap=function(...args){const i=activeNative;let done=false;
+            if(i){i.nativeCalls++;const type=i.index&&({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[i.index.array.BYTES_PER_ELEMENT]),v=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK);
+              if(this!==gl||args[0]!==gl.TRIANGLES||!current(renderer,scene,camera)||!measureItemCurrent(i)||gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isEnabled(gl.SCISSOR_TEST)||
+                !v||Array.from(v).join(',')!=='0,0,'+canvas.width+','+canvas.height||!mask||Array.from(mask).join(',')!=='true,true,true,true'||
+                !(i.index?name==='drawElements'&&args.length===4&&args[1]===i.triangles*3&&type!==undefined&&args[2]===type&&args[3]===0:
+                  name==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===i.triangles*3))i.bad=true;
+            }
+            try{const result=Reflect.apply(old,this,args);done=true;return result;}finally{if(i){if(done)i.nativeDone++;else i.bad=true;}}
+          };nativeHooks.push({name,old,own,wrap});Object.defineProperty(gl,name,own?{...own,value:wrap}:{value:wrap,configurable:true,writable:true});if(gl[name]!==wrap)throw Error('native draw unavailable');
+        }}catch(_){restoreNative();return null;}
+      }
       const exact=(item,geo,mat,group)=>geo===item.g&&mat===item.m&&group==null&&measureItemCurrent(item);
       const advanced=(item,a,b)=>!!(a&&b&&b[0]===a[0]+1&&b[1]===a[1]+item.triangles);
       if(hasDirect)renderer.renderBufferDirect=function(eye,world,geo,mat,part,group){
         const i=f.items.get(part),valid=i&&current(this,world,eye)&&exact(i,geo,mat,group)&&i.first&&!i.done&&!i.bad,
           a=valid?measureCounters():null;
-        const result=direct.apply(this,arguments);
+        const prior=activeNative;if(linked&&valid){i.nativeCalls=i.nativeDone=0;activeNative=i;}
+        let result;try{result=direct.apply(this,arguments);}finally{activeNative=prior;}
         if(i){const b=a?measureCounters():null;
-          if(!valid||!advanced(i,a,b)||!current(this,world,eye)||!exact(i,geo,mat,group))i.bad=true;
+          if(!valid||!advanced(i,a,b)||!current(this,world,eye)||!exact(i,geo,mat,group)||linked&&(i.nativeCalls!==1||i.nativeDone!==1))i.bad=true;
           else i.submitted=true;
         }
         return result;
@@ -1584,7 +1629,8 @@
         if(hasDirect)renderer.renderBufferDirect=direct;
         for(const h of hooks){if(h.part.onBeforeRender===h.first)h.part.onBeforeRender=h.prevBefore;if(h.part.onAfterRender===h.last)h.part.onAfterRender=h.prevAfter;}
         if(scene.onAfterRender===sceneHook)scene.onAfterRender=end;
-      },receipt(){return sceneSeen&&measureSurface(f)&&renderer.info.render.frame===f.frame&&renderer.info.render.triangles>0?f:null;}};
+        if(linked)restoreNative();
+      },receipt(){return nativeRestored&&sceneSeen&&measureSurface(f)&&renderer.info.render.frame===f.frame&&renderer.info.render.triangles>0?f:null;}};
     }
     function measurementSubmitted(){
       const f=measurementFrame;
@@ -1595,6 +1641,7 @@
       if(shared||!alive||lost||renderer.getContext?.()?.isContextLost?.())return false;
       ready=false;submittedSolution=null;wholeFacing=null;profileFrame=null;measurementFrame=null;
       if(!validateModel(o))return false;
+      if(o.linkWitness===true&&o.view==='screen')return renderLinked(o);
       const r=canvas.getBoundingClientRect();if(r.width<30||r.height<30){readingMemo=readingHeader=null;return true;}
       const {q,blocked,contrast,period}=prepareModel(o,r);
       if(!fullFrame()){readingMemo=readingHeader=null;return true;}
@@ -1606,6 +1653,21 @@
       const result=finishPrepared(o,r,q,blocked,contrast,period);
       if(observation)profileFrame=observation.receipt();
       if(measured)measurementFrame=measured.receipt();
+      return result;
+    }
+    // Only the explicitly linked, standalone screen reading uses this
+    // expanded physical receipt; all ordinary renders and the hall remain unchanged.
+    function renderLinked(o){
+      const r=canvas.getBoundingClientRect();if(r.width<30||r.height<30){readingMemo=readingHeader=null;return true;}
+      const {q,blocked,contrast,period}=prepareModel(o,r);
+      if(!fullFrame()){readingMemo=readingHeader=null;return true;}
+      const frame=renderer.info?.render?.frame,observation=o.profileWanted===true?observeProfileRender(q,r,frame):null,
+        measured=observeMeasurementRender(q,r,frame,true);
+      try{renderer.render(scene,camera);}finally{measured?.restore();observation?.restore();}
+      const next=renderer.info?.render?.frame;
+      if(!fullFrame()||(Number.isFinite(frame)&&!(Number.isFinite(next)&&next>frame))){readingMemo=readingHeader=null;return true;}
+      const result=finishPrepared(o,r,q,blocked,contrast,period);
+      if(observation)profileFrame=observation.receipt();if(measured)measurementFrame=measured.receipt();
       return result;
     }
     function poseShared(o,input){
@@ -1754,8 +1816,16 @@
       for(const a of resources)a.dispose?.();resources.clear();shapes.clear();holeGeo.clear();if(!shared)renderer.dispose?.();
     }
     const readStatus=()=>hasPresented()?receiverReadability:null;
-    const measurementSight=()=>hasPresented()&&(shared||activeView!=='screen'||
-      measurementReadability!=='shown'||measurementSubmitted())?measurementReadability:null;
+    function linkedMarkerVisible(group,part){
+      const r=viewRect();if(!r)return false;let seen=false;
+      group.traverseVisible(n=>{if(seen||!n.isMesh)return;const p=n.getWorldPosition(new T.Vector3()).project(camera);if(Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))>1)return;
+        if(pickCursor(r.left+(p.x+1)*r.width/2,r.top+(1-p.y)*r.height/2)?.part===part)seen=true;
+      });return seen;
+    }
+    const measurementSight=(linked=false)=>linked===true?
+      (!shared&&activeView==='screen'&&hasPresented()&&measurementFrame?.linked&&measurementSubmitted()&&receiverReadability==='shown'&&
+       (!submittedSolution.measurement.reliable||measurementReadability==='shown')&&linkedMarkerVisible(A,'leftMm')&&linkedMarkerVisible(B,'rightMm')?'shown':null):
+      hasPresented()&&(shared||activeView!=='screen'||measurementReadability!=='shown'||measurementSubmitted())?measurementReadability:null;
     if(shared)return Object.freeze({root:rig,prepareShared,presentShared,commitShared,nativePose,poseShared,sharedFrameUnchanged,sharedStatus,retireShared,hasPresented,project,pickCursor,pickShutter,pickSource,
       pressSource(down){if(down&&!sharedPresented())return false;const changed=pressSource(down);if(changed)invalidateShared();return changed;},pickCarriage,carriagePresented,readStatus,measurementSight,destroy});
     return Object.freeze({render,hasPresented,project,pickCursor,pickShutter,pickSource,pressSource,pickCarriage,carriagePresented,readStatus,measurementSight,receiverFacing,profileObservation,destroy});

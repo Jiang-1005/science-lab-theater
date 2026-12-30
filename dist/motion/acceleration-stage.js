@@ -727,11 +727,18 @@
     }
     const arrows={force:makeArrow('force',.326,-.012),velocity:makeArrow('velocity',.249,.002)};
     let width=1,height=1,dpr=0,dead=false,last=null,wasVectors=false,maxAx=.3,minAx=-.3,vectorLift=0,terminal=null,presentedAim=null,neededAim=false,aimDock='right';
+    let nativeRollDatum=null;
     function update(q,on){
       cart.position.x=VF.position.x=q.x;
       cart.userData={x:q.x,reference:'cart-centre',terminal:q.terminal??null};
       pointer.userData={worldX:q.x};
-      const spoke=seatView?seatView.spin-(q.x-seatView.at)/WHEEL:parkSpin-(q.x-q.params.x0)/WHEEL;
+      // The native cart is moved on this same physical rail even when the
+      // teacher is setting x0, not playing science time. Anchor its visual
+      // wheel phase once to the initial rail position. The independent page
+      // retains its existing seat capture/parked phase exactly. This is only
+      // rolling appearance; it adds no velocity, timing or observation.
+      if(!standalone&&nativeRollDatum===null)nativeRollDatum=q.params.x0;
+      const spoke=seatView?seatView.spin-(q.x-seatView.at)/WHEEL:parkSpin-(q.x-(standalone?q.params.x0:nativeRollDatum))/WHEEL;
       for(const w of wheelObj)w.rotation.z=spoke;
       massReading(q.params.mass);
       // Clear the real cap with the lower arrow, preserving the separation

@@ -167,7 +167,7 @@
     document.addEventListener('visibilitychange',reset);
     if(root.ResizeObserver)new ResizeObserver(()=>{if(enabled()&&!canvas.hidden)reset();}).observe(canvas);
     else root.addEventListener('resize',reset);
-    return {sync};
+    return {sync,hasActiveContact:()=>!!drag};
   }
   root.GalvanicCharge=Object.freeze({mount});
 })(globalThis);

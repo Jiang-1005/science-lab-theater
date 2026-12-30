@@ -140,6 +140,47 @@
         const m=rod(i%2?'ruler-half-tenth':'ruler-tenth',metric(u-thick),metric(u+thick),r,ticks);
         m.userData={offsetNm:i*.05};
       }
+      // Actual two-faced enamel plates, with rounded milled edges. Their
+      // projected support/clearance is solved in the two real ruler axes.
+      // No label is screen-space, and neither index nor measurement moves.
+      const labelSize=1.40,hw=.092*labelSize/2,hh=.104*labelSize/2,
+        thickness=.018,round=.018,bevel=.003,strokeRadius=.0048*labelSize,
+        strokeZ=thickness/2+.0055,outerZ=strokeZ+strokeRadius+.002;
+      const profile=new T.Shape();
+      profile.moveTo(-hw+round,-hh);profile.lineTo(hw-round,-hh);profile.quadraticCurveTo(hw,-hh,hw,-hh+round);
+      profile.lineTo(hw,hh-round);profile.quadraticCurveTo(hw,hh,hw-round,hh);
+      profile.lineTo(-hw+round,hh);profile.quadraticCurveTo(-hw,hh,-hw,hh-round);
+      profile.lineTo(-hw,-hh+round);profile.quadraticCurveTo(-hw,-hh,-hw+round,-hh);
+      profile.closePath();
+      const flagGeometry=track(new T.ExtrudeGeometry(profile,{depth:thickness,steps:1,curveSegments:4,
+        bevelEnabled:true,bevelSize:bevel,bevelThickness:.002,bevelSegments:2}));
+      flagGeometry.translate(0,0,-thickness/2);flagGeometry.scale(scale,scale,scale);
+      const flagRadius=Math.hypot(hw+bevel,hh+bevel,outerZ)+.004; 
+      // Keep the old compact teaching envelope. Move only a small physical
+      // support when the larger plate would newly cover a primary-site centre
+      // in the original teaching views; do not follow the active camera.
+      function seatCompactFlag(p,sign,out,front,right,up){
+        const oldCenter=from(from(p,along,sign*.095),n,.050),side=along.clone().cross(n);
+        const look=[v3(0,0,1),v3(0,0,-1),defV],probes=[];
+        function covers(center,site,view,w,h,z){
+          const dot=view.dot(front);if(Math.abs(dot)<1e-5)return false;
+          const t=center.clone().sub(site.p).dot(front)/dot;
+          if(t<=site.r)return false;
+          const hit=site.p.clone().addScaledVector(view,t).sub(center);
+          return Math.abs(hit.dot(right))<=w+z*Math.abs(view.dot(right)/dot)&&
+            Math.abs(hit.dot(up))<=h+z*Math.abs(view.dot(up)/dot);
+        }
+        for(const site of sites)if(site.site)for(const view of look)
+          if(!covers(oldCenter,site,view,.046,.052,.014))probes.push([site,view]);
+        let best=null;
+        for(const lift of [.050,.060,.070,.075,.085])for(const edge of [0,-.012,.012,-.024,.024]){
+          const c=from(from(from(p,along,sign*out),n,lift),side,edge);
+          let added=0;for(const [site,view]of probes)if(covers(c,site,view,hw+bevel,hh+bevel,outerZ))added++;
+          const cost=added*100+(lift-.050)+Math.abs(edge);
+          if(!best||cost<best.cost)best={cost,c};
+        }
+        return best.c;
+      }
       for(const [p,tag,mat,s]of[[ra,'A',aInk,mode.a],[rb,'B',bInk,mode.b]]){
         const cap=rod('ruler-index-'+tag,from(p,along,-.009),from(p,along,.009),.038,mat);cap.userData={endpointSiteId:s.id};
         // Blind-usable non-color cue: one or two ribs on each endpoint crown.
@@ -149,21 +190,33 @@
         // A/B are fixed, solid index flags in the same world as the instrument.
         // White plaque and actual dark enamel strokes (no always-on-top text).
         const front=v3(-.22,.2,1).normalize(),right=axisY.clone().cross(front).normalize(),up=front.clone().cross(right);
-        const center=from(from(p,along,tag==='A'?-.095:.095),n,.050),pt=(x,y,z)=>center.clone().addScaledVector(right,x).addScaledVector(up,y).addScaledVector(front,z);
-        rod('index-flag-stem-'+tag,p,center,.010,metal);
-        const flag=new T.Mesh(track(new T.BoxGeometry(.092*scale,.104*scale,.014*scale)),enamel);flag.name='index-flag-'+tag;
+        const envelope=v=>Math.abs(right.dot(v))*(hw+bevel)+Math.abs(up.dot(v))*(hh+bevel)+Math.abs(front.dot(v))*outerZ;
+        // Entire flag and raised ink remain outside the ruler's endpoint
+        // and the same plane which already clears every displayed sphere.
+        const center=seatCompactFlag(p,tag==='A'?-1:1,Math.max(.095,envelope(along)+.025),front,right,up),
+          pt=(x,y,z)=>center.clone().addScaledVector(right,x).addScaledVector(up,y).addScaledVector(front,z);
+        // Join the stem to a real flat edge, recessed just inside that edge.
+        // A stem passing through the plate center would cover the reverse ink.
+        const v=p.clone().sub(center),x=v.dot(right),y=v.dot(up),
+          q=(a,l,h)=>Math.max(l,Math.min(h,a));
+        const seat=Math.abs(x)/hw>=Math.abs(y)/hh
+          ?pt((x<0?-1:1)*(hw-.004),q(y*(hw/Math.max(Math.abs(x),1e-8)),-hh+round,hh-round),0)
+          :pt(q(x*(hh/Math.max(Math.abs(y),1e-8)),-hw+round,hw-round),(y<0?-1:1)*(hh-.004),0);
+        rod('index-flag-stem-'+tag,p,seat,.012,metal);
+        const flag=new T.Mesh(flagGeometry,enamel);flag.name='index-flag-'+tag;
         flag.position.copy(center).multiplyScalar(scale);flag.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right,up,front));tool.add(flag);
         const strokes=tag==='A'?[[[-.027,-.033],[0,.033],[.027,-.033]],[[-.015,-.006],[.015,-.006]]]:
           [[[-.022,-.032],[-.022,.032],[.003,.032],[.022,.022],[.022,.012],[.006,0],[-.022,0]],[[.006,0],[.025,-.009],[.025,-.022],[.01,-.032],[-.022,-.032]]];
         for(const stroke of strokes)for(let j=1;j<stroke.length;j++){
-          rod('index-letter-'+tag,pt(...stroke[j-1],.009),pt(...stroke[j],.009),.0048,mat);
+          const at=([x,y],z)=>pt(x*labelSize,y*labelSize,z);
+          rod('index-letter-'+tag,at(stroke[j-1],strokeZ),at(stroke[j],strokeZ),strokeRadius,mat);
           // Both fixed plaque faces identify this same endpoint. Reflect the
           // glyph across the plaque's vertical axis, not through the ink:
           // B reads as B from the reverse observation, never a mirrored B.
           const [x0,y0]=stroke[j-1],[x1,y1]=stroke[j];
-          rod('index-letter-'+tag+'-rear',pt(-x0,y0,-.009),pt(-x1,y1,-.009),.0048,mat);
+          rod('index-letter-'+tag+'-rear',at([-x0,y0],-strokeZ),at([-x1,y1],-strokeZ),strokeRadius,mat);
         }
-        fitPoints.push({p:p.toArray(),r:.12},{p:center.toArray(),r:.10});
+        fitPoints.push({p:p.toArray(),r:.12},{p:center.toArray(),r:flagRadius});
       }
       tool.userData={minimumChosenGapOverA:best.gap,referenceScope:'displayed-cell-only',scaleNmPerModelUnit:q.a/scale};
       return result;

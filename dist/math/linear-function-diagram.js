@@ -323,6 +323,10 @@
     if(mode==='coefficients'){
       html+=`<g clip-path="url(#${id}-plot)">`+drawLine(state.ref,'reference')+drawLine(state.q,'current')+'</g>';
       const {x,y,related}=state.probe;
+      if(Number.isFinite(numerical(x))&&(cmp(x,bounds.xMin)>=0&&cmp(x,bounds.xMax)<=0)){
+        const X=xy.x(x);
+        html+=`<line data-probe-guide="same-x" data-world-x="${numerical(x)}" x1="${n(X)}" x2="${n(X)}" y1="${T}" y2="${B}" stroke="#4d8e8b" opacity=".52" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+      }
       if(intercept){
         const {X,Y,marker,crowded,labelW,labelH,lx,ly,interactive}=intercept;
         const grip=kind=>interactive?' data-intercept-grip="'+kind+'" style="cursor:ns-resize;touch-action:none"':' pointer-events="none"';
@@ -332,10 +336,6 @@
         if(!crowded)html+=`<circle cx="${n(X)}" cy="${n(Y)}" r="${marker}" fill="#fffdf0" stroke="${ink}" stroke-width="2"${grip('center')}/>`;
         html+=`<g${grip('label')}><rect data-intercept-hit="label" x="${n(lx-18)}" y="${n(ly-17)}" width="36" height="34" rx="5" fill="transparent" pointer-events="${interactive?'all':'none'}"/><rect x="${n(lx-labelW/2)}" y="${n(ly-labelH/2)}" width="${labelW}" height="${labelH}" rx="5" fill="#fffdf0" stroke="${ink}" stroke-width="1.3"/>${svgText(lx,ly+5,'b',{size:16,color:ink,weight:760,data:' pointer-events="none"'})}<title>截距 b；拖动或在原输入框设置精确数值</title></g></g>`;
         titleParts.push(`当前直线截距 b=${display(state.q.b)}。`);
-      }
-      if(Number.isFinite(numerical(x))&&(cmp(x,bounds.xMin)>=0&&cmp(x,bounds.xMax)<=0)){
-        const X=xy.x(x);
-        html+=`<line data-probe-guide="same-x" data-world-x="${numerical(x)}" x1="${n(X)}" x2="${n(X)}" y1="${T}" y2="${B}" stroke="#4d8e8b" opacity=".52" stroke-width="1.2" stroke-dasharray="4 4"/>`;
       }
       const outside=[];
       function probe(name,v,ref){

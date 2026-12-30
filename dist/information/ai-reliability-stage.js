@@ -101,7 +101,9 @@
     }
     for(const x of [-8.13,8.13]){
       box('gallery-end-rail',stand,.334,.29,6.04,.133,ivory,x,-.105,-.008);
-      for(const z of [-2.73,2.72])box('gallery-rubber-foot',stand,.49,.24,.50,.11,rubber,x*.97,-.363,z);
+      // Centre the rubber bearing on the real end rail's flat underside.
+      // Keep the original sole plane and overall bench envelope.
+      for(const z of [-2.73,2.72])box('gallery-rubber-foot',stand,.43,.254,.50,.11,rubber,Math.sign(x)*8.08,-.356,z);
     }
     const cardSillZ=[.35,2.13];
     for(const z of [-2.13,-1.10,...cardSillZ])box('gallery-exposed-stringer',stand,16.0,.144,.218,.063,silver,0,-.108,z);

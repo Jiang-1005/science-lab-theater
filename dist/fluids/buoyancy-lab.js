@@ -11,12 +11,13 @@
   const JOURNAL_LIMIT=8;
   const input={...Core.defaults}, states={air:'空气中',partial:'部分浸没',submerged:'完全浸没'};
   let q=Core.solve(input),stage=null,view='orbit',camera={...START},vectors=false,frame=0,drag=null,rows=[],statusExtra='';
-  const turns=new Map();let meterOverview=null;
+  const turns=new Map();let meterOverview=null,shape='rectangular';
+  const shapeName=x=>x==='round'?'圆柱':'长方体';
   let parked=null,restoreView='orbit',restorePending=false,contextEpoch=0;
   let shown=null,paintFailed=false,recordPaintedFrame=0;
   let pageActive=true,pageEpoch=0;
   const unavailable='当前测量画面未呈现，本次未记录。';
-  const model=()=>({solution:q,camera,view,vectors});
+  const model=()=>({solution:q,camera,view,vectors,shape});
   function measurable(node){
     const r=node.getBoundingClientRect();
     return pageActive&&!document.hidden&&!node.hidden&&Number.isFinite(r.width)&&Number.isFinite(r.height)&&r.width>=30&&r.height>=30;
@@ -25,8 +26,8 @@
   function samePaint(){
     const node=surface();
     return shown&&shown.q===q&&shown.node===node&&shown.stage===stage&&shown.view===view&&shown.camera===camera&&
-      shown.vectors===vectors&&measurable(viewport)&&measurable(node)&&sameGripRect(shown.rect.slice(2),gripRect(node===side).slice(2))&&
-      (node===canvas?stage?.hasPresented?.(model())===true:side.getAttribute('data-state')===q.mode&&side.getAttribute('data-forces')===String(vectors));
+      shown.vectors===vectors&&shown.shape===shape&&measurable(viewport)&&measurable(node)&&sameGripRect(shown.rect.slice(2),gripRect(node===side).slice(2))&&
+      (node===canvas?stage?.hasPresented?.(model())===true:side.getAttribute('data-state')===q.mode&&side.getAttribute('data-forces')===String(vectors)&&side.getAttribute('data-shape')===shape);
   }
   function recordControl(){
     const node=surface();
@@ -34,14 +35,14 @@
   }
   function failPaint(){shown=null;paintFailed=true;recordControl();}
   function didPaint(node){
-    shown=measurable(viewport)&&measurable(node)?{q,node,stage,view,camera,vectors,rect:gripRect(node===side)}:null;
+    shown=measurable(viewport)&&measurable(node)?{q,node,stage,view,camera,vectors,shape,rect:gripRect(node===side)}:null;
     paintFailed=!shown;
     if(shown&&statusExtra===unavailable){statusExtra='';sync();}
     else recordControl();
   }
   function paintSide(){
-    Diagram.render(side,q,{showForces:vectors});
-    if(side.getAttribute('data-state')===q.mode&&side.getAttribute('data-forces')===String(vectors))didPaint(side);
+    Diagram.render(side,q,{showForces:vectors,shape});
+    if(side.getAttribute('data-state')===q.mode&&side.getAttribute('data-forces')===String(vectors)&&side.getAttribute('data-shape')===shape)didPaint(side);
     else failPaint();
   }
   try{stage=globalThis.BuoyancyStage?.create(canvas)??null;}catch(_){}
@@ -62,6 +63,8 @@
     text('tension',force(q.tension));text('waterline',cm(q.waterline));text('volume',vol(q.volume));
     id('bottom').value=String(q.bottom);id('bottom').setAttribute('aria-valuetext',bottomRead);
     id('mass').value=String(q.mass);id('density').value=String(q.density);
+    id('shape').value=shape;id('shape').disabled=!stage||view!=='orbit'||camera.focusMeter===true;
+    id('shape').title=id('shape').disabled?'换形需要显示完整的三维物块，请回自由 3D':'保持物块体积、质量、液体与底高不变，只换外形';
     id('air').setAttribute('aria-pressed',String(q.mode==='air'));
     id('half').setAttribute('aria-pressed',String(isHalf()));
     id('submerged').setAttribute('aria-pressed',String(q.mode==='submerged'));
@@ -86,15 +89,15 @@
   }
   function resumeStage(){
     if(!restorePending||!parked||!pageActive||document.hidden||drag||turns.size)return false;
-    const owner=parked,epoch=contextEpoch,life=pageEpoch,sample=q,eye=camera,show=vectors,
+    const owner=parked,epoch=contextEpoch,life=pageEpoch,sample=q,eye=camera,show=vectors,specimen=shape,
       oldVisibility=canvas.style.visibility;
     // Size the original canvas without ever covering the working 2D view
     // with an unpainted frame. Reuse the renderer and original scene.
     let painted=false;canvas.style.visibility='hidden';canvas.hidden=false;
-    try{painted=owner.drawRestored?.({solution:sample,camera:eye,view:'orbit',vectors:show})===true;}
+    try{painted=owner.drawRestored?.({solution:sample,camera:eye,view:'orbit',vectors:show,shape:specimen})===true;}
     catch(_){}
     finally{canvas.style.visibility=oldVisibility??'';}
-    if(!painted||owner!==parked||epoch!==contextEpoch||sample!==q||eye!==camera||show!==vectors||!pageActive||life!==pageEpoch||document.hidden){
+    if(!painted||owner!==parked||epoch!==contextEpoch||sample!==q||eye!==camera||show!==vectors||specimen!==shape||!pageActive||life!==pageEpoch||document.hidden){
       canvas.hidden=true;return false;
     }
     restorePending=false;parked=null;stage=owner;view=restoreView;sync();
@@ -146,8 +149,12 @@
   function record(){
     if(!samePaint()){paintCurrent();if(frame&&samePaint())recordPaintedFrame=frame;}
     if(!samePaint()){statusExtra=unavailable;sync();return;}
-    const row={...q};const label=states[row.mode]??'';
-    const key=x=>[x.bottom,x.mass,x.density].map(v=>Number(v).toFixed(6)).join('|');
+    if(shape==='round'&&surface()===canvas){
+      if(stage?.recordRound?.(model())!==true){failPaint();statusExtra='请从可见物块、液面和测力计的视角记录圆柱读数。';sync();queue();return;}
+      didPaint(canvas);
+    }
+    const row={...q,shape};const label=shapeName(shape)+' · '+(states[row.mode]??'');
+    const key=x=>[x.bottom,x.mass,x.density].map(v=>Number(v).toFixed(6)).join('|')+'|'+(x.shape??'rectangular');
     const repeated=rows.some(x=>key(x)===key(row)),replaced=!repeated&&rows.length===JOURNAL_LIMIT;
     rows=rows.filter(x=>key(x)!==key(row));rows.push(row);if(rows.length>JOURNAL_LIMIT)rows.shift();
     renderRows();
@@ -159,7 +166,7 @@
     text('force-column',vectors?'测力计读数及浮力':'测力计读数');
     for(const x of rows){
       const tr=document.createElement('tr');
-      const readings=[states[x.mode]+' · 底高 '+f(x.bottom,3)+' cm',f(x.mass,0)+' g',density(x.density),vol(x.volume),force(x.tension),cm(x.waterline)];
+      const readings=[shapeName(x.shape)+' · '+states[x.mode]+' · 底高 '+f(x.bottom,3)+' cm',f(x.mass,0)+' g',density(x.density),vol(x.volume),force(x.tension),cm(x.waterline)];
       readings.forEach((value,index)=>{
         const td=document.createElement('td');td.textContent=value;
         if(index===4&&vectors){
@@ -299,6 +306,17 @@
   id('view-reset').addEventListener('click',()=>{if(!pageActive)return;meterOverview=null;camera={...START};mode('orbit');});
   id('air').addEventListener('click',()=>update('bottom',10));id('half').addEventListener('click',()=>update('bottom',Core.halfBottom));
   id('submerged').addEventListener('click',()=>update('bottom',4));
+  id('shape').addEventListener('change',e=>{
+    const next=e.target.value;
+    if(!['rectangular','round'].includes(next)||next===shape||!pageActive||document.hidden||!stage||view!=='orbit'||camera.focusMeter){sync();return;}
+    releaseHeld();
+    if(!samePaint())paintCurrent();
+    const owner=stage,sample=q,eye=camera,epoch=pageEpoch,prior=shape;
+    if(!samePaint()||owner?.changeSpecimen?.(next,model())!==true||owner!==stage||sample!==q||eye!==camera||epoch!==pageEpoch){
+      shape=prior;shown=null;statusExtra='这次未能确认换形。保留原物块；请让物块、液面和测力计均可见后再试。';sync();queue();return;
+    }
+    shape=next;statusExtra='已换成'+shapeName(shape)+'，体积、质量、液体和底高不变。';sync();didPaint(canvas);queue();
+  });
   id('mass').addEventListener('change',e=>update('mass',Number(e.target.value)));
   id('density').addEventListener('change',e=>update('density',Number(e.target.value)));
   id('bottom').addEventListener('input',e=>update('bottom',e.target.valueAsNumber));

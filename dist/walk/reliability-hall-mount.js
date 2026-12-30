@@ -39,18 +39,22 @@ function install({T,scene,room,stage,core,source,renderer,canvas,document,scope,
  function revoke(){pending=submitted=null;}
  try{
    const metal=material(0x657a76,.53,.39),satin=material(0xa6b5b0,.51,.45),rubber=material(0x40544e,.82,.02);
-   const Z=[-2.73*D.scale,2.72*D.scale],X=[-7.8861*D.scale,7.8861*D.scale];
+   // The current donor's four real pads now centre on ±8.08, and their
+   // outer corners reach ±1.74195 m at the unchanged exhibit scale.
+   // Keep every load path centred on those soles and within the old
+   // footprint. The strict measured foot-contact gate below is unchanged.
+   const X=[-8.08*D.scale,8.08*D.scale],Z=[-2.73*D.scale,2.72*D.scale];
    // Actual donor four soles sit on the flat upper faces, not over a generic
    // picture desk. Two slender open beams carry the four support stacks.
    for(const z of Z){
-     box('continuous rail bearing exactly at original foot sole',3.48,.10,.160,0,.95,z,metal);
+     box('continuous rail bearing exactly at original foot sole',3.50,.10,.160,0,.95,z,metal);
      for(const x of X){
        box('floor seated elastomer base',.160,.014,.160,x,.007,z,rubber);
        box('machined load-spreader shoe',.140,.035,.140,x,.0315,z,satin);
        box('slender square upright',.065,.836,.065,x,.467,z,metal);
        box('top bearing saddle',.120,.015,.140,x,.8925,z,satin);
      }
-     box('longitudinal open underbrace',3.30,.043,.043,0,.235,z,metal);
+     box('longitudinal open underbrace',3.38,.043,.043,0,.235,z,metal);
    }
    for(const x of X)box('low cross tie leaving original model underside open',.045,.043,(Z[1]-Z[0])+.052,x,.235,(Z[0]+Z[1])/2,metal);
    model=source.build(T,carrier,{document,anisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1});

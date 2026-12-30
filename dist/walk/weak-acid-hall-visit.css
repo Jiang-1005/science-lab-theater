@@ -10,6 +10,7 @@
 [data-weak-acid-close] .movement,[data-weak-acid-close] .keys,[data-weak-acid-close] #enter-hall{visibility:hidden;pointer-events:none}
 @media(max-width:650px){
  #weak-acid-visit-entry{right:10px;top:106px;font-size:12px}
+ main:has(.filter-bench-inspect:not([hidden])) #weak-acid-visit-entry{top:116px}
  #weak-acid-visit{top:104px;right:10px;left:10px;max-width:none;gap:5px;padding:6px;font-size:11px}
  #weak-acid-visit select,#weak-acid-visit button{padding:0 6px;min-height:32px}
  #weak-acid-visit-status{flex:1;min-width:80px}

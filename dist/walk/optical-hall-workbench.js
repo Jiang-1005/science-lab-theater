@@ -100,7 +100,14 @@
   function applyField(key,value){const o=chosen();if(!o||!keys(o).includes(key)||!receipt||!visible())return false;
    if(key==='mode'){if(!['white','red','violet','fan'].includes(value))return false;}else{const c=controls[key];if(!c||!finite(value)||value<c[2]||value>c[3]||(key==='f'&&Math.abs(value)<1)||(key==='aperture'&&value>o.size))return false;if(o.type==='source'&&key==='size'&&E.sourceLaunches(o).every((v,_,a)=>v.p[0]===a[0].p[0]&&v.p[1]===a[0].p[1]))return false;}
    if(['x','y','angle'].includes(key))return commitRigid(o,{[key]:value},true);
-   return update({...model,objects:model.objects.map(v=>v.id===o.id?{...v,[key]:value}:v)});
+   const next={...model,objects:model.objects.map(v=>v.id===o.id?{...v,[key]:value}:v)};
+   if(['size','thickness'].includes(key)){
+    const part=E.normalize(next).objects.find(v=>v.id===o.id);
+    if(part&&part[key]!==o[key]){
+     const bad=resizedStockConflict(o,part);if(bad)return blockedRigid(bad);
+    }
+   }
+   return update(next);
   }
   // Check the actual original part meshes in bench-local coordinates. A
   // conservative convex envelope per actual model mesh, not an ideal optical line:
@@ -194,9 +201,9 @@
   // Exact adjacent/tangent stock and previously authored model states remain
   // usable. The tiny tolerance is in virtual model cm, not a real tolerance.
   const stockPenetration=.015,sectionEps=1e-7,footCache=new WeakMap();
-  function supportStock(o){
-   const part=stage.shapes.get(o.id),g=part?.g;
-   if(!g||g.parent!==native||g.position.x!==o.x||g.position.z!==-o.y||g.position.y!==0||
+  function supportStock(o,owner=stage){
+   const part=owner.shapes.get(o.id),g=part?.g;
+   if(!g||g.parent!==owner.root()||g.position.x!==o.x||g.position.z!==-o.y||g.position.y!==0||
       g.rotation.x!==0||g.rotation.z!==0||Math.abs(g.rotation.y-o.angle*rad)>1e-10||
       g.scale.x!==1||g.scale.z!==1||!(g.scale.y>0))return [];
    const feet=[part.supportFoot,...part.supportFeet].filter(Boolean);
@@ -296,6 +303,30 @@
     }
    }
    return '';
+  }
+  function resizedStockConflict(old,next){
+   // A dimension edit rebuilds the physical stock. Compare the existing
+   // proven closed support sections with a detached original-model part.
+   // Existing authored overlaps (e.g. the source inside TIR glass) are
+   // not newly disallowed; only increased proven penetration is blocked.
+   const original=supportStock(old);
+   if(!original.length||model.objects.length<2)return '';
+   const peers=model.objects.filter(o=>o.id!==old.id).map(o=>({o,feet:supportStock(o)})).filter(p=>p.feet.length);
+   if(!peers.length)return '';
+   let preview=null;
+   try{
+    preview=Factory.create({T,E,sourceAssembly,observation,makeCanvas});
+    if(!preview.attach(new T.Group(),{maxAnisotropy:4}))return '';
+    preview.apply(E.normalize({objects:[next]}),preset,next.id);
+    const proposed=supportStock(next,preview);if(!proposed.length)return '';
+    const depth=(items,pose,peer)=>{let max=0;for(const f of items)for(const g of peer.feet)max=Math.max(max,stockOverlap(f,pose,g,peer.o));return max;};
+    for(const peer of peers){
+     const after=depth(proposed,next,peer);
+     if(after>stockPenetration&&after>depth(original,old,peer)+sectionEps*8)return '支座相碰：'+names[peer.o.type]+' '+peer.o.id+'，保留原尺寸';
+    }
+    return '';
+   }catch(_){return '';}
+   finally{preview?.dispose();}
   }
   function blockedRigid(message){motionHint=message;operationMessage=message;refresh();return false;}
   function commitRigid(o,fields,record){
@@ -610,7 +641,7 @@
      }
      paintChip(rows,summary);nearValues.disabled=!rows.length;nearValues.setAttribute('data-face',nearFace??'');nearValues.setAttribute('data-submitted-frame',nearReading?String(nearReading.submittedFrame):'');
     }const pKey=JSON.stringify(ps),sKey=JSON.stringify(ps.filter(v=>v[1]==='screen'));
-    drawerTitle.textContent=placementType?'放置 '+names[placementType]+' · '+(placementHint||'点台面空位'):motionHint?'支座相碰 · 保留位置':'器材与参数';cancelAdd.hidden=cancelAdd.disabled=!placementType;
+    drawerTitle.textContent=placementType?'放置 '+names[placementType]+' · '+(placementHint||'点台面空位'):motionHint?'支座相碰 · 保留原设定':'器材与参数';cancelAdd.hidden=cancelAdd.disabled=!placementType;
     presetSelect.value=preset;presetSelect.disabled=!ready||!!press;
     if(partsKey!==pKey){parts.replaceChildren();for(const v of model.objects){const opt=add('option',`${names[v.type]} ${v.id}`,parts);opt.value=String(v.id);}partsKey=pKey;}parts.value=String(selected??'');parts.disabled=!ready||!!press;plus.disabled=!ready||!!press||(!o&&model.objects.length>=E.limits.objects);for(const v of added.values())v.disabled=model.objects.length>=E.limits.objects;for(const [k,v] of replaced)v.disabled=!o||o.type===k;
     undo.disabled=!ready||!!press||!history.length;remove.disabled=!ready||!!press||!o;reset.disabled=!ready||!!press;

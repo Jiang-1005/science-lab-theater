@@ -167,7 +167,7 @@
     const s=curveSerie(opts.series);
     const records=Array.isArray(opts.records)?opts.records.filter(x=>x&&observations.has(x)).slice(0,MAX_RECORDS):[];
     return f({...q,series:s?.conf.key===q.conf.key?s:null,modes:f(chooseMode(opts.mode)),showFull:opts.showFull===true,
-      feedback:verdict(q,opts),showMethod:opts.showMethod===true,records:f(records)});
+      feedback:verdict(q,opts),revisitBoil:opts.revisitBoil===true,showMethod:opts.showMethod===true,records:f(records)});
   }
 
   const format=(v,p)=>{
@@ -205,7 +205,7 @@
   function configKey(q,seriesId){
     return [q.conf.key,seriesId,q.modes.join(':'),q.showFull,
       Object.keys(q.feedback).map(k=>k+':'+q.feedback[k].answer+':'+q.feedback[k].correct).join(','),
-      q.showMethod,q.records.map(x=>x.key).join(',')].join('|');
+      q.revisitBoil,q.showMethod,q.records.map(x=>x.key).join(',')].join('|');
   }
   const pathCache=new WeakMap();
   function pathInfo(data,id,kind,groupView){
@@ -324,9 +324,11 @@
     '[data-boiling-water-evidence] .bw-e-chart>strong{display:block;padding-left:.2rem;color:#234357;font-size:.92rem}'+
     '[data-boiling-water-evidence] svg{display:block;width:100%;height:auto}'+
     '[data-boiling-water-evidence] .bw-e-now-readings{margin-top:.43rem}'+
+    '[data-boiling-water-evidence] .bw-e-heat-share{grid-column:1/-1;max-width:396px;margin:.08rem auto 0}'+
     '[data-boiling-water-evidence] .bw-e-cup{border:1px solid #d5e7ed;border-radius:9px;padding:.28rem .43rem;background:#f6fbfd;font-size:.83rem;min-width:0}'+
     '[data-boiling-water-evidence] .bw-e-cup strong{font-size:.87rem}[data-boiling-water-evidence] .bw-e-cup-value{font-weight:770;color:#254858}'+
     '[data-boiling-water-evidence] .bw-e-result{margin:.44rem 0;border-left:3px solid #317989;background:#ecf6f6;border-radius:5px;padding:.32rem .45rem;font-size:.84rem}'+
+    '[data-boiling-water-evidence] [data-bw-boil-jump]{max-inline-size:100%;white-space:normal;text-align:start;color:#216985;font-size:inherit}'+
     '[data-boiling-water-evidence] .bw-e-history{margin-top:.5rem;border-top:1px solid #dbe7e8;padding-top:.28rem;font-size:.81rem}'+
     '[data-boiling-water-evidence] .bw-e-history ol{padding-inline-start:1.35rem;margin:.15rem 0}[data-boiling-water-evidence] .bw-e-history li{margin:.23rem 0}'+
     '[data-boiling-water-evidence] .bw-e-method a{color:#216985;text-underline-offset:3px}'+
@@ -336,6 +338,48 @@
     const heat=heatParts(g.energy,g.sensible,g.latent);
     return '已输入 '+heat.total+'：升温 '+heat.sensible+'，汽化 '+heat.latent;
   }
+  // The two bars share one absolute scale, fixed for the applied conditions
+  // over the whole observation window. The pre-existing Core dry events
+  // stop net input at water exhaustion, not at an assumed heater runtime.
+  const HEAT_WIDTH=315,HEAT_LEFT=36;
+  function heatVisual(q){
+    const endpoint=g=>g.power===0?0:g.power*Math.min(TMAX,g.gone.t);
+    const end=Math.max(endpoint(q.a),endpoint(q.b));
+    if(!num(end)||end<0)return null;
+    const step=end>0?10**(Math.floor(Math.log10(end))-1):0,
+      max=step>0?Math.max(end,Math.ceil(end/step)*step):end;
+    if(!num(max)||max<0)return null;
+    const rows=[];
+    for(const id of ['a','b']){
+      const g=q[id];
+      if((max===0&&g.energy!==0)||(max>0&&g.energy-max>max*3e-9))return null;
+      // Draw genuine zero as zero; a subpixel positive quantity never
+      // receives a minimum visible width. Only contain floating roundoff.
+      const sensible=max>0?Math.min(HEAT_WIDTH,HEAT_WIDTH*g.sensible/max):0,
+        latent=max>0?Math.min(HEAT_WIDTH-sensible,HEAT_WIDTH*g.latent/max):0;
+      rows.push({id,sensible,latent,heat:g});
+    }
+    const limit=max>=1000?Number((max/1000).toPrecision(4))+' kJ':Number(max.toPrecision(4))+' J',
+      scale='共尺 '+(max===0?'0 J':'0–'+limit);
+    return {max,scale,rows,aria:'两杯净输入热量同一固定尺度。'+scale+'。'+
+      rows.map(r=>NAMES[r.id]+' '+ledger(r.heat)).join('；')};
+  }
+  function heatGraphic(q){
+    const v=heatVisual(q);if(!v)return '';
+    const line=(r,i)=>{
+      const y=21+i*16;
+      return '<text x="5" y="'+(y+10.8)+'" fill="'+HUES[r.id]+'" font-size="14" font-weight="720">'+NAMES[r.id][0]+'</text>'+
+        '<rect x="'+HEAT_LEFT+'" y="'+y+'" width="'+HEAT_WIDTH+'" height="11" fill="#e1e8e9" rx="2"/>'+
+        '<rect data-boiling-water-heat="'+r.id+'-sensible" data-energy-j="'+r.heat.sensible+'" x="'+HEAT_LEFT+'" y="'+y+'" width="'+r.sensible+'" height="11" fill="#286d75"/>'+
+        '<rect data-boiling-water-heat="'+r.id+'-latent" data-energy-j="'+r.heat.latent+'" x="'+(HEAT_LEFT+r.sensible)+'" y="'+y+'" width="'+r.latent+'" height="11" fill="#b06b2c"/>';
+    };
+    return '<svg class="bw-e-heat-share" data-boiling-water-heat-domain="'+v.max+'" viewBox="0 0 360 51" role="img" aria-label="'+esc(v.aria)+
+      '" font-family="system-ui, Microsoft YaHei, Noto Sans CJK SC, sans-serif">'+
+      '<rect x="5" y="5" width="10" height="10" fill="#286d75"/><text x="20" y="14" fill="#286d75" font-size="15">升温</text>'+
+      '<rect x="60" y="5" width="10" height="10" fill="#b06b2c"/><text x="75" y="14" fill="#864d18" font-size="15">汽化</text>'+
+      '<text data-boiling-water-heat-scale x="351" y="14" text-anchor="end" font-size="15" fill="#315166">'+esc(v.scale)+'</text>'+
+      v.rows.map(line).join('')+'</svg>';
+  }
   function row(g){
     return '<div class="bw-e-cup" data-boiling-water-current-cup="'+g.id+'" data-phase="'+g.phase+'"><strong class="bw-e-'+g.id+'">'+NAMES[g.id]+'</strong>'+
       '<p class="bw-e-cup-value" data-boiling-water-state>'+esc(reading(g))+'</p><p class="bw-e-note" data-boiling-water-ledger>'+esc(ledger(g))+'</p></div>';
@@ -344,9 +388,11 @@
     return Object.entries(q.feedback).map(([kind,test])=>{
       const earlier=kind==='earlier';const vals=[q.a,q.b].map(g=>earlier?endpoint(g.boil):format(g.boilingPoint,2)+' °C');
       const near=test.answer!=='same'&&test.answer!=='neither'&&vals[0]===vals[1];
+      const value=(id,i)=>earlier&&q.revisitBoil&&q[id].boil?.inWindow===true?
+        '<button type="button" data-bw-boil-jump="'+id+'" data-bw-boil-time="'+esc(q[id].boil.exact.text)+'" aria-label="看'+NAMES[id]+'刚到沸点的时刻：'+esc(vals[i])+'" title="看刚到沸点的双杯">看 '+esc(vals[i])+'</button>':esc(vals[i]);
       return '<div class="bw-e-result" data-boiling-water-feedback="'+kind+'" data-answer="'+test.answer+'" data-correct="'+test.correct+'" role="status"><strong>'+
         (test.correct?'预测相符。':'再对照两杯。')+'</strong> '+test.note+
-        '<p>甲 '+esc(vals[0])+'；乙 '+esc(vals[1])+'。'+(near?'显示精度下看起来相同，模型输入或时刻并不完全一样。':'')+'</p></div>';
+          '<p>甲 '+value('a',0)+'；乙 '+value('b',1)+'。'+(near?'显示精度下看起来相同，模型输入或时刻并不完全一样。':'')+'</p></div>';
     }).join('');
   }
   function conditions(q){
@@ -381,6 +427,21 @@
   function getSeriesId(q){const ref=q.series?.raw;if(!ref)return 0;if(!seriesIds.has(ref))seriesIds.set(ref,++seriesCounter);return seriesIds.get(ref);}
   const updateAttr=(obj,key,value)=>{const v=String(value);if(obj.getAttribute(key)!==v)obj.setAttribute(key,v);};
   const updateText=(obj,value)=>{if(obj.textContent!==value)obj.textContent=value;};
+  function patchHeatVisual(host,q){
+    const v=heatVisual(q),svg=host.querySelector('[data-boiling-water-heat-domain]');
+    if(!v)return !svg;
+    if(!svg)return false;
+    const scale=svg.querySelector('[data-boiling-water-heat-scale]'),
+      parts=v.rows.map(r=>({r,s:svg.querySelector('[data-boiling-water-heat="'+r.id+'-sensible"]'),
+        l:svg.querySelector('[data-boiling-water-heat="'+r.id+'-latent"]')}));
+    if(!scale||parts.some(p=>!p.s||!p.l))return false;
+    updateAttr(svg,'data-boiling-water-heat-domain',v.max);updateAttr(svg,'aria-label',v.aria);updateText(scale,v.scale);
+    for(const {r,s,l} of parts){
+      updateAttr(s,'data-energy-j',r.heat.sensible);updateAttr(s,'width',r.sensible);
+      updateAttr(l,'data-energy-j',r.heat.latent);updateAttr(l,'x',HEAT_LEFT+r.sensible);updateAttr(l,'width',r.latent);
+    }
+    return true;
+  }
   function patchMoment(host,q){
     const now=host.querySelector('[data-boiling-water-now]');
     if(!now)return false;
@@ -399,7 +460,7 @@
       const state=element.querySelector('[data-boiling-water-state]'),ledger=element.querySelector('[data-boiling-water-ledger]');
       return state&&ledger?{element,state,ledger,id}:null;
     });
-    if(parts.some(x=>!x)||cards.some(x=>!x))return false;
+    if(parts.some(x=>!x)||cards.some(x=>!x)||!patchHeatVisual(host,q))return false;
     updateText(now,'当前 '+timeText(q));
     const x=pos(axisX(q.t));
     for(const part of parts){
@@ -445,7 +506,7 @@
       '<p class="bw-e-note">'+(q.showFull?'曲线是模型全程；图上标记才是当前时刻。':'曲线只显示到当前时刻。')+
       (!q.series?' 暂无曲线数据，仅显示当前读数。':'')+'</p>'+
       '<div class="bw-e-graphs">'+q.modes.map(kind=>drawing(q,kind,serial)).join('')+'</div>'+
-      '<div class="bw-e-now-readings">'+row(q.a)+row(q.b)+'</div>'+
+      '<div class="bw-e-now-readings">'+row(q.a)+row(q.b)+heatGraphic(q)+'</div>'+
       feedback(q)+(q.showMethod?METHOD:'')+history(q.records)+'</section>':
       '<section data-boiling-water-evidence data-boiling-water-invalid="true"><p>还没有可读的两杯模型数据。</p></section>';
     if(old?.key!==key||old?.html!==h){host.innerHTML=CSS+h;seen.set(host,{key,serial,html:h});}

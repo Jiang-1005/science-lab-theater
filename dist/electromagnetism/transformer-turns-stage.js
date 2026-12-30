@@ -57,7 +57,34 @@
     }
     const box=(name,par,w,h,d,r,m,...p)=>mesh(name,par,rounded(w,h,d,r),m,p);
     const pin=(name,par,r,h,m,p,seg=24)=>mesh(name,par,new T.CylinderGeometry(r,r,h,seg),m,p);
-    const matSteel=[0x75868a,0x849495,0x788b8d,0x839496].map(color=>material(color,{roughness:.34,metalness:.54}));
+    // Surface finishes only: the real rolled faces and stamped cut edges
+    // use two zones of one deterministic atlas, without extra steel sheets.
+    // This subtle material variation is illustrative, not an iron-loss model.
+    function sheetFinish(){
+      const image=doc?.createElement?.('canvas');if(!image||!T.CanvasTexture)return null;
+      image.width=512;image.height=256;
+      const ctx=image.getContext?.('2d');if(!ctx?.createImageData||!ctx.putImageData)return null;
+      const data=ctx.createImageData(image.width,image.height);
+      const byte=x=>Math.round(Math.max(0,Math.min(255,x)));
+      const hash=(x,y)=>{let a=Math.imul(x+173,1597334677)^Math.imul(y+97,3812015801);a^=a>>>13;a=Math.imul(a,1274126177);return ((a^a>>>16)>>>0)/4294967295;};
+      for(let y=0;y<256;y++)for(let x=0;x<512;x++){
+        const edge=x>=384,t=x/384,phase=Math.sin(y*.18+t*.72),row=hash(0,y)-.5;
+        // A broad face has fine, low-contrast directionality; the exposed
+        // thickness is brighter neutral steel with a quiet cut-edge band.
+        const w=(x-384)/127,cut=Math.sin(Math.PI*Math.max(0,Math.min(1,w)));
+        const v=edge?3.8*cut+2.8*Math.sin(w*44+y*.014)+1.5*(hash(x,y)-.5):
+          1.7*phase+2.4*row+1.2*Math.sin(y*.51+t*.29)+1.3*(hash(x,y)-.5);
+        const base=edge?[155,165,165]:[121,130,131],i=(y*512+x)*4;
+        for(let k=0;k<3;k++)data.data[i+k]=byte(base[k]+v);
+        data.data[i+3]=255;
+      }
+      ctx.putImageData(data,0,0);
+      const t=new T.CanvasTexture(image);t.colorSpace=T.SRGBColorSpace;t.wrapT=T.RepeatWrapping;
+      t.anisotropy=Math.min(4,maxAnisotropy());disposed.add(t);return t;
+    }
+    const sheetMap=sheetFinish(),steelTints=[0xf1f2f2,0xffffff,0xf4f7f6,0xfdfefe];
+    const matSteel=[0x75868a,0x849495,0x788b8d,0x839496].map((color,i)=>
+      material(sheetMap?steelTints[i]:color,{roughness:.34,metalness:.54,...(sheetMap?{map:sheetMap}:{})}));
     const steelEnd=material(0x9aa7a5,{roughness:.32,metalness:.57});
     const brushed=material(0xaebcaf,{roughness:.37,metalness:.44});
     const brass=material(0xad8050,{roughness:.35,metalness:.37});
@@ -115,6 +142,24 @@
     core.userData.laminations=LAYERS;
     core.userData.topology='one-shared-rectangular-window';
     const coreHeight=4.58,plate=hollow(6.38,coreHeight,4.10,2.92,.27,.15,.083);
+    if(sheetMap){
+      // Existing non-indexed ExtrudeGeometry groups are the exact two face
+      // planes and the perimeter joining them. Paint their actual UVs only.
+      const p=plate.attributes.position,uv=plate.attributes.uv;
+      for(const g of plate.groups)for(let i=g.start;i<g.start+g.count;i+=3){
+        const v=[];
+        for(let j=i;j<i+3;j++){
+          const x=p.getX(j),y=p.getY(j),z=p.getZ(j);
+          if(g.materialIndex===0)uv.setXY(j,(6+372*(x/6.38+.5))/512,(6+244*(y/coreHeight+.5))/256);
+          else v.push(Math.atan2(y/coreHeight,x/6.38)/(Math.PI*2));
+        }
+        if(v.length===3)for(let k=0;k<3;k++){
+          const a=v[0]+((v[k]-v[0]+1.5)%1)-.5,z=p.getZ(i+k);
+          uv.setXY(i+k,(390+116*(z/.083+.5))/512,a);
+        }
+      }
+      uv.needsUpdate=true;
+    }
     for(let i=0;i<LAYERS;i++){
       const o=mesh('transformer-core-lamination-'+(i+1),core,plate,matSteel[i%matSteel.length],[0,0,(i-7.5)*.096]);
       o.userData.layer=i+1;
@@ -792,6 +837,39 @@
     if(!apparatus){renderer.dispose?.();return null;}
     let alive=true,lost=false,ready=false,oldSize,certified=null,lastPrepared=null;
     const selectorRay=new T.Raycaster();
+    // Standalone view navigation uses only the visible real winding or
+    // insulating bobbin. It is never a turn-count or meter-record receipt.
+    const focusParts=new Map();
+    apparatus.root.traverse(o=>{
+      const m=/^transformer-(primary|secondary)-(helical-conductor|flange|insulating-sleeve)$/.exec(o.name);
+      if(o.isMesh&&m)focusParts.set(o,'coil-'+m[1]);
+    });
+    let focusAttempt=null;
+    for(const mesh of focusParts.keys()){
+      let start=null;
+      const valid=(r,s,c,g,m)=>focusAttempt&&r===renderer&&s===scene&&c===focusAttempt.eye&&
+        r.getRenderTarget?.()===null&&r.getScissorTest?.()===false&&
+        g===mesh.geometry&&m===mesh.material&&m.visible&&!m.transparent&&m.depthWrite!==false&&
+        r.info.render.frame===focusAttempt.sequence&&focusAttempt.world.equals(c.matrixWorld)&&
+        focusAttempt.lens.equals(c.projectionMatrix);
+      mesh.onBeforeRender=(...args)=>{
+        const info=renderer.info.render;
+        start=valid(...args)?{attempt:focusAttempt,calls:info.calls,triangles:info.triangles,
+          matrix:mesh.matrixWorld.clone()}:null;
+      };
+      mesh.onAfterRender=(...args)=>{
+        const info=renderer.info.render,g=mesh.geometry,total=g.index?.count??g.attributes.position.count,
+          count=Math.min(total-g.drawRange.start,g.drawRange.count);
+        if(start&&start.attempt===focusAttempt&&valid(...args)&&count>0&&
+          info.calls===start.calls+1&&info.triangles===start.triangles+count/3&&
+          start.matrix.equals(mesh.matrixWorld)&&mesh.modelViewMatrix.equals(
+            new T.Matrix4().multiplyMatrices(focusAttempt.eye.matrixWorldInverse,start.matrix))){
+          focusAttempt.parts.set(mesh,{matrix:start.matrix,geometry:g,material:mesh.material,
+            start:g.drawRange.start,count:g.drawRange.count});
+        }
+        start=null;
+      };
+    }
     const sameRect=(a,b)=>!!a&&!!b&&['left','top','width','height'].every(k=>a[k]===b[k]);
     const hasPresented=q=>{
       const p=certified,gl=renderer.getContext?.(),info=renderer.info?.render,rect=canvas.getBoundingClientRect();
@@ -813,7 +891,11 @@
       if(!oldSize||oldSize[0]!==r.width||oldSize[1]!==r.height||oldSize[2]!==dpi){
         renderer.setPixelRatio(dpi);renderer.setSize(r.width,r.height,false);oldSize=[r.width,r.height,dpi];}
       const gl=renderer.getContext?.(),info=renderer.info?.render,before=info?.frame;
-      scene.updateMatrixWorld(true);renderer.render(scene,frame.camera);
+      scene.updateMatrixWorld(true);
+      const focusShot={eye:frame.camera,sequence:before+1,world:frame.camera.matrixWorld.clone(),
+        lens:frame.camera.projectionMatrix.clone(),parts:new Map()};
+      focusAttempt=focusShot;
+      try{renderer.render(scene,frame.camera);}finally{focusAttempt=null;}
       const after=renderer.info?.render;
       if(gl&&gl===renderer.getContext?.()&&gl.canvas===canvas&&gl.isContextLost?.()===false&&
         gl.drawingBufferWidth>1&&gl.drawingBufferHeight>1&&Number.isFinite(before)&&
@@ -822,7 +904,9 @@
         dpi===clamp(finite(root.devicePixelRatio,1),1,1.75)){
         ready=true;lastPrepared=frame;
         certified={left:r.left,top:r.top,width:r.width,height:r.height,setpoint:q.params.u1,solution:q,frame,
-          gl,sequence:after.frame,dpi,world:frame.camera.matrixWorld.clone(),lens:frame.camera.projectionMatrix.clone()};
+          gl,sequence:after.frame,dpi,world:frame.camera.matrixWorld.clone(),lens:frame.camera.projectionMatrix.clone(),
+          focusParts:after.frame===focusShot.sequence&&focusShot.world.equals(frame.camera.matrixWorld)&&
+            focusShot.lens.equals(frame.camera.projectionMatrix)?focusShot.parts:null};
       }
       // An ordinary omitted frame must not tear down the genuine 3D apparatus.
       // It simply cannot certify any physical contact or recording until a new frame.
@@ -849,6 +933,16 @@
       if(!['left','top','width','height'].every(k=>r[k]===certified[k])||r.width<30||r.height<30||
         x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
       selectorRay.setFromCamera({x:(x-r.left)*2/r.width-1,y:1-(y-r.top)*2/r.height},cameraNow());return r;
+    }
+    function pickCoilView(x,y,q){
+      if(!pointerRect(x,y,q)||!certified?.focusParts)return null;
+      const hit=selectorRay.intersectObject(apparatus.root,true).find(h=>{
+        for(let o=h.object;o;o=o.parent)if(!o.visible)return false;
+        const m=h.object.material;return h.object.isMesh&&h.object.layers.test(cameraNow().layers)&&
+          m?.visible&&!m.transparent&&m.depthWrite!==false;
+      }),mesh=hit?.object,p=certified.focusParts.get(mesh);
+      return p&&p.matrix.equals(mesh.matrixWorld)&&p.geometry===mesh.geometry&&p.material===mesh.material&&
+        p.start===mesh.geometry.drawRange.start&&p.count===mesh.geometry.drawRange.count?focusParts.get(mesh):null;
     }
     function pickPower(x,y,q){
       return pointerRect(x,y,q)?apparatus.pickPower(selectorRay,certified.frame):false;
@@ -881,7 +975,7 @@
       canvas.removeEventListener?.('webglcontextlost',lose);canvas.removeEventListener?.('webglcontextrestored',recover);
       apparatus.destroy();renderer.dispose?.();
     }
-    return Object.freeze({render,hasPresented,project,pickSelector,selectorCoords,pickTurnsGrip,pickPower,destroy});
+    return Object.freeze({render,hasPresented,project,pickSelector,selectorCoords,pickTurnsGrip,pickPower,pickCoilView,destroy});
   }
   return Object.freeze({create,buildApparatus,FRONT,DEFAULT});
 });

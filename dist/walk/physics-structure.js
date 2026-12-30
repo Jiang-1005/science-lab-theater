@@ -27,16 +27,52 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  // The plaza slab remains the visible floor at y=0. Keep this foundation below it.
  box(w,.11,d,0,-.064,0,stone,'buried floor foundation');
  box(w,low,depth,0,low/2,-Z+depth/2,clay,'rear ceramic wall with actual thickness');
- box(depth,low,d,-X+depth/2,low/2,0,clay,'west ceramic wall with actual thickness');
- box(depth,low,d,X-depth/2,low/2,0,clay,'east ceramic wall with actual thickness');
+ // The side wall cores keep their original inward faces; the existing
+ // front/rear wall returns occupy both corner thicknesses. Do not overlap
+ // their exposed, coplanar corner planes with another full-depth slab.
+ const palette=[M(0xd4b18f,.86),M(0xd9b695,.84),M(0xd2ae8c,.86),M(0xdcba98,.84)];
+ for(const s of [-1,1]){
+   const reveal=.036,bed=.007,face=reveal-bed,gap=.013,a=-Z+depth,b=Z-depth,
+     p0=a+.20,p1=b-.20,bottom=.26,top=low-.17,course=(top-bottom)/7;
+   const stock=(th,h,len,y,z,m,n)=>box(th,h,len,s*(X-th/2),y,z,m,n);
+   box(depth-reveal,low,b-a,s*(X-(depth+reveal)/2),low/2,0,clay,
+     (s<0?'west':'east')+' ceramic wall with actual thickness');
+   // The front footing's original 15 mm return closes the last part of
+   // the bottom edge. The other bands meet the real end-wall returns.
+   stock(reveal,.23,b-a-.015,.115,-.0075,stone,'side ceramic plinth seated on existing wall');
+   stock(reveal,bottom-.23,b-a,(bottom+.23)/2,0,clay,'side ceramic lower course return');
+   for(const z of [a+.10,b-.10])stock(reveal,low-bottom,.20,(low+bottom)/2,z,clay,'side ceramic corner pier');
+   stock(reveal,low-top,p1-p0,(low+top)/2,0,cap,'side ceramic head rebate');
+   // Only the real inset joints show the shallow dark backing. Positive
+   // ceramic stock has its inner plane seated on that backing.
+   box(bed,top-bottom,p1-p0,s*(X-reveal+bed/2),(top+bottom)/2,0,shade,'side recessed ceramic joint backing');
+   for(let j=0;j<7;j++){
+     const widths=j%2?[.5,1,1,1,1,1,1,.5]:[1,1,1,1,1,1,1];
+     const norm=widths.reduce((x,v)=>x+v,0);let start=p0;
+     for(let i=0;i<widths.length;i++){
+       const unit=(p1-p0)*widths[i]/norm,inset=((i+2*j)%5===0)?.004:0;
+       box(face-inset,course-gap,unit-gap,s*(X-(face+inset)/2),
+         bottom+(j+.5)*course,start+unit/2,palette[(i+2*j)%4],'side solid dry-set ceramic panel');
+       start+=unit;
+     }
+   }
+ }
+ // The left-front rainscreen backing stops 36 mm behind its outer
+ // tiles. Fill that original wall corner inside both exterior datums.
+ // A 2 mm construction return avoids coplanar clashes with the tiles,
+ // masonry footing and gable while retaining the original inner face.
+ box(depth-.002,low,.034,-X+(depth+.002)/2,low/2,Z-.019,clay,'closed left-front side corner return');
  for(const side of [-1,1]){
    const span=X-latch;
    if(side<0){
      // Closed rainscreen: real ceramic units over a recessed, solid return.
      // The outer ware ends on the original facade plane (nothing juts into the path).
      const reveal=.036,gap=.013,left=-X,right=-latch;
-     const palette=[M(0xd4b18f,.86),M(0xd9b695,.84),M(0xd2ae8c,.86),M(0xdcba98,.84)];
-     box(span,low,depth-reveal,(left+right)/2,low/2,Z-(depth+reveal)/2,shade,'solid recessed ceramic rainscreen backing');
+
+     // The exposed -X return is part of the side's ceramic corner,
+     // not the dark recessed joint facing the front panel field.
+     box(span,low,depth-reveal,(left+right)/2,low/2,Z-(depth+reveal)/2,
+       [shade,clay,shade,shade,shade,shade],'solid recessed ceramic rainscreen backing');
      const p0=left+.22,p1=right-.25,bottom=.26,top=low-.17;
      for(const x of [left+.107,right-.122])box(.206,top-bottom,reveal,x,(top+bottom)/2,Z-reveal/2,clay,'full-depth plain ceramic pier');
      for(const y of [.253,low-.152])box(span,.058,reveal,(left+right)/2,y,Z-reveal/2,cap,'ceramic course termination solid rebate');

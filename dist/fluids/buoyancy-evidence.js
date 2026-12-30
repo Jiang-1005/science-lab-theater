@@ -44,7 +44,7 @@
 
   function render(svg, q, options) {
     if (!svg || typeof svg.setAttribute !== 'function') return;
-    const W = widthFor(svg), reveal = !!options && options.showForces === true;
+    const W = widthFor(svg), reveal = !!options && options.showForces === true,roundShape=options?.shape==='round',shape=roundShape?'round':'rectangular';
     // Leave room for the station's drag hint on views that are both narrow
     // and short. Keep the 16 cm mark in place by using a smaller, equal scale
     // on both axes, not by compressing only the tank or changing its depth.
@@ -55,7 +55,7 @@
     const attrs = {
       viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'xMidYMid meet', role: 'img',
       'data-y-floor': floor, 'data-cm-scale': cm, 'data-state': ok ? q.mode : 'invalid',
-      'data-forces': ok && reveal
+      'data-forces': ok && reveal,'data-shape':ok?shape:'invalid'
     };
     for (const [name, value] of Object.entries(attrs)) svg.setAttribute(name, String(value));
     if (!ok) {
@@ -69,7 +69,9 @@
     const shift = Math.round((W - 370) * .23);
     const left = shift + 47, right = left + 12 * cm, center = (left + right) / 2;
     const wallTop = yAt(12), axis = left - 16;
-    const blockWidth = 4 * cm, blockHeight = 4 * cm, bx = center - blockWidth / 2;
+    // Same 96-facet equal-area cylinder as the original 3D donor. This is
+    // its side projection, not a wider rectangular volume.
+    const blockWidth = (roundShape?2*Math.sqrt(40/(96*Math.sin(2*Math.PI/96))):4) * cm, blockHeight = 4 * cm, bx = center - blockWidth / 2;
     const by = yAt(q.bottom + 4), base = yAt(q.bottom), surface = yAt(q.waterline);
     const wetTop = yAt(q.bottom + q.immersed), start = yAt(8);
     const inset = right + 15, end = W - 6 - shift, mid = (inset + end) / 2;
@@ -80,7 +82,7 @@
     const rise = q.waterline - 8;
     // The exact half preset (113/18 cm) differs from the 6.28 slider stop.
     const bottomLabel = q.bottom.toFixed(Math.abs(q.bottom - 113/18) < 1e-7 ? 3 : 2);
-    const description = '正侧测量。测力计读数 ' + newtons(q.tension) + ' 牛。' +
+    const description = (roundShape?'等体积圆柱正侧投影。':'正侧测量。')+'测力计读数 ' + newtons(q.tension) + ' 牛。' +
       '物块底面距槽底 ' + bottomLabel + ' 厘米，浸入 ' + distance(q.immersed) +
       ' 厘米。' + liquidName + '密度为 ' + density + ' 克每立方厘米。' +
       '液面距槽底 ' + distance(q.waterline) + ' 厘米，排液体积 ' + distance(q.volume) + ' 立方厘米。' +

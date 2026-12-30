@@ -55,7 +55,7 @@
     const selected=own(layerNames,chosen)?chosen:'none';
     const pair=comparison(q,notes),prediction=args.prediction==='yes'||args.prediction==='no';
     return {ok:true,q,selected,notes,pair,canCheck:!!pair,showFlow:args.showFlow!==false,
-      showLabels:args.showLabels!==false,showMethod:args.showMethod===true,
+      showLabels:args.showLabels!==false,showMethod:args.showMethod===true,...(args.replay===true?{replay:true}:{}),
       feedback:args.checked===true&&prediction?(pair?(args.prediction==='no'?'correct':'explain'):'pending'):null};
   }
   const colors={ink:'#2e5139',line:'#719168',air:'#f2f9ed',soft:'#dbecd0',upper:'#cae2ab',lower:'#d3e8b8',
@@ -223,7 +223,7 @@
   }
 
   const css='<style>'+
-    '.lse{min-width:0;color:#294c37;font-variant-numeric:tabular-nums}.lse p,.lse h3{margin:0;line-height:1.42}.lse h3{font-size:1rem}.lse-board{display:grid;gap:8px}.lse-board svg{display:block;width:100%;height:auto;max-width:560px;margin-inline:auto}.lse-live,.lse-log,.lse-reply{border:1px solid #cee1cf;border-radius:13px;padding:8px 10px;background:#fcfefa;min-width:0}.lse-live h3{margin-bottom:4px}.lse-live p,.lse-log p,.lse-reply,.lse-method{font-size:.83rem;overflow-wrap:anywhere}.lse-live strong{font-weight:770}.lse-value{font-size:1.3rem}.lse-caption{color:#49694e;margin-top:3px!important}.lse-log ol{list-style:none;margin:0;padding:0}.lse-log li{margin-top:5px;padding-top:5px;border-top:1px solid #dfebdf}.lse-log,.lse-reply{margin-top:8px}.lse-reply{background:#edf7ee;border-color:#c3dbc6}.lse-reply[data-leaf-feedback=pending]{background:#fff8eb;border-color:#ecd8b7}.lse-method{color:#45674e;margin-top:7px!important}.lse-method a{color:#286855}@media(min-width:850px){.lse-board{grid-template-columns:minmax(310px,1fr) minmax(0,1fr);align-items:center}}'+
+    '.lse{min-width:0;color:#294c37;font-variant-numeric:tabular-nums}.lse p,.lse h3{margin:0;line-height:1.42}.lse h3{font-size:1rem}.lse-board{display:grid;gap:8px}.lse-board svg{display:block;width:100%;height:auto;max-width:560px;margin-inline:auto}.lse-live,.lse-log,.lse-reply{border:1px solid #cee1cf;border-radius:13px;padding:8px 10px;background:#fcfefa;min-width:0}.lse-live h3{margin-bottom:4px}.lse-live p,.lse-log p,.lse-reply,.lse-method{font-size:.83rem;overflow-wrap:anywhere}.lse-live strong{font-weight:770}.lse-value{font-size:1.3rem}.lse-caption{color:#49694e;margin-top:3px!important}.lse-log ol{list-style:none;margin:0;padding:0}.lse-log li{margin-top:5px;padding-top:5px;border-top:1px solid #dfebdf}.lse-replay{font:inherit;font-weight:700;color:#285d42;border:1px solid #bcd0bd;border-radius:6px;padding:0 6px;min-height:32px;background:#edf5ed;cursor:pointer}.lse-replay:focus-visible{outline:2px solid #286855;outline-offset:2px}.lse-replay:disabled{opacity:.55;cursor:default}.lse-log,.lse-reply{margin-top:8px}.lse-reply{background:#edf7ee;border-color:#c3dbc6}.lse-reply[data-leaf-feedback=pending]{background:#fff8eb;border-color:#ecd8b7}.lse-method{color:#45674e;margin-top:7px!important}.lse-method a{color:#286855}@media(min-width:850px){.lse-board{grid-template-columns:minmax(310px,1fr) minmax(0,1fr);align-items:center}}'+
     '</style>';
   const finiteDecimal=s=>typeof s==='string'&&s.length<=160&&/^\d+(?:\.\d+)?$/u.test(s);
   function reading(value,raw){
@@ -276,9 +276,10 @@
   function journal(m){
     return '<h3>手记 <small>· 只显示实际留存</small></h3>'+
       (m.notes.length?'<ol>'+m.notes.map((q,i)=>{
-        const same=aligned(q,m.q);
-        return '<li data-leaf-record="'+(i+1)+'" data-same="'+same+'" data-section="'+esc(q.meta.section)+'" data-aperture="'+esc(q.meta.aperture)+
-          '" data-humidity="'+esc(q.meta.humidity)+'" data-flux="'+esc(q.flux.exact)+'"><p><strong>第 '+(i+1)+' 笔</strong> · 剖位 '+esc(reading(q.section,q.meta.section))+
+        const same=aligned(q,m.q),n=i+1,
+          lead=m.replay?'<button type="button" class="lse-replay" data-leaf-replay="'+n+'" title="只恢复模型参数">恢复第 '+n+' 笔条件</button>':'<strong>第 '+n+' 笔</strong>';
+        return '<li data-leaf-record="'+n+'" data-same="'+same+'" data-section="'+esc(q.meta.section)+'" data-aperture="'+esc(q.meta.aperture)+
+          '" data-humidity="'+esc(q.meta.humidity)+'" data-flux="'+esc(q.flux.exact)+'"><p>'+lead+' · 剖位 '+esc(reading(q.section,q.meta.section))+
           ' · 开度 '+esc(opening(q))+' · 湿度 '+esc(humidity(q))+'</p><p>相对通量 '+esc(fluxReading(q.flux))+
           (same?'':' · 另一剖位或开度，不并入本轮')+'</p></li>';
       }).join('')+'</ol>':'<p class="lse-caption">先测再存。固定剖位与非零开度，改变湿度，最后观察 100% 湿度。</p>');

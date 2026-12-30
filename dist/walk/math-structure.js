@@ -3,6 +3,44 @@ function build(T,parent,{w=9,d=6.2}={}){
  const root=new T.Group();root.name='Mathematics pavilion | cast geometric arcade';parent.add(root);
  const S=T.MeshStandardMaterial,M=(color,r=.82,me=0)=>new S({color,roughness:r,metalness:me});
  const wall=M(0xc8c5b8),archtones=[M(0xd6d1c1),M(0xccc9bb),M(0xd2cbb9)],foot=M(0xaba89a),liner=M(0xaba799),roof=M(0x90968e,.69),soffit=M(0xb5b3a4),edge=M(0x717d76,.64,.18),bronze=M(0x8b7554,.52,.44),glass=new S({color:0xb8ccc3,transparent:true,opacity:.30,roughness:.25,depthWrite:false,side:T.FrontSide});
+ // A shared fine-aggregate finish for the existing cast concrete only.
+ // Neither the moulded voussoir joints nor the real masonry profile are printed.
+ // Periodic mineral variation is resolved at one physical scale on every face.
+ const mineralSurfaces=new Set([wall,liner,...archtones]),grainSize=128,grainSpan=1.28;
+ // The roof closure reuses the original warm tone but has no UVs. Keep its
+ // exact original untextured material instead of inheriting the facade map.
+ const untexturedFoldClosure=archtones[0].clone();
+ const grainColor=new Uint8Array(grainSize*grainSize*4),grainRough=new Uint8Array(grainColor.length);
+ function grainHash(x,y,k){
+  let n=Math.imul(x+137,374761393)^Math.imul(y+191,668265263)^Math.imul(k+17,1442695041);
+  n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;
+ }
+ function grainNoise(u,v,k){
+  const x=u*k,y=v*k,i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,fx=a*a*(3-2*a),fy=b*b*(3-2*b);
+  const h=(c,d)=>grainHash((c%k+k)%k,(d%k+k)%k,k);
+  return (h(i,j)*(1-fx)+h(i+1,j)*fx)*(1-fy)+(h(i,j+1)*(1-fx)+h(i+1,j+1)*fx)*fy;
+ }
+ let grainMean=0;
+ for(let j=0;j<grainSize;j++)for(let i=0;i<grainSize;i++){
+  const u=i/grainSize,v=j/grainSize,k=(j*grainSize+i)*4,coarse=grainNoise(u,v,3)-.5,
+   mid=grainNoise(u,v,11)-.5,fine=grainNoise(u,v,37)-.5,pore=grainHash(i,j,91)-.5,
+   tone=Math.max(206,Math.min(255,Math.round(237+22*coarse+15*mid+8*fine+7*pore))),
+   rough=Math.max(0,Math.min(255,Math.round(209+10*coarse+14*mid+14*pore)));
+  grainColor.set([tone,tone,tone,255],k);grainRough.set([rough,rough,rough,255],k);
+  grainMean+=Math.pow((tone/255+.055)/1.055,2.4);
+ }
+ grainMean/=grainSize*grainSize;
+ function mineralMap(data,space,name){
+  const tx=new T.DataTexture(data,grainSize,grainSize,T.RGBAFormat);tx.name=name;tx.colorSpace=space;
+  tx.wrapS=tx.wrapT=T.RepeatWrapping;tx.generateMipmaps=true;tx.minFilter=T.LinearMipmapLinearFilter;
+  tx.magFilter=T.LinearFilter;tx.anisotropy=2;tx.needsUpdate=true;return tx;
+ }
+ const surfaceColor=mineralMap(grainColor,T.SRGBColorSpace,'Math | periodic fine cast concrete mineral finish');
+ const surfaceRough=mineralMap(grainRough,T.NoColorSpace,'Math | fine cast concrete microroughness');
+ for(const m of mineralSurfaces){
+  // Maintain the original material's mean diffuse reflectance and tone.
+  m.color.multiplyScalar(1/grainMean);m.map=surfaceColor;m.roughness=1;m.roughnessMap=surfaceRough;
+ }
  const X=w/2,Z=d/2,D=.25,wallH=3.96,doorHalf=1.1,doorHeight=2.55;
  const L=2.735,R=Math.min(4.10,X-.32),Sill=.75,Head=2.44;
  const put=(g,m,n,x=0,y=0,z=0)=>{const o=new T.Mesh(g,m);o.name=n;o.position.set(x,y,z);o.castShadow=!m.transparent;o.receiveShadow=true;root.add(o);return o;};
@@ -130,7 +168,22 @@ function build(T,parent,{w=9,d=6.2}={}){
  folded.setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));folded.setIndex(idx);
  const solidFold=folded.toNonIndexed();folded.dispose();solidFold.computeVertexNormals();
  for(const q of surfaces)solidFold.addGroup(q.start,q.count,q.material);
- put(solidFold,[soffit,edge,archtones[0]],'solid skew fold closure band | continuous raked solid');
+ put(solidFold,[soffit,edge,untexturedFoldClosure],'solid skew fold closure band | continuous raked solid');
+ // Use actual local metres, not 0..1 per individual wall block. The
+ // campus static merger preserves these UVs with the original vertices.
+ for(const o of root.children){
+  if(!o.isMesh||!mineralSurfaces.has(o.material))continue;
+  o.updateMatrix();const geo=o.geometry,p=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv,
+   point=new T.Vector3(),normal=new T.Vector3(),normalMatrix=new T.Matrix3().getNormalMatrix(o.matrix);
+  for(let i=0;i<p.count;i++){
+   point.fromBufferAttribute(p,i).applyMatrix4(o.matrix);normal.fromBufferAttribute(n,i).applyNormalMatrix(normalMatrix);
+   const x=Math.abs(normal.x),y=Math.abs(normal.y),z=Math.abs(normal.z);
+   if(z>=x&&z>=y)uv.setXY(i,point.x/grainSpan,point.y/grainSpan);
+   else if(x>=y)uv.setXY(i,point.z/grainSpan,point.y/grainSpan);
+   else uv.setXY(i,point.x/grainSpan,point.z/grainSpan);
+  }
+  uv.needsUpdate=true;
+ }
  return {root,footprint:{w,d},door:{x:0,z:Z,width:2.2,height:2.55},
   arch:{pieces:sections,clearSpan:half*2,spring,crown:spring+rise,front,rear},
   exhibitSight:{x:0,z:-.65},aperture:{minX:L,maxX:R,minY:Sill,maxY:Head,z:Z}};

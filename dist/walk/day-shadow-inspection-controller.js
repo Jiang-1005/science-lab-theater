@@ -184,6 +184,25 @@
    }
    return consume(e);
   }
+  // Last measured contact is part of the same physical adjustment. Keep
+  // its projection/threshold and exact owner/receipt; a terminal sideways
+  // sweep cannot also move the camera.
+  function rodSample(dx,dy,ending=false){
+   const {dx:ux,dy:uy,norm}=held.travel,along=dx*ux+dy*uy,across=dx*uy-dy*ux;
+   if(!held.moved&&Math.abs(across)>Math.max(SLACK*Math.sqrt(norm),1.7*Math.abs(along))){
+    if(ending)return true;
+    // A sideways sweep on brass still orbits rather than nudging its height.
+    delete held.travel;return false;
+   }
+   if(!held.moved&&Math.abs(along)<2.75*Math.sqrt(norm))return true;
+   held.moved=true;
+   const range=r.session?.controls?.rodCm,goal=clamp(Math.round(held.startHeight+along/norm),range.min,range.max);
+   if(goal!==held.subject.params.rodCm){
+    if(!raw().adjustRod(goal)){drop(true);return true;}
+    held.subject=r.session.getState();
+   }
+   return true;
+  }
   function pointerMove(e){
    if(!inspector.active())return retired===e?.pointerId?consume(e):false;
    if(owner!==raw()||!allowed(scope())){cancel();return consume(e);}
@@ -202,20 +221,7 @@
    let dx=e.clientX-held.x,dy=e.clientY-held.y;
    if(held.travel){
     if(!ownsTravel()){drop(true);return consume(e);}
-    const {dx:ux,dy:uy,norm}=held.travel,along=dx*ux+dy*uy,across=dx*uy-dy*ux;
-    if(!held.moved&&Math.abs(across)>Math.max(SLACK*Math.sqrt(norm),1.7*Math.abs(along))){
-     // A sideways sweep on brass still orbits rather than nudging its height.
-     delete held.travel;
-    }else{
-     if(!held.moved&&Math.abs(along)<2.75*Math.sqrt(norm))return consume(e);
-     held.moved=true;
-     const range=r.session?.controls?.rodCm,goal=clamp(Math.round(held.startHeight+along/norm),range.min,range.max);
-     if(goal!==held.subject.params.rodCm){
-      if(!raw().adjustRod(goal)){drop(true);return consume(e);}
-      held.subject=r.session.getState();
-     }
-     return consume(e);
-    }
+    if(rodSample(dx,dy))return consume(e);
    }
    if(!held.moved){
     const len=Math.hypot(dx,dy);
@@ -230,6 +236,14 @@
    if(!Number.isInteger(e?.pointerId))return inspector.active()?consume(e):false;
    if(held?.id===e?.pointerId){
     if(held.time!==null&&Number.isFinite(e.timeStamp)&&e.timeStamp<held.time)return consume(e);
+    // Pointerup can carry the last real movement even if no pointermove
+    // arrives at that location. The existing captured rod lease (not a new
+    // target, record or orbit) is the sole owner of this final sample.
+    if(e.type==='pointerup'&&held.full&&held.travel&&e.isPrimary===true&&e.button===0&&e.buttons===0&&
+       e.pointerType===held.type&&Number.isFinite(e.timeStamp)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+       viewport.hasPointerCapture?.(held.id)&&inspector.active()&&inspector.interactive()&&owner===raw()&&allowed(scope())&&ownsTravel()){
+     rodSample(e.clientX-held.x,e.clientY-held.y,true);
+    }
     drop(e.type==='lostpointercapture');return consume(e);
    }
    if(retired===e?.pointerId){if(e.type!=='lostpointercapture')retired=null;return consume(e);}

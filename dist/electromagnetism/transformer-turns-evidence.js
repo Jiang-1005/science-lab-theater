@@ -42,15 +42,26 @@
     if(raw?.record&&raw.ok!==true)return null;
     return read(raw?.record??raw);
   }
-  function comparisonModel(observed,raw){
+  function comparisonModel(observed,raw,sourceRecords,comparisonIndices){
     if(raw?.ok!==true||!Object.hasOwn(stateNames,raw.kind))return null;
     const ref=asRecord(raw.reference),cur=asRecord(raw.current);
     if(!ref||!cur)return null;
     let start=-1,end=-1;
-    // A later replicated setting is still a later observation. The same single row cannot count twice.
-    for(let i=observed.length-1;i>=0&&end<0;i--){
-      if(observed[i].key!==cur.key)continue;
-      for(let j=i-1;j>=0;j--)if(observed[j].key===ref.key){start=j;end=i;break;}
+    // The explicitly chosen historical row must be exactly the stored snapshot,
+    // even if a different later row used identical settings. Existing adjacent
+    // comparison callers still use their original matching semantics.
+    if(comparisonIndices!==null&&comparisonIndices!==undefined){
+      if(!Array.isArray(comparisonIndices)||comparisonIndices.length!==2||sourceRecords.length!==observed.length)return null;
+      [start,end]=comparisonIndices;
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>=sourceRecords.length||
+        (sourceRecords[start]?.record??sourceRecords[start])!==raw.reference||
+        (sourceRecords[end]?.record??sourceRecords[end])!==raw.current||observed[start].key!==ref.key||observed[end].key!==cur.key)return null;
+    }else{
+      // A later replicated setting is still a later observation. The same single row cannot count twice.
+      for(let i=observed.length-1;i>=0&&end<0;i--){
+        if(observed[i].key!==cur.key)continue;
+        for(let j=i-1;j>=0;j--)if(observed[j].key===ref.key){start=j;end=i;break;}
+      }
     }
     if(start<0||end<0)return null;
     const one=(code)=>raw.changed?.length===1&&raw.changed[0]===code&&raw.variable===code;
@@ -78,8 +89,8 @@
   function model(args={}){
     const v=read(args?.solution);
     if(!v)return {ok:false};
-    const records=Array.isArray(args.records)?args.records.map(asRecord).filter(Boolean):[];
-    return {ok:true,...v,records,comparison:comparisonModel(records,args.comparison)};
+    const sourceRecords=Array.isArray(args.records)?args.records:[],records=sourceRecords.map(asRecord).filter(Boolean);
+    return {ok:true,...v,records,comparison:comparisonModel(records,args.comparison,sourceRecords,args.comparisonIndices)};
   }
   const round=n=>Number(n.toFixed(3));
   const gradient=(id,stops,x='0%',y='100%')=>'<linearGradient id="'+id+'" x1="0%" y1="0%" x2="'+x+'" y2="'+y+'">'+stops.map(

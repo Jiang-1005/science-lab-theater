@@ -43,7 +43,8 @@
 </section>
 <section class="trace" id="friction-journal" hidden aria-labelledby="friction-journal-title">
   <div class="trace-title"><h2 id="friction-journal-title">匀速读数对照</h2><button type="button" id="friction-clear">清空</button></div>
-  <p class="comparison" id="friction-comparison"></p>
+  <p class="comparison" id="friction-comparison" role="status" aria-live="polite" aria-atomic="true"></p>
+  <label id="friction-compare-options" class="comparison-pick" hidden>也可选已有对照 <select id="friction-compare-reference" aria-describedby="friction-comparison" disabled></select></label>
   <div class="table-wrap"><table><thead><tr><th scope="col">台面</th><th scope="col">总质量</th><th scope="col">压力</th><th scope="col">测力计均值</th><th scope="col">速度均值</th><th scope="col">采样时间段</th></tr></thead><tbody id="friction-records"></tbody></table></div>
 </section>
 </section>

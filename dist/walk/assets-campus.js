@@ -253,9 +253,41 @@ function build(T,scene,{mountLens=null}={}){
  }
 
  box(root,95,.23,95,0,-.155,0,'grass');
- // Keep the actual courtyard slab's draw witness through static batching.
- let scienceFloor=box(root,61,.16,61,0,-.08,0,'ivory');
- for(let i=-29;i<=29;i+=2){box(root,.016,.008,60,i,.003,0,'seam');box(root,60,.008,.016,0,.004,i,'seam');}
+ // The chemistry and information halls each close one flush interior
+ // rectangle with their own material-bearing slab. Keep the courtyard's
+ // original 61 m corners, underside datum and walking plane; no upper skins.
+ // The matching binary returns meet Float32 world triangles beneath walls.
+ const wetHalfZ=Math.ceil((6.8/2-.27)*128)/128,wetHalfX=Math.ceil((9.4/2-.27)*128)/128;
+ const wetFloor=g.ScienceChemistryStructure?{minX:22-wetHalfZ,maxX:22+wetHalfZ,minZ:-5-wetHalfX,maxZ:-5+wetHalfX}:null;
+ const infoHalfZ=Math.ceil((6.1/2-.24)*128)/128,infoHalfX=Math.ceil((10.8/2-.24)*128)/128;
+ const infoFloor=g.ScienceInformationStructure&&g.ScienceInformationDoor&&g.ScienceLiveSensorStage&&g.SampleFreshnessCore?
+   {minX:-infoHalfX,maxX:infoHalfX,minZ:23-infoHalfZ,maxZ:23+infoHalfZ}:null;
+ const floorCuts=[wetFloor,infoFloor].filter(Boolean);
+ let scienceFloor;
+ if(floorCuts.length){
+   const outer=new T.Shape();
+   outer.moveTo(-30.5,-30.5);outer.lineTo(30.5,-30.5);outer.lineTo(30.5,30.5);outer.lineTo(-30.5,30.5);outer.closePath();
+   for(const {minX,maxX,minZ,maxZ} of floorCuts){
+     const cut=new T.Path();
+     cut.moveTo(minX,-minZ);cut.lineTo(maxX,-minZ);cut.lineTo(maxX,-maxZ);cut.lineTo(minX,-maxZ);cut.closePath();outer.holes.push(cut);
+   }
+   const g0=new T.ExtrudeGeometry(outer,{depth:.16,bevelEnabled:false,curveSegments:1});
+   g0.rotateX(-Math.PI/2);scienceFloor=mesh(root,g0,'ivory',0,-.16,0);
+ }else scienceFloor=box(root,61,.16,61,0,-.08,0,'ivory');
+ // These two fixed rectangles are disjoint in X and Z. Each original
+ // street joint can cross at most one; terminate it at that actual edge.
+ // Outside geometry and y values, including doorway approaches, stay put.
+ function seamRun(lo,hi,clip,emit){
+   if(!clip){emit(-30,30);return;}
+   emit(-30,lo);emit(hi,30);
+ }
+ for(let i=-29;i<=29;i+=2){
+   const vertical=floorCuts.find(q=>i>=q.minX&&i<=q.maxX),horizontal=floorCuts.find(q=>i>=q.minZ&&i<=q.maxZ);
+   seamRun(vertical?.minZ,vertical?.maxZ,vertical,
+     (a,b)=>box(root,.016,.008,b-a,i,.003,(a+b)/2,'seam'));
+   seamRun(horizontal?.minX,horizontal?.maxX,horizontal,
+     (a,b)=>box(root,b-a,.008,.016,(a+b)/2,.004,i,'seam'));
+ }
  for(const x of [-29.6,29.6])for(const z of [-27,-21,-15,-9,-3,3,9,15,21,27])tree(x,z,Math.abs(z));
  for(const z of [-29.6,29.6])for(const x of [-25,-20,-15,-10,10,15,20,25])tree(x,z,Math.abs(x));
  const fountain=group(root,0,0,0);fountain.name='Central plaza | annular stone water basin around the original armillary';
@@ -399,6 +431,40 @@ function build(T,scene,{mountLens=null}={}){
  for(let i=0;i<waterUV.count;i++)waterUV.setXY(i,waterPos.getX(i)/1.36,waterPos.getZ(i)/1.36);
  waterUV.needsUpdate=true;liquid.castShadow=false;
  collision(0,0,5.8,5.8);
+ // One small local timber atlas for the actual garden-seat slats.
+ // The long faces follow the physical x axis; cut ends use their own
+ // cross-grain band. No external photographs, geometry or extra draws.
+ const woodW=256,woodH=128,woodTexels=new Uint8Array(woodW*woodH*4);
+ function woodNoise(u,v,nx,ny,s){
+  const x=u*nx,y=v*ny,i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,
+   a=fx*fx*(3-2*fx),b=fy*fy*(3-2*fy),
+   h=(c,d)=>seedGrain((c%nx+nx)%nx,(d%ny+ny)%ny,s);
+  return (h(i,j)*(1-a)+h(i+1,j)*a)*(1-b)+(h(i,j+1)*(1-a)+h(i+1,j+1)*a)*b-.5;
+ }
+ let woodMean=0;
+ for(let j=0;j<woodH;j++)for(let i=0;i<woodW;i++){
+  const u=i/(woodW-1);let tone;
+  if(j<96){
+   const v=Math.min(j,93)/93,
+    warp=v+.038*woodNoise(u,v,3,6,91)+.012*woodNoise(u,v,9,11,92),
+    rings=.68*woodNoise(u,warp,2,13,93)+.24*woodNoise(u,warp,5,31,94)+.08*woodNoise(u,warp,11,68,95),
+    fibres=woodNoise(u,warp,32,93,96);
+   tone=233+88*rings+12*fibres+8*woodNoise(u,v,2,5,97);
+  }else{
+   const v=Math.max(0,(j-99)/28),r=Math.hypot((u+.22)*.96,(v-.61)*.53),
+    growth=Math.sin(2*Math.PI*(11*r+.14*woodNoise(u,v,5,4,98)));
+   tone=233+15*growth+11*woodNoise(u,v,61,19,99);
+  }
+  const k=(j*woodW+i)*4,l=Math.round(Math.max(196,Math.min(255,tone)));
+  woodTexels.set([l,l,l,255],k);woodMean+=Math.pow((l/255+.055)/1.055,2.4);
+ }
+ woodMean/=woodW*woodH;
+ const gardenWoodAtlas=basinTexture(woodTexels,woodW,woodH,{srgb:true,repeat:false});
+ gardenWoodAtlas.name='Garden seats | native longitudinal and end grain';gardenWoodAtlas.anisotropy=2;
+ function seatWoodFinish(material){
+  if(!material.map){material.color.multiplyScalar(1/woodMean);material.map=gardenWoodAtlas;}
+  return material;
+ }
  for(const [x,z] of [[-11,-11],[11,-11],[-11,11],[11,11]]){
   // Each island faces the centre aisle. Its local front is +Z, within the
   // old 4.4 x 2.4 m rectangle. Leave a drainage gap between coping and steel.
@@ -483,7 +549,9 @@ function build(T,scene,{mountLens=null}={}){
   collision(x,z,4.4,2.4);
   // Timber runs across two folded steel trestles. Top of both rails is
   // exactly the underside of the seat at 405 mm. Rear stile leans 1 in 6.
-  const rake=-Math.atan(1/6),timber=m.gardenWood||mat('gardenWood',0xba7542,.64);
+  const rake=-Math.atan(1/6),
+   timber=seatWoodFinish(m.gardenWood||mat('gardenWood',0xba7542,.64)),
+   paleTimber=seatWoodFinish(m.gardenCedar||(m.gardenCedar=m.cedar.clone()));
   for(const k of [-1.02,1.02]){
    const path=new T.Shape();
    path.moveTo(-.66,0);path.lineTo(-.713,0);path.lineTo(-.75,.352);
@@ -502,7 +570,22 @@ function build(T,scene,{mountLens=null}={}){
    p.lineTo(-d,-h+r);p.quadraticCurveTo(-d,-h,-d+r,-h);
    const board=new T.ExtrudeGeometry(p,{depth:2.6,curveSegments:2,bevelEnabled:false});
    board.rotateY(Math.PI/2);board.translate(-1.3,0,0);
-   mesh(island,board,index%3===1?'cedar':timber,0,y,q).rotation.x=tilt;
+   const pp=board.attributes.position,nn=board.attributes.normal,tt=board.attributes.uv,
+    offset=.045+.32*seedGrain(Math.round(x*7)+index*31,Math.round(z*7+y*1000),109),
+    flip=seedGrain(Math.round(x*11)+index,Math.round(z*13+y*1000),110)>.5;
+   for(let i=0;i<pp.count;i++){
+    // Grain direction is the original 2.6m timber axis before tilting.
+    // Rounded perimeter shares one continuous cross-section projection.
+    if(Math.abs(nn.getX(i))>.9){
+     tt.setXY(i,.025+.95*(pp.getZ(i)/width+.5),.795+.175*(pp.getY(i)/thickness+.5));
+    }else{
+     const s=pp.getX(i)/2.6+.5,u=flip?1-s:s,
+      transverse=(pp.getZ(i)+.52*pp.getY(i))/(width+.52*thickness)+.5;
+     tt.setXY(i,.025+.95*u,offset+.32*transverse);
+    }
+   }
+   tt.needsUpdate=true;
+   mesh(island,board,index%3===1?paleTimber:timber,0,y,q).rotation.x=tilt;
   }
   for(let j=0;j<5;j++)plank(.428,.719+.103*j,.091,.046,0,j);
   for(let j=0;j<3;j++){

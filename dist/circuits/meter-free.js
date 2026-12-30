@@ -23,6 +23,7 @@
   let book=C.initial({params:C.defaults,wires:[]}), wires=[], selected=null,powered=false,volts=3,resistance=10,internal=.2,reveal=false,scene=null,parkedScene=null,contextEpoch=0,view='orbit',camera={...START};
   let solution=book.solution, needsWires=true, lastSummary='',frame=0,pointer=null,dirty=false,records=[];
   let paintedBoard=null,meterReturn=null,pageActive=true,dialPresented=false;
+  let rangeEpoch=0,rangeButtons=[];
   const meterView=v=>v==='meter-A'||v==='meter-V';
   const meterName=v=>v==='meter-A'?'电流表':'电压表';
   function number(v,u,digits=4){
@@ -68,23 +69,95 @@
       return '电压表有读数，但还不是电阻两端的电压。看两根表笔落在哪两个节点。';
     return '还有电表没有用于测量这个电阻。先断开开关再调整接线。';
   }
+  // Move one existing virtual lead between the two ranges of the same
+  // instrument. Do not delete/reappend it (that shifts every jacket color).
+  const rangeAlternate=Object.freeze({A06:'A3',A3:'A06',V3:'V15',V15:'V3'});
+  const rangeCaption=Object.freeze({A06:'0.6 A',A3:'3 A',V3:'3 V',V15:'15 V'});
+  function rangeOffer(index){
+    const pair=wires[index],stored=book.wires[index];
+    if(!pair||!stored||pair[0]!==stored[0]||pair[1]!==stored[1])return null;
+    const slots=pair.map((k,i)=>Object.hasOwn(rangeAlternate,k)?i:-1).filter(i=>i>=0);
+    if(slots.length!==1)return null;
+    const side=slots[0],from=pair[side],to=rangeAlternate[from],peer=pair[1-side];
+    const occurrences=port=>wires.reduce((count,wire)=>count+wire.filter(x=>x===port).length,0);
+    if(occurrences(from)!==1||occurrences(to)!==0)return null;
+    const instrument=load(from[0]);
+    // No shortcut on ambiguous, floating, bypassed or incorrectly placed
+    // instruments. Teachers may still use the original manual wiring paths.
+    if(!instrument.wired||!instrument.connected||!instrument.correctPlacement||instrument.floating||instrument.bypassed)return null;
+    return {index,side,from,to,peer};
+  }
+  const sameRange=(a,b)=>!!a&&!!b&&a.index===b.index&&a.side===b.side&&a.from===b.from&&a.to===b.to&&a.peer===b.peer;
+  const rangeReady=offer=>!!offer&&!powered&&!book.closed&&!dirty&&!selected&&pageActive&&!document.hidden&&sameRange(offer,rangeOffer(offer.index));
+  function moveRange(offer,button){
+    if(!rangeReady(offer)||pointer||document.hasFocus?.()===false||!id('wires-details').open||
+       !id('wire-list').contains(button)||button.disabled)return;
+    const next=wires.map(pair=>[...pair]);next[offer.index][offer.side]=offer.to;
+    const result=C.setWires(book,next);
+    if(!adopt(result)){say('wiring-feedback',result.message??'未改变量程。');updatePanel();return;}
+    // The solver still computes the different finite meter resistances. This
+    // action remains off and does not reveal readings or write observations.
+    reveal=false;needsWires=true;
+    say('wiring-feedback','已将同一根线改接到 '+ports[offer.to]+'；另一端及线色不变，开关仍断开。');
+    updatePanel();queue();
+    const row=id('wire-list').children[offer.index];
+    (row?.querySelector('button[data-meter-range]')||row?.querySelector('button[data-meter-remove]'))?.focus();
+  }
+  function rangeButton(offer){
+    const button=document.createElement('button');button.type='button';button.className='meter-change-range';
+    button.dataset.meterRange=String(offer.index);button.textContent='改接 '+rangeCaption[offer.to];
+    button.setAttribute('aria-label','将 '+ports[offer.from]+' 这根导线改接到 '+ports[offer.to]+'，另一端 '+ports[offer.peer]+' 保留');
+    let press=null,key=null;
+    const token=()=>({owner:book,epoch:rangeEpoch,view,scene,ready:rangeReady(offer)&&!pointer&&!button.disabled&&id('wires-details').open});
+    const matches=(a,b)=>!!a&&a.ready&&b.ready&&a.owner===b.owner&&a.epoch===b.epoch&&a.view===b.view&&a.scene===b.scene;
+    const clean=e=>!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+    const retire=()=>{if(press)press.valid=false;if(key)key.valid=false;};
+    button.addEventListener('pointerdown',e=>{
+      key=null;press={...token(),id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,ended:false,
+        valid:e.isPrimary===true&&e.button===0&&e.buttons===1&&Number.isFinite(e.timeStamp)&&clean(e)};
+    });
+    button.addEventListener('pointerup',e=>{
+      if(!press)return;
+      press.ended=press.id===e.pointerId&&press.kind===e.pointerType&&e.isPrimary===true&&e.button===0&&e.buttons===0&&
+        Number.isFinite(e.timeStamp)&&e.timeStamp>=press.stamp&&clean(e)&&button.contains(document.elementFromPoint?.(e.clientX,e.clientY));
+    });
+    button.addEventListener('pointercancel',retire);button.addEventListener('blur',retire);
+    button.addEventListener('pointerleave',()=>{if(!press?.ended)retire();});
+    button.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;press=null;key={...token(),valid:!e.repeat&&clean(e)};if(!key.valid)e.preventDefault();});
+    button.addEventListener('keyup',e=>{if(e.key==='Enter'||e.key===' '){const old=key;setTimeout(()=>{if(key===old)key=null;},0);}});
+    button.addEventListener('click',e=>{
+      const current=token(),p=press,k=key,physical=(e.detail??0)>0||!!e.pointerType;
+      press=key=null;
+      if(!current.ready||!clean(e)||(e.detail??0)>1||
+         (physical&&(!p?.valid||!p.ended||!matches(p,current)))||
+         (!physical&&k&&(!k.valid||!matches(k,current)))||
+         (!physical&&p&&(!p.valid||!p.ended||!matches(p,current))))return;
+      moveRange(offer,button);
+    });
+    rangeButtons.push({offer,button});return button;
+  }
   function wireList(){
     if(!needsWires)return;needsWires=false;
-    const list=id('wire-list');list.replaceChildren();
+    const list=id('wire-list');list.replaceChildren();rangeButtons=[];
     wires.forEach(([a,b],i)=>{
       const li=document.createElement('li'),label=document.createElement('span'),button=document.createElement('button');
       label.textContent=ports[a]+' ↔ '+ports[b];label.style.borderInlineStart='3px solid '+colours[i%colours.length];label.style.paddingInlineStart='.32rem';
-      button.type='button';button.textContent='拆这根';button.disabled=powered;
+      button.type='button';button.dataset.meterRemove=String(i);button.textContent='拆这根';button.disabled=powered;
       button.setAttribute('aria-label','拆除 '+label.textContent);
       button.addEventListener('click',()=>{
         if(powered)return;
         pointerStop();
         wires.splice(i,1);needsWires=true;selected=null;say('wiring-feedback','已拆除 '+label.textContent+'。');
         commit();
-        const next=id('wire-list').querySelectorAll('button');
+        const next=id('wire-list').querySelectorAll('button[data-meter-remove]');
         (next[Math.min(i,next.length-1)]||id('wires-details').querySelector('summary'))?.focus();
       });
-      li.append(label,button);list.append(li);
+      const offer=rangeOffer(i);
+      if(offer){
+        const actions=document.createElement('span');actions.className='meter-wire-actions';
+        actions.append(button,rangeButton(offer));li.append(label,actions);
+      }else li.append(label,button);
+      list.append(li);
     });
   }
   function dialCheck(d,k){
@@ -118,7 +191,7 @@
     const canReveal=book.energized&&!hazard()&&['A','V'].some(k=>load(k).status==='reading');
     const signal=powered+'|'+reveal+'|'+JSON.stringify(solution.devices);
     for(const b of btns){b.setAttribute('aria-pressed',String(b.dataset.port===selected));b.setAttribute('aria-disabled',String(powered));}
-    wireList();say('wire-count',String(wires.length));
+    rangeEpoch++;wireList();for(const {offer,button} of rangeButtons)button.disabled=!rangeReady(offer);say('wire-count',String(wires.length));
     id('clear').disabled=powered||!wires.length;id('undo').disabled=powered||!wires.length;id('unselect').disabled=!selected;
     for(const [,k] of params)id(k).disabled=powered;
     id('custom-apply').disabled=id('custom-reset').disabled=powered;id('switch').disabled=!powered&&dirty;
@@ -274,16 +347,17 @@
     id('knob').setAttribute('aria-pressed',String(actualView==='knob'));
     if(!scene&&(focus===id('orbit')||focus===id('view-reset')||focus===id('knob')||focus===id('scope')))viewport.focus?.({preventScroll:true});
     id('angle').dataset.notice=String(!scene&&view==='orbit');
-    say('stage-note',scene?(meterView(view)?meterName(view)+'原实体表盘；再按查看另一表或返回原视角。':view==='knob'?'断电后转旋钮，顺时针增大电动势；也可输入精确参数。':view==='top'?'点两个接线柱连线':'点两个接线柱连线 · 拖空白转视角'):'设备使用俯视接线板，仍可做实验');
+    say('stage-note',scene?(meterView(view)?meterName(view)+'原实体表盘；再按查看另一表或返回原视角。':view==='knob'?'断电后转旋钮，顺时针增大电动势；也可输入精确参数。':view==='top'?'点两端，或从裸接线柱拖接':'点两端，或从裸接线柱拖接 · 拖空白转视角'):'设备使用俯视接线板，仍可做实验');
     const a=O.angles(camera);
     say('angle',scene?(meterView(view)?'等待表盘画面':view==='knob'?'电源旋钮近看':view==='top'?'固定俯视':Math.round(a.azimuth)%360+'° · 俯仰 '+Math.round(a.elevation)+'°'):view==='orbit'?'暂用 2D 俯视':'2D 俯视');
     retireShiftedPointer();
     if(scene){
       const rect=boardRect();
       try{
-        const shown=scene.render({wires,selected,result:solution,camera,view,powered,energized:book.energized,trip:book.trip,state:book,showResults:reveal,volts,resistance,internal});
+        const shown=scene.render({wires,selected:pointer?.wireDrag&&pointer.moving?pointer.port:selected,result:solution,camera,view,wireProof:wireMode(),powered,energized:book.energized,trip:book.trip,state:book,showResults:reveal,volts,resistance,internal});
         // The stage itself checks the actual native knob projection/receipt.
         dialPresented=pageActive&&!document.hidden&&document.hasFocus?.()!==false;
+        if(pointer?.wireDrag&&!scene.wireCurrent?.(book,view,camera))stopWire();
         if(!meterView(view)||shown===true){
           paintedBoard={owner:scene,rect,view,book};
           if(meterView(view)){
@@ -300,7 +374,7 @@
     if(!selected)return;
     selected=null;say('wiring-feedback','已取消选中。');updatePanel();
   }
-  function viewTo(v,reset=false){if(view!==v||reset)cancelHalfLead();else pointerStop();if(meterView(v)||meterView(view))paintedBoard=null;if(!meterView(v))meterReturn=null;view=v;queue();}
+  function viewTo(v,reset=false){rangeEpoch++;if(view!==v||reset)cancelHalfLead();else pointerStop();if(meterView(v)||meterView(view))paintedBoard=null;if(!meterView(v))meterReturn=null;view=v;queue();}
   function meterScope(){
     if(!scene)return;
     if(view==='meter-V'){
@@ -312,7 +386,86 @@
     // and camera. No recomputed Home pose when the teacher finishes reading.
     meterReturn={view,camera:{...camera}};viewTo('meter-A');
   }
+  const wireMode=()=>!!scene&&pageActive&&!document.hidden&&document.hasFocus?.()!==false&&
+    !powered&&!book.closed&&!dirty&&!selected&&(view==='top'||view==='orbit');
+  function wireOwner(e,d){
+    return e.pointerId===d.id&&e.pointerType===d.kind&&Number.isFinite(e.timeStamp)&&e.timeStamp>=d.stamp;
+  }
+  function wirePacket(e,d,terminal){
+    const sample=(s,end)=>!!s&&s.pointerId===d.id&&s.pointerType===d.kind&&s.isPrimary===true&&
+      Number.isFinite(s.pointerId)&&[s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)&&
+      !s.ctrlKey&&!s.altKey&&!s.metaKey&&!s.shiftKey&&
+      (end?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===0||s.button===-1));
+    if(!wireOwner(e,d)||!sample(e,terminal))return null;
+    let batch;try{batch=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+    if(!Array.isArray(batch))return null;
+    let previous=d.stamp;
+    for(const v of batch){
+      const end=terminal&&v?.button===0&&v.buttons===0&&v.timeStamp===e.timeStamp&&v.clientX===e.clientX&&v.clientY===e.clientY;
+      if(!sample(v,end)||v.timeStamp<previous||v.timeStamp>e.timeStamp)return null;
+      previous=v.timeStamp;
+    }
+    return [...batch,e];
+  }
+  function currentWire(d){
+    return !!d&&wireMode()&&pointer===d&&book===d.lease&&scene===d.owner&&camera===d.pose&&view===d.eye&&
+      paintedBoard?.book===book&&paintedBoard.view===view&&currentPointer(d)&&
+      viewport.hasPointerCapture?.(d.id)===true&&document.activeElement===viewport&&!!scene.wireCurrent?.(book,view,camera);
+  }
+  function wireTravel(e,d,terminal=false){
+    if(!wireOwner(e,d)){if(e.pointerId===d.id&&(!Number.isFinite(e.timeStamp)||e.timeStamp>=d.stamp))stopWire();return null;}
+    const batch=wirePacket(e,d,terminal);
+    if(!currentWire(d)||!batch){pointerStop();return null;}
+    const distance=Math.max(d.travel,...batch.map(v=>Math.hypot(v.clientX-d.origin[0],v.clientY-d.origin[1])));
+    d.stamp=e.timeStamp;d.travel=distance;
+    if(!d.moving&&distance>=7){d.moving=true;say('wiring-feedback','拖到另一接线柱松开；空处取消。');if(!terminal)queue();}
+    e.preventDefault();
+    return d;
+  }
+  function connectWire(d,target){
+    if(!isPort(target)||target===d.port||wires.some(([a,b])=>a===d.port&&b===target||b===d.port&&a===target)||wires.length>=12){
+      say('wiring-feedback',wires.length>=12?'最多放 12 根导线。':'未接线，另选一个尚未连接的端子。');queue();return;
+    }
+    if(pointer||!wireMode()||book!==d.lease||scene!==d.owner||camera!==d.pose||view!==d.eye)return;
+    const next=C.setWires(book,[...wires,[d.port,target]]);
+    if(!next.ok){say('wiring-feedback',next.message??'未改变接线。');queue();return;}
+    const prior=book,owner=scene,rect=boardRect(),paint=s=>owner.render({wires:s.wires,selected:null,result:s.solution,camera,view,wireProof:true,powered:false,energized:false,trip:s.trip,state:s,showResults:false,volts:s.params.volts,resistance:s.params.resistance,internal:s.params.internal});
+    let shown=false;
+    try{paint(next.state);shown=!pointer&&scene===owner&&book===prior&&wireMode()&&sameRect(rect,boardRect())&&owner.wiringPresented?.(next.state,view,camera,wires.length)===true;}catch(_){}
+    if(!shown){
+      try{if(scene===owner)paint(prior);}catch(_){}
+      paintedBoard=null;dialPresented=false;queue();say('wiring-feedback','新导线画面未确认，原接线保留。');return;
+    }
+    if(!adopt(next)){try{paint(prior);}catch(_){}paintedBoard=null;dialPresented=false;queue();return;}
+    paintedBoard={owner,rect,view,book};reveal=false;needsWires=true;
+    say('wiring-feedback','已连接 '+ports[d.port]+' 与 '+ports[target]+'，开关仍断开。');updatePanel();queue();
+  }
+  function stopWire(e){
+    const d=pointer;if(!d?.wireDrag)return;
+    if(e){
+      if(e.pointerId!==d.id||Number.isFinite(e.timeStamp)&&e.timeStamp<d.stamp)return;
+      if(e.pointerType&&e.pointerType!==d.kind){stopWire();return;}
+      if(e.type==='lostpointercapture'&&viewport.hasPointerCapture?.(d.id))return;
+    }
+    let complete=false,target=null,oldTap=false;
+    if(e?.type==='pointerup'&&wireTravel(e,d,true)===d&&pointer===d){
+      complete=true;
+      if(d.moving)target=scene.wiringContact?.(book,view,camera,e.clientX,e.clientY);
+      else if(Math.hypot(e.clientX-d.origin[0],e.clientY-d.origin[1])<7){
+        const end=scene.pick?.(e.clientX,e.clientY);oldTap=!end||end===d.port;
+      }
+    }
+    if(pointer!==d)return;
+    pointer=null;viewport.classList.remove('active');
+    try{if(viewport.hasPointerCapture?.(d.id))viewport.releasePointerCapture(d.id);}catch(_){}
+    if(complete&&oldTap){wire(d.port);return;}
+    if(complete&&d.moving&&target){connectWire(d,target);return;}
+    if(d.moving)say('wiring-feedback','未接线。');queue();
+  }
   function pointerStart(e){
+    if(pointer?.wireDrag){
+      if(Number.isFinite(e.timeStamp)&&e.timeStamp>=pointer.stamp)stopWire();return;
+    }
     if(pointer?.dial||pointer?.control){
       const d=pointer;
       // A newly reported second touch or a primary-contact mouse chord
@@ -333,12 +486,19 @@
     const control=physical&&(powered||!dirty)?owner.pickControl?.(book,view,camera,e.clientX,e.clientY):null;
     const clean=physical&&!control&&!powered&&!dirty&&!selected;
     const dial=clean?owner.gripKnob?.(book,view,camera,e.clientX,e.clientY):null;
+    const wireIntent=wireMode()&&!!port;
+    const wireStart=wireIntent&&owner?.wiringContact?.(book,view,camera,e.clientX,e.clientY,true)===port;
+    if(wireStart&&(!['mouse','touch','pen'].includes(e.pointerType)||e.button!==0||e.buttons!==1||e.isPrimary!==true||
+      ![e.pointerId,e.timeStamp,e.clientX,e.clientY].every(Number.isFinite)||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey))return;
     if(!control&&!dial&&!port&&(!owner||view!=='orbit'))return;
     pointer={id:e.pointerId,port,owner,rect,origin:[e.clientX,e.clientY],last:[e.clientX,e.clientY],moving:false};
+    if(wireIntent&&!wireStart)pointer.blockWireDrag=true;
+    if(wireStart)Object.assign(pointer,{wireDrag:true,lease:book,stamp:e.timeStamp,kind:e.pointerType,eye:view,pose:camera,travel:0});
     if(dial)Object.assign(pointer,{dial,initialE:C.recordedConditions(book).volts,
       raw:volts,seed:volts,lease:book,stamp:e.timeStamp,kind:e.pointerType});
     if(control)Object.assign(pointer,{control,lease:book,stamp:e.timeStamp,kind:e.pointerType,travel:0});
     try{viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);}catch(_){if(dial||control){pointerStop();return;}}
+    if(wireStart&&(!currentWire(pointer)||!wirePacket(e,pointer,false))){stopWire();return;}
     // The existing dial and physical I/O press have one captured contact.
     if((dial||control)&&(!viewport.hasPointerCapture?.(e.pointerId)||document.activeElement!==viewport||!dialPresented||
        document.hasFocus?.()===false||book!==pointer.lease||scene!==owner)){pointerStop();return;}
@@ -393,18 +553,21 @@
     return hit?.receipt===d.control.receipt&&hit.on===d.control.on?hit.on:null;
   }
   function pointerMove(e){
+    if(pointer?.wireDrag){if(pointer.id===e.pointerId)wireTravel(e,pointer);else if(e.buttons>0&&e.timeStamp>=pointer.stamp)stopWire();return;}
     if(pointer?.id!==e.pointerId)return;
     if(pointer.dial){moveDial(e,pointer);return;}
     if(pointer.control){moveControl(e,pointer);return;}
     if(!currentPointer(pointer)){pointerStop();return;}
     const p=[e.clientX,e.clientY],o=pointer.origin;
     if(!pointer.moving){if(Math.hypot(p[0]-o[0],p[1]-o[1])<7)return;pointer.moving=true;}
+    if(pointer.blockWireDrag){pointer.last=p;e.preventDefault();return;}
     if(scene&&view==='orbit'){
       viewport.classList.add('active');camera=turn(camera,(p[0]-pointer.last[0])*.5,(pointer.last[1]-p[1])*.35);queue();
     }
     pointer.last=p;e.preventDefault();
   }
   function pointerStop(e){
+    if(pointer?.wireDrag){stopWire(e);return;}
     if((e&&pointer?.id!==e.pointerId)||!pointer)return;
     let requested=null;
     if((pointer.dial||pointer.control)&&e){
@@ -453,14 +616,24 @@
   id('view-reset').addEventListener('click',()=>{camera={...START};viewTo('orbit',true);});
   id('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await experiment.requestFullscreen();}catch(_){say('wiring-feedback','当前浏览器不允许页面全屏。');}});
   id('exit-full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
-  document.addEventListener('fullscreenchange',()=>{cancelHalfLead();id('exit-full').hidden=!document.fullscreenElement;queue();});
+  document.addEventListener('fullscreenchange',()=>{rangeEpoch++;cancelHalfLead();id('exit-full').hidden=!document.fullscreenElement;queue();});
   viewport.addEventListener('pointerdown',pointerStart);viewport.addEventListener('pointermove',pointerMove);
   for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,pointerStop);
-  window.addEventListener('blur',()=>{dialPresented=false;scene?.revokeControl?.();pointerStop();});
-  window.addEventListener('focus',()=>{dialPresented=false;scene?.revokeControl?.();queue();});
-  window.addEventListener('pagehide',()=>{pageActive=false;dialPresented=false;scene?.revokeControl?.();if(pointer?.dial||pointer?.control)pointerStop();});
-  window.addEventListener('pageshow',()=>{pageActive=true;dialPresented=false;scene?.revokeControl?.();if(pointer?.dial||pointer?.control)pointerStop();queue();});
-  document.addEventListener('visibilitychange',()=>{dialPresented=false;scene?.revokeControl?.();if(document.hidden&&(pointer?.dial||pointer?.control))pointerStop();if(!document.hidden)queue();});
+  id('wires-details').addEventListener('toggle',()=>{rangeEpoch++;});
+  document.addEventListener('pointerdown',e=>{rangeEpoch++;if(pointer?.wireDrag&&e.pointerId!==pointer.id&&e.timeStamp>=pointer.stamp)stopWire();},true);
+  window.addEventListener('blur',()=>{rangeEpoch++;dialPresented=false;scene?.revokeControl?.();pointerStop();});
+  window.addEventListener('focus',()=>{rangeEpoch++;dialPresented=false;scene?.revokeControl?.();queue();});
+  window.addEventListener('pagehide',()=>{rangeEpoch++;pageActive=false;dialPresented=false;scene?.revokeControl?.();if(pointer?.dial||pointer?.control||pointer?.wireDrag)pointerStop();});
+  window.addEventListener('pageshow',()=>{rangeEpoch++;pageActive=true;dialPresented=false;scene?.revokeControl?.();if(pointer?.dial||pointer?.control||pointer?.wireDrag)pointerStop();queue();});
+  document.addEventListener('visibilitychange',()=>{rangeEpoch++;dialPresented=false;scene?.revokeControl?.();if(document.hidden&&(pointer?.dial||pointer?.control||pointer?.wireDrag))pointerStop();if(!document.hidden)queue();});
+  window.addEventListener('scroll',()=>{
+    if(pointer?.wireDrag)stopWire();
+    if(!wireMode())return;
+    // A page scroll moves the canvas without resizing it. Repaint at the
+    // new client position before accepting a fresh drag on a bare terminal.
+    const prev=paintedBoard?.rect,now=boardRect();
+    if(prev&&now&&(prev[2]!==now[2]||prev[3]!==now[3]))queue();
+  },true);
   viewport.addEventListener('blur',()=>pointerStop());
   viewport.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&(selected||pointer)){pointerStop();selected=null;say('wiring-feedback','已取消选中。');updatePanel();queue();e.preventDefault();return;}
@@ -472,7 +645,7 @@
   });
   viewport.addEventListener('wheel',e=>{if(document.activeElement!==viewport||!scene||view!=='orbit'||e.ctrlKey)return;e.preventDefault();pointerStop();camera=Z.magnify(camera,Math.exp(-Math.max(-180,Math.min(180,e.deltaY))*.002));queue();},{passive:false});
   canvas.addEventListener('webglcontextlost',e=>{
-    e.preventDefault();contextEpoch++;pointerStop();paintedBoard=null;
+    e.preventDefault();rangeEpoch++;contextEpoch++;pointerStop();paintedBoard=null;
     if(scene)parkedScene=scene;
     scene=null;queue();
   });
@@ -480,9 +653,9 @@
     const ticket=contextEpoch;
     requestAnimationFrame(()=>{
       if(ticket!==contextEpoch||!parkedScene)return;
-      pointerStop();scene=parkedScene;parkedScene=null;queue();
+      rangeEpoch++;pointerStop();scene=parkedScene;parkedScene=null;queue();
     });
   });
-  new ResizeObserver(()=>{retireShiftedPointer();queue();}).observe(viewport);
+  new ResizeObserver(()=>{rangeEpoch++;if(pointer?.wireDrag)stopWire();retireShiftedPointer();queue();}).observe(viewport);
   updatePanel();queue();
 })();

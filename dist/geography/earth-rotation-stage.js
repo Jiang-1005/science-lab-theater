@@ -17,6 +17,14 @@
     b:{label:'B',light:'#ede9f4',accent:'#63527d',body:'#8f79a6'}
   };
   const frontText={front:'当前可见',nearby:'近邻测点',back:'位于背面',limb:'视角边缘',offscreen:'超出画面'};
+  // A camera-side note and the signed solar altitude describe different things.
+  // Keep the visible note concise; retain its full original meaning in the card data.
+  const compactSide={front:'可见',nearby:'近邻',back:'背面',limb:'边缘',offscreen:'画外'};
+  function solarInk(angle){
+    if(!Number.isFinite(angle))return '—';
+    if(Math.abs(angle)>0&&Math.abs(angle)<.05)return angle>0?'略高于0°':'略低于0°';
+    return (angle>0?'+':'')+angle.toFixed(1)+'°';
+  }
   function jitter(x,y,s){
     const v=Math.imul(x+s,0x45d9f3b)^Math.imul(y+s,0x7f4a7c15),z=Math.imul(v^(v>>>14),0x119de1f3);
     return ((z^(z>>>15))>>>0)/4294967296;
@@ -399,6 +407,27 @@
       if(sign<0){cap.rotation.x=PI;rim.rotation.x=PI;}
     }
     ends.userData.axis=[0,1,0];
+    // A direction cue only in the north-polar hand-dial view. The Core
+    // advances its positive Y-axis rotation by 15 degrees per reference
+    // hour (eastward); the fixed cue is not a moving site or a light ray.
+    // Keep it outside the globe itself, on the side away from the Sun.
+    const spinCue=group(earth,'north-eastward-direction-cue'),spinCueRadius=4.64,
+      spinCueStart=155*PI/180,spinCueEnd=202*PI/180,spinInk=flat('#286b91',{depthWrite:false});
+    class SpinCuePath extends T.Curve{
+      getPoint(t,out=new T.Vector3()){
+        const a=spinCueStart+(spinCueEnd-spinCueStart)*t;
+        return out.set(spinCueRadius*Math.cos(a),0,-spinCueRadius*Math.sin(a));
+      }
+    }
+    const spinPath=new SpinCuePath(),spinStroke=mesh(spinCue,keep(new T.TubeGeometry(spinPath,32,.052,8,false)),spinInk,0,0,0),
+      spinTip=mesh(spinCue,keep(new T.ConeGeometry(.105,.25,16)),spinInk,0,0,0),
+      spinTangent=new T.Vector3(-Math.sin(spinCueEnd),0,-Math.cos(spinCueEnd));
+    spinStroke.name='north-eastward-direction-arc';spinTip.name='north-eastward-direction-tip';
+    spinTip.position.copy(spinPath.getPoint(1)).addScaledVector(spinTangent,.125);
+    spinTip.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),spinTangent);
+    spinCue.userData={annotationOnly:true,positiveRotationAxis:[0,1,0],northViewOnly:true,notTrajectory:true,notLightRay:true};
+    spinCue.renderOrder=-2;spinCue.visible=false;
+    const spinCueBounds=new T.Box3().setFromObject(spinCue,true),spinCuePoint=new T.Vector3();
     function curve(p,n,pts,c,o={}){
       const opacity=o.opacity??.30;
       // The optional graticule is a printed geographic reference, not a
@@ -501,25 +530,40 @@
       let pickedLetter;const pickedInk=()=>pickedLetter||(pickedLetter=mini(s.label,s.accent,s.light));
       const minicard=psprite(captions,'marker-label-'+id,letter);
       const plaque=image(505,183),card=psprite(captions,'place-caption-'+id,plaque);
-      let textKey=null,plateKey=null;
-      function renderLabel(q,clockText,status,placing){
-        const base=q.localClock+'|'+status+'|'+(placing?'place':'clock'),k=base+'|'+clockText;
-        if(k===textKey)return;
-        textKey=k;
-        const pic=plaque.image,c=pic.getContext('2d'),w=pic.width,h=pic.height,whole=plateKey!==base;
+      let clockKey=null,altitudeKey=null,plateKey=null;
+      function renderLabel(clockText,altitudeText,status,placing){
+        const base=status+'|'+(placing?'place':'clock');
+        const whole=plateKey!==base,clockChanged=clockKey!==clockText,altitudeChanged=altitudeKey!==altitudeText;
+        if(!whole&&!clockChanged&&!altitudeChanged)return;
+        const pic=plaque.image,c=pic.getContext('2d'),w=pic.width,h=pic.height;
         if(whole){
           plateKey=base;
           c.fillStyle='#f8f9ed';c.fillRect(1,1,w-2,h-2);c.strokeStyle=s.accent;c.lineWidth=5;c.strokeRect(3,3,w-6,h-6);
           c.fillStyle=placing?s.accent:s.light;c.fillRect(9,9,124,h-18);
-          write(c,s.label,71,h*(placing?.4:.53),placing?75:91,placing?s.light:s.accent,105,mono);
-          if(placing)write(c,'布点中',71,h*.80,26,s.light,115);
-        }else{
-          // An extra subsecond update must not redraw or darken the
-          // antialiased frame, identity block or visibility inscription.
-          c.fillStyle='#f8f9ed';c.fillRect(139,8,350,104);
+          const identity=placing?s.light:s.accent;
+          write(c,s.label,71,placing?47:57,placing?70:82,identity,105,mono);
+          // Two real, separately named channels in one original card: visibility
+          // follows the eye, while solar altitude follows the solved Sun/site.
+          if(placing){
+            write(c,'布点中',71,107,30,identity,115);
+            write(c,compactSide[status],71,149,38,identity,115);
+          }else{
+            write(c,compactSide[status],71,139,46,identity,115);
+          }
+          write(c,'太阳高度',218,139,36,'#526d6f',140);
         }
-        write(c,clockText,319,h*.375,63,'#2d5158',307,mono);
-        if(whole)write(c,frontText[status],320,h*.754,41,status==='back'||status==='offscreen'?'#7e626b':'#466d6e',303);
+        if(whole||clockChanged){
+          clockKey=clockText;
+          // Subsecond updates cannot repaint the camera note or the solar ink.
+          if(!whole){c.fillStyle='#f8f9ed';c.fillRect(139,10,350,101);}
+          write(c,clockText,319,58,63,'#2d5158',307,mono);
+        }
+        if(whole||altitudeChanged){
+          altitudeKey=altitudeText;
+          // A change of latitude can change height without changing the clock.
+          if(!whole){c.fillStyle='#f8f9ed';c.fillRect(296,113,193,55);}
+          write(c,altitudeText,393,139,44,'#2d5158',187);
+        }
         plaque.needsUpdate=true;
       }
       return {pin,cap,minicard,letter,nearbyLetter,pickedInk,card,renderLabel,normal:new T.Vector3(),side:'limb',inFrame:false};
@@ -703,8 +747,10 @@
         it.minicard.material.map=o.movingSite===id?it.pickedInk():pair?it.nearbyLetter:it.letter;
         it.minicard.userData.nearbyPair=pair;
         const point=current.groups[id],clockText=root.EarthRotationEvidence?.localDisplay?.(point)?.text??point.localClock;
-        it.card.userData={place:id,viewSide:it.side,note:frontText[notice],localClock:point.localClock,displayLocalClock:clockText};
-        it.renderLabel(point,clockText,notice,o.movingSite===id);
+        const altitudeText=solarInk(point.solarAltitude);
+        it.card.userData={place:id,viewSide:it.side,note:frontText[notice],localClock:point.localClock,displayLocalClock:clockText,
+          solarAltitude:point.solarAltitude,displaySolarAltitude:altitudeText};
+        it.renderLabel(clockText,altitudeText,notice,o.movingSite===id);
       }
       if(same){B.pin.visible=false;A.minicard.visible=false;B.minicard.visible=false;}
       both.visible=same;
@@ -768,6 +814,25 @@
       for(const {card} of [A,B]){
         pos.set((card===A.card?-col:col)*unit,dock*unit,-10).applyMatrix4(cam.matrixWorld);
         card.position.copy(pos);card.scale.set(cardW*unit,cardH*unit,1);
+      }
+      // Let every original measurement mark and both clock cards win.
+      // Reuse their already placed screen reserves, not a new layout
+      // constraint. Any ambiguity or crop hides the entire optional arrow.
+      spinCue.visible=false;
+      if(view==='top'&&!o.movingSite){
+        let lx=Infinity,rx=-Infinity,by=Infinity,ty=-Infinity;
+        for(const x of [spinCueBounds.min.x,spinCueBounds.max.x])
+          for(const y of [spinCueBounds.min.y,spinCueBounds.max.y])
+            for(const z of [spinCueBounds.min.z,spinCueBounds.max.z]){
+              spinCuePoint.set(x,y,z).project(cam);
+              lx=Math.min(lx,spinCuePoint.x*w/2);rx=Math.max(rx,spinCuePoint.x*w/2);
+              by=Math.min(by,spinCuePoint.y*h/2);ty=Math.max(ty,spinCuePoint.y*h/2);
+            }
+        const ex=(rx+lx)/2,ey=(ty+by)/2,dx=(rx-lx)/2+2,dy=(ty-by)/2+2,
+          clear=b=>Math.abs(b.x-ex)>b.dx+dx+1||Math.abs(b.y-ey)>b.dy+dy+1;
+        spinCue.visible=[lx,rx,by,ty].every(Number.isFinite)&&ex-dx>=-w/2+2&&ex+dx<=w/2-2&&
+          ey-dy>=-h/2+2&&ey+dy<=h/2-2&&reserved.every(clear)&&
+          [-col,col].every(x=>clear({x,y:dock,dx:cardW/2,dy:cardH/2}));
       }
       collar.quaternion.copy(cam.quaternion);
       // The small sun is explicitly a direction marker. When the graphic

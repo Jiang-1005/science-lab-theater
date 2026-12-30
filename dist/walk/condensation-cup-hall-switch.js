@@ -6,7 +6,7 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
  if(!mount?.verify()||!room||!host?.append||!doc?.createElement||typeof scope!=='function'||typeof capture!=='function'||!parameters?.create||!nearAPI?.create||!recordsAPI?.create)return null;
  const logic=parameters.create(core);if(!logic)return null;let parameterState=logic.initial,intent=null,recordCache=null,recordRevoked=null;const records=recordsAPI.create();
  const toggle=doc.createElement('button');toggle.id='condensation-cup-switch';toggle.type='button';toggle.className='condensation-cup-switch';toggle.hidden=true;toggle.disabled=true;host.append(toggle);
- let cold=false,paintedCold=false,pending=false,retired=false,receipt=null,paintedNear=null,finderIntent=null;
+ let cold=false,paintedCold=false,pending=false,retired=false,receipt=null,paintedNear=null,finderIntent=null,directoryResume=null;
  const parameterPanel=parameters.build({doc,host,logic,onAction:parameterAction});if(!parameterPanel){toggle.remove();return null;}
  const near=nearAPI.create({T,mount,camera,region,document:doc,host,parameters:parameterPanel.panel,
    canUse:()=>frameReady(),sectionReveal:()=>changeSectionReveal(),changed:()=>{pending=true;receipt=null;intent=null;paint();},focusRoot:focus,onLayoutRestore});
@@ -34,6 +34,51 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
   finderIntent={...s,old,solution,world:s.camera.matrixWorld.clone(),lens:s.camera.projectionMatrix.clone()};return true;
  }
  function cancelFinder(){const active=!!finderIntent;finderIntent=null;return active;}
+ // Browsing is not a new lesson selection. A one-shot continuation owns no
+ // control or record authority of its own; it must take the original old-world
+ // receipt and finder route, then complete a real new cold-world draw.
+ function sameDirectoryResume(b,s,after=false){
+  return !!b&&!!s&&!retired&&doc.hasFocus?.()!==false&&scope(b.phase==='browse'||b.phase==='closing')&&
+   room.session?.getState()===b.old&&room.stage?.view()?.solution===b.solution&&parameterState===b.parameters&&mount.verify()&&!near.active&&
+   s.scene===b.scene&&s.renderer===b.renderer&&s.camera===b.camera&&s.gl===b.gl&&s.layout===b.layout&&s.frame===b.frame+(after?1:0)&&
+   s.camera.matrixWorld.equals(b.world)&&s.camera.projectionMatrix.equals(b.lens);
+ }
+ function releaseDirectoryDraw(b){
+  const release=b?.release;if(!release)return false;b.release=null;return release();
+ }
+ function cancelDirectoryResume(){
+  const b=directoryResume;directoryResume=null;if(!b)return false;
+  releaseDirectoryDraw(b);if(b.phase==='finder')cancelFinder();if(b.phase==='cold'&&cold)suspend();return true;
+ }
+ function openDirectory(){
+  const s=capture(),old=room.session?.getState(),solution=room.stage?.view()?.solution;
+  const b=!retired&&!near.active&&!near.held&&frameReady()&&doc.hasFocus?.()!==false&&s&&solution&&solution.paramsExact?.depth===old.depthExact?
+   {...s,old,solution,parameters:parameterState,world:s.camera.matrixWorld.clone(),lens:s.camera.projectionMatrix.clone(),phase:'browse'}:null;
+  suspend();if(b)directoryResume=b;return !!b;
+ }
+ function markDirectoryCancel(){
+  const b=directoryResume;if(!b||b.phase!=='browse'||!sameDirectoryResume(b,capture())){cancelDirectoryResume();return false;}
+  b.phase='closing';return true;
+ }
+ function closeDirectoryCancel(){
+  const b=directoryResume;if(!b||b.phase!=='closing'||!local()||!sameDirectoryResume(b,capture())){cancelDirectoryResume();return false;}
+  b.phase='old';return true;
+ }
+ function directoryDismissed(){if(directoryResume?.phase==='browse')cancelDirectoryResume();}
+ function armDirectoryDraw(t){
+  const b=directoryResume;if(!b||!['old','finder','cold'].includes(b.phase))return;
+  if(b.prepared||!sameDirectoryResume(b,capture())||t.cold!==(b.phase==='cold')||!t.local||t.old!==b.old){cancelDirectoryResume();return;}
+  b.prepared=t;b.ended=0;b.ok=true;
+  b.release=borrow(t.scene,'onAfterRender',(original,self,args)=>{
+   const v=Reflect.apply(original,self,args),s=capture();
+   if(directoryResume!==b||self!==t.scene||args[0]!==t.renderer||args[1]!==t.scene||args[2]!==t.camera||!sameDirectoryResume(b,s,true)||!(s.triangles>0))b.ok=false;
+   b.ended++;return v;
+  });
+  if(!b.release)cancelDirectoryResume();
+ }
+ function finishDirectoryDraw(b,t,s){
+  return !!b&&directoryResume===b&&b.prepared===t&&b.ended===1&&b.ok&&sameDirectoryResume(b,s,true)&&releaseDirectoryDraw(b);
+ }
  function controlVisible(v){const c=room.controls;if(c&&c.element.hidden===v){if(v){const state=room.session.getState();c.update({...state,inspectView:state.view==='front'?'original':state.view});}c.setVisible(v);}}
  function matches(t){const s=capture();return !!t&&!!s&&s.scene===t.scene&&s.renderer===t.renderer&&s.camera===t.camera&&s.gl===t.gl&&s.layout===t.layout&&s.frame===t.frame&&
    s.camera.matrixWorld.equals(t.world)&&s.camera.projectionMatrix.equals(t.lens)&&room.session.getState()===t.old;}
@@ -193,12 +238,13 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
  }
  function suspend(){
   if(retired)return false;
+  const b=directoryResume;directoryResume=null;releaseDirectoryDraw(b);
   closeRecordDraw();cancelFinder();receipt=null;intent=null;recordCache=null;recordRevoked=null;near.cancel();if(near.active)near.end(false);
   if(cold){mount.hide();cold=false;pending=true;controlVisible(false);retireInput?.();}
   paint();return true;
  }
  function request(){
-  cancelFinder();if(retired||!local())return false;
+  cancelDirectoryResume();cancelFinder();if(retired||!local())return false;
   if(cold){suspend();focus?.();return true;}
   if(!ready()||!mount.show(parameters.params(parameterState.q),{revealed:parameterState.revealed}))return false;
   if(!currentModel(parameterState)){mount.hide();return false;}
@@ -207,6 +253,8 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
  toggle.addEventListener('click',request);
  function sync(){
   if(retired)return;
+  const b=directoryResume;
+  if(b&&(!sameDirectoryResume(b,capture())||b.phase==='finder'&&finderIntent!==b.finder||b.phase==='cold'!==cold))cancelDirectoryResume();
   if(finderIntent&&!sameFinder(finderIntent,capture()))cancelFinder();
   if(cold&&(!local()||!currentModel(parameterState)||!capture())){suspend();return;}
   if(cold||pending)controlVisible(false);
@@ -218,17 +266,19 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
   s.camera.updateMatrixWorld(true);
   const v=local(),isCold=cold&&mount.active;
   const t={scene:s.scene,renderer:s.renderer,camera:s.camera,gl:s.gl,layout:s.layout,frame:s.frame,cold:isCold,local:v,old:room.session?.getState(),parameters:isCold?parameterState:null,near:isCold?near.version:null,sectionEvidence:isCold&&near.section?near.preparedSectionEvidence:null,focusEvidence:isCold&&focused()?near.preparedFocusEvidence:null,evidence:isCold?pairFrame(s):null,world:s.camera.matrixWorld.clone(),lens:s.camera.projectionMatrix.clone()};
-  armRecordDraw(t);return t;
+  armRecordDraw(t);armDirectoryDraw(t);return t;
  }
  function present(t){
   if(retired){closeRecordDraw();return false;}
-  const f=finderIntent;cancelFinder();
-  const s=capture(),submitted=recordSubmitted(t,s);if(t?.evidence&&!submitted)t={...t,evidence:null};if(!t||!s||s.scene!==t.scene||s.renderer!==t.renderer||s.camera!==t.camera||s.gl!==t.gl||s.layout!==t.layout||s.frame<=t.frame||!(s.triangles>0)||!s.camera.matrixWorld.equals(t.world)||!s.camera.projectionMatrix.equals(t.lens)){
-   receipt=null;paint();return false;
+  let f=finderIntent;const b=directoryResume;cancelFinder();
+  const s=capture(),resumeOK=finishDirectoryDraw(b,t,s);
+  if(b&&!resumeOK){if(b.phase==='finder')f=null;cancelDirectoryResume();}
+  const submitted=recordSubmitted(t,s);if(t?.evidence&&!submitted)t={...t,evidence:null};if(!t||!s||s.scene!==t.scene||s.renderer!==t.renderer||s.camera!==t.camera||s.gl!==t.gl||s.layout!==t.layout||s.frame<=t.frame||!(s.triangles>0)||!s.camera.matrixWorld.equals(t.world)||!s.camera.projectionMatrix.equals(t.lens)){
+   if(b&&resumeOK)cancelDirectoryResume();receipt=null;paint();return false;
   }
   // A renderer may submit a different world after an external lease breaks.
   // Only the exact prepared mode owns a receipt. Stale old actions stay locked.
-  if(t.cold!==cold||t.cold&&(t.near!==near.version||t.parameters!==parameterState||!currentModel(parameterState))){receipt=null;paint();return false;}
+  if(t.cold!==cold||t.cold&&(t.near!==near.version||t.parameters!==parameterState||!currentModel(parameterState))){if(b&&resumeOK)cancelDirectoryResume();receipt=null;paint();return false;}
   if(t.cold&&near.section){const v=near.sectionEvidence(),d=t.sectionEvidence;
    if(!d||!v||v.part!==d.part||v.id!==d.id||v.macro!==d.macro||v.surface!==d.surface||v.glass!==d.glass||v.liquid!==d.liquid||v.bead!==d.bead||v.wet!==d.wet)t={...t,sectionEvidence:null};}
   if(t.cold&&focused()){const v=near.focusEvidence(t.focusEvidence);if(s.frame!==t.frame+1||!near.sameFocusEvidence(t.focusEvidence,v))t={...t,focusEvidence:null};}
@@ -236,20 +286,30 @@ function install({mount,room,host,document:doc,scope,capture,focus,retireInput,p
   if(returning&&!t.cold&&local()&&t.old===room.session?.getState())controlVisible(true);
   receipt=t.local&&local()&&t.old===room.session?.getState()?{...t,frame:s.frame}:null;
   paint();
-  if(f&&!t.cold&&t.frame===f.frame&&t.old===f.old&&sameFinder(f,s,true)&&ready())request();
+  if(resumeOK&&b.phase==='cold'){directoryResume=null;}
+  if(f&&!t.cold&&t.frame===f.frame&&t.old===f.old&&sameFinder(f,s,true)&&ready()){
+   // request() keeps its original gates and clears ordinary intents. Only
+   // this exact browser-cancel chain tracks the resulting first cold draw.
+   if(resumeOK&&b.phase==='finder'&&f===b.finder){directoryResume=null;if(request()){b.phase='cold';b.frame=s.frame;b.prepared=null;directoryResume=b;}}
+   else request();
+  }else if(resumeOK&&b.phase==='finder')cancelDirectoryResume();
+  if(resumeOK&&b.phase==='old'){
+   if(!t.cold&&ready()&&queueFinder()){b.phase='finder';b.finder=finderIntent;b.frame=s.frame;b.prepared=null;}
+   else cancelDirectoryResume();
+  }
   return true;
  }
  function prepareNear(){if(!near.active)return null;if(!near.apply()){near.end();return null;}return prepare();}
- function pointerDown(e){cancelFinder();const accepted=near.down(e,frameReady()?receipt:null);if(accepted)paint();return accepted;}
+ function pointerDown(e){cancelDirectoryResume();cancelFinder();const accepted=near.down(e,frameReady()?receipt:null);if(accepted)paint();return accepted;}
  function pointerMove(e){const accepted=near.move(e);if(accepted)paint();return accepted;}
  function pointerUp(e,type){const accepted=near.up(e,frameReady()?receipt:null,type);if(accepted)paint();return accepted;}
  function dispose(){if(retired)return;suspend();retired=true;near.dispose();mount.dispose();toggle.remove();recordUI.dispose();parameterPanel.dispose();receipt=null;intent=null;}
- return Object.freeze({room,toggle,sync,suspend,prepare,present,dispose,request,finderAvailable,queueFinder,cancelFinder,prepareNear,pointerDown,pointerMove,pointerUp,key:(e,k)=>{cancelFinder();return near.key(e,k);},wheel:e=>{cancelFinder();return near.wheel(e);},
+ return Object.freeze({room,toggle,sync,suspend,prepare,present,dispose,request,finderAvailable,queueFinder,cancelFinder,openDirectory,markDirectoryCancel,closeDirectoryCancel,directoryDismissed,cancelDirectoryResume,prepareNear,pointerDown,pointerMove,pointerUp,key:(e,k)=>{cancelDirectoryResume();cancelFinder();return near.key(e,k);},wheel:e=>{cancelDirectoryResume();cancelFinder();return near.wheel(e);},
   localActive:r=>r===room&&(cold||pending)&&local(),
   blocksOld:r=>r===room&&(cold||pending||paintedCold),
   blocksCanvas:()=>cold||pending||paintedCold,
   pendingInput:()=>pending||paintedCold!==cold||paintedNear!==near.version||near.active,
-  escape(){if(cancelFinder())return true;if(near.active)return near.end();if(!cold)return false;suspend();focus?.();return true;},
+  escape(){if(cancelDirectoryResume()||cancelFinder())return true;if(near.active)return near.end();if(!cold)return false;suspend();focus?.();return true;},
   get near(){return near.active;},
   get label(){return cold&&paintedCold&&!pending?'杯壁凝结':null;},
   get mode(){return cold?'cold':'old';},get presented(){return paintedCold&&!pending;}});

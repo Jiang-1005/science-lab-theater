@@ -58,3 +58,6 @@
  .lab{grid-template-rows:min-content min-content auto}
  .lab:not(:fullscreen) .view{height:clamp(340px,min(43vw,calc(100svh - 216px)),600px)}
 }
+
+/* Front-plane direct angle editing keeps vertical page scroll and pinch zoom. */
+.view[data-angle-edit=true]{touch-action:pan-y pinch-zoom}

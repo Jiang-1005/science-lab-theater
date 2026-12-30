@@ -646,9 +646,29 @@
     carriage.traverse(o=>{if(o.isMesh&&o.material===edge)slideParts.add(o);});
 
     const tags=new Map([['onion',tag]]),stockTags=new Map();
-    const namedTag=(s,stock)=>texture(288,128,(c,w,h)=>{
-      c.fillStyle='#effbfa';c.fillRect(0,0,w,h);c.fillStyle=s.id==='cheek'?'#426cab':s.id==='blank'?'#8b9290':'#13a492';c.fillRect(0,0,26,h);
-      if(stock){text(c,s.code,156,37,56,'#264654',238);text(c,s.id==='onion'?'洋葱':s.id==='cheek'?'口腔':'空片',156,96,53,'#264654',238);}
+    const namedTag=(s,stock)=>texture(stock?216:288,stock?342:128,(c,w,h)=>{
+      c.fillStyle='#effbfa';c.fillRect(0,0,w,h);c.fillStyle=s.id==='cheek'?'#426cab':s.id==='blank'?'#8b9290':'#13a492';c.fillRect(0,0,stock?18:26,h);
+      // A portrait frost on the clear end of a stocked slide. Keep the
+      // little mounted mark and the specimen itself exactly as before.
+      if(stock){
+        const x=117,y=185; text(c,s.code,x,73,78,'#264654',166);
+        // These are printed specimen identifiers, not tissue images. Keep
+        // them distinguishable even on a classroom OS without CJK fonts.
+        c.strokeStyle='#264654';c.lineWidth=8;c.lineJoin=c.lineCap='round';c.fillStyle=s.id==='onion'?'#79b9a8':s.id==='cheek'?'#99b1d4':'#e5eeec';
+        c.beginPath();
+        if(s.id==='onion'){
+          c.moveTo(x,y-65);c.bezierCurveTo(x-12,y-32,x-65,y-28,x-58,y+24);c.bezierCurveTo(x-51,y+65,x+51,y+65,x+58,y+24);c.bezierCurveTo(x+65,y-28,x+12,y-32,x,y-65);c.closePath();c.fill();c.stroke();
+          c.beginPath();c.moveTo(x,y-54);c.bezierCurveTo(x-53,y-11,x-39,y+45,x,y+55);c.bezierCurveTo(x+39,y+45,x+53,y-11,x,y-54);c.stroke();
+          c.beginPath();c.moveTo(x,y-51);c.quadraticCurveTo(x-21,y+6,x,y+49);c.quadraticCurveTo(x+21,y+6,x,y-51);c.stroke();
+        }else if(s.id==='cheek'){
+          c.moveTo(x-43,y+58);c.lineTo(x-38,y+29);c.bezierCurveTo(x-75,y-22,x-43,y-66,x,y-66);c.bezierCurveTo(x+37,y-65,x+50,y-37,x+43,y-12);c.lineTo(x+61,y+7);c.lineTo(x+42,y+11);c.lineTo(x+42,y+32);c.quadraticCurveTo(x+37,y+45,x+12,y+42);c.lineTo(x+12,y+58);c.closePath();c.fill();c.stroke();
+          c.fillStyle='#426cab';c.beginPath();c.arc(x+13,y+11,13,0,Math.PI*2);c.fill();
+        }else{
+          c.roundRect?c.roundRect(x-59,y-42,118,84,9):c.rect(x-59,y-42,118,84);c.fill();c.stroke();
+          c.beginPath();c.moveTo(x-36,y+20);c.lineTo(x+5,y-23);c.moveTo(x-6,y+22);c.lineTo(x+36,y-21);c.strokeStyle='#92afaf';c.stroke();
+        }
+        c.fillStyle='#264654';c.font='bold 54px Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(s.id==='onion'?'洋葱':s.id==='cheek'?'口腔':'空片',x,302,178);
+      }
       else text(c,s.code,165,h/2,95,'#264654',176);
     });
     let stock=null,sampleId='onion';
@@ -667,7 +687,11 @@
           const o=original.clone(false);o.name='prepared-'+id+'-'+(original.name||'carrier');
           o.userData.keepInstanceTransform=true;o.castShadow=false;
           if(original===specimen){o.material=flat('#ffffff',{map:stains.get(id),transparent:true,depthWrite:false});o.visible=id!=='blank';}
-          if(original===mountedTag){o.material=flat('#ffffff',{map:stockTags.get(id)});o.name='prepared-'+id+'-frosted-label';}
+          if(original===mountedTag){o.material=flat('#ffffff',{map:stockTags.get(id)});o.name='prepared-'+id+'-frosted-label';
+            // No holder pressure feet on a prepared spare. Use the original
+            // glass's free left strip (-1.648…-.812); retain the true top plane.
+            o.position.x=-1.23;o.position.z=0;o.scale.set(.72,1.14,1);
+          }
           group.add(o);if(original!==mountBed)parts.push(o);
         }
         return parts;

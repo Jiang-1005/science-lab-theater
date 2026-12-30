@@ -18,7 +18,7 @@
   let dirty=false,running=false,prediction=null,checked=false;
   const journal=E?.create?.(), saveReceipt='已保存此刻三处的物料。', failedReceipt='这次没有新增记录，可能已存过或已满。';
   let duplicateProgress=null;
-  let settlingSeek=false,pumpPress=null,receiverOut=false,gaugeChoice='overview';
+  let settlingSeek=false,pumpPress=null,receiverOut=false,gaugeChoice='overview',retainingReceiverSample=false;
   let receiverCamera=null,receiverView=null;
   let pageParked=false,retiringInactiveSample=false;
   const pageInactive=()=>pageParked||document.hidden;
@@ -146,7 +146,7 @@
   }
   const transport=Clock.create({
     onTime(t){
-      if(retiringInactiveSample)return;
+      if(retiringInactiveSample||retainingReceiverSample)return;
       if(pageInactive()){
         retiringInactiveSample=true;
         try{transport.suspend();transport.seek(q.params.progress*6/5);}
@@ -219,6 +219,8 @@
     syncDrawer();syncGauge();
     for(const name of ['progress','run','step','end','back','seek','pore-fine','pore-wide'])at(name).disabled=dirty;
     at('revert-draft').hidden=!dirty;
+    const apply=at('apply'),label=dirty&&poreOnlyDraft(lists())?'同进度换孔径':'应用精确条件，从 0% 开始';
+    if(apply.textContent!==label)apply.textContent=label;
     at('store').disabled=dirty||!journal;
     at('check').disabled=dirty||!prediction||!q.filtrate.containsLiquid||q.initial.salt<=0;
     at('clear').disabled=!journal?.getRecords?.().length;
@@ -237,6 +239,12 @@
   }
   const lists=()=>({water:at('water').value,salt:at('salt').value,mineral:at('mineral').value,pore:at('pore').value,
     diameters:['d1','d2','d3'].map(x=>at(x).value)});
+  function poreOnlyDraft(next){
+    const trial=C.solve({...next,progress:'0'});if(!trial.ok)return false;
+    const p=trial.paramsExact;
+    return p.pore!==params.pore&&['water','salt','mineral'].every(k=>p[k]===params[k])&&
+      p.diameters.every((d,i)=>d===params.diameters[i]);
+  }
   function inputFor(key){
     const d=/^diameters\[(\d)\]$/.exec(key)||/^diameters\.(\d)$/.exec(key);
     return d?at('d'+(+d[1]+1)):fields.includes(key)?at(key):null;
@@ -256,15 +264,35 @@
   }
   function configure(next,progress,retains){
     if(pageInactive())return false;
+    const owner=stage,observing=retains&&receiverOut&&!running&&!frame&&!pumpPress&&!examining()&&
+      !orbit?.hasActiveContacts?.()&&!gaugeOrbit?.hasActiveContacts?.()&&
+      owner?.receiverPresented?.(q,seenCamera(),seenView())===true;
     clearPumpPress();
     transport.pause();
     const res=C.solve({...next,progress});
     if(!res.ok){invalid(at('error'),inputFor(res.field),res.message);return false;}
-    dockReceiver();params=configOf(res);
-    transport.seek(res.params.progress*6/5);q=res;dirty=false;checked=false;
+    const p=res.paramsExact;
+    let keep=observing&&owner===stage&&res.filtrate.containsLiquid&&q.filtrate.containsLiquid&&
+      p.progress===q.paramsExact.progress&&p.pore!==params.pore&&
+      ['water','salt','mineral'].every(k=>p[k]===params[k])&&p.diameters.every((v,i)=>v===params.diameters[i]);
+    if(!keep)dockReceiver();
+    params=configOf(res);
+    if(keep){
+      // The old transport still anchors at this virtual amount. Do not
+      // publish an intermediate floating-point sample that would dock the
+      // already observed receiver before the final exact comparison.
+      retainingReceiverSample=true;
+      try{if(transport.seek(res.params.progress*6/5)!==true){keep=false;dockReceiver();}}
+      finally{retainingReceiverSample=false;}
+    }else transport.seek(res.params.progress*6/5);
+    q=res;dirty=false;checked=false;
     syncFields();showAppliedPore();clear(at('error'),fields.map(at));clear(at('seek-error'),[at('progress-exact')]);
     at('param-status').textContent=retains?'只改孔径；保留同一进度作对照。':'已应用，从 0% 开始。';
-    duplicateProgress=null;at('evidence-status').textContent='';locks();draw();return true;
+    duplicateProgress=null;at('evidence-status').textContent='';locks();draw();
+    if(keep&&(stage!==owner||!stage?.receiverPresented?.(q,seenCamera(),seenView()))){
+      dockReceiver();syncDrawer();presentStage();
+    }
+    return true;
   }
   function editField(event){
     clearPumpPress();
@@ -290,7 +318,10 @@
     at('param-status').textContent='已放弃草稿，当前进度不变。';locks();
     if(hadFocus)at('run').focus({preventScroll:true});
   });
-  at('form').addEventListener('submit',e=>{e.preventDefault();configure(lists(),'0',false);});
+  at('form').addEventListener('submit',e=>{
+    e.preventDefault();const next=lists(),retains=dirty&&poreOnlyDraft(next);
+    configure(next,retains?q.paramsExact.progress:'0',retains);
+  });
   at('preset').addEventListener('click',()=>configure(C.defaults,'0',false));
   for(const [name,value] of poreChoices)at(name).addEventListener('click',()=>{
     if(!dirty&&params.pore!==value)configure({...params,pore:value},q.paramsExact.progress,true);

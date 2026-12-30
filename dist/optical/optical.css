@@ -84,8 +84,8 @@ main{max-width:1570px;margin:auto;padding:0 clamp(14px,3.6vw,58px)}.intro{paddin
 /* A toolbar which wraps must not subtract a fixed height from the live picture. */
 @media(max-width:690px){
  #optical-bench:fullscreen {display:flex; flex-direction:column}
- #optical-bench:fullscreen > :is(.toolbar,.stage-metrics,.issues,.shelf) {flex:0 0 auto}
- #optical-bench:fullscreen > #viewport {height:auto; min-height:0; flex:1 1 0}
+ #optical-bench:fullscreen :is(.toolbar,.stage-metrics,.issues,.shelf) {flex:0 0 auto}
+ #optical-bench:fullscreen #viewport {height:auto; min-height:0; flex:1 1 0}
 }
 @media(max-width:480px){
  #optical-bench .toolbar .toolgroup {width:100%; justify-content:flex-start}
@@ -98,6 +98,14 @@ main{max-width:1570px;margin:auto;padding:0 clamp(14px,3.6vw,58px)}.intro{paddin
 .optics-workbench [hidden]{display:none!important}
 .optics-workbench #optical-bench > .presets{padding:7px 11px;gap:5px;border-bottom:1px solid #d5e2e3}
 .optics-workbench #optical-bench > .presets button{min-height:44px}
+.optics-workbench #optical-cases{min-width:0}
+.optics-workbench #optical-cases[open]:has(#optical-cases-title:not([hidden])){flex:1 1 100%}
+.optics-workbench #optical-cases-title{box-sizing:border-box;min-height:44px;align-content:center;padding:5px 12px;border:1px solid #a9c1c1;border-radius:7px;color:#27545c;background:#fff;cursor:pointer;font-size:15px;font-weight:680;white-space:nowrap}
+.optics-workbench #optical-cases-title:focus-visible{outline:2px solid #347b77;outline-offset:2px}
+.optics-workbench #optical-cases[open] .preset-items{display:flex;gap:5px;flex-wrap:wrap}
+.optics-workbench #optical-cases:not([open]) .preset-items{display:none}
+.optics-workbench #optical-cases-title:not([hidden])+.preset-items{padding-top:5px}
+@media(max-width:690px){.optics-workbench #optical-cases-title{font-size:13px;padding-inline:9px}}
 html:not(.lesson-embedded) .optics-workbench:not(.is-showcase):not(.optics-editing) .desk-grid{grid-template-columns:minmax(0,1fr)}
 html:not(.lesson-embedded) .optics-workbench:not(.optics-editing) :is(.shelf,#undo,#move-mode){display:none}
 html:not(.lesson-embedded) .optics-workbench.has-compact-optics #hero-metrics,
@@ -170,3 +178,42 @@ html:not(.lesson-embedded) body.optics-workbench.has-mirror-quick .bench:not(:fu
 
 /* Match the receiver planner’s real minimum on a short observation viewport. */
 #optical-bench #viewport[data-receiver-read]{min-height:300px}
+
+/* Keep the original controls on the same real canvas and readout while
+   the teacher scrolls through parameters on a portrait workstation.
+   The rack is transparent to layout everywhere else. No second editor
+   or proxy input; native focus, scroll and actual renderer remain owners. */
+.optic-live-rack{display:contents}
+@media(max-width:480px) and (min-height:600px){
+ /* The hook covers the ordinary visible 3D editor only. The reflection
+    quick strip, fullscreen, receiver close-up and 2D retain their frames. */
+ html:not(.lesson-embedded):has(body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick) #optical-bench:not(:fullscreen) #world:not([hidden])):not(:has(#viewport[data-receiver-read])){
+  --optic-pinned-canvas:clamp(220px,36svh,295px);
+ }
+ html:not(.lesson-embedded):has(body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick) #optical-bench:not(:fullscreen) #world:not([hidden])):not(:has(#viewport[data-receiver-read],.optic-live-rack[data-optic-rack-overfull])){
+  scroll-padding-top:min(var(--optic-pinned-rack-height,calc(var(--optic-pinned-canvas) + 11rem)),calc(100svh - 96px));
+ }
+ /* Use the existing single-column block flow. A sticky item's distinct
+    auto grid row is not a reliable containing block for the full editor. */
+ html:not(.lesson-embedded) body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick):has(#optical-bench:not(:fullscreen) #world:not([hidden])):not(:has(#viewport[data-receiver-read])) .desk-grid{
+  display:block
+ }
+ html:not(.lesson-embedded) body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick) #optical-bench:not(:fullscreen):has(#world:not([hidden])):not(:has(#viewport[data-receiver-read])){
+  display:contents
+ }
+ html:not(.lesson-embedded) body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick) #optical-bench:not(:fullscreen):has(#world:not([hidden])):not(:has(#viewport[data-receiver-read])) .optic-live-rack{
+  display:block;position:sticky;top:0;z-index:3;background:#fff;
+  border:1px solid #c0d8de;border-radius:9px;box-shadow:0 3px 8px #16313d12;
+ }
+ /* A keyboard, text enlargement or conditional warning can leave no
+    usable parameter area. The same live rack then scrolls normally. */
+ html:not(.lesson-embedded) body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick) #optical-bench:not(:fullscreen):has(#world:not([hidden])):not(:has(#viewport[data-receiver-read])) .optic-live-rack[data-optic-rack-overfull]{
+  position:static;box-shadow:none
+ }
+ html:not(.lesson-embedded) body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick) #optical-bench:not(:fullscreen):has(#world:not([hidden])):not(:has(#viewport[data-receiver-read])) > .presets{
+  background:#fff;border:1px solid #c0d8de;border-radius:9px 9px 0 0;
+ }
+ html:not(.lesson-embedded) body.optics-workbench.optics-editing:not(.is-showcase,.has-mirror-quick) #optical-bench:not(:fullscreen):has(#world:not([hidden])):not(:has(#viewport[data-receiver-read])) #viewport{
+  height:var(--optic-pinned-canvas);min-height:0
+ }
+}

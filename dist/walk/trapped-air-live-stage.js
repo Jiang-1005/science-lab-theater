@@ -263,7 +263,12 @@
     const spanning2=along(carriage,'brushed-right-angle-support',.083,metal,[-3.4,0,-7.02],[0,0,-6.83]);
     block(carriage,'lower-visor-lock',.61,.535,.431,softTan,-3.44,0,-7.05);
     const stabilizer=along(carriage,'fine-lift-arm',.075,metal,[0,0,-6.83],[0,0,-1]),
-      holdEnd=cylinder(carriage,'nonsealing-cup-holder',.21,.092,barPaint,0,-.022,-1);
+      holdEnd=cylinder(carriage,'nonsealing-cup-holder',.21,.046,barPaint,0,-.013,-1),
+      holdPad=cylinder(carriage,'cup-holder-compliant-seat',.148,.020,shaded('#49635b',{shininess:9,specular:'#213c34'}),0,-.046,-1);
+    // Form the original narrow metal hanger into a flat oval strap.
+    // Keep its centre and horizontal width; only the vertical section
+    // clears the glass. Both existing terminal joints still engage.
+    stabilizer.scale.z=.040;
     holds();
     // The liquid only ever sees the original vertical bore. The excess
     // flexible air line winds onto a real round guide on the rear column.
@@ -430,9 +435,12 @@
       paper.material=wet?paperWet:paperDry;
       paper.userData={actuallyContacted:wet,notBasedOnAColorGuess:true,physicalPlaneY:top};
       carriage.position.y=top+.187;
+      // The unchanged broad shoe stays above the roof. The smaller fixed
+      // resilient pad fits even the 2 cm cup's flat shoulder. No moving
+      // the clip centre or changing the original lift calibration.
       stabilizer.scale.y=Math.max(6.83-r*.89,.15);
       stabilizer.position.z=(-6.83-r*.89)*.5;
-      holdEnd.position.z=-r*.89;holdEnd.position.y=-.036;
+      holdEnd.position.z=holdPad.position.z=-r*.89;
       world={q,mode,g,y,top,r,h,L};return true;
     }
 
@@ -477,7 +485,7 @@
     box('solid ceramic apparatus identity plate',name,.400,.134,.017,dark,0,0,0);
     const c=makeCanvas();c.width=384;c.height=118;
     const a=c.getContext('2d');a.fillStyle='#dfe3ce';a.fillRect(0,0,c.width,c.height);a.fillStyle='#26423e';
-    a.font='700 86px system-ui,sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillText(labels[mode],192,60);
+    a.font='700 86px "Microsoft YaHei", "Noto Sans CJK SC", system-ui,sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillText(labels[mode],192,60);
     const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;owned.add(texture);
     const mat=new T.MeshBasicMaterial({map:texture});owned.add(mat);
     // An 8 mm enamel insert sits on the backing. Only its front bears ink.

@@ -68,7 +68,8 @@
     });
   }
 
-  function create(T) {
+  function create(T, options={}) {
+    const coupledSalt=options.coupledSalt===true;
     const object = new T.Group();
     object.name = 'salt-phase-fx'; object.visible = false;
     function attach(mesh,name,order) {
@@ -106,6 +107,30 @@
       spread:.18+.82*random(), angle:TAU*random(), turn:3+6*random()
     }));
 
+    // A grain represents a small cohort, not a count of atoms or a dissolution
+    // rate. Apportion the teacher's weighed dose by the cohort's relative cube
+    // volume. Use the very schedule that draws each falling grain; do not read
+    // a previous frame, so seeking, skipped frames and camera turns agree.
+    const activeGrains=amount=>Math.round(34+94*Math.sqrt(clamp(amount/12)));
+    const weights=[0],firstImpact=[Infinity];
+    if(coupledSalt)for (const g of seeds) {
+      weights.push(weights[weights.length-1]+g.size**3);
+      firstImpact.push(Math.min(firstImpact[firstImpact.length-1],g.start+g.flight));
+    }
+    function saltTransfer(p,amount) {
+      if(!coupledSalt||!Number.isFinite(p)||!Number.isFinite(amount)||amount<0)return null;
+      if(!amount||p<=0)return {dry:amount,air:0,wet:0};
+      if(p>=1)return {dry:0,air:0,wet:amount};
+      const n=activeGrains(amount),total=weights[n];
+      let inPan=0,inAir=0,inCup=0;
+      for(let i=0;i<n;i++){
+        const g=seeds[i],w=weights[i+1]-weights[i];
+        if(p<=g.start)inPan+=w;
+        else if(p<g.start+g.flight)inAir+=w;
+        else inCup+=w; // centre enters the model surface; it need not be dissolved yet
+      }
+      return {dry:amount*(inPan/total),air:amount*(inAir/total),wet:amount*(inCup/total)};
+    }
     // Each ripple is a raised white lip with a shaded inner edge, seen from
     // above or below. No full-screen transparent plane or postprocessing.
     const ring=new T.RingGeometry(.887,1,64,3);
@@ -177,7 +202,7 @@
     }
 
     function scatter(p,a,b,r,d,amount) {
-      const total=Math.round(34+94*Math.sqrt(clamp(amount/12)));
+      const total=activeGrains(amount);
       let n=0;
       for (let i=0; i<total; ++i) {
         const g=seeds[i], age=p-g.start;
@@ -200,8 +225,8 @@
       if (n) grains.instanceMatrix.needsUpdate=true;
     }
 
-    function ripple(p,b,r,d,isSalt) {
-      const onset=isSalt ? .203 : .184, speed=isSalt ? .55 : .485;
+    function ripple(p,b,r,d,isSalt,amount) {
+      const onset=isSalt ? (coupledSalt?firstImpact[activeGrains(amount)]:.203) : .184, speed=isSalt ? .55 : .485;
       for (let i=0; i<waves.length; ++i) {
         const m=waves[i], age=(p-onset-i*.154)/speed;
         m.visible=d>0 && age>0 && age<1;
@@ -240,7 +265,7 @@
       stream.visible=grains.visible=false;
       if (isSalt) scatter(p,a,b,r,d,amount);
       else pour(p,a,b,r,amount,frame.slot,frame.rolled,shiftX,shiftY);
-      ripple(p,b,r,d,isSalt);
+      ripple(p,b,r,d,isSalt,amount);
       object.visible=stream.visible || grains.visible || waves.some(w=>w.visible);
     }
 
@@ -252,7 +277,7 @@
       for (const mesh of object.children) mesh.material.dispose();
       object.clear();
     }
-    return {object, update, dispose};
+    return {object, update, dispose, saltTransfer};
   }
   return {create};
 });

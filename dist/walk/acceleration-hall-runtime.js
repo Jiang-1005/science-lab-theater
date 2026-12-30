@@ -230,9 +230,21 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,renderer,canvas
    abStructural=freeze({});const done=ab.commitForcedReturn(p,abStructural);abStructural=null;
    return !!done.ok;
  }
+ // Journal typography only: trim IEEE-754 arithmetic residue, retain
+ // ample precision for genuine non-terminating results and mark rounding.
+ // Stored rows, exact setup strings, source frames and duplicate checks
+ // stay untouched; the original full-number line remains in the tooltip.
+ function journalNumber(v){
+   if(!Number.isFinite(v))return String(v);
+   const rounded=Number(v.toPrecision(12));
+   const noise=Math.abs(v-rounded)<=4*Number.EPSILON*Math.abs(v);
+   return (noise?'':'≈')+String(rounded);
+ }
  function printJournal(){
    journalList.replaceChildren(...rows.map((r,i)=>{
-     const li=node('li'),line=node('div',null,(i+1)+'. t '+r.time+' s · x '+r.x+' m · v '+r.v+' m/s · a '+r.a+' m/s²');
+     const li=node('li'),exact=(i+1)+'. t '+r.time+' s · x '+r.x+' m · v '+r.v+' m/s · a '+r.a+' m/s²';
+     const line=node('div',null,(i+1)+'. t '+journalNumber(r.time)+' s · x '+journalNumber(r.x)+' m · v '+journalNumber(r.v)+' m/s · a '+journalNumber(r.a)+' m/s²');
+     if(line.textContent!==exact)line.setAttribute('title','原模型计算值：'+exact);
      const setup=node('small',null,'m '+r.settings.mass+' kg · F '+r.settings.force+' N · x₀ '+r.settings.x0+' m · v₀ '+r.settings.v0+' m/s · T '+r.settings.duration+' s'+(r.terminal?' · 轨端 '+r.terminal.end+' m（入端）':''));
      li.append(line,setup);return li;
    }));

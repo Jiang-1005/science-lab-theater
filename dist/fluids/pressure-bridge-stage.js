@@ -35,7 +35,8 @@
     const base=finish(0x284651),rim=finish(0x90c6cb),white=finish(0xfbf6e2),
       brass=finish(0xe8ae5c),slate=finish(0x28545d),glass=plain(0xa8d7dc,{transparent:true,opacity:.09,depthWrite:false,side:T.FrontSide}),
       liquid=clear(0x49b9dc,.13),level=clear(0x38bad6,.28),
-      datumInk=plain(0x12879e),topInk=plain(0xb44c1d),bottomInk=plain(0x066958);
+      datumInk=plain(0x12879e),topInk=plain(0xb44c1d),bottomInk=plain(0x066958),netInk=plain(0x7047a0),
+      splitInk=plain(0xffffff,{vertexColors:true});
     const scale=plain(0xffffff,{map:texture(256,2048,(c,w,h)=>{
       c.fillStyle='#143e4b';c.fillRect(0,0,w,h);
       c.textAlign='center';c.textBaseline='middle';c.font='bold 190px Arial';
@@ -108,6 +109,66 @@
       v.shaft.position.y=shaft/2;v.shaft.scale.set(1,shaft,1);
       v.tip.position.y=shaft+head/2;v.tip.scale.set(1,head,1);
       Object.assign(v.g.userData,{forceN:F,modelCmPerN:k,vectorLengthCm:length,applicationDepthCm:-y});
+    }
+    // Color a terminal segment of the existing bottom-force arrow, not
+    // another force. Split original exterior triangles in their planes;
+    // there is no new exterior, internal cap or enlarged ray target.
+    function splitStock(stock,cut){
+      const a=stock.attributes.position,index=stock.index,out=[],colors=[],
+        lower=bottomInk.color,upper=netInk.color;
+      const val=i=>[a.getX(i),a.getY(i),a.getZ(i)];
+      const crossing=(p,q)=>{
+        const [lo,hi]=p[1]<q[1]?[p,q]:[q,p],t=(cut-lo[1])/(hi[1]-lo[1]);
+        return [lo[0]+(hi[0]-lo[0])*t,cut,lo[2]+(hi[2]-lo[2])*t];
+      };
+      const clip=(tri,above)=>{
+        const poly=[],inside=p=>above?p[1]>=cut:p[1]<=cut;
+        for(let i=0;i<3;i++){
+          const p=tri[i],q=tri[(i+1)%3];
+          if(inside(p))poly.push(p);
+          if(inside(p)!==inside(q))poly.push(crossing(p,q));
+        }
+        return poly;
+      };
+      const emit=(poly,c)=>{
+        for(let j=1;j<poly.length-1;j++){
+          const p=poly[0],q=poly[j],r=poly[j+1],
+            ax=q[0]-p[0],ay=q[1]-p[1],az=q[2]-p[2],bx=r[0]-p[0],by=r[1]-p[1],bz=r[2]-p[2];
+          if((ay*bz-az*by)**2+(az*bx-ax*bz)**2+(ax*by-ay*bx)**2<1e-24)continue;
+          out.push(...p,...q,...r);for(let k=0;k<3;k++)colors.push(c.r,c.g,c.b);
+        }
+      };
+      for(let i=0;i<(index?.count??a.count);i+=3){
+        const tri=[0,1,2].map(j=>val(index?index.getX(i+j):i+j));
+        if(tri.every(p=>p[1]>=cut))emit(tri,upper);
+        else if(tri.every(p=>p[1]<=cut))emit(tri,lower);
+        else{emit(clip(tri,false),lower);emit(clip(tri,true),upper);}
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(out,3));
+      g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+      g.computeBoundingBox();g.computeBoundingSphere();
+      return keep(g);
+    }
+    function tintPart(mesh,stock,cut){
+      cut=Math.max(-.5,Math.min(.5,cut));
+      if(mesh.userData.netCut===cut)return;
+      if(mesh.geometry!==stock){assets.delete(mesh.geometry);mesh.geometry.dispose();}
+      mesh.geometry=cut<=-.5||cut>=.5?stock:splitStock(stock,cut);
+      mesh.material=cut<=-.5?netInk:cut>=.5?bottomInk:splitInk;
+      mesh.userData.netCut=cut;
+    }
+    function markNet(v,F,k,show){
+      const len=show&&F>0&&Number.isFinite(F)?F*k:0,
+        whole=show?v.g.userData.vectorLengthCm:0;
+      if(!(len>0&&len<=whole)){
+        tintPart(v.shaft,vectorShaft,.5);tintPart(v.tip,vectorHead,.5);
+        v.g.userData.netForceN=show?0:null;v.g.userData.netLengthCm=show?0:null;return;
+      }
+      const boundary=whole-len,shaft=v.shaft.scale.y,head=v.tip.scale.y;
+      tintPart(v.shaft,vectorShaft,shaft>0?boundary/shaft-.5:.5);
+      tintPart(v.tip,vectorHead,head>0?(boundary-shaft)/head-.5:.5);
+      Object.assign(v.g.userData,{netForceN:F,netLengthCm:len,netSegment:'terminal colour segment of whole bottom-force vector'});
     }
     const samples=[],hits=[],knobInk=finish(0xef6926),handleFace=plain(0xffffff,{map:texture(192,192,(c,w,h)=>{
       c.fillStyle='#bf4316';c.fillRect(0,0,w,h);c.fillStyle='#fff8df';
@@ -242,6 +303,7 @@
         if(item.handle)item.handle.position.y=y;
         showVector(item.forceVectors[0],-L/2-.64,-r.topDepth,r.topForceN,forceScale,!!forceScale);
         showVector(item.forceVectors[1],-L/2-1.51,-r.bottomDepth,r.bottomForceN,forceScale,!!forceScale);
+        markNet(item.forceVectors[1],r.buoyantForceN,forceScale,!!forceScale);
         for(const [j,d] of [r.topDepth,r.bottomDepth].entries()){
           const line=item.guides[j],from=-9.16,to=-L/2;
           line.position.set((from+to)/2,-d,.17);line.scale.x=to-from;

@@ -6,7 +6,7 @@
   const fresh=()=>({azimuth:342,elevation:39});
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let result=C.solve(C.defaults,0), applied=result.params, entered=Object.fromEntries(keys.map(k=>[k,String(C.defaults[k])])), dirty=false, shot=null, bookedKeys=new Set(), sketch=fresh(), z=1, view='orbit', stage=null, drawId=0;
-  let focusBalance=null,focusApparatus=false,parkedStage=null,restoreFrame=0,contextEpoch=0,painted3D=false, pending=null, presented=null, receipt=null;
+  let focusBalance=null,focusApparatus=false,parkedStage=null,restoreFrame=0,contextEpoch=0,painted3D=false, pending=null, presented=null, receipt=null,escapeApplyMode=false,escapeApplyEpoch=0;
   let pairMode=false,pairPose={azimuth:0,elevation:27.5},pairZoom=1,pairDrag=null,ruleFrame=null,returnView='orbit';
   try{stage=globalThis.MassStage?.create(canvas)??null;}catch(_){}
   const tell=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text;};
@@ -27,6 +27,22 @@
   const approx=(x,y)=>Math.abs(x-y)<=5e-11;
   const label=()=>result.status==='no-reaction'?'没有反应：至少一项投料为零。两台秤的读数保持不变。':result.status==='ready'?'可先预测哪台秤会变轻。':result.status==='complete'?'演示结束。把乙秤上和秤外的质量加起来比较。':'当前为演示过程中的模型值，尚未到终态。';
   const inputValues=()=>Object.fromEntries(keys.map((k,i)=>[k,fields[i].value]));
+  // The original exact Core, not Float64 or string spelling, decides
+  // whether a draft changes the accepted weighing conditions.
+  let resetEpoch=0,resetPress=null,resetKey=null;
+  function equivalentDraft(draft,snapshot=C.solve(draft,0)){
+    return snapshot.ok&&C.scaleChange(C.solve(applied,0),snapshot).ok;
+  }
+  function syncResetAction(){
+    const button=$('reset'),action=dirty?'discard':'restart',caption=dirty?'撤回修改':'演示回到 0%';
+    if(button.dataset.resetAction!==action||button.disabled!==!!shot)resetEpoch++;
+    if(button.dataset.resetAction!==action){
+      button.dataset.resetAction=action;button.textContent=caption;
+      button.setAttribute('aria-label',dirty?'撤回未应用的参数修改，保留演示进度和双秤基准':caption);
+    }
+    button.disabled=!!shot;
+  }
+  function retireReset(){if(resetPress)resetPress.retired=true;if(resetKey)resetKey.retired=true;}
   const saveAllowed=()=>!dirty&&!shot&&!pending&&observationReady()&&!!result?.ok&&(result.status==='complete'||result.status==='no-reaction');
   function atomBook(){
     if(!$('atom-details').open)return;
@@ -231,7 +247,7 @@
         !sequence.samples.some(p=>Math.hypot(p.clientX-s.x,p.clientY-s.y)>6)&&stage?.zeroKeyAt?.(e.clientX,e.clientY)===s.k;
     stopZero();if(commit)setZero();return true;
   }
-  window.addEventListener('pagehide',()=>{pairAway=true;stopZero();endPair();});
+  window.addEventListener('pagehide',()=>{pairAway=true;stopZero();endPair();paintBoundaryApply();});
   window.addEventListener('pageshow',()=>{pairAway=false;queue();});
   $('delta-set').addEventListener('click',setZero);
   $('delta-clear').addEventListener('click',()=>{if(!balanceRef||!canZero())return;stopZero();balanceRef=null;draw();panel();});
@@ -247,9 +263,9 @@
     $('progress').value=String(pct);tell('pct',pct+'%');
     $('start').disabled=$('stage-play').disabled=dirty||!!shot||!!pending;
     $('cancel').disabled=!shot;
-    $('reset').disabled=!!shot;
+    syncResetAction();
     $('progress').disabled=dirty||!!shot;
-    $('apply').disabled=!!shot;
+    paintBoundaryApply();
     $('save').disabled=!saveAllowed();
     fields.forEach(el=>{el.disabled=!!shot;});
     tell('status',dirty?'参数尚未应用。现在显示上一次有效实验。':pending?'观察区恢复后呈现新读数，当前仍是上一组。':canObserve()&&!observationReady()?'观察画面尚未更新；可切到正面数据图再记录。':label());atomBook();
@@ -340,7 +356,7 @@
     if(!drawId&&!restoreFrame)drawId=requestAnimationFrame(()=>{
       if(pending&&canObserve())present(pending);
       else {
-        draw();$('save').disabled=!saveAllowed();paintRef();
+        draw();$('save').disabled=!saveAllowed();paintRef();paintBoundaryApply();
         // A new camera/resize submission may be the first real recovery.
         // Do not leave the observation warning after its frame is ready,
         // or replace unrelated cancel/configuration receipts.
@@ -370,25 +386,75 @@
   }
   function solve(value){const snapshot=C.solve(applied,value);if(!snapshot.ok)return false;present(snapshot);return true;}
   function statusConfig(msg,bad=false){$('config').dataset.error=String(bad);tell('config',msg);}
+  // This is a counterfactual of the same reacted amount in the ideal
+  // weighing ledger, not a change to reaction kinetics or gas pressure.
+  function boundaryIntent(draft=inputValues()){
+    if(!dirty||pairMode||!result?.ok||result.progress<=0||result.gasProduced<=0||
+       keys.some(k=>k!=='escape'&&identity(draft[k])!==identity(entered[k]))||
+       identity(draft.escape)===identity(entered.escape))return false;
+    return C.solve(draft,0).ok;
+  }
+  function boundaryAllowed(){
+    return !shot&&!pending&&!restoreFrame&&!pairAway&&!pairMode&&!zeroPress&&!pairDrag&&!touches.size&&
+      result.params===applied&&observationReady();
+  }
+  function paintBoundaryApply(){
+    const mode=boundaryIntent(),disabled=!!shot||mode&&!boundaryAllowed(),button=$('apply');
+    if(mode!==escapeApplyMode||disabled!==button.disabled)escapeApplyEpoch++;
+    escapeApplyMode=mode;tell('apply',mode?'同进度对照':'应用参数');
+    button.disabled=disabled;
+  }
   function apply(ev){
-    ev.preventDefault();stopZero();endPair();if(shot)return;
+    ev.preventDefault();
+    const draft=inputValues(),sameProgress=boundaryIntent(draft);
+    if(sameProgress!==escapeApplyMode||(sameProgress&&!boundaryAllowed())){
+      paintBoundaryApply();statusConfig('当前对照未就绪；保留草稿，恢复后再对照。');return;
+    }
+    stopZero();endPair();if(shot)return;
     fields.forEach(e=>e.removeAttribute('aria-invalid'));
-    const draft=inputValues();
-    const newValue=C.solve(draft,0);
+    const newValue=C.solve(draft,sameProgress?result.progress:0);
     if(!newValue.ok){
       const f=keys.indexOf(newValue.field);
       if(f!==-1){fields[f].setAttribute('aria-invalid','true');fields[f].focus();}
       dirty=true;statusConfig((newValue.message||'请检查数值。')+' 未应用，保留上一组。',true);panel();return;
     }
-    const changed=journalKey(draft)!==journalKey(entered);
-    applied=newValue.params;entered=draft;dirty=false;
-    if(changed)balanceRef=null;
-    if(changed)tell('journal-hint','记录一次终态，再只改一个参数。');
-    statusConfig('已应用。两台秤使用同一组投料。');present(newValue);
+    const changed=!equivalentDraft(draft,newValue);
+    if(!changed){
+      restoreDraft('参数未变，保留当前演示进度和双秤基准。');
+      return;
+    }
+    resetEpoch++;applied=newValue.params;entered=draft;dirty=false;
+    balanceRef=null;
+    tell('journal-hint','记录一次终态，再只改一个参数。');
+    statusConfig(sameProgress?'同进度模型：仅改乙组 CO₂ 秤外比例。':'已应用。两台秤使用同一组投料。');present(newValue);
   }
+  // A native button press owns its original comparison/default meaning.
+  // Do not let a delayed click turn a comparison into an ordinary reset.
+  const boundaryButton=$('apply');
+  const boundaryStamp=()=>({mode:escapeApplyMode,epoch:escapeApplyEpoch,q:result,applied,
+    key:journalKey(inputValues()),retired:false});
+  const boundaryOwn=s=>!!s&&!s.retired&&s.mode===escapeApplyMode&&s.epoch===escapeApplyEpoch&&
+    s.q===result&&s.applied===applied&&s.key===journalKey(inputValues())&&(!s.mode||boundaryAllowed());
+  let boundaryPress=null,boundarySpace=null;
+  boundaryButton.addEventListener('pointerdown',()=>{boundaryPress=boundaryStamp();});
+  boundaryButton.addEventListener('pointercancel',()=>{if(boundaryPress)boundaryPress.retired=true;});
+  boundaryButton.addEventListener('blur',()=>{if(boundaryPress)boundaryPress.retired=true;if(boundarySpace)boundarySpace.retired=true;});
+  boundaryButton.addEventListener('keydown',e=>{if(e.key===' '&&!e.repeat)boundarySpace=boundaryStamp();});
+  boundaryButton.addEventListener('keyup',e=>{
+    if(e.key===' '){if((boundarySpace?.mode||escapeApplyMode)&&!boundaryOwn(boundarySpace))e.preventDefault();boundarySpace=null;}
+  });
+  boundaryButton.addEventListener('click',e=>{
+    const press=boundaryPress;
+    if(e.detail>0){boundaryPress=null;if((press?.mode||escapeApplyMode)&&!boundaryOwn(press))e.preventDefault();}
+    else if(press)press.retired=true;
+  });
   $('form').addEventListener('submit',apply);
   $('atom-details').addEventListener('toggle',atomBook);
-  for(const e of fields)e.addEventListener('input',()=>{stopZero();endPair();if(shot)return;dirty=true;e.removeAttribute('aria-invalid');statusConfig('修改后先点「应用参数」。');panel();});
+  for(const e of fields)e.addEventListener('input',()=>{
+    stopZero();endPair();if(shot)return;
+    resetEpoch++;dirty=!equivalentDraft(inputValues());e.removeAttribute('aria-invalid');
+    statusConfig(!dirty?'参数未变，保留当前演示进度和双秤基准。':boundaryIntent()?'仅改逸出比例；可同进度对照。':'修改后先点「应用参数」。');panel();
+  });
   $('progress').addEventListener('input',()=>{endPair();if(!shot&&!dirty)solve(Number($('progress').value)/100);});
   function play(t){
     anim=0;
@@ -402,7 +468,7 @@
     solve(p);anim=requestAnimationFrame(play);
   }
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){stopZero();endPair();suspendObservation();}
+    if(document.hidden){stopZero();endPair();suspendObservation();paintBoundaryApply();}
     else queue();
   });
   function begin(){
@@ -419,8 +485,54 @@
     cancelAnimationFrame(anim);anim=0;const prior=shot.prior;shot=null;
     present(prior,true);tell('status','已取消，回到演示前的状态。');
   });
-  $('reset').addEventListener('click',()=>{
-    endPair();if(shot)return;balanceRef=null;stopZero();dirty=false;fields.forEach((e,i)=>{e.removeAttribute('aria-invalid');e.value=entered[keys[i]];});
+  function restoreDraft(message){
+    // Only discard unsubmitted text. A prior accepted/deferred snapshot,
+    // the exact balance reference, camera, history and observation receipt
+    // stay owned by the existing presentation route.
+    resetEpoch++;dirty=false;
+    fields.forEach((e,i)=>{e.removeAttribute('aria-invalid');e.value=entered[keys[i]];});
+    statusConfig(message);panel();
+  }
+  const resetButton=$('reset');
+  const resetStamp=()=>({epoch:resetEpoch,action:resetButton.dataset.resetAction,q:result,applied,entered,pending,
+    raw:JSON.stringify(inputValues()),retired:false});
+  const resetOwn=s=>!!s&&!s.retired&&s.epoch===resetEpoch&&s.action===resetButton.dataset.resetAction&&
+    s.q===result&&s.applied===applied&&s.entered===entered&&s.pending===pending&&s.raw===JSON.stringify(inputValues());
+  resetButton.addEventListener('pointerdown',e=>{
+    if(resetKey)resetKey.retired=true;
+    resetPress={...resetStamp(),id:e.pointerId,retired:e.isPrimary!==true||e.button!==0||
+      !Number.isInteger(e.pointerId)||e.pointerId<0};
+  });
+  resetButton.addEventListener('pointercancel',e=>{if(resetPress?.id===e.pointerId)resetPress.retired=true;});
+  resetButton.addEventListener('keydown',e=>{
+    if(![' ','Enter'].includes(e.key))return;
+    if(e.repeat){e.preventDefault();return;}
+    if(resetPress)resetPress.retired=true;
+    resetKey={...resetStamp(),key:e.key};
+  });
+  resetButton.addEventListener('keyup',e=>{
+    if(resetKey?.key===e.key&&!resetOwn(resetKey)){resetKey.retired=true;e.preventDefault();}
+  });
+  resetButton.addEventListener('blur',retireReset);
+  window.addEventListener('blur',retireReset);window.addEventListener('pagehide',retireReset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)retireReset();});
+  resetButton.addEventListener('click',e=>{
+    const fromPointer=e.detail>0||['mouse','pen','touch'].includes(e.pointerType);
+    const press=fromPointer?resetPress:resetKey;
+    const other=fromPointer?resetKey:resetPress;
+    if(fromPointer)resetPress=null;else resetKey=null;
+    if(shot||pairAway||document.hidden||e.detail>1)return;
+    // A normal keyboard/assistive activation may have no pointerdown.
+    // A captured stale press, however, never changes the meaning of this
+    // existing button or resets the experiment after a canceled edit.
+    if((fromPointer||press)&&(!resetOwn(press)||fromPointer&&Number.isInteger(e.pointerId)&&
+        e.pointerId>=0&&e.pointerId!==press.id)||other&&!other.retired)return;
+    const currentDirty=!equivalentDraft(inputValues());
+    if(currentDirty!==dirty){dirty=currentDirty;panel();return;}
+    endPair();stopZero();
+    if(dirty){restoreDraft('已撤回未应用的修改，保留当前演示进度和双秤基准。');return;}
+    balanceRef=null;resetEpoch++;dirty=false;
+    fields.forEach((e,i)=>{e.removeAttribute('aria-invalid');e.value=entered[keys[i]];});
     statusConfig('已恢复本组已应用的参数。');solve(0);
   });
   function insertRecord(entry){
@@ -459,7 +571,7 @@
     if(view!=='orbit'||!stage||touches.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     try{frame.focus({preventScroll:true});frame.setPointerCapture(e.pointerId);}catch(_){}
-    e.preventDefault();
+    paintBoundaryApply();e.preventDefault();
   });
   frame.addEventListener('pointermove',(e)=>{
     if(zeroMove(e)||pairMove(e))return;
@@ -479,10 +591,10 @@
   for(const key of ['pointerup','pointercancel','lostpointercapture'])frame.addEventListener(key,(e)=>{
     if(zeroUp(e,key))return;
     if(pairUp(e,key))return;
-    touches.delete(e.pointerId);
+    touches.delete(e.pointerId);paintBoundaryApply();
   });
-  frame.addEventListener('blur',()=>{stopZero();endPair();touches.clear();});
-  window.addEventListener('blur',()=>{stopZero();endPair();touches.clear();});
+  frame.addEventListener('blur',()=>{stopZero();endPair();touches.clear();paintBoundaryApply();});
+  window.addEventListener('blur',()=>{stopZero();endPair();touches.clear();paintBoundaryApply();});
   frame.addEventListener('wheel',(e)=>{if(view!=='orbit'||!stage)return;e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-120,120)*.0018),{x:e.clientX,y:e.clientY});},{passive:false});
   frame.addEventListener('keydown',(e)=>{
     if(e.key==='Escape'&&zeroPress){stopZero();e.preventDefault();return;}
@@ -504,7 +616,7 @@
     endPair();ruleFrame=null;touches.clear();
     if(on&&!pairMode){returnView=view;pairPose={azimuth:0,elevation:27.5};pairZoom=1;view='orbit';}
     if(!on&&pairMode)view=after||returnView;
-    pairMode=on;lastEvidence='';selectSurface(isFront());queue();
+    pairMode=on;lastEvidence='';selectSurface(isFront());paintBoundaryApply();queue();
   }
   $('pair-mode').addEventListener('click',()=>setPair(!pairMode));
   function selectView(v){stopZero();setPair(false,v);view=v;lastEvidence='';selectSurface(isFront());queue();}

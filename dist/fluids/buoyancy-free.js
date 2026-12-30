@@ -30,6 +30,7 @@
   let data={...Core.defaults},q=Core.solve(data),bounds=Core.presets(data),camera={...START},stage,view='orbit';
   let rows=[],vectors=false,drawID=0,holding=null,dirty=false,waterMode=false,waterDirty=false,previousArrowScale='';
   let parked=null,contextEpoch=0,restorePending=false,sideWitness=null,pageActive=true,meterOverview=null;const turns=new Map();
+  const recallSnapshots=new WeakMap(),recallControls=new Map();
   try{stage=globalThis.BuoyancyCustomStage?.create(canvas)??null;}catch(_){}
   if(!stage)view='side';
   function hideError(){id('error').hidden=true;for(const k of fields)id(k).removeAttribute('aria-invalid');}
@@ -61,7 +62,7 @@
     id('tune-water').disabled=dirty;
     id('water-number').disabled=dirty;
     id('water-apply').disabled=dirty||!waterDirty;
-    id('immersion').disabled=id('immersion-apply').disabled=dirty||waterDirty;
+    id('immersion').disabled=id('immersion-apply').disabled=dirty||waterDirty;syncRecallButtons();
   }
   function notice(result){
     hideError();const field=result?.field;if(fields.includes(field))id(field).setAttribute('aria-invalid','true');
@@ -244,6 +245,110 @@
       point>=digits.length?digits+'0'.repeat(point-digits.length):digits.slice(0,point)+'.'+digits.slice(point);
     return (m[1]==='-'?'-':'')+decimal;
   }
+
+  function recallBasic(){
+    return pageActive&&!document.hidden&&document.hasFocus?.()!==false&&!meterOverview&&!holding&&!turns.size&&!dirty&&!waterDirty&&
+      !restorePending&&id('bottom-error').hidden&&id('immersion-error').hidden&&
+      id('bottom-number').value.trim()!==''&&Number(id('bottom-number').value)===q.bottom&&
+      id('immersion').value.trim()!==''&&Number(id('immersion').value)===Number(percentInput());
+  }
+  function syncRecallButtons(){
+    if(!recallControls.size)return;
+    const enabled=recallBasic()&&!id('record').disabled;
+    for(const button of recallControls.values())button.disabled=!enabled;
+  }
+  // Preserve the original accepted decimal spelling, including density's
+  // exact exponent conversion. Do not reconstruct from formatted readouts.
+  function recallFields(raw){
+    const shown={};
+    for(const k of fields){
+      if(k!=='density'){shown[k]=String(raw[k]);continue;}
+      const typed=id(k).value.trim(),actual=String(raw[k]),converted=densitySI(typed);
+      if(converted===actual||typeof raw[k]==='number'&&Number(converted)===raw[k])shown[k]=typed;
+      else{
+        const m=/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:e([+-]?\d+))?$/i.exec(actual);
+        if(!m)return null;
+        const exp=Number(m[2]??0)-3;
+        shown[k]=exp===0?m[1]:m[1]+'e'+exp;
+      }
+    }
+    return Object.freeze(shown);
+  }
+  // New recall verifies the actual authored SVG primitives and current
+  // one-centimetre transform. The original side observation gate is unchanged.
+  function sideForReuse(sample,show){
+    if(!drawSide(sample,show))return false;
+    const floor=Number(svg.getAttribute('data-y-floor')),scale=Number(svg.getAttribute('data-cm-scale'));
+    if(!(Number.isFinite(floor)&&Number.isFinite(scale)&&scale>0)||
+      Number(svg.getAttribute('data-bottom-min'))!==sample.lowest||Number(svg.getAttribute('data-bottom-max'))!==sample.highest)return false;
+    const one=role=>{
+      const hits=svg.querySelectorAll('[data-role="'+role+'"]');
+      if(hits.length!==1)return null;
+      const e=hits[0];for(let p=e;p&&p!==svg;p=p.parentElement){
+        const style=globalThis.getComputedStyle?.(p);
+        if(p.hidden||p.hasAttribute?.('hidden')||p.getAttribute?.('visibility')==='hidden'||p.getAttribute?.('opacity')==='0'||
+          style?.visibility==='hidden'||style?.display==='none'||style?.opacity==='0')return null;
+      }
+      return e;
+    };
+    const tank=one('tank'),liquid=one('liquid'),body=one('block'),line=one('waterline'),meter=one('tension'),
+      at=(e,k,v)=>e?.hasAttribute(k)&&Number.isFinite(Number(e.getAttribute(k)))&&Math.abs(Number(e.getAttribute(k))-v)<1e-6,
+      shows=e=>e?.getAttribute('fill')&&e.getAttribute('fill')!=='none',
+      viewbox=svg.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if(!viewbox||viewbox.length!==4||!viewbox.every(Number.isFinite)||viewbox[2]<=0||viewbox[3]<=0)return false;
+    const x=Number(body?.getAttribute('x')),y=Number(body?.getAttribute('y')),w=Number(body?.getAttribute('width')),h=Number(body?.getAttribute('height'));
+    return !!(shows(tank)&&shows(liquid)&&shows(body)&&tank.tagName?.toLowerCase()==='rect'&&liquid.tagName?.toLowerCase()==='rect'&&body.tagName?.toLowerCase()==='rect'&&
+      at(tank,'width',sample.width*scale)&&at(tank,'height',sample.height*scale)&&at(tank,'y',floor-sample.height*scale)&&
+      at(liquid,'width',sample.width*scale)&&at(liquid,'height',sample.waterline*scale)&&at(liquid,'y',floor-sample.waterline*scale)&&
+      at(body,'width',sample.blockWidth*scale)&&at(body,'height',sample.blockHeight*scale)&&at(body,'y',floor-(sample.bottom+sample.blockHeight)*scale)&&
+      [x,y,w,h].every(Number.isFinite)&&w>0&&h>0&&x>=viewbox[0]&&y>=viewbox[1]&&x+w<=viewbox[0]+viewbox[2]+1e-6&&y+h<=viewbox[1]+viewbox[3]+1e-6&&
+      line?.tagName?.toLowerCase()==='line'&&line.getAttribute('stroke')&&line.getAttribute('stroke')!=='none'&&at(line,'y1',floor-sample.waterline*scale)&&at(line,'y2',floor-sample.waterline*scale)&&
+      meter?.textContent===force(sample.tension));
+  }
+  function recallRow(entry,button){
+    if(recallControls.get(entry)!==button||!rows.includes(entry)||button.disabled||button.isConnected===false)return;
+    const stored=recallSnapshots.get(entry);
+    if(!stored||!recallBasic()||!recordRect())return;
+    const owner=stage,sample=q,inputs=data,eye=camera,show=vectors,mode=view,node=recordSurface(),layout=recordRect(node);
+    const unchanged=()=>recallBasic()&&rows.includes(entry)&&recallControls.get(entry)===button&&
+      owner===stage&&sample===q&&inputs===data&&eye===camera&&show===vectors&&mode===view&&recordSurface()===node&&
+      sameLayout(layout,recordRect(node));
+    const refuse=message=>{
+      button.textContent='复用未成功';button.title=message;t('observation-status',message);
+    };
+    const candidate=Core.solve(stored.raw);
+    if(!candidate.ok||JSON.stringify(candidate)!==stored.solution){refuse('原记录的精确参数已不能复用。');return;}
+    // Only current observed surfaces can perform an explicit reuse. First
+    // draw the currently committed sample, then the exact recorded inputs.
+    // A failed trial restores the old physical apparatus before returning.
+    const paintSample=s=>{
+      try{return node===svg?sideForReuse(s,show):owner?.drawForReuse?.({solution:s,camera:eye,view:mode,vectors:show})===true;}
+      catch(_){return false;}
+    };
+    if(!layout||!paintSample(sample)||!unchanged()){
+      queue();refuse('请返回可见的实验全景后复用。');return;
+    }
+    if(!paintSample(candidate)||!unchanged()){
+      if(owner===stage&&sample===q&&inputs===data&&eye===camera&&show===vectors&&mode===view&&recordSurface()===node){
+        try{if(node===svg)drawSide(sample,show);else owner?.drawRestored?.({solution:sample,camera:eye,view:mode,vectors:show});}
+        catch(_){}
+        queue();
+      }
+      refuse('本组器材未能完整呈现，已保留当前参数。');return;
+    }
+    const beforeScale=Plan.arrowScale(q),afterScale=Plan.arrowScale(candidate);
+    previousArrowScale=beforeScale.reference===afterScale.reference?'':beforeScale.divisionLabel;
+    // The existing commit path still obtains its solution from Core; the
+    // stored sample and the two successful presentations authorize no log.
+    if(!apply({...stored.raw}))return;
+    for(const k of fields)id(k).value=stored.shown[k];
+    id('bottom-number').value=positionText(q.bottom);id('immersion').value=percentInput();
+    clearBottom();clearImmersion();clearWater();hideError();
+    t('setting-state','已复用记录参数');t('observation-status','已复用本组参数。当前结果尚未重新记录。');
+    button.textContent='复用本组';button.removeAttribute('title');syncRecallButtons();
+    id('station').scrollIntoView?.({block:'start'});
+    surface.focus({preventScroll:true});
+  }
   function record(){
     if(meterOverview){t('observation-status','返回全景后再记录。');return;}
     if(dirty||waterDirty||!id('bottom-error').hidden)return;
@@ -254,10 +359,27 @@
     const bottom=Number(fmt(q.bottom))===q.bottom?cm(q.bottom):positionText(q.bottom)+' cm';
     const col=[bottom,[conditions.width,conditions.depth,conditions.height].join('×')+' / '+[conditions.blockWidth,conditions.blockDepth,conditions.blockHeight].join('×'),
       conditions.initialWaterline+' cm · '+conditions.mass+' g',conditions.density+' g/cm³ · '+conditions.g+' m/s²',cm(q.waterline)+' / '+volume(q.volume),force(q.tension)];
-    rows=rows.filter(r=>r.key!==key);rows.push({key,col});if(rows.length>10)rows.shift();
-    const target=id('log');target.replaceChildren();
-    for(const r of rows){const tr=document.createElement('tr');for(const a of r.col){const c=document.createElement('td');c.textContent=a;tr.append(c);}target.append(tr);}
-    id('journal').hidden=false;t('observation-status','已记录当前参数和读数');
+    const entry={key,col},raw=Object.freeze({...data,bottom:q.bottom}),shown=recallFields(raw);
+    if(shown)recallSnapshots.set(entry,Object.freeze({raw,shown,solution:JSON.stringify(q)}));
+    rows=rows.filter(r=>r.key!==key);rows.push(entry);if(rows.length>10)rows.shift();
+    const target=id('log');target.replaceChildren();recallControls.clear();
+    for(const [i,r] of rows.entries()){
+      const tr=document.createElement('tr');
+      for(const [j,a] of r.col.entries()){
+        const c=document.createElement('td');c.textContent=a;
+        if(j===0&&recallSnapshots.has(r)){
+          const button=document.createElement('button');button.type='button';
+          button.textContent='复用本组';button.setAttribute('data-bc-reuse','');
+          button.setAttribute('aria-label','复用第 '+(i+1)+' 条真实记录的参数，不自动记录');
+          button.style.display='block';button.style.minHeight='44px';button.style.marginTop='.18rem';
+          button.addEventListener('click',()=>recallRow(r,button));
+          recallControls.set(r,button);c.append(button);
+        }
+        tr.append(c);
+      }
+      target.append(tr);
+    }
+    id('journal').hidden=false;syncRecallButtons();t('observation-status','已记录当前参数和读数');
   }
   function leaveMeter(redraw=true){
     if(!meterOverview)return false;
@@ -326,7 +448,7 @@
     }else turns.set(e.pointerId,p);
     try{surface.setPointerCapture(e.pointerId);}catch(_){}
     if(holding&&!surface.hasPointerCapture?.(e.pointerId)){drop();return;}
-    surface.classList.add('active');e.preventDefault();
+    surface.classList.add('active');syncRecallButtons();e.preventDefault();
   }
   function applyLift(e,h){
     const p=[e.clientX,e.clientY];let d;
@@ -362,9 +484,10 @@
       if(restorePending)queue();
     }
     if(e)turns.delete(e.pointerId);else turns.clear();
-    if(!holding&&!turns.size)surface.classList.remove('active');
+    if(!holding&&!turns.size)surface.classList.remove('active');syncRecallButtons();
   }
-  id('immersion').addEventListener('input',clearImmersion);
+  id('immersion').addEventListener('input',()=>{clearImmersion();syncRecallButtons();});
+  id('bottom-number').addEventListener('input',syncRecallButtons);
   id('immersion-form').addEventListener('submit',e=>{
     e.preventDefault();
     if(dirty||waterDirty)return;
@@ -381,7 +504,7 @@
     if(!candidate.ok||((percent>0&&percent<100)&&candidate.mode!=='partial')){
       el.setAttribute('aria-invalid','true');t('immersion-error','这个比例太接近边界。请略微调整，物块位置未变。');id('immersion-error').hidden=false;return;
     }
-    lower(bottom);clearImmersion();el.value=percentInput();
+    lower(bottom);clearImmersion();el.value=percentInput();syncRecallButtons();
   });
   id('settings').addEventListener('submit',e=>{e.preventDefault();edit();});
   for(const k of fields)id(k).addEventListener('input',()=>{
@@ -413,7 +536,7 @@
   id('air').addEventListener('click',()=>lower(bounds.air));id('half').addEventListener('click',()=>lower(bounds.half));id('submerged').addEventListener('click',()=>lower(fullPose()));
   id('vectors').addEventListener('change',e=>{vectors=e.target.checked;stamp();queue();});
   id('record').addEventListener('click',record);
-  id('clear').addEventListener('click',()=>{rows=[];id('log').replaceChildren();id('journal').hidden=true;id('record').focus();});
+  id('clear').addEventListener('click',()=>{rows=[];recallControls.clear();id('log').replaceChildren();id('journal').hidden=true;id('record').focus();});
   function end(e){
     const h=holding;
     if(!h||h.id!==e.pointerId){drop(e);return;}
@@ -433,7 +556,7 @@
   surface.addEventListener('pointerdown',start);surface.addEventListener('pointermove',move);
   for(const k of ['pointerup','pointercancel','lostpointercapture'])surface.addEventListener(k,end);
   window.addEventListener('blur',()=>{drop();stage?.revokeGrip?.();sideWitness=null;});
-  window.addEventListener('focus',()=>{stage?.revokeGrip?.();sideWitness=null;queue();});
+  window.addEventListener('focus',()=>{stage?.revokeGrip?.();sideWitness=null;syncRecallButtons();queue();});
   surface.addEventListener('blur',()=>{if(holding)drop();});
   window.addEventListener('pagehide',()=>{pageActive=false;drop();stage?.revokeGrip?.();sideWitness=null;});
   window.addEventListener('pageshow',()=>{pageActive=true;drop();stage?.revokeGrip?.();sideWitness=null;queue();});
@@ -453,7 +576,7 @@
   });
   canvas.addEventListener('webglcontextrestored',e=>{
     if(e.isTrusted!==true||!parked)return;
-    restorePending=true;queue();
+    restorePending=true;syncRecallButtons();queue();
   });
   document.addEventListener('visibilitychange',()=>{stage?.revokeGrip?.();sideWitness=null;if(document.hidden)drop();else queue();controls();});
   surface.addEventListener('keydown',e=>{if(!stage||view!=='orbit'||e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==='Escape'&&leaveMeter()){e.preventDefault();return;}const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(d){rotate(...d);e.preventDefault();}});

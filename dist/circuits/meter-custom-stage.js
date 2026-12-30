@@ -842,6 +842,115 @@
     }
     function revokeControl(){switchFrame=null;}
 
+    // Independent lease for the optional terminal-to-terminal gesture.
+    // A CPU ray is necessary but not enough: the exact opaque mesh must
+    // have submitted its real primitive to this canvas, scene and eye.
+    let wireFrame=null,wireAttempt=null;
+    const wireWatched=new WeakSet();
+    const wireMesh=o=>isOpaque(o)&&(inside(o,terminals)||inside(o,plugBodies)||
+      o.parent===leads&&Array.isArray(o.userData.ports));
+    function wireSurface(){
+      const s=switchSurface();if(!s)return null;
+      for(let n=canvas;n;n=n.parentElement){
+        const c=root.getComputedStyle?.(n);
+        if(n.hidden||n.hasAttribute?.('hidden')||c?.display==='none'||['hidden','collapse'].includes(c?.visibility)||Number(c?.opacity??1)===0)return null;
+      }
+      const gl=s.gl;
+      try{
+        const vp=Array.from(gl.getParameter(gl.VIEWPORT)??[]),cm=Array.from(gl.getParameter(gl.COLOR_WRITEMASK)??[]);
+        if(gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null||gl.isEnabled(gl.SCISSOR_TEST)!==false||
+          !sameList(vp,[0,0,...s.buffer])||cm.length!==4||!cm.every(v=>v===true)||
+          s.buffer[0]<Math.floor(width)||s.buffer[1]<Math.floor(height))return null;
+      }catch(_){return null;}
+      return s;
+    }
+    function watchWireMesh(part){
+      if(wireWatched.has(part))return;wireWatched.add(part);
+      const before=part.onBeforeRender,after=part.onAfterRender;
+      const ours=args=>args[0]===renderer&&args[1]===scene&&args[2]===camera&&args[3]===part.geometry&&args[4]===part.material;
+      part.onBeforeRender=function(...args){
+        before?.apply(this,args);const a=wireAttempt;
+        if(a&&ours(args)&&a.info.frame===a.count+1)a.marks.set(part,[a.info.calls,a.info.triangles]);
+      };
+      part.onAfterRender=function(...args){
+        after?.apply(this,args);const a=wireAttempt,m=a?.marks.get(part),n=a?.native.get(part);
+        if(m&&n&&ours(args)&&a.info.frame===a.count+1&&a.info.calls===m[0]+1&&a.info.triangles-m[1]===n.count/3)
+          a.parts.set(part,{geometry:part.geometry,material:part.material,world:part.matrixWorld.elements.slice()});
+      };
+    }
+    function beginWireFrame(state,view,pose,eligible){
+      wireFrame=null;
+      if(!eligible||view!=='top'&&view!=='orbit')return null;
+      const host=wireSurface(),direct=renderer.renderBufferDirect;
+      if(!host||typeof direct!=='function')return null;
+      const a={...host,state,view,az:pose?.azimuth,el:pose?.elevation,zoom:pose?.zoom,marks:new Map(),native:new Map(),parts:new Map(),direct};
+      for(const part of [...staticSolids,...wireSolids])if(wireMesh(part))watchWireMesh(part);
+      const wrapped=function(eye,world,g,m,part,group){
+        const args=arguments;
+        if(wireAttempt!==a||this!==renderer||eye!==camera||world!==scene||!part||!wireMesh(part)||
+           !a.marks.has(part)||g!==part.geometry||m!==part.material||Array.isArray(m)||m.colorWrite===false||
+           m.visible===false||m.depthWrite===false||m.transparent||part.isInstancedMesh)return direct.apply(this,args);
+        const gl=a.gl,idx=g.index,n=idx?.count??g.attributes.position?.count??0,
+          start=Math.max(g.drawRange.start,group?.start??0),end=Math.min(n,g.drawRange.start+g.drawRange.count,group?group.start+group.count:n),
+          count=end-start,bytes=idx?.array?.BYTES_PER_ELEMENT,
+          type=bytes===1?gl.UNSIGNED_BYTE:bytes===2?gl.UNSIGNED_SHORT:bytes===4?gl.UNSIGNED_INT:null;
+        if(!Number.isSafeInteger(start)||!Number.isSafeInteger(count)||count<3||count%3||idx&&!type)return direct.apply(this,args);
+        const da=gl.drawArrays,de=gl.drawElements;let calls=0,qualified=0,installed=false;
+        const sample=(native,indexed)=>function(...v){
+          calls++;
+          const expected=indexed?[gl.TRIANGLES,count,type,start*bytes]:[gl.TRIANGLES,start,count];
+          // Native color/viewport/FBO checks at the actual draw; the outer
+          // frame already checks DOM visibility and canvas geometry.
+          try{
+            const vp=Array.from(gl.getParameter(gl.VIEWPORT)??[]),cm=Array.from(gl.getParameter(gl.COLOR_WRITEMASK)??[]);
+            if(renderer.getContext?.()===gl&&renderer.info?.render===a.info&&a.info.frame===a.count+1&&
+              gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&gl.isEnabled(gl.SCISSOR_TEST)===false&&
+              sameList(vp,[0,0,...a.buffer])&&cm.length===4&&cm.every(p=>p===true)&&
+              indexed===!!idx&&sameList(v,expected))qualified++;
+          }catch(_){};
+          return native.apply(this,v);
+        };
+        const wa=sample(da,false),we=sample(de,true);
+        try{gl.drawArrays=wa;gl.drawElements=we;installed=gl.drawArrays===wa&&gl.drawElements===we;}catch(_){}
+        try{return direct.apply(this,args);}
+        finally{
+          if(installed&&calls===1&&qualified===1)a.native.set(part,{count});
+          try{if(gl.drawArrays===wa)gl.drawArrays=da;if(gl.drawElements===we)gl.drawElements=de;}catch(_){}
+        }
+      };
+      try{renderer.renderBufferDirect=wrapped;if(renderer.renderBufferDirect!==wrapped)return null;}catch(_){return null;}
+      wireAttempt=a;a.wrapped=wrapped;return a;
+    }
+    function finishWireFrame(a,complete){
+      if(!a)return;
+      wireAttempt=null;
+      try{if(renderer.renderBufferDirect===a.wrapped)renderer.renderBufferDirect=a.direct;else return;}catch(_){return;}
+      const s=wireSurface();
+      if(complete&&s&&a.parts.size&&a.gl===s.gl&&a.info===s.info&&a.count+1===s.count&&sameBounds(a.box,s.box)&&sameList(a.buffer,s.buffer))
+        wireFrame={...s,state:a.state,view:a.view,az:a.az,el:a.el,zoom:a.zoom,parts:a.parts,world:camera.matrixWorld.elements.slice(),projection:camera.projectionMatrix.elements.slice()};
+    }
+    function wireCurrent(state,view,pose){
+      const f=wireFrame,s=wireSurface();
+      if(!f||!s||f.state!==state||f.view!==view||f.gl!==s.gl||f.info!==s.info||f.count!==s.count||s.triangles<=0||
+         !sameBounds(f.box,s.box)||!sameList(f.buffer,s.buffer)||!sameList(f.world,camera.matrixWorld.elements)||!sameList(f.projection,camera.projectionMatrix.elements))return null;
+      if(view==='orbit'&&(f.az!==pose?.azimuth||f.el!==pose?.elevation||f.zoom!==pose?.zoom))return null;
+      return f;
+    }
+    function wirePart(f,o){
+      const p=f?.parts.get(o);return !!p&&p.geometry===o.geometry&&p.material===o.material&&sameList(p.world,o.matrixWorld.elements)&&drawn(o);
+    }
+    function wiringContact(state,view,pose,x,y,origin=false){
+      const f=wireCurrent(state,view,pose);if(!f)return null;
+      const h=surfaceAt(x,y);
+      return h&&wireMesh(h.object)&&(!origin||inside(h.object,terminals))&&wirePart(f,h.object)?portAt(h):null;
+    }
+    function wiringPresented(state,view,pose,index){
+      const f=wireCurrent(state,view,pose),pair=state?.wires?.[index];
+      if(!f||!pair)return false;
+      const mesh=leads.children.filter(o=>Array.isArray(o.userData.ports))[index];
+      return !!mesh&&sameList(mesh.userData.ports,pair)&&wirePart(f,mesh);
+    }
+
     function gripKnob(state,view,pose,x,y){
       const f=knobFrame;
       const valid=()=>{
@@ -971,9 +1080,11 @@
       const nearBuffer=meterFocus?[pre?.gl?.drawingBufferWidth,pre?.gl?.drawingBufferHeight]:null;
       const switchHost=free?switchSurface():null;
       switchAttempt=switchHost?{...switchHost,marks:new Map(),parts:new Set()}:null;
+      const wiring=beginWireFrame(s,o.view,o.camera,free&&o.wireProof===true);
       let complete=false;
       try{renderer.render(scene,camera);complete=true;}
       finally{
+        finishWireFrame(wiring,complete);
         const a=switchAttempt;switchAttempt=null;const after=switchSurface();
         if(complete&&a?.parts.size&&after&&a.gl===after.gl&&a.info===after.info&&after.count===a.count+1&&
           sameBounds(a.box,after.box)&&sameList(a.buffer,after.buffer))
@@ -998,7 +1109,7 @@
       if(dead)return;
       dead=true;resources.forEach(r=>r.dispose());resources.clear();scene.clear();renderer.dispose();
     }
-    return Object.freeze({render,projectPort,pick,gripKnob,pickControl,currentControl,revokeControl,destroy});
+    return Object.freeze({render,projectPort,pick,gripKnob,pickControl,currentControl,revokeControl,wireCurrent,wiringContact,wiringPresented,destroy});
   }
   return Object.freeze({create});
 });

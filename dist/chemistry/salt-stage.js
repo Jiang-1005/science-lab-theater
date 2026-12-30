@@ -627,7 +627,9 @@
     const spoonBowl=mesh(spoon,profile([[.02,.002],[.61,.025],[1,.099],[.98,.122],[.5,.061],[.003,.036]],
       (r,y,x,z)=>[.346*r*x,y,.19*r*z],48),chrome,-.095,0,0);
     spoonBowl.rotation.z=.085;
-    const fx=root.SaltEffects?.create(T);
+    // The guided standalone stage couples wetting to its own visible grain stream.
+    // Shared hall/free-stage contracts keep their original delivery model.
+    const fx=root.SaltEffects?.create(T,{coupledSalt:!host});
     if(fx)scene.add(fx.object);
 
     // Pivots are at the actual pouring lips. When the source is being lifted
@@ -751,9 +753,11 @@
       const added=water?Math.max(0,mass(after.a)-mass(before.a)):0,
         waterAllocation=water?supplyAllocation(added,p):null;
       scene.userData.transitWaterG=waterAllocation?.inFlight??0;
+      const travelling=!host&&mixing?fx?.saltTransfer?.(p,saltG):null;
+      if(!host)scene.userData.transitSaltG=travelling?.air??0;
       stir.rotation.set(half,0,0);stir.position.set(S+rodX,rodY,-1.723);
       boat.visible=!pair;boat.position.set(L,dishHome,Z);boat.rotation.z=0;
-      const dry=(o.phase==='weigh'||o.phase==='mixing')?saltG*(1-(mixing?flow:0)):0;
+      const dry=travelling?.dry??((o.phase==='weigh'||o.phase==='mixing')?saltG*(1-(mixing?flow:0)):0);
       salt.visible=dry>0;
       const f=Math.cbrt(dry/20),slide=mixing?(1-f)*lift*.49:0,seat=.129+.062*slide;
       // As the heap shrinks it still travels to the same lip; maintain the
@@ -763,7 +767,7 @@
       if(!water)jug.hide();
       if(!pair){
         a.hide();b.hide();sample.hide();
-        const weigh=o.phase==='weigh',amount=mixing?waterG+saltG*flow:weigh?waterG:last;
+        const weigh=o.phase==='weigh',amount=mixing?waterG+(travelling?.wet??saltG*flow):weigh?waterG:last;
         stock.set(R,D,Z,amount);
         left('NaCl',mixing&&saltG>0&&t>0&&t<.94?null:dry,weigh&&o.weighItem!=='water',aquaText);
         // A proposed dose is still on the dry pan until transfer starts.

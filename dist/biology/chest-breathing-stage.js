@@ -301,7 +301,40 @@
     turned(nozzle,'vent-annular-seat',[[.320,-.149],[.320,-.041],[.349,-.033],
       [.504,-.033],[.533,-.062],[.527,-.115],[.501,-.148],[.320,-.149]],polishedEdge);
     ring(nozzle,'vent-flange-metal',.516,.047,steel,0,-.078);
-    const ventGate=group(nozzle,'solid-vent-cover');
+    // One captive lid in both conditions. Opening the exterior used to
+    // remove its whole plug, as if the outer vent and cap were unrelated.
+    // The hinge is on the outer spout, never in the Y-tube or its bags.
+    const hingeX=.497,hingeY=.478,hingeAngle=-PI*2/3,
+      pivot=group(nozzle,'outer-vent-lid-hinge',hingeX,hingeY),
+      ventGate=group(pivot,'solid-vent-cover',-hingeX,-hingeY);
+    // Two fixed cheeks straddle the moving leaf, each bored for the same
+    // transverse pin. The heels overlap the nozzle wall outside its lumen.
+    function leafGeometry(path,thickness){
+      const hole=new T.Path();hole.absarc(0,0,.035,0,TAU,true);path.holes.push(hole);
+      return keep(new T.ExtrudeGeometry(path,{
+        depth:thickness,curveSegments:10,bevelEnabled:false
+      }));
+    }
+    function cheekShape(){
+      const s=new T.Shape();
+      s.moveTo(-.163,-.193);s.lineTo(.027,-.193);s.lineTo(.064,-.055);
+      s.lineTo(.064,0);s.absarc(0,0,.064,0,PI,false);
+      s.lineTo(-.084,-.079);s.lineTo(-.163,-.149);s.closePath();return s;
+    }
+    const cheek=leafGeometry(cheekShape(),.060);
+    for(const [i,z] of [[0,-.155],[1,.095]]){
+      mesh(nozzle,cheek,clampMetal,'vent-fixed-cheek-'+i,hingeX,hingeY,z);
+    }
+    const tab=new T.Shape();
+    tab.moveTo(-.188,-.031);tab.lineTo(-.091,-.037);tab.lineTo(0,-.063);
+    tab.absarc(0,0,.063,-H,H,false);tab.lineTo(-.092,.039);
+    tab.lineTo(-.188,.031);tab.closePath();
+    mesh(pivot,leafGeometry(tab,.178),polishedEdge,'vent-moving-lid-leaf',0,0,-.089);
+    const axleProfile=[[0,-.174],[.039,-.174],[.051,-.170],[.051,-.156],
+      [.0335,-.155],[.0335,.155],[.051,.156],[.051,.170],[.039,.174],[0,.174]];
+    const pin=mesh(nozzle,keep(new T.LatheGeometry(axleProfile.map(([r,z])=>new T.Vector2(r,z)),20)),
+      brass,'vent-hinge-spindle',hingeX,hingeY);
+    pin.rotation.x=H;
     rod(ventGate,'vent-closed-gasket',.327,.079,dark,0,.422);
     rod(ventGate,'vent-closed-plug',.382,.098,mint,0,.473);
     for(let i=0;i<8;i++){
@@ -649,6 +682,7 @@
     }
     function hasGripPresented(){return hasPresented()&&presented.gripParts.size>0;}
     const shift=new T.Vector3(),v=new T.Vector3(),forward=new T.Vector3();
+    let overheadFootprint=null;
     function pose(o){
       const c=o.camera??{},view=o.view??'orbit',aspect=w/h,
         s=geometry.mouth,aim=[.28,(s+1.23)*.42,0],topMode=view==='top',
@@ -667,15 +701,46 @@
         [-R-.17,R+.17,BASE-.02,geometry.upper+.22,-R-.16,R+.16],
         [-4.2,6.32,ventBy(geometry.upper)-.54,ventBy(geometry.upper)+1.05,-4.1,3.10],
         [-2.85,2.85,geometry.upper-.64,s+2.19,-2.17,2.42]];
+      // Top detent previously fitted the original, shorter nozzle. At the
+      // open detent the new captive lid protrudes past that old rectangle.
+      // Only this fixed overhead view needs the extra envelope. Use the
+      // actual held assembly (including spindle and cover), not an arbitrary
+      // world-size fudge factor. The ordinary view doesn't become smaller.
+      const fitOpenTop=topMode&&which==='open';
+      if(fitOpenTop){
+        if(!overheadFootprint){
+          // The physical outer footprint doesn't depend on the simulated
+          // lung size or chamber height: the bags, airway, and membrane
+          // stay inside the original circular bell. Measure the outside
+          // hardware itself once in the open detent. Exclude the floor
+          // shadow, which isn't a teaching object and is hidden overhead.
+          const frameBox=new T.Box3();
+          for(const assembly of [nozzle,support]){
+            assembly.updateWorldMatrix(true,true);
+            assembly.traverseVisible(n=>{
+              if(n.isMesh&&n!==background)frameBox.expandByObject(n,true);
+            });
+          }
+          const rim=R+.221;
+          overheadFootprint=[Math.min(-rim,frameBox.min.x),Math.max(rim,frameBox.max.x),
+            0,0,Math.min(-rim,frameBox.min.z),Math.max(rim,frameBox.max.z)];
+        }
+        // In an overhead orthographic camera Y is depth only. Use the
+        // measured silhouette, not the old side-view reserve boxes.
+        boxes.splice(0,boxes.length,overheadFootprint);
+      }
       let L=Infinity,P=-Infinity,B=Infinity,U=-Infinity;
       for(const [x0,x1,y0,y1,z0,z1] of boxes)for(const x of [x0,x1])for(const y of [y0,y1])for(const z of [z0,z1]){
         const u=m[0]*x+m[4]*y+m[8]*z+m[12],v=m[1]*x+m[5]*y+m[9]*z+m[13];
         L=Math.min(L,u);P=Math.max(P,u);B=Math.min(B,v);U=Math.max(U,v);
       }
       const panelW=mark.visible?Math.min(220,w*.58):0,panelH=panelW*.298,
-        visibleW=w*.904,rest=mark.visible?panelH+17:0,visibleH=Math.max(h*.75,h-rest-14),
+        rest=mark.visible?panelH+17:0,margin=fitOpenTop?clamp(Math.min(w,h)*.045,12,18):7,
+        visibleW=fitOpenTop?Math.max(1,Math.min(w*.904,w-2*margin)):w*.904,
+        visibleH=fitOpenTop?Math.max(1,h-rest-2*margin):Math.max(h*.75,h-rest-14),
         W=(P-L)*h/(2*visibleW),H=(U-B)*h/(2*visibleH),
-        zoom=clamp(finite(c.zoom,1),.66,2.60),f=c.allowCrop?Math.max(W,H)/zoom:Math.max(Math.max(W,H)*.963,Math.max(W,H)/zoom),
+        zoom=clamp(finite(c.zoom,1),.66,2.60),fit=Math.max(W,H),
+        f=c.allowCrop?fit/zoom:Math.max(fit*(fitOpenTop?1:.963),fit/zoom),
         fitX=(L+P)*.5-(view==='orbit'?finite(o.pan?.x,0):0)*f*aspect,
         fitY=(B+U)*.5-rest*f/h-(view==='orbit'?finite(o.pan?.y,0):0)*f;
       shift.set(m[0]*fitX+m[1]*fitY,m[4]*fitX+m[5]*fitY,m[8]*fitX+m[9]*fitY);
@@ -704,7 +769,10 @@
             knownScale:SCALE,copiesAreModelAandB:true,inflatesFromCore:true,height:b.height,topY,
             centerX:n.chamber.position.x,myId:i===0?'a':'b'};
         }
-        ventGate.visible=mode==='sealed';
+        // Keep the same gasket, metalwork and pin on the teacher's model.
+        // Only the closed gasket crosses the mouth; at the open detent the
+        // complete lid is parked beside it. This is not a new simulation.
+        pivot.rotation.z=mode==='open'?hingeAngle:0;
         valve.userData={...valve.userData,open:mode==='open',properVentsOnlyOuterChamber:true};
         duct.userData={outsideToBags:true,separateFromVent:true,activeDirection:g.direction,trueFlowMlPerS:g.flow};
         live={q,mode,g,b,upper:geometry.upper,mouth:geometry.mouth,ventY:ventBy(geometry.upper)};

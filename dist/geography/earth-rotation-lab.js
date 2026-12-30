@@ -44,10 +44,12 @@
     heading.textContent = i === 0 ? '甲 · 地方太阳时' : '乙 · 地方太阳时';
     const time = document.createElement('span');
     time.className = 'local-time';
+    const place = document.createElement('small'), lon = document.createElement('span'), lat = document.createElement('span');
+    place.className='site-location';place.setAttribute('role','group');place.append(lon,lat);place.hidden=true;
     const desc = document.createElement('small');
-    card.append(heading, time, desc);
+    card.append(heading, time, place, desc);
     get('readings').append(card);
-    return { card, time, desc };
+    return { card, time, desc, place, lon, lat, placeKey:null };
   });
 
   function showUnavailable(message) {
@@ -57,6 +59,7 @@
     get('gesture').hidden = true;
     [...viewButtons,...gestureButtons,get('grid'),get('rays')].forEach(el => { el.disabled = true; });
     get('camera-angle').textContent = '';
+    syncSwap();
   }
   function noStage() {
     releasePolar(); cancelPlace();optics?.cancel();
@@ -171,7 +174,7 @@
     if (!Evidence?.render) return;
     Evidence.render(get('evidence'),{ solution:current, series:comparison, prediction:predicted, checked, records:journal?.getRecords?.() || [], showMethod:false });
   }
-  function draw() {
+  function draw({submitted=false}={}) {
     // A save/duplicate confirmation belongs to one exact observed time and
     // site pair; the notebook survives transport, but its confirmation does not.
     if (saveReceipt !== null && saveReceipt !== observationKey()) {
@@ -212,11 +215,22 @@
       const localLabel=local?.label ?? g.localClock;
       r.time.setAttribute('title',localLabel+'（精确地方小时 '+g.localHourExact+'）');
       r.time.setAttribute('aria-label','地方太阳时 '+localLabel);
+      // Keep the two applied locations visible next to their clocks. A
+      // time-only change must not repaint the fixed coordinates.
+      const site=current.paramsExact[name],placeKey=site.longitude+'|'+site.latitude;
+      if(r.placeKey!==placeKey){
+        r.placeKey=placeKey;
+        const place=Evidence?.locationDisplay?.(site);r.place.hidden=!place;
+        if(place){
+          r.lon.textContent=place.longitude;r.lat.textContent=place.latitude;
+          r.place.setAttribute('title',place.label);r.place.setAttribute('aria-label',place.label);
+        }
+      }
       r.desc.textContent = phase[g.status] + ' · 太阳高度 ' + angleText;
     }
     evidenceDraw();
     // A published clock value and its lit/hidden sites belong to one paint.
-    stagePresent();
+    if (!submitted) stagePresent();
   }
   const clock = T.create({
     // Guard the actual queued callback, not only later lifecycle events.
@@ -232,6 +246,7 @@
       running = state.running;
       get('run').textContent = running ? '暂停自转' : '开始自转';
       if (!running && !settingTime) evidenceDraw();
+      syncSwap();
     }
   });
 
@@ -270,7 +285,33 @@
   function originalNoonQuestion(before, after) {
     return ['a','b'].every(k => meridian(before.paramsExact[k].longitude) === meridian(after.paramsExact[k].longitude));
   }
-  function applyPlaces(sim, resetQuestion = false) {
+  function canSwap() {
+    const a=current?.paramsExact?.a,b=current?.paramsExact?.b;
+    const commonMeridian=a&&b&&(a.longitude===b.longitude||[a.longitude,b.longitude].every(x=>x==='180'||x==='-180'));
+    return !!(get('settings').open&&observationVisible()&&document.hasFocus?.()!==false&&!draft&&!running&&!movingSite&&!placeTap&&!polarHand&&
+      !optics?.hasActiveContacts?.()&&a&&b&&(!commonMeridian||a.latitude!==b.latitude));
+  }
+  function syncSwap() { get('swap').disabled=!canSwap(); }
+  // Only the new explicit exchange uses a fresh actual frame before
+  // publication. The original form, globe tap and lawful 2D stay unchanged.
+  function presentSwap(next) {
+    if (!canSwap()) return null;
+    if (!stage||contextLost||withheld) return {submitted:false};
+    if (!deviceReady()||!canSwap()) return null;
+    const model=stage,base=current,eye=camera,mode=view,grid=get('grid').checked,rays=get('rays').checked;
+    const scope=()=>canSwap()&&model===stage&&base===current&&eye===camera&&mode===view&&
+      !contextLost&&!withheld&&get('grid').checked===grid&&get('rays').checked===rays;
+    if (lastStageFrame) {cancelAnimationFrame(lastStageFrame);lastStageFrame=0;}
+    let shown=false;
+    try {shown=model.render({solution:next,camera:eye,view:mode,movingSite:null,showGrid:grid,showRays:rays})===true;}
+    catch (_) {}
+    if (!scope()) {if(observationVisible())stagePresent();return null;}
+    if (!shown||model.hasPresented?.()!==true) {
+      parkStage(model.hasLostContext?.()===true);return null;
+    }
+    presentedPose=drawnPose();return {submitted:true};
+  }
+  function applyPlaces(sim, resetQuestion = false, exchange = false) {
     releasePolar();cancelPlace(); clock.pause();
     const next = C.solve({...sim, referenceHour:current.paramsExact.referenceHour});
     if (!next.ok) {
@@ -278,6 +319,8 @@
       const bad = names.length === 2 ? get(names[0] + (names[1] === 'latitude' ? '-lat':'-lon')) : null;
       error(fault,bad,next.message); bad?.focus(); return false;
     }
+    const publication=exchange?presentSwap(next):{submitted:false};
+    if(!publication)return false;
     // A noon-order prediction belongs to the two applied meridians, not to
     // different sites that reuse the A/B names. Latitude and the view time
     // don't move either local noon on this ideal equinoctial clock.
@@ -297,7 +340,7 @@
       saveReceipt = null;
       get('evidence-status').textContent = '';
     }
-    draw();
+    draw(publication);
     return true;
   }
   function checkLocks() {
@@ -309,6 +352,7 @@
     for (const el of [get('run'),get('step'),get('home-time')]) el.disabled = draft;
     get('time').disabled = draft;
     get('seek').disabled = draft;
+    syncSwap();
   }
   // Drafting pauses at the shown frame, not an unpainted transport sample.
   fields.forEach(el => el.addEventListener('input', () => {
@@ -320,6 +364,12 @@
   }));
   get('form').addEventListener('submit', e => { e.preventDefault(); applyPlaces(pullPlaces()); });
   get('reset').addEventListener('click', () => { if (applyPlaces({a:C.defaults.a,b:C.defaults.b},true)) seekHours('6'); });
+  get('settings').addEventListener('toggle', syncSwap);
+  get('swap').addEventListener('click', () => {
+    if (get('swap').disabled||!canSwap()) return;
+    const a=current.paramsExact.a,b=current.paramsExact.b;
+    if (applyPlaces({a:b,b:a},false,true)) get('params-status').textContent='甲乙已交换；参考时刻和原记录不变。';
+  });
   get('time').addEventListener('input', e => seekHours(e.target.value));
   get('time').addEventListener('keydown', e => {
     if (draft || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -367,13 +417,14 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) parkLesson();
     else if (observationVisible()) stageSoon();
+    syncSwap();
   });
   // The same-origin Finder can also hide a frame without changing document visibility.
   document.addEventListener('science-walk-earth-hide', parkLesson);
   // A cached page may leave and return without a useful visibilitychange
   // callback between its two animation frames. Do not carry its old run.
-  window.addEventListener('pagehide', () => { pageAway = true; parkLesson(); });
-  window.addEventListener('pageshow', () => { pageAway = false; if (observationVisible()) stageSoon(); });
+  window.addEventListener('pagehide', () => { pageAway = true; parkLesson(); syncSwap(); });
+  window.addEventListener('pageshow', () => { pageAway = false; if (observationVisible()) stageSoon(); syncSwap(); });
 
   function switchView(next) {
     releasePolar();cancelPlace(); optics?.cancel();
@@ -387,6 +438,7 @@
     if(!polarHand||(event?.pointerId!=null&&event.pointerId!==polarHand.id))return;
     const {id}=polarHand; polarHand=null;
     try{if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);}catch(_){}
+    syncSwap();
   }
   // A hand-driven reading has minute detents; typed exact times remain the
   // authority on a tap or on reversing all the way to the starting detent.
@@ -512,6 +564,7 @@
       e.key==='ArrowRight'?60:-60));e.preventDefault();
   });
   function showGesture(message) {
+    syncSwap();
     const guide = get('gesture'), top = view === 'top';
     // Keep the site's saved result in the panel, out of sight during a new pick.
     get('params-status').hidden = !!movingSite;
@@ -537,7 +590,7 @@
   function cancelPlace(){
     const t=placeTap;placeTap=null;
     if(t?.owns){try{if(canvas.hasPointerCapture?.(t.id))canvas.releasePointerCapture(t.id);}catch(_){}}
-    if(!movingSite)return;
+    if(!movingSite){if(t)syncSwap();return;}
     movingSite=null;showGesture();if(stage&&!contextLost&&!withheld)stageSoon();
   }
   const canPlace=()=>stage?.siteContact&&!draft&&(view==='orbit'||view==='sun')&&deviceReady();
@@ -546,6 +599,8 @@
   const pickSite=id=>{
     if(!canPlace())return;
     if(movingSite===id){cancelPlace();return;}
+    // A new A/B choice must not inherit a still-held physical contact.
+    clearTap();
     clock.suspend();movingSite=id;
     showGesture();
     stagePresent();
@@ -553,6 +608,7 @@
   const clearTap=()=>{
     const t=placeTap;placeTap=null;
     if(t?.owns){try{if(canvas.hasPointerCapture?.(t.id))canvas.releasePointerCapture(t.id);}catch(_){}}
+    if(t)syncSwap();
   };
   const siteButtonPointer=e=>e.pointerType==='mouse'||e.pointerType==='pen';
   const sitePressedAlone=e=>!Number.isInteger(e.buttons)||e.buttons===1;
@@ -568,13 +624,13 @@
     const first=stage.siteContact(e.clientX,e.clientY,view,movingSite);if(!first||(!movingSite&&first.kind!=='pin'&&first.kind!=='card'))return;
     const owns=view==='sun';
     if(owns){try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture(e.pointerId))return;}catch(_){return;}}
-    placeTap={id:e.pointerId,kind:e.pointerType,buttonOnly:siteButtonPointer(e),bc:fingerBox(),pose,x:e.clientX,y:e.clientY,first,owns,slop:e.pointerType==='touch'?5:3,
+    placeTap={id:e.pointerId,kind:e.pointerType,site:movingSite,buttonOnly:siteButtonPointer(e),bc:fingerBox(),pose,x:e.clientX,y:e.clientY,first,owns,slop:e.pointerType==='touch'?5:3,
       stamp:Number.isFinite(e.timeStamp)?e.timeStamp:null};
     if(owns)try{canvas.focus({preventScroll:true});}catch(_){}
   });
   // The placed geography is changed only by one uninterrupted primary
   // contact. Retire a chorded tap without abandoning the chosen A/B site.
-  const validTap=(e,t,release=false)=>!!t&&canPlace()&&e.pointerId===t.id&&e.pointerType===t.kind&&
+  const validTap=(e,t,release=false)=>!!t&&canPlace()&&t.site===movingSite&&e.pointerId===t.id&&e.pointerType===t.kind&&
     (release?(!Number.isInteger(e.button)||e.button===0)&&(!t.buttonOnly||!Number.isInteger(e.buttons)||e.buttons===0):
       (!t.buttonOnly||sitePressedAlone(e)&&!(e.button>0)&&
         !e.getCoalescedEvents?.().some(x=>x.button>0||!sitePressedAlone(x))))&&
@@ -638,6 +694,8 @@
     onCamera(next) { camera = next; stageSoon(); },
     enabled:() => Boolean(stage) && view === 'orbit' && deviceReady()
   });
+  for(const type of ['pointerdown','pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,syncSwap);
+  for(const type of ['focus','blur'])window.addEventListener(type,syncSwap);
   ['orbit','sun','top'].forEach((v,i) => viewButtons[i].addEventListener('click', () => switchView(v)));
   get('yaw').addEventListener('click', () => optics?.turn(30,0));
   get('pitch').addEventListener('click', () => optics?.turn(0,30));

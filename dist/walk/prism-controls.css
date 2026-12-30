@@ -41,3 +41,9 @@
  color:#204b40;background:#fff;font:inherit;font-weight:700;padding:.15rem .24rem;white-space:nowrap;touch-action:manipulation
 }
 .prism-bench-receiver[aria-pressed=true]{color:#fff;background:#225b48}
+
+/* One same-table tool row replaces the two old independent action lines. */
+.prism-bench-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.25rem;min-width:0}
+.prism-bench-tools > button{box-sizing:border-box;flex:1 1 0;max-inline-size:100%;min-inline-size:44px;min-block-size:44px;min-height:44px;padding:0 .25rem;border:1px solid #8eaaa0;border-radius:.4rem;color:#204b40;background:#fff;font:inherit;font-weight:650;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+.prism-bench-spectrum[aria-pressed=true]{color:#fff;background:#225b48;border-color:#225b48}
+.prism-bench-spectrum:disabled{opacity:.6}

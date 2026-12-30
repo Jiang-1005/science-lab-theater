@@ -7,12 +7,13 @@
   if(!C||!O||!Z||!Plot){text('status','教具未加载完整，请刷新这一页。');return;}
   const START={...Z.DEFAULT,azimuth:331,elevation:32,zoom:1};
   const fields=['mass','muS','muK','g','K','speed'], param=k=>el('param-'+k);
-  let settings={...C.defaults}, dirty=false;
+  const draftText=()=>Object.fromEntries(fields.map(k=>[k,param(k).value]));
+  let settings={...C.defaults}, dirty=false, committedDraft=draftText();
   const fmt=(value,digits=2)=>{const scale=10**digits;return (Math.round(Number(value)*scale+1e-9)/scale).toFixed(digits);};
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   let state=C.initial(settings), presentedState=state, target=state.handCommand??state.hand, chartSamples=[state], rows=[], measurement=null,presentedWindow=null,recordedWindow=null;
   let nextSample=0,lastPlot=-1,frame=0,lastTs=null,sim=false,auto=false,vectors=false,drag=null,idleSince=null,lastPaint=-Infinity;
-  let camera={...START}, scene=null, parkedScene=null, contextEpoch=0, view='orbit', whole=false;const orbitPointers=new Map();
+  let camera={...START}, scene=null, parkedScene=null, contextEpoch=0, view='orbit', whole=false,massTap=null;const orbitPointers=new Map();
   try{scene=globalThis.FrictionStage?.create(canvas)??null;}catch(_){}
   if(!scene)view='side';
   const fieldsName={mass:'质量',muS:'静摩擦系数',muK:'动摩擦系数',g:'重力加速度',K:'弹簧刚度',speed:'辅助目标拉速'};
@@ -257,6 +258,30 @@
         s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY));
     }catch(_){return false;}
   }
+  // A short tap on the actual ballast reveals the existing mass editor;
+  // it never applies a draft, starts the clock or grants a reading.
+  const massArea=()=>{const r=viewport.getBoundingClientRect(),c=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height,c.left,c.top,c.width,c.height];};
+  function validMassTap(d,e,ending=false){
+    if(!d||d.owner!==scene||d.state!==state||d.eye!==camera||d.view!==view||
+      state!==presentedState||sim||auto||drag||!canPresent()||orbitPointers.size!==1||
+      document.hasFocus?.()===false||!ownsPointer(d.id)||!massArea().every((x,i)=>x===d.area[i])||
+      !Number.isFinite(e.timeStamp)||e.timeStamp<d.time||e.timeStamp-d.time>600)return false;
+    try{
+      const samples=e.getCoalescedEvents?.()??[];
+      return Array.isArray(samples)&&[...samples,e].every(s=>pullSample(d,s,ending&&s.button===0&&s.buttons===0&&
+        s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY)&&
+        Number.isFinite(s.timeStamp)&&s.timeStamp>=d.time&&s.timeStamp<=e.timeStamp&&
+        Math.hypot(s.clientX-d.p.x,s.clientY-d.p.y)<=4);
+    }catch(_){return false;}
+  }
+  function revealMass(source){
+    const details=el('advanced'),field=param('mass');
+    details.open=true;
+    // Do not force the phone's keyboard over the apparatus merely to
+    // expose the existing numeric field. The explicit input still works.
+    if(source!=='touch')field.focus({preventScroll:true});
+    field.scrollIntoView?.({block:'nearest',inline:'nearest'});
+  }
   function pointerStart(e){
     if(e.button!==0||!canPresent()||drag||orbitPointers.size>=2||!Number.isFinite(e.pointerId)||orbitPointers.has(e.pointerId)||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
     const p=point(e), hit=scene?(!orbitPointers.size&&scene.pick?.(p.x,p.y)):e.target.closest?.('[data-grip]');
@@ -270,7 +295,15 @@
     try{viewport.focus({preventScroll:true});}catch(_){}
     if(pull){
       drag={id:e.pointerId,source:e.pointerType,p,target:state.hand,moved:false};auto=false;syncAuto();retireWindow();scene?.beginDrag?.();
-    }else orbitPointers.set(e.pointerId,p);
+    }else {
+      // A second contact uses the original orbit/pinch path, never a tap.
+      massTap=null;
+      if(!orbitPointers.size&&!sim&&!auto&&state===presentedState&&view==='orbit'&&
+        Number.isFinite(e.timeStamp)&&document.hasFocus?.()!==false&&pullPacket({id:e.pointerId,source:e.pointerType},e)&&
+        scene?.pickBallast?.(p.x,p.y,state,{...camera,fitTrack:whole},view))
+        massTap={id:e.pointerId,source:e.pointerType,p,time:e.timeStamp,owner:scene,state,eye:camera,view,area:massArea()};
+      orbitPointers.set(e.pointerId,p);
+    }
     viewport.classList.add('active');e.preventDefault();
   }
   function dragTo(p){
@@ -291,6 +324,12 @@
     // Freeze at the last integrated position, never consume it as a pull.
     if(!ownsPointer(e.pointerId)){pauseExperiment();return;}
     if(drag?.id===e.pointerId){dragTo(p);e.preventDefault();return;}
+    if(massTap?.id===e.pointerId){
+      if(validMassTap(massTap,e)){e.preventDefault();return;}
+      // When it becomes a real turn, keep the original down coordinate
+      // so the entire motion is still applied to the existing orbit.
+      massTap=null;
+    }
     const prior=orbitPointers.get(e.pointerId), second=[...orbitPointers].find(([id])=>id!==e.pointerId)?.[1];
     const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     if(second){if(!whole&&d(prior,second)>2)camera=Z.magnify(camera,d(p,second)/d(prior,second));}
@@ -298,6 +337,7 @@
     orbitPointers.set(e.pointerId,p);queue();e.preventDefault();
   }
   function releaseGestures(id){
+    if(massTap&&(id===undefined||massTap.id===id))massTap=null;
     const release=[];
     if(drag&&(id===undefined||drag.id===id)){release.push(drag.id);drag=null;scene?.endDrag?.();}
     for(const pid of orbitPointers.keys())if(id===undefined||id===pid){orbitPointers.delete(pid);release.push(pid);}
@@ -323,7 +363,9 @@
         if(!pullPacket(drag,e,true)){pauseExperiment();return;}
         const p=point(e);if(Number.isFinite(p.x)&&Number.isFinite(p.y))dragTo(p);
       }
+      const reveal=massTap?.id===id&&validMassTap(massTap,e,true)&&scene?.pickBallast?.(e.clientX,e.clientY,state,{...camera,fitTrack:whole},view);
       releaseGestures(id);queue();
+      if(reveal)revealMass(e.pointerType);
     }else pauseExperiment();
   }
   function showRows(){
@@ -366,14 +408,20 @@
     }
     settings=r.params;dirty=false;
     if(restore)for(const k of fields)param(k).value=String(settings[k]);
+    committedDraft=draftText();
     formMessage(restore?'已恢复默认参数。':'参数已应用，从起点重新实验。');
     reinitialize();
   }
   el('parameters').addEventListener('submit',e=>{e.preventDefault();apply(Object.fromEntries(fields.map(k=>[k,param(k).value.trim()])));});
   el('defaults').addEventListener('click',()=>apply(C.defaults,true));
   for(const k of fields)param(k).addEventListener('input',e=>{
-    e.target.removeAttribute('aria-invalid');dirty=true;retireWindow();pauseExperiment();
-    formMessage('改动未应用。');sync();queue();
+    e.target.removeAttribute('aria-invalid');
+    // Only an exact restoration of all six accepted field strings ends an
+    // existing draft. Numeric rounding must not identify different trials.
+    const restored=dirty&&fields.every(name=>param(name).value===committedDraft[name]);
+    dirty=!restored;retireWindow();pauseExperiment();
+    if(restored)for(const name of fields)param(name).removeAttribute('aria-invalid');
+    formMessage(restored?'已撤回改动，原实验仍暂停。':'改动未应用。');sync();queue();
   });
   el('hand').addEventListener('input',e=>manual(e.target.valueAsNumber));
   el('auto').addEventListener('click',()=>{if(dirty||!canPresent()||state.mode==='end')return;releaseGestures();auto=!auto;syncAuto();retireWindow();begin();});

@@ -7,10 +7,12 @@ const ids='ABCDEF'.split(''), colors=['#f1eadc','#dceddd','#f6e2ce','#dcebed','#
 const example=(positions)=>positions.map(([x,y],i)=>({id:ids[i],x,y}));
 const presets={cross:example([[0,0],[0,-1],[-1,0],[1,0],[0,1],[0,2]]),rectangle:example([[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]]),strip:example([[-3,0],[-2,0],[-1,0],[0,0],[1,0],[2,0]]),empty:[]};
 const copy=xs=>xs.map(f=>({...f}));
+const layoutSignature=xs=>copy(xs).sort((a,b)=>a.id.localeCompare(b.id)).map(f=>f.id+':'+f.x+','+f.y).join(';');
 const home=()=>({azimuth:331,elevation:23,zoom:1});
 let faces=copy(presets.cross),angle=0,edgeLength=4,camera=home(),mode='orbit',edit='make',move=null,selected=[],history=[],undos=[],prediction=null,revealed=false,invalidLayoutCheck=false,screenFrame=0,animation=0,stage=null;
 let analysis,finalPose,paintedGeometry=null,retryUsed=false,currentEvidence=null,dragTile=null,suppressTileClick=false,enteredFullscreen=false;
 const cells=new Map(),pointers=new Map(),savedLayoutNumbers=new Map();
+let restoreBindings=new Map();
 const write=(id,t)=>{const n=$(id);if(n.textContent!==t)n.textContent=t;};
 const setAttr=(id,k,x)=>$(id).setAttribute(k,String(x));
 const check=()=>{analysis=C.analyze(faces);finalPose=C.pose(faces,90);};
@@ -50,8 +52,22 @@ const readout=()=>{
  }
 };
 const evidence=()=>{
- const state={analysis:{...analysis,faces:finalPose?.faces??[]},selected,prediction,revealed,invalidLayoutCheck,foldAngle:angle,foldReached:angle===90&&worthFolding(),history};
- if(E?.render)currentEvidence=E.render($('evidence'),state);
+ restoreBindings=new Map();
+ const signature=layoutSignature(faces),host=$('evidence');
+ const state={analysis:{...analysis,faces:finalPose?.faces??[]},selected,prediction,revealed,invalidLayoutCheck,foldAngle:angle,foldReached:angle===90&&worthFolding(),history,
+  restoreLayoutNumbers:history.filter(h=>h.verified===true&&h.layout&&layoutSignature(h.layout)!==signature).map(h=>h.layoutNumber)};
+ if(E?.render){
+  currentEvidence=E.render(host,state);
+  // Bind the actual currently displayed miniature to its explicit saved
+  // layout, never to a new guess or to coordinates supplied by the DOM.
+  for(const b of host.querySelectorAll('button[data-net-restore-layout]')){
+   const number=Number(b.getAttribute('data-net-restore-layout'));
+   const shown=currentEvidence?.history?.find(h=>h.layoutNumber===number&&h.layout);
+   const entry=history.find(h=>h.verified===true&&h.layoutNumber===number&&h.layout);
+   if(shown&&entry&&layoutSignature(shown.layout)===layoutSignature(entry.layout)&&layoutSignature(entry.layout)!==signature)
+    restoreBindings.set(b,{entry,faces,history,number});
+  }
+ }
  else if(revealed&&invalidLayoutCheck)write('evidence','纸片必须先拼成一整片，并且不能有互相卡住的闭环。');
  else if(revealed&&state.foldReached)write('evidence',analysis.valid?'六个方片各占一面。':((analysis.overlaps??[]).flatMap(group=>group.faceIds??[]).join('、')||'方片')+' 折后没有各占一面。');
  else $('evidence').textContent='';
@@ -83,6 +99,7 @@ function openStage(){
  return !!stage;
 }
 function draw(){
+ const hadPaint=!!paintedGeometry;
  screenFrame=0;let didDraw=false;paintedGeometry=null;
  if(stage){
   try{
@@ -100,6 +117,7 @@ function draw(){
   }catch{lose();}
  }
  if(!didDraw){
+  if(hadPaint)clearTilePreview(dragTile);
   cancelViewPointers();drawFlat();
   // One bounded retry for a transient missed submission; do not create
   // an unbounded RAF loop on an unavailable/hidden canvas.
@@ -143,9 +161,19 @@ const tileFrame=cell=>[grid.getBoundingClientRect(),cell.getBoundingClientRect()
   .flatMap(r=>[r.left,r.top,r.width,r.height]);
 const sameTileFrame=d=>grid.contains(d.cell)&&tileFrame(d.cell).every((v,i)=>Number.isFinite(v)&&v===d.frame[i]);
 const ownsTile=d=>!!d&&grid.hasPointerCapture?.(d.pointer)===true;
+function clearTileTarget(d){
+ const b=d?.previewCell;
+ if(!b)return;
+ b.classList.remove('dropping');b.classList.remove('drop-blocked');
+ b.removeAttribute('data-drag-preview');d.previewCell=null;
+}
+function clearTilePreview(d){
+ if(!d)return;
+ clearTileTarget(d);d.cell.classList.remove('drag-source');
+}
 function cancelTile(){
  if(!dragTile)return;
- dragTile.cancelled=true;grid.querySelector('.dropping')?.classList.remove('dropping');
+ dragTile.cancelled=true;clearTilePreview(dragTile);
 }
 function cancelEditorGestures(){
  // A held gesture belongs to its layout, edit mode, and viewport.
@@ -248,14 +276,18 @@ grid.addEventListener('pointermove',e=>{
    d.active=true;
  }
  if(!d.active)return;
- grid.querySelector('.dropping')?.classList.remove('dropping');
+ d.cell.classList.add('drag-source');clearTileTarget(d);
  const b=document.elementFromPoint?.(e.clientX,e.clientY)?.closest?.('button[data-cell]');
- if(b&&grid.contains(b)&&!b.classList.contains('filled'))b.classList.add('dropping');
+ if(b&&grid.contains(b)&&b!==d.cell){
+   d.previewCell=b;
+   if(b.classList.contains('filled'))b.classList.add('drop-blocked');
+   else{b.setAttribute('data-drag-preview',d.id);b.classList.add('dropping');}
+ }
 });
 function endTile(e,commit){
  const d=dragTile;if(!d||d.pointer!==e.pointerId)return;
  const packet=commit&&!d.cancelled?rememberTile(d,e,true):false;
- dragTile=null;grid.querySelector('.dropping')?.classList.remove('dropping');
+ dragTile=null;clearTilePreview(d);
  if(!commit)return;
  // The final sample can arrive without another move or observer callback.
  const stale=!packet||d.cancelled||!sameTileFrame(d)||d.active&&!ownsTile(d);
@@ -312,13 +344,28 @@ $('reveal').addEventListener('click',()=>{
 $('save').addEventListener('click',()=>{
  if($('save').disabled||!currentEvidence)return;
  const {selected:pair,prediction:guess,verdict}=currentEvidence;
- const signature=copy(faces).sort((a,b)=>a.id.localeCompare(b.id)).map(f=>f.id+':'+f.x+','+f.y).join(';');
+ const signature=layoutSignature(faces);
  if(!savedLayoutNumbers.has(signature))savedLayoutNumbers.set(signature,savedLayoutNumbers.size+1);
  const layoutNumber=savedLayoutNumbers.get(signature), entry={pair:[...pair],prediction:guess,verdict,verified:true,layoutNumber,
    layout:Object.freeze(copy(faces).map(f=>Object.freeze(f)))};
  const comparable=xs=>[...xs].sort().join('');
  if(!history.some(h=>h.layoutNumber===layoutNumber&&comparable(h.pair)===comparable(entry.pair)&&h.prediction===guess&&h.verdict===verdict))history=[entry,...history].slice(0,6);
  note('这组预测与结果已留作对照。');refresh();
+});
+$('evidence').addEventListener('click',e=>{
+ const host=$('evidence'),button=e.target?.closest?.('button[data-net-restore-layout]'),bound=restoreBindings.get(button);
+ if(!button||!host.contains(button)||!bound||button.disabled||e.defaultPrevented||
+  document.hidden||document.visibilityState==='hidden'||document.visibilityState==='prerender'||
+  animation||dragTile||pointers.size||angle!==90||!revealed||bound.faces!==faces||bound.history!==history||
+  !history.includes(bound.entry)||button.getAttribute('data-net-restore-layout')!==String(bound.number)||
+  layoutSignature(bound.entry.layout)===layoutSignature(faces))return;
+ const follow=e.detail===0&&document.activeElement===button;
+ // Use the same edit path as loading a preset: preserve undo, camera,
+ // size and history, but retire any former prediction/result/mark.
+ update(bound.entry.layout);
+ note('已恢复布局 '+bound.number+'；重新标记、折叠和检查，旧记录保留。');
+ editor('已恢复这组方片的原位置。');
+ if(follow)$('start').focus({preventScroll:true});
 });
 const turn=(x,y)=>{camera=O.turn(camera,x,y);queue();};
 const scale=z=>{camera={...camera,zoom:Math.min(2.1,Math.max(.75,camera.zoom*z))};queue();};
@@ -450,7 +497,7 @@ document.addEventListener('fullscreenchange',()=>{
  queue();
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden)showCurrent();else queue();
+ if(document.hidden){clearTilePreview(dragTile);showCurrent();}else queue();
 });
 openStage();
 const onResize=()=>{

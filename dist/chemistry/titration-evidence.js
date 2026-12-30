@@ -122,7 +122,8 @@
   const volumeLabel=(r,d=4)=>Number(r.v.toFixed(d))===60&&cmp(r.exact,MAX)<0?'接近 60 mL':volumeText(r,d)+' mL';
   function eqLabel(q){
     if(!q.reachable&&Number(q.eq.v.toFixed(4))===60)return '在 60 mL 之外（只略超）';
-    return volumeLabel(q.eq);
+    const label=volumeLabel(q.eq),shown=rational(volumeText(q.eq));
+    return label==='接近 60 mL'||!shown||cmp(shown,q.eq.exact)===0?label:'≈'+label;
   }
   function colorReadings(q,records){
     // Handwritten volumes are ordered by amount, never by order of entry. A
@@ -336,11 +337,15 @@
       (cmp(q.observed.exact,q.v.exact)!==0?' 当前点与已展示轨迹分开。':'')+
       (!q.series?' 未取得同配方曲线，只显示当前点。':'');
   }
-  function eqNote(q){
+  function eqNote(q,allowSeek=false){
     if(!q.showTheory)return '';
+    const label=esc(eqLabel(q));
+    const reference=q.reachable&&allowSeek?
+      '模型等当参考：<button type="button" data-titration-eq-seek="'+esc(q.eq.exact.text)+'" disabled aria-label="精确定位到模型等当点，不自动记录">'+label+' · 定位</button>。手记仍需手动保存。':
+      '模型预计恰好等当：'+label+'。只有亲自到这个条件才算观察。';
     return '<p class="ti-e-note" data-titration-equivalence-window="'+q.reachable+'">'+
-      (q.reachable?'模型预计恰好等当：'+esc(eqLabel(q))+'。只有亲自到这个条件才算观察。':
-        '模型等当量 '+esc(eqLabel(q))+'；本轮量程内达不到，不能把图右端当等当。')+'</p>';
+      (q.reachable?reference:
+        '模型等当量 '+label+'；本轮量程内达不到，不能把图右端当等当。')+'</p>';
   }
   function pairVolumeDigits(a,b){return volumeLabel(a.v)===volumeLabel(b.v)?5:4;}
   function pairText(pair){
@@ -412,12 +417,12 @@
   }
   function render(host,opts){
     if(!host||typeof host!=='object'||!('innerHTML' in host))return false;
-    const q=model(opts),previous=seen.get(host),id=previous?.id??'titration-path-'+(++serial),key=q.ok?structural(q):'invalid';
+    const q=model(opts),previous=seen.get(host),id=previous?.id??'titration-path-'+(++serial),key=q.ok?structural(q)+(opts?.eqSeek===true?'|seek-eq':''):'invalid';
     if(q.ok&&previous?.key===key&&typeof host.querySelector==='function'&&patch(host,q))return true;
     const body=q.ok?'<section data-titration-evidence><div class="ti-e-layout"><div class="ti-e-graph">'+svg(q,id)+
       '<div class="ti-e-axis-key"><span>● 当前模型点</span><span>◇ 同配方窗内最近10条手记</span>'+(q.showTheory?'<span>虚线 · 理论参考</span>'+
         (q.reachable?'<span>○ 等当参考</span>':'')+(q.color.start?'<span>△ 色变范围参考起点</span>':''):'')+'</div>'+
-      '<p class="ti-e-note" data-titration-chart-note>'+esc(chartNote(q))+'</p>'+eqNote(q)+'</div>'+summary(q)+'</div>'+
+      '<p class="ti-e-note" data-titration-chart-note>'+esc(chartNote(q))+'</p>'+eqNote(q,opts?.eqSeek===true)+'</div>'+summary(q)+'</div>'+
       interpretation(q)+(q.showMethod?METHOD:'')+history(q)+'</section>':
       '<section data-titration-evidence data-titration-invalid="true"><p>还没有有效滴定读数。</p></section>';
     if(previous?.body!==body){host.innerHTML=STYLE+body;seen.set(host,{key,body,id});}

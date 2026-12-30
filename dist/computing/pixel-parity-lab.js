@@ -61,7 +61,7 @@ function refresh(){
  $('mode').value=mode;$('restore').disabled=!sent;$('guess-area').disabled=!received;$('check').disabled=!received||!guess;
  $('method-label').hidden=!checked;for(const e of radios){e.checked=e.value===guess;e.disabled=!received;}
  B?.render?.($('send-board'),{bits:draft,editable:true,label:'发送者画板',highlight,onToggle:updateDraft});
- B?.render?.($('receive-board'),{bits:dec?.ok?dec.imageBits:null,editable:false,label:'接收者译码图',highlight:lastReceiveFlip});
+ B?.render?.($('receive-board'),{bits:dec?.ok?dec.imageBits:null,editable:!!dec?.ok,label:dec?.ok?'接收者译码图，点图格模拟对应传输位翻转':'接收者译码图',highlight:lastReceiveFlip,onToggle:flip});
  renderBits('draft',encoding.ok?encoding.bits:null);renderBits('receive',received);
  write('rule-badge',sent?'第 '+round+' 帧 · '+rule[sent.mode]:'尚未发送');
  const analysis=checked&&received?{verification:C.verify(received,sent.mode),comparison:C.compare(sent.bits,received)}:null;
@@ -78,7 +78,7 @@ $('send').addEventListener('click',()=>{
  const q=C.encode(draft,mode);if(!q.ok){write('sent-note','请检查画板与规则。');return;}
  sent=q;received=sent.bits;lastReceiveFlip=null;round++;refreshGuess();
  write('sent-note','已发送第 '+round+' 帧。收到的图按前九位译码。');
- write('receive-note','点接收区的位，模拟线路发生翻转。');
+ write('receive-note','点接收图格或下方数字位，模拟线路对应位翻转。');
  refresh();
 });
 $('restore').addEventListener('click',()=>{if(!sent)return;received=sent.bits;lastReceiveFlip=null;refreshGuess();write('receive-note','已恢复第 '+round+' 帧刚发送时的内容。');refresh();});

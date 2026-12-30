@@ -56,6 +56,12 @@ const nth=()=>rows.find(x=>x.day===active.day)??{day:active.day,a:null,b:null,de
 const set=(id,k,v)=>$(id).setAttribute(k,String(v));
 const pending=()=>{const v=C.assess(draft('a'),draft('b'));return !v.ok||opts.some(k=>params.some(p=>v[k][p]!==active[k][p]));};
 function node(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
+// The comparison recipe lives only in the existing next-round disclosure.
+// Copy an authored A recipe into B's draft, never into any observation.
+const copyConditions=node('button','复制 A 盒条件');
+copyConditions.id='seed-copy-a';copyConditions.type='button';
+copyConditions.setAttribute('aria-label','复制 A 盒条件到 B 盒，仅草稿');
+copyConditions.title='将 A 盒当前合法条件复制到 B 盒草稿；不会应用或复制观察记录。';
 for(const k of opts){
  const f=node('fieldset'),title=node('legend',k.toUpperCase()+' 盒');f.append(title);
  for(const p of params){
@@ -64,12 +70,27 @@ for(const k of opts){
    else{c.type='number';c.min=def.min;c.max=def.max;c.step=def.step;c.inputMode=p==='count'?'numeric':'decimal';}
    l.append(c);f.append(l);
  }
+ if(k==='b')f.append(copyConditions);
  fieldRoot.append(f);
 }
 function draft(k){
  return Object.fromEntries(params.map(p=>{const s=$(k+'-param-'+p).value;return [p,s.trim()===''?null:s];}));
 }
 function setFields(){for(const k of opts)for(const p of params)$(k+'-param-'+p).value=String(active[k][p]??'');dirty=false;}
+function copyableRecipe(){
+ const a=draft('a'),source=C.assess(a,a);
+ if(!source.ok)return null;
+ const pair=C.assess(a,draft('b'));
+ return !pair.ok||params.some(p=>pair.a[p]!==pair.b[p])?source.a:null;
+}
+copyConditions.addEventListener('click',()=>{
+ if(!visibleForInput()||$('next-round').open!==true||copyConditions.disabled)return;
+ const a=copyableRecipe();if(!a)return;
+ for(const p of params)$('b-param-'+p).value=String(a[p]??'');
+ dirty=pending();
+ if(document.activeElement===copyConditions)$('b-param-water').focus({preventScroll:true});
+ refresh();
+});
 function serial(){
  rows=C.rows(active.a,active.b,active.recA,active.recB);assessment=C.assess(active.a,active.b);
 }
@@ -207,6 +228,7 @@ function refresh(resetBoxes){
  $('restore').disabled=!dirty&&!previous&&!returnToRecords;
  write('restore',dirty?'撤销条件改动':returnToRecords?'返回课堂记录':'返回上一轮');
  $('apply').disabled=!dirty;$('empty-round').hidden=active.source==='sample';$('empty-round').disabled=dirty;
+ copyConditions.disabled=!copyableRecipe();
  for(const k of opts){
    write(k+'-reading',rowValue(r[k]));
    $(k+'-count').disabled=dirty||active.source==='sample';$(k+'-save').disabled=dirty||active.source==='sample';$(k+'-drop').disabled=dirty||active.source==='sample'||r[k]===null;
@@ -369,10 +391,31 @@ function trayAt(x,y){
  if(badge.width&&badge.height&&x>=badge.left&&x<=badge.left+badge.width&&y>=badge.top&&y<=badge.top+badge.height)return null;
  return stage?.pickVisibleTray?.(x,y)??null;
 }
+// A short, explicit tray touch selects only the existing editor. Every
+// historical sample belongs to that same visible, primary contact.
+function trayPacket(p,e,ending=false){
+ const valid=(s,up)=>s?.pointerId===p.id&&s.pointerType===p.kind&&s.isPrimary===true&&
+   [s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)&&s.timeStamp>=p.started&&
+   (up?s.button===0&&s.buttons===0:(s.button===-1||s.button===0)&&s.buttons===1);
+ if(!valid(e,ending)||e.timeStamp<p.stamp)return null;
+ let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return null;}
+ if(!Array.isArray(samples))return null;
+ let last=p.started,left=false;
+ for(const s of samples){
+   const up=ending&&s?.button===0&&s.buttons===0&&s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY;
+   if(!valid(s,up)||s.timeStamp<last||s.timeStamp>e.timeStamp)return null;
+   last=s.timeStamp;left=left||Math.hypot(s.clientX-p.x,s.clientY-p.y)>p.slop;
+ }
+ p.stamp=e.timeStamp;
+ return {left:left||Math.hypot(e.clientX-p.x,e.clientY-p.y)>p.slop};
+}
 view.addEventListener('pointerdown',e=>{
  if(!visibleForInput()||!orbit||!stage||canvas.hidden||!stage.frameToken||(!pointers.size&&paint)||pointers.size>=2||(e.pointerType==='mouse'&&e.button!==0))return;
- const key=!pointers.size&&e.pointerType==='mouse'&&!dirty&&active.source==='manual'?trayAt(e.clientX,e.clientY):null;
- trayPress=visibleEditor(key)?{id:e.pointerId,key,x:e.clientX,y:e.clientY,stage,frame:stage.frameToken,camera,round:active}:null;
+ const tap=['mouse','pen','touch'].includes(e.pointerType)&&e.isPrimary===true&&e.button===0&&e.buttons===1&&
+   [e.pointerId,e.clientX,e.clientY,e.timeStamp].every(Number.isFinite);
+ const key=!pointers.size&&tap&&!dirty&&active.source==='manual'?trayAt(e.clientX,e.clientY):null;
+ trayPress=visibleEditor(key)?{id:e.pointerId,key,x:e.clientX,y:e.clientY,stage,frame:stage.frameToken,camera,round:active,
+   kind:e.pointerType,started:e.timeStamp,stamp:e.timeStamp,slop:e.pointerType==='touch'?8:trayTapSlop}:null;
  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});try{view.focus({preventScroll:true});view.setPointerCapture(e.pointerId);}catch{}
  if(!view.hasPointerCapture?.(e.pointerId)){pointers.delete(e.pointerId);trayPress=null;return;}e.preventDefault();
 });
@@ -384,9 +427,11 @@ view.addEventListener('pointermove',e=>{
  const d=spread();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(pointers.size===2){if(d>5)scale(spread()/d);return;}
  if(trayPress?.id===e.pointerId){
+   const packet=trayPacket(trayPress,e);
+   if(!packet){releaseViewPointers();return;}
+   if(!packet.left)return;
    const dx=trayPress.x-e.clientX,dy=trayPress.y-e.clientY;
-   if(Math.hypot(dx,dy)<=trayTapSlop)return;
-   trayPress=null;turn(dx*.55,dy*.46);return;
+   trayPress=null;if(dx||dy)turn(dx*.55,dy*.46);return;
  }
  turn((p.x-e.clientX)*.55,(p.y-e.clientY)*.46);
 });
@@ -397,11 +442,18 @@ function finishTrayPress(e){
  return press;
 }
 view.addEventListener('pointerup',e=>{
- const held=view.hasPointerCapture?.(e.pointerId),press=finishTrayPress(e);
- if(!held||!press||!visibleForInput()||e.button!==0||stage!==press.stage||stage.frameToken!==press.frame||camera!==press.camera||active!==press.round||!orbit||
-    Math.hypot(e.clientX-press.x,e.clientY-press.y)>trayTapSlop||trayAt(e.clientX,e.clientY)!==press.key)return;
+ const held=view.hasPointerCapture?.(e.pointerId),p=trayPress?.id===e.pointerId?trayPress:null,
+  packet=p?trayPacket(p,e,true):null,press=finishTrayPress(e);
+ if(!held||!press||!packet||packet.left||!visibleForInput()||stage!==press.stage||stage.frameToken!==press.frame||camera!==press.camera||active!==press.round||!orbit||
+    trayAt(e.clientX,e.clientY)!==press.key)return;
  visibleEditor(press.key)?.focus({preventScroll:true});
 });
+// An outside second contact or a page scroll retires the tap without
+// turning an unrelated target into the seed editor.
+window.addEventListener('pointerdown',e=>{
+ if(trayPress&&e.pointerId!==trayPress.id&&!view.contains(e.target))trayPress=null;
+},true);
+window.addEventListener('scroll',()=>{trayPress=null;},true);
 for(const event of ['pointercancel','lostpointercapture'])view.addEventListener(event,finishTrayPress);
 view.addEventListener('blur',releaseViewPointers);
 window.addEventListener('blur',releaseViewPointers);

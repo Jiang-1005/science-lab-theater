@@ -112,6 +112,83 @@
    if(!Number.isInteger(d)||d<=0||d>4096)throw new RangeError('Invalid ocular diameter');
    return render(buffers(d),id,q);
   }
+  // Explicit standalone teaching annotation. The original field and the
+  // shared hall's ordinary provider are untouched. A stained nucleus is an
+  // authored part of this simulated smear, not a resolved membrane or wall.
+  function cheekNucleus(b,q,options,result){
+   const css=options?.cssDiameter,d=b.d,enabled=options?.cheekNucleus===true&&options?.labels===true&&
+    typeof options?.present==='function'&&Number.isFinite(css)&&css>0;
+   if(!enabled){b.cheekMark=null;return null;}
+   if(b.cheekMark?.session!==options.session)b.cheekMark={session:options.session,cell:null};
+   if(!result.readable||q.objective!==40||q.sharp!==true)return null;
+   const mark=b.cheekMark,scale=d/b.span,nativeRadius=.024*d;
+   function position(c){
+    const u=c.cx*c.rx,v=c.cy*c.ry,X=c.x+u*c.cos-v*c.sin,Y=c.y+u*c.sin+v*c.cos;
+    return {X,Y,x:d/2+(b.fx-X)*scale,y:d/2+(Y-b.fy)*scale,r:Math.min(c.nrx,c.nry)*scale};
+   }
+   function visible(c,initial){
+    const p=position(c);
+    // Do not label unresolved features, pixels clipped by the pupil or
+    // specimen edge, or a stain that cannot be separated from its surround.
+    if(2*p.r*css/d<2.2||p.r<2.5||Math.hypot(p.x-d/2,p.y-d/2)>(initial?.32:.40)*d||
+      Math.min(WX-Math.abs(p.X),WY-Math.abs(p.Y))<edgeUm+Math.max(c.nrx,c.nry)*2.1)return null;
+    const pixel=(x,y)=>b.data[4*(Math.round(y-.5)*d+Math.round(x-.5))+1];
+    const center=pixel(p.x,p.y),neighbors=[];
+    for(let i=0;i<8;i++)neighbors.push(pixel(p.x+Math.cos(i*Math.PI/4)*p.r*2.1,p.y+Math.sin(i*Math.PI/4)*p.r*2.1));
+    neighbors.sort((a,z)=>a-z);
+    const contrast=(neighbors[3]+neighbors[4])/2-center;
+    if(!(contrast>=25))return null;
+    // Other nearby authored nuclei would make this one an ambiguous target.
+    for(const o of cells){
+     if(o===c||Math.abs(o.x-c.x)>65||Math.abs(o.y-c.y)>65)continue;
+     const v=position(o);
+     if(Math.hypot(v.x-p.x,v.y-p.y)<=nativeRadius+Math.max(o.nrx,o.nry)*scale)return null;
+    }
+    return {...p,contrast,c};
+   }
+   if(mark.cell)return visible(mark.cell,false);
+   let best=null;
+   for(const c of cells){
+    if(Math.abs(c.x-b.fx)>b.span*.35+35||Math.abs(c.y-b.fy)>b.span*.35+35)continue;
+    const p=visible(c,true);
+    if(p&&(!best||p.contrast>best.contrast))best=p;
+   }
+   return best;
+  }
+  // Verify only the small local area used by our opt-in annotation. It
+  // also retires the previous ring before a moved/new nucleus is signed.
+  function cheekPatch(ctx,b,p,radius){
+   if(!p||ctx.isContextLost?.())return null;
+   const pad=Math.ceil(radius+b.d*.008+2),l=Math.floor(p.x-pad),t=Math.floor(p.y-pad),w=2*pad+1,h=w;
+   if(l<0||t<0||l+w>b.d||t+h>b.d)return null;
+   try{
+    const pixels=ctx.getImageData(l,t,w,h).data;
+    if(pixels.length!==4*w*h)return null;
+    for(let y=0,k=0;y<h;y++)for(let x=0;x<4*w;x++,k++)
+     if(pixels[k]!==b.data[4*((t+y)*b.d+l)+x])return null;
+    return {l,t,w,h,pixels};
+   }catch(_){return null;}
+  }
+  function cheekRingInk(ctx,b,p,radius,patch){
+   if(ctx.isContextLost?.())return false;
+   try{
+    const after=ctx.getImageData(patch.l,patch.t,patch.w,patch.h).data;
+    if(after.length!==patch.pixels.length)return false;
+    const sectors=Array(8).fill(false);
+    for(let k=0;k<after.length;k+=4){
+     if(after[k]===patch.pixels[k]&&after[k+1]===patch.pixels[k+1]&&after[k+2]===patch.pixels[k+2]&&after[k+3]===patch.pixels[k+3])continue;
+     const j=k/4,dx=patch.l+j%patch.w+.5-p.x,dy=patch.t+Math.floor(j/patch.w)+.5-p.y;
+     if(Math.abs(Math.hypot(dx,dy)-radius)>b.d*.0065+1.5)return false;
+     // Require actual purple ink around all eight sectors, rather than a
+     // callback or one changed pixel after an incomplete stroke.
+     if(Math.abs(after[k]-88)<=5&&Math.abs(after[k+1]-38)<=5&&Math.abs(after[k+2]-87)<=5&&after[k+3]===255){
+      const angle=(Math.atan2(dy,dx)+2*Math.PI)%(2*Math.PI);
+      sectors[Math.floor(angle/(Math.PI/4))]=true;
+     }
+    }
+    return sectors.every(Boolean);
+   }catch(_){return false;}
+  }
   const canvases=new WeakMap(),last=new WeakMap();
   function draw(id,canvas,q,options){
    if(!sample(id))return false;
@@ -125,10 +202,42 @@
    if(!ctx||!Number.isInteger(d)||d<=0||d>4096)return false;
    let b=canvases.get(canvas);
    if(!b||b.d!==d){b=buffers(d);b.image=ctx.createImageData(d,d);b.data=b.image.data;canvases.set(canvas,b);}
-   render(b,id,q);
+   const result=render(b,id,q),radius=d*.024,
+    nucleus=id==='cheek'&&canvas.width===canvas.height?cheekNucleus(b,q,options,result):null,
+    previous=b.cheekPaint;
+   if(id!=='cheek')b.cheekMark=null;
+   const opted=id==='cheek'&&options?.cheekNucleus===true&&options?.labels===true;
+   if((opted||previous)&&ctx.isContextLost?.()){options.present?.([],radius/d);return false;}
    ctx.save();try{ctx.setTransform(1,0,0,1,0,0);if(canvas.width!==canvas.height)ctx.clearRect(0,0,canvas.width,canvas.height);
     ctx.putImageData(b.image,Math.floor((canvas.width-d)/2),Math.floor((canvas.height-d)/2));
-    if(typeof options?.present==='function')options.present([],d*.024/d);
+    if(typeof options?.present==='function'){
+     const patch=nucleus?cheekPatch(ctx,b,nucleus,radius):null;
+     if((nucleus&&!patch)||(previous&&(!nucleus||previous.x!==nucleus.x||previous.y!==nucleus.y)&&!cheekPatch(ctx,b,previous,radius))){
+      options.present([],radius/d);return false;
+     }
+     b.cheekPaint=null;
+     const marks=nucleus?[{kind:'nucleus',x:nucleus.x/d,y:nucleus.y/d}]:[];
+     const shown=options.present(marks,radius/d);
+     if(nucleus&&shown.includes('nucleus')){
+      let ink=false;
+      try{
+       ctx.beginPath();ctx.arc(nucleus.x,nucleus.y,radius,0,2*Math.PI);
+       ctx.strokeStyle='#fff';ctx.lineWidth=d*.013;ctx.stroke();
+       ctx.strokeStyle='#582657';ctx.lineWidth=d*.006;ctx.stroke();
+       ink=cheekRingInk(ctx,b,nucleus,radius,patch);
+      }catch(_){}
+      if(ink){
+       b.cheekPaint={x:nucleus.x,y:nucleus.y};
+       if(b.cheekMark&&!b.cheekMark.cell)b.cheekMark.cell=nucleus.c;
+      }else{
+       options.present([],radius/d);
+       // Never leave an isolated or incomplete new ring on the valid
+       // unannotated image. Repaint only this small original region.
+       try{ctx.putImageData(b.image,0,0,patch.l,patch.t,patch.w,patch.h);}catch(_){return false;}
+       if(!cheekPatch(ctx,b,nucleus,radius))return false;
+      }
+     }
+    }
    }finally{ctx.restore();}
    last.set(canvas,id);return true;
   }

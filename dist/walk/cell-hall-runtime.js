@@ -35,8 +35,12 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
  try{
  model=donor.buildApparatus(T,{parent:rig,document:d,orbit,maxAnisotropy:()=>renderer.capabilities?.getMaxAnisotropy?.()||1});
  if(!model)return reject();
- let state=core.initial(),pose=basePose(),zoom=1,chosen=null,pointed=false,assessment=null,active=false,near=false,sectionMode=false,image=false,parked=false,disposed=false,
+ let state=core.initial(),pose=basePose(),zoom=1,chosen=null,pointed=false,observedPart=null,assessment=null,active=false,near=false,sectionMode=false,image=false,parked=false,disposed=false,
   pending=null,receipt=null,held=null,pinch=null,lease=null,notice='',blankFitPending=false;
+ // Assessment is a teacher's explicit check of one unchanged assembly,
+ // not a new view receipt or a saved scientific observation. The Core's
+ // immutable per-sample placement arrays distinguish every real edit.
+ const checkedSamples=new Map();
  const anchor=new T.Object3D();anchor.name='cell | apparatus teaching anchor';anchor.position.set(0,.511,0);rig.add(anchor);
  const aim=()=>anchor.getWorldPosition(V()),snapshot=()=>F({state,chosen,pointed,assessment,running:false});let sessionState=snapshot();
  const node=(tag,id,txt)=>{const n=d.createElement(tag);if(id)n.id=id;if(txt!=null)n.textContent=txt;return n;};
@@ -123,7 +127,7 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
  }
  function hideLabels(){labelLayers(false);}
  function updateState(){sessionState=snapshot();receipt=pending=null;lease=null;}
- function valid(){const s=surface(),p=receipt;return !!(s&&p&&p.state===state&&p.pointed===pointed&&p.chosen===chosen&&p.near===near&&p.sectionMode===sectionMode&&p.surface.gl===s.gl&&p.surface.key===s.key&&p.surface.frame===s.frame&&p.p===model.prepared&&equal(p.pose,camPose(p.cam))&&equal(p.matrix,modelPose()));}
+ function valid(){const s=surface(),p=receipt;return !!(s&&p&&p.state===state&&p.pointed===pointed&&p.observedPart===observedPart&&p.chosen===chosen&&p.near===near&&p.sectionMode===sectionMode&&p.surface.gl===s.gl&&p.surface.key===s.key&&p.surface.frame===s.frame&&p.p===model.prepared&&equal(p.pose,camPose(p.cam))&&equal(p.matrix,modelPose()));}
  function onCanvas(x,y,s){return finite(x,y)&&x>=s.r.left&&x<s.r.right&&y>=s.r.top&&y<s.r.bottom&&[canvas,root].includes(d.elementFromPoint?.(x,y));}
  function meshCenterOnCanvas(o,cam,s){if(!shown(o)||!o.geometry?.attributes?.position?.count)return false;const geo=o.geometry;if(!geo.boundingBox)geo.computeBoundingBox();if(geo.boundingBox.isEmpty())return false;const q=o.localToWorld(geo.boundingBox.getCenter(V())).project(cam);const x=s.r.left+(q.x+1)*s.r.width*.5,y=s.r.top+(1-q.y)*s.r.height*.5;return Math.abs(q.z)<1&&onCanvas(x,y,s);}
  function actualMeshFrame(p,s){for(const o of p.submitted){if(p.p.sectionCaps?.length&&!p.p.sectionCaps.includes(o))continue;if(meshCenterOnCanvas(o,p.cam,s))return true;}return false;}
@@ -139,7 +143,7 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
  function cancelPinch(){if(pinch){retire();data(false);}}
  function pinchVisible(){if(d.hidden)cancelPinch();}
  function capture(id){try{return root.hasPointerCapture?.(id)===true;}catch(_){return false;}}
- function suspend(){const was=near;retire();near=false;sectionMode=false;blankFitPending=false;root.classList.remove('cell-hall-near');if(was&&!disposed)model.prepare({state,camera:basePose(),selected:pointed?'nucleus':chosen},400,300);data(false);hideLabels();}
+ function suspend(){const was=near;retire();observedPart=null;near=false;sectionMode=false;blankFitPending=false;root.classList.remove('cell-hall-near');if(was&&!disposed)model.prepare({state,camera:basePose(),selected:pointed?'nucleus':chosen},400,300);data(false);hideLabels();}
  function park(){parked=true;suspend();}function resume(){parked=false;resetReceipt();data(false);}function adjustLayout(){retire();data(false);}
  function activate(){if(!mounted(station))return false;parked=false;controls.setVisible(true);return true;}
  // A successfully installed nucleus may be wholly outside a teacher's
@@ -184,6 +188,7 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   let msg=core.specimens[state.sample].name+' · '+state.placed.length+' 件';
   if(sectionMode)msg+=' · 正看剖面';
   if(pointed)msg='已指认暴露的细胞核';
+  else if(observedPart&&partVisible(receipt,observedPart))msg='已指认暴露的'+core.parts[observedPart.id].name;
   else {
     if(assessment)msg=assessment.complete?'模型符合本例':(assessment.missing.length?'缺少 '+assessment.missing.map(k=>core.parts[k].name).join('、'):'')+(assessment.unexpected.length?'；多放 '+assessment.unexpected.map(k=>core.parts[k].name).join('、'):'');
     if(sectionMode&&receipt.p.sectionMissed?.length)msg+=' · 此平面未切到：'+receipt.p.sectionMissed.map(k=>core.parts[k].name).join('、');
@@ -193,7 +198,13 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   }
   text(reading,msg);
  }
- function mutate(next,selected,keepCheck=false){if(!next?.ok)return false;const before=state;state=next.state;if(state.placed.length)blankFitPending=false;else if(before.sample!==state.sample||before.placed.length)blankFitPending=true;chosen=selected;pointed=false;if(!keepCheck)assessment=null;updateState();notice='';data(false);return true;}
+ function mutate(next,selected,keepCheck=false){if(!next?.ok)return false;const before=state;state=next.state;if(state.placed.length)blankFitPending=false;else if(before.sample!==state.sample||before.placed.length)blankFitPending=true;chosen=selected;pointed=false;observedPart=null;
+  if(!keepCheck){
+   if(before.sample===state.sample&&before.placed!==state.placed)checkedSamples.delete(state.sample);
+   const saved=checkedSamples.get(state.sample);
+   assessment=saved?.ok&&saved.sample===state.sample&&saved.placed===state.placed?saved:null;
+  }
+  updateState();notice='';data(false);return true;}
  function command(k,v){
   const s=surface(),prior=valid()?receipt:null,edit=lease&&s&&lease.surface.key===s.key&&lease.surface.frame===s.frame&&lease.surface.gl===s.gl&&lease.near===near;
   if(!near||!prior&&!(k==='slice'&&edit))return false;
@@ -204,13 +215,13 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   if(k==='clear'){let q=state;for(const id of state.placed)q=core.remove(q,id).state;return mutate({ok:true,state:q},null);}
   if(k==='labels')return mutate(core.configureView(state,{labels:!state.labels}),chosen,true);
   if(k==='slice'){const ok=mutate(core.configureView(state,{slice:v}),chosen,true);if(ok){if(!state.slice)sectionMode=false;lease=old;data(false,true);}return ok;}
-  if(k==='check'){assessment=core.assess(state);pointed=false;updateState();data(false);return true;}
+  if(k==='check'){assessment=core.assess(state);if(assessment.ok)checkedSamples.set(state.sample,assessment);pointed=false;observedPart=null;updateState();data(false);return true;}
   return false;
  }
- function setNear(v){if(v&&!valid()||!v&&!near)return false;retire();near=v===true;sectionMode=false;blankFitPending=false;root.classList.toggle('cell-hall-near',near);if(near){pose=basePose();zoom=1;}else{model.prepare({state,camera:basePose(),selected:pointed?'nucleus':chosen},400,300);hideLabels();}notice='';data(false);returnFocus();return true;}
- function setSection(v){if(!near||v&&(!valid()||!state.slice))return false;retire();sectionMode=v;if(!v&&!state.placed.length)blankFitPending=true;pointed=false;updateState();data(false);returnFocus();return true;}
- function viewTo(k){if(!near)return false;retire();sectionMode=false;pose=k==='top'?{azimuth:0,elevation:90}:k==='bottom'?{azimuth:0,elevation:-90}:k==='front'?{azimuth:0,elevation:0}:basePose();pointed=false;updateState();data(false);returnFocus();return true;}
- function zoomBy(f){if(!near||sectionMode)return false;retire();zoom=Math.max(.78,Math.min(2.35,zoom*f));pointed=false;updateState();data(false);return true;}
+ function setNear(v){if(v&&!valid()||!v&&!near)return false;retire();observedPart=null;near=v===true;sectionMode=false;blankFitPending=false;root.classList.toggle('cell-hall-near',near);if(near){pose=basePose();zoom=1;}else{model.prepare({state,camera:basePose(),selected:pointed?'nucleus':chosen},400,300);hideLabels();}notice='';data(false);returnFocus();return true;}
+ function setSection(v){if(!near||v&&(!valid()||!state.slice))return false;retire();sectionMode=v;if(!v&&!state.placed.length)blankFitPending=true;pointed=false;observedPart=null;updateState();data(false);returnFocus();return true;}
+ function viewTo(k){if(!near)return false;retire();sectionMode=false;pose=k==='top'?{azimuth:0,elevation:90}:k==='bottom'?{azimuth:0,elevation:-90}:k==='front'?{azimuth:0,elevation:0}:basePose();pointed=false;observedPart=null;updateState();data(false);returnFocus();return true;}
+ function zoomBy(f){if(!near||sectionMode)return false;retire();zoom=Math.max(.78,Math.min(2.35,zoom*f));pointed=false;observedPart=null;updateState();data(false);return true;}
  function prepare(walker){const s=surface();if(!s){retire();data(false);return null;}const a=near?area(s):null;if(near&&!a){retire();data(false);return null;}
   function frameAt(z){const poseArg=near?{...pose,zoom:sectionMode?1:z}:{...basePose(),zoom:1};
    const args={state,camera:poseArg,selected:pointed?'nucleus':chosen,protectExposedNucleus:near&&s.r.width<=650&&!sectionMode};
@@ -232,15 +243,103 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
     if(!found){current=frameAt(zoom);if(!current){retire();data(false);return null;}}
    }
   }
-  const {p,cam}=current;bindProofs();const t={p,state,chosen,pointed,near,sectionMode,cam,surface:s,pose:camPose(cam),matrix:modelPose(),submitted:new Set()};pending=t;if(near)image=true;return t;
+  const {p,cam}=current;bindProofs();const t={p,state,chosen,pointed,observedPart,near,sectionMode,cam,surface:s,pose:camPose(cam),matrix:modelPose(),submitted:new Set(),partPaint:null};pending=t;if(near)image=true;return t;
+ }
+
+ // The shared donor's ray is only a geometric candidate. A new organelle
+ // point needs its own full native color submission on this exact canvas,
+ // even when unrelated room triangles or the original nucleus gate pass.
+ const nativePartGL=renderer.getContext?.(),partMethods=new Map(['drawElements','drawArrays'].map(k=>[k,nativePartGL?.[k]]));
+ function partStamp(mesh){
+  const g=mesh?.geometry,i=g?.index,a=g?.attributes;
+  if(!shown(mesh)||!g?.isBufferGeometry||!i?.count||i.count%3||g.drawRange.start!==0||g.drawRange.count<i.count||!a?.position)return null;
+  return {mesh,g,i,count:i.count,iv:i.version,ia:i.array,world:mesh.matrixWorld.clone(),
+    attrs:Object.entries(a).map(([k,x])=>[k,x,x.array,x.version,x.count]),pos:a.position.array.slice(),indices:i.array.slice()};
+ }
+ function samePart(x){
+  if(!x||!shown(x.mesh)||x.mesh.geometry!==x.g||x.g.index!==x.i||x.i.count!==x.count||x.i.version!==x.iv||x.i.array!==x.ia||
+    x.g.drawRange.start!==0||x.g.drawRange.count<x.count||!x.world.equals(x.mesh.matrixWorld))return false;
+  const attrs=Object.entries(x.g.attributes);return x.attrs.length===attrs.length&&x.attrs.every(([k,a,arr,v,c],j)=>attrs[j][0]===k&&attrs[j][1]===a&&a.array===arr&&a.version===v&&a.count===c)&&
+    equal(x.pos,x.g.attributes.position.array)&&equal(x.indices,x.i.array);
+ }
+ const matte=m=>m?.isMeshBasicMaterial&&m.side===T.DoubleSide&&m.visible===true&&m.colorWrite===true&&m.depthWrite===true&&m.depthTest===true&&!m.transparent&&m.opacity===1&&!m.wireframe&&!m.alphaTest&&!m.map&&!m.alphaMap&&!m.clippingPlanes?.length;
+ function drawSectionParts(p){
+  const targets=model.sharedSectionParts?.(p.p)||[],gl=renderer.getContext?.(),changes=[],entries=new Map(),s=p.surface,eye=p.cam;
+  scene.updateMatrixWorld(true);eye.updateMatrixWorld(true);
+  for(const {id,mesh} of targets){const stamp=partStamp(mesh),m=mesh.material;if(stamp&&matte(m))entries.set(mesh,{id,stamp,m,attempts:0,done:0,invalid:false});}
+  if(!entries.size||gl!==nativePartGL||![...partMethods.values()].every(x=>typeof x==='function')){renderer.render(scene,eye);return null;}
+  let valid=true,active=true,inTarget=null,open=false,ended=false;
+  const exactEye=()=>equal(p.pose,camPose(eye))&&equal(p.matrix,modelPose());
+  function surfaceOK(){return renderer.getContext?.()===gl&&renderer.domElement===canvas&&gl.canvas===canvas&&gl.isContextLost?.()===false&&
+    gl.drawingBufferWidth===s.w&&gl.drawingBufferHeight===s.h&&renderer.getRenderTarget?.()===null&&renderer.getScissorTest?.()===false&&
+    !documentHidden()&&exactEye();}
+  function documentHidden(){return d.hidden||scope().hidden||canvas.hidden;}
+  const wrap=(owner,key,make,expected=null)=>{
+    const old=owner[key],desc=Object.getOwnPropertyDescriptor(owner,key);if(typeof old!=='function'||expected&&old!==expected)throw Error('section draw owner');
+    const fn=make(old);Object.defineProperty(owner,key,desc&&Object.hasOwn(desc,'value')?{...desc,value:fn}:{value:fn,writable:true,configurable:true,enumerable:desc?.enumerable??false});
+    if(owner[key]!==fn)throw Error('section draw owner');changes.push({owner,key,fn,desc});
+  };
+  function colored(e,name,self,args){
+   try{const mask=gl.getParameter(gl.COLOR_WRITEMASK),vp=gl.getParameter(gl.VIEWPORT),type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[e.stamp.i.array.BYTES_PER_ELEMENT];
+    return open&&!ended&&surfaceOK()&&e.stamp.mesh.material===e.m&&matte(e.m)&&samePart(e.stamp)&&self===gl&&name==='drawElements'&&args.length===4&&args[0]===gl.TRIANGLES&&args[1]===e.stamp.count&&type!==undefined&&args[2]===type&&args[3]===0&&
+      gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&(gl.DRAW_FRAMEBUFFER_BINDING===undefined||gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)===null)&&
+      gl.isEnabled(gl.DEPTH_TEST)&&gl.getParameter(gl.DEPTH_WRITEMASK)===true&&!gl.isEnabled(gl.SCISSOR_TEST)&&
+      mask?.length===4&&Array.from(mask).every(x=>x===true)&&vp?.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===s.w&&vp[3]===s.h;
+   }catch(_){return false;}
+  }
+  try{
+   for(const key of ['drawElements','drawArrays'])wrap(gl,key,old=>function(...args){const e=inTarget;if(!active||!e)return old.apply(this,args);
+    e.attempts++;const ok=colored(e,key,this,args),out=old.apply(this,args);if(ok)e.done++;return out;},partMethods.get(key));
+   wrap(scene,'onBeforeRender',old=>function(r,w,c,target,...rest){
+    if(open||ended||r!==renderer||w!==scene||c!==eye||target!==null||!surfaceOK())valid=false;
+    open=true;return old.call(this,r,w,c,target,...rest);});
+   wrap(scene,'onAfterRender',old=>function(r,w,c,...rest){
+    if(!open||ended||r!==renderer||w!==scene||c!==eye||!surfaceOK())valid=false;
+    ended=true;open=false;return old.call(this,r,w,c,...rest);});
+   wrap(renderer,'renderBufferDirect',old=>function(c,w,g,m,o,group){
+    const e=entries.get(o);if(!active||!e)return old.apply(this,arguments);
+    const matches=open&&!ended&&this===renderer&&c===eye&&w===scene&&g===e.stamp.g&&m===e.m&&o.material===m&&group==null&&matte(m)&&samePart(e.stamp)&&
+      renderer.info?.render?.frame===s.frame+1&&surfaceOK();
+    const before=renderer.info?.render?.calls; if(!matches||!Number.isSafeInteger(before))e.invalid=true;
+    inTarget=matches?e:null;try{return old.apply(this,arguments);}finally{inTarget=null;if(renderer.info?.render?.calls!==before+1)e.invalid=true;}
+   });
+  }catch(_){valid=false;}
+  try{renderer.render(scene,eye);}
+  finally{active=false;for(const {owner,key,fn,desc} of changes.reverse()){
+   if(owner[key]!==fn){valid=false;continue;}
+   try{if(desc)Object.defineProperty(owner,key,desc);else if(!Reflect.deleteProperty(owner,key))valid=false;}catch(_){valid=false;}
+  }}
+  const now=surface();
+  if(!valid||!ended||open||!now||now.gl!==s.gl||now.key!==s.key||now.frame!==s.frame+1||!surfaceOK())return null;
+  const seen=new Map();for(const [mesh,e] of entries)if(!e.invalid&&e.attempts===1&&e.done===1&&p.submitted.has(mesh)&&samePart(e.stamp))seen.set(mesh,e);
+  return {seen,frame:now.frame,gl,key:now.key};
+ }
+ function partVisible(p,part){const s=surface(),proof=p?.partPaint,e=part&&proof?.seen.get(part.mesh);
+  if(!s||!e||!p.sectionMode||proof.frame!==s.frame||proof.key!==s.key||proof.gl!==s.gl||e.id!==part.id||!samePart(e.stamp))return false;
+  const v=V(...part.point).project(p.cam);if(Math.abs(v.z)>=1)return false;
+  const hit=sharedPoint(s.r.left+(v.x+1)*s.r.width*.5,s.r.top+(1-v.y)*s.r.height*.5,p);
+  return !!(hit&&hit.id===part.id&&hit.mesh===part.mesh);
+ }
+ function sharedPoint(x,y,p){const s=surface(),proof=p?.partPaint;
+  if(!s||!near||!sectionMode||!p?.sectionMode||!proof||proof.frame!==s.frame||proof.key!==s.key||proof.gl!==s.gl||!onCanvas(x,y,s))return null;
+  const ray=new T.Raycaster();ray.setFromCamera({x:(x-s.r.left)*2/s.r.width-1,y:1-(y-s.r.top)*2/s.r.height},p.cam);
+  const hit=model.pickSharedSectionPart?.(ray,p.p,1),e=hit&&proof.seen.get(hit.mesh);
+  if(!e||e.id!==hit.id||!samePart(e.stamp)||!p.submitted.has(hit.mesh)||hit.distance>p.cam.far)return null;
+  ray.far=hit.distance-1e-6;
+  const blockers=[];scene.traverseVisible(o=>{if(o.isMesh&&external(o)&&o.layers.test(ray.layers)&&o.geometry?.attributes?.position?.count)blockers.push(o);});
+  if(ray.intersectObjects(blockers,false).some(h=>{const m=hitMat(h);return m?.visible!==false&&m?.colorWrite!==false&&(m?.opacity??1)>0;}))return null;
+  return {id:hit.id,mesh:hit.mesh,stamp:e.stamp,point:hit.point};
  }
  function draw(p){if(pending!==p||p.p!==model.prepared)return false;
-  if(p.sectionMode)return model.withSharedSection(p.p,()=>{renderer.render(scene,p.cam);return true;})===true;
+  if(p.sectionMode)return model.withSharedSection(p.p,()=>{p.partPaint=drawSectionParts(p);return true;})===true;
   renderer.render(scene,p.cam);return true;
  }
  function present(p){const s=surface();
-  if(!s||pending!==p||p.p!==model.prepared||p.state!==state||p.chosen!==chosen||p.pointed!==pointed||p.near!==near||p.sectionMode!==sectionMode||s.gl!==p.surface.gl||s.key!==p.surface.key||s.frame<=p.surface.frame||!(renderer.info?.render?.triangles>0)||!equal(p.pose,camPose(p.cam))||!equal(p.matrix,modelPose())||!p.submitted.size||!actualMeshFrame(p,s)){retire();data(false);return false;}
-  receipt={...p,surface:s};pending=null;lease=null;notice='';data(true);if(!near)image=false;return true;
+  if(!s||pending!==p||p.p!==model.prepared||p.state!==state||p.chosen!==chosen||p.pointed!==pointed||p.observedPart!==observedPart||p.near!==near||p.sectionMode!==sectionMode||s.gl!==p.surface.gl||s.key!==p.surface.key||s.frame<=p.surface.frame||!(renderer.info?.render?.triangles>0)||!equal(p.pose,camPose(p.cam))||!equal(p.matrix,modelPose())||!p.submitted.size||!actualMeshFrame(p,s)){retire();data(false);return false;}
+  receipt={...p,surface:s};pending=null;lease=null;notice='';
+  // A missing or occluded section frame ends this press even if the target returns before release.
+  if(held?.part&&(!samePart(held.part.stamp)||!partVisible(receipt,held.part)))held.part=null;
+  data(true);if(!near)image=false;return true;
  }
  function ordinaryDraw(){image=false;}
  const hitMat=h=>Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex??0]:h.object.material;
@@ -252,10 +351,18 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   return !ray.intersectObjects(solids,false).some(h=>{const m=hitMat(h);return m?.visible!==false&&m?.colorWrite!==false&&m?.depthWrite!==false&&m?.depthTest!==false&&!m?.transparent&&m?.opacity>=.999;});
  }
  function pointerDown(e){if(!near)return image;if(held)return true;const s=surface();if(!s||!valid()||!onCanvas(e.clientX,e.clientY,s)||e.isPrimary!==true||!['mouse','touch','pen'].includes(e.pointerType)||e.button!==0||e.buttons!==1||!finite(e.pointerId,e.timeStamp))return true;
-  const isPoint=point(e.clientX,e.clientY,receipt);try{root.focus({preventScroll:true});root.setPointerCapture(e.pointerId);if(!root.hasPointerCapture(e.pointerId))return true;}catch(_){return true;}
-  held={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,point:isPoint,moved:false,state,chosen,pointed,key:s.key,gl:s.gl,sectionMode,initialPose:{...pose},initialZoom:zoom};return true;}
+  const isPoint=point(e.clientX,e.clientY,receipt),part=!isPoint&&plainPartContact(e)?sharedPoint(e.clientX,e.clientY,receipt):null;try{root.focus({preventScroll:true});root.setPointerCapture(e.pointerId);if(!root.hasPointerCapture(e.pointerId))return true;}catch(_){return true;}
+  held={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,point:isPoint,part,moved:false,state,chosen,pointed,observedPart,key:s.key,gl:s.gl,sectionMode,initialPose:{...pose},initialZoom:zoom};return true;}
  function owns(e,g,up=false){const s=surface();let cap=false;try{cap=root.hasPointerCapture(g.id);}catch(_){}return !!(held===g&&cap&&s&&s.key===g.key&&s.gl===g.gl&&e.pointerId===g.id&&e.pointerType===g.type&&e.isPrimary===true&&finite(e.timeStamp,e.clientX,e.clientY)&&e.timeStamp>=g.stamp&&e.buttons===(up?0:1)&&onCanvas(e.clientX,e.clientY,s)&&state===g.state&&sectionMode===g.sectionMode);}
- function sample(e,g,up=false){if(!owns(e,g,up))return false;g.stamp=e.timeStamp;if(!g.moved&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<4)return true;g.moved=true;g.point=false;const dx=e.clientX-g.lastX,dy=e.clientY-g.lastY;g.lastX=e.clientX;g.lastY=e.clientY;if((dx||dy)&&!sectionMode){pose=orbit.turn(pose,-dx*.5,dy*.4);pointed=false;updateState();data(false);}return true;}
+ function plainPartContact(e){return !e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing;}
+ function partStayed(e,g,up){
+  let samples;try{samples=e.getCoalescedEvents?.()||[];}catch(_){return false;}
+  if(!Array.isArray(samples))return false;let t=g.stamp;const s=surface();
+  for(const p of [...samples,e]){const end=up&&p===e;
+   if(!s||!plainPartContact(p)||p.pointerId!==g.id||p.pointerType!==g.type||p.isPrimary!==true||!finite(p.timeStamp,p.clientX,p.clientY)||p.timeStamp<t||p.buttons!==(end?0:1)||(end?p.button!==0:p.button!==0&&p.button!==-1)||Math.hypot(p.clientX-g.x,p.clientY-g.y)>=4||!onCanvas(p.clientX,p.clientY,s))return false;t=p.timeStamp;}
+  return true;
+ }
+ function sample(e,g,up=false){if(!owns(e,g,up))return false;if(g.part&&!partStayed(e,g,up))g.part=null;g.stamp=e.timeStamp;if(!g.moved&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<4)return true;g.moved=true;g.point=false;const dx=e.clientX-g.lastX,dy=e.clientY-g.lastY;g.lastX=e.clientX;g.lastY=e.clientY;if((dx||dy)&&!sectionMode){pose=orbit.turn(pose,-dx*.5,dy*.4);pointed=false;observedPart=null;updateState();data(false);}return true;}
  function pinchSurface(g,p){const s=surface();return s&&p===pinch&&g===held&&near&&!sectionMode&&g.state===state&&g.key===s.key&&g.gl===s.gl&&capture(g.id)&&capture(p.other.id)&&onCanvas(g.lastX,g.lastY,s)&&onCanvas(p.other.lastX,p.other.lastY,s)?s:null;}
  function pinchMove(e,g,p){
   const h=e.pointerId===g.id?g:e.pointerId===p.other.id?p.other:null;if(!h)return true;
@@ -263,7 +370,7 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   const s=pinchSurface(g,p);if(!s||e.buttons!==1||!onCanvas(e.clientX,e.clientY,s)){retire();data(false);return true;}
   const distance=()=>Math.hypot(g.lastX-p.other.lastX,g.lastY-p.other.lastY),before=distance();h.lastX=e.clientX;h.lastY=e.clientY;h.stamp=p.stamp=e.timeStamp;
   if(before<=4)return true;
-  const next=Math.max(.78,Math.min(2.35,zoom*distance()/before));if(next!==zoom){zoom=next;pointed=false;updateState();data(false);}return true;
+  const next=Math.max(.78,Math.min(2.35,zoom*distance()/before));if(next!==zoom){zoom=next;pointed=false;observedPart=null;updateState();data(false);}return true;
  }
  function pointerMove(e){const g=held;if(!g)return near||image;if(pinch)return pinchMove(e,g,pinch);if(e.pointerId!==g.id)return true;if(e.pointerType!==g.type||e.timeStamp<g.stamp)return true;if(!sample(e,g)){retire();data(false);}return true;}
  function pointerEnd(e,type){const g=held;if(!g)return near||image;
@@ -275,8 +382,11 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
    retire();data(false);return true;}
   if(e.pointerId!==g.id)return true;if(type==='lostpointercapture'){try{if(root.hasPointerCapture(g.id))return true;}catch(_){}retire();data(false);return true;}
   if(e.pointerType!==g.type||e.timeStamp<g.stamp)return true;if(type!=='pointerup'||e.button!==0||!sample(e,g,true)){retire();data(false);return true;}
-  const pass=g.point&&!g.moved&&valid()&&g.state===state&&g.chosen===chosen&&g.pointed===pointed&&point(e.clientX,e.clientY,receipt);held=null;try{if(root.hasPointerCapture(g.id))root.releasePointerCapture(g.id);}catch(_){}
-  if(pass){pointed=true;updateState();data(false);}return true;}
+  const current=!g.moved&&valid()&&g.state===state&&g.chosen===chosen&&g.pointed===pointed&&g.observedPart===observedPart,
+   pass=g.point&&current&&point(e.clientX,e.clientY,receipt),part=g.part&&current&&samePart(g.part.stamp)?sharedPoint(e.clientX,e.clientY,receipt):null;
+  held=null;try{if(root.hasPointerCapture(g.id))root.releasePointerCapture(g.id);}catch(_){}
+  if(pass){pointed=true;observedPart=null;updateState();data(false);}
+  else if(part&&part.id===g.part.id&&part.mesh===g.part.mesh&&part.stamp.g===g.part.stamp.g){pointed=false;observedPart=F({id:part.id,mesh:part.mesh,point:part.point});updateState();data(false);}return true;}
  function secondContact(e){
   const g=held;if(!g||e.pointerId===g.id)return false;
   if(pinch){if(e.pointerId!==pinch.other.id){retire();data(false);}return true;}
@@ -291,7 +401,7 @@ function install({T,scene,hall,micro,flower,leaf,core,donor,orbit,renderer,root,
   retire();data(false);return true;
  }
  function key(e){if(!near&&!image||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return false;const k=String(e.key||'').toLowerCase();if(k==='escape'&&!e.shiftKey){if(held){retire();data(false);}else if(near)setNear(false);e.preventDefault();return true;}
-  if(e.target?.matches?.('input,select,textarea,button,[contenteditable]'))return false;if(!['w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown','home','+','=','-',' '].includes(k))return false;e.preventDefault();if(!near)return true;const n=e.shiftKey?30:15,axes={arrowleft:[n,0],arrowright:[-n,0],arrowup:[0,n],arrowdown:[0,-n]};if(k==='home'){viewTo('default');return true;}if(k==='+'||k==='='){zoomBy(1.12);return true;}if(k==='-'){zoomBy(1/1.12);return true;}if(axes[k]&&!held&&!sectionMode){pose=orbit.turn(pose,...axes[k]);pointed=false;updateState();data(false);}return true;}
+  if(e.target?.matches?.('input,select,textarea,button,[contenteditable]'))return false;if(!['w','a','s','d','e','arrowleft','arrowright','arrowup','arrowdown','home','+','=','-',' '].includes(k))return false;e.preventDefault();if(!near)return true;const n=e.shiftKey?30:15,axes={arrowleft:[n,0],arrowright:[-n,0],arrowup:[0,n],arrowdown:[0,-n]};if(k==='home'){viewTo('default');return true;}if(k==='+'||k==='='){zoomBy(1.12);return true;}if(k==='-'){zoomBy(1/1.12);return true;}if(axes[k]&&!held&&!sectionMode){pose=orbit.turn(pose,...axes[k]);pointed=false;observedPart=null;updateState();data(false);}return true;}
  function dispose(){if(disposed)return;if(nextHull){nextHull.release();nextHull=null;door=hull.door;}disposed=true;suspend();root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisible);entry.remove();panel.remove();for(const [o,orig] of proofs)o.onAfterRender=orig;proofs.clear();hull.release();model.destroy();mount.removeFromParent();for(const x of resources)x.dispose?.();}
  data(false);
  root.addEventListener('blur',cancelPinch);globalThis.addEventListener?.('blur',cancelPinch);globalThis.addEventListener?.('pagehide',cancelPinch);d.addEventListener('visibilitychange',pinchVisible);

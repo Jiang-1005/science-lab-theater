@@ -47,7 +47,7 @@
    frame.position.set(-place.localCenter*place.scale,place.plane,0);frame.scale.setScalar(place.scale);root.add(frame);
    let apparatus;
    const valid=q=>q?.ok===true;
-   try{apparatus=source.buildApparatus(T,frame,{makeCanvas,maxAnisotropy,lunarRelief:true});}catch(e){root.removeFromParent();for(const a of assets)a.dispose();throw e;}
+   try{apparatus=source.buildApparatus(T,frame,{makeCanvas,maxAnisotropy,lunarRelief:true,observerGuide:true});}catch(e){root.removeFromParent();for(const a of assets)a.dispose();throw e;}
    if(!apparatus){root.removeFromParent();for(const a of assets)a.dispose();return null;}
    const R=source.orbitRadius*place.scale,rad=source.radii,earthX=frame.position.x,sunX=earthX+apparatus.actors.sun.position.x*place.scale;
    // Low-level mechanical supports visually ground the virtual instrument.
@@ -62,7 +62,16 @@
    fixedStem('Earth',earthX,rad.earth);fixedStem('Sun',sunX,rad.sun);
    const lunarSupport=new T.Group();lunarSupport.name='moving lunar carriage and pedestal';root.add(lunarSupport);
    const supportY=place.plane-rad.moon*place.scale+.003;
-   mesh('lunar rail shoe',own(new T.CylinderGeometry(.046,.046,.020,28)),brass,0,railY+.006,0,lunarSupport);
+   // A real underside channel follows the annular rail. The slot roof is
+   // just above the crown of the authored ten-sided tube, not inside it.
+   // The radial slot has room for the curved track over the short shoe.
+   const crown=.008*Math.cos(Math.PI/10)+.00005,shoe=new T.Shape();
+   const outline=[[-.031,-.004],[-.013,-.004],[-.013,crown],[.012,crown],
+     [.012,-.004],[.031,-.004],[.031,.0105],[.028,.016],[-.028,.016],[-.031,.0105]];
+   outline.forEach(([x,y],i)=>i?shoe.lineTo(x,y):shoe.moveTo(x,y));shoe.closePath();
+   const foot=own(new T.ExtrudeGeometry(shoe,{depth:.066,bevelEnabled:false,curveSegments:1}));
+   foot.translate(0,railY,-.033);
+   const carriage=mesh('lunar rail shoe with open machined channel',foot,brass,0,0,0,lunarSupport);
    mesh('lunar pedestal',own(new T.CylinderGeometry(.013,.013,supportY-(railY+.016),24)),metal,0,(supportY+railY+.016)/2,0,lunarSupport);
    const text=makeCanvas();text.width=768;text.height=128;const cc=text.getContext('2d');
    cc.fillStyle='#345c62';cc.fillRect(0,0,text.width,text.height);cc.fillStyle='#eff4df';
@@ -76,6 +85,7 @@
      if(dead)return false;
      const q=core.solve({angle});if(!valid(q)||!apparatus.update(q,options))return false;
      lunarSupport.position.set(earthX+R*q.geometry.earthToMoon[0],0,R*q.geometry.earthToMoon[2]);
+     carriage.rotation.y=Math.atan2(-q.geometry.earthToMoon[2],q.geometry.earthToMoon[0]);
      lunarSupport.visible=true;
      for(const o of root.children)if(o.name.startsWith('Earth fixed mounting')||o.name==='Earth real pedestal stem')o.visible=options.showEarth!==false;
      solution=q;root.updateMatrixWorld(true);return true;

@@ -8,7 +8,7 @@ function create({T,mount,camera,region,document:doc,host,parameters,changed,canU
  if(!T?.Vector3||!camera?.isPerspectiveCamera||!mount?.verify()||!region?.addEventListener||!host?.append||!doc?.createElement||!parameters?.isElement&&parameters?.nodeType!==1&&!parameters?.getBoundingClientRect)return null;
  const base=mount.apparatus.root,stage=mount.root.parent,support=stage.getObjectByName('genuine grounded comparison pedestal');if(!support)return null;
  const ui=doc.createElement('div');ui.className='condensation-cup-near-bar';ui.hidden=true;host.append(ui);
- let saved=null,pose={yaw:0,pitch:12,zoom:1,focus:null},version=0,press=null,dead=false,visibility=null,geometryCache=null,boundsReady=false;
+ let saved=null,pose={yaw:0,pitch:12,zoom:1,focus:null},overviewPose=null,version=0,press=null,dead=false,visibility=null,geometryCache=null,boundsReady=false;
  const V=(...a)=>new T.Vector3(...a),v=V(),ray=new T.Raycaster(),sourceBounds=new T.Box3(),surfaceBoxes=[],buttons={};
  const make=(key,label,aria,fn)=>{const n=doc.createElement('button');n.id='cold-near-'+key;n.type='button';n.textContent=label;n.setAttribute('aria-label',aria);n.addEventListener('click',()=>{if(!n.disabled)fn();});buttons[key]=n;ui.append(n);return n;};
  make('toggle','近看','近看同场景真实杯体',()=>saved?end():begin());
@@ -119,11 +119,15 @@ function create({T,mount,camera,region,document:doc,host,parameters,changed,canU
   const m=/^([AB])-(cup|meter)$/.exec(key);if(!m)return false;const [,id,type]=m,part=selectedPart(id,type);if(!part?.visible)return false;
   const f=Object.freeze({id,type,part,point:null}),next=canonical(f);return !!next&&!!geometry(next,realSurface())&&commitView(next);}
  function frontView(){if(!saved||dead||!canUse())return false;if(pose.focus?.type==='meter'){const next=canonical(pose.focus);return !!next&&!!geometry(next,realSurface())&&commitView(next);}return view({yaw:0,pitch:12});}
- function begin(focus=null){if(dead||saved||!canUse()||!mount.active)return false;saved=save();pose={yaw:0,pitch:12,zoom:1,focus};if(focus){const center=box(base).getCenter(V()),d=camera.position.clone().sub(center);pose.yaw=wrap(Math.atan2(d.x,d.z)/rad);pose.pitch=Math.asin(clamp(d.y/d.length(),-1,1))/rad;}
+ function begin(focus=null){if(dead||saved||!canUse()||!mount.active)return false;saved=save();pose={yaw:0,pitch:12,zoom:1,focus};overviewPose=focus?{...pose,focus:null}:null;if(focus){const center=box(base).getCenter(V()),d=camera.position.clone().sub(center);pose.yaw=wrap(Math.atan2(d.x,d.z)/rad);pose.pitch=Math.asin(clamp(d.y/d.length(),-1,1))/rad;}
   version++;visibility=null;focusRoot?.();changed();return true;}
- function end(notify=true){if(!saved)return false;cancel();if(mount.section)mount.selectSection(null);restore();version++;visibility=null;if(notify){focusRoot?.();changed();}return true;}
- function commitView(next){pose={...next};pose.yaw=wrap(pose.yaw);pose.pitch=phase(pose.pitch);pose.zoom=clamp(pose.zoom,.75,1.8);version++;visibility=null;cancel();changed();return true;}
- function view(next){if(!saved||dead||!canUse())return false;if(mount.section&&Object.hasOwn(next,'focus')&&next.focus?.type!=='section'&&!mount.selectSection(null))return false;return commitView({...pose,...next});}
+ function end(notify=true){if(!saved)return false;cancel();if(mount.section)mount.selectSection(null);restore();overviewPose=null;version++;visibility=null;if(notify){focusRoot?.();changed();}return true;}
+ function commitView(next){if(!pose.focus&&next.focus)overviewPose={...pose};else if(pose.focus&&!next.focus)overviewPose=null;pose={...next};pose.yaw=wrap(pose.yaw);pose.pitch=phase(pose.pitch);pose.zoom=clamp(pose.zoom,.75,1.8);version++;visibility=null;cancel();changed();return true;}
+ function view(next){if(!saved||dead||!canUse())return false;if(mount.section&&Object.hasOwn(next,'focus')&&next.focus?.type!=='section'&&!mount.selectSection(null))return false;
+  // The existing double-cup action restores the pre-focus near pose.
+  // Instrument/section magnification must never become the pair's zoom.
+  const overview=pose.focus&&next.focus===null?overviewPose??{yaw:0,pitch:12,zoom:1,focus:null}:null;
+  return commitView({...pose,...next,...overview});}
  // All blockers are actually existing desk support meshes; the real source
  // scene's occlusion is additionally enforced by mount.pick for every tap.
  function refreshBounds(){if(boundsReady)return;base.updateWorldMatrix(true,true);sourceBounds.copy(box(base));surfaceBoxes.length=0;support.traverse(o=>{if(o.isMesh&&o.visible&&o.material?.visible!==false)surfaceBoxes.push(box(o));});boundsReady=true;}

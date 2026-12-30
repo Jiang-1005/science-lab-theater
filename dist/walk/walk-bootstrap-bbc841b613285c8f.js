@@ -142,11 +142,13 @@ function build(T,group,{w=9.4,d=6.8}={}){
  }
  const profile=x=>E+R*Math.sqrt(Math.max(0,1-(x/X)**2));
  const curve=(a,z)=>[X*Math.cos(a),E+R*Math.sin(a),z];
- function pane(a,b,c,d,shade,reverse=false){
-  const pts=reverse?[a,d,c,b]:[a,b,c,d],center=new T.Vector3(),geo=new T.BufferGeometry();
-  pts.forEach(v=>center.add(new T.Vector3(...v)));center.multiplyScalar(.25);
+ function pane(a,b,c,d,shade,reverse=false){return panePolygon(reverse?[a,d,c,b]:[a,b,c,d],shade);}
+ function panePolygon(pts,shade){
+  const center=new T.Vector3(),geo=new T.BufferGeometry();
+  pts.forEach(v=>center.add(new T.Vector3(...v)));center.multiplyScalar(1/pts.length);
   geo.setAttribute('position',new T.Float32BufferAttribute(pts.flatMap(v=>v.map((k,i)=>k-center.getComponent(i))),3));
-  geo.setIndex([0,1,2,0,2,3]);geo.computeVertexNormals();
+  const indices=[];for(let i=1;i+1<pts.length;i++)indices.push(0,i,i+1);
+  geo.setIndex(indices);geo.computeVertexNormals();
   const q=put(root,geo,glass[shade%glass.length],center.x,center.y,center.z);q.name='single outward glazing panel';
   // 8 mm glazing edges on the front and side walls. Leave the optical
   // surface as one transparent sheet; the inward cut ends have solid depth.
@@ -154,8 +156,8 @@ function build(T,group,{w=9.4,d=6.8}={}){
   if(glazingInFrame){
    const n=new T.Vector3().fromBufferAttribute(geo.getAttribute('normal'),0).multiplyScalar(-glassEdgeThickness);
    const edge=[];
-   for(let i=0;i<4;i++){
-    const a=new T.Vector3(...pts[i]),b=new T.Vector3(...pts[(i+1)%4]);
+   for(let i=0;i<pts.length;i++){
+    const a=new T.Vector3(...pts[i]),b=new T.Vector3(...pts[(i+1)%pts.length]);
     const c=b.clone().add(n),d=a.clone().add(n);
     edge.push(...a.toArray(),...d.toArray(),...b.toArray(),...b.toArray(),...d.toArray(),...c.toArray());
    }
@@ -199,6 +201,36 @@ function build(T,group,{w=9.4,d=6.8}={}){
  }
  // Front and rear structural bays. Keep the existing 2.2 m front passage clear.
  const bays=[-X,-3.62,-2.54,-1.15,0,1.15,2.54,3.62,X];
+ // Use the actual segmented arch, rather than its analytic ellipse, to
+ // close only the gable lights where a horizontal band meets the ridge.
+ const gableLine=arch.map(a=>curve(a,0)).reverse();
+ function roofAt(x){
+  for(let i=1;i<gableLine.length;i++)if(x<=gableLine[i][0]+1e-8){
+   const a=gableLine[i-1],b=gableLine[i];return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
+  }
+  return E;
+ }
+ function gableBand(left,right,lo,hi,z,clear=.055){
+  const xs=[left,...gableLine.map(p=>p[0]).filter(x=>x>left+1e-8&&x<right-1e-8),right];
+  let p=[[left,0,z],[right,0,z],...xs.reverse().map(x=>[x,roofAt(x)-clear,z])];
+  function clip(poly,y,above){
+   const out=[];for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length],ia=above?a[1]>=y:a[1]<=y,ib=above?b[1]>=y:b[1]<=y;
+    if(ia)out.push(a);if(ia!==ib)out.push([a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]),y,z]);
+   }return out;
+  }
+  p=clip(p,lo,true);if(Number.isFinite(hi))p=clip(p,hi,false);
+  p=p.filter((a,i)=>!i||Math.hypot(a[0]-p[i-1][0],a[1]-p[i-1][1])>1e-7);
+  if(p.length>1&&Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1])<1e-7)p.pop();
+  // A clipped band can have collinear corners along a rail; drop only
+  // redundant vertices to avoid zero-area fan triangles.
+  for(let i=p.length-1;i>=0&&p.length>3;i--){
+   const a=p[(i+p.length-1)%p.length],b=p[i],c=p[(i+1)%p.length];
+   if(Math.abs((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]))<1e-8)p.splice(i,1);
+  }
+  let area=0;for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];area+=a[0]*b[1]-a[1]*b[0];}
+  return area>1e-6?p:[];
+ }
  for(const dir of [-1,1]){
   const z=dir*Z,front=dir===1;
   if(front){wallBase(-X,-1.15,z);wallBase(1.15,X,z);}else wallBase(-X,X,z);
@@ -215,7 +247,23 @@ function build(T,group,{w=9.4,d=6.8}={}){
     const y=levels[k],left=a+.050,right=b-.050;
     const qa=Math.min(profile(left)-.075,levels[k+1]??Infinity);
     const qb=Math.min(profile(right)-.075,levels[k+1]??Infinity);
-    if(Math.min(qa,qb)<y+.12)continue;
+    const upper=levels[k+1]??Infinity,oldFull=Math.min(qa,qb)>=y+.12;
+    if(y>=E&&(!oldFull||Math.min(roofAt(left),roofAt(right))-.055<upper)){
+     const p=gableBand(left,right,y+.041,upper-.025,z);
+     if(oldFull)box(root,b-a,.069,.105,(a+b)/2,y,z,m.frame);
+     else if(p.length){
+      // Seat the shortened lower rail into the original vertical and
+      // arched members, rather than spanning outside the roof outline.
+      const bearing=gableBand(a,b,y+.035,Infinity,z,0);
+      if(bearing.length){
+       const ends=bearing.map(q=>q[0]),l=Math.min(...ends),r=Math.max(...ends);
+       if(r-l>.03)box(root,r-l,.069,.105,(l+r)/2,y,z,m.frame);
+      }
+     }
+     if(p.length)panePolygon(dir<0?p.slice().reverse():p,j+k);
+     continue;
+    }
+    if(!oldFull)continue;
     box(root,b-a,.069,.105,(a+b)/2,y,z,m.frame);
     pane([left,y+.041,z],[right,y+.041,z],[right,qb-.025,z],[left,qa-.025,z],j+k,dir<0);
    }
@@ -282,7 +330,7 @@ function build(T,group,{w=9.4,d=6.8}={}){
  box(root,1.04,.295,.073,0,2.77,Z+1.413,m.dark);
  if(typeof document!=='undefined'){
   const c=document.createElement('canvas');c.width=420;c.height=112;const f=c.getContext('2d');if(f){
-   f.fillStyle='#324d40';f.fillRect(0,0,420,112);f.strokeStyle='#b99b62';f.lineWidth=3;f.strokeRect(8,8,404,96);f.fillStyle='#eee4cb';f.textAlign='center';f.font='bold 53px sans-serif';f.fillText('生物馆',210,73);
+   f.fillStyle='#324d40';f.fillRect(0,0,420,112);f.strokeStyle='#b99b62';f.lineWidth=3;f.strokeRect(8,8,404,96);f.fillStyle='#eee4cb';f.textAlign='center';f.font='700 53px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';f.fillText('生物馆',210,73);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;put(root,new T.PlaneGeometry(1.00,.27),new T.MeshBasicMaterial({map:tx}),0,2.77,Z+1.453);
   }
  }
@@ -757,7 +805,9 @@ g.ScienceBotanicalStation=Object.freeze({build});
   body(pistil,stigma,'single shallowly lobed stigma',0,.150,0,.014,.0084,.0124);
   for(const s of [-1,1])body(pistil,stigma,'stigma lobe',s*.0055,.153,0,.0090,.0067,.0093);
   const cluster=groupAt(root,'four removable petals',0,0,0);
-  const rack=box(root,felt,'detached petal support pads',0,top+.005,.183,.833,.010,.215);
+  // The four claw seats end at z=.255. Stop the felt just beyond them,
+  // before the original flush nameplate starts at z=.258.
+  const rack=box(root,felt,'detached petal support pads',0,top+.005,.1665,.833,.010,.182);
   // Each removable claw actually seats on the felt-mounted brass shoe.
   // Its rounded sole reaches both retaining jaws without raising the
   // specimen; the relieved side lands leave the original claw unobscured.
@@ -785,9 +835,9 @@ g.ScienceBotanicalStation=Object.freeze({build});
   // Labels are ink bonded to one real worktop plaque, not floating captions.
   if(typeof document!=='undefined'){
    const c=document.createElement('canvas');c.width=1024;c.height=96;const q=c.getContext?.('2d');
-   if(q){q.fillStyle='#274947';q.fillRect(0,0,1024,96);q.fillStyle='#eff1d9';q.font='600 40px sans-serif';q.textAlign='center';q.textBaseline='middle';
+   if(q){q.fillStyle='#274947';q.fillRect(0,0,1024,96);q.fillStyle='#eff1d9';q.font='600 40px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';q.textAlign='center';q.textBaseline='middle';
     for(let i=0;i<4;i++)q.fillText(['Ⅰ','Ⅱ','Ⅲ','Ⅳ'][i],(dockX[i]+.422)/.844*1024,21);
-    q.font='500 31px sans-serif';q.fillText('芸薹花  ·  Brassica rapa     |     结构放大模型',512,71);
+    q.font='500 31px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';q.fillText('芸薹花  ·  Brassica rapa     |     结构放大模型',512,71);
     const image=new T.CanvasTexture(c);image.colorSpace=T.SRGBColorSpace;
     const p=use(root,new T.PlaneGeometry(.838,.046),new T.MeshBasicMaterial({map:image}),'physical flower model nameplate',0,top+.0015,.281);p.rotation.x=-PI/2;p.castShadow=false;
    }
@@ -954,16 +1004,52 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  // The plaza slab remains the visible floor at y=0. Keep this foundation below it.
  box(w,.11,d,0,-.064,0,stone,'buried floor foundation');
  box(w,low,depth,0,low/2,-Z+depth/2,clay,'rear ceramic wall with actual thickness');
- box(depth,low,d,-X+depth/2,low/2,0,clay,'west ceramic wall with actual thickness');
- box(depth,low,d,X-depth/2,low/2,0,clay,'east ceramic wall with actual thickness');
+ // The side wall cores keep their original inward faces; the existing
+ // front/rear wall returns occupy both corner thicknesses. Do not overlap
+ // their exposed, coplanar corner planes with another full-depth slab.
+ const palette=[M(0xd4b18f,.86),M(0xd9b695,.84),M(0xd2ae8c,.86),M(0xdcba98,.84)];
+ for(const s of [-1,1]){
+   const reveal=.036,bed=.007,face=reveal-bed,gap=.013,a=-Z+depth,b=Z-depth,
+     p0=a+.20,p1=b-.20,bottom=.26,top=low-.17,course=(top-bottom)/7;
+   const stock=(th,h,len,y,z,m,n)=>box(th,h,len,s*(X-th/2),y,z,m,n);
+   box(depth-reveal,low,b-a,s*(X-(depth+reveal)/2),low/2,0,clay,
+     (s<0?'west':'east')+' ceramic wall with actual thickness');
+   // The front footing's original 15 mm return closes the last part of
+   // the bottom edge. The other bands meet the real end-wall returns.
+   stock(reveal,.23,b-a-.015,.115,-.0075,stone,'side ceramic plinth seated on existing wall');
+   stock(reveal,bottom-.23,b-a,(bottom+.23)/2,0,clay,'side ceramic lower course return');
+   for(const z of [a+.10,b-.10])stock(reveal,low-bottom,.20,(low+bottom)/2,z,clay,'side ceramic corner pier');
+   stock(reveal,low-top,p1-p0,(low+top)/2,0,cap,'side ceramic head rebate');
+   // Only the real inset joints show the shallow dark backing. Positive
+   // ceramic stock has its inner plane seated on that backing.
+   box(bed,top-bottom,p1-p0,s*(X-reveal+bed/2),(top+bottom)/2,0,shade,'side recessed ceramic joint backing');
+   for(let j=0;j<7;j++){
+     const widths=j%2?[.5,1,1,1,1,1,1,.5]:[1,1,1,1,1,1,1];
+     const norm=widths.reduce((x,v)=>x+v,0);let start=p0;
+     for(let i=0;i<widths.length;i++){
+       const unit=(p1-p0)*widths[i]/norm,inset=((i+2*j)%5===0)?.004:0;
+       box(face-inset,course-gap,unit-gap,s*(X-(face+inset)/2),
+         bottom+(j+.5)*course,start+unit/2,palette[(i+2*j)%4],'side solid dry-set ceramic panel');
+       start+=unit;
+     }
+   }
+ }
+ // The left-front rainscreen backing stops 36 mm behind its outer
+ // tiles. Fill that original wall corner inside both exterior datums.
+ // A 2 mm construction return avoids coplanar clashes with the tiles,
+ // masonry footing and gable while retaining the original inner face.
+ box(depth-.002,low,.034,-X+(depth+.002)/2,low/2,Z-.019,clay,'closed left-front side corner return');
  for(const side of [-1,1]){
    const span=X-latch;
    if(side<0){
      // Closed rainscreen: real ceramic units over a recessed, solid return.
      // The outer ware ends on the original facade plane (nothing juts into the path).
      const reveal=.036,gap=.013,left=-X,right=-latch;
-     const palette=[M(0xd4b18f,.86),M(0xd9b695,.84),M(0xd2ae8c,.86),M(0xdcba98,.84)];
-     box(span,low,depth-reveal,(left+right)/2,low/2,Z-(depth+reveal)/2,shade,'solid recessed ceramic rainscreen backing');
+
+     // The exposed -X return is part of the side's ceramic corner,
+     // not the dark recessed joint facing the front panel field.
+     box(span,low,depth-reveal,(left+right)/2,low/2,Z-(depth+reveal)/2,
+       [shade,clay,shade,shade,shade,shade],'solid recessed ceramic rainscreen backing');
      const p0=left+.22,p1=right-.25,bottom=.26,top=low-.17;
      for(const x of [left+.107,right-.122])box(.206,top-bottom,reveal,x,(top+bottom)/2,Z-reveal/2,clay,'full-depth plain ceramic pier');
      for(const y of [.253,low-.152])box(span,.058,reveal,(left+right)/2,y,Z-reveal/2,cap,'ceramic course termination solid rebate');
@@ -1074,7 +1160,7 @@ function build(T,parent,{d=6.8}={}){
  box(.81,.23,.046,0,plateY,plateZ,'engraved panel backing');
  if(typeof document!=='undefined'){
   const c=document.createElement('canvas');c.width=456;c.height=124;const f=c.getContext('2d');
-  if(f){f.fillStyle='#354e46';f.fillRect(0,0,456,124);f.strokeStyle='#b5a47d';f.lineWidth=2;f.strokeRect(9,9,438,106);f.textAlign='center';f.fillStyle='#eee7d6';f.font='bold 56px sans-serif';f.fillText('物理馆',228,81);
+  if(f){f.fillStyle='#354e46';f.fillRect(0,0,456,124);f.strokeStyle='#b5a47d';f.lineWidth=2;f.strokeRect(9,9,438,106);f.textAlign='center';f.fillStyle='#eee7d6';f.font='bold 56px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';f.fillText('物理馆',228,81);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;const plaque=new T.Mesh(new T.PlaneGeometry(.78,.21),new T.MeshBasicMaterial({map:tx}));plaque.name='Entry plate ink plane';plaque.position.set(0,plateY,plateZ+.024);holder.add(plaque);}
  }
  return holder;
@@ -1306,7 +1392,42 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  const cyl=(a,b,h,x,y,z,m,n,steps=48)=>put(new T.CylinderGeometry(a,b,h,steps),m,n,x,y,z);
  const left=-X,right=-doorHalf;
  function wallRun(a,b,y0,y1,m,n){const stop=Math.min(y1,wallH);return box(b-a,stop-y0,wall,(a+b)/2,(y0+stop)/2,Z-wall/2,m,n);}
- box(w,.10,d,0,-.055,0,palette.foot,'buried floor datum');
+ // A single flush, seamless pale mineral/resin teaching finish. The
+ // original courtyard now has the corresponding true geometric cut-out;
+ // this is the actual y=0 surface under the unchanged cabinet and feet,
+ // not a raised texture plane or an assertion of laboratory performance.
+ // Exact binary edges match the world courtyard cut after its rotation
+ // and Float32 batching. The narrow return lies beneath the original walls.
+ const floorW=Math.ceil((X-wall)*128)/64,floorD=Math.ceil((Z-wall)*128)/64,
+   texSize=256,channels=texSize*texSize*4,
+   pigment=new Uint8Array(channels),relief=new Uint8Array(channels);
+ function noise(x,y,s){
+   let q=Math.imul(x+257,374761393)^Math.imul(y+257,668265263)^Math.imul(s+109,2246822519);
+   q=Math.imul(q^(q>>>13),1274126177);return ((q^(q>>>16))>>>0)/4294967295;
+ }
+ function field(x,y,cells,s){
+   const px=x*cells/texSize,py=y*cells/texSize,i=Math.floor(px),j=Math.floor(py),
+     a=px-i,b=py-j,u=a*a*(3-2*a),v=b*b*(3-2*b),at=(i,j)=>noise(i%cells,j%cells,s);
+   return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;
+ }
+ for(let y=0;y<texSize;y++)for(let x=0;x<texSize;x++){
+   const i=(y*texSize+x)*4,f=field(x,y,32,1),g=field(x,y,64,2),grain=noise(x,y,3),
+     chip=Math.max(0,(g-.70)/.30),pore=Math.max(0,(.26-g)/.26),
+     shade=(f-.5)*9+(grain-.5)*5+chip*13-pore*11;
+   pigment[i]=Math.round(184+shade);pigment[i+1]=Math.round(199+shade*.88);pigment[i+2]=Math.round(191+shade*.84);pigment[i+3]=255;
+   const bump=Math.round(130+9*(f-.5)+7*(grain-.5)+12*chip-10*pore);
+   relief[i]=relief[i+1]=relief[i+2]=bump;relief[i+3]=255;
+ }
+ function floorTexture(data,color){
+   const t=new T.DataTexture(data,texSize,texSize,T.RGBAFormat,T.UnsignedByteType);
+   if(color)t.colorSpace=T.SRGBColorSpace;
+   t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(floorW/.82,floorD/.82);
+   t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t;
+ }
+ const floorFinish=new S({color:0xffffff,map:floorTexture(pigment,true),bumpMap:floorTexture(relief,false),
+   bumpScale:.0015,roughness:.79,metalness:0});
+ const indoorFloor=box(floorW,.16,floorD,0,-.08,0,floorFinish,'wet laboratory | continuous flush mineral finish');
+ indoorFloor.userData={flushFloor:true,virtualMaterialIllustration:true};
  // The back wall and the bridge carry their own cut-outs. Each light has a
  // solid glass edge, two glazing stops and a deep reveal on both approaches.
  const enamel=M(0x315b62,.34,.16), bronze=M(0xba8750,.36,.53),
@@ -1512,7 +1633,7 @@ function build(T,parent,{d=6.8}={}){
  if(typeof document!=='undefined'){
   const c=document.createElement('canvas');c.width=432;c.height=120;const x=c.getContext('2d');
   if(x){x.fillStyle='#f2f3e9';x.fillRect(0,0,432,120);x.strokeStyle='#214a77';x.lineWidth=3;x.strokeRect(10,10,412,100);
-   x.fillStyle='#214a77';x.textAlign='center';x.font='bold 59px sans-serif';x.fillText('化学馆',216,83);
+   x.fillStyle='#214a77';x.textAlign='center';x.font='bold 59px "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';x.fillText('化学馆',216,83);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.795,.213),new T.MeshBasicMaterial({map:tx}));face.name='blue lettering fired on porcelain plane';face.position.set(0,y,z+.018);group.add(face);}
  }
@@ -1852,6 +1973,28 @@ function build(T,parent,{w=9,d=6.2}={}){
  const stone=color=>new S({color,roughness:.91,map:texture});
  const shale=stone(0x635444),clay=stone(0xb96744),ochre=stone(0xd49863),sand=stone(0xecd0a0),chalk=stone(0xffeaca);
  const lining=M(0xe6dbc1),slate=M(0x24464a,.63,.19),roofM=M(0x39706e,.72,.19);
+ // The display walls remain a quiet warm mineral finish, not a geological
+ // section. One seamless, metre-scale, low-contrast atlas is shared by
+ // only the three inner faces; the outer cladding and reveals stay literal.
+ const N=128,wallPixels=new Uint8Array(N*N*4);
+ const wallHash=(x,y,k)=>{let a=Math.imul(x+13,2246822519)^Math.imul(y+27,3266489917)^Math.imul(k,668265263);a=Math.imul(a^(a>>>15),2246822519);return ((a^(a>>>13))>>>0)/4294967295;};
+ function wallNoise(u,v,k){
+  const x=u*k,y=v*k,i=Math.floor(x),j=Math.floor(y);
+  const s=x-i,t=y-j,fx=s*s*(3-2*s),fy=t*t*(3-2*t),h=(a,b)=>wallHash((a+k)%k,(b+k)%k,k);
+  const a=h(i,j),b=h(i+1,j),c=h(i,j+1),e=h(i+1,j+1);
+  return (a+(b-a)*fx)*(1-fy)+(c+(e-c)*fx)*fy;
+ }
+ let wallSum=0;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const u=(x+.5)/N,v=(y+.5)/N,k=(y*N+x)*4;
+  const tone=Math.round(Math.max(218,Math.min(253,238+20*(wallNoise(u,v,4)-.5)+12*(wallNoise(u,v,13)-.5)+7*(wallNoise(u,v,31)-.5)+4*(wallHash(x,y,N)-.5))));
+  wallPixels[k]=wallPixels[k+1]=wallPixels[k+2]=tone;wallPixels[k+3]=255;wallSum+=tone;
+ }
+ const wallTex=new T.DataTexture(wallPixels,N,N);
+ wallTex.name='Quiet mineral finish | seamless 2.65 metre tile';
+ wallTex.wrapS=wallTex.wrapT=T.RepeatWrapping;wallTex.minFilter=T.LinearMipmapLinearFilter;wallTex.magFilter=T.LinearFilter;
+ wallTex.generateMipmaps=true;wallTex.needsUpdate=true;
+ const innerLining=lining.clone();innerLining.name='Geography | quiet indoor mineral facing';innerLining.map=wallTex;innerLining.color.multiplyScalar(255*N*N/wallSum);
  const lip=M(0x76a39a,.53,.23),copper=M(0xd89c5f,.57,.32),innerRoof=M(0x96704d);
  const glass=new S({color:0xbdd4c0,roughness:.27,transparent:true,opacity:.28,depthWrite:false,side:T.FrontSide});
  const X=w/2,Z=d/2,D=.25,wallH=3.90,doorHalf=1.10,doorTop=2.55,step=.70;
@@ -1863,9 +2006,21 @@ function build(T,parent,{w=9,d=6.2}={}){
  // The outer courses follow a single folded bed around all four elevations.
  const skin=.065,core=D-skin,win=opening;
  box(w,.09,d,0,-.055,0,ochre,'buried geography foundation');
- box(w-2*skin,wallH,core,0,wallH/2,-Z+skin+core/2,lining,'rear stone lining');
+ function interiorBox(a,b,c,x,y,z,face,name){
+  const faceMaterials=Array(6).fill(lining);faceMaterials[face]=innerLining;
+  const o=box(a,b,c,x,y,z,faceMaterials,name),geo=o.geometry,uv=geo.attributes.uv,p=geo.attributes.position;
+  const group=geo.groups[face],seen=new Set();
+  for(let j=group.start;j<group.start+group.count;j++)seen.add(geo.index.getX(j));
+  for(const j of seen){
+   const across=face===4?p.getX(j)+x:face===0?p.getZ(j)+z:-p.getZ(j)-z;
+   uv.setXY(j,across/2.65,(p.getY(j)+y)/2.65);
+  }
+  uv.needsUpdate=true;
+  return o;
+ }
+ interiorBox(w-2*skin,wallH,core,0,wallH/2,-Z+skin+core/2,4,'rear stone lining');
  for(const side of [-1,1]){
-  box(core,wallH,d-2*D,side*(X-skin-core/2),wallH/2,0,lining,'side stone lining');
+  interiorBox(core,wallH,d-2*D,side*(X-skin-core/2),wallH/2,0,side===-1?0:1,'side stone lining');
  }
  function courses(a,b,bottom,top,x,z,angle){
   const n=Math.max(2,Math.ceil((b-a)*3.5)),rows=[];
@@ -2026,12 +2181,15 @@ function build(T,parent,{d=6.2}={}){
     ctx.restore();
    }
   }
-  const size=main?186:122,chars=[...label],gap=main?237:132;
-  ctx.font='700 '+size+'px "Microsoft YaHei","PingFang SC",sans-serif';
+  const size=main?186:122,chars=[...label],columns=[0];
+  for(let i=1;i<chars.length;i++)
+   columns.push(columns[i-1]+(main?237:(chars[i]==='·'||chars[i-1]==='·'?108:128)));
+  ctx.font='700 '+size+'px '+(main?'"Microsoft YaHei","PingFang SC",sans-serif':'"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif');
+  if(main)ctx.font='700 '+size+'px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
   ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle=ink;
   const metrics=ctx.measureText('地'),dy=metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent;
   const baseline=(c.height+(Number.isFinite(dy)?dy:size*.72))/2;
-  chars.forEach((ch,i)=>ctx.fillText(ch,c.width/2+(i-(chars.length-1)/2)*gap,baseline));
+  chars.forEach((ch,i)=>ctx.fillText(ch,c.width/2+columns[i]-columns[columns.length-1]/2,baseline));
   const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;tx.anisotropy=4;
   const face=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tx}));
   face.name=main?'Geography | street-facing enamel inscription':'Geography | exhibit names under the lintel';
@@ -2048,7 +2206,7 @@ function build(T,parent,{d=6.2}={}){
  for(const x of [-.425,.425])box(.032,.04,1.15,x,2.69,Z-.66,metal,'bronze carrier socketed in stone lintel');
  box(.944,.238,.052,0,2.69,z,metal,'recessed guide above the clear opening');
  for(const x of [-.454,.454])box(.018,.226,.022,x,2.69,z+.022,bronze,'bronze end strap');
- lettering('地球自转·冷锋',.87,.203,2.69,z+.028,false);
+ lettering('自转·冷锋·月相',.87,.203,2.69,z+.028,false);
  return group;
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceGeographyEntrySign=api;
@@ -4641,6 +4799,44 @@ function build(T,parent,{w=9,d=6.2}={}){
  const root=new T.Group();root.name='Mathematics pavilion | cast geometric arcade';parent.add(root);
  const S=T.MeshStandardMaterial,M=(color,r=.82,me=0)=>new S({color,roughness:r,metalness:me});
  const wall=M(0xc8c5b8),archtones=[M(0xd6d1c1),M(0xccc9bb),M(0xd2cbb9)],foot=M(0xaba89a),liner=M(0xaba799),roof=M(0x90968e,.69),soffit=M(0xb5b3a4),edge=M(0x717d76,.64,.18),bronze=M(0x8b7554,.52,.44),glass=new S({color:0xb8ccc3,transparent:true,opacity:.30,roughness:.25,depthWrite:false,side:T.FrontSide});
+ // A shared fine-aggregate finish for the existing cast concrete only.
+ // Neither the moulded voussoir joints nor the real masonry profile are printed.
+ // Periodic mineral variation is resolved at one physical scale on every face.
+ const mineralSurfaces=new Set([wall,liner,...archtones]),grainSize=128,grainSpan=1.28;
+ // The roof closure reuses the original warm tone but has no UVs. Keep its
+ // exact original untextured material instead of inheriting the facade map.
+ const untexturedFoldClosure=archtones[0].clone();
+ const grainColor=new Uint8Array(grainSize*grainSize*4),grainRough=new Uint8Array(grainColor.length);
+ function grainHash(x,y,k){
+  let n=Math.imul(x+137,374761393)^Math.imul(y+191,668265263)^Math.imul(k+17,1442695041);
+  n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;
+ }
+ function grainNoise(u,v,k){
+  const x=u*k,y=v*k,i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,fx=a*a*(3-2*a),fy=b*b*(3-2*b);
+  const h=(c,d)=>grainHash((c%k+k)%k,(d%k+k)%k,k);
+  return (h(i,j)*(1-fx)+h(i+1,j)*fx)*(1-fy)+(h(i,j+1)*(1-fx)+h(i+1,j+1)*fx)*fy;
+ }
+ let grainMean=0;
+ for(let j=0;j<grainSize;j++)for(let i=0;i<grainSize;i++){
+  const u=i/grainSize,v=j/grainSize,k=(j*grainSize+i)*4,coarse=grainNoise(u,v,3)-.5,
+   mid=grainNoise(u,v,11)-.5,fine=grainNoise(u,v,37)-.5,pore=grainHash(i,j,91)-.5,
+   tone=Math.max(206,Math.min(255,Math.round(237+22*coarse+15*mid+8*fine+7*pore))),
+   rough=Math.max(0,Math.min(255,Math.round(209+10*coarse+14*mid+14*pore)));
+  grainColor.set([tone,tone,tone,255],k);grainRough.set([rough,rough,rough,255],k);
+  grainMean+=Math.pow((tone/255+.055)/1.055,2.4);
+ }
+ grainMean/=grainSize*grainSize;
+ function mineralMap(data,space,name){
+  const tx=new T.DataTexture(data,grainSize,grainSize,T.RGBAFormat);tx.name=name;tx.colorSpace=space;
+  tx.wrapS=tx.wrapT=T.RepeatWrapping;tx.generateMipmaps=true;tx.minFilter=T.LinearMipmapLinearFilter;
+  tx.magFilter=T.LinearFilter;tx.anisotropy=2;tx.needsUpdate=true;return tx;
+ }
+ const surfaceColor=mineralMap(grainColor,T.SRGBColorSpace,'Math | periodic fine cast concrete mineral finish');
+ const surfaceRough=mineralMap(grainRough,T.NoColorSpace,'Math | fine cast concrete microroughness');
+ for(const m of mineralSurfaces){
+  // Maintain the original material's mean diffuse reflectance and tone.
+  m.color.multiplyScalar(1/grainMean);m.map=surfaceColor;m.roughness=1;m.roughnessMap=surfaceRough;
+ }
  const X=w/2,Z=d/2,D=.25,wallH=3.96,doorHalf=1.1,doorHeight=2.55;
  const L=2.735,R=Math.min(4.10,X-.32),Sill=.75,Head=2.44;
  const put=(g,m,n,x=0,y=0,z=0)=>{const o=new T.Mesh(g,m);o.name=n;o.position.set(x,y,z);o.castShadow=!m.transparent;o.receiveShadow=true;root.add(o);return o;};
@@ -4768,7 +4964,22 @@ function build(T,parent,{w=9,d=6.2}={}){
  folded.setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));folded.setIndex(idx);
  const solidFold=folded.toNonIndexed();folded.dispose();solidFold.computeVertexNormals();
  for(const q of surfaces)solidFold.addGroup(q.start,q.count,q.material);
- put(solidFold,[soffit,edge,archtones[0]],'solid skew fold closure band | continuous raked solid');
+ put(solidFold,[soffit,edge,untexturedFoldClosure],'solid skew fold closure band | continuous raked solid');
+ // Use actual local metres, not 0..1 per individual wall block. The
+ // campus static merger preserves these UVs with the original vertices.
+ for(const o of root.children){
+  if(!o.isMesh||!mineralSurfaces.has(o.material))continue;
+  o.updateMatrix();const geo=o.geometry,p=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv,
+   point=new T.Vector3(),normal=new T.Vector3(),normalMatrix=new T.Matrix3().getNormalMatrix(o.matrix);
+  for(let i=0;i<p.count;i++){
+   point.fromBufferAttribute(p,i).applyMatrix4(o.matrix);normal.fromBufferAttribute(n,i).applyNormalMatrix(normalMatrix);
+   const x=Math.abs(normal.x),y=Math.abs(normal.y),z=Math.abs(normal.z);
+   if(z>=x&&z>=y)uv.setXY(i,point.x/grainSpan,point.y/grainSpan);
+   else if(x>=y)uv.setXY(i,point.z/grainSpan,point.y/grainSpan);
+   else uv.setXY(i,point.x/grainSpan,point.z/grainSpan);
+  }
+  uv.needsUpdate=true;
+ }
  return {root,footprint:{w,d},door:{x:0,z:Z,width:2.2,height:2.55},
   arch:{pieces:sections,clearSpan:half*2,spring,crown:spring+rise,front,rear},
   exhibitSight:{x:0,z:-.65},aperture:{minX:L,maxX:R,minY:Sill,maxY:Head,z:Z}};
@@ -4794,7 +5005,7 @@ function build(T,parent,{d=6.2}={}){
    const c=document.createElement('canvas');c.width=148;c.height=128;const f=c.getContext('2d');if(!f)continue;
    f.fillStyle='#c88d69';f.fillRect(0,0,148,128);f.strokeStyle='#714532';f.lineWidth=2;f.strokeRect(8,8,132,112);
    f.strokeStyle='#e3ac87';f.lineWidth=1;f.strokeRect(13,13,122,102);
-   f.fillStyle='#193451';f.textAlign='center';f.font='bold 65px sans-serif';f.fillText(word,74,88);
+   f.fillStyle='#193451';f.textAlign='center';f.font='bold 65px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';f.fillText(word,74,88);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.249,.215),new T.MeshBasicMaterial({map:tx}));face.name='cobalt ink on tile '+(i+1);face.position.set(x,y,z+.023);group.add(face);
  }
@@ -5203,10 +5414,22 @@ function build(T,parent){
  box('stone stage bottom apron',0,.685,0,1.46,.052,.545,stone);
  box('matte wood stage top',0,.727,0,1.487,.039,.563,wood);
  const stageY=.7465,netX=-.388,netA=1.475,netZ=-.045;
- const mapped=new Map();
+ const mapped=new Map(),referencePaint=new Map();
  for(const [id,x,y] of grid){
    const center=V(netX+x*side,netA-y*side,netZ);
    const mesh=box('individual rigid unfolded square '+id,center.x,center.y,center.z,side-.006,side-.006,.016,plate[id.charCodeAt(0)-65]);
+   // The open physical reference must identify the same six faces as the
+   // closed cube, not depend on a pupil distinguishing the two colours.
+   // Both broad sides use the existing printed material. Keep the four
+   // narrow edges unprinted with the same white sample as the miter.
+   const printed=referenceInk(id,mesh.material);
+   if(printed!==mesh.material){
+     mesh.material=printed;
+     const geo=mesh.geometry,uv=geo.attributes.uv;
+     for(const group of geo.groups)if(group.materialIndex<4)
+       for(let i=group.start;i<group.start+group.count;i++)uv.setXY(geo.index.getX(i),.014,.014);
+     uv.needsUpdate=true;
+   }
    mesh.userData.faceId=id;mapped.set(id,center);
  }
  // Back spine engages the A/E plates without taking up the gap in the cross outline.
@@ -5244,6 +5467,7 @@ function build(T,parent){
   flat.setAttribute('uv',new T.Float32BufferAttribute(uv,2));return flat;
  }
  function referenceInk(id,source){
+  if(referencePaint.has(id))return referencePaint.get(id);
   const c=global.document?.createElement?.('canvas');
   if(!c)return source;c.width=c.height=196;
   const ctx=c.getContext?.('2d');if(!ctx)return source;
@@ -5252,7 +5476,7 @@ function build(T,parent){
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(id,98,102);
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
   // A print on this existing face, not another plane or placard.
-  const printed=source.clone();printed.map=map;return printed;
+  const printed=source.clone();printed.map=map;referencePaint.set(id,printed);return printed;
  }
  const cube=new T.Group();cube.name='closed six-face comparison cube';root.add(cube);
  cube.position.set(.456,1.329,-.012);
@@ -6708,7 +6932,7 @@ function build(T,parent,{d=6.8}={}){
   if(x){x.fillStyle='#213132';x.fillRect(0,0,480,128);
    let seed=129;for(let i=0;i<2300;i++){seed=(1664525*seed+1013904223)>>>0;const px=seed%480;seed=(1664525*seed+1013904223)>>>0;const py=seed%128;x.fillStyle=i%2?'rgba(12,16,14,.15)':'rgba(190,162,111,.12)';x.fillRect(px,py,1+i%3,1);}
    x.strokeStyle='#a68a53';x.lineWidth=2;x.strokeRect(12,10,456,108);
-   x.textAlign='center';x.font='bold 58px sans-serif';x.fillStyle='#f0e5c9';x.fillText('通用技术馆',240,85);
+   x.textAlign='center';x.font='700 58px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';x.fillStyle='#f0e5c9';x.fillText('通用技术馆',240,85);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.817,.218),new T.MeshBasicMaterial({map:tx}));face.name='cream lettering on dark enamel plane';face.position.set(0,y,z+.027);group.add(face);}
  }
@@ -6853,8 +7077,29 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  // Both padded rest blocks are wholly inside the existing tabletop. The
  // released beam is supported even though its front lip slightly overhangs.
  for(const x of [-.355,.355])box('fixed timber landing rest',warm,x,tableY+.010,.206,.082,.020,.132);
- box('full mortised joint shoulder post',honey,0,(tableY+shoulder)/2,0,.252,shoulder-tableY,.206);
- box('integral full-depth tenon',honey,0,shoulder+.308/2,0,.150,.308,.104);
+ // One machined timber, not two closed boxes sharing an internal cap.
+ // Keep the original shoulder, 150×104 mm tongue, 4 mm running clearance
+ // and 90 mm projection. Only the final 8 mm has a 3.5 mm lead-in bevel.
+ const stock=bins.get(honey),postGroups=[];
+ function postQuad(a,b,c,d,out,slot){
+  const raw=V(b).sub(V(a)).cross(V(c).sub(V(a))).normalize(),flip=raw.dot(V(out))<0,
+    n=flip?raw.negate():raw,points=flip?[d,c,b,a]:[a,b,c,d],k=stock.p.length/3,start=stock.i.length;
+  for(const q of points){stock.p.push(...q);stock.n.push(n.x,n.y,n.z);stock.uv.push(0,0);}
+  stock.i.push(k,k+1,k+2,k,k+2,k+3);
+  const last=postGroups.at(-1);
+  if(last&&last[2]===slot&&last[0]+last[1]===start)last[1]+=6;
+  else postGroups.push([start,6,slot]);
+ }
+ const postBase=loop(.126,.103,tableY),postShoulder=loop(.126,.103,shoulder),
+   tongueBase=loop(.075,.052,shoulder),tongueLead=loop(.075,.052,shoulder+.300),
+   tongueTip=loop(.0715,.0485,shoulder+.308);
+ for(const [lo,hi] of [[postBase,postShoulder],[tongueBase,tongueLead],[tongueLead,tongueTip]])
+   for(let i=0;i<4;i++){const k=(i+1)%4;postQuad(lo[i],lo[k],hi[k],hi[i],sideNormals[i],1);}
+ postQuad(...postBase,[0,-1,0],2);
+ // The shoulder is a true annular cut surrounding the single continuous
+ // tongue. There is no hidden cap across the tongue foot or fictitious seam.
+ for(let i=0;i<4;i++){const k=(i+1)%4;postQuad(postShoulder[i],postShoulder[k],tongueBase[k],tongueBase[i],[0,1,0],2);}
+ postQuad(...tongueTip,[0,1,0],2);
  // The male rectangular tongue extends above the female beam by 90mm;
  // the shoulder alone seats the beam. No fastener, strain, or test claimed.
  for(const [mat,b] of bins){
@@ -6862,9 +7107,32 @@ function build(T,parent,{w=9.4,d=6.8}={}){
   geo.setAttribute('position',new T.Float32BufferAttribute(b.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(b.n,3));geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));geo.setIndex(b.i);geo.computeBoundingSphere();
   let finish=mat;
   if(mat===honey){
-   // Original honey bin: table, full shoulder column, integral tongue,
-   // in that order (each box retains its 24 vertices and 12 triangles).
+   // Original table first, then a closed integral shoulder/tongue shell.
    const p=geo.getAttribute('position'),n=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
+   // Finish only the existing worktop. Reuse the authored wood's broad
+   // grain/rings as a quiet monochrome modulation of its original honey
+   // colour, with an actual end-grain region for the two cut x faces.
+   // Keep all 3 materials, every triangle, and the original UV directions.
+   const size=256,half=128,pad=4,pixels=new Uint8Array(size*size*4);
+   const luma=(a,i)=>.2126*a[i]+.7152*a[i+1]+.0722*a[i+2];
+   function paintSlot(source,sw,sh,slot){
+    let mean=0;for(let i=0;i<source.length;i+=4)mean+=luma(source,i);mean/=sw*sh;
+    const coord=(v,len)=>Math.max(0,Math.min(1,(v-pad)/(len-1-2*pad)));
+    for(let y=0;y<half;y++)for(let x=0;x<size;x++){
+     const sx=Math.round(coord(x,size)*(sw-1)),sy=Math.round(coord(y,half)*(sh-1));
+     const shade=Math.round(Math.max(224,Math.min(255,244+.72*(luma(source,4*(sy*sw+sx))-mean))));
+     const k=4*((slot*half+y)*size+x);pixels[k]=pixels[k+1]=pixels[k+2]=shade;pixels[k+3]=255;
+    }
+   }
+   paintSlot(data,tw,th,0);paintSlot(endData,side,side,1);
+   const worktopMap=new T.DataTexture(pixels,size,size,T.RGBAFormat);
+   worktopMap.colorSpace=T.SRGBColorSpace;worktopMap.generateMipmaps=true;
+   worktopMap.minFilter=T.LinearMipmapLinearFilter;worktopMap.magFilter=T.LinearFilter;worktopMap.needsUpdate=true;
+   honey.map=worktopMap;
+   for(let i=0;i<24;i++){
+    const slot=Math.abs(n.getX(i))>.9?1:0,u=uv.getX(i),v=uv.getY(i);
+    uv.setXY(i,(pad+.5+u*(size-1-2*pad))/size,(slot*half+pad+.5+v*(half-1-2*pad))/size);
+   }
    for(let i=24;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
     // Use the shoulder's reference cross-section for *both* cut faces.
@@ -6876,7 +7144,7 @@ function build(T,parent,{w=9.4,d=6.8}={}){
    // Keep the original table's complete material and all triangle
    // indices. Coalesce adjacent same-material faces without new geometry.
    geo.clearGroups();geo.addGroup(0,36,0);
-   for(const [start,count,materialIndex] of [[36,12,1],[48,12,2],[60,24,1],[84,12,2],[96,12,1]])
+   for(const [start,count,materialIndex] of postGroups)
     geo.addGroup(start,count,materialIndex);
    finish=[honey,postSide,postEnd];
   }
@@ -7678,7 +7946,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
  const pickables=[sourceBody,aperture,prism,screen,screenEdge,...mainScreenSolids];
  for(const o of pickables)o.userData.livePrismPickable=true;
  const anchor=new T.Object3D();anchor.name='physical prism station approach anchor';anchor.position.set(X,1.19,.38);fixture.add(anchor);
- let state=null,paths=[],freePaths=[],markPoints=[],grabEpoch=0;
+ let state=null,paintedRays=null,paths=[],freePaths=[],markPoints=[],grabEpoch=0;
  // Actual, concrete receiver submissions are separate from an ordinary scene draw.
  // A drawn floor, lamp or another mode cannot authorize this physical carriage.
  const receiverMeshes=[screen,screenEdge,...mainScreenSolids],receiverSet=new Set(receiverMeshes);
@@ -7899,7 +8167,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
       o.mesh.count=0;o.vertices=0;o.indices=0;o.mesh.visible=false;o.starts[0]=0;
       o.geo.setDrawRange(0,0);o.geo.boundingBox.makeEmpty();
    }
-   hitGeo.setDrawRange(0,0);hitGeo.boundingBox.makeEmpty();state=null;
+   hitGeo.setDrawRange(0,0);hitGeo.boundingBox.makeEmpty();state=null;paintedRays=null;
  }
  // A ray can emerge into air without meeting the finite detector. Keep
  // that distinction in the physical scene. Its illustrative tube is wider
@@ -7945,7 +8213,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
    if(!q?.ok||!q.geometry?.screen||!Array.isArray(q.rays)||!q.red?.incidentDirection)return false;
    const rays=Array.isArray(input.rays)?input.rays:q.rays;
    if(!rays.length||rays.some(r=>!q.rays.includes(r)))return false;
-   retireReceiver();pose(q);hide();state=q;
+   retireReceiver();pose(q);hide();state=q;paintedRays=rays;
    if(!visible)return true;
    prepareBeams(measured);
    const singleMaterial=q.materialDispersion==='none'&&rays.length>1;
@@ -8135,10 +8403,10 @@ function build(T,parent,{core=global.DispersionCore}={}){
  // This lens never modifies a ray, a screen transform or any material.
  let receiveCamera=null,receiveFit=null;
  function detectorObservation(input,{w,h,zones,walkCamera,inside,active=false}={}){
-  if(!state||input?.solution!==state||!(w>=320&&w<=980&&h>=380&&h<=620)||!zones?.length||
+  if(!state||input?.solution!==state||(Array.isArray(input.rays)?input.rays:input.solution.rays)!==paintedRays||!(w>=320&&w<=980&&h>=380&&h<=620)||!zones?.length||
      !walkCamera?.isPerspectiveCamera||typeof inside!=='function'||!active&&markPoints.length===0)return null;
   const cached=zones.map(r=>[r.x0,r.x1,r.y0,r.y1].join(',')).join('|'),
-   sameFit=receiveFit?.state===state&&receiveFit.box===cached&&receiveFit.w===w&&receiveFit.h===h;
+   sameFit=receiveFit?.state===state&&receiveFit.rays===paintedRays&&receiveFit.box===cached&&receiveFit.w===w&&receiveFit.h===h;
   if(active&&sameFit)return receiveFit.view;
   fixture.updateWorldMatrix(true,true);
   const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),center=screen.getWorldPosition(V()),
@@ -8157,7 +8425,7 @@ function build(T,parent,{core=global.DispersionCore}={}){
    return null;
   }
   const remember=(view,distance)=>{
-   receiveFit={state,box:cached,w,h,view,distance};
+   receiveFit={state,rays:paintedRays,box:cached,w,h,view,distance};
    return view;
   };
   const plane=screen.geometry.getAttribute('position'),quad=[];
@@ -8993,9 +9261,80 @@ function build(T,p,{w=10.8,d=6.1}={}){
  };
  const front=(a,b,c,d0,m,n)=>box(b-a,d0-c,wall,(a+b)/2,(c+d0)/2,Z-wall/2,m,n);
  const side=(a,b,c,d0,m,n)=>box(wall,d0-c,b-a,X-wall/2,(c+d0)/2,(a+b)/2,m,n);
- box(w,.11,d,0,-.063,0,base,'buried workshop floor');
- box(w,lower,wall,0,lower/2,-Z+wall/2,porcelain,'full thickness rear wall');
- box(wall,lower,d-2*wall,-X+wall/2,lower/2,0,porcelain,'full thickness left side wall');
+ // One continuous matte blue-gray mineral teaching-workshop surface.
+ // The original courtyard owns the matching real geometric cut-out.
+ // Keep the original y=0 walking and instrument seat datum. The exact
+ // binary return extends a few millimeters beneath the original walls.
+ const floorW=Math.ceil((X-wall)*128)/64,floorD=Math.ceil((Z-wall)*128)/64,
+   texSize=256,channels=texSize*texSize*4,
+   pigment=new Uint8Array(channels),relief=new Uint8Array(channels);
+ function noise(x,y,s){
+   let q=Math.imul(x+257,374761393)^Math.imul(y+257,668265263)^Math.imul(s+109,2246822519);
+   q=Math.imul(q^(q>>>13),1274126177);return ((q^(q>>>16))>>>0)/4294967295;
+ }
+ function field(x,y,cells,s){
+   const px=x*cells/texSize,py=y*cells/texSize,i=Math.floor(px),j=Math.floor(py),
+     a=px-i,b=py-j,u=a*a*(3-2*a),v=b*b*(3-2*b),at=(i,j)=>noise(i%cells,j%cells,s);
+   return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;
+ }
+ for(let y=0;y<texSize;y++)for(let x=0;x<texSize;x++){
+   const i=(y*texSize+x)*4,f=field(x,y,32,4),g=field(x,y,64,5),grain=noise(x,y,6),
+     chip=Math.max(0,(g-.70)/.30),pore=Math.max(0,(.26-g)/.26),
+     shade=(f-.5)*9+(grain-.5)*5+chip*13-pore*11;
+   pigment[i]=Math.round(183+shade);pigment[i+1]=Math.round(194+shade*.88);pigment[i+2]=Math.round(202+shade*.84);pigment[i+3]=255;
+   const bump=Math.round(130+9*(f-.5)+7*(grain-.5)+12*chip-10*pore);
+   relief[i]=relief[i+1]=relief[i+2]=bump;relief[i+3]=255;
+ }
+ function floorTexture(data,color){
+   const t=new T.DataTexture(data,texSize,texSize,T.RGBAFormat,T.UnsignedByteType);
+   if(color)t.colorSpace=T.SRGBColorSpace;
+   t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(floorW/.82,floorD/.82);
+   t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t;
+ }
+ const floorFinish=new S({color:0xffffff,map:floorTexture(pigment,true),bumpMap:floorTexture(relief,false),
+   bumpScale:.0012,roughness:.78,metalness:0});
+ const indoorFloor=box(floorW,.16,floorD,0,-.08,0,floorFinish,'information workshop | continuous flush mineral finish');
+ indoorFloor.userData={flushFloor:true,virtualMaterialIllustration:true};
+ // Continue the entrance's small-joint porcelain fabrication on its two
+ // previously blank opaque returns. The interior remains the same continuous
+ // wall at its original inner face. The exterior skins occupy the outermost
+ // 22 mm *inside* that original wall, rather than lying on a second slab.
+ const skin=.022,joint=.011,chamfer=.003;
+ const seam=M(0xaebbb6,.78);
+ const tone=[0xdce0d9,0xd7ddd6,0xe0e3dc,0xdadfd8,0xdfe2dc].map(c=>new T.Color(c));
+ function opaqueReturn(isRear,length,count,label){
+  const inner=wall-skin,depth=-((isRear?Z:X)-skin-inner/2),materials=Array(6).fill(porcelain);
+  materials[isRear?5:1]=seam;
+  if(isRear)box(length,lower,inner,0,lower/2,depth,materials,label+' structural core');
+  else box(inner,lower,length,depth,lower/2,0,materials,label+' structural core');
+  const p=[],colors=[],out=(u,y,t)=>isRear?[u,y,-Z+t]:[-X+t,y,u];
+  function panel(u,y,ww,hh,colour){
+   const ring=(inset,t)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>out(u+a*(ww/2-inset),y+b*(hh/2-inset),t));
+   const face=ring(chamfer,0),edge0=ring(0,chamfer),back=ring(0,skin);
+   function triangle(a,b,c){
+    if(!isRear)[b,c]=[c,b];
+    p.push(...a,...b,...c);for(let k=0;k<3;k++)colors.push(colour.r,colour.g,colour.b);
+   }
+   function quad(a,b,c,d0){triangle(a,b,c);triangle(a,c,d0);}
+   quad(face[3],face[2],face[1],face[0]);quad(back[0],back[1],back[2],back[3]);
+   for(let i=0;i<4;i++){const j=(i+1)%4;quad(face[i],face[j],edge0[j],edge0[i]);quad(edge0[i],edge0[j],back[j],back[i]);}
+  }
+  const ww=length/count;
+  for(let i=0;i<count;i++)for(let j=0;j<6;j++)panel(-length/2+(i+.5)*ww,.32+(j+.5)*.50,ww-joint,.50-joint,tone[(i*3+j*2+Math.floor(i/3))%tone.length]);
+  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(p,3));geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
+  // One mesh and one material per return retain its own vertex palette when
+  // the campus later consolidates ordinary shared-material static objects.
+  put(geometry,new S({color:0xffffff,roughness:.68,metalness:0,vertexColors:true}),label+' closed chamfered porcelain cassettes');
+  // Preserve the continuous original foot and head silhouettes. These two
+  // solid trim bands share the same outer plane, with their seams set back.
+  for(const [a,b] of [[0,.32],[3.32,lower]]){
+   const mid=(a+b)/2,h=b-a,t=-(isRear?Z:X)+skin/2;
+   if(isRear)box(length,h,skin,0,mid,t,porcelain,label+' flush porcelain trim');
+   else box(skin,h,length,t,mid,0,porcelain,label+' flush porcelain trim');
+  }
+ }
+ opaqueReturn(true,w,13,'rear wall');
+ opaqueReturn(false,d-2*wall,7,'left side wall');
  side(-Z+wall,sz0,0,lower,porcelain,'side exhibit rear return');
  side(sz1,Z-wall,0,lower,porcelain,'side exhibit front return');
  side(sz0,sz1,0,Y0,gray,'side silled lower wall');
@@ -9092,7 +9431,7 @@ function build(T,parent,{d=6.1}={}){
   if(x){x.fillStyle='#e4ede9';x.fillRect(0,0,480,128);
    let seed=129;for(let i=0;i<2300;i++){seed=(1664525*seed+1013904223)>>>0;const px=seed%480;seed=(1664525*seed+1013904223)>>>0;const py=seed%128;x.fillStyle=i%2?'rgba(12,16,14,.15)':'rgba(190,162,111,.12)';x.fillRect(px,py,1+i%3,1);}
    x.strokeStyle='#799698';x.lineWidth=2;x.strokeRect(12,10,456,108);x.fillStyle='#5b8284';x.fillRect(25,108,31,2);x.fillRect(59,108,5,2);
-   x.textAlign='center';x.font='bold 58px sans-serif';x.fillStyle='#233e52';x.fillText('信息科技馆',240,85);
+   x.textAlign='center';x.font='700 58px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';x.fillStyle='#233e52';x.fillText('信息科技馆',240,85);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.817,.218),new T.MeshBasicMaterial({map:tx}));face.name='glazed slate-blue writing on porcelain';face.position.set(0,y,z+.027);group.add(face);}
  }
@@ -9957,6 +10296,8 @@ g.ScienceInformationPulseStudy=Object.freeze({build});
    lockedRetries.clear();
    for(const [i,b] of buttons.entries()){
     const id=ids[i],received=Array.isArray(s.received)&&s.received.includes(id);
+    const caption=received?'重送 '+id:id;
+    if(b.textContent!==caption)b.textContent=caption;
     const blocked=received&&!!reason;
     if(blocked){lockedRetries.add(id);change(b,'aria-describedby',limit.id);}
     else if(b.getAttribute('aria-describedby'))b.removeAttribute('aria-describedby');
@@ -10209,10 +10550,53 @@ function build(T,p,{w=13,d=8}={}){
  const root=new T.Group();root.name='Science Hall | limestone natural-history gallery and low octagonal lantern';p.add(root);
  const S=T.MeshStandardMaterial,M=(color,roughness=.8,metalness=0)=>new S({color,roughness,metalness});
  const limestone=M(0xe0d5b8),course=[M(0xd6c7a5),M(0xdacdb0),M(0xe5dabe)],darkLime=M(0xb9ad91),slate=M(0x526965,.66,.20),roof=M(0x788b80,.63,.18),bronze=M(0x997d49,.52,.53),mortar=M(0xafaa9c);
+ // The individually modelled limestone facing stones keep their original
+ // tones, seams and relief. Add only a fine, diffuse fossil/mineral grain
+ // (not painted masonry joints), on a small repeatable offline material tile.
+ const gritN=128,grit=new Uint8Array(gritN*gritN*4);
+ // Pre-baked exact bytes from the existing deterministic fine-grain field.
+ // Five-bit grayscale samples +237; decode once at source build, with a
+ // compact offline fallback (and native atob on standard browsers).
+ const baked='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';
+ const compressed=new Uint8Array(10240);
+ if(typeof g.atob==='function'){
+  const raw=g.atob(baked);for(let i=0;i<compressed.length;i++)compressed[i]=raw.charCodeAt(i);
+ }else{
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',lookup=new Uint8Array(128);
+  for(let i=0;i<64;i++)lookup[alphabet.charCodeAt(i)]=i;
+  for(let i=0,j=0;i<baked.length&&j<compressed.length;i+=4){
+   const bits=(lookup[baked.charCodeAt(i)]<<18)|(lookup[baked.charCodeAt(i+1)]<<12)|(lookup[baked.charCodeAt(i+2)]<<6)|lookup[baked.charCodeAt(i+3)];
+   compressed[j++]=bits>>>16;if(j<compressed.length)compressed[j++]=bits>>>8;if(j<compressed.length)compressed[j++]=bits;
+  }
+ }
+ let acc=0,count=0,k=0;
+ for(let i=0;i<grit.length;i+=4){
+  if(count<5){acc=(acc<<8)|compressed[k++];count+=8;}
+  count-=5;const c=237+((acc>>>count)&31);
+  grit[i]=grit[i+1]=grit[i+2]=c;grit[i+3]=255;
+ }
+ const limestoneGrain=new T.DataTexture(grit,gritN,gritN,T.RGBAFormat);
+ limestoneGrain.colorSpace=T.SRGBColorSpace;limestoneGrain.wrapS=limestoneGrain.wrapT=T.RepeatWrapping;
+ limestoneGrain.generateMipmaps=true;limestoneGrain.minFilter=T.LinearMipmapLinearFilter;
+ limestoneGrain.magFilter=T.LinearFilter;limestoneGrain.needsUpdate=true;
+ for(const stone of course)stone.map=limestoneGrain;
  const glass=new S({color:0xbcd4c8,roughness:.25,transparent:true,opacity:.35,depthWrite:false,side:T.FrontSide});
  const X=w/2,Z=d/2,t=.28, H=4.17, slab=.18, deck=H+slab, half=1.10,clear=2.55,lo=.74,hi=2.56,l=1.78,r=Math.min(X-.80,5.56);
  const sideL=-1.48,sideR=1.23;
- function put(geo,material,name,x=0,y=0,z=0){const o=new T.Mesh(geo,material);o.name=name;o.position.set(x,y,z);o.castShadow=!material.transparent;o.receiveShadow=true;root.add(o);return o;}
+ function put(geo,material,name,x=0,y=0,z=0){
+  if(course.includes(material)){
+   // Physical face coordinates, so the original large and small stones
+   // have one matching grain scale rather than stretched wall-sized spots.
+   const pos=geo.attributes.position,nor=geo.attributes.normal,uv=geo.attributes.uv,
+    span=.36,phase=(Math.sin(x*37.7+y*58.2+z*13.1)*.5+.5)*7;
+   for(let i=0;i<pos.count;i++){
+    const u=(Math.abs(nor.getX(i))>.9?pos.getZ(i)+z:pos.getX(i)+x)/span+phase,
+     v=(Math.abs(nor.getY(i))>.9?pos.getZ(i)+z:pos.getY(i)+y)/span+phase*.37;
+    uv.setXY(i,u,v);
+   }
+  }
+  const o=new T.Mesh(geo,material);o.name=name;o.position.set(x,y,z);o.castShadow=!material.transparent;o.receiveShadow=true;root.add(o);return o;
+ }
  const box=(a,b,c,x,y,z,m,n)=>put(new T.BoxGeometry(a,b,c),m,n,x,y,z);
  function beam(p1,p2,w,d,m,n){
   const a=new T.Vector3(...p1),b=new T.Vector3(...p2),delta=b.clone().sub(a),c=a.clone().lerp(b,.5);
@@ -10273,10 +10657,41 @@ function build(T,p,{w=13,d=8}={}){
  collar(inner+.16,inner-.05,crown-.055,.109,bronze,'upper bronze collar supported by the eight ribs');
  const a=pts(curb-.075),b=pts(inner+.04);
  const P=(q,y)=>[q[0]+cenX,y,q[1]+cenZ];
+ // The original name-bearing outer glazing face is kept exactly. Close
+ // it inward as a thin visual solid, just as the existing display panes:
+ // one true entering FrontSide surface from above or from inside the hall.
+ // This model thickness isn't a building-product or structural specification.
+ function enclosedPane(front,boundary){
+  const pa=front.attributes.position,na=front.attributes.normal,ua=front.attributes.uv,
+   count=pa.count,depth=.010,original=Array.from(front.index.array),
+   pos=Array.from(pa.array),nor=Array.from(na.array),uv=ua?Array.from(ua.array):null,
+   axis=new T.Vector3().fromBufferAttribute(na,0).normalize();
+  const at=i=>new T.Vector3().fromBufferAttribute(pa,i),
+    inside=i=>at(i).addScaledVector(axis,-depth);
+  for(let i=0;i<count;i++){
+   pos.push(...inside(i).toArray());
+   nor.push(-na.getX(i),-na.getY(i),-na.getZ(i));
+   if(uv)uv.push(ua.getX(i),ua.getY(i));
+  }
+  const index=original.slice();
+  for(let i=0;i<original.length;i+=3)index.push(count+original[i],count+original[i+2],count+original[i+1]);
+  for(let i=0;i<boundary.length;i++){
+   const a=boundary[i],b=boundary[(i+1)%boundary.length],
+    A=at(a),B=at(b),C=inside(b),D=inside(a),n=D.clone().sub(A).cross(B.clone().sub(A)).normalize(),start=pos.length/3;
+   for(const p of [A,D,C,B]){pos.push(...p.toArray());nor.push(...n.toArray());}
+   if(uv)uv.push(0,1,0,0,1,0,1,1);
+   index.push(start,start+1,start+2,start,start+2,start+3);
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('normal',new T.Float32BufferAttribute(nor,3));
+  if(uv)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setIndex(index);g.computeBoundingSphere();front.dispose();return g;
+ }
  const pane=(v0,v1,v2,v3)=>{
   const f=new T.BufferGeometry();
   f.setAttribute('position',new T.Float32BufferAttribute([v0,v1,v2,v3].flat(),3));f.setIndex([0,1,2,0,2,3]);f.computeVertexNormals();
-  put(f,glass,'one outward glazed inclined skylight field');
+  put(enclosedPane(f,[0,1,2,3]),glass,'one outward glazed inclined skylight field');
  };
  for(let i=0;i<8;i++){
   const j=(i+1)%8,q=a[i],r0=b[i];
@@ -10284,7 +10699,7 @@ function build(T,p,{w=13,d=8}={}){
   const p0=P(a[i],spring+.048),p1=P(a[j],spring+.048),p2=P(b[j],crown-.025),p3=P(b[i],crown-.025);
   pane(p0,p1,p2,p3);
  }
- put(new T.CircleGeometry(inner-.038,8,Math.PI/8),glass,'one horizontal skylight oculus glazing',cenX,crown+.008,cenZ).rotation.x=-Math.PI/2;
+ put(enclosedPane(new T.CircleGeometry(inner-.038,8,Math.PI/8),[1,2,3,4,5,6,7,8]),glass,'one horizontal skylight oculus glazing',cenX,crown+.008,cenZ).rotation.x=-Math.PI/2;
  return {root,footprint:{w,d},door:{x:0,z:Z,width:2.2,height:2.55},centerSight:{x:0,z:-.90},
  exhibit:{front:{minX:l,maxX:r,minY:lo,maxY:hi,z:Z-.118},side:{minZ:sideL,maxZ:sideR,minY:lo,maxY:hi,x:X-.121}},
  lantern:{holeRadius:hole,lowerRadius:curb,spring,crown,deck},signMount:{z:Z+.1195,minY:3.14,maxY:3.36,halfWidth:1.86}};
@@ -10311,7 +10726,7 @@ function build(T,parent,{d=8}={}){
   if(x){x.fillStyle='#d0c8b5';x.fillRect(0,0,480,128);
    let seed=129;for(let i=0;i<2300;i++){seed=(1664525*seed+1013904223)>>>0;const px=seed%480;seed=(1664525*seed+1013904223)>>>0;const py=seed%128;x.fillStyle=i%2?'rgba(72,48,33,.18)':'rgba(250,221,164,.20)';x.fillRect(px,py,1+i%3,1);}
    x.strokeStyle='#8c7c63';x.lineWidth=2;x.strokeRect(10,10,460,108);for(let j=0;j<9;j++){x.fillStyle='#8c7c63';x.fillRect(210+7*j,104,2,j%4===0?7:4); }
-   x.textAlign='center';x.font='bold 59px sans-serif';x.fillStyle='#e4dac6';x.fillText('科学总馆',241,87);x.fillStyle='#4a3c28';x.fillText('科学总馆',240,85);
+   // The exact same four authored solid glyphs as the street sign are seated below; this stone texture is the decorative backing only.
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.817,.218),new T.MeshBasicMaterial({map:tx}));face.name='deep bronze science lettering on limestone';face.position.set(0,y,z+.027);group.add(face);}
  }
@@ -10320,7 +10735,7 @@ function build(T,parent,{d=8}={}){
  const relief=(shape,depth,bevel,color,offset,name)=>{
   const geo=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:!!bevel,bevelSize:bevel,bevelThickness:bevel,bevelSegments:1});
   const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.57,metalness:.14}));
-  m.position.set(-group.position.x,3.25,Z+offset);m.name=name;group.add(m);
+  m.position.set(-group.position.x,3.25,Z+offset);m.name=name;group.add(m);return m;
  };
  const blank=[[-1.46,-.29],[-1.41,-.34],[1.41,-.34],[1.46,-.29],[1.46,.29],[1.41,.34],[-1.41,.34],[-1.46,.29]];
  relief(new T.Shape(blank.map(([a,b])=>new T.Vector2(a,b))),.046,.008,0x22443f,.1275,'patinated bronze on the stone sign band');
@@ -10346,7 +10761,15 @@ function build(T,parent,{d=8}={}){
  cut(3,[[3,9],[5.4,9],[5.4,18],[8.5,15.5],[9.5,18],[4,22.5],[2.5,20.5],[3,19]]);
  cut(3,[[10,4],[15,4],[14,1.5],[16.5,.7],[18,4],[23,4],[23,7.8],[20.8,7.8],[20.8,6.2],[12.2,6.2],[12.2,7.8],[10,7.8]]);
  cut(3,[[11,8],[20,8],[20,14],[13.3,14],[13.3,15.7],[22,15.7],[22,23],[19.6,23],[19.6,22],[13.3,22],[13.3,23],[11,23]],[[13.3,10],[13.3,12],[17.7,12],[17.7,10]],[[13.3,17.8],[13.3,19.9],[19.6,19.9],[19.6,17.8]]);
- relief(letters,.014,0,0xffefc7,.1815,'raised ivory science hall lettering');
+ const streetGlyphs=relief(letters,.014,0,0xffefc7,.1815,'raised ivory science hall lettering');
+ // Use identical authored outlines on the original small stone carrier, not
+ // a system font (which can be absent in an offline teaching environment).
+ // One additional solid metal-carved draw shares the existing glyph geometry.
+ // The base sits into the old .052-thick stone slab; its raised front clears
+ // the old decorative backing texture without moving the plate or frame.
+ const recessedGlyphs=new T.Mesh(streetGlyphs.geometry,new T.MeshStandardMaterial({color:0x4a3c28,metalness:.17,roughness:.64}));
+ recessedGlyphs.scale.setScalar(.285);recessedGlyphs.position.set(0,y,z+.0255);
+ recessedGlyphs.name='raised dark bronze recessed science hall lettering';group.add(recessedGlyphs);
  return group;
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHallEntrySign=api;
@@ -10793,7 +11216,12 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
     const spanning2=along(carriage,'brushed-right-angle-support',.083,metal,[-3.4,0,-7.02],[0,0,-6.83]);
     block(carriage,'lower-visor-lock',.61,.535,.431,softTan,-3.44,0,-7.05);
     const stabilizer=along(carriage,'fine-lift-arm',.075,metal,[0,0,-6.83],[0,0,-1]),
-      holdEnd=cylinder(carriage,'nonsealing-cup-holder',.21,.092,barPaint,0,-.022,-1);
+      holdEnd=cylinder(carriage,'nonsealing-cup-holder',.21,.046,barPaint,0,-.013,-1),
+      holdPad=cylinder(carriage,'cup-holder-compliant-seat',.148,.020,shaded('#49635b',{shininess:9,specular:'#213c34'}),0,-.046,-1);
+    // Form the original narrow metal hanger into a flat oval strap.
+    // Keep its centre and horizontal width; only the vertical section
+    // clears the glass. Both existing terminal joints still engage.
+    stabilizer.scale.z=.040;
     holds();
     // The liquid only ever sees the original vertical bore. The excess
     // flexible air line winds onto a real round guide on the rear column.
@@ -10960,9 +11388,12 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
       paper.material=wet?paperWet:paperDry;
       paper.userData={actuallyContacted:wet,notBasedOnAColorGuess:true,physicalPlaneY:top};
       carriage.position.y=top+.187;
+      // The unchanged broad shoe stays above the roof. The smaller fixed
+      // resilient pad fits even the 2 cm cup's flat shoulder. No moving
+      // the clip centre or changing the original lift calibration.
       stabilizer.scale.y=Math.max(6.83-r*.89,.15);
       stabilizer.position.z=(-6.83-r*.89)*.5;
-      holdEnd.position.z=-r*.89;holdEnd.position.y=-.036;
+      holdEnd.position.z=holdPad.position.z=-r*.89;
       world={q,mode,g,y,top,r,h,L};return true;
     }
 
@@ -11007,7 +11438,7 @@ const api={build};if(typeof module==='object'&&module.exports)module.exports=api
     box('solid ceramic apparatus identity plate',name,.400,.134,.017,dark,0,0,0);
     const c=makeCanvas();c.width=384;c.height=118;
     const a=c.getContext('2d');a.fillStyle='#dfe3ce';a.fillRect(0,0,c.width,c.height);a.fillStyle='#26423e';
-    a.font='700 86px system-ui,sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillText(labels[mode],192,60);
+    a.font='700 86px "Microsoft YaHei", "Noto Sans CJK SC", system-ui,sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillText(labels[mode],192,60);
     const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;owned.add(texture);
     const mat=new T.MeshBasicMaterial({map:texture});owned.add(mat);
     // An 8 mm enamel insert sits on the backing. Only its front bears ink.
@@ -13096,9 +13527,41 @@ function build(T,scene,{mountLens=null}={}){
  }
 
  box(root,95,.23,95,0,-.155,0,'grass');
- // Keep the actual courtyard slab's draw witness through static batching.
- let scienceFloor=box(root,61,.16,61,0,-.08,0,'ivory');
- for(let i=-29;i<=29;i+=2){box(root,.016,.008,60,i,.003,0,'seam');box(root,60,.008,.016,0,.004,i,'seam');}
+ // The chemistry and information halls each close one flush interior
+ // rectangle with their own material-bearing slab. Keep the courtyard's
+ // original 61 m corners, underside datum and walking plane; no upper skins.
+ // The matching binary returns meet Float32 world triangles beneath walls.
+ const wetHalfZ=Math.ceil((6.8/2-.27)*128)/128,wetHalfX=Math.ceil((9.4/2-.27)*128)/128;
+ const wetFloor=g.ScienceChemistryStructure?{minX:22-wetHalfZ,maxX:22+wetHalfZ,minZ:-5-wetHalfX,maxZ:-5+wetHalfX}:null;
+ const infoHalfZ=Math.ceil((6.1/2-.24)*128)/128,infoHalfX=Math.ceil((10.8/2-.24)*128)/128;
+ const infoFloor=g.ScienceInformationStructure&&g.ScienceInformationDoor&&g.ScienceLiveSensorStage&&g.SampleFreshnessCore?
+   {minX:-infoHalfX,maxX:infoHalfX,minZ:23-infoHalfZ,maxZ:23+infoHalfZ}:null;
+ const floorCuts=[wetFloor,infoFloor].filter(Boolean);
+ let scienceFloor;
+ if(floorCuts.length){
+   const outer=new T.Shape();
+   outer.moveTo(-30.5,-30.5);outer.lineTo(30.5,-30.5);outer.lineTo(30.5,30.5);outer.lineTo(-30.5,30.5);outer.closePath();
+   for(const {minX,maxX,minZ,maxZ} of floorCuts){
+     const cut=new T.Path();
+     cut.moveTo(minX,-minZ);cut.lineTo(maxX,-minZ);cut.lineTo(maxX,-maxZ);cut.lineTo(minX,-maxZ);cut.closePath();outer.holes.push(cut);
+   }
+   const g0=new T.ExtrudeGeometry(outer,{depth:.16,bevelEnabled:false,curveSegments:1});
+   g0.rotateX(-Math.PI/2);scienceFloor=mesh(root,g0,'ivory',0,-.16,0);
+ }else scienceFloor=box(root,61,.16,61,0,-.08,0,'ivory');
+ // These two fixed rectangles are disjoint in X and Z. Each original
+ // street joint can cross at most one; terminate it at that actual edge.
+ // Outside geometry and y values, including doorway approaches, stay put.
+ function seamRun(lo,hi,clip,emit){
+   if(!clip){emit(-30,30);return;}
+   emit(-30,lo);emit(hi,30);
+ }
+ for(let i=-29;i<=29;i+=2){
+   const vertical=floorCuts.find(q=>i>=q.minX&&i<=q.maxX),horizontal=floorCuts.find(q=>i>=q.minZ&&i<=q.maxZ);
+   seamRun(vertical?.minZ,vertical?.maxZ,vertical,
+     (a,b)=>box(root,.016,.008,b-a,i,.003,(a+b)/2,'seam'));
+   seamRun(horizontal?.minX,horizontal?.maxX,horizontal,
+     (a,b)=>box(root,b-a,.008,.016,(a+b)/2,.004,i,'seam'));
+ }
  for(const x of [-29.6,29.6])for(const z of [-27,-21,-15,-9,-3,3,9,15,21,27])tree(x,z,Math.abs(z));
  for(const z of [-29.6,29.6])for(const x of [-25,-20,-15,-10,10,15,20,25])tree(x,z,Math.abs(x));
  const fountain=group(root,0,0,0);fountain.name='Central plaza | annular stone water basin around the original armillary';
@@ -13242,6 +13705,40 @@ function build(T,scene,{mountLens=null}={}){
  for(let i=0;i<waterUV.count;i++)waterUV.setXY(i,waterPos.getX(i)/1.36,waterPos.getZ(i)/1.36);
  waterUV.needsUpdate=true;liquid.castShadow=false;
  collision(0,0,5.8,5.8);
+ // One small local timber atlas for the actual garden-seat slats.
+ // The long faces follow the physical x axis; cut ends use their own
+ // cross-grain band. No external photographs, geometry or extra draws.
+ const woodW=256,woodH=128,woodTexels=new Uint8Array(woodW*woodH*4);
+ function woodNoise(u,v,nx,ny,s){
+  const x=u*nx,y=v*ny,i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,
+   a=fx*fx*(3-2*fx),b=fy*fy*(3-2*fy),
+   h=(c,d)=>seedGrain((c%nx+nx)%nx,(d%ny+ny)%ny,s);
+  return (h(i,j)*(1-a)+h(i+1,j)*a)*(1-b)+(h(i,j+1)*(1-a)+h(i+1,j+1)*a)*b-.5;
+ }
+ let woodMean=0;
+ for(let j=0;j<woodH;j++)for(let i=0;i<woodW;i++){
+  const u=i/(woodW-1);let tone;
+  if(j<96){
+   const v=Math.min(j,93)/93,
+    warp=v+.038*woodNoise(u,v,3,6,91)+.012*woodNoise(u,v,9,11,92),
+    rings=.68*woodNoise(u,warp,2,13,93)+.24*woodNoise(u,warp,5,31,94)+.08*woodNoise(u,warp,11,68,95),
+    fibres=woodNoise(u,warp,32,93,96);
+   tone=233+88*rings+12*fibres+8*woodNoise(u,v,2,5,97);
+  }else{
+   const v=Math.max(0,(j-99)/28),r=Math.hypot((u+.22)*.96,(v-.61)*.53),
+    growth=Math.sin(2*Math.PI*(11*r+.14*woodNoise(u,v,5,4,98)));
+   tone=233+15*growth+11*woodNoise(u,v,61,19,99);
+  }
+  const k=(j*woodW+i)*4,l=Math.round(Math.max(196,Math.min(255,tone)));
+  woodTexels.set([l,l,l,255],k);woodMean+=Math.pow((l/255+.055)/1.055,2.4);
+ }
+ woodMean/=woodW*woodH;
+ const gardenWoodAtlas=basinTexture(woodTexels,woodW,woodH,{srgb:true,repeat:false});
+ gardenWoodAtlas.name='Garden seats | native longitudinal and end grain';gardenWoodAtlas.anisotropy=2;
+ function seatWoodFinish(material){
+  if(!material.map){material.color.multiplyScalar(1/woodMean);material.map=gardenWoodAtlas;}
+  return material;
+ }
  for(const [x,z] of [[-11,-11],[11,-11],[-11,11],[11,11]]){
   // Each island faces the centre aisle. Its local front is +Z, within the
   // old 4.4 x 2.4 m rectangle. Leave a drainage gap between coping and steel.
@@ -13326,7 +13823,9 @@ function build(T,scene,{mountLens=null}={}){
   collision(x,z,4.4,2.4);
   // Timber runs across two folded steel trestles. Top of both rails is
   // exactly the underside of the seat at 405 mm. Rear stile leans 1 in 6.
-  const rake=-Math.atan(1/6),timber=m.gardenWood||mat('gardenWood',0xba7542,.64);
+  const rake=-Math.atan(1/6),
+   timber=seatWoodFinish(m.gardenWood||mat('gardenWood',0xba7542,.64)),
+   paleTimber=seatWoodFinish(m.gardenCedar||(m.gardenCedar=m.cedar.clone()));
   for(const k of [-1.02,1.02]){
    const path=new T.Shape();
    path.moveTo(-.66,0);path.lineTo(-.713,0);path.lineTo(-.75,.352);
@@ -13345,7 +13844,22 @@ function build(T,scene,{mountLens=null}={}){
    p.lineTo(-d,-h+r);p.quadraticCurveTo(-d,-h,-d+r,-h);
    const board=new T.ExtrudeGeometry(p,{depth:2.6,curveSegments:2,bevelEnabled:false});
    board.rotateY(Math.PI/2);board.translate(-1.3,0,0);
-   mesh(island,board,index%3===1?'cedar':timber,0,y,q).rotation.x=tilt;
+   const pp=board.attributes.position,nn=board.attributes.normal,tt=board.attributes.uv,
+    offset=.045+.32*seedGrain(Math.round(x*7)+index*31,Math.round(z*7+y*1000),109),
+    flip=seedGrain(Math.round(x*11)+index,Math.round(z*13+y*1000),110)>.5;
+   for(let i=0;i<pp.count;i++){
+    // Grain direction is the original 2.6m timber axis before tilting.
+    // Rounded perimeter shares one continuous cross-section projection.
+    if(Math.abs(nn.getX(i))>.9){
+     tt.setXY(i,.025+.95*(pp.getZ(i)/width+.5),.795+.175*(pp.getY(i)/thickness+.5));
+    }else{
+     const s=pp.getX(i)/2.6+.5,u=flip?1-s:s,
+      transverse=(pp.getZ(i)+.52*pp.getY(i))/(width+.52*thickness)+.5;
+     tt.setXY(i,.025+.95*u,offset+.32*transverse);
+    }
+   }
+   tt.needsUpdate=true;
+   mesh(island,board,index%3===1?paleTimber:timber,0,y,q).rotation.x=tilt;
   }
   for(let j=0;j<5;j++)plank(.428,.719+.103*j,.091,.046,0,j);
   for(let j=0;j<3;j++){
@@ -14859,13 +15373,19 @@ return freeze({build,dimensions:m});
    receiver.addEventListener('click',()=>onAction('prism-receiver'));
    el.append(receiver);
   }
-  parent.append(el);
+  const tools=d.createElement('div');tools.className='prism-bench-tools';
+  const spectrum=d.createElement('button');spectrum.type='button';spectrum.className='prism-bench-spectrum';spectrum.textContent='红紫对照';spectrum.setAttribute('aria-label','仅显示红光和紫光');spectrum.setAttribute('aria-pressed','false');spectrum.disabled=true;
+  let spectrumMode=null;
+  spectrum.addEventListener('click',()=>{if(!el.hidden&&!spectrum.disabled&&spectrumMode)onAction('mode',spectrumMode==='pair'?'white':'pair');});
+  tools.append(spectrum);el.append(tools);parent.append(el);
   const noPoint=Object.freeze({'off-screen':'未落屏','screen-parallel':'平行光屏','screen-behind':'无法到屏','screen-edge':'屏边待定',tir:'全反射',grazing:'掠射'});
   function setMetric(target,n,status){
    const text=Number.isFinite(n)?n.toFixed(2)+' mm':noPoint[status]??'—';
    if(target.textContent!==text)target.textContent=text;
   }
-  function update(s={}){incidence(s.incidence);screen(s.screenShift);setMetric(red,s.redMM,s.redStatus);setMetric(violet,s.violetMM,s.violetStatus);}
+  function update(s={}){incidence(s.incidence);screen(s.screenShift);setMetric(red,s.redMM,s.redStatus);setMetric(violet,s.violetMM,s.violetStatus);
+   spectrumMode=s.mode==='white'||s.mode==='pair'?s.mode:null;
+   spectrum.disabled=!spectrumMode;spectrum.setAttribute('aria-pressed',String(spectrumMode==='pair'));spectrum.title=spectrumMode==='pair'?'当前仅显示红光和紫光，点此恢复全谱。':'保留原入射角和屏距，仅显示红光和紫光。';}
   let allowed=false,looking=false;
   function reflectReceiver(){
    if(!receiver)return;
@@ -14878,7 +15398,7 @@ return freeze({build,dimensions:m});
    receiver.setAttribute('aria-label',looking?'返回同一棱镜台的原操作视角':'近看这个棱镜的原实体光屏');
    receiver.setAttribute('aria-pressed',String(looking));
   }
-  return {element:el,update,setVisible(v){el.hidden=!v;reflectReceiver();},
+  return {element:el,toolsHost:tools,update,setVisible(v){el.hidden=!v;reflectReceiver();},
    ...(receiver&&{setReceiverObservation(available,active){allowed=available;looking=active;reflectReceiver();}})};
  }
  const api=Object.freeze({build});if(typeof module==='object'&&module.exports)module.exports=api;else g.SciencePrismControls=api;
@@ -17658,9 +18178,12 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
    panel.append(history);
   }
   parent.append(panel);
-  function recordInputsApplied(){
-   return !panel.hidden&&!advanced&&!historyOpen&&Object.entries(inputs).every(([k,i])=>i.disabled||i.value===applied[k]);
+  // Physical lift keeps the source read-only during history and preserves
+  // all current visible input drafts. Clean advanced conditions stay live.
+  function liftInputsApplied(){
+   return !panel.hidden&&!historyOpen&&Object.entries(inputs).every(([k,i])=>i.disabled||i.value===applied[k]);
   }
+  function recordInputsApplied(){return !advanced&&liftInputsApplied();}
   function recallSelection(){const sel=historySide==='a'?pickA:historySide==='b'?pickB:null;
    return sel&&!sel.disabled?(recordState?.rows??[]).find(r=>String(r.id)===sel.value)??null:null;
   }
@@ -17793,7 +18316,7 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
    reflectRecord();
   }
   setMode(false);
-  return Object.freeze({element:panel,update,setVisible(v){panel.hidden=!v;if(!v){reading=false;maySwitch=false;switchReady=false;sectionActive=false;historyOpen=false;clearArmed=false;historySide=null;historyDraft=null;setMode(false);}else setMode(advanced);},
+  return Object.freeze({element:panel,update,liftInputsApplied,setVisible(v){panel.hidden=!v;if(!v){reading=false;maySwitch=false;switchReady=false;sectionActive=false;historyOpen=false;clearArmed=false;historySide=null;historyDraft=null;setMode(false);}else setMode(advanced);},
    ...(ruler&&{setRulerObservation(allowed,active,canSwitch=false,sectionMode=false,switchPresented=false){mayRead=allowed;reading=active;maySwitch=canSwitch;switchReady=switchPresented;sectionActive=sectionMode;if(reading&&(advanced||historyOpen)){historyOpen=false;setMode(false);}else{switcher.hidden=reading||historyOpen;switcher.disabled=panel.hidden||reading||historyOpen;reflectRuler();reflectRecord();}}}),
    ...(record&&{recordInputsApplied,recordHistoryOpen:()=>historyOpen&&!panel.hidden,recordRecallAllowed:recallAllowed,setRecordStatus(status){recordState=status;reflectRecord();if(historyOpen)refreshHistory(false);}})});
  }
@@ -19934,13 +20457,16 @@ g.ScienceMicroscopeSlideGrab=Object.freeze({plan});
         'void main(){n=normalize(normalMatrix*normal);p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader:
         'varying vec3 n; varying vec3 p;\n'+
-        'void main(){vec3 v=normalize(n);float edge=pow(1.-abs(v.z),2.4);'+
+        // A clear dielectric appearance only: edge reflection and shallow
+        // softbox glints reveal the existing solid lens, not the ray solver.
+        'void main(){vec3 v=normalize(n);float ndv=clamp(abs(v.z),0.,1.);'+
+        'float fresnel=.04+.96*pow(1.-ndv,5.);'+
         'float rim=smoothstep(3.52,4.,length(p.xz));'+
-        'float stripe=1.-smoothstep(.012,.068,abs(dot(v.xy,vec2(.90,.4))+.65));'+
-        'float glint=pow(max(0.,dot(v,normalize(vec3(-.66,.4,.56)))),78.);'+
-        'vec3 c=mix(vec3(.018,.57,.86),vec3(.01,.29,.53),.44*edge+.36*rim);'+
-        'float shine=clamp(stripe*.43+glint,0.,1.);'+
-        'gl_FragColor=vec4(mix(c,vec3(.96,1.,1.),shine),min(.9,.23+edge*.48+.25*rim+shine*.38));\n'+
+        'float stripe=1.-smoothstep(.025,.15,abs(dot(v.xy,vec2(.90,.4))+.65));'+
+        'float glint=pow(clamp(dot(v,normalize(vec3(-.66,.4,.56))),0.,1.),78.);'+
+        'vec3 c=mix(vec3(.73,.87,.90),vec3(.30,.58,.62),clamp(.49*fresnel+.46*rim,0.,1.));'+
+        'float shine=clamp(stripe*.38+glint*.64,0.,1.);'+
+        'gl_FragColor=vec4(mix(c,vec3(.97,1.,1.),shine),min(.68,.105+.30*fresnel+.18*rim+.18*shine));\n'+
         '#include <colorspace_fragment>\n}'
     }));
     const optic=mesh(lens,glassGeometry(shapeF),glass,0,0,0,false);
@@ -23117,6 +23643,25 @@ else g.ScienceLensRailGrab=api;
    }
    return consume(e);
   }
+  // Last measured contact is part of the same physical adjustment. Keep
+  // its projection/threshold and exact owner/receipt; a terminal sideways
+  // sweep cannot also move the camera.
+  function rodSample(dx,dy,ending=false){
+   const {dx:ux,dy:uy,norm}=held.travel,along=dx*ux+dy*uy,across=dx*uy-dy*ux;
+   if(!held.moved&&Math.abs(across)>Math.max(SLACK*Math.sqrt(norm),1.7*Math.abs(along))){
+    if(ending)return true;
+    // A sideways sweep on brass still orbits rather than nudging its height.
+    delete held.travel;return false;
+   }
+   if(!held.moved&&Math.abs(along)<2.75*Math.sqrt(norm))return true;
+   held.moved=true;
+   const range=r.session?.controls?.rodCm,goal=clamp(Math.round(held.startHeight+along/norm),range.min,range.max);
+   if(goal!==held.subject.params.rodCm){
+    if(!raw().adjustRod(goal)){drop(true);return true;}
+    held.subject=r.session.getState();
+   }
+   return true;
+  }
   function pointerMove(e){
    if(!inspector.active())return retired===e?.pointerId?consume(e):false;
    if(owner!==raw()||!allowed(scope())){cancel();return consume(e);}
@@ -23135,20 +23680,7 @@ else g.ScienceLensRailGrab=api;
    let dx=e.clientX-held.x,dy=e.clientY-held.y;
    if(held.travel){
     if(!ownsTravel()){drop(true);return consume(e);}
-    const {dx:ux,dy:uy,norm}=held.travel,along=dx*ux+dy*uy,across=dx*uy-dy*ux;
-    if(!held.moved&&Math.abs(across)>Math.max(SLACK*Math.sqrt(norm),1.7*Math.abs(along))){
-     // A sideways sweep on brass still orbits rather than nudging its height.
-     delete held.travel;
-    }else{
-     if(!held.moved&&Math.abs(along)<2.75*Math.sqrt(norm))return consume(e);
-     held.moved=true;
-     const range=r.session?.controls?.rodCm,goal=clamp(Math.round(held.startHeight+along/norm),range.min,range.max);
-     if(goal!==held.subject.params.rodCm){
-      if(!raw().adjustRod(goal)){drop(true);return consume(e);}
-      held.subject=r.session.getState();
-     }
-     return consume(e);
-    }
+    if(rodSample(dx,dy))return consume(e);
    }
    if(!held.moved){
     const len=Math.hypot(dx,dy);
@@ -23163,6 +23695,14 @@ else g.ScienceLensRailGrab=api;
    if(!Number.isInteger(e?.pointerId))return inspector.active()?consume(e):false;
    if(held?.id===e?.pointerId){
     if(held.time!==null&&Number.isFinite(e.timeStamp)&&e.timeStamp<held.time)return consume(e);
+    // Pointerup can carry the last real movement even if no pointermove
+    // arrives at that location. The existing captured rod lease (not a new
+    // target, record or orbit) is the sole owner of this final sample.
+    if(e.type==='pointerup'&&held.full&&held.travel&&e.isPrimary===true&&e.button===0&&e.buttons===0&&
+       e.pointerType===held.type&&Number.isFinite(e.timeStamp)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+       viewport.hasPointerCapture?.(held.id)&&inspector.active()&&inspector.interactive()&&owner===raw()&&allowed(scope())&&ownsTravel()){
+     rodSample(e.clientX-held.x,e.clientY-held.y,true);
+    }
     drop(e.type==='lostpointercapture');return consume(e);
    }
    if(retired===e?.pointerId){if(e.type!=='lostpointercapture')retired=null;return consume(e);}
@@ -23668,9 +24208,32 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceDay
       teal=M(0x7ca694,{roughness:.48,metalness:.28}),
       sideSlate=M(0x879eaa,{roughness:.46,metalness:.28}),
       bronze=M(0xb78865,{roughness:.36,metalness:.41}),
-      warmShell=M(0xd2ac81,{roughness:.48,metalness:.17}),
+      warmShell=M(0xddcbb0,{roughness:.68,metalness:0}),
       rubber=M(0x576e61,{roughness:.72,metalness:.02}),
       capMask=M(0xb29d70,{roughness:.53,metalness:.24});
+    // The existing insulated manifold jacket is a ceramic dielectric,
+    // distinct from the bronze contact face and the temperature colour maps.
+    // A small seamless, low-contrast finish follows its real surface UVs.
+    if(T.DataTexture){
+      const size=128,data=new Uint8Array(size*size*4);
+      function ceramicGrain(x,y,n){
+        const fx=x*n/size,fy=y*n/size,ix=Math.floor(fx),iy=Math.floor(fy);
+        const smooth=t=>t*t*(3-2*t),u=smooth(fx-ix),v=smooth(fy-iy);
+        function stone(a,b){let z=Math.imul((a%n+n)%n+13,73856093)^Math.imul((b%n+n)%n+29,19349663)^Math.imul(n+17,83492791);
+          z=Math.imul(z^(z>>>16),2246822507);return ((z^(z>>>13))>>>0)/4294967295;}
+        const p=stone(ix,iy)*(1-u)+stone(ix+1,iy)*u,q=stone(ix,iy+1)*(1-u)+stone(ix+1,iy+1)*u;
+        return p*(1-v)+q*v;
+      }
+      for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+        const v=Math.round(244+12*(ceramicGrain(x,y,7)-.5)+8*(ceramicGrain(x,y,23)-.5)+4*(ceramicGrain(x,y,63)-.5));
+        const i=(y*size+x)*4;data[i]=data[i+1]=data[i+2]=Math.max(0,Math.min(255,v));data[i+3]=255;
+      }
+      const finish=new T.DataTexture(data,size,size);
+      finish.colorSpace=T.SRGBColorSpace;finish.wrapS=finish.wrapT=T.RepeatWrapping;
+      finish.repeat.set(.5,.5);finish.generateMipmaps=true;finish.magFilter=T.LinearFilter;
+      finish.minFilter=T.LinearMipmapLinearFilter;finish.needsUpdate=true;bag.add(finish);
+      warmShell.map=finish;
+    }
     const metals=Object.freeze({
       copper:M(0xbc896a,{roughness:.36,metalness:.45}),
       steel:M(0x889c9d,{roughness:.39,metalness:.53}),
@@ -26929,6 +27492,9 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
     rod(sled,0,.203,0,.53,.374,gunmetal);
     rod(sled,0,.441,0,.318,.183,bright);
     torus(sled,0,.593,0,.261,.089,silver,'x');
+    // A short steel end link joins the coil's open terminal to the actual upper inner rim.
+    // Preserve the original ring, pitch and all calibrated shaft coordinates.
+    path(sled,[[.045,.677,.010],[.010,.707,0],[-.025,.749,-.004],[0,.803,0]],.062,gunmetal,24).name='spring-lower-end-link';
     // The moving index collar must not enter the fixed ceramic scale.
     // File only its ruler-facing extremity; both arms still meet the
     // original collar at x=1.99, before the nearest backing face at x=2.015.
@@ -26957,6 +27523,8 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
     rod(top,0,.076,0,.548,.356,silver);
     rod(top,0,.354,0,.372,.447,gunmetal);
     torus(top,0,-.187,0,.274,.089,bright,'x');
+    // The fixed upper eye carries the opposite end through its lower inner rim.
+    path(top,[[.045,-.249,-.010],[.010,-.295,0],[-.025,-.356,.004],[0,-.414,0]],.062,gunmetal,24).name='spring-upper-end-link';
     const spindle=rod(instrument,0,1,0,.281,1,bright);
     const helix=[];
     const stepCount=220, turns=9, radius=1.334;
@@ -27005,7 +27573,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
       rod(payload,0,-2.978,0,1.426,.233,cobalt),
       rod(payload,0,-.72,0,1.265,.192,bright),
       rod(payload,0,-.645,0,.498,.100,dark)];
-    // The eye's inner lower rim meets the rounded hook at this seating
+    // The eye's inner upper rim meets the rounded hook at this seating
     // datum. The sleeve and stud join below the opening, never in it.
     torus(payload,0,-.2380661,0,.425,.111,bright,'x');
     rod(payload,0,-.672,0,.155,.158,gunmetal);
@@ -27124,7 +27692,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHea
       const anchor=attached&&!carried?load:stash;
       if(payload.parent!==anchor)anchor.add(payload);
       load.visible=attached&&!carried;stash.visible=!load.visible;
-      load.position.set(0,hook.position.y,0);load.rotation.y=0;
+      load.position.set(0,hook.position.y-.348807,0);load.rotation.y=0;
       stash.position.set(trayX,deckY+.705+3.0945,trayZ);stash.rotation.y=-.15;
       loadShadow.visible=!attached&&!carried;
       return true;
@@ -29390,7 +29958,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceFor
   if(ms?.max!==q.max||ms.division!==q.division||!Array.isArray(marks)||marks.length!==count+1||
      !marks.every((a,i)=>near(a.value,i*q.division)&&near(a.y,26.7-11.6*i/count))||
      !near(V().setFromMatrixPosition(needle.matrixWorld).applyMatrix4(inverse).y,needleY)||
-     V().setFromMatrixPosition(payload.matrixWorld).distanceTo(V().setFromMatrixPosition(hook.matrixWorld))>2e-5)return stop('stamp');
+     !(V().setFromMatrixPosition(payload.matrixWorld).distanceTo(V(0,-.348807,0).applyMatrix4(hook.matrixWorld))<=2e-5))return stop('stamp');
   const face=scale.getObjectByName('scale-panel-'+sgn)?.children.find(o=>o.isMesh&&o.material?.map);
   const tip=needle.getObjectByName(sgn===1?'front-needle-tip':'rear-needle-tip'),ring=needle.getObjectByName('ring-index');
   if(!shown(face)||!shown(tip)||!shown(ring)||!material(face.material)||face.material.side!==T.FrontSide||
@@ -40170,12 +40738,12 @@ function build({parent,onAction,onExitFocus}={}){
  const head=row(),title=make('strong','分数条'),viewButton=button('读尺','read-view',()=>({mode:view.mode==='overview'?'detail':'overview',track:view.track,cell:view.cell,row:view.row,focusPiece:view.mode==='overview'?current?.selection:null}),'在真实板面近距离读尺或看全板');
  const spanButton=button('整条','read-view',()=>{if(view.mode==='span')return {mode:'detail',...(spanOrigin??{track:view.track,cell:view.cell,row:view.row}),focusPiece:null};spanOrigin={track:view.track,cell:view.cell,row:view.row};return {mode:'span',...spanOrigin,focusPiece:current?.selection};},'近看所选实际色条全长与原真实刻度');spanButton.hidden=true;
  const exit=button('返回漫游','exit-view',null,'返回原来漫游位置');head.className='fraction-native-head';head.append(title,viewButton,spanButton,exit);
- const viewTools=row(),vTrack=make('select'),vLeft=button('←','read-view',()=>({...view,mode:'detail',cell:view.cell-1}),'读尺左移一格'),
-   vRight=button('→','read-view',()=>({...view,mode:'detail',cell:view.cell+1}),'读尺右移一格'),
-   vUp=button('↑','read-view',()=>({...view,mode:'detail',row:view.row-1}),'读尺上一层'),
-   vDown=button('↓','read-view',()=>({...view,mode:'detail',row:view.row+1}),'读尺下一层');
+ const viewTools=row(),vTrack=make('select'),vLeft=button('←','read-view',()=>({...view,mode:'detail',cell:view.cell-1,focusPiece:null}),'读尺左移一格'),
+   vRight=button('→','read-view',()=>({...view,mode:'detail',cell:view.cell+1,focusPiece:null}),'读尺右移一格'),
+   vUp=button('↑','read-view',()=>({...view,mode:'detail',row:view.row-1,focusPiece:null}),'读尺上一层'),
+   vDown=button('↓','read-view',()=>({...view,mode:'detail',row:view.row+1,focusPiece:null}),'读尺下一层');
  vTrack.setAttribute('aria-label','读尺所在整体或材料盒');vTrack.append(option('甲','a'),option('乙','b'),option('材料','bank'));
- vTrack.addEventListener('change',()=>onAction('read-view',{...view,mode:'detail',track:vTrack.value,row:0}));
+ vTrack.addEventListener('change',()=>onAction('read-view',{...view,mode:'detail',track:vTrack.value,row:0,focusPiece:null}));
  viewTools.append(vTrack,vLeft,vRight,vUp,vDown);viewTools.hidden=true;
  const whole=row(),a=number('甲整体的格数',2,16,8),b=number('乙整体的格数',2,16,12);
  const wa=make('label','甲 '),wb=make('label','乙 ');wa.append(a);wb.append(b);
@@ -40677,6 +41245,16 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
       [glint,[[.170,.512],[.202,.512],[.215,.523],[.222,.537],[.220,.558],[.204,.578],
         [.176,.585],[.157,.579],[.145,.565],[.145,.539],[.153,.520]]]
     ].map(([material,path])=>({material,geo:lathe([...path,path[0]].map(([r,y])=>[R+r,y]))}));
+    // Both surfaces belong to the original solid electrode, not a pair
+    // of floating artwork planes. Its 24 stock vertices and triangles
+    // remain the same; only the actual per-face UVs select the finish.
+    const electrodeStock=keep(cube.clone()),electrodeUv=electrodeStock.attributes.uv,electrodeNormal=electrodeStock.attributes.normal;
+    for(let i=0;i<electrodeUv.count;i++){
+      if(Math.abs(electrodeNormal.getZ(i))>.99)
+        electrodeUv.setXY(i,(4+236*electrodeUv.getX(i))/256,(4+504*electrodeUv.getY(i))/512);
+      else electrodeUv.setXY(i,.984,.5);
+    }
+    electrodeUv.needsUpdate=true;
     for(const cfg of Object.values(kits)){
       const k=cfg.id,work=group(liquids,k+'-cell',cfg.x),support=group(work,k+'-open-cradle'),
         beaker=group(work,k+'-beaker'),
@@ -40687,6 +41265,10 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
         const a=i*TAU/3+.3,foot=group(support,'nonoccluding-foot',Math.cos(a)*3.14,0,Math.sin(a)*3.14);
         foot.rotation.y=-a;
         block(foot,'rubber-stage-stand',1.38,.160,.77,dark,.31,-.17);
+        // The native table is at the original parking-foot datum, y=-.36.
+        // Keep this shoe and the standalone apparatus unchanged; carry its
+        // existing sole to the same actual table with a rubber lower layer.
+        if(host)block(foot,'native-cup-floor-sole',1.38,.110,.77,dark,.31,-.305);
         block(foot,'porcelain-pad',1.18,.329,.74,ice,.30,.065);
         block(foot,'perimeter-trim',.89,.055,.588,shell,.26,.243);
         cylinderBadge(foot);
@@ -40703,22 +41285,26 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
       const lo=mesh(fluid,liquidPlane,film,'solution-bottom-'+k,0,FR);lo.rotation.x=-H;lo.renderOrder=3;
       ring(fluid,'solution-meniscus-'+k,R-.019,.016,levelInk,0,LIQ).renderOrder=9;
       fluid.userData={sameFixedHeight:LIQ,notAConcentrationMeter:true};
-      const metalMat=alloy(cfg.metal,k==='zinc'?.31:.25,{shininess:61}),edgeMat=alloy(cfg.shade,.29),
-        finish=tex(310,614,(c,w,h)=>{
-          const g=c.createLinearGradient(0,0,w,0);g.addColorStop(0,cfg.shade);g.addColorStop(.24,cfg.metal);
-          g.addColorStop(.39,cfg.pale);g.addColorStop(.56,cfg.metal);g.addColorStop(.86,cfg.shade);g.addColorStop(1,cfg.metal);
-          c.fillStyle=g;c.fillRect(0,0,w,h);
-          for(let i=0;i<540;i++){
-            c.fillStyle=i%2?'rgba(250,253,216,.07)':'rgba(65,92,72,.10)';
-            c.fillRect((i*344.621)%w,(i*733.013)%h,1,3+i%60);
-          }
-          c.fillStyle='rgba(247,254,222,.31)';c.fillRect(0,h*.215,w,3);
-        });
-      block(plate,'physical-plate-'+k,1.32,6.36,.181,metalMat,0,4.86,0);
-      for(const s of [-1,1]){
-        const n=plaque(plate,'brushed-electrode-surface',1.286,6.31,alloy('#fff',.125,{map:finish}),0,4.86,s*.094);
-        if(s<0)n.rotation.y=PI;
-      }
+      // A drawn central highlight makes a planar sheet read as a round
+      // rod. Keep the original Zn/Cu diffuse colors; subtle longitudinal
+      // brush variation is surface finish, not simulated corrosion.
+      const finish=tex(256,512,(c,w,h)=>{
+        const rgb=[1,3,5].map(i=>parseInt(cfg.metal.slice(i,i+2),16));
+        const data=c.createImageData(w,h),hash=(x,y)=>{
+          let a=Math.imul(x+173,1597334677)^Math.imul(y+97,3812015801);
+          a^=a>>>13;a=Math.imul(a,1274126177);return ((a^a>>>16)>>>0)/4294967295;
+        };
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+          const i=(y*w+x)*4,face=x<244,
+            v=face?5.2*(hash(x,0)-.5)+1.8*Math.sin(x*.21+y*.009)+1.4*(hash(x,y)-.5):0;
+          for(let j=0;j<3;j++)data.data[i+j]=Math.round(Math.max(0,Math.min(255,rgb[j]+v)));
+          data.data[i+3]=255;
+        }
+        c.putImageData(data,0,0);
+      });
+      const metalMat=alloy('#fff',k==='zinc'?.31:.25,{shininess:61,map:finish}),edgeMat=alloy(cfg.shade,.29);
+      const bodyPlate=block(plate,'physical-plate-'+k,1.32,6.36,.181,metalMat,0,4.86,0);
+      bodyPlate.geometry=electrodeStock;
       block(plate,'metal-cap-rolled-end',1.362,.120,.212,edgeMat,0,8.003);
       const raised=group(plate,k+'-wire-clamp',0,8.119,0);
       block(raised,'wire-clamp-insulator',.622,.316,.343,cfg.id==='zinc'?green:ochre,0,.104);
@@ -40794,6 +41380,7 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
     const anchorSupport=group(loop,'open-switch-rear-support',0,0,-4.09);
     for(const x of [-2.24,2.24]){
       block(anchorSupport,'switch-support-foot',1.22,.23,1.26,ice,x,-.05);
+      if(host)block(anchorSupport,'native-switch-floor-sole',1.22,.195,1.26,dark,x,-.2625);
       rod(anchorSupport,'switch-support-upright',.102,Y_SWITCH-.67,steel,x,(Y_SWITCH-.64)*.5);
       block(anchorSupport,'upper-support-chock',.52,.385,.473,green,x,Y_SWITCH-.588);
       spindle(anchorSupport,'switch-arch-connect',.071,steel,[x,Y_SWITCH-.61,0],[x*.643,Y_SWITCH-.60,1.615]);
@@ -41244,6 +41831,7 @@ const api=Object.freeze({build});if(typeof module==='object'&&module.exports)mod
     const holder=group(rig,'immersed-bridge-rigid-holder');
     holder.userData={mechanicalSupportOnly:true,insulatesBothPaths:true};
     block(holder,'immersed-bridge-holder-foot',.96,.236,1.354,cer,0,-.133,-.41);
+    if(host)block(holder,'native-bridge-floor-sole',.96,.109,1.354,dark,0,-.3055,-.41);
     block(holder,'immersed-bridge-holder-boot',.55,.234,.65,ice,0,.043,-.42);
     rod(holder,'immersed-bridge-holder-post',.106,8.672,cer,0,4.282,-.42);
     block(holder,'immersed-bridge-holder-brace',.255,.237,1.44,ice,0,8.553,.215);
@@ -42178,7 +42766,7 @@ function controls(parent,onAction){
   motion.setAttribute('aria-pressed',String(s.motion));
   if(s.probe){const v=q.readings.loadVoltage;probeValue.textContent=q.conducting&&Number.isFinite(v)?(s.probe==='cu'?'+':'−')+Math.abs(v).toFixed(3)+' V':'未取得读数';}
   const off=q.status==='wire-open'?'外导线断开 · 无持续电流':q.status==='bridge-open'?'盐桥移出 · 无持续电流':'两路均断 · 无持续电流';
-  statusBase=s.error|| (s.dirty?'草稿未应用，通路已锁定。':q.conducting?'方向：电子 Zn→Cu · 电流 Cu→Zn · 阴离子→Zn · 阳离子→Cu · '+Number(q.steady.loadPower.toPrecision(5))+'\u00a0W':off);
+  statusBase=s.error|| (s.dirty?'草稿未应用，通路已锁定。':q.conducting?'外线：电子 Zn→Cu、约定电流 Cu→Zn；盐桥：阴离子→Zn、阳离子→Cu · '+Number(q.steady.loadPower.toPrecision(5))+'\u00a0W':off);
   for(const k of fields)if(inputs[k].value!==s.values[k])inputs[k].value=s.values[k];
   locks();
  }

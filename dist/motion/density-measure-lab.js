@@ -20,7 +20,11 @@
   let stage=null,camera={...starter},view='orbit',pending=0,fullFrom=null,lastFallback=null;
   const consumedSampleMove=new WeakSet();
   const gripFrame=(bench,owner)=>view==='front'?bench?.frontShown?.(owner):bench?.orbitGripShown?.(owner);
-  let hold=null,restAir=null,pageActive=true,pageEpoch=0;
+  let hold=null,restAir=null,pageActive=true,pageEpoch=0,restDepth=0;
+  const depthLimit=model=>S?.depthLimit?.(model)??0;
+  // This is a position of the existing 3D carriage, not another scientific
+  // reading. Commit it only after a frame of this exact scene/camera; do
+  // not add a trial, a 2D reading, or any new record permission.
   let lastDrawn3D=null,lastDrawnSurface=null,finalRetryFor=null,earlyRetry=null,orbit=null,manualScale=false;
   const notebook=E?.create?.();
   let lcdSide=0,lcdDraw=null,tapStart=null,tapEnd=null,lastLcdTap=null;
@@ -167,11 +171,14 @@
     const earlyMessage=earlyWait?(earlyRetried?'这次没存。'+currentEarly.subject+'出现后，请再按一次「'+currentEarly.action+'」。':
       '等'+currentEarly.subject+'出现后，再按「'+currentEarly.action+'」。'):
       earlyRetried?'已显示'+currentEarly.subject+'。请再按一次「'+currentEarly.action+'」。':null;
+    const canLower=q.canRecordFinal&&showingStage()&&(view==='front'||view==='orbit')&&depthLimit(q)>0;
+    const depthHint=canLower?(restDepth>0?'样品已在水面下。上下拖动比较液面，再平视存末读。':
+      '样品已全浸。可继续往下拖，比较液面；或平视存末读。'):null;
     const message=earlyMessage??(waiting?(retry?'这次没存。全浸画面出现后，请再按一次「存末读」。':'等全浸画面出现后，再存末读。'):
-      retry&&q.canRecordFinal?'已显示全浸。请再按一次「存末读」。':phaseText[q.phase]||'');
+      retry&&q.canRecordFinal?'已显示全浸。请再按一次「存末读」。':depthHint||phaseText[q.phase]||'');
     if(note.textContent!==message)note.textContent=message;
   }
-  function paint(){
+  function paint(keyStep=null){
     if(!showingStage())return;
     const epoch=pageEpoch,bench=stage,current=()=>epoch===pageEpoch&&stage===bench&&observationActive(),
       surface=visibleDrawSurface();
@@ -188,7 +195,8 @@
       }
       if(!current())return;
       if(hold)hold.next=null;
-      const deliveredDraw=bench.render({model:rendered,camera,view:lcdSide?'balance':view,lcdSide,airBottom:hold?hold.air:(restAir?.owner===q?restAir.y:null)});
+      const depth=h?h.depth:keyStep!==null?keyStep:restDepth;
+      const deliveredDraw=bench.render({model:rendered,extraDepth:depth,camera,view:lcdSide?'balance':view,lcdSide,airBottom:hold?hold.air:(restAir?.owner===q?restAir.y:null)});
       // A renderer callback can retire the page and reopen it before returning.
       // The old render transaction cannot name the newly active page.
       if(!current())return;
@@ -205,6 +213,7 @@
       }
       if(result&&h&&hold===h){if(!act(result,false,true,rendered)||!current())return;h.owner=q;}
       if(h&&hold===h)restAir=q.immersion===0&&h.air!==null?{owner:q,y:h.air}:null;
+      if((h&&hold===h)||keyStep!==null)restDepth=Math.min(depth,depthLimit(q));
       lastDrawn3D=q;lastDrawnSurface=delivered;syncFinalGate();
       lcdDraw=q.phase==='awaiting-mass'?{model:q,bench,eye:camera,view,side:lcdSide,epoch:pageEpoch}:null;
       const comparing=!lcdSide&&view==='meniscus'&&q.vessel==='wide',different=comparing&&canvas.dataset?.wideCompareScale==='different';
@@ -275,6 +284,18 @@
     get('store').disabled=dirty||!notebook||!q.measurement||!volumeVerified;
     get('clear').disabled=!notebook?.getRecords?.().length;
     get('transfer-check').disabled=!answer;
+    // Keep the future steps out of the apparatus until their original
+    // scientific gate opens. The controls, values and Core actions are
+    // unchanged; only the inactive section's visibility follows the trial.
+    const immersion=get('immersion-controls'),volumeForm=get('volume-form'),focus=document.activeElement,
+      showImmersion=q.canImmerse,showAnswer=!!q.measurement;
+    const losesFocus=(!showImmersion&&!immersion.hidden&&immersion.contains(focus))||
+      (!showAnswer&&!volumeForm.hidden&&volumeForm.contains(focus));
+    immersion.hidden=!showImmersion;volumeForm.hidden=!showAnswer;
+    if(losesFocus&&observationActive()){
+      const next=get(q.canWeigh?'weigh':q.canRecordInitial?'baseline':q.canImmerse?'final':'reset');
+      (next.disabled?get('reset'):next).focus?.({preventScroll:true});
+    }
     function d0(v){return dirty||v;}
   }
   function act(result,isConfig=false,owned=false,presented=null){
@@ -297,6 +318,7 @@
     if(finalRetryFor!==q)finalRetryFor=null;
     if(earlyRetry?.model!==q)earlyRetry=null;
     const newTrial=prev!==q.trial;
+    if(newTrial||q.immersionExact!=='100')restDepth=0;
     if(newTrial){
       volumeVerified=false;get('volume-guess').value='';get('volume-status').textContent='';
       get('evidence-status').textContent='';
@@ -326,7 +348,17 @@
     if(result.ok&&result.state===state)act(C.reset(state),true);
     else act(result,true);
   });
-  get('reset').addEventListener('click',()=>act(C.reset(state),true));
+  get('reset').addEventListener('click',()=>{
+    // An explicitly completed trial may end in a tight liquid-level view.
+    // If that actual view excludes the scale, the next dry weighing starts
+    // at the existing full front view. Keep all other deliberate positions.
+    const owner=q,eye=stage,epoch=pageEpoch;
+    const returnFront=observationActive()&&!dirty&&!lcdSide&&view==='meniscus'&&
+      owner.phase==='measured'&&showingStage()&&lastDrawn3D===owner&&
+      currentVisibleDraw()&&stage===eye&&q===owner&&pageEpoch===epoch&&
+      eye.project?.('scale')?.visible===false;
+    if(act(C.reset(state),true)&&returnFront)chooseView('front');
+  });
   get('weigh').addEventListener('click',()=>observeEarly(earlySteps[0],C.weighDry));
   get('baseline').addEventListener('click',()=>observeEarly(earlySteps[1],C.recordBaseline));
   const finalButton=get('final'),volumeForm=get('volume-form'),volumeAnswer=get('volume-guess');
@@ -433,7 +465,7 @@
   function releaseSample(redraw=true,keepCapture=false){
     const h=hold;if(!h)return;hold=null;
     if(!keepCapture&&canvas.hasPointerCapture?.(h.id))try{canvas.releasePointerCapture(h.id);}catch(_){}
-    if(redraw&&h.air!==null)repaint();
+    if(redraw&&(h.air!==null||h.depth!==restDepth))repaint();
   }
   function usableSample(){
     return observationActive()&&(view==='front'||view==='orbit')&&showingStage()&&!canvas.hidden&&!dirty&&q.canImmerse;
@@ -474,7 +506,7 @@
       if(hold?.id!==e.pointerId&&canvas.hasPointerCapture?.(e.pointerId))try{canvas.releasePointerCapture(e.pointerId);}catch(_){}
       return;
     }
-    hold={id:e.pointerId,type:e.pointerType,t:e.timeStamp,x:e.clientX,y:e.clientY,owner,epoch,bench,eye,cal,moved:false,air:restAir?.owner===owner?restAir.y:null,next:null};
+    hold={id:e.pointerId,type:e.pointerType,t:e.timeStamp,x:e.clientX,y:e.clientY,owner,epoch,bench,eye,cal,moved:false,depth:restDepth,air:restAir?.owner===owner?restAir.y:null,next:null};
     canvas.focus({preventScroll:true});e.preventDefault();
   });
   function ownsCombinedSample(e,h,end){
@@ -518,13 +550,16 @@
       verticalDelta=along/s;
     }else if(!h.moved&&Math.abs(e.clientY-h.y)<1){if(end)releaseSample(false);return;}
     h.moved=true;
-    let y=Math.max(a.water-a.travel,Math.min(a.park,a.bottom+verticalDelta));
+    const justFull=a.water-a.travel;
+    const stop=Number.isFinite(a.floor)?Math.min(a.floor,justFull):justFull;
+    let y=Math.max(stop,Math.min(a.park,a.bottom+verticalDelta));
     // Only arithmetic roundoff at the projected water plane is equality.
     // A real positive or negative travel keeps the original 0/1% boundary.
     const contactRoundoff=16*Number.EPSILON*Math.max(1,Math.abs(a.water),Math.abs(a.bottom),Math.abs(a.park),Math.abs(verticalDelta));
     if(Math.abs(y-a.water)<=contactRoundoff)y=a.water;
+    if(Math.abs(y-justFull)<=Math.max(contactRoundoff,1e-9))y=justFull;
     const percent=y>=a.water?0:Math.min(100,Math.max(1,Math.round(100*(a.water-y)/a.travel)));
-    h.air=percent===0?y:null;h.next={percent};e.preventDefault();
+    h.air=percent===0?y:null;h.depth=Math.max(0,justFull-y);h.next={percent};e.preventDefault();
     if(end){paint();releaseSample();}else repaint();
   }
   canvas.addEventListener('pointermove',e=>moveSample(e));
@@ -537,9 +572,18 @@
     if(e.key==='Escape'){releaseSample();return;}
     const epoch=pageEpoch,owner=q,bench=stage;
     if(view!=='front'||!usableSample()||document.activeElement!==canvas||lastDrawn3D!==owner||
-       e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!['ArrowUp','ArrowDown'].includes(e.key)||
+       e.ctrlKey||e.metaKey||e.altKey||!['ArrowUp','ArrowDown'].includes(e.key)||
        !currentVisibleDraw()||!bench.frontShown?.(owner))return;
     if(epoch!==pageEpoch||owner!==q||bench!==stage||!usableSample()||document.activeElement!==canvas)return;
+    if(e.shiftKey){
+      // Existing plain arrow keys still change the percentage. The chord
+      // is an equivalent physical action for teachers not using a pointer.
+      if(hold||q.immersionExact!=='100'||depthLimit(q)<=0)return;
+      e.preventDefault();
+      const next=Math.max(0,Math.min(depthLimit(q),restDepth+(e.key==='ArrowDown'?.25:-.25)));
+      if(next!==restDepth)paint(next);
+      return;
+    }
     e.preventDefault();
     // act() owns the sample release and rechecks its own original page epoch.
     act(C.setImmersion(state,Math.max(0,Math.min(100,Math.round(q.immersion)+(e.key==='ArrowDown'?1:-1)))));
@@ -628,11 +672,12 @@
     if(touchIds.delete(e.pointerId)){tapStart=tapEnd=null;}
   });
   canvas.addEventListener('blur',clearTaps);window.addEventListener('blur',clearTaps);
-  for(const name of views)get(name).addEventListener('click',()=>{
+  function chooseView(name){
     if(!showingStage())return;
     leaveLcd();releaseSample();orbit?.cancel();view=name;for(const next of views)get(next).setAttribute('aria-pressed',String(next===view));
     syncCameraControls();repaint();
-  });
+  }
+  for(const name of views)get(name).addEventListener('click',()=>chooseView(name));
   get('pitch').addEventListener('click',()=>{leaveLcd();orbit?.turn(0,30);});
   get('yaw').addEventListener('click',()=>{leaveLcd();orbit?.turn(30,0);});
   get('view-reset').addEventListener('click',()=>{if(!showingStage())return;leaveLcd();orbit?.cancel();camera={...starter};repaint();});

@@ -20,6 +20,28 @@ function build(T,parent,{w=9,d=6.2}={}){
  const stone=color=>new S({color,roughness:.91,map:texture});
  const shale=stone(0x635444),clay=stone(0xb96744),ochre=stone(0xd49863),sand=stone(0xecd0a0),chalk=stone(0xffeaca);
  const lining=M(0xe6dbc1),slate=M(0x24464a,.63,.19),roofM=M(0x39706e,.72,.19);
+ // The display walls remain a quiet warm mineral finish, not a geological
+ // section. One seamless, metre-scale, low-contrast atlas is shared by
+ // only the three inner faces; the outer cladding and reveals stay literal.
+ const N=128,wallPixels=new Uint8Array(N*N*4);
+ const wallHash=(x,y,k)=>{let a=Math.imul(x+13,2246822519)^Math.imul(y+27,3266489917)^Math.imul(k,668265263);a=Math.imul(a^(a>>>15),2246822519);return ((a^(a>>>13))>>>0)/4294967295;};
+ function wallNoise(u,v,k){
+  const x=u*k,y=v*k,i=Math.floor(x),j=Math.floor(y);
+  const s=x-i,t=y-j,fx=s*s*(3-2*s),fy=t*t*(3-2*t),h=(a,b)=>wallHash((a+k)%k,(b+k)%k,k);
+  const a=h(i,j),b=h(i+1,j),c=h(i,j+1),e=h(i+1,j+1);
+  return (a+(b-a)*fx)*(1-fy)+(c+(e-c)*fx)*fy;
+ }
+ let wallSum=0;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const u=(x+.5)/N,v=(y+.5)/N,k=(y*N+x)*4;
+  const tone=Math.round(Math.max(218,Math.min(253,238+20*(wallNoise(u,v,4)-.5)+12*(wallNoise(u,v,13)-.5)+7*(wallNoise(u,v,31)-.5)+4*(wallHash(x,y,N)-.5))));
+  wallPixels[k]=wallPixels[k+1]=wallPixels[k+2]=tone;wallPixels[k+3]=255;wallSum+=tone;
+ }
+ const wallTex=new T.DataTexture(wallPixels,N,N);
+ wallTex.name='Quiet mineral finish | seamless 2.65 metre tile';
+ wallTex.wrapS=wallTex.wrapT=T.RepeatWrapping;wallTex.minFilter=T.LinearMipmapLinearFilter;wallTex.magFilter=T.LinearFilter;
+ wallTex.generateMipmaps=true;wallTex.needsUpdate=true;
+ const innerLining=lining.clone();innerLining.name='Geography | quiet indoor mineral facing';innerLining.map=wallTex;innerLining.color.multiplyScalar(255*N*N/wallSum);
  const lip=M(0x76a39a,.53,.23),copper=M(0xd89c5f,.57,.32),innerRoof=M(0x96704d);
  const glass=new S({color:0xbdd4c0,roughness:.27,transparent:true,opacity:.28,depthWrite:false,side:T.FrontSide});
  const X=w/2,Z=d/2,D=.25,wallH=3.90,doorHalf=1.10,doorTop=2.55,step=.70;
@@ -31,9 +53,21 @@ function build(T,parent,{w=9,d=6.2}={}){
  // The outer courses follow a single folded bed around all four elevations.
  const skin=.065,core=D-skin,win=opening;
  box(w,.09,d,0,-.055,0,ochre,'buried geography foundation');
- box(w-2*skin,wallH,core,0,wallH/2,-Z+skin+core/2,lining,'rear stone lining');
+ function interiorBox(a,b,c,x,y,z,face,name){
+  const faceMaterials=Array(6).fill(lining);faceMaterials[face]=innerLining;
+  const o=box(a,b,c,x,y,z,faceMaterials,name),geo=o.geometry,uv=geo.attributes.uv,p=geo.attributes.position;
+  const group=geo.groups[face],seen=new Set();
+  for(let j=group.start;j<group.start+group.count;j++)seen.add(geo.index.getX(j));
+  for(const j of seen){
+   const across=face===4?p.getX(j)+x:face===0?p.getZ(j)+z:-p.getZ(j)-z;
+   uv.setXY(j,across/2.65,(p.getY(j)+y)/2.65);
+  }
+  uv.needsUpdate=true;
+  return o;
+ }
+ interiorBox(w-2*skin,wallH,core,0,wallH/2,-Z+skin+core/2,4,'rear stone lining');
  for(const side of [-1,1]){
-  box(core,wallH,d-2*D,side*(X-skin-core/2),wallH/2,0,lining,'side stone lining');
+  interiorBox(core,wallH,d-2*D,side*(X-skin-core/2),wallH/2,0,side===-1?0:1,'side stone lining');
  }
  function courses(a,b,bottom,top,x,z,angle){
   const n=Math.max(2,Math.ceil((b-a)*3.5)),rows=[];

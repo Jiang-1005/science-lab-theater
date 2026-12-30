@@ -7,17 +7,18 @@
   const put=(k,v)=>{const node=id(k);if(node.textContent!==v)node.textContent=v;};
   if(!Core||!O||!Zoom||!Slide){put('status','教具未加载完整，请刷新这一页。');return;}
   const START={azimuth:329,elevation:31,zoom:1};
-  const DEPTH=76, MIN_READ_LIGHT=15, GLARE_LIGHT=94, MIN_RETICLE_PX=4, JOURNAL_LIMIT=6, axes=['x','y','z','light'];
-  const SAVED_GUIDE='记录了这一刻。换一个倍率，看看同一处还有多少细胞留在视野里。',ROLLED_GUIDE='已记录，替换最早一张；仅保留最近 6 张。';
+  const DEPTH=76, MIN_READ_LIGHT=15, GLARE_LIGHT=94, MIN_RETICLE_PX=4, JOURNAL_LIMIT=6, COMPARISON_JOURNAL_LIMIT=9, axes=['x','y','z','light'];
+  const SAVED_GUIDE='记录了这一刻。换一个倍率，看看同一处还有多少细胞留在视野里。',ROLLED_GUIDE=limit=>'已记录，替换最早一张；仅保留最近 '+limit+' 张。';
   const qs=[...document.querySelectorAll('button[data-micro-objective]')];
   const state={objective:4,x:0,y:0,z:DEPTH,light:64};
-  let q=Core.solve(state),shownOcular=null,camera={...START},view='orbit',stage=null,instrumentUnavailable=false,labels=false,labelSession=0,frame=0,key='',records=[],guide='';
-  const pointers=new Map();let slideDrag=null,focusDrag=null,lensPress=null,parked=null,lossEpoch=0,shownMarks=[],instrumentPicture=null,instrumentAway=false;
+  let q=Core.solve(state),shownOcular=null,camera={...START},view='orbit',stage=null,instrumentUnavailable=false,labels=false,labelSession=0,frame=0,key='',records=[],journalLimit=JOURNAL_LIMIT,guide='';
+  const pointers=new Map();let slideDrag=null,focusDrag=null,lensPress=null,parked=null,lossEpoch=0,shownMarks=[],instrumentPicture=null,instrumentAway=false,pupilPan=null,pupilPanFrame=0,pupilReceipt=null;
   const lensSlop=4,slideTouchSlop=3; // CSS pixels. Blank drags remain immediate.
   let lastMouseLensTap=null,sampleId='onion',shownSample=null,preparedSamples=null,exchangeMode=false,exchangePress=null,exchangeEpoch=0;
   const samples=()=>preparedSamples??=(globalThis.ScienceMicroscopeSamples?.create(Core,Slide)??null);
   const sampleName=()=>sampleId==='onion'?'洋葱表皮':sampleId==='cheek'?'口腔上皮':'空白玻片';
-  const labelsActive=()=>labels&&sampleId==='onion';
+  const labelsActive=()=>labels&&sampleId!=='blank';
+  let cheekPaintHidden=false,cheekPaintVisibility='',pupilContextLost=false,pupilWaiting=false;
   // A turret selection physically moves another barrel underneath the
   // just-used screen point. Treat only a rapid repeat at that old point
   // as the same mouse action, not as a second choice of a different lens.
@@ -71,12 +72,13 @@
     if(high){coarse.hidden=true;limits('coarse',true);}
   }
   function refresh(){
-    const [kind,label,tip,action]=mood();
+    const [kind,label,tip,action]=pupilWaiting?['blur','目镜待恢复','目镜画面暂不可用，恢复后自动重绘。']:mood();
     put('quality',label);id('quality').dataset.status=kind;
     const waitingMarks=labelsActive()&&q.light<GLARE_LIGHT&&(!q.sharp||q.light<MIN_READ_LIGHT);
-    const savedGuide=guide===SAVED_GUIDE||guide===ROLLED_GUIDE,
-      correctiveSave=savedGuide&&kind!=='sharp'?(guide===ROLLED_GUIDE?ROLLED_GUIDE:'记录了这一刻。')+' '+tip:null;
-    put('status',waitingMarks?'标注已开启；把视野调亮并调清后才会显示结构。'+(correctiveSave?' '+correctiveSave:guide===ROLLED_GUIDE?' '+guide:''):correctiveSave??(guide||tip));put('objective-value',q.objective+'×');put('magnification',q.magnification+'×');put('field',field(q.fovUm));
+    const rolling=guide===ROLLED_GUIDE(journalLimit),savedGuide=guide===SAVED_GUIDE||rolling,
+      correctiveSave=savedGuide&&kind!=='sharp'?(rolling?guide:'记录了这一刻。')+' '+tip:null;
+    const waitingCheek=labelsActive()&&sampleId==='cheek'&&q.objective!==40&&q.sharp&&kind==='sharp'&&!guide;
+    put('status',pupilWaiting?tip:waitingMarks?'标注已开启；把视野调亮并调清后才会显示结构。'+(correctiveSave?' '+correctiveSave:rolling?' '+guide:''):waitingCheek?'口腔上皮模拟核标注：换高倍、调清后观察。':correctiveSave??(guide||tip));put('objective-value',q.objective+'×');put('magnification',q.magnification+'×');put('field',field(q.fovUm));
     for(const k of axes){
       id(k).value=String(q[k]);
       const s=k==='light'?q[k]+'%':signed(q[k]);
@@ -93,12 +95,18 @@
     for(const m of ['orbit','side'])id(m).setAttribute('aria-pressed',String(!exchangeMode&&m===view));
     const exchangeButton=id('sample-exchange');
     if(exchangeButton){
-      exchangeButton.hidden=!stage?.preparedAvailable?.();
-      exchangeButton.disabled=instrumentUnavailable||q.objective!==4||!stage;
+      const canExchange=q.objective===4&&!!stage?.preparedAvailable?.();
+      // This is the original low-power action, next to the lens choices.
+      // During the rack view the instrument's existing Return button is
+      // already visible. Do not add a second cancellation control here.
+      if(!canExchange&&document.activeElement===exchangeButton)
+        qs.find(b=>Number(b.dataset.microObjective)===q.objective)?.focus({preventScroll:true});
+      exchangeButton.hidden=!canExchange||exchangeMode;
+      exchangeButton.disabled=instrumentUnavailable||!canExchange||exchangeMode;
       exchangeButton.textContent=exchangeMode?'返回显微镜':'换标本';
       id('orbit').textContent=exchangeMode?'返回显微镜':'自由 3D';
       id('record').disabled=exchangeMode;
-      id('labels').checked=labelsActive();id('labels').disabled=sampleId!=='onion';
+      id('labels').checked=labelsActive();id('labels').disabled=sampleId==='blank';
       put('sample-title',sampleName()+'·模拟');
       lab.setAttribute('aria-label','用显微镜观察'+sampleName());
     }
@@ -119,6 +127,7 @@
     }
   }
   function update(next,tip='',sameWheel=false,sameSlide=false){
+    endPupilPan();ocular.dataset.measurePan='false';
     lastMouseLensTap=null;
     if(exchangeMode)retireExchange();
     if(slideDrag&&!sameSlide)stop({pointerId:slideDrag.pointer});
@@ -143,10 +152,20 @@
       return !blockers.some(b=>x+r>b.left&&x-r<b.right&&y+r>b.top&&y-r<b.bottom);
     }).map(m=>m.kind);
     for(const row of legend.children)row.hidden=!visible.includes(row.dataset.kind);
-    legend.hidden=!labelsActive();
+    legend.hidden=!labelsActive()||sampleId==='cheek'&&!visible.length;
     return visible;
   }
+  function retirePupilBitmap(){
+    endPupilPan();ocular.dataset.measurePan='false';
+    shownOcular=shownSample=pupilReceipt=null;shownMarks=[];key='';presentMarks([],0);
+    if(!cheekPaintHidden){cheekPaintVisibility=ocular.style.visibility??'';cheekPaintHidden=true;}
+    ocular.style.visibility='hidden';
+    if(!pupilWaiting){pupilWaiting=true;refresh();}
+    renderMeasure();
+  }
   function renderSlide(force=false){
+    const backing=ocular.getContext?.('2d');
+    if(pupilContextLost||!backing||backing.isContextLost?.()){retirePupilBitmap();return false;}
     const u=q.objective===4?1000:q.objective===10?500:100;
     const size=id('ocular').clientWidth||300;
     id('bar-scale').style.setProperty('--scale',(u/q.fovUm*size).toFixed(2)+'px');
@@ -157,17 +176,38 @@
       let visible=[];
       const present=(marks,radius)=>(visible=presentMarks(marks,radius));
       const source=sampleId==='onion'?Slide:samples()?.provider(sampleId);
-      const shown=!!source&&source.draw(ocular,sample,{labels:activeLabels,session:labelSession,...(id('mark-legend')?{present}:{})})!==false;
+      const oldCheekMark=shownSample==='cheek'&&shownMarks.includes('nucleus');
+      const guardedCheek=oldCheekMark||sampleId==='cheek'&&activeLabels||cheekPaintHidden;
+      let shown=false;
+      try{
+        shown=!!source&&source.draw(ocular,sample,{labels:activeLabels,session:labelSession,
+          ...(sampleId==='cheek'&&activeLabels?{cheekNucleus:true,cssDiameter:Math.min(ocular.clientWidth,ocular.clientHeight)}:{}),
+          ...(id('mark-legend')?{present}:{})})!==false;
+      }catch(error){if(!guardedCheek&&!pupilContextLost&&!backing.isContextLost?.()&&ocular.getContext('2d')===backing)throw error;}
+      if(pupilContextLost||backing.isContextLost?.()||ocular.getContext('2d')!==backing){retirePupilBitmap();return false;}
+      if(!shown&&guardedCheek){
+        // Retire an invalid new annotation, never an ordinary valid raw
+        // view. A genuine successful repaint restores the previous style.
+        presentMarks([],0);
+        if(!cheekPaintHidden){cheekPaintVisibility=ocular.style.visibility??'';cheekPaintHidden=true;}
+        ocular.style.visibility='hidden';
+      }else if(shown&&cheekPaintHidden){ocular.style.visibility=cheekPaintVisibility;cheekPaintHidden=false;}
       shownOcular=shown?sample:null;shownSample=shown?sampleId:null;
+      pupilReceipt=shown&&pupilStampWanted()?capturePupil(sample):null;
       shownMarks=shown?visible:[];
       key=shown?paintKey:'';
+      if(shown&&pupilWaiting){
+        pupilWaiting=false;
+        if(guide==='目镜画面暂不能记录。等当前视野恢复后，再点一次。')guide='';
+        refresh();
+      }
     }
     return shownOcular===q&&shownSample===sampleId;
   }
   function renderMeasure(){
     const guide=id('measure-guide'),bar=id('bar-scale');
     const syncBar=hidden=>{if(bar.hidden!==hidden){bar.hidden=hidden;if(labelsActive())queue();}};
-    if(!id('measure').open){guide.hidden=true;syncBar(q.light<=8);return;}
+    if(!id('measure').open){guide.hidden=true;syncBar(q.light<=8||pupilWaiting);syncPupilPan();return;}
     const dial=id('measure-range'),span=dial.valueAsNumber,axis=id('measure-axis').value==='y'?'y':'x';
     const eye=id('ocular'),D=axis==='y'?eye.clientHeight:eye.clientWidth;
     guide.dataset.axis=axis;
@@ -187,9 +227,10 @@
     // A centered length stroke can intersect the fixed reference bar.
     // Keep the active calibrated measurement, and restore the reference
     // when it is no longer taking the same part of the ocular image.
-    syncBar(q.light<=8||(!issue&&axis==='y'));
+    syncBar(q.light<=8||pupilWaiting||(!issue&&axis==='y'));
     if(!issue)guide.style.setProperty('--guide-span',100*fraction+'%');
     put('measure-note',issue||(axis==='y'?'用移台让两条刻线对齐上、下边界。':'用移台让两条刻线对齐左、右边界。'));
+    syncPupilPan();
     return issue?null:{axis,span,fraction};
   }
   function fallback(){
@@ -209,14 +250,15 @@
     schema.setAttribute('aria-label',(sampleId==='onion'?'显微镜示意。':'显微镜示意。'+sampleName()+'·模拟。')+q.objective+' 倍物镜、调焦位置 '+signed(q.z)+'、载物台 '+signed(q.x)+' 与 '+signed(q.y)+'。');
   }
   function draw(){
-    frame=0;renderSlide();renderMeasure();drawInstrument();
+    frame=0;renderSlide(pupilStampWanted()&&(shownOcular!==q||!pupilStampReady()));renderMeasure();drawInstrument();syncPupilPan();
   }
   function drawInstrument(){
     if(!stage){instrumentPicture=null;fallback();return;}
     try{
       // Record the exact ordinary instrument state that actually rendered.
       const picture={stage,solution:q,camera,view,rect:canvas.getBoundingClientRect?.(),exchange:exchangeMode};
-      if(stage.render({solution:picture.solution,camera:picture.camera,view:picture.view,exchange:picture.exchange})===false){
+      if(stage.render({solution:picture.solution,camera:picture.camera,view:picture.view,exchange:picture.exchange,
+        measure:measureConditions()})===false){
         instrumentPicture=null;instrumentUnavailable=true;retireExchange();leaveInstrument();refresh();fallback();return;
       }
       if(exchangeMode&&!stage.preparedReady?.()){
@@ -233,7 +275,7 @@
   function orbit(dx,dy){
     camera=O.turn(camera,dx,dy);refresh();queue();
   }
-  function viewMode(next){lastMouseLensTap=null;retireExchange();view=stage?next:'side';stop();refresh();queue();}
+  function viewMode(next){endPupilPan();ocular.dataset.measurePan='false';lastMouseLensTap=null;retireExchange();view=stage?next:'side';stop();refresh();queue();}
   // The live ruler already requires four CSS pixels between ticks. Its
   // faithful scaled thumbnail can be too small to distinguish them: never
   // turn two exact measurement endpoints into a single apparent tick.
@@ -299,7 +341,12 @@
     const settings=document.createElement('div');settings.className='observation-metrics';
     settings.setAttribute('role','group');settings.setAttribute('aria-label','记录时调焦与照明');
     settings.append(datum('调焦 '+signed(exposure.z)),datum('照明 '+exposure.light+'%'));label.append(settings);
-    cell.append(preview,label);records.push(cell);const rolled=records.length>JOURNAL_LIMIT;if(rolled)forgetRecord(records.shift());
+    cell.append(preview,label);
+    // Three prepared samples at the three original magnifications fit in
+    // one real comparison journal. Expand only after a recorded sample
+    // differs from an existing record; otherwise keep the old six.
+    if(records.some(n=>n.dataset.sampleId!==cell.dataset.sampleId))journalLimit=COMPARISON_JOURNAL_LIMIT;
+    records.push(cell);const rolled=records.length>journalLimit;if(rolled)forgetRecord(records.shift());
     id('observations').replaceChildren(...records);id('journal').hidden=false;
     const mixed=records.some(n=>n.dataset.sampleId!=='onion');
     for(const n of records){
@@ -309,15 +356,16 @@
         n.querySelector('figcaption').prepend(tag);
       }else if(!mixed)tag?.remove();
     }
-    put('journal-title',mixed?'模拟标本对照 · 最近 6 张':'洋葱表皮·模拟对照 · 最近 6 张');
+    put('journal-title',(mixed?'模拟标本对照':'洋葱表皮·模拟对照')+' · 最近 '+journalLimit+' 张');
     if(reticle){recordObserver.observe(preview);syncRecordedReticle(preview);}
-    guide=rolled?ROLLED_GUIDE:sampleId==='blank'?'已记录空白玻片模拟对照。':SAVED_GUIDE;refresh();
+    guide=rolled?ROLLED_GUIDE(journalLimit):sampleId==='blank'?'已记录空白玻片模拟对照。':SAVED_GUIDE;refresh();
   }
   function pupilShown(){
     const r=ocular.getBoundingClientRect();
     return !document.hidden&&r.width>1&&r.height>1&&ocular.width>1&&ocular.height>1;
   }
   function recordView(){
+    endPupilPan();
     if(exchangeMode)return;
     // A fresh diagram can share a canvas with the previous observation.
     // Neither stale pixels nor an unlaid-out pupil can certify this sample.
@@ -345,15 +393,16 @@
   for(const k of axes)id(k).addEventListener('input',e=>{if(Number.isFinite(e.target.valueAsNumber))update({[k]:e.target.valueAsNumber});});
   for(const [which,d] of [['coarse-down',-20],['coarse-up',20],['fine-down',-2],['fine-up',2]])id(which).addEventListener('click',()=>focus(d));
   id('xy-reset').addEventListener('click',()=>update({x:0,y:0},'标本台已归中，倍率和调焦保持不变。'));
-  id('labels').addEventListener('change',e=>{if(sampleId!=='onion')return;labels=e.target.checked;if(labels)labelSession++;guide='';refresh();queue();});
-  id('measure').addEventListener('toggle',renderMeasure);
-  id('measure-range').addEventListener('input',renderMeasure);
-  id('measure-axis').addEventListener('change',renderMeasure);
+  id('labels').addEventListener('change',e=>{endPupilPan();if(sampleId==='blank')return;labels=e.target.checked;if(labels)labelSession++;guide='';refresh();queue();});
+  id('measure').addEventListener('toggle',()=>{endPupilPan();if(!id('measure').open)pupilReceipt=null;renderMeasure();queue();});
+  id('measure-range').addEventListener('input',()=>{endPupilPan();renderMeasure();queue();});
+  id('measure-axis').addEventListener('change',()=>{endPupilPan();renderMeasure();queue();});
   id('record').addEventListener('click',recordView);
   id('clear').addEventListener('click',()=>{
-    records.forEach(forgetRecord);records=[];id('observations').replaceChildren();
+    const rolledGuide=ROLLED_GUIDE(journalLimit);
+    records.forEach(forgetRecord);records=[];journalLimit=JOURNAL_LIMIT;id('observations').replaceChildren();
     id('record').focus();id('journal').hidden=true;put('journal-title','视野对照');
-    if(guide===SAVED_GUIDE||guide===ROLLED_GUIDE){guide='';refresh();}
+    if(guide===SAVED_GUIDE||guide===rolledGuide){guide='';refresh();}
   });
   id('orbit').addEventListener('click',()=>{if(exchangeMode){retireExchange();refresh();queue();}else viewMode('orbit');});id('side').addEventListener('click',()=>viewMode('side'));
   id('sample-exchange')?.addEventListener('click',()=>{
@@ -425,7 +474,165 @@
     instrumentPicture={stage,solution:q,camera,view,rect:canvas.getBoundingClientRect?.(),exchange:false};
     guide='已换入'+sampleName()+'模拟标本；原倍率、移台、调焦与照明保持。';refresh();renderMeasure();queue();
   }
+  // The calibrated reticle stays fixed. Only explicitly measuring a
+  // readable current simulated pupil can move the original mechanical
+  // X/Y stage by dragging its inverse optical image.
+  const measureConditions=()=>id('measure').open&&!id('measure-guide').hidden&&sampleId!=='blank'&&q.sharp&&
+    q.light>=MIN_READ_LIGHT&&q.light<GLARE_LIGHT&&!exchangeMode&&!instrumentAway&&!document.hidden;
+  function pupilBox(){
+    const b=ocular.getBoundingClientRect?.();
+    return b&&[b.left,b.top,b.width,b.height].every(Number.isFinite)&&b.width>=24&&b.height>=24&&
+      Math.abs(b.width-b.height)<=1?{left:b.left,top:b.top,width:b.width,height:b.height}:null;
+  }
+  function inPupil(x,y,b){
+    return !!b&&Number.isFinite(x)&&Number.isFinite(y)&&Math.hypot((x-b.left)/b.width-.5,(y-b.top)/b.height-.5)<.49;
+  }
+  function pupilStampWanted(){
+    return id('measure').open&&sampleId!=='blank'&&q.sharp&&q.light>=MIN_READ_LIGHT&&q.light<GLARE_LIGHT&&!exchangeMode;
+  }
+  function capturePupil(q0){
+    if(!pupilStampWanted()||!pupilShown()||ocular.width!==ocular.height)return null;
+    try{
+      const ctx=ocular.getContext('2d'),size=ocular.width,side=Math.floor(size*.4),left=Math.floor((size-side)/2);
+      if(!ctx||ctx.isContextLost?.()||side<8)return null;
+      const bytes=ctx.getImageData(left,left,side,side).data;
+      // Central actual tissue area, well inside the circular field: neither
+      // the fixed outside rim nor the separate ruler/label DOM is evidence.
+      let min=255,max=0;
+      for(let i=0;i<bytes.length;i+=4)if(bytes[i+3]>0){min=Math.min(min,bytes[i+1]);max=Math.max(max,bytes[i+1]);}
+      if(!(max>4&&max-min>=2))return null;
+      return {q:q0,sample:sampleId,ctx,size,side,left,bytes};
+    }catch(_){return null;}
+  }
+  function pupilStampReady(ink=false){
+    const p=pupilReceipt;
+    try{
+      if(p&&p.q===q&&p.sample===sampleId&&p.ctx===ocular.getContext?.('2d')&&!p.ctx.isContextLost?.()&&
+        p.size===ocular.width&&p.size===ocular.height){
+        if(!ink)return true;
+        const current=p.ctx.getImageData(p.left,p.left,p.side,p.side).data;
+        if(current.length===p.bytes.length&&p.bytes.every((v,i)=>v===current[i]))return true;
+      }
+    }catch(_){}
+    if(ink){pupilReceipt=null;ocular.dataset.measurePan='false';queue();}
+    return false;
+  }
+  function pupilReady(ink=false){
+    if(!measureConditions()||!stage||instrumentUnavailable||ocular.hidden||ocular.isConnected===false||
+      ocular.width!==ocular.height||!pupilShown()||!pupilBox())return false;
+    const picture=instrumentPicture;
+    return !!(shownOcular===q&&shownSample===sampleId&&pupilStampReady(ink)&&picture?.stage===stage&&picture.solution===q&&picture.camera===camera&&
+      picture.view===view&&!picture.exchange&&sameExchangeRect(picture.rect,canvas.getBoundingClientRect?.())&&
+      stage.measurementReady?.(q,sampleId)===true);
+  }
+  function syncPupilPan(){
+    const ready=pupilReady();
+    ocular.dataset.measurePan=String(ready);
+    if(ready)put('measure-note',id('measure-axis').value==='y'?'拖视野或移台，对齐上下刻线；标本反向移动。':
+      '拖视野或移台，对齐左右刻线；标本反向移动。');
+    else {
+      if(id('measure').open&&!id('measure-guide').hidden)put('measure-note',id('measure-axis').value==='y'?
+        '用移台让两条刻线对齐上、下边界。':'用移台让两条刻线对齐左、右边界。');
+      if(pupilPan)endPupilPan();
+    }
+  }
+  function endPupilPan(){
+    const g=pupilPan;pupilPan=null;
+    if(pupilPanFrame)cancelAnimationFrame(pupilPanFrame);
+    pupilPanFrame=0;
+    if(g)try{if(ocular.hasPointerCapture?.(g.id))ocular.releasePointerCapture(g.id);}catch(_){}
+  }
+  function ownsPupil(g,ink=false){
+    return !!g&&pupilPan===g&&g.q===q&&g.sample===sampleId&&g.stage===stage&&g.camera===camera&&g.view===view&&
+      sameExchangeRect(g.box,pupilBox())&&ocular.hasPointerCapture?.(g.id)&&pupilReady(ink);
+  }
+  function flushPupilPan(g){
+    if(!ownsPupil(g,true))return false;
+    if(!g.dirty)return true;
+    const {x,y}=g.target;g.dirty=false;
+    if(x===q.x&&y===q.y)return true;
+    const old=q,next=Core.solve({...state,x,y}),owner=stage,priorGuide=guide;
+    let ok=false;
+    try{
+      if(owner.render({solution:next,camera,view,exchange:false,measure:true})===true&&owner.measurementReady?.(next,g.sample)===true&&
+        g===pupilPan&&q===old&&g.camera===camera&&g.view===view&&stage===owner&&measureConditions()&&
+        sameExchangeRect(g.box,pupilBox())&&ocular.hasPointerCapture?.(g.id)){
+        q=next;state.x=next.x;state.y=next.y;
+        if(renderSlide(true)&&shownOcular===next&&shownSample===g.sample&&pupilStampReady()&&!ocular.getContext('2d')?.isContextLost?.()&&
+          pupilShown()&&sameExchangeRect(g.box,pupilBox())&&g===pupilPan&&stage===owner)ok=true;
+      }
+    }catch(_){}
+    if(!ok){
+      if(q===next){q=old;state.x=old.x;state.y=old.y;guide=priorGuide;key='';}
+      instrumentPicture=null;endPupilPan();
+      if(!document.hidden&&!instrumentAway){draw();refresh();syncPupilPan();}
+      return false;
+    }
+    g.q=next;lastMouseLensTap=null;guide='';
+    instrumentPicture={stage:owner,solution:next,camera,view,rect:canvas.getBoundingClientRect?.(),exchange:false};
+    refresh();renderMeasure();
+    return ownsPupil(g);
+  }
+  function steerPupil(e,release=false){
+    const g=pupilPan;
+    if(!g||e.pointerId!==g.id)return false;
+    if(Number.isFinite(e.timeStamp)&&e.timeStamp<g.time)return false;
+    const valid=(a,up=false)=>a.pointerId===g.id&&a.pointerType===g.kind&&a.isPrimary===true&&
+      a.buttons===(up?0:1)&&(up?a.button===0:a.button===0||a.button===-1)&&
+      !a.altKey&&!a.ctrlKey&&!a.metaKey&&!a.shiftKey&&Number.isFinite(a.timeStamp)&&inPupil(a.clientX,a.clientY,g.box);
+    let packet;
+    try{packet=e.getCoalescedEvents?.()??[];}catch(_){endPupilPan();return false;}
+    if(!ownsPupil(g)||!valid(e,release)||!Array.isArray(packet)){endPupilPan();return false;}
+    let stamp=g.time;
+    for(const a of [...packet,e]){
+      if(!valid(a,release&&a===e)||a.timeStamp<stamp||a.timeStamp>e.timeStamp){endPupilPan();return false;}
+      stamp=a.timeStamp;
+      if(!g.moved&&Math.hypot(a.clientX-g.cx,a.clientY-g.cy)<3)continue;
+      g.moved=true;
+      // Core's physical specimen has right/up positive; its ocular has
+      // right/down positive. A right/up image motion is left/down glass.
+      const rx=g.x0-(a.clientX-g.cx)*g.fov/g.box.width,ry=g.y0+(a.clientY-g.cy)*g.fov/g.box.height,
+        x=xyStep('x',rx),y=xyStep('y',ry);
+      // A physical travel stop does not accumulate unseen drag distance.
+      if(Math.abs(rx)>Core.limits.x){g.x0=x;g.cx=a.clientX;}
+      if(Math.abs(ry)>Core.limits.y){g.y0=y;g.cy=a.clientY;}
+      g.target={x,y};g.dirty=true;
+    }
+    g.time=stamp;e.preventDefault();
+    if(release){if(!flushPupilPan(g))endPupilPan();}
+    else if(g.dirty&&!pupilPanFrame)pupilPanFrame=requestAnimationFrame(()=>{
+      pupilPanFrame=0;if(pupilPan===g&&!flushPupilPan(g))endPupilPan();
+    });
+    return true;
+  }
+  ocular.addEventListener('pointerdown',e=>{
+    if(pupilPan){endPupilPan();return;}
+    const box=pupilBox();
+    if(!pupilReady(true)){ocular.dataset.measurePan='false';return;}
+    if(pointers.size||e.button!==0||e.buttons!==1||e.isPrimary!==true||
+      !['mouse','pen','touch'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp)||
+      e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!inPupil(e.clientX,e.clientY,box))return;
+    const g={id:e.pointerId,kind:e.pointerType,stage,q,sample:sampleId,camera,view,box,time:e.timeStamp,
+      cx:e.clientX,cy:e.clientY,x0:q.x,y0:q.y,fov:q.fovUm,target:{x:q.x,y:q.y},moved:false,dirty:false};
+    pupilPan=g;try{ocular.setPointerCapture(g.id);}catch(_){endPupilPan();return;}
+    if(!ownsPupil(g)){endPupilPan();return;}e.preventDefault();
+  });
+  ocular.addEventListener('pointermove',e=>{if(pupilPan)steerPupil(e);});
+  ocular.addEventListener('pointerup',e=>{if(pupilPan?.id!==e.pointerId||Number.isFinite(e.timeStamp)&&e.timeStamp<pupilPan.time)return;steerPupil(e,true);endPupilPan();});
+  for(const name of ['pointercancel','lostpointercapture'])ocular.addEventListener(name,e=>{if(pupilPan?.id===e.pointerId)endPupilPan();});
+  // Scrolling can move the bench without resizing it. Retire the old drag
+  // and require a fresh instrument frame at the new client coordinates.
+  document.addEventListener('scroll',()=>{
+    if(!measureConditions()||!instrumentPicture)return;
+    if(sameExchangeRect(instrumentPicture.rect,canvas.getBoundingClientRect?.())&&
+      (!pupilPan||sameExchangeRect(pupilPan.box,pupilBox())))return;
+    endPupilPan();ocular.dataset.measurePan='false';queue();
+  },{capture:true,passive:true});
+  ocular.addEventListener('contextlost',()=>{pupilContextLost=true;retirePupilBitmap();});
+  ocular.addEventListener('contextrestored',()=>{pupilContextLost=false;key='';queue();});
+  window.addEventListener('pointerdown',e=>{if(pupilPan&&e.pointerId!==pupilPan.id)endPupilPan();},true);
   vp.addEventListener('pointerdown',e=>{
+    endPupilPan();
     if(exchangeMode){enterStockPress(e);return;}
     if(e.button!==0||!stage||document.hidden||instrumentAway||pointers.size>=2||!instrumentReady())return;
     // Do not acquire a new physical grip from the previous camera/model
@@ -452,7 +659,7 @@
       }
     }
     if(!free&&!wheel||wheel?.kind==='coarse'&&q.objective===40)return;
-    slideDrag=map?{pointer:e.pointerId,map,x:q.x,y:q.y,box:canvas.getBoundingClientRect(),
+    slideDrag=map?{pointer:e.pointerId,map:slideTravel(map,e),x:q.x,y:q.y,box:canvas.getBoundingClientRect(),
       touchStart:e.pointerType==='touch'?[e.clientX,e.clientY]:null}:null;
     focusDrag=wheel?{pointer:e.pointerId,wheel,x:e.clientX,y:e.clientY,z:q.z,
       startXY:q[wheel.kind],stage,camera,solution:q,moved:false,kind:e.pointerType,stamp:e.timeStamp}:null;
@@ -465,6 +672,24 @@
     if(wheel?.kind==='light'&&!vp.hasPointerCapture?.(e.pointerId)){stop(e);return;}
     vp.classList.add('active');e.preventDefault();
   });
+  function slideTravel(map,press){
+    // The accepted glass grip supplies a linear projection. Its horizontal
+    // unit gives the scale even when depth is foreshortened or unobservable.
+    const unit=map(press.clientX+1,press.clientY),pitch=Math.hypot(unit.x,unit.y),
+      diameter=ocular.getBoundingClientRect().width;
+    if(!(pitch>0&&diameter>1))return map;
+    const fine=q.fovUm/diameter;
+    return (x,y)=>{
+      const delta=map(x,y),distance=Math.hypot(delta.x,delta.y);
+      if(!distance)return delta;
+      // Match the ocular pitch for the first 24 equivalent lateral CSS px.
+      // Ease into a full traverse by 100 px, preserving the projected
+      // direction and the original anchor on a return stroke.
+      const travel=distance/pitch,ramp=Math.max(0,(travel-24)/(100-24)),
+        gain=Math.min(1,(fine*travel+2*Core.limits.x*ramp*ramp)/distance);
+      return {x:delta.x*gain,y:delta.y*gain};
+    };
+  }
   function positionSlide(e){
     const drag=slideDrag,rect=canvas.getBoundingClientRect(),b=drag.box,xp=e.clientX,yp=e.clientY;
     if(document.hidden||!Number.isFinite(xp)||!Number.isFinite(yp)||
@@ -589,10 +814,11 @@
     if(pointers.has(e.pointerId))lastMouseLensTap=null;
     stop(e);
   });
-  window.addEventListener('blur',()=>{lastMouseLensTap=null;exchangeEpoch++;releaseExchangePress();stop();});
+  window.addEventListener('blur',()=>{endPupilPan();lastMouseLensTap=null;exchangeEpoch++;releaseExchangePress();stop();});
   // A page transition ends every physical instrument contact, including
   // a coarse/fine focus rim or objective waiting for its release sample.
   const leaveInstrument=()=>{
+    endPupilPan();ocular.dataset.measurePan='false';
     exchangeEpoch++;releaseExchangePress();lastMouseLensTap=null;
     const owned=[...pointers.keys()];
     stop();
@@ -631,6 +857,6 @@
       ({stage,view}=parked);parked=null;instrumentUnavailable=!!stage.hasPresented;refresh();queue();
     });
   });
-  const observer=new ResizeObserver(queue);observer.observe(vp);observer.observe(id('ocular'));
+  const observer=new ResizeObserver(()=>{endPupilPan();queue();});observer.observe(vp);observer.observe(id('ocular'));
   refresh();queue();
 })();

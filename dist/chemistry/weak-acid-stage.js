@@ -63,12 +63,12 @@
       fluid=phong('#86cbc4',{transparent:true,opacity:.38,side:T.DoubleSide,forceSinglePass:true,depthWrite:false,specular:'#c3f8ed',shininess:114}),
       skin=phong('#97d8d0',{transparent:true,opacity:.58,side:T.DoubleSide,forceSinglePass:true,depthWrite:false,specular:'#e0fff9',shininess:143}),
       wetEdge=metal('#74b7b0',.26,{transparent:true,opacity:.48,depthWrite:false,side:T.DoubleSide,forceSinglePass:true}),
-      inkNotch=base('#375e60',{transparent:true,opacity:.43,depthWrite:false});
+      inkNotch=base('#375e60',{transparent:true,opacity:.43,depthWrite:false,side:T.DoubleSide,forceSinglePass:true});
     // The middle heel accent belongs to the existing solid glass. Its old
     // closed torus mostly lay inside that wall, adding an overlapping
     // translucent volume. Retain its original height, finish and color on
     // the actual exterior surface below the calibrated wet floor.
-    glass.customProgramCacheKey=()=> 'weak-acid-heel-surface-polish-v1';
+    glass.customProgramCacheKey=()=> overlay?'weak-acid-heel-mouth-surface-polish-v2':'weak-acid-heel-surface-polish-v1';
     glass.onBeforeCompile=shader=>{
       shader.uniforms.weakHeelY={value:BASE-.17};
       shader.uniforms.weakHeelAlpha={value:lipShade.opacity};
@@ -82,6 +82,28 @@
           +'float heelPolish = 1.0-smoothstep(0.010,0.028,abs(vWeakHeelY-weakHeelY));\n'
           +'diffuseColor.a = mix(diffuseColor.a,weakHeelAlpha,heelPolish);\n'
           +'diffuseColor.rgb = mix(diffuseColor.rgb,weakHeelTint,heelPolish);');
+      if(overlay){
+        // Polish the real rolled glass surfaces instead of adding another
+        // closed translucent torus inside the existing wall. The sample
+        // height, inner contour and independent ruler are unchanged.
+        shader.uniforms.weakMouthY={value:BASE+HEIGHT+.330};
+        shader.uniforms.weakMouthR={value:R+.101};
+        shader.uniforms.weakMouthAlpha={value:lip.opacity};
+        shader.uniforms.weakMouthTint={value:lip.color};
+        shader.vertexShader=shader.vertexShader
+          .replace('#include <common>','#include <common>\nvarying vec3 vWeakMouthPoint;')
+          .replace('#include <begin_vertex>','#include <begin_vertex>\nvWeakMouthPoint = position;');
+        shader.fragmentShader=shader.fragmentShader
+          .replace('#include <common>','#include <common>\nvarying vec3 vWeakMouthPoint;\nuniform float weakMouthY;\nuniform float weakMouthR;\nuniform float weakMouthAlpha;\nuniform vec3 weakMouthTint;')
+          .replace('#include <alphamap_fragment>','#include <alphamap_fragment>\n'
+            +'float mouthDist = length(vec2(length(vWeakMouthPoint.xz)-weakMouthR,vWeakMouthPoint.y-weakMouthY));\n'
+            +'float mouthCoat = weakMouthAlpha*(1.0-smoothstep(0.060,0.105,mouthDist));\n'
+            +'if (mouthCoat > 0.0) {\n'
+            +'  float mouthCombined = diffuseColor.a + mouthCoat*(1.0-diffuseColor.a);\n'
+            +'  diffuseColor.rgb = mix(diffuseColor.rgb,weakMouthTint,mouthCoat/max(mouthCombined,0.000001));\n'
+            +'  diffuseColor.a = mouthCombined;\n'
+            +'}\n');
+      }
     };
     // The wetted glass interface uses the same neutral solution tint.
     // Keep it faint and under-facing so it cannot become a second surface line.
@@ -130,6 +152,40 @@
       heelNormal.fromBufferAttribute(wn,a).add(footNormal.fromBufferAttribute(dn,b)).normalize();
       wn.setXYZ(a,heelNormal.x,heelNormal.y,heelNormal.z);dn.setXYZ(b,heelNormal.x,heelNormal.y,heelNormal.z);
     }
+    // Etch the supplementary marks on the actual outer glass facets.
+    // The old constant-radius, flat boxes alternated between sunk ends and
+    // floating corners on this tapered wall. Preserve the old angle, nominal
+    // width and calibrated height without adding a second volume of glass.
+    function vesselGraduations(){
+      const lower=wallGeo.parameters.points[2],upper=wallGeo.parameters.points[3],
+        step=TAU/wallGeo.parameters.segments,ps=[],indices=[];
+      const radius=y=>lower.x+(upper.x-lower.x)*(y-lower.y)/(upper.y-lower.y);
+      for(const centre of [-.59,PI+.60])for(let value=0;value<=100;value+=10){
+        const width=value%50===0?.26:.145,dy=.009,y=BASE+HEIGHT*value/100,
+          side=Math.atan(width*.5/(R+.133)),lo=centre-side,hi=centre+side,cuts=[lo];
+        for(let i=Math.floor(lo/step)+1;i*step<hi-1e-10;i++)cuts.push(i*step);
+        cuts.push(hi);
+        const first=ps.length/3;
+        for(const theta of cuts){
+          const mid=(Math.floor(theta/step)+.5)*step;
+          // The chord is the true 96-sided skin. The small optical offset
+          // avoids coincident fragments; it is not raised plastic hardware.
+          const factor=Math.cos(step*.5)/Math.cos(theta-mid);
+          for(const height of [y-dy,y+dy]){
+            const r=radius(height)*factor+.0012;
+            ps.push(r*Math.sin(theta),height,r*Math.cos(theta));
+          }
+        }
+        for(let i=1;i<cuts.length;i++){
+          const a=first+2*(i-1),b=a+2;
+          indices.push(a,b,a+1,b,b+1,a+1);
+        }
+      }
+      const g=keep(new T.BufferGeometry());
+      g.setAttribute('position',new T.Float32BufferAttribute(ps,3));g.setIndex(indices);g.computeVertexNormals();
+      return g;
+    }
+    const vesselMarkGeometry=vesselGraduations();
     const frame=group(parent,'weak-acid-instrument'),apparatus=group(frame,'paired-common-scale');
     const panel=group(parent,'comparison-plaques'),samples=group(parent,'acid-derived-sample-plaques');
     const mountCount=3;
@@ -200,14 +256,10 @@
       for(let i=0;i<look.ridges;i++)ring(structure,2.37,.029,color,0,.09+.07*i,0);
       const sheath=mesh(glassObject,wallGeo,glass);sheath.name=key+'-glass-wall';sheath.renderOrder=9;
       const bottom=mesh(glassObject,diskGeo,thickGlass);bottom.name=key+'-glass-bottom';bottom.renderOrder=7;
-      ring(glassObject,R+.101,.075,lip,0,rim-.065,0).renderOrder=10;
+      if(!overlay)ring(glassObject,R+.101,.075,lip,0,rim-.065,0).renderOrder=10;
       ring(glassObject,R+.137,.018,lip,0,BASE-.07,0).renderOrder=10;
-      // Small level marks on the glass do not replace the independent common scale.
-      for(const a of [-.59,PI+.60])for(let v=0;v<=100;v+=10){
-        const x=Math.sin(a)*(R+.133),z=Math.cos(a)*(R+.133);
-        const tick=box(glassObject,v%50===0?.26:.145,.018,.011,inkNotch,x,BASE+HEIGHT*v/100,z);
-        tick.rotation.y=a;tick.renderOrder=12;
-      }
+      // Small surface marks do not replace the independent common scale.
+      const ticks=mesh(glassObject,vesselMarkGeometry,inkNotch);ticks.name=key+'-glass-etched-graduations';ticks.renderOrder=12;
       const volume=mesh(contents,fluidSide,fluid);volume.name=key+'-liquid-volume';volume.renderOrder=3;
       const surface=mesh(contents,fluidCap,skin);surface.rotation.x=-HALF;surface.name=key+'-liquid-surface';surface.renderOrder=5;
       const meniscus=mesh(contents,wetEdgeGeo,wetEdge,0,BASE,0);meniscus.name=key+'-meniscus';meniscus.renderOrder=6;
@@ -271,7 +323,10 @@
             const x=57+(j%10)*60.7,y=113+Math.floor(j/10)*46,part=clamp(shares-j),r=14.4;
             c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle='#d8e7df';c.fill();
             if(part>0){
-              c.beginPath();c.moveTo(x,y);c.arc(x,y,r,-HALF,-HALF+part*TAU);c.closePath();c.fillStyle='#285e84';c.fill();
+              c.beginPath();
+              if(part===1)c.arc(x,y,r,0,TAU);
+              else{c.moveTo(x,y);c.arc(x,y,r,-HALF,-HALF+part*TAU);c.closePath();}
+              c.fillStyle='#285e84';c.fill();
             }
             c.beginPath();c.arc(x,y,r,0,TAU);c.strokeStyle='#65847f';c.lineWidth=1.65;c.stroke();
           }

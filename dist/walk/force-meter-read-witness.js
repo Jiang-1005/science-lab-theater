@@ -149,7 +149,7 @@
   if(ms?.max!==q.max||ms.division!==q.division||!Array.isArray(marks)||marks.length!==count+1||
      !marks.every((a,i)=>near(a.value,i*q.division)&&near(a.y,26.7-11.6*i/count))||
      !near(V().setFromMatrixPosition(needle.matrixWorld).applyMatrix4(inverse).y,needleY)||
-     V().setFromMatrixPosition(payload.matrixWorld).distanceTo(V().setFromMatrixPosition(hook.matrixWorld))>2e-5)return stop('stamp');
+     !(V().setFromMatrixPosition(payload.matrixWorld).distanceTo(V(0,-.348807,0).applyMatrix4(hook.matrixWorld))<=2e-5))return stop('stamp');
   const face=scale.getObjectByName('scale-panel-'+sgn)?.children.find(o=>o.isMesh&&o.material?.map);
   const tip=needle.getObjectByName(sgn===1?'front-needle-tip':'rear-needle-tip'),ring=needle.getObjectByName('ring-index');
   if(!shown(face)||!shown(tip)||!shown(ring)||!material(face.material)||face.material.side!==T.FrontSide||

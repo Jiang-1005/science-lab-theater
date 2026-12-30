@@ -837,6 +837,96 @@
         position:g.attributes.position?.version,index:g.index?.version,start:g.drawRange.start,count:g.drawRange.count,
         fields:lensMaterialFields.map(k=>m[k])};
     }
+    // New ocular measurement pan uses its own current mounted-glass
+    // receipt.  Ordinary lens/wheel and prepared-rack behavior is unchanged.
+    const measureParts=[...slideParts,mountBed],measureIdentity=new Map(measureParts.map(o=>[o,{
+      geometry:o.geometry,material:o.material,index:o.geometry.index,indexArray:o.geometry.index?.array,indexVersion:o.geometry.index?.version,
+      attrs:Object.entries(o.geometry.attributes).map(([k,a])=>[k,a,a.array,a.version]),
+      map:o.material.map
+    }])),measureGL=renderer.getContext?.(),measureMethods=new Map(['drawArrays','drawElements'].map(k=>[k,measureGL?.[k]]));
+    function measurePart(o){
+      const a=measureIdentity.get(o),g=o.geometry,m=o.material,total=g.index?.count??g.attributes.position?.count;
+      if(!a||o.parent!==carriage||g!==a.geometry||m!==a.material||g.index!==a.index||g.index?.array!==a.indexArray||g.index?.version!==a.indexVersion||Object.keys(g.attributes).length!==a.attrs.length||
+        a.attrs.some(([k,v,arr,version])=>g.attributes[k]!==v||v.array!==arr||v.version!==version)||
+        !o.visible||!eye.layers.test(o.layers)||!m.visible||!m.colorWrite||!(m.opacity>0)||m.wireframe||
+        g.drawRange.start!==0||g.drawRange.count<total||!Number.isSafeInteger(total)||total<3||total%3||
+        (o!==specimen&&o!==mountedTag&&m.map!==a.map))return null;
+      return {part:lensState(o),total,map:m.map,mapVersion:m.map?.version,indexVersion:g.index?.version};
+    }
+    function measureSame(o,p){
+      return !!p&&!!measurePart(o)&&sameLens(p.part,o)&&p.map===o.material.map&&p.mapVersion===o.material.map?.version&&
+        p.indexVersion===o.geometry.index?.version;
+    }
+    function measureSample(){
+      const sample=preparedExchange?.active??'onion';
+      return sample!=='blank'&&(preparedExchange?preparedExchange.mark(sample):
+        specimen.visible&&specimen.material.map===stain&&mountedTag.material.map===tag)?sample:null;
+    }
+    function measureBorrow(owner,key,make,expected){
+      const old=owner[key],d=Object.getOwnPropertyDescriptor(owner,key);
+      if(typeof old!=='function'||expected!==undefined&&old!==expected)return null;
+      const token={active:true},fn=make(old,token);
+      try{Object.defineProperty(owner,key,d&&Object.hasOwn(d,'value')?{...d,value:fn}:{value:fn,writable:true,configurable:true,enumerable:d?.enumerable??false});}
+      catch(_){return null;}
+      if(owner[key]!==fn)return null;
+      token.restore=()=>{token.active=false;if(owner[key]!==fn)return false;
+        try{if(d)Object.defineProperty(owner,key,d);else if(!Reflect.deleteProperty(owner,key))return false;return owner[key]===old;}catch(_){return false;}};
+      return token;
+    }
+    function measurePrimitive(o,p,call){
+      const gl=renderer.getContext?.(),g=o.geometry,guards=[];
+      let good=!!gl&&gl===measureGL&&[...measureMethods.values()].every(m=>typeof m==='function'),attempts=0,done=0;
+      try{
+        if(good)for(const k of ['drawElements','drawArrays']){
+          const token=measureBorrow(gl,k,(old,t)=>function(...args){
+            if(!t.active)return old.apply(this,args);
+            attempts++;let valid=false;
+            try{
+              const vp=gl.getParameter(gl.VIEWPORT),mask=gl.getParameter(gl.COLOR_WRITEMASK),
+                type={1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[g.index?.array?.BYTES_PER_ELEMENT];
+              valid=this===gl&&args[0]===gl.TRIANGLES&&
+                (g.index?k==='drawElements'&&args.length===4&&args[1]===p.total&&args[2]===type&&args[3]===0:
+                  k==='drawArrays'&&args.length===3&&args[1]===0&&args[2]===p.total)&&measureSame(o,p)&&
+                renderer.getRenderTarget?.()===null&&gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&!gl.isContextLost()&&
+                !gl.isEnabled(gl.SCISSOR_TEST)&&gl.isEnabled(gl.DEPTH_TEST)===o.material.depthTest&&
+                gl.getParameter(gl.DEPTH_WRITEMASK)===o.material.depthWrite&&mask?.length===4&&Array.from(mask).every(v=>v===true)&&
+                vp?.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===canvas.width&&vp[3]===canvas.height;
+            }catch(_){}
+            const value=old.apply(this,args);if(valid)done++;return value;
+          },measureMethods.get(k));
+          if(!token){good=false;break;}guards.push(token);
+        }
+        return {value:call(),get valid(){return good&&attempts===1&&done===1&&measureSame(o,p);}};
+      }finally{for(const t of guards.reverse())if(!t.restore())good=false;}
+    }
+    function measureDraw(f,q,draw){
+      const sample=measureSample();
+      if(!sample){draw();return;}
+      const required=new Map(measureParts.map(o=>[o,measurePart(o)])),painted=new Set(),seen=new Set();let fault=false;
+      if([...required.values()].some(p=>!p)){draw();return;}
+      const token=measureBorrow(renderer,'renderBufferDirect',(old,t)=>function(c,s,g,m,o,part){
+        const p=required.get(o),call=()=>old.apply(this,arguments);
+        if(!t.active||!p)return call();
+        if(seen.has(o)||!f.open||f.invalid||this!==renderer||c!==eye||s!==scene||
+          !sameEye(f.camera)||g!==o.geometry||m!==o.material||part!==null||!measureSame(o,p)){fault=true;return call();}
+        seen.add(o);
+        const calls=renderer.info.render.calls,d=measurePrimitive(o,p,call);
+        if(d.valid&&renderer.info.render.calls===calls+1)painted.add(o);else fault=true;
+        return d.value;
+      });
+      let restored=false;
+      try{draw();}finally{restored=token?.restore()===true;}
+      if(restored&&!fault&&f.done&&!f.invalid&&sameEye(f.camera)&&sample===measureSample()&&
+        [...required].every(([o,p])=>painted.has(o)&&measureSame(o,p)))f.measure={q,sample,required};
+    }
+    function measurementReady(q,sample){
+      if(!hasPresented())return false;
+      scene.updateMatrixWorld(true);
+      const m=submitted?.draw.measure;
+      return !!m&&m.q===q&&m.sample===sample&&sample===measureSample()&&
+        Math.abs(carriage.position.x-q.x*mount.scenePerUm)<1e-12&&Math.abs(carriage.position.z+q.y*mount.scenePerUm)<1e-12&&
+        [...m.required].every(([o,p])=>measureSame(o,p));
+    }
     function sameLens(saved,mesh){
       if(!saved)return false;
       const g=mesh.geometry,m=mesh.material;
@@ -885,11 +975,12 @@
       const f=submitted?.draw,drawn=f?.drawn.get(hit.object),face=hit.faceIndex*3;
       return !!(drawn&&sameLens(f.lenses.get(hit.object),hit.object)&&Number.isInteger(hit.faceIndex)&&face>=drawn.start&&face+3<=drawn.end);
     }
-    function drawInstrument(){
+    function drawInstrument(measure,q){
       scene.updateMatrixWorld(true);
       const f={camera:cameraState(),lenses:new Map(trackedMeshes.map(mesh=>[mesh,lensState(mesh)])),drawn:new Map()};
       pendingDraw=f;
-      try{if(preparedExchange)preparedExchange.capture(()=>renderer.render(scene,eye));else renderer.render(scene,eye);}finally{pendingDraw=null;}
+      const draw=()=>{if(preparedExchange)preparedExchange.capture(()=>renderer.render(scene,eye));else renderer.render(scene,eye);};
+      try{if(measure&&!preparedExchange?.open&&!preparedExchange?.pending)measureDraw(f,q,draw);else draw();}finally{pendingDraw=null;}
       return f.done&&!f.invalid&&sameEye(f.camera)?f:null;
     }
     const sameRect=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
@@ -1075,7 +1166,7 @@
       const frontOrder=eye.matrixWorld.elements[9]>1e-9?5:0;
       for(const front of frontElements)front.renderOrder=frontOrder;
       const before=renderer.info?.render?.frame;
-      const draw=drawInstrument();
+      const draw=drawInstrument(o.measure===true&&o.exchange!==true,q);
       const after=renderer.info?.render?.frame,box=surfaceRect();
       if(!draw||renderer.getContext?.()!==gl||!contextReady(gl)||!sameRect(initialBox,box)||
         Number.isFinite(before)&&(!Number.isFinite(after)||after<=before)){dpr=0;return false;}
@@ -1091,7 +1182,7 @@
       for(const r of resources)r.dispose();
       resources.clear(); scene.clear(); renderer.dispose();
     }
-    return Object.freeze({render,hasPresented,invalidatePresentation,beginSlide,beginFocus,beginTraverse,beginIllumination,pickObjective,destroy,
+    return Object.freeze({render,hasPresented,measurementReady,invalidatePresentation,beginSlide,beginFocus,beginTraverse,beginIllumination,pickObjective,destroy,
       preparedAvailable,preparedReady:()=>hasPresented()&&preparedExchange?.ready()===true,
       pickPreparedSlide:(x,y)=>hasPresented()?preparedExchange?.pick(x,y)??null:null,
       beginPreparedExchange:(ticket,q)=>hasPresented()?preparedExchange?.begin(ticket,q)??null:null,

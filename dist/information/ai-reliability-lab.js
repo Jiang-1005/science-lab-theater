@@ -71,7 +71,8 @@
     const out=e['reliability-orientation'];
     out.dataset.azimuth=String(Math.round(wrap(camera.azimuth))%360);
     out.dataset.elevation=String(Math.round(wrap(camera.elevation+180)-180));
-    say('reliability-orientation',view==='front'?'正面':view==='top'?'俯视':view==='inspect'?'正对仪表':'自由视角');
+    const focus=['a','b'].includes(camera.instrument)?labels[camera.instrument]+'台':null;
+    say('reliability-orientation',view==='front'?'正面':view==='top'?'俯视':view==='inspect'?(focus?'正对'+focus:'正对仪表'):focus?focus+'环视':'全台环视');
     for(const [tool,button] of closeViews)button?.setAttribute('aria-pressed',String(camera.instrument===tool));
     e['view-front'].setAttribute('aria-pressed',String(view==='front'));
     e['view-top'].setAttribute('aria-pressed',String(view==='top'));
@@ -136,7 +137,7 @@
       }
     }
     e['case-set'].value=solution.params.dataset;
-    if(overviewChoice){overviewChoice.disabled=!revealed;overviewChoice.textContent=revealed?'核对总览':'选择图签';}
+    if(overviewChoice){overviewChoice.disabled=!revealed&&selected===null;overviewChoice.textContent=revealed?'核对总览':selected===null?'选择图签':'清除图签选择';}
     if(e['case-select'].value!==selected)e['case-select'].value=selected??'';
     for(const kind of ['miss','block']){
       const weight=solution.params[kind+'Cost'];
@@ -162,11 +163,11 @@
     paintPanel();paintScene();return true;
   }
   function setCase(id){
-    // The existing selector returns to the already-revealed comparison
-    // without resetting a chosen dataset, prediction or current weights.
-    // It cannot open scores before the original reveal action.
+    // Clear only the selected physical card, keeping the teacher's prior
+    // prediction and conditions. Before reveal this is still just the
+    // unscored bench; the original reveal action alone opens the comparison.
     if(id===''){
-      if(!revealed||selected===null)return;
+      if(selected===null)return;
       stopPress();selected=null;paintPanel();paintScene();return;
     }
     if(id===selected||!allCases().some(c=>c.id===id))return;

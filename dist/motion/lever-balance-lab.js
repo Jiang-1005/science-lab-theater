@@ -194,6 +194,16 @@ function beginCamera(){
     getSelected:()=>activeLoad,getPosition:id=>solution.loads[id]?.position,
     getExactPosition:id=>solution.paramsExact.loads[id]?.position,
     onSelect:id=>{activeLoad=id;liveMsg='';},
+    onMassTap(id,kind){
+      // Edit the existing draft, never the applied load. The explicit
+      // Apply action and its exact decimal validation remain compulsory.
+      const field=fields[id+'Mass'];
+      if(!stage||document.hidden||view!=='orbit'||mode!=='orbit'||frameResized()||
+         !(solution.loads[id]?.mass>0)||!field||field.disabled)return;
+      if(id==='c')$('advanced').open=true;
+      field.scrollIntoView?.({block:'nearest',inline:'nearest'});
+      if(kind!=='touch')field.focus?.({preventScroll:true});
+    },
     onMove(id,x,originExact){
       if(dirty()||!stage||view!=='orbit'||mode!=='move')return false;
       const result=typeof originExact==='string'

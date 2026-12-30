@@ -12,7 +12,42 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  const cyl=(a,b,h,x,y,z,m,n,steps=48)=>put(new T.CylinderGeometry(a,b,h,steps),m,n,x,y,z);
  const left=-X,right=-doorHalf;
  function wallRun(a,b,y0,y1,m,n){const stop=Math.min(y1,wallH);return box(b-a,stop-y0,wall,(a+b)/2,(y0+stop)/2,Z-wall/2,m,n);}
- box(w,.10,d,0,-.055,0,palette.foot,'buried floor datum');
+ // A single flush, seamless pale mineral/resin teaching finish. The
+ // original courtyard now has the corresponding true geometric cut-out;
+ // this is the actual y=0 surface under the unchanged cabinet and feet,
+ // not a raised texture plane or an assertion of laboratory performance.
+ // Exact binary edges match the world courtyard cut after its rotation
+ // and Float32 batching. The narrow return lies beneath the original walls.
+ const floorW=Math.ceil((X-wall)*128)/64,floorD=Math.ceil((Z-wall)*128)/64,
+   texSize=256,channels=texSize*texSize*4,
+   pigment=new Uint8Array(channels),relief=new Uint8Array(channels);
+ function noise(x,y,s){
+   let q=Math.imul(x+257,374761393)^Math.imul(y+257,668265263)^Math.imul(s+109,2246822519);
+   q=Math.imul(q^(q>>>13),1274126177);return ((q^(q>>>16))>>>0)/4294967295;
+ }
+ function field(x,y,cells,s){
+   const px=x*cells/texSize,py=y*cells/texSize,i=Math.floor(px),j=Math.floor(py),
+     a=px-i,b=py-j,u=a*a*(3-2*a),v=b*b*(3-2*b),at=(i,j)=>noise(i%cells,j%cells,s);
+   return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;
+ }
+ for(let y=0;y<texSize;y++)for(let x=0;x<texSize;x++){
+   const i=(y*texSize+x)*4,f=field(x,y,32,1),g=field(x,y,64,2),grain=noise(x,y,3),
+     chip=Math.max(0,(g-.70)/.30),pore=Math.max(0,(.26-g)/.26),
+     shade=(f-.5)*9+(grain-.5)*5+chip*13-pore*11;
+   pigment[i]=Math.round(184+shade);pigment[i+1]=Math.round(199+shade*.88);pigment[i+2]=Math.round(191+shade*.84);pigment[i+3]=255;
+   const bump=Math.round(130+9*(f-.5)+7*(grain-.5)+12*chip-10*pore);
+   relief[i]=relief[i+1]=relief[i+2]=bump;relief[i+3]=255;
+ }
+ function floorTexture(data,color){
+   const t=new T.DataTexture(data,texSize,texSize,T.RGBAFormat,T.UnsignedByteType);
+   if(color)t.colorSpace=T.SRGBColorSpace;
+   t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(floorW/.82,floorD/.82);
+   t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t;
+ }
+ const floorFinish=new S({color:0xffffff,map:floorTexture(pigment,true),bumpMap:floorTexture(relief,false),
+   bumpScale:.0015,roughness:.79,metalness:0});
+ const indoorFloor=box(floorW,.16,floorD,0,-.08,0,floorFinish,'wet laboratory | continuous flush mineral finish');
+ indoorFloor.userData={flushFloor:true,virtualMaterialIllustration:true};
  // The back wall and the bridge carry their own cut-outs. Each light has a
  // solid glass edge, two glazing stops and a deep reveal on both approaches.
  const enamel=M(0x315b62,.34,.16), bronze=M(0xba8750,.36,.53),

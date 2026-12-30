@@ -8,6 +8,7 @@ const labels={primary:'小学',middle:'初中',high:'高中'};
 const catalog=window.SciencePlazaCatalog, index=window.ScienceWalkCatalog;
 class HeldWalkKeys {
  #owners=new Map();
+ get size(){return this.#owners.size;}
  add(key,owner='keyboard'){
   const owners=this.#owners.get(key)||new Set();owners.add(owner);this.#owners.set(key,owners);
  }
@@ -1807,8 +1808,8 @@ function recordLensModel(r,authority){const t=lensRecordLease,s=forceReadSurface
  r.lensRecords=Object.freeze([...rows,row]);r.controls.setRecordStatus(true,r.lensRecords,t.authority);return {ok:true,message:'已记录一组模型计算示意。'};}
 function lensScreenView(r,state=r?.session?.getState()){
  if(r?.stationId!=='physics-lens'||r!==physicalRoom||!closeToBench()||r.controls?.element.hidden!==false||
-    !state?.light||!state.receiver?.exactPlane||roomTransit||path.length||busy()||document.hidden||
-    $('destinations').open||!dayCanvasWitness(renderer))return null;
+    !state?.light||!(state.receiver?.exactPlane||['near-image-plane','out-of-focus'].includes(state.receiver?.status))||roomTransit||path.length||busy()||document.hidden||
+    $('destinations').open||!dayCanvasWitness(renderer)||(!state.receiver.exactPlane&&!lensRecordCanvasVisible()))return null;
  const v=root.getBoundingClientRect(),dock=r.controls.element.getBoundingClientRect?.(),
    bar=document.querySelector?.('.topbar')?.getBoundingClientRect?.(),vv=window.visualViewport;
  if(![v?.left,v?.top,v?.width,v?.height,dock?.top,dock?.height,bar?.bottom].every(Number.isFinite)||dock.height<=0||
@@ -2326,6 +2327,78 @@ function massStop(reason='return'){
  const ticket=massTicket,ok=massPhysicalSlots?.close(ticket,reason)===true;
  if(massTicket===ticket)massTicket=null;
  keys.clear();last=null;return ok;
+}
+// Retain a teacher's explicit, visible topbar request through the existing
+// mass-slot handback only. Never start a route through the active balance.
+function massTopbarAfterReturn(event,kind){
+ const button=kind==='finder'?'open-directory':kind==='reset'?'reset':null,trigger=event.currentTarget,
+   adapter=massAdapter,visit=adapter?.visit,ticket=massTicket,owner=moleculeHall,room=physicalRoom,q=massScope(),header=document.querySelector('.topbar');
+ if(!button||trigger!==$(button)||!trigger.isConnected||trigger.hidden||trigger.disabled||!header?.contains(trigger)||header.hidden||header.getAttribute('inert')!==null||
+    !ticket||!visit?.active||!visit.actual()||!massPhysicalSlots?.current(ticket)||!owner||room!==owner.station||!q.inRoom||!q.atBench||
+    q.hidden||!q.focused||q.traveling||q.busy||q.moving||q.drag||q.screenDrag||q.inspection)return false;
+ const display=renderer,world=scene,eye=camera,seat={...pos},az=yaw,el=pitch,selection=hall,surface=forceReadSurface(display),door=room.door,
+   table=owner.table,model=owner.model,oldState=owner.state(),oldRows=owner.records(),settings=visit.settings,rows=visit.rows;
+ if(!surface)return false;
+ const perform=()=>{if(kind==='finder')openHall(selection,trigger);else{reset();root.focus({preventScroll:true});}};
+ // Preserve the exact existing first action, including its own retirement.
+ perform();
+ if(adapter!==massAdapter||visit.active||massTicket||!massHandback||physicalRoom!==room)return true;
+ // One temporary observational witness only for this navigation handback,
+ // not the existing molecule scientific/read/record gate. At least one
+ // genuinely submitted visible body per physical model and the real scene
+ // completion must occur in the same ordinary renderer/camera/frame.
+ const apps=owner.apps,bodySeen=new Set(),hooks=[];
+ let cancelled=false,sceneDraws=0,wrongDraw=false,restored=false;
+ const restoreHooks=()=>{
+   if(restored)return;restored=true;
+   for(const {o,prior,hook} of hooks){
+     if(o.onAfterRender!==hook){cancelled=true;continue;}
+     if(prior)Object.defineProperty(o,'onAfterRender',prior);else delete o.onAfterRender;
+   }
+ };
+ function observe(o,seen){
+   const prior=Object.getOwnPropertyDescriptor(o,'onAfterRender'),before=o.onAfterRender;
+   const hook=function(...args){before?.apply(this,args);seen(this,...args);};
+   o.onAfterRender=hook;if(o.onAfterRender!==hook)throw Error('observation hook unavailable');hooks.push({o,prior,hook});
+ }
+ try{
+   if(apps.length!==2||apps.some(app=>!app.bodies?.length)||new Set(apps.flatMap(app=>app.bodies)).size!==apps[0].bodies.length+apps[1].bodies.length)return true;
+   apps.forEach((app,side)=>app.bodies.forEach(o=>observe(o,(self,d,origin,cam,g,m)=>{
+     if(self!==o||d!==display||origin!==world||cam!==eye||d.info?.render?.frame!==surface.frame+1){wrongDraw=true;return;}
+     if(o.geometry===g&&[].concat(o.material??[]).includes(m)&&m.visible!==false&&m.colorWrite!==false&&worldVisible(o)&&world.getObjectById(o.id)===o)bodySeen.add(side);
+   })));
+   observe(world,(self,d,origin,cam)=>{
+     if(self!==world||d!==display||origin!==world||cam!==eye||d.info?.render?.frame!==surface.frame+1){wrongDraw=true;return;}
+     sceneDraws++;
+   });
+ }catch(_){restoreHooks();return true;}
+ const inputs=['pointerdown','keydown','click','wheel','input','change','visibilitychange'],destinations=$('destinations');
+ let released=false;
+ const release=()=>{
+   if(released)return;released=true;
+   for(const type of inputs)document.removeEventListener(type,cancel,true);
+   destinations.removeEventListener('toggle',cancel);
+   for(const type of ['blur','pagehide','resize'])removeEventListener(type,cancel);
+   restoreHooks();
+ };
+ const cancel=e=>{if(e!==event){cancelled=true;release();}};
+ for(const type of inputs)document.addEventListener(type,cancel,true);
+ destinations.addEventListener('toggle',cancel);
+ for(const type of ['blur','pagehide','resize'])addEventListener(type,cancel);
+ requestAnimationFrame(()=>{
+   release();
+   const actual=forceReadSurface(display),here=massScope();
+   if(cancelled||wrongDraw||sceneDraws!==1||bodySeen.size!==2||adapter!==massAdapter||visit.active||massBlocked()||owner!==moleculeHall||room!==owner.station||physicalRoom!==room||room.door!==door||owner.table!==table||owner.model!==model||
+      display!==renderer||world!==scene||eye!==camera||!actual||actual.gl!==surface.gl||actual.layout!==surface.layout||actual.frame!==surface.frame+1||
+      !here.inRoom||!here.atBench||here.hidden||!here.focused||here.traveling||here.busy||here.moving||here.drag||here.screenDrag||here.inspection||
+      pos.x!==seat.x||pos.z!==seat.z||yaw!==az||pitch!==el||hall!==selection||document.activeElement!==root||
+      trigger!==$(button)||!trigger.isConnected||trigger.hidden||trigger.disabled||!header.contains(trigger)||header.hidden||header.getAttribute('inert')!==null||
+      owner.state()!==oldState||owner.records()!==oldRows||visit.settings!==settings||visit.rows!==rows)return;
+   const old=moleculeReceipt(room,false);
+   if(!old||old.eye!==eye||old.s!==oldState||old.surface.frame!==actual.frame||old.surface.gl!==actual.gl||old.surface.layout!==actual.layout)return;
+   perform();
+ });
+ return true;
 }
 function massDispose(){
  massStop('dispose');massAdapter?.destroy();massAdapter=null;massPhysicalSlots=null;massHandback=false;
@@ -3372,7 +3445,7 @@ function currentFrontLift(r,e){
 function frontLiftPlan(e,r=physicalRoom){
  if(r?.labName!=='冷锋与抬升')return null;
  const d=currentFrontLift(r,e);
- if(!d||d.state!==r.session.getState())return null;
+ if(!d||d.state!==r.session.getState()||r.controls?.liftInputsApplied?.()===false)return null;
  const args={camera:d.view,rect:d.rect.v,scene:d.origin,x:e.clientX,y:e.clientY};
  const p=r.stage.planLift(d.state,args);
  if(p)return {...p,kind:'frontLift',draw:d,at:e.timeStamp,type:e.pointerType};
@@ -3413,7 +3486,7 @@ function commitFrontLift(g,e,up){
     e.pointerType!==g.plan.type||!(Number.isFinite(e.timeStamp)&&e.timeStamp>=g.plan.at)||
     !root.hasPointerCapture?.(g.id))return;
  const r=g.station,d=currentFrontLift(r,e),a=g.plan.draw;
- if(!d||d.near!==a.near||d.view.isPerspectiveCamera!==true||d.rect.key!==a.rect.key||d.gl!==a.gl||
+ if(r.controls?.liftInputsApplied?.()===false||!d||d.near!==a.near||d.view.isPerspectiveCamera!==true||d.rect.key!==a.rect.key||d.gl!==a.gl||
     !d.world.equals(a.world)||!d.lens.equals(a.lens)||r.session.getState()!==g.live){
    clearScreenDrag();return;
  }
@@ -5283,9 +5356,9 @@ function opticalRetireHost(){
 }
 function installOpticalRoomControls(r){
  if(!opticalHall||r!==opticalHall.room||!r.controls)return false;
- if(!opticalHall.button){const button=document.createElement('button');button.type='button';button.className='optical-hall-entry';button.textContent='光路工坊';button.setAttribute('aria-label','在同一物理台切换到光路工坊');button.addEventListener('click',()=>requestOpticalMode('workbench'));r.controls.element.append(button);opticalHall.button=button;
+ if(!opticalHall.button){const button=document.createElement('button');button.type='button';button.className='optical-hall-entry';button.textContent='光路工坊';button.setAttribute('aria-label','在同一物理台切换到光路工坊');button.addEventListener('click',()=>requestOpticalMode('workbench'));(r.controls.toolsHost??r.controls.element).append(button);opticalHall.button=button;
   const work=opticalHall.lab.mountControls($('live-bench-anchor'),requestOpticalMode,()=>opticalFrameInput());
-  if(opticalHall.slit){const slit=document.createElement('button');slit.type='button';slit.className='optical-hall-entry';slit.textContent='双缝干涉';slit.setAttribute('aria-label','在同一物理台切换到双缝干涉');slit.addEventListener('click',()=>requestOpticalMode('slit'));r.controls.element.append(slit);
+  if(opticalHall.slit){const slit=document.createElement('button');slit.type='button';slit.className='optical-hall-entry';slit.textContent='双缝干涉';slit.setAttribute('aria-label','在同一物理台切换到双缝干涉');slit.addEventListener('click',()=>requestOpticalMode('slit'));(r.controls.toolsHost??r.controls.element).append(slit);
    const row=work?.element?.querySelector('.optical-hall-row');if(row){const b=document.createElement('button');b.type='button';b.textContent='双缝干涉';b.addEventListener('click',()=>requestOpticalMode('slit'));row.append(b);}}
  }
  return true;
@@ -7108,21 +7181,39 @@ function* finderJourneyProof(target,cache){
    let egress=cache?.egress;
    if(!egress){
      const from=physicalRoom,start={...pos};
-     let exit=[],end=start,proved=true;
+     let exit=[],end=start,proved=true,via=null;
      if(from&&!finderClearOfRoom(from,start)){
        const goal=from.door.toWorld(0,(from.door.releaseZ||5)+.9);
        exit=window.ScienceWalkRoutes.route(start,goal,from.door.rects,campus.bounds);
        yield;
        end=exit?.length&&(yield* finderRouteProof(start,exit,from.door.rects));
        proved=!!end&&finderClearOfRoom(from,end);
+       // A grid snap at the cart bench can put the first waypoint across a rail.
+       // Reuse the mounted cart-to-prism aisle without activating the prism.
+       if(!proved&&from===physicsCollisionHall?.station){
+         const prism=roomMap.get('physics');
+         const link=prism&&from.otherStation===prism&&from.door===prism.door&&finderInstalled(prism)&&
+           physicsCollisionHall.connected(from,prism)&&planGeoSwitch(prism,true,true)?.next;
+         if(link?.length){
+           yield;
+           const tail=window.ScienceWalkRoutes.route(link.at(-1),goal,from.door.rects,campus.bounds);
+           yield;
+           if(tail?.length){
+             exit=[...link,...tail];
+             end=yield* finderRouteProof(start,exit,from.door.rects);
+             proved=!!end&&finderClearOfRoom(from,end);
+             if(proved)via={prism,hull:from.door.rects};
+           }
+         }
+       }
      }
-     egress={from,start,exit,end,proved};
+     egress={from,start,exit,end,proved,via};
      if(cache)cache.egress=egress;
    }
-   const {from,start,exit,end,proved}=egress;
+   const {from,start,exit,end,proved,via}=egress;
    const outer=proved&&(outdoor?(target.outdoorThermal?(yield* finderThermalExteriorProof(target,end)):(yield* finderCrystalExteriorProof(target,end))):(yield* finderExteriorProof({portal},end)));
    const entrance=!outdoor&&outer&&(yield* finderEntryProof(target,outer.end));
-   plan=outdoor?(outer?{from,start,exit,outer}:null):entrance?{from,start,portal,exit,outer,entrance}:null;
+   plan=outdoor?(outer?{from,start,exit,via,outer}:null):entrance?{from,start,portal,exit,via,outer,entrance}:null;
    cache?.set(cacheKey,plan);
  }
  if(!plan||!outdoor&&!(yield* finderPeerProof(target,plan.entrance.end)))return null;
@@ -7946,6 +8037,7 @@ function scheduleFinderPreview(rows){
 }
 function requestScienceFinderWalk(item,trigger,standalone){
  if(!directory.open||lab.open||!trigger.isConnected||!$('entries').contains(trigger))return;
+ condensationHall?.cancelDirectoryResume();
  if(item===flowerFinderItem&&(trigger.hidden||trigger.disabled||trigger.dataset.scienceFinder!==item.id||
     !flowerFinderSearch(hall,Number($('grade').value),$('query').value)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))){
    const p=trigger.parentElement;if(p&&!trigger.hidden){trigger.remove();p.append(element('small','当前无法前往'));}
@@ -8106,7 +8198,7 @@ function openHall(id,trigger){
  if(directory.open||lab.open)return;
  captureOpticalFinder();
  if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);
- condensationHall?.suspend();inductionHall?.deactivate();
+ condensationHall?.openDirectory();inductionHall?.deactivate();
  if(slitOwns(physicalRoom)){opticalRetireHost();opticalHall.slit.end({restoreControls:true});opticalPrismReceipt=null;}
  // An explicitly opened finder on the way consumes the pending entry menu.
  // Its retained ordinary walking route can resume without a second modal.
@@ -8120,6 +8212,7 @@ function openHall(id,trigger){
 const cleanPath=path=>path.replace(/\/+$/,'').replace(/\/index(?:\.html)?$/,'').replace(/\.html$/,'')||'/';
 function sameLab(a,b){return a.origin===b.origin&&cleanPath(a.pathname)===cleanPath(b.pathname)&&a.search===b.search;}
 function openLab(item,trigger){
+ condensationHall?.cancelDirectoryResume();
  cancelOpticalFinder();retireSlitFinder();
  if(leftPorcelainInputOwned()){leftPorcelainStop('independent-lesson');return;}
  const href=index?.urlFor(item);if(!href)return;
@@ -8164,8 +8257,17 @@ function openLab(item,trigger){
  }
  if(!lab.open)lab.showModal();$('back-lab').focus({preventScroll:true});
 }
-$('close-directory').onclick=()=>directory.close();
-directory.addEventListener('close',()=>{if(directory.open)return;opticalFinderMenu=null;retireFinderPreview();queryComposing=false;setClearQueryOffer(null);if(!lab.open)(prevFocus?.isConnected&&!prevFocus.hidden?prevFocus:root).focus({preventScroll:true});});
+function cancelDirectoryBrowse(){
+ const resume=condensationHall?.markDirectoryCancel();directory.close();
+ if(resume&&!directory.open)condensationHall?.closeDirectoryCancel();
+}
+$('close-directory').onclick=cancelDirectoryBrowse;
+// Only an actual cancel may resume the experiment. Native actions and
+// independent lessons revoke this ticket, even when their selection fails.
+directory.addEventListener('cancel',e=>{if(!e.defaultPrevented&&directory.open&&!lab.open&&condensationHall?.markDirectoryCancel()){
+ e.preventDefault();directory.close();if(!directory.open)condensationHall.closeDirectoryCancel();
+}});
+directory.addEventListener('close',()=>{if(directory.open)return;condensationHall?.directoryDismissed();opticalFinderMenu=null;retireFinderPreview();queryComposing=false;setClearQueryOffer(null);if(!lab.open)(prevFocus?.isConnected&&!prevFocus.hidden?prevFocus:root).focus({preventScroll:true});});
 function finderEarthDocument(candidate){
  if(!lab.open||candidate!==frame||candidate?.dataset.lab!=='earth-rotation')return null;
  try{
@@ -8225,8 +8327,76 @@ if(clearQuery)clearQuery.onclick=()=>{
     offer.query!==q.value||offer.grade!==$('grade').value||offer.hall!==hall||offer.hall!==$('subject').value)return;
  q.value='';q.focus({preventScroll:true});refreshMenu();
 };
+// Complete the teacher's explicit topbar intent only after the heart's own
+// ordinary-scene handback, without routing through the close-up or its receipt.
+function circulationTopbarAfterReturn(event,kind){
+ const owner=biologyCirculation,trigger=event.currentTarget,button=kind==='finder'?'open-directory':kind==='reset'?'reset':null;
+ if(!button||trigger!==$(button)||!trigger.isConnected||trigger.hidden||trigger.disabled||
+    !owner?.active()||!owner.runtime.current()||!owner.healthy()||physicalRoom!==owner.station||!closeToBench()||
+    busy()||$('destinations').open||roomTransit||path.length||drag||screenDrag||inspectionRoom||
+    document.hidden||document.visibilityState==='hidden'||document.hasFocus?.()===false)return false;
+ const display=renderer,world=scene,eye=camera,room=physicalRoom,seat={...pos},az=yaw,el=pitch,selection=hall,
+   surface=sensorSurface(display),previous=owner.runtime.snapshot.state;
+ if(!surface)return false;
+ if(!owner.depart())return true;
+ let cancelled=false;
+ const cancel=e=>{if(e!==event)cancelled=true;};
+ const inputs=['pointerdown','keydown','click','wheel','input','change','visibilitychange'];
+ for(const type of inputs)document.addEventListener(type,cancel,true);
+ const destinations=$('destinations');destinations.addEventListener('toggle',cancel);
+ for(const type of ['blur','pagehide','resize'])addEventListener(type,cancel);
+ requestAnimationFrame(()=>{
+   for(const type of inputs)document.removeEventListener(type,cancel,true);
+   destinations.removeEventListener('toggle',cancel);
+   for(const type of ['blur','pagehide','resize'])removeEventListener(type,cancel);
+   const actual=sensorSurface(display);
+   if(cancelled||owner!==biologyCirculation||owner.active()||owner.blocks()||!owner.healthy()||!owner.runtime.current()||
+      display!==renderer||world!==scene||eye!==camera||!actual||actual.gl!==surface.gl||actual.layout!==surface.layout||actual.frame!==surface.frame+1||
+      physicalRoom!==room||room!==owner.station||!closeToBench()||pos.x!==seat.x||pos.z!==seat.z||yaw!==az||pitch!==el||
+      hall!==selection||busy()||destinations.open||roomTransit||path.length||drag||screenDrag||inspectionRoom||
+      document.hidden||document.visibilityState==='hidden'||document.hasFocus?.()===false||document.activeElement!==root||
+      trigger!==$(button)||!trigger.isConnected||trigger.hidden||trigger.disabled)return;
+   const next=owner.runtime.snapshot.state;
+   if(next.q!==previous.q||next.start!==previous.start||next.draft!==previous.draft||next.play.progress!==previous.play.progress||next.play.running)return;
+   if(kind==='finder')openHall(selection,trigger);
+   else{reset();root.focus({preventScroll:true});}
+ });
+ return true;
+}
 // The general finder resumes its current scope, unlike an explicit hall entry.
-$('open-directory').onclick=e=>openHall(hall,e.currentTarget);
+$('open-directory').onclick=e=>{
+ if(circulationTopbarAfterReturn(e,'finder'))return;
+ if(massTopbarAfterReturn(e,'finder'))return;
+ const trigger=e.currentTarget,owner=physicsCollisionHall;
+ // A teacher explicitly asking for the next lesson while the real
+ // collision close-up is on-screen should not have to repeat the click.
+ // Retain its existing fresh ordinary handback, never open through it.
+ if(!owner?.near||!owner.image||physicalRoom!==owner.station||busy()||
+    $('destinations').open||roomTransit||path.length||drag||screenDrag||inspectionRoom||
+    document.hidden||document.visibilityState==='hidden'||document.hasFocus?.()===false){openHall(hall,trigger);return;}
+ const selection=hall,display=renderer,world=scene,eye=camera,frame=display?.info?.render?.frame;
+ if(!Number.isFinite(frame)){openHall(selection,trigger);return;}
+ if(!owner.leave())return;
+ const room=physicalRoom,seat={...pos},az=yaw,el=pitch;
+ let cancelled=false;
+ const cancel=event=>{if(event!==e)cancelled=true;};
+ const inputs=['pointerdown','keydown','click','visibilitychange'];
+ for(const type of inputs)document.addEventListener(type,cancel,true);
+ const destinations=$('destinations');destinations.addEventListener('toggle',cancel);
+ addEventListener('blur',cancel);addEventListener('pagehide',cancel);
+ requestAnimationFrame(()=>{
+   for(const type of inputs)document.removeEventListener(type,cancel,true);
+   destinations.removeEventListener('toggle',cancel);
+   removeEventListener('blur',cancel);removeEventListener('pagehide',cancel);
+   if(cancelled||owner!==physicsCollisionHall||owner.blocksCanvas()||
+      display!==renderer||world!==scene||eye!==camera||display.info?.render?.frame!==frame+1||
+      physicalRoom!==room||room!==owner.station||pos.x!==seat.x||pos.z!==seat.z||yaw!==az||pitch!==el||
+      hall!==selection||busy()||$('destinations').open||roomTransit||path.length||drag||screenDrag||inspectionRoom||
+      document.hidden||document.visibilityState==='hidden'||document.hasFocus?.()===false||document.activeElement!==root||
+      trigger!==$('open-directory')||!trigger.isConnected||trigger.hidden||trigger.disabled)return;
+   openHall(selection,trigger);
+ });
+};
 $('destinations').addEventListener('focusout',e=>{
  const menu=e.currentTarget;
  // A null target can precede a real pointer click, not a Tab exit.
@@ -8252,10 +8422,69 @@ function reset(){
  yaw=Math.atan2(pos.x-look.x,pos.z-look.z);pitch=-.025;keys.clear();path=[];destination=null;if(routeMark)routeMark.visible=false;near=null;
  $('place').textContent='科学广场 · 南入口';
 }
-$('reset').onclick=()=>{reset();root.focus({preventScroll:true});};
+$('reset').onclick=e=>{if(circulationTopbarAfterReturn(e,'reset')||massTopbarAfterReturn(e,'reset'))return;reset();root.focus({preventScroll:true});};
 const motion=window.ScienceWalkMotion, greenhouseArrivalFov=86;
 const actionKeys=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','shift','e','home']);
-function plan(goal,portal=null){
+// A deliberate destination-menu choice may leave an ordinary base bench
+// through its real doorway, then walk only as far as the other hall's door.
+// The finder retains its independent experiment-entry authority.
+function hallDoorTripScope(t){
+ const p=t.portal;
+ return !!(renderer&&scene&&campus&&t.renderer===renderer&&t.scene===scene&&t.campus===campus&&t.outer===campus.colliders&&t.bounds===campus.bounds&&
+  t.gl&&t.gl===stirCanvasContext(renderer)&&campus.portals.includes(p)&&p.accessible!==false&&p.enabled!==false&&p.disabled!==true&&
+  !document.hidden&&document.hasFocus?.()!==false&&document.activeElement===root&&!busy()&&!$('destinations').open&&!drag&&!screenDrag&&!inspectionRoom&&
+  !['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'].some(k=>keys.has(k))&&
+  !biologyCirculation?.blocks()&&!moonHall?.blocks()&&!physicsCollisionHall?.blocksCanvas()&&!circuitCompare?.active&&
+  !microscopeNear?.blocksCanvas(physicalRoom)&&!microscopeInspection?.blocks()&&!leftPorcelainInputOwned()&&!massBlocked()&&
+  !crystalArea?.claimed()&&!thermalArea?.claimed()&&!seedActive()&&!stirViewActive()&&!opticalOwns(physicalRoom)&&!slitOwns(physicalRoom)&&
+  !condensationHall?.pendingInput()&&!physicsSoundHall?.blocksCanvas()&&!physicsInclineHall?.blocksCanvas()&&
+  !physicsPendulumHall?.blocksCanvas()&&!physicsAccelerationHall?.blocksCanvas()&&!transformerDisplay?.blocks&&!inductionHall?.blocks&&
+  !physicsBuoyancy?.near&&!physicsBuoyancy?.holding&&!physicsBuoyancy?.image&&!biologyLeaf?.near&&!biologyLeaf?.holding&&!biologyLeaf?.image&&
+  !biologyCell?.near&&!biologyCell?.holding&&!biologyCell?.image&&!circuitInspect&&!opticalNearDraw&&!slitOnCanvas&&
+  !opticalBenchImageOnCanvas&&!titrationImageOnCanvas&&!fractionOnCanvas&&!circleOnCanvas&&!cubeNearOnCanvas&&!galvanicNearOnCanvas&&
+  !moleculeNearOnCanvas&&!cupPaperOnCanvas&&!filterImageOnCanvas&&!dayImageOnCanvas&&!seedSpatialImageOnCanvas&&
+  (t.phase==='exit'?physicalRoom===t.room&&roomMap.get(t.fromId)===t.room&&t.room.door===t.door&&t.door.rects===t.hull&&!t.room.earthTrip:!physicalRoom));
+}
+function setHallDoorLeg(route,t,phase){
+ if(!route.length)return false;
+ const end=route.at(-1);path=route.slice();
+ Object.defineProperty(path,'hallDoorTrip',{value:{...t,phase,goal:{...end}},configurable:true});
+ roomTransit=phase==='exit';destination=phase==='outside'?t.portal:null;
+ routeMark.position.x=end.x;routeMark.position.z=end.z;routeMark.visible=true;return true;
+}
+function beginHallDoorTrip(portal){
+ const room=physicalRoom,from=[...roomMap].find(([,r])=>r===room);
+ if(!from||portal.id===from[0]||roomTransit||path.length||!inRoom()||!closeToBench()||!finderInstalled(room))return false;
+ const t={phase:'exit',room,door:room.door,hull:room.door.rects,fromId:from[0],portal,renderer,scene,campus,gl:stirCanvasContext(renderer),outer:campus.colliders,bounds:campus.bounds};
+ if(!hallDoorTripScope(t))return false;
+ const goal=t.door.toWorld(0,(t.door.releaseZ||5)+.9),exit=window.ScienceWalkRoutes.route(pos,goal,t.hull,t.bounds);
+ const end=exit.length&&finderRouteCheck(pos,exit,t.hull);
+ if(!end||!finderClearOfRoom(room,end)||!finderExteriorPlan({portal},end)?.route.length)return false;
+ // A new proved destination supersedes a queued experiment arrival, even
+ // if the teacher immediately stops walking before that old callback runs.
+ mathFinderArrival=cellPlazaArrival=reliabilityPlazaArrival=condensationPlazaArrival=null;
+ deactivateRoom(false);stopRoute();
+ if(!hallDoorTripScope(t)||!finderRouteCheck(pos,exit,t.hull))return false;
+ return setHallDoorLeg(exit,t,'exit');
+}
+function finishHallDoorTrip(t){
+ roomTransit=false;destination=null;
+ if(!hallDoorTripScope(t)||!finderSamePoint(pos,t.goal))return false;
+ if(t.phase==='exit'){
+   if(!finderClearOfRoom(t.room,pos))return false;
+   deactivateRoom(true);
+   const outside={...t,phase:'outside'};
+   if(!hallDoorTripScope(outside))return false;
+   const next=finderExteriorPlan({portal:t.portal},pos);
+   return !!next&&setHallDoorLeg(next.route,outside,'outside');
+ }
+ if(motion.portalAt(pos,campus.portals,2.05)!==t.portal)return false;
+ destination=t.portal;yaw=Math.atan2(pos.x-destination.doorX,pos.z-destination.doorZ);pitch=destination.id==='biology'?.24:0;
+ return true;
+}
+function cancelHallDoorTrip(){if(path.hallDoorTrip)cancelTravel();}
+for(const type of ['pointerdown','keydown','wheel','blur','pagehide'])addEventListener(type,cancelHallDoorTrip,true);
+function plan(goal,portal=null,explicitDestination=false){
  if(biologyCirculation?.blocks()){biologyCirculation.depart();return;}
  if(physicsCollisionHall?.blocksCanvas()){physicsCollisionHall.leave();return;}
  if(microscopeNear?.blocksCanvas(physicalRoom)){microscopeNear.park('travel');return;}
@@ -8265,14 +8494,14 @@ function plan(goal,portal=null){
  if(crystalArea?.claimed()){crystalArea.back();return;}
  if(thermalArea?.claimed()){thermalArea.back();return;}
  if(slitOwns(physicalRoom)){opticalRetireHost();opticalHall.slit.end({restoreControls:true});opticalPrismReceipt=null;}
- if(path.finderJourney)cancelTravel();
+ if(path.finderJourney||path.hallDoorTrip)cancelTravel();
  cancelSeedView();endBenchInspection();cancelHeatInspection();cancelForceInspection();
  if(screenDrag)return;
  if(!renderer||!campus||!window.ScienceWalkRoutes)return;
  if(physicalRoom&&physicalRoom.door.toLocal(pos).z<=(physicalRoom.door.releaseZ||4.05)){
    // Don't reinstate the solid exterior routing footprint while the camera
    // capsule still touches the physical door or lies behind its facade.
-   if(portal)physicalRoom.exitGuidance=true;
+   if(portal){if(explicitDestination&&beginHallDoorTrip(portal))return;physicalRoom.exitGuidance=true;}
    else if(goal&&Math.hypot(goal.x-pos.x,goal.z-pos.z)<5){
      cancelStir('floor-route');
      roomTransit=false;path=[{x:goal.x,z:goal.z}];destination=null;
@@ -8493,6 +8722,7 @@ addEventListener('pagehide',()=>{cupHeightPageActive=false;cupHeightCancel();});
 addEventListener('pageshow',()=>{cupHeightPageActive=true;});
 canvas.addEventListener('webglcontextlost',retireHeatEnds);
 canvas.addEventListener('webglcontextlost',reliabilityFinderCancel);
+canvas.addEventListener('webglcontextlost',()=>condensationHall?.cancelDirectoryResume());
 canvas.addEventListener('webglcontextlost',()=>{if(physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);});
 canvas.addEventListener('webglcontextlost',()=>{if(microscopeNear?.owns(physicalRoom))microscopeNear.park('contextlost');stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('contextlost');circuitCompare?.close('画布失效');leftPorcelainStop('contextlost');massStop('contextlost');});
 addEventListener('blur',()=>circuitCompare?.close('窗口失焦'));
@@ -9483,7 +9713,7 @@ function resize(){
  stopPrismScreen();stopMicroscopeTraverse();microscopeInspection?.park('resize');
  circuitCompare?.close("窗口尺寸变化，返回原台");
  cancelOpticalFinder();
- thermalArea?.cancelFinder();condensationHall?.cancelFinder();
+ thermalArea?.cancelFinder();condensationHall?.cancelDirectoryResume();condensationHall?.cancelFinder();
  retireSlitFinder();
  crystalArea?.cancelFinder();
  if(lensRecordHost||physicalRoom?.stationId==='physics-lens')retireLensRecord(physicalRoom);
@@ -9807,6 +10037,7 @@ function simulate(t){
          r.stage.updateVisibility(camera);
        }
      }else if(r.lensLooking||r.prismLooking||r.frontLooking){
+       if(r.lensLooking&&inspectionDirty)positionBenchControls();
        const view=r.lensLooking?lensScreenView(r):r.prismLooking?prismReceiverView(r):frontRulerView(r,r.session.getState(),r.frontSectionLooking===true),display=renderer,origin=scene,
          gl=dayCanvasWitness(display),lastDraw=r.opticalScreenDraw;
        if(view&&gl&&(r.prismLooking||r.frontLooking||r.stage?.drawScreenObservation)){
@@ -9814,19 +10045,26 @@ function simulate(t){
          if(!inspectionDirty&&lastDraw?.gl===gl&&lastDraw?.origin===origin&&
             lastDraw.world.equals(view.matrixWorld)&&lastDraw.lens.equals(view.projectionMatrix)&&
             (!prism||r.stage.validDetectorPresentation?.(lastDraw.prismProof,display,origin,view,prismSurface))){
+          if(r.lensLooking&&!r.session.getState().receiver.exactPlane&&
+             !r.stage.validSoftScreen?.(r.session.getState(),display,origin,view))return endBenchInspection();
           if(r.frontLooking&&r.frontSwitchPresented!==frontNearPresented(r))refreshFrontRuler(r);
           return;
          }
          const before=display.info?.render?.frame,
           liftDraw=r.frontLooking&&typeof frontLiftFrame==='function'?frontLiftFrame(r,view,true,display,origin):null;
          try{
-           let prismProof=null;
-           if(r.lensLooking)r.stage.drawScreenObservation(()=>display.render(origin,view));
+           let prismProof=null,lensPresented=true;
+           if(r.lensLooking){
+             const subject=r.session.getState(),result=r.stage.drawScreenObservation(()=>display.render(origin,view),
+               {renderer:display,scene:origin,camera:view,surface:()=>forceReadSurface(display)});
+             lensPresented=inspectionRoom===r&&r.lensLooking&&subject===r.session.getState()&&
+               (subject.receiver.exactPlane?result!==false:result===true);
+           }
            else if(prism)prismProof=r.stage.drawDetectorPresented?.(display,origin,view,prismSurface);
            else display.render(origin,view);
            const prismPresented=!prism||inspectionRoom===r&&r.prismLooking===true&&
              r.stage.validDetectorPresentation?.(prismProof,display,origin,view,forceReadSurface(display));
-           if(dayDrawCommitted(display,origin,gl,before)&&prismPresented){
+           if(dayDrawCommitted(display,origin,gl,before)&&prismPresented&&lensPresented){
              opticalBenchImageOnCanvas=true;inspectionDirty=false;
              r.opticalScreenDraw={origin,gl,world:view.matrixWorld.clone(),lens:view.projectionMatrix.clone(),...(prism?{prismProof}:{})};
              if(liftDraw){presentFrontLift(liftDraw);refreshFrontRuler(r);}return;
@@ -9886,8 +10124,12 @@ function simulate(t){
    }
    endBenchInspection();
  }
+ if(path.hallDoorTrip&&!hallDoorTripScope(path.hallDoorTrip))cancelTravel();
  const requested=path.finderJourney?.journey;
+ const relay=path.finderJourney?.phase==='exit'&&requested?.via;
  if(requested&&(!sharedChemTargetMounted(requested.base)||!sharedChemTargetMounted(requested.station)||
+   relay&&(physicalRoom!==requested.from||physicalRoom?.door.rects!==relay.hull||
+     relay.prism!==roomMap.get('physics')||!physicsCollisionHall?.healthy(physicalRoom,relay.prism))||
    requested.itemId===flowerFinderItem.id&&(!finderFlowerMounted(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
    requested.itemId==='circulation'&&(!biologyCirculation?.target(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
    requested.itemId==='moon-phase'&&(!moonHall?.target(requested)||document.hidden||document.hasFocus?.()===false||!stirCanvasContext(renderer))||
@@ -10042,14 +10284,15 @@ function simulate(t){
      // The two local reliability seats retain the exact old camera point.
      // Consume the last centimetres through the real collision step, not
      // the generic early waypoint tolerance or a positional teleport.
-     if(d<(weakLeg||inclineLeg||reliabilityLeg&&path.length===1?1e-7:.06)){path.shift();continue;}
+     const doorLeg=path.hallDoorTrip;
+     if(d<(doorLeg||weakLeg||inclineLeg||reliabilityLeg&&path.length===1?1e-7:.06)){path.shift();continue;}
      const allowance=Math.min(d,budget),portion=allowance/d;
      const aimStir=!!stirStation&&activeTrip?.to===stirStation&&activeTrip.route===path&&path.length<=2&&
        stirShortViewport()&&!optionallyReduced.matches;
      const want=Math.atan2(-vx,-vz);if(!aimStir&&!optionallyReduced.matches)yaw+=Math.atan2(Math.sin(want-yaw),Math.cos(want-yaw))*Math.min(1,dt*3.6);
      const move=motion.step(pos,{dx:vx*portion,dz:vz*portion},motionColliders(),campus.bounds,playerRadius);
-     if((weakLeg||inclineLeg||reliabilityLeg)&&Math.hypot(move.x-(pos.x+vx*portion),move.z-(pos.z+vz*portion))>1e-6){pos=move;cancelTravel();break;}
-     if((weakLeg||inclineLeg||reliabilityLeg&&path.length===1)&&Math.hypot(move.x-next.x,move.z-next.z)<1e-7){pos=move;path.shift();budget-=allowance;continue;}
+     if((doorLeg||weakLeg||inclineLeg||reliabilityLeg)&&Math.hypot(move.x-(pos.x+vx*portion),move.z-(pos.z+vz*portion))>1e-6){pos=move;cancelTravel();break;}
+     if((doorLeg||weakLeg||inclineLeg||reliabilityLeg&&path.length===1)&&Math.hypot(move.x-next.x,move.z-next.z)<1e-7){pos=move;path.shift();budget-=allowance;continue;}
      if(path.finderJourney&&!finderSamePoint(move,{x:pos.x+vx*portion,z:pos.z+vz*portion})){
        const {journey}=path.finderJourney;pos=move;haltFinderJourney(journey);break;
      }
@@ -10070,7 +10313,9 @@ function simulate(t){
      routeMark.visible=false;
      const finderLeg=path.finderJourney;
      if(finderLeg)delete path.finderJourney;
-     if(finderLeg?.phase==='exit'||finderLeg?.phase==='outside'||finderLeg?.phase==='crystal-island'||finderLeg?.phase==='transformer-seat'||finderLeg?.phase==='thermal-court'){
+     const doorTrip=path.hallDoorTrip;
+     if(doorTrip){delete path.hallDoorTrip;finishHallDoorTrip(doorTrip);}
+     else if(finderLeg?.phase==='exit'||finderLeg?.phase==='outside'||finderLeg?.phase==='crystal-island'||finderLeg?.phase==='transformer-seat'||finderLeg?.phase==='thermal-court'){
        if(!advanceFinderJourney(finderLeg,t))haltFinderJourney(finderLeg.journey);
      }else{
      let finderArrived=false;
@@ -11152,7 +11397,7 @@ try{
  }
  landmark=window.ScienceWalkLandmark?.build(T,scene)||null;
  for(const p of campus.portals){
-   const b=element('button','走到'+p.label);b.type='button';b.onclick=()=>{$('destinations').open=false;root.focus({preventScroll:true});plan(p,p);};$('destination-list').append(b);
+   const b=element('button','走到'+p.label);b.type='button';b.onclick=()=>{$('destinations').open=false;root.focus({preventScroll:true});plan(p,p,true);};$('destination-list').append(b);
  }
  // Optional host control: leave it inert unless this complete Walk boot opts in.
  if(circuitInspectFlag)circuitInspectButton=document.getElementById?.('circuit-inspection-entry')??null;

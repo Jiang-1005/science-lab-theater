@@ -69,12 +69,19 @@ const percent=(p)=>{
   return s+'%';
 };
 const ph=p=>p===7?'7':p<7&&displayDigits.format(p)==='7'?'略低于 7':displayDigits.format(p);
-function readings(k,v){
-  const out={alpha:percent(v.alpha),ph:ph(v.pH),h:concentration(v.h),anion:concentration(v.anion)};
+function readings(k,v,readoutComparison){
+  const d=readoutComparison?.display[k];
+  const out=d?{alpha:d.alpha,ph:d.pH,h:d.h,anion:d.anion}:
+    {alpha:percent(v.alpha),ph:ph(v.pH),h:concentration(v.h),anion:concentration(v.anion)};
   for(const [name,value] of Object.entries(out)){
     tell(k+'-'+name,value);const e=$(k+'-'+name),f=name==='ph'?'pH':name;
-    e.dataset.value=v[f]===null?'':String(v[f]);
-    if(name==='ph'&&value==='略低于 7')e.setAttribute('aria-label','pH '+v.pH+'，略低于 7，不是纯水。');
+    const raw=v[f]===null?'':String(v[f]),order=readoutComparison?.order[k]?.[f];
+    e.dataset.value=raw;
+    const direction=order?'；本组两列中'+(order==='higher'?'较大':'较小'):'';
+    if(order)e.setAttribute('data-pair-order',order);else e.removeAttribute('data-pair-order');
+    e.title=raw===''?'不适用':'原始模型值：'+raw+direction;
+    if(name==='ph'&&value.startsWith('略低于 7'))e.setAttribute('aria-label','pH '+raw+'，略低于 7，不是纯水。'+direction);
+    else if(name==='h'||name==='anion'||order)e.setAttribute('aria-label',value+'；'+e.title);
     else e.removeAttribute('aria-label');
   }
 }
@@ -85,13 +92,15 @@ function sampleCaptions(){
   sideCaption.textContent=pure?'两杯都是纯水，pH 均为 7。':acidCaption;
 }
 function panel(){
-  readings('stock',result.stock);readings('diluted',result.diluted);
+  const compared=E?.format?.comparison?.(result)??null;
+  readings('stock',result.stock,compared);readings('diluted',result.diluted,compared);
   const factor=result.params.factor,display=parameterText(factor),volume=$('visual-factor');
   tell('visual-factor',display);
   volume.dataset.value=String(factor);
   volume.style.fontSize=display.length>8?'clamp(.82rem, 4vw, 1.15rem)':'';
   volume.style.overflowWrap='anywhere';
   $('save').disabled=dirty||ruler!==null;$('revert').disabled=!dirty;$('apply').disabled=!dirty;
+  for(const button of $('records').querySelectorAll('.weak-review'))button.disabled=dirty||ruler!==null;
   $('particles').checked=particles;
 }
 function queue(){if(!frame&&!restoreFrame)frame=requestAnimationFrame(draw);}
@@ -246,11 +255,37 @@ $('no-dilution').addEventListener('click',()=>setFactor('1'));
 $('pure').addEventListener('click',()=>setInput({...applied,initial:'0'},true));
 $('particles').addEventListener('change',()=>{dropRuler(false);particles=$('particles').checked;queue();});
 $('theory').addEventListener('change',queue);
+function review(item){
+  if(document.hidden||dirty||ruler||inputs.size||phTap||!rows.includes(item))return;
+  if(observationKey(result.params)!==item.key){
+    const prior=JSON.parse(item.key),next=Object.fromEntries(keys.map(k=>[k,String(prior[k])]));
+    if(!setInput(next,true))return;
+  }
+  tell('history-status','已复看原记录，未新增记录。');
+  viewport.focus({preventScroll:true});region.scrollIntoView({block:'start'});
+}
 function journal(){
   const t=$('records');t.replaceChildren();
   for(const item of rows){
     const tr=document.createElement('tr');
-    for(const col of item.cells){const td=document.createElement('td');td.textContent=col;tr.append(td);}
+    for(const [i,col] of item.cells.entries()){
+      const td=document.createElement('td');
+      if(i===0){
+        const button=document.createElement('button');button.type='button';button.className='weak-review';button.textContent=col;
+        button.setAttribute('aria-label','复看 '+item.cells[0]+'，'+item.cells[1]);
+        button.disabled=dirty||ruler!==null;button.addEventListener('click',()=>review(item));td.append(button);
+      }else td.textContent=col;
+      if(i<2){
+        td.dataset.value=String(item.exact.params[i===0?'initial':'factor']);
+        td.title='原始模型参数：'+td.dataset.value;
+      }else{
+        const key=['alpha','h','anion','pH'][i-2],a=item.exact.stock[key],b=item.exact.diluted[key];
+        td.dataset.stockValue=a===null?'':String(a);td.dataset.dilutedValue=b===null?'':String(b);
+        td.title='原液：'+(a??'不适用')+' → 稀释后：'+(b??'不适用')+
+          (item.order?.stock[key]?'；↑/↓ 为本组两列实际值较大/较小':'');
+      }
+      tr.append(td);
+    }
     t.append(tr);
   }
 }
@@ -259,8 +294,10 @@ $('save').addEventListener('click',()=>{
   if(stage&&view!=='front'&&stage.hasPresented?.()===false)present();
   const {stock,diluted,params}=result,key=observationKey(params);
   if(rows.some(row=>row.key===key)){tell('history-status','这一组已记录。');return;}
-  const cmp=fn=>fn(stock)+' → '+fn(diluted);
-  rows.unshift({key,cells:[parameterText(params.initial,concentration)+' mol/L',parameterText(params.factor)+' 倍',cmp(x=>percent(x.alpha)),cmp(x=>concentration(x.h)),cmp(x=>concentration(x.anion)),cmp(x=>ph(x.pH))]});
+  const compared=E?.format?.comparison?.(result);
+  const cmp=(field,fn)=>compared?compared.display.stock[field]+' → '+compared.display.diluted[field]:fn(stock)+' → '+fn(diluted);
+  rows.unshift({key,exact:{params,stock,diluted},order:compared?.order,cells:[parameterText(params.initial,concentration)+' mol/L',parameterText(params.factor)+' 倍',
+    cmp('alpha',x=>percent(x.alpha)),cmp('h',x=>concentration(x.h)),cmp('anion',x=>concentration(x.anion)),cmp('pH',x=>ph(x.pH))]});
   const replaced=rows.length>8;
   if(replaced)rows.pop();
   journal();tell('history-status',replaced?'已记录本组，已替换最早一组（仅保留最近 8 组）。':'已记录，可只改一个参数做下一组。');

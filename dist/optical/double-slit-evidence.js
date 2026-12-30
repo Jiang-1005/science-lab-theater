@@ -186,7 +186,7 @@
     if(!m.records.length)return '<p data-double-slit-empty="true">还没有合格手记。</p>';
     return '<table style="width:100%;table-layout:fixed;text-align:left;font-variant-numeric:tabular-nums"><caption style="text-align:left">已存 '+m.records.length+' 次有效模型测量</caption>'
       +'<thead><tr><th scope="col" style="width:36%">设定</th><th scope="col" style="width:37%">标距／间隔数</th><th scope="col" style="width:27%">测得波长</th></tr></thead><tbody>'
-      +m.records.map((q,i)=>'<tr data-double-slit-record="'+(i+1)+'"><th scope="row">L '+ESC(q.screenDistance)+' m<br>d '+ESC(q.slitGap)+' mm<br><small>光源 '+q.wavelength+' nm'+(q.filterPercent<100?' · 减光 '+q.filterPercent+'%':'')+'</small></th>'
+      +m.records.map((q,i)=>'<tr data-double-slit-record="'+(i+1)+'"><th scope="row">L '+ESC(q.screenDistance)+' m<br>d '+ESC(q.slitGap)+' mm<br><small>光源 '+q.wavelength+' nm'+(q.filterPercent<100?' · 透过 '+q.filterPercent+'%':'')+'</small></th>'
         +'<td>'+ESC(textMm(q.separation))+'／'+q.actualIntervals+'<br><small>A '+ESC(textMm(q.left))+'<br>B '+ESC(textMm(q.right))+'</small></td>'
         +'<td data-double-slit-record-exact="'+ESC(q.readout.exactNm)+'">'+ESC(nmText(q))+'</td></tr>').join('')+'</tbody></table>';
   }

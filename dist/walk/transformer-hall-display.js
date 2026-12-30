@@ -153,7 +153,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   if(power.disabled===edit)power.disabled=!edit;const checked=String(q.params.powered),label=q.params.powered?'虚拟电源：开':'虚拟电源：关';if(power.getAttribute('aria-checked')!==checked)power.setAttribute('aria-checked',checked);if(power.textContent!==label)power.textContent=label;
   const ready=canRecord();if(!ready)invalidateRecordIntent();if(save.disabled===(ready&&records.length<recordLimit))save.disabled=!(ready&&records.length<recordLimit);
   show.disabled=!active||!eligible();
-  const text=historyOpen?'查看记录中':queued?'等待当前仪表画面':held?'结束当前操作再记录':edit?(records.length>=recordLimit?'已满，保留原记录':recordMessage):active?receipt?.front?'两块仪表未完整呈现':'正面仪表完整显示后可记录':'';
+  const text=historyOpen?'查看记录中':queued?'等待当前仪表画面':held?'结束当前操作再记录':detail?.startsWith('meter-')?'仪表近观 · 仅观察':edit?(records.length>=recordLimit?'已满，保留原记录':recordMessage):active?receipt?.front?'两块仪表未完整呈现':'正面仪表完整显示后可记录':'';
   if(hint.textContent!==text)hint.textContent=text;
  }
  function disposeModel(){for(const [o,orig] of proofs)o.onAfterRender=orig;proofs.clear();originalInk.clear();model?.destroy();model=null;
@@ -258,7 +258,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   return c;
  }
  function keepCoilReadArea(c,s,a){
-  const k=detail.slice(5),parts=['turns-scale','insulated-thumb'].map(n=>model.root.getObjectByName('transformer-'+k+'-'+n));
+  const meter=detail.startsWith('meter-'),k=detail.slice(meter?6:5),parts=(meter?['display']:['turns-scale','insulated-thumb']).map(n=>model.root.getObjectByName('transformer-'+k+'-'+n));
   const l=a.l+5,r=a.right-5,t=a.t+5,b=a.b-5;if(r<=l||b<=t||parts.some(o=>!o?.isMesh||!visible(o)||world.getObjectById(o.id)!==o))return false;
   function bounds(){
    let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
@@ -306,7 +306,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
  function canvasFocus(e){return (e.target===canvas||e.target===root)&&(d.activeElement===canvas||d.activeElement===root);}
  // Only the new read-only wheel entrance needs this target-specific
  // actual draw witness. Ordinary meter-record/edit ownership is unchanged.
- const coilName=/^transformer-(primary|secondary)-(turns-scale|insulated-thumb|helical-conductor)$/;
+ const coilName=/^transformer-(primary|secondary)-(turns-scale|insulated-thumb|helical-conductor)$/,meterName=/^transformer-(primary|secondary)-display$/;
  // A target is in the original real scene only while its actual, visible
  // parent links all agree with the corresponding children lists. Avoid a
  // full campus search at each primitive; do not trust a detached parent tag.
@@ -320,11 +320,12 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
  function focusPart(o){
   // Initial lookup supplies the exact authored mesh. Subsequent witnesses
   // compare that same reference and actual ancestry rather than searching.
-  if(!o?.isMesh||o.isInstancedMesh||!coilName.test(o.name)||!focusOwned(o))return null;
+  if(!o?.isMesh||o.isInstancedMesh||!(coilName.test(o.name)||meterName.test(o.name))||!focusOwned(o))return null;
   const g=o.geometry,m=o.material,p=g?.attributes?.position,i=g?.index,range=g?.drawRange,source=i??p;
   if(!p||!source||!range||range.start!==0||!focusOpaque(m))return null;
   const count=Math.min(source.count,range.count);
   if(!Number.isSafeInteger(count)||count<3||count%3)return null;
+  if(meterName.test(o.name)&&(count!==source.count||!m.map?.isCanvasTexture||!originalInk.has(o)))return null;
   o.updateWorldMatrix(true,false);
   return {o,name:o.name,g,m,p,i,count,range:range.count,parent:o.parent,matrix:o.matrixWorld.clone(),positions:p.array,indices:i?.array,pv:p.version,iv:i?.version,
    map:m.map,mapVersion:m.map?.version,side:m.side,color:m.color?.getHex?.()};
@@ -356,7 +357,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
  function finishFocus(){const restore=focusRestore;focusRestore=null;if(!restore)return true;const ok=restore();if(!ok)focusBroken=true;return ok;}
  function watchFocus(p){
   if(focusBroken)return;const parts=new Map(),seen=new Set();
-  for(const k of ['primary','secondary'])for(const n of ['turns-scale','insulated-thumb','helical-conductor']){
+  for(const k of ['primary','secondary'])for(const n of ['turns-scale','insulated-thumb','helical-conductor','display']){
    const o=model.root.getObjectByName('transformer-'+k+'-'+n),a=focusPart(o);if(a)parts.set(o,a);
   }
   if(!parts.size)return;let active=null;
@@ -384,17 +385,23 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
    }
   });
  }
- function coilAt(e,s,p){
+ function detailAt(e,s,p){
   const ray=rayFor(e,s,p);if(!ray?.camera)return null;
   const hit=ray.intersectObject(model.root,true).find(solid),o=hit?.object;
   if(!o||focusBroken||!p.submitted.has(o)||!sameFocus(p,p.focus.get(o))||!focusGL(p)||world.getObjectById(o.id)!==o)return null;
-  const m=coilName.exec(o.name);
+  const coil=coilName.exec(o.name),meter=meterName.exec(o.name),m=coil||meter;
   if(!m||model.root.getObjectByName(o.name)!==o)return null;
+  if(meter){const side=m[1],q=p.plan.solution,original=originalInk.get(o),snap=p.recordInk.get(o),u=o.userData,tex=o.material?.map;
+   if(!original||!snap||original.parent!==o.parent||original.material!==o.material||original.texture!==tex||original.geometry!==o.geometry||
+    !tex?.isCanvasTexture||tex.version<2||!(tex.image?.width>0&&tex.image?.height>0)||snap.material!==o.material||snap.texture!==tex||snap.version!==tex.version||snap.image!==tex.image||snap.geometry!==o.geometry||snap.geometryVersion!==o.geometry.attributes.position.version||
+    !same(original.local,o.matrix.elements)||!same(snap.matrix,o.matrixWorld.elements)||!same(snap.reading,[u.volts,u.voltsExact,u.powered,u.turns])||
+    u.volts!==q[side+'Rms']||u.voltsExact!==q[side+'RmsExact']||u.powered!==q.params.powered||u.turns!==q.params[side==='primary'?'n1':'n2'])return null;
+  }
   // The device itself and all real surrounding opaque geometry can occlude
   // the target. A projected scale rectangle is not an entrance to a close view.
   world.updateMatrixWorld(true);const external=[];world.traverseVisible(n=>{if(n.isMesh&&n.geometry?.attributes?.position?.count&&n.layers.test(p.cam.layers))external.push(n);});
   ray.far=hit.distance-1e-6;if(ray.intersectObjects(external,false).some(solid))return null;
-  return 'coil-'+m[1];
+  return (meter?'meter-':'coil-')+m[1];
  }
  function magnify(direction){
   if(direction<0&&detail&&zoom===1){detail=null;pose=overviewPose??defaultPose();overviewPose=null;}
@@ -406,7 +413,7 @@ function install({T,world,circuit,donor,core,orbit,renderer,root,canvas,scope,re
   if(!active||historyOpen||held||queued||!plain(e)||!canvasFocus(e)||!finite(e.deltaY,e.clientX,e.clientY)||!e.deltaY||!valid())return;
   const s=surface(),p=receipt;if(!s||!onCanvas(e.clientX,e.clientY,s))return;
   if(!detail&&zoom===1){
-   if(e.deltaY>0)return;const view=coilAt(e,s,p);
+   if(e.deltaY>0)return;const view=detailAt(e,s,p);
    if(!view)return;overviewPose={...pose};detail=view;zoom=1;clear();updateNav();
   }else if(!magnify(e.deltaY<0?1:-1))return;
   e.preventDefault();

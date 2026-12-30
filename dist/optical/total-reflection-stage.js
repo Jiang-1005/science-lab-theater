@@ -204,8 +204,9 @@
       const y=j*.403;
       cylinder(normalBasis,'normal-dash',.013,.203,normalInk,0,y,.006).renderOrder=22;
     }
-    const nn=mesh(datum,tip,normalInk,'unit-normal-arrow-head',0,3.019,.006);
-    nn.scale.set(.057,.173,.057);nn.renderOrder=23;
+    const lastDash=normalBasis.children[normalBasis.children.length-1],normalTipY=3.019,normalTipH=.173;
+    const nn=mesh(datum,tip,normalInk,'unit-normal-arrow-head',0,normalTipY,.006);
+    nn.scale.set(.057,normalTipH,.057);nn.renderOrder=23;
     datum.userData={unitNormal:[0,1,0],otherMediumNormal:[0,-1,0],sharedOrigin:[0,0,0],forAllAngles:true,notARay:true};
     const origin=mesh(rays,ball,basic('#f7efd5',{...clear,opacity:.96}),'common-junction-of-rays',0,0,.012);
     origin.scale.setScalar(.065);origin.renderOrder=25;
@@ -309,8 +310,9 @@
       book=mesh(gauge,keep(new T.TorusGeometry(trackRadius,.029,8,64,H)),alloy('#a89567',.19),'graduated quarter track',0,0,.044);
     book.rotation.z=H;
     for(const a of [18,62]){
-      const t=toRad(a),x=-trackRadius*Math.sin(t),y=trackRadius*Math.cos(t);
-      const heel=cylinder(gauge,'flat front glass gauge foot',.097,.050,dark,x,y,.025);heel.rotation.x=H;
+      // Seat the feet under the rail, clear of both its scale and the sight bore.
+      const t=toRad(a),r=trackRadius-.010,x=-r*Math.sin(t),y=r*Math.cos(t);
+      const heel=cylinder(gauge,'flat front glass gauge foot',.029,.050,dark,x,y,.025);heel.rotation.x=H;
     }
     const ticks=[];
     for(let i=0;i<=90;i+=5){const a=toRad(i),s=Math.sin(a),c=Math.cos(a),r=trackRadius+(i%15===0?.19:.11);
@@ -323,14 +325,17 @@
       loDial=-headroom,hiDial=90+headroom,dialSections=192;
     function dialPoint(d,r,z){const a=d*DEG;return [-Math.sin(a)*r,Math.cos(a)*r,z];}
     const nums=tex(1792,176,(c,W,h)=>{
-      c.fillStyle='#e9e6d7';c.fillRect(0,0,W,h);
-      c.fillStyle='#dcdfd1';c.fillRect(0,h*.08,W,h*.025);
-      c.fillStyle='#c7cfbf';c.fillRect(0,h*.97,W,h*.03);
+      const enamel=c.createLinearGradient(0,0,0,h);
+      enamel.addColorStop(0,'#c2b69b');enamel.addColorStop(.04,'#fffbed');
+      enamel.addColorStop(.78,'#f3efdf');enamel.addColorStop(1,'#d4c8ac');
+      c.fillStyle=enamel;c.fillRect(0,0,W,h);
+      c.fillStyle='#d7cdb6';c.fillRect(0,h*.08,W,h*.016);
       for(let d=0;d<=90;d+=5){
         const x=(hiDial-d)/(hiDial-loDial)*W;
         text(c,String(d),x,h*.33,67,'#223e3a',74,mono);
       }
     });
+    if(renderer.capabilities?.isWebGL2){nums.generateMipmaps=true;nums.minFilter=T.LinearMipmapLinearFilter;}
     // The ruled insert sits on the front glass, with its own closed shallow
     // edge. Its inner lip meets the track without entering the sight bore.
     const bp=[],uv=[],bi=[];
@@ -350,7 +355,9 @@
     const bandG=keep(new T.BufferGeometry());
     bandG.setAttribute('position',new T.Float32BufferAttribute(bp,3));bandG.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     bandG.setIndex(bi);bandG.computeVertexNormals();
-    const dial=mesh(gauge,bandG,basic('#fff',{map:nums,transparent:true,opacity:.87,side:T.DoubleSide,depthWrite:false,forceSinglePass:true}),'fixed one-degree protractor scale');
+    // The solid printed insert must occlude the z=0 beam in both the depth
+    // buffer and openIncidence's first hit. The sight itself stays open.
+    const dial=mesh(gauge,bandG,basic('#fff',{map:nums,side:T.DoubleSide}),'fixed one-degree protractor scale');
     dial.renderOrder=16;
     const tickP=[],tickI=[];
     for(let d=0;d<=90;d++){
@@ -363,15 +370,20 @@
     const tickG=keep(new T.BufferGeometry());tickG.setAttribute('position',new T.Float32BufferAttribute(tickP,3));tickG.setIndex(tickI);
     const divs=mesh(gauge,tickG,basic('#304843',{side:T.DoubleSide}),'engraved integer degree divisions');divs.renderOrder=17;
     const pivot=group(gauge,'arc-index radial carrier'),grip=group(pivot,'open bronze incidence cursor',0,R0,.112);
-    const well=mesh(grip,keep(new T.TorusGeometry(.355,.062,10,40)),alloy('#bd9d68',.31),'open sight ring around incident ray');
+    const well=mesh(grip,keep(new T.TorusGeometry(.355,.062,20,80)),alloy('#c18c45',.17,{shininess:62}),'open sight ring around incident ray');
     // Opposing scalloped thumb pads leave a real through-hole and a clear sight of the ray.
     const outline=new T.Shape();outline.moveTo(-.13,-.24);outline.quadraticCurveTo(-.20,0,-.13,.24);
     outline.quadraticCurveTo(0,.34,.16,.21);outline.quadraticCurveTo(.23,0,.16,-.21);outline.quadraticCurveTo(0,-.34,-.13,-.24);
-    const padG=keep(new T.ExtrudeGeometry(outline,{depth:.060,bevelEnabled:true,bevelSize:.022,bevelThickness:.022,bevelSegments:2,curveSegments:6}));
-    const padMat=alloy('#a16d4a',.15);
+    const padG=keep(new T.ExtrudeGeometry(outline,{depth:.060,bevelEnabled:true,bevelSize:.022,bevelThickness:.022,bevelSegments:4,curveSegments:12}));
+    // Widen only the outward half of each mirrored physical pad.
+    const padPositions=padG.attributes.position;
+    for(let i=0;i<padPositions.count;i++)if(padPositions.getX(i)>0)padPositions.setX(i,2.05*padPositions.getX(i));
+    padPositions.needsUpdate=true;padG.computeVertexNormals();
+    // Recess both pads and their ribs together, behind the brass rim.
+    const padMat=alloy('#985634',.075,{shininess:58,specular:'#ba8656'}),padZ=-.048;
     for(const side of [-1,1]){
-      const pad=mesh(grip,padG,padMat,'scalloped incidence thumb pad',side*.478,0,-.022);pad.scale.x=side;
-      for(const y of [-.11,0,.11]){const rib=block(grip,'three raised thumb ribs',.135,.020,.021,ivory,side*.510,y,.057);}
+      const pad=mesh(grip,padG,padMat,'scalloped incidence thumb pad',side*.482,0,padZ);pad.scale.x=side;
+      for(const y of [-.11,0,.11])block(grip,'three raised thumb ribs',.28,.020,.021,ivory,side*.5865,y,padZ+.079);
     }
     // The metal heel seats in the existing ring. Its open bore remains
     // clear. The fine red stripe is on the blade, not a synthetic cursor.
@@ -1081,6 +1093,11 @@
       }
       if(!active)return false;
       gauge.visible=o.view==='front'||o.view==='scale';pivot.rotation.z=toRad(q.angle);
+      // Fit the normal tip between the sight bore (r <= 2.843 at zero)
+      // and the rail (r >= 2.920), never over the ray in the open sight.
+      lastDash.visible=!gauge.visible;
+      nn.position.y=gauge.visible?trackRadius-.065:normalTipY;
+      nn.scale.y=gauge.visible?.068:normalTipH;
       datum.visible=o.showNormal!==false;
       const opt=o.showAngles!==false;
       square.visible=opt&&q.mode==='brewster'&&active.goodR&&active.goodT;
@@ -1099,6 +1116,154 @@
       const drawn=gauge.visible?drawIncidence():(renderer.render(scene,cam),null);
       captureOptic(q,prior,seq,gl,o.view,drawn,buffer,rawDpr);return true;
     }
+    // Dedicated synchronous journal replay receipt. The normal render,
+    // observationReady and incidence ownership remain unchanged. Inspect
+    // the actual direct primitives in this one requested same scene view.
+    function replayPresent(o={}){
+      const solution=o.solution,originalRender=renderer.render;
+      if(dead||!solution?.ok||typeof originalRender!=='function')return false;
+      let attempted=false,verified=false,retired=true;
+      function ownHook(owner,name,method){
+        const prev=Object.getOwnPropertyDescriptor(owner,name);
+        if(prev&&!('value' in prev))return null;
+        const record=prev?{...prev,value:method}:{value:method,writable:true,configurable:true,enumerable:false};
+        if(!Reflect.defineProperty(owner,name,record))return null;
+        return ()=>{
+          const live=Object.getOwnPropertyDescriptor(owner,name);
+          if(!live||live.value!==method||live.writable!==record.writable||live.configurable!==record.configurable||live.enumerable!==record.enumerable)return false;
+          return prev?Reflect.defineProperty(owner,name,prev):Reflect.deleteProperty(owner,name);
+        };
+      }
+      function renderWitnessed(s,c){
+        if(attempted||this!==renderer||s!==scene||c!==cam){verified=false;return originalRender.apply(this,arguments);}
+        attempted=true;
+        scene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
+        const eye=incidenceEye(),gl=renderer.getContext?.(),rect=liveRect(),rawDpr=root.devicePixelRatio||1,
+          size=[gl?.drawingBufferWidth,gl?.drawingBufferHeight],fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)),
+          expected=new Map(),releases=[],direct=renderer.renderBufferDirect,sceneBefore=scene.onBeforeRender,sceneAfter=scene.onAfterRender;
+        let invalid=false,begin=false,end=false,hold=null;
+        const visible=n=>{for(;n;n=n.parent)if(!n.visible)return false;return true;};
+        const fields=m=>[m.visible,m.colorWrite,m.opacity,m.side,m.transparent,m.depthWrite,m.depthTest,m.forceSinglePass,m.map,m.map?.version];
+        const same=(a,b)=>a.length===b.length&&a.every((x,i)=>Object.is(x,b[i]));
+        const matrix=m=>m.matrixWorld.clone();
+        const ctx=()=>!!(gl&&gl===renderer.getContext?.()&&gl.canvas===canvas&&gl.isContextLost?.()===false&&
+          size.every((v,i)=>Number.isFinite(v)&&v>1&&v===[gl.drawingBufferWidth,gl.drawingBufferHeight][i])&&
+          rawDpr===(root.devicePixelRatio||1)&&sameRect(rect,liveRect())&&sameIncidenceEye(eye)&&incidenceMainPass());
+        const channels=()=>{
+          if(!ctx())return false;
+          try{const mask=gl.getParameter(gl.COLOR_WRITEMASK),vp=gl.getParameter(gl.VIEWPORT);
+            return mask?.length===4&&[0,1,2,3].every(i=>mask[i]===true)&&vp?.length===4&&
+              vp[0]===0&&vp[1]===0&&vp[2]===size[0]&&vp[3]===size[1]&&
+              gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&!gl.isEnabled(gl.SCISSOR_TEST);
+          }catch(_){return false;}
+        };
+        const capture=(node,g,m,part,start,count,total)=>({node,g,m,part,start,count,total,world:matrix(node),
+          pv:g.attributes.position?.version,iv:g.index?.version,range:[g.drawRange.start,g.drawRange.count],
+          groupRange:part?[part.start,part.count,part.materialIndex]:null,f:fields(m),seen:false,
+          mode:node.isLineSegments?gl.LINES:node.isLineLoop?gl.LINE_LOOP:node.isLine?gl.LINE_STRIP:gl.TRIANGLES,
+          bytes:g.index?.array?.BYTES_PER_ELEMENT??0});
+        const partCurrent=(p,node,g,m,part)=>node===p.node&&g===p.g&&m===p.m&&(part??null)===p.part&&
+          visible(node)&&node.layers.test(cam.layers)&&node.geometry===g&&
+          (p.part?Array.isArray(node.material)&&node.material[p.part.materialIndex]===m:node.material===m)&&
+          p.world.equals(node.matrixWorld)&&p.pv===g.attributes.position?.version&&p.iv===g.index?.version&&
+          p.total===(g.index?.count??g.attributes.position?.count??0)&&same(p.range,[g.drawRange.start,g.drawRange.count])&&
+          (!part||same(p.groupRange,[part.start,part.count,part.materialIndex]))&&same(p.f,fields(m));
+        const inFrame=node=>node.frustumCulled===false||(node.isSprite?fr.intersectsSprite(node):fr.intersectsObject(node));
+        // Whole visible original groups, not a convenient subset of a ray.
+        scene.traverseVisible(node=>{
+          if(!(node.isMesh||node.isLine||node.isSprite)||!node.layers.test(cam.layers)||!inFrame(node))return;
+          const g=node.geometry,total=g?.index?.count??g?.attributes?.position?.count??0;
+          if(!g||!Number.isInteger(total)||total<2||g.drawRange.start!==0||g.drawRange.count<total||node.isInstancedMesh){invalid=true;return;}
+          const groups=Array.isArray(node.material)?g.groups:[null];
+          if(Array.isArray(node.material)){
+            let at=0;for(const p of groups){if(p.start!==at||!Number.isInteger(p.count)||p.count<0){invalid=true;return;}at+=p.count;}
+            if(at!==total){invalid=true;return;}
+          }
+          const parts=[];
+          for(const part of groups){
+            const m=part?node.material[part.materialIndex]:node.material,start=part?.start??0,count=part?.count??total;
+            // The intentionally invisible mating group is an authored
+            // surface partition, not a missing draw. All other visible
+            // original materials must use their full declared range.
+            if(m===matedFace){if(m.visible)invalid=true;continue;}
+            if(count===0)continue;
+            if(!m?.visible||!m.colorWrite||!(m.opacity>0)||m.transparent&&m.side===T.DoubleSide&&!m.forceSinglePass){invalid=true;return;}
+            if((node.isMesh||node.isSprite)&&count%3||node.isLineSegments&&count%2){invalid=true;return;}
+            parts.push(capture(node,g,m,part,start,count,total));
+          }
+          if(parts.length)expected.set(node,parts);
+        });
+        const mandatory=[upper,lower,interfacePlane,origin,beams.incident.beam,beams.incident.shine];
+        if(active?.goodR)mandatory.push(beams.reflected.beam,beams.reflected.shine);
+        if(active?.goodT)mandatory.push(beams.transmitted.beam,beams.transmitted.shine);
+        if(active?.c)mandatory.push(...dotted.children);
+        if(gauge.visible)mandatory.push(book,marks,dial,...grip.children.filter(n=>n.isMesh));
+        if(mandatory.some(n=>!n||!visible(n)||inFrame(n)&&!expected.has(n))||
+           !fr.intersectsObject(beams.incident.beam)&&!(gauge.visible&&grip.children.some(n=>inFrame(n)&&expected.has(n))))invalid=true;
+        if(typeof direct!=='function'||!ctx()||!expected.size)invalid=true;
+        function hook(owner,name,fn){
+          const restore=ownHook(owner,name,fn);
+          if(!restore){invalid=true;return false;}releases.push(restore);return true;
+        }
+        if(!invalid){
+          hook(scene,'onBeforeRender',function(owner,actualScene,camera,target){
+            sceneBefore?.apply(this,arguments);
+            if(this!==scene||begin||end||owner!==renderer||actualScene!==scene||camera!==cam||target!==null||!ctx())invalid=true;
+            begin=true;
+          });
+          hook(scene,'onAfterRender',function(owner,actualScene,camera){
+            if(this!==scene||!begin||end||owner!==renderer||actualScene!==scene||camera!==cam||!ctx()||hold)invalid=true;
+            end=true;
+            sceneAfter?.apply(this,arguments);
+          });
+          // Check the actual indexed/non-indexed GL command, including the
+          // live color channels, framebuffer and viewport at submission.
+          for(const kind of ['drawElements','drawArrays']){
+            const prior=gl[kind];
+            if(typeof prior!=='function'){invalid=true;continue;}
+            hook(gl,kind,function(mode,a,b,c){
+              if(hold){
+                const p=hold.p,indexed=!!p.g.index;
+                const type=p.bytes===1?gl.UNSIGNED_BYTE:p.bytes===2?gl.UNSIGNED_SHORT:p.bytes===4?gl.UNSIGNED_INT:null;
+                if(this!==gl||!begin||end||hold.calls++!==0||!channels()||mode!==p.mode||
+                   (indexed?(kind!=='drawElements'||a!==p.count||b!==type||c!==p.start*p.bytes):
+                     (kind!=='drawArrays'||a!==p.start||b!==p.count)))invalid=true;
+              }
+              return prior.apply(this,arguments);
+            });
+          }
+          hook(renderer,'renderBufferDirect',function(camera,actualScene,g,m,node,part){
+            const parts=expected.get(node);
+            if(!parts){if(hold)invalid=true;return direct.apply(this,arguments);}
+            const p=parts.find(x=>x.part===(part??null));
+            if(!p||p.seen||hold||!begin||end||this!==renderer||actualScene!==scene||camera!==cam||
+               !ctx()||!partCurrent(p,node,g,m,part)){invalid=true;return direct.apply(this,arguments);}
+            const stats=renderer.info?.render,frame=stats?.frame,calls=stats?.calls,current={p,calls:0};
+            hold=current;
+            const finishMask=observeMask(gl);
+            try{return direct.apply(this,arguments);}
+            finally{
+              const untouched=finishMask();hold=null;
+              const next=renderer.info?.render;
+              if(!untouched||current.calls!==1||next?.frame!==frame||!Number.isFinite(calls)||next?.calls!==calls+1||
+                 !channels()||!partCurrent(p,node,g,m,part))invalid=true;
+              p.seen=true;
+            }
+          });
+        }
+        try{return originalRender.apply(this,arguments);}
+        finally{
+          for(const restore of releases.reverse())if(!restore())invalid=true;
+          verified=!invalid&&begin&&end&&!hold&&ctx()&&[...expected.values()].every(parts=>parts.every(p=>p.seen&&partCurrent(p,p.node,p.g,p.m,p.part)));
+        }
+      }
+      const restore=ownHook(renderer,'render',renderWitnessed);
+      if(!restore)return false;
+      let rendered=false;
+      try{rendered=render(o)===true;}
+      finally{retired=restore();}
+      return retired&&attempted&&verified&&rendered&&observationReady(solution,o.view);
+    }
     function project(id){
       if(dead||!active)return null;
       const b=beams[id],node=id==='origin'?origin.position:b?.valid?b.anchor:null;
@@ -1108,7 +1273,7 @@
     }
     function destroy(){if(dead)return;dead=true;scene.clear();assets.forEach(g=>g.dispose());assets.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=background??'';}
-    return Object.freeze({render,project,openIncidence,observationReady,destroy});
+    return Object.freeze({render,project,openIncidence,observationReady,replayPresent,destroy});
   }
   return Object.freeze({create,defaults,boundary,maxX:BX,n1Height:UPPER,n2Height:LOWER,halfDepth:DZ});
 });

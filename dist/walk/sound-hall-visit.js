@@ -36,9 +36,31 @@ function install({T,scene,mount,renderer,canvas,root,controlsHost,Core,Diagram,n
  for(const [id,txt,make] of [['front','正',()=>{cancelPress();cancelSubmitted();revoke();near.front();returnFocus();}],['top','顶',()=>orient({pitch:90})],['bottom','底',()=>orient({pitch:-90})],['left','左转',()=>orient({yaw:near.look.yaw-30})],['right','右转',()=>orient({yaw:near.look.yaw+30})],['minus','−',()=>orient({zoom:near.look.zoom-.12})],['plus','+',()=>orient({zoom:near.look.zoom+.12})]]){
    const n=btn('sound-hall-view-'+id,txt,make);viewButtons[id]=n;views.append(n);
  }panel.append(views);
+ // A controlled-variable shortcut compares the teacher's current setup,
+ // not a hidden reset to a stock pair. Unapplied fields still belong
+ // to the existing Apply action and must not be overwritten here.
+ function comparisonCase(variable){
+   if(committed.timbre)return false;
+   if(draft){message='请先应用当前输入，再做单变量对照。';sync();return false;}
+   const original=committed.ordinary,other=variable==='frequency'?'amplitude':'frequency',
+     same=variable==='frequency'?'sameFrequency':'sameAmplitude',match=variable==='frequency'?'sameAmplitude':'sameFrequency',
+     raw={a:{...original.a},b:{...original.b,[other]:original.a[other]},windowMs:original.windowMs};
+   let next=Core.solve(raw);
+   if(next.ok&&next.comparison[same]){
+     // The independent classroom examples supply two lawful alternatives.
+     // Pick a genuinely discernible displayed target only when B's target
+     // was originally the same; an intentionally tiny difference stays.
+     for(const value of (variable==='frequency'?[440,220]:[.60,.35])){
+       raw.b[variable]=String(value);next=Core.solve(raw);
+       if(next.ok&&!next.comparison[same]&&printable(next.tracks.a[variable])!==printable(next.tracks.b[variable]))break;
+     }
+   }
+   if(!next.ok||next.comparison[same]||!next.comparison[match])return false;
+   return request({kind:'params',raw});
+ }
  const modes=el('div',null);modes.className='sound-hall-actions';
- const frequency=btn('sound-hall-frequency-case','同振幅',()=>request({kind:'params',raw:{a:{frequency:220,amplitude:.35},b:{frequency:440,amplitude:.35},windowMs:committed.solution.params.windowMs}}));
- const amplitude=btn('sound-hall-amplitude-case','同频率',()=>request({kind:'params',raw:{a:{frequency:220,amplitude:.35},b:{frequency:220,amplitude:.60},windowMs:committed.solution.params.windowMs}}));
+ const frequency=btn('sound-hall-frequency-case','同振幅',()=>comparisonCase('frequency'));
+ const amplitude=btn('sound-hall-amplitude-case','同频率',()=>comparisonCase('amplitude'));
  const timbreBtn=btn('sound-hall-timbre','数字频谱',()=>request({kind:committed.timbre?'leave':'enter'}));modes.append(frequency,amplitude,timbreBtn);panel.append(modes);
  const settings=el('form','sound-hall-settings');settings.className='sound-hall-settings';
  const ordinary=el('div','sound-hall-ordinary'),timbre=el('div','sound-hall-timbre-settings');timbre.hidden=true;

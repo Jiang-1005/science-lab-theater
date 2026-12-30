@@ -56,6 +56,7 @@ function startMoon(e){
   moonHold={id:e.pointerId,kind:e.pointerType,base,preview:base,want:base.angleExact,
     track,view,t:e.timeStamp,x:e.clientX,y:e.clientY,previous:track.angle,delta:0,moved:false,raf:null};
   for(const k of ['play','step','store','clear','check'])$(k).disabled=true;
+  syncReviewButtons();
   canvas.focus?.({preventScroll:true});e.stopImmediatePropagation?.();e.preventDefault();
 }
 function paintHeld(a){
@@ -206,13 +207,22 @@ function perspective({zoomAnchor,submitted=false}={}){
   $('front').setAttribute('aria-pressed',String(!isOrbit||view==='front'));
   canvas.hidden=!available;fallback.hidden=available;
   $('angle-camera').textContent=isOrbit?'横 '+angle(camera.azimuth)+'° · 竖 '+angle(camera.elevation)+'°':'';
-  note.textContent=available?'示意尺寸与距离不按实际比例。走动全景相机，不会改变地球上看见的月相。拖月球改变位置，拖空白环视；轨道侧对你时可切到俯视。':'3D 暂不可用，仍可在下方看同一模型的地球视图。';
+  note.textContent=available?('示意尺寸与距离不按实际比例。'+($('earth').checked&&$('track').checked?'蓝虚箭示意地球视线，不是光线。':'')+'走动全景相机，不会改变地球上看见的月相。拖月球改变位置，拖空白环视；轨道侧对你时可切到俯视。'):'3D 暂不可用，仍可在下方看同一模型的地球视图。';
   if(available){if(!recovered&&!submitted){
     let ok;try{ok=stage.render(stageArgs(zoomAnchor));}catch(err){if(!replaying)throw err;}
     if(replaying&&ok!==true){withholdPlayback();return;}
   }}
   else fallback.innerHTML='<p class="hint">可以继续调整月球角度，用下面的观察窗比较受到照亮的部分。</p>';
+  syncCounterpartButton();
 }
+// A saved observation is only a recall target, never a fresh receipt.
+function canReview(){return !pageInactive()&&!moonHold&&!quarantined&&!dirty()&&!replaying&&(!restoreReady||contextLost&&canvas.hidden&&!fallback.hidden)&&!orbit?.hasActiveContacts?.();}
+function syncCounterpartButton(enabled=canReview()){
+  const button=$('counterpart');
+  button.hidden=solution.view.brightSide==='none';
+  button.disabled=!enabled||button.hidden;
+}
+function syncReviewButtons(){const enabled=canReview();for(const b of evidence.querySelectorAll('[data-moon-review-slot]'))b.disabled=!enabled;syncCounterpartButton(enabled);}
 function draw({submitted=false}={}){
   perspective({submitted});
   const q=shown(),d=dirty(),guard=!!moonHold,inactive=pageInactive(),a=q.params.angle,n=history.getRecords().length;
@@ -229,7 +239,7 @@ function draw({submitted=false}={}){
   // can publish 360° reentrantly, then let the old outer evidence overwrite it.
   $('play').textContent=replaying?'暂停绕行':'播放绕行';
   $('range').disabled=d||inactive;for(const k of ['step','play','store'])$(k).disabled=d||guard||inactive;
-  $('clear').disabled=d||guard||inactive||!n;
+  $('clear').hidden=!n;$('clear').disabled=d||guard||inactive||!n;
   $('check').disabled=d||guard||inactive||!prediction;
   for(const k of ['number','apply','reset','mirror','replace','earth','rays','track','full'])$(k).disabled=inactive;
   if(inactive)for(const k of ['orbit','front','yaw','pitch','view-reset'])$(k).disabled=true;
@@ -238,10 +248,11 @@ function draw({submitted=false}={}){
   $('replace-label').hidden=n<2;
   if(n<2)$('replace').value='';
   for(const r of guess)r.disabled=d||guard||inactive;
-  const opts={solution:q,mirror:mirrorShown,prediction,checked:checked&&!d&&!guard,showMethod:true};
+  const opts={solution:q,mirror:mirrorShown,prediction,checked:checked&&!d&&!guard,showMethod:true,review:canReview(),sphericalLight:true};
   if(history.render)history.render(evidence,opts);else E.render(evidence,{...opts,records:history.getRecords()});
+  syncCounterpartButton();
 }
-function setAngle(raw,{focus=false,requireFrame=false}={}){
+function setAngle(raw,{focus=false,requireFrame=false,mirror}={}){
   releaseMoon(false);
   const next=C.solve({angle:raw});
   if(!next.ok){
@@ -252,7 +263,7 @@ function setAngle(raw,{focus=false,requireFrame=false}={}){
   }
   const submitted=requireFrame&&!!stage&&!contextLost&&!frameWithheld;
   if(submitted&&!playbackFrame(next))return false;
-  solution=next;input.removeAttribute('aria-invalid');input.value=solution.angleExact;
+  solution=next;if(typeof mirror==='boolean')mirrorShown=mirror;input.removeAttribute('aria-invalid');input.value=solution.angleExact;
   draw({submitted});return true;
 }
 clock=Q.create({
@@ -308,6 +319,28 @@ $('step').addEventListener('click',()=>{
   if(degrees>360||(degrees===360&&fraction))degrees-=360;
   setAngle(fraction?degrees+'.'+fraction:String(degrees));
 });
+// The other side of the same visible portion is 360° - the exact
+// submitted angle. Subtract its canonical decimal rather than a rounded
+// double, which can erase the very thin crescent or its physical side.
+function counterpart(q){
+  if(!q?.ok||q.view.brightSide==='none')return null;
+  const [whole,fraction='']=q.angleExact.split('.'),scale=10n**BigInt(fraction.length);
+  const n=360n*scale-BigInt(whole+fraction),digits=n.toString().padStart(fraction.length+1,'0');
+  const raw=fraction?digits.slice(0,-fraction.length)+'.'+digits.slice(-fraction.length):digits;
+  const next=C.solve({angle:raw});
+  if(!next.ok||next.view.brightSide==='none'||next.view.brightSide===q.view.brightSide||
+     next.visibleFraction!==q.visibleFraction||next.darkFraction!==q.darkFraction)return null;
+  return next;
+}
+$('counterpart').addEventListener('click',e=>{
+  const button=$('counterpart');
+  if(button.hidden||button.disabled||e.defaultPrevented||!canReview())return;
+  const next=counterpart(solution);if(!next)return;
+  // The new position is an actual angle edit, not a mirror or a new record.
+  // Require the original current-frame submission just like record recall.
+  if(setAngle(next.angleExact,{requireFrame:true}))
+    say('亮面比例不变，亮侧相反。原观察记录保留。');
+});
 $('play').addEventListener('click',()=>{
   if(pageInactive()||dirty())return;
   // Preserve the visible angle if the frame clock stalls at the end
@@ -346,7 +379,20 @@ $('store').addEventListener('click',()=>{
   $('evidence-status').textContent=r.ok?'已记下这个角度的地球所见。':r.code==='duplicate'?'这一角度和朝向已经记过。':r.code==='full'?'两条记录已满。可选一条替换，或先清空。':'这个状态不能保存。';
   if(r.ok)$('replace').value='';draw();
 });
-$('clear').addEventListener('click',()=>{if(!pageInactive()&&!moonHold&&!dirty()){history.clear();observationReceipt=null;$('evidence-status').textContent='观察记录已清空。';draw();}});
+$('clear').addEventListener('click',()=>{if(!pageInactive()&&!moonHold&&!dirty()){const restoreFocus=document.activeElement===$('clear');history.clear();observationReceipt=null;$('evidence-status').textContent='观察记录已清空。';draw();if(restoreFocus&&$('clear').hidden)$('store').focus({preventScroll:true});}});
+evidence.addEventListener('click',ev=>{
+  const control=ev.target?.closest?.('[data-moon-review-slot]');
+  if(!control||control.disabled||ev.defaultPrevented||!evidence.contains(control)||!canReview())return;
+  const slot=Number(control.getAttribute('data-moon-review-slot')),r=history.getRecords().find(q=>q.slot===slot);
+  if(!r||control.getAttribute('data-moon-review-angle')!==r.angle||
+     control.getAttribute('data-moon-review-mirror')!==String(r.mirror)||
+     evidence.querySelector('[data-moon-review-slot="'+slot+'"]')!==control)return;
+  const keepFocus=document.activeElement===control;
+  if(setAngle(r.angle,{requireFrame:true,mirror:r.mirror})){
+    say('已回看记录 '+r.slot+'；原记录不变。');
+    if(keepFocus)evidence.querySelector('[data-moon-review-slot="'+slot+'"]')?.focus({preventScroll:true});
+  }
+});
 if(stage&&O)orbit=O.mount(canvas,{homePose:home,getCamera:()=>camera,anchorZoom:true,onCamera:(c,p)=>{
   if(pageInactive())return;releaseMoon();camera=c;perspective({zoomAnchor:zoomOnCanvas(p)});
 },enabled:()=>!pageInactive()&&!!stage&&!contextLost&&!moonHold&&!quarantined&&view==='orbit'});
@@ -359,6 +405,9 @@ canvas.addEventListener('pointerdown',e=>{
   try{if(canvas.hasPointerCapture?.(e.pointerId))canvas.releasePointerCapture(e.pointerId);}catch(_){}
   e.preventDefault();
 });
+// Keep the small conditional actions in sync with the original capture
+// lifecycle. The original camera and moon pointer handlers remain in charge.
+for(const type of ['pointerdown','pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,syncReviewButtons);
 canvas.addEventListener('webglcontextlost',e=>{
   if(!stage)return;
   e.preventDefault();

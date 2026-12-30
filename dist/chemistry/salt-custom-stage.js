@@ -256,6 +256,25 @@
     // let the smallest nonempty film both float at the centre and pierce glass
     // at the edges. Extend the flat face past I to cover both mesh tessellations.
     const foot=profile([[0,sole],[.883,sole],[.992,.033],[1.065,.055],[1.098,.097],[1.09,.145],[1.077,F],[.951,F],[0,F]],axis);
+    // Keep body and foot as the original conservative swept-shape envelope
+    // for supplySilhouette. The actual lower glass is one closed, seated
+    // heel on the external union instead of two nested outer surfaces.
+    // The existing wall, floor datum and open rolled lip stay in place.
+    const unionY=.12775,unionR=1.092875,
+      exteriorRows=[[0,sole],[.883,sole],[.992,.033],[1.065,.055],[1.098,.097],[unionR,unionY],[1.103,.148],
+        [1.11,.236],[1.11,2.39],[1.11,2.53],[1.11,2.63],[1.11,2.72],[1.114,2.80],[1.146,2.834]],
+      wallStart=6,heelRows=[...exteriorRows.slice(0,wallStart+1),[1.077,F],[.951,F],[0,F]],
+      wallRows=exteriorRows.slice(wallStart),
+      heelGlass=profile(heelRows,axis),outerGlass=profile(wallRows,glassShape);
+    // Smooth the shared exterior heel/side seam using the true same
+    // outline. The lower face keeps its original separate gloss recipe.
+    const exterior=profile(exteriorRows,glassShape),jointNormal=exterior.attributes.normal,
+      heelNormal=heelGlass.attributes.normal,outerNormal=outerGlass.attributes.normal;
+    for(let i=0;i<112;i++){
+      const j=wallStart*112+i,v=[jointNormal.getX(j),jointNormal.getY(j),jointNormal.getZ(j)];
+      heelNormal.setXYZ(j,...v);outerNormal.setXYZ(i,...v);
+    }
+    exterior.dispose();resources.delete(exterior);
     // Analytic soft-box reflections: the highlights move with the camera,
     // not as a front decal. Direct-to-canvas shader colours are in sRGB.
     const vertexShader=[
@@ -450,7 +469,10 @@
     function beaker(name,tag,scale=1,limit=capacity){
       const g=group(scene,'beaker-'+name);
       g.scale.setScalar(scale);
-      layer(g,body,wallBack,1);layer(g,foot,rim,3);layer(g,body,wallFront,8);const outlet=layer(g,lip,rim,9);
+      layer(g,outerGlass,wallBack,1).name='free-glass-exterior-back';
+      layer(g,heelGlass,rim,3).name='free-glass-heel';
+      layer(g,outerGlass,wallFront,8).name='free-glass-exterior-front';
+      const outlet=layer(g,lip,rim,9);
       if(isCup(name))for(const [side,yaw] of [['front',0],['rear',PI]]){
         const rule=layer(g,massRuleStrips[name],massRuleInk,10);
         rule.name='mass-rule-'+name+'-'+side;rule.position.y=massRuleCenter;rule.rotation.y=yaw;

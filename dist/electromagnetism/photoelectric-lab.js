@@ -24,8 +24,12 @@
   let terminalPlate=null,tapDown=null,firstTap=null,touchDouble=null;
   function forgetTaps(){tapDown=null;firstTap=null;}
   const notebook=E?.create?.(), savedMaterials=[];
+  // Only an explicit use of the existing 80% comparison creates this
+  // temporary exact, same-condition return point. It is not a record.
+  let fluxReturn=null,fluxPress=null,fluxKey=null;
 
   function unavailable(text){
+    retireFluxPress();
     if(raf){cancelAnimationFrame(raf);raf=0;}
     canvas.hidden=true;get('fallback').hidden=false;get('fallback').textContent=text;
     [...views.map(get),...turnButtons,get('photons'),get('electrons'),get('motion')].forEach(node=>{node.disabled=true;});
@@ -136,10 +140,34 @@
     }
     E?.render?.(get('evidence'),{solution:q,curve,referenceCurve,prediction,checked,showTheory,records:notebook?.getRecords?.()||[]});
   }
+  function matchingFluxReturn(){
+    return fluxReturn&&q.paramsExact.flux==='80'&&['frequency','workFunction','reverseVoltage'].every(
+      k=>q.paramsExact[k]===fluxReturn[k])?fluxReturn:null;
+  }
+  function fluxRole(){
+    if(draft||!pageActive||document.hidden)return null;
+    if(matchingFluxReturn())return 'return';
+    return 'up';
+  }
+  function syncFluxControl(){
+    const button=get('flux-up'),saved=matchingFluxReturn(),role=fluxRole();
+    const text=saved?'还原通量':'只把通量调到 80%';
+    if(button.textContent!==text)button.textContent=text;
+    if(button.disabled!==!role)button.disabled=!role;
+    if(saved){
+      const label='还原精确原通量 '+saved.flux+'%，频率、材料和反压不变';
+      if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+      if(button.getAttribute('title')!==label)button.setAttribute('title',label);
+    }else{
+      if(button.hasAttribute('aria-label'))button.removeAttribute('aria-label');
+      if(button.hasAttribute('title'))button.removeAttribute('title');
+    }
+  }
   function locks(){
     for(const k of keys)get(k).disabled=draft;
-    get('flux-up').disabled=draft;
+    syncFluxControl();
     get('block').disabled=draft;
+    get('low').disabled=draft;get('high').disabled=draft;
     get('threshold').disabled=draft||!q.hasLight||q.relation==='equal';
     const stop=get('stop-exact');
     stop.disabled=draft||!q.emitted||!q.stoppingInRange||q.stoppingRelation==='equal';
@@ -171,13 +199,14 @@
       range.setAttribute('aria-valuetext',v(q.params[name])+' '+units[k]+relation);
     }
   }
-  function change(next,fromDrag=false){
+  function change(next,fromDrag=false,keepFluxReturn=false){
+    if(!keepFluxReturn)fluxReturn=null;
     if(!fromDrag)releaseDial();
     const s=C.solve(next);
     if(!s.ok){
       const key=keys.find(k=>names[k]===s.field), el=key?get(key+'-value'):null;
       el?.setAttribute('aria-invalid','true');el?.focus();
-      get('error').hidden=false;get('error').textContent=s.message;return false;
+      get('error').hidden=false;get('error').textContent=s.message;syncFluxControl();return false;
     }
     const remake=q.paramsExact.workFunction!==s.paramsExact.workFunction;
     q=s;if(remake||!curve)curve=C.curve(q.paramsExact);
@@ -188,7 +217,7 @@
   for(const k of keys){
     get(k+'-value').addEventListener('input',()=>{
       get(k+'-value').classList.remove('with-preview');
-      releaseDial();draft=true;clear();locks();get('param-status').textContent='还有没应用的数值，实验台保留上一组。';
+      fluxReturn=null;releaseDial();draft=true;clear();locks();get('param-status').textContent='还有没应用的数值，实验台保留上一组。';
     });
     get(k).addEventListener('input',e=>{if(!draft){releaseDial();change({...q.paramsExact,[names[k]]:e.target.value},true);}});
   }
@@ -196,9 +225,125 @@
     e.preventDefault();change(Object.fromEntries(keys.map(k=>[names[k],get(k+'-value').value])));
   });
   get('reset').addEventListener('click',()=>change(C.defaults));
-  get('low').addEventListener('click',()=>change({...C.defaults,frequency:500,flux:100}));
-  get('high').addEventListener('click',()=>change({...C.defaults,frequency:700,flux:20}));
-  get('flux-up').addEventListener('click',()=>change({...q.paramsExact,flux:80}));
+  // The two classroom examples describe the chosen material, not a
+  // silent return to the original work function or zero reverse bias.
+  function spectralExample(id){
+    const below=id==='low',relation=below?'below':'above',base={...q.paramsExact,flux:below?100:20};
+    const [min,max]=C.limits.frequency,near=below?Math.max(min,Math.floor(q.thresholdFrequency)-50):Math.min(max,Math.ceil(q.thresholdFrequency)+50);
+    for(const frequency of [below?500:700,near,below?min:max]){
+      const next={...base,frequency},probe=C.solve(next);
+      if(!probe.ok||!probe.hasLight||probe.relation!==relation)continue;
+      if(change(next))get('param-status').textContent=below?'保留材料与反压；光频低于当前阈值。':
+        probe.collected?'保留材料与反压；已逸出并到达阳极。':'保留材料与反压；已逸出但被遏止。';
+      return;
+    }
+    get('param-status').textContent='当前材料未找到合法的阈值对照，保留原条件。';
+  }
+  const spectralPanel=get('low').closest('details');
+  let spectralEpoch=0;
+  const spectralFree=()=>!!spectralPanel?.open&&!draft&&pageActive&&!document.hidden&&!restoredPending&&
+    !freqDrag&&!biasTap&&!orbit?.hasActiveContacts?.();
+  const spectralLease=()=>spectralFree()?{owner:q,epoch:spectralEpoch}:null;
+  const ownsSpectral=lease=>!!lease&&spectralFree()&&lease.owner===q&&lease.epoch===spectralEpoch;
+  const spectralPlain=e=>!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+  spectralPanel?.addEventListener('toggle',()=>{spectralEpoch++;});
+  for(const type of ['blur','pagehide'])window.addEventListener(type,()=>{spectralEpoch++;});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)spectralEpoch++;});
+  for(const id of ['low','high']){
+    const button=get(id);let press=null,key=null;
+    const retire=()=>{if(press)press.valid=false;if(key)key.valid=false;};
+    button.addEventListener('pointerdown',e=>{
+      const lease=spectralLease();
+      press={lease,id:e.pointerId,kind:e.pointerType,at:e.timeStamp,ended:false,valid:!!lease&&
+        e.isPrimary===true&&e.button===0&&e.buttons===1&&Number.isFinite(e.pointerId)&&
+        Number.isFinite(e.timeStamp)&&['mouse','pen','touch'].includes(e.pointerType)&&spectralPlain(e)};
+    });
+    button.addEventListener('pointerup',e=>{
+      if(!press)return;
+      press.ended=press.id===e.pointerId&&press.kind===e.pointerType&&e.isPrimary===true&&
+        e.button===0&&e.buttons===0&&e.timeStamp>=press.at&&spectralPlain(e)&&
+        button.contains(document.elementFromPoint?.(e.clientX,e.clientY));
+    });
+    for(const type of ['pointercancel','blur'])button.addEventListener(type,retire);
+    for(const type of ['pointerleave','lostpointercapture'])button.addEventListener(type,()=>{if(!press?.ended)retire();});
+    document.addEventListener('pointerdown',e=>{if(press&&e.pointerId!==press.id)retire();},true);
+    button.addEventListener('keydown',e=>{
+      if(e.key!=='Enter'&&e.key!==' ')return;
+      const lease=spectralLease();key={lease,valid:!!lease&&!e.repeat&&spectralPlain(e)};
+      if(!key.valid)e.preventDefault();
+    });
+    button.addEventListener('keyup',e=>{
+      if(e.key!=='Enter'&&e.key!==' ')return;
+      const old=key;
+      if(e.key===' '&&(!old?.valid||!ownsSpectral(old.lease)))e.preventDefault();
+      setTimeout(()=>{if(key===old)key=null;},0);
+    });
+    button.addEventListener('click',e=>{
+      const physical=(e.detail??0)>0||!!e.pointerType;
+      if(physical){
+        const old=press;press=null;
+        if(!old?.valid||!old.ended||!ownsSpectral(old.lease))return;
+      }else{
+        if(press)press.valid=false;
+        const old=key;key=null;
+        if(old&&(!old.valid||!ownsSpectral(old.lease)))return;
+      }
+      if(!spectralPlain(e)||(e.detail??0)>1||!spectralFree())return;
+      spectralExample(id);
+    });
+  }
+  // One deliberate comparison click raises the actual flux to 80%;
+  // the next explicit return restores the exact previous flux alone.
+  // A held old role, double click or repeated key cannot perform both.
+  const fluxButton=get('flux-up');
+  function retireFluxPress(){if(fluxPress)fluxPress.valid=false;if(fluxKey)fluxKey.valid=false;}
+  const fluxToken=()=>({role:fluxRole(),owner:q,saved:fluxReturn,free:!freqDrag&&!biasTap});
+  const sameFlux=(a,b)=>a.role===b.role&&a.owner===b.owner&&a.saved===b.saved&&(b.role!=='return'||a.free&&b.free);
+  fluxButton.addEventListener('pointerdown',p=>{
+    fluxKey=null;
+    fluxPress={...fluxToken(),id:p.pointerId,kind:p.pointerType,stamp:p.timeStamp,ended:false,
+      valid:p.isPrimary===true&&p.button===0&&p.buttons===1&&!p.ctrlKey&&!p.metaKey&&!p.altKey&&!fluxButton.disabled};
+  });
+  fluxButton.addEventListener('pointerup',p=>{
+    if(!fluxPress)return;
+    const a=fluxPress;
+    a.ended=a.id===p.pointerId&&a.kind===p.pointerType&&p.button===0&&p.buttons===0&&p.isPrimary===true&&
+      !p.ctrlKey&&!p.metaKey&&!p.altKey&&p.timeStamp>=a.stamp&&fluxButton.contains(document.elementFromPoint?.(p.clientX,p.clientY));
+  });
+  fluxButton.addEventListener('pointercancel',retireFluxPress);
+  fluxButton.addEventListener('blur',retireFluxPress);
+  for(const k of ['pointerleave','lostpointercapture'])fluxButton.addEventListener(k,()=>{if(!fluxPress?.ended)retireFluxPress();});
+  document.addEventListener('pointerdown',p=>{if(fluxPress&&p.pointerId!==fluxPress.id)retireFluxPress();},true);
+  fluxButton.addEventListener('keydown',p=>{
+    if(p.key!=='Enter'&&p.key!==' ')return;
+    fluxPress=null;fluxKey={...fluxToken(),valid:!p.repeat&&!p.ctrlKey&&!p.metaKey&&!p.altKey&&!fluxButton.disabled};
+    if(!fluxKey.valid)p.preventDefault();
+  });
+  fluxButton.addEventListener('keyup',p=>{
+    if(p.key==='Enter'||p.key===' '){const a=fluxKey;setTimeout(()=>{if(fluxKey===a)fluxKey=null;},0);}
+  });
+  fluxButton.addEventListener('click',event=>{
+    const token=fluxToken(),press=fluxPress,key=fluxKey,physical=(event.detail??0)>0||!!event.pointerType;
+    fluxPress=fluxKey=null;
+    if(!token.role||event.ctrlKey||event.metaKey||event.altKey||
+       (event.detail??0)>1||physical&&press&&(!press.valid||!press.ended||!sameFlux(press,token))||
+       physical&&token.role==='return'&&!press||!physical&&key&&(!key.valid||!sameFlux(key,token))||
+       !physical&&press&&(!press.valid||!press.ended||!sameFlux(press,token)))return;
+    if(token.role==='return'){
+      const saved=matchingFluxReturn();
+      if(!saved||freqDrag||biasTap)return;
+      fluxReturn=null;
+      if(change({...q.paramsExact,flux:saved.flux},false,true))
+        get('param-status').textContent='已还原精确原通量；频率、材料和反压不变。';
+      else{fluxReturn=saved;syncFluxControl();}
+      return;
+    }
+    if(q.paramsExact.flux==='80'){change({...q.paramsExact,flux:80});return;}
+    fluxReturn=Object.freeze({...q.paramsExact});
+    if(change({...q.paramsExact,flux:80},false,true))
+      get('param-status').textContent='只改变通量到80%；可按「还原通量」恢复原精确值。';
+    else{fluxReturn=null;syncFluxControl();}
+  });
   get('block').addEventListener('click',()=>change({...q.paramsExact,reverseVoltage:.8}));
 
   // The slider has discrete stops. A rounded decimal on either side of
@@ -350,10 +495,10 @@
   canvas.addEventListener('pointermove',ev=>moveDial(ev,false));
   canvas.addEventListener('pointerup',ev=>moveDial(ev,true));
   for(const key of ['pointercancel','lostpointercapture'])canvas.addEventListener(key,ev=>{if(ev.pointerId===freqDrag?.id)releaseDial();});
-  window.addEventListener('blur',()=>{forgetTaps();releaseDial();stage?.retireDial?.();});
+  window.addEventListener('blur',()=>{retireFluxPress();forgetTaps();releaseDial();stage?.retireDial?.();});
   window.addEventListener('focus',scheduleScene);
-  window.addEventListener('pagehide',()=>{pageActive=false;forgetTaps();releaseDial();stage?.retireDial?.();});
-  window.addEventListener('pageshow',()=>{pageActive=true;releaseDial();stage?.retireDial?.();presentCondition();});
+  window.addEventListener('pagehide',()=>{pageActive=false;fluxReturn=null;retireFluxPress();syncFluxControl();forgetTaps();releaseDial();stage?.retireDial?.();});
+  window.addEventListener('pageshow',()=>{pageActive=true;releaseDial();stage?.retireDial?.();syncFluxControl();presentCondition();});
   canvas.addEventListener('keydown',ev=>{
     if(ev.key==='Escape'&&(freqDrag||biasTap)&&!ev.defaultPrevented&&!ev.isComposing&&ev.keyCode!==229&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!ev.shiftKey){releaseDial();ev.preventDefault();}
   });
@@ -435,7 +580,7 @@
     if(!stage)return;
     // This is WebGL's restoration opt-in. Do not dispose the renderer
     // or its actual scene while it has a recoverable context loss.
-    forgetTaps();releaseDial();ev.preventDefault?.();contextLost=true;restoredPending=false;
+    retireFluxPress();forgetTaps();releaseDial();ev.preventDefault?.();contextLost=true;restoredPending=false;
     orbit?.cancel();unavailable('3D 画面暂时中断。调节旋钮和对照图仍然可用。');
   });
   canvas.addEventListener('webglcontextrestored',()=>{
@@ -443,8 +588,8 @@
     contextLost=false;restoredPending=true;resumeRestoredStage();
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){forgetTaps();releaseDial();stage?.retireDial?.();return;}
-    if(restoredPending)resumeRestoredStage();else presentCondition();
+    if(document.hidden){retireFluxPress();syncFluxControl();forgetTaps();releaseDial();stage?.retireDial?.();return;}
+    syncFluxControl();if(restoredPending)resumeRestoredStage();else presentCondition();
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(scheduleScene).observe(viewport);
   else window.addEventListener('resize',scheduleScene);

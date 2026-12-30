@@ -7,8 +7,9 @@
   'use strict';
   const freeze=Object.freeze,own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
   const valence=freeze({H:1,C:4,N:3,O:2}),elements=freeze(Object.keys(valence)),maxAtoms=8;
-  const ids=freeze(['water','ammonia','methane','carbon-dioxide','acetylene']);
+  const ids=freeze(['water','ammonia','methane','carbon-dioxide','acetylene','hydrogen','oxygen','nitrogen']);
   const source='https://openstax.org/books/chemistry-2e/pages/7-6-molecular-structure-and-polarity';
+  const diatomicSource='https://openstax.org/books/chemistry-2e/pages/8-1-valence-bond-theory';
   const shapes=freeze({bent:'折线形','trigonal-pyramidal':'三角锥形',tetrahedral:'正四面体形',linear:'直线形'});
   const states=new WeakMap(),analyses=new WeakMap();
   const empty=freeze([]),origin=freeze([0,0,0]);
@@ -34,7 +35,13 @@
       [origin,vector(-1,0,0),vector(1,0,0)],[{index:0,lone:[]}]),
     template('acetylene','乙炔','C2H2','linear',['H','C','C','H'],[[0,1,1],[1,2,3],[2,3,1]],
       [vector(-1.5,0,0),vector(-.5,0,0),vector(.5,0,0),vector(1.5,0,0)],
-      [{index:1,lone:[]},{index:2,lone:[]}])
+      [{index:1,lone:[]},{index:2,lone:[]}]),
+    // Two nuclei, one connection. These relative positions do not encode
+    // actual bond lengths or magnetic/electronic structure. No third centre
+    // or angle can be inferred, and no centre-only lone pair is displayed.
+    template('hydrogen','氢气','H2','linear',['H','H'],[[0,1,1]],[vector(-.5,0,0),vector(.5,0,0)],[]),
+    template('oxygen','氧气','O2','linear',['O','O'],[[0,1,2]],[vector(-.5,0,0),vector(.5,0,0)],[]),
+    template('nitrogen','氮气','N2','linear',['N','N'],[[0,1,3]],[vector(-.5,0,0),vector(.5,0,0)],[])
   ];
   function adjacency(count,edges){
     const result=Array.from({length:count},()=>Array(count).fill(0));
@@ -660,9 +667,11 @@
         angles.push(freeze({a,center:atom.id,b,degrees:degrees(positions[a],positions[atom.id],positions[b])}));
       }
     }
+    const diatomic=ref.atoms.length===2;
     return freeze({id:ref.id,name:ref.name,formula:ref.formula,formulaDisplay:formulaDisplay(ref.formula),shape:ref.shape,
       shapeName:shapes[ref.shape],positions,angles:freeze(angles),centers:freeze(centers),lonePairDomains:freeze(lonePairDomains),
-      positionUnits:'relative',lonePairScope:'selected-centers',reference:true,source});
+      positionUnits:'relative',lonePairScope:'selected-centers',reference:true,source:diatomic?diatomicSource:source,
+      ...(diatomic?{diatomic:true,bondOrder:ref.bonds[0][2]}:{})});
   }
   function analyze(state){
     if(!states.has(state))return unknownState();

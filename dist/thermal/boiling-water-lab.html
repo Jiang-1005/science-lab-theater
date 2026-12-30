@@ -56,7 +56,7 @@
 <div class="buttons clock-options"><button type="button" id="bw-step">＋30 秒</button><button type="button" id="bw-reset-time">回到 0 秒</button>
 <label>倍速 <select id="bw-speed"><option value="1">15×</option><option value="4" selected>60×</option><option value="10">150×</option></select></label></div>
 <form id="bw-clock-form" novalidate autocomplete="off"><div class="time-in"><label for="bw-time-exact">跳转（秒）</label><input id="bw-time-exact" aria-describedby="bw-clock-error" type="text" inputmode="decimal" placeholder="0–1800"><button id="bw-seek" type="submit">跳转</button></div><p id="bw-clock-error" class="error" role="alert" hidden></p></form>
-<div class="buttons presets" role="group" aria-label="对照条件"><button type="button" id="bw-power">只改功率</button><button type="button" id="bw-pressure">只改气压</button><button type="button" id="bw-mass">只改水量</button></div>
+<div class="buttons presets" role="group" aria-label="以已应用的甲杯为基准，只保留一项差异"><button type="button" id="bw-power">只改功率</button><button type="button" id="bw-pressure">只改气压</button><button type="button" id="bw-mass">只改水量</button></div>
 <div class="fields">
 <span></span><strong>甲 A</strong><strong>乙 B</strong>
 <span>初始水量 <small>g</small></span><input form="bw-form" id="bw-a-mass" type="text" inputmode="decimal" aria-label="甲初始水量，克" value="100"><input form="bw-form" id="bw-b-mass" type="text" inputmode="decimal" aria-label="乙初始水量，克" value="100">

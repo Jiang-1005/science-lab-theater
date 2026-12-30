@@ -28,7 +28,7 @@
   // browser event listeners belong to this constructor. Hosts must separately
   // certify actual presentation before treating any model view as observed.
   const internals=new WeakMap();
-  function build(T,parent,{document:doc=root.document,anisotropy=1}={}){
+  function build(T,parent,{document:doc=root.document,anisotropy=1,standalone=false}={}){
     if(!T?.Group||!parent?.isObject3D||!doc?.createElement)return null;
     const assets=new Set();let modelRoot=null,disposed=false,applied=false;
     const release=()=>{assets.forEach(g=>g.dispose());assets.clear();modelRoot?.removeFromParent();};
@@ -332,6 +332,24 @@
     const gripParts=[rod(sensing,'electrode-cable-ferrule',.272,.755,paper,0,topGuide+.393,0),
       rod(sensing,'electrode-stippled-ridged-end',.196,.339,track,0,topGuide+.798,0)];
     for(let i=0;i<5;i++)gripParts.push(ring(sensing,'fine-cable-cap-ridge',.202,.018,dark,0,topGuide+.682+i*.057,0));
+    if(standalone){
+      // A moulded strain-relief grip extends the *existing* real head,
+      // above every former contact. Keep the lower ferrule, its clamp
+      // clearance, all old knurling and the axial cable path untouched.
+      const seam=.798+.339/2,edge=seam+.2425,bore=.112,
+        profile=[[.438,seam],[.438,seam+.015],[.416,seam+.035],
+          [.416,edge-.056],[.386,edge-.027],[.29,edge],
+          [bore,edge],[bore,seam]];
+      const sleeve=keep(new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),36));
+      gripParts.push(mesh(sensing,'electrode-upper-strain-relief-grip',sleeve,track,0,topGuide,0));
+      // The real annular underside closes the lower shoulder while the
+      // original cable passes through its true open bore. It is not a
+      // gripping face, so a visible side can be held but a bottom view
+      // cannot select through the original clamp.
+      mesh(sensing,'electrode-upper-grip-underside',keep(new T.RingGeometry(bore,.438,36)),track,
+        0,topGuide+seam,0).rotation.x=H;
+      for(let i=0;i<3;i++)gripParts.push(ring(sensing,'electrode-upper-grip-ridge',.416,.018,dark,0,topGuide+seam+.058+i*.053,0));
+    }
     const tipInk=enamel('#a4d5bf',.37,{shininess:117}),parkInk=enamel('#a6b9af',.26),
       sensorTip=mesh(sensing,'actual-probe-sensitive-tip',small,parkInk,0,LOW_SENSOR,0);
     sensorTip.scale.set(PROBE_RADIUS,PROBE_RADIUS,PROBE_RADIUS);
@@ -436,7 +454,7 @@
     at(scene,new T.DirectionalLight(0xe2f9f8,.87),6,10,-9);
     at(scene,new T.DirectionalLight(0xf3fbf1,.44),5,-8,5);
     let model;
-    try{model=build(T,scene,{document:root.document,anisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1});}
+    try{model=build(T,scene,{document:root.document,anisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,standalone:true});}
     catch(_){scene.clear();renderer.dispose();if(canvas.style)canvas.style.background=start??'';return null;}
     if(!model){scene.clear();renderer.dispose();if(canvas.style)canvas.style.background=start??'';return null;}
     const {apply,rig,shadow,sensing,leadMap,names,gripParts}=internals.get(model);

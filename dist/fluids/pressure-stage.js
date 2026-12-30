@@ -306,12 +306,17 @@
         if(i===0&&depth)continue;
         const y=Y(depth?datum-i:i),major=i%2===0;
         c.fillStyle=major?'#24566d':'#72919d';c.fillRect(w*.09,y-2,w*(major?.208:.125),major?4:3);
-        if(major)text(c,String(i),w*.65,clamp(y,30,h-28),36,'#214c5b',w*.54);
+        // Larger engraved numerals on the same real tick datum. The bottom
+        // bleed is physically trimmed on the back plate, so use a smaller
+        // end character there instead of clipping even a partial number.
+        if(major)text(c,String(i),w*.65,clamp(y,30,h-28),y>h-45?48:68,'#214c5b',w*.54);
       }
       if(depth){
         const y=Y(datum);
         c.fillStyle='#167a83';c.fillRect(w*.06,y-3,w*.83,7);
-        text(c,'0',w*.66,Math.max(26,y-23),41,'#136a73',w*.45);
+        // Keep the reference line itself fixed; the larger zero sits just
+        // above that engraved line with its own clear ink margin.
+        text(c,'0',w*.66,Math.max(30,y-32),56,'#136a73',w*.45);
       }
       map.needsUpdate=true;
     }
@@ -1241,8 +1246,8 @@
     const key=new T.DirectionalLight(0xfffbeb,1.86),fillLight=new T.DirectionalLight(0xcbe9ff,.91);
     key.position.set(-6,12,8);fillLight.position.set(9,5,-8);scene.add(key,fillLight);
     const own=new Set();
-    const {things,height,depth,opaque,gripOwner,sliderOwner,placeProbe,panes,glassTint,glassBack,update}=
-      makeInstrument(T,scene,root.document,Math.min(8,renderer.capabilities?.getMaxAnisotropy?.()||1),own);
+    const body=makeInstrument(T,scene,root.document,Math.min(8,renderer.capabilities?.getMaxAnisotropy?.()||1),own),
+      {things,height,depth,opaque,gripOwner,sliderOwner,placeProbe,panes,glassTint,glassBack,update}=body;
     const cursor=new T.Vector2(),temp=new T.Vector3(),ray=new T.Raycaster(),aimShift=new T.Vector3();
     // One synchronous pointer contact can query the same original ray for
     // grip, turn, ruler and datum. Keep full sorted hits, not one filtered hit.
@@ -1265,8 +1270,11 @@
     const fitCamera=(target,rig,view,w,h)=>fitLocalCamera(target,rig,view,w,h,orbit,aimShift);
     function frame(rig,view){
       fitCamera(camera,rig,view,width,heightPx);
+      const tapered=body.vesselShape==='tapered',axis=tapered?camera.getWorldDirection(new T.Vector3()).negate():null;
       for(const pane of panes){
-        const facing=Math.sign(camera.position[pane.key])===pane.s;
+        let facing=Math.sign(camera.position[pane.key])===pane.s;
+        // Same actual sloped-side normal rule as the native donor.
+        if(tapered&&pane.key==='x')facing=pane.s*axis.x+.28*(W/2+.19)/H*axis.y>0;
         pane.part.renderOrder=facing?6:1;pane.part.material=facing?glassTint:glassBack;
       }
       isReady=true;
@@ -1426,8 +1434,146 @@
       finally{try{positions(last,selectedLast);}finally{if(previous)previous.length=0;contactHits=previous;}}
     }
     const contextLost=()=>dead||renderer.getContext?.()?.isContextLost?.()===true;
+    // Only the new container exchange and the alternative-vessel evidence
+    // use this witness. The original ordinary rectangular workflow retains
+    // its previous renderer and numerical permission.
+    let vesselReceipt=null;
+    const vesselV=(...a)=>new T.Vector3(...a),vesselRay=new T.Raycaster();
+    const vesselShown=o=>{for(let p=o;p;p=p.parent){if(!p.visible)return false;if(p===scene)return true;}return false;};
+    const vesselSolid=m=>m&&m.visible!==false&&!m.transparent&&m.depthWrite!==false&&m.colorWrite!==false&&(m.opacity??1)>.999;
+    const vesselMat=h=>Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex??0]:h.object.material;
+    const vesselAxis=()=>camera.getWorldDirection(vesselV());
+    const vesselFacing=()=>Math.abs(vesselAxis().z)>=.45;
+    function vesselColor(gl){
+      try{const m=Array.from(gl.getParameter(gl.COLOR_WRITEMASK)),v=Array.from(gl.getParameter(gl.VIEWPORT));
+        return m.length===4&&m.every(k=>k===true)&&v.length===4&&v.every((k,i)=>k===[0,0,gl.drawingBufferWidth,gl.drawingBufferHeight][i])&&
+          typeof gl.isEnabled==='function'&&!gl.isEnabled(gl.SCISSOR_TEST);
+      }catch(_){return false;}
+    }
+    function vesselSurface(s,frameNo){
+      const gl=renderer.getContext?.(),r=rect(),v=renderer.getCurrentViewport?.(new T.Vector4()),css=root.getComputedStyle?.(canvas);
+      return !!(s&&!contextLost()&&css?.display!=='none'&&css?.visibility!=='hidden'&&css?.opacity!=='0'&&renderer.domElement===canvas&&canvas.isConnected!==false&&!canvas.hidden&&
+        gl===s.gl&&gl?.canvas===canvas&&gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height&&canvas.width===s.bw&&canvas.height===s.bh&&
+        r.width>=30&&r.height>=30&&r.left===s.left&&r.top===s.top&&r.width===s.w&&r.height===s.h&&
+        dpr===s.dpr&&Math.min(root.devicePixelRatio||1,width>=880?1.32:1.6)===s.dpr&&
+        renderer.getRenderTarget?.()==null&&renderer.getScissorTest?.()===false&&v?.x===0&&v.y===0&&v.z===canvas.width&&v.w===canvas.height&&
+        renderer.info?.render?.frame===frameNo&&vesselColor(gl)&&camera.layers.mask===s.layers&&
+        camera.matrixWorld.equals(s.pose)&&camera.matrixWorldInverse.equals(s.inverse)&&camera.projectionMatrix.equals(s.projection)&&
+        camera.near===s.near&&camera.far===s.far);
+    }
+    function vesselMeshVisible(o){
+      if(!o?.isMesh||!vesselShown(o)||!o.layers.test(camera.layers))return false;
+      // Sample the real submitted mesh inside its projected bounds. Each
+      // sample still needs an actual triangle hit, never a bounds hit.
+      const p=o.geometry.attributes.position,lo=new T.Vector2(Infinity,Infinity),hi=new T.Vector2(-Infinity,-Infinity);
+      for(let i=0;i<p.count;i++){
+        const a=o.localToWorld(vesselV().fromBufferAttribute(p,i)).project(camera);
+        if(!a.toArray().every(Number.isFinite))return false;
+        lo.min(a);hi.max(a);
+      }
+      for(const y of [.5,.28,.72,.16,.84])for(const x of [.5,.28,.72,.16,.84]){
+        const b=new T.Vector2(lo.x+(hi.x-lo.x)*x,lo.y+(hi.y-lo.y)*y);
+        if(Math.max(Math.abs(b.x),Math.abs(b.y))>=.999)continue;
+        vesselRay.setFromCamera(b,camera);vesselRay.near=camera.near;vesselRay.far=camera.far;
+        const hit=vesselRay.intersectObject(o,false)[0];if(!hit)continue;
+        const length=hit.distance;if(Math.abs(hit.point.clone().project(camera).z)>=.999)continue;
+        vesselRay.far=Math.min(camera.far,length+.00015);
+        if(!vesselRay.intersectObjects(opaque,false).some(h=>h.distance<length-.00015&&vesselShown(h.object)&&vesselSolid(vesselMat(h))))return true;
+      }
+      return false;
+    }
+    function vesselView(){
+      if(!vesselFacing())return null;
+      const front=vesselAxis().z<0,suffix=front?'':'rear-',pane=scene.getObjectByName('glass-end-'+(front?1:-1)),fill=scene.getObjectByName('liquid-fill'),
+        meters=['a','b'].map(id=>scene.getObjectByName('lcd-'+suffix+id));
+      if(!vesselMeshVisible(pane)||!vesselMeshVisible(fill)||!meters.every(vesselMeshVisible))return null;
+      // Require the actual two wall envelopes to be in the current frame.
+      // A clipped close-up is useful for the original ruler but is not
+      // authority to replace the entire physical vessel.
+      for(const {part} of panes){
+        const p=part.geometry.attributes.position;
+        for(let i=0;i<p.count;i++){
+          const a=part.localToWorld(vesselV().fromBufferAttribute(p,i)).project(camera);
+          if(!a.toArray().every(Number.isFinite)||Math.max(Math.abs(a.x),Math.abs(a.y),Math.abs(a.z))>1.00001)return null;
+        }
+      }
+      return meters;
+    }
+    function vesselWatch(result,before){
+      const gl=renderer.getContext?.(),r=rect();
+      if(!Number.isSafeInteger(before))return null;
+      const s={q:result,shape:body.vesselShape,gl,frame:before+1,left:r.left,top:r.top,w:r.width,h:r.height,bw:canvas.width,bh:canvas.height,
+        dpr,pose:camera.matrixWorld.clone(),inverse:camera.matrixWorldInverse.clone(),projection:camera.projectionMatrix.clone(),
+        near:camera.near,far:camera.far,layers:camera.layers.mask,targets:new Map()};
+      if(!vesselSurface(s,before))return null;
+      const meters=vesselView();if(!meters)return null;
+      const parts=[...new Set([...body.vesselParts,...['a','b'].flatMap(id=>['probe-outboard-bearing-'+id,'probe-head-rim-'+id,'membrane-face-'+id].map(k=>scene.getObjectByName(k))),...meters])];
+      if(!parts.length||parts.some(o=>!o?.isMesh||!vesselShown(o)||o.isInstancedMesh||Array.isArray(o.material)))return null;
+      const seen=new Set(),saved=[],frameInfo=()=>renderer.info?.render;
+      let active=null,bad=false,closed=false,sceneSeen=false;
+      for(const o of parts){
+        const g=o.geometry,m=o.material,p=g.attributes.position,i=g.index,start=g.drawRange.start,count=Math.min((i?.count??p.count)-start,g.drawRange.count);
+        if(!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(count)||count<3||count%3||m.visible===false||m.colorWrite===false||m.opacity<=0)return null;
+        s.targets.set(o,{g,m,p,i,pVersion:p.version,iVersion:i?.version,start,count,matrix:o.matrixWorld.clone(),
+          side:m.side,opacity:m.opacity,map:m.map,mapVersion:m.map?.version,first:false,done:false});
+      }
+      const current=(o,t)=>o.geometry===t.g&&o.material===t.m&&o.matrixWorld.equals(t.matrix)&&t.g.attributes.position===t.p&&t.p.version===t.pVersion&&
+        t.g.index===t.i&&t.i?.version===t.iVersion&&t.g.drawRange.start===t.start&&Math.min((t.i?.count??t.p.count)-t.start,t.g.drawRange.count)===t.count&&
+        vesselShown(o)&&o.layers.test(camera.layers)&&t.m.visible!==false&&t.m.colorWrite!==false&&t.m.opacity===t.opacity&&
+        t.m.side===t.side&&t.m.map===t.map&&t.map?.version===t.mapVersion;
+      s.current=current;
+      const present=()=>vesselSurface(s,s.frame),correct=(owner,world,eye,o,t,g,m,group)=>owner===renderer&&world===scene&&eye===camera&&
+        g===t.g&&m===t.m&&group==null&&current(o,t)&&present();
+      function borrow(o,k,fn){const d=Object.getOwnPropertyDescriptor(o,k),old=o[k];if(typeof old!=='function'||d&&!('value' in d))throw Error('vessel witness');
+        const wrap=fn(old);if(!Reflect.defineProperty(o,k,d?{...d,value:wrap}:{value:wrap,writable:true,configurable:true}))throw Error('vessel witness');
+        saved.push({o,k,d,wrap});}
+      function restore(){if(closed)return !bad;closed=true;for(const {o,k,d,wrap} of saved.reverse()){
+        if(o[k]!==wrap)bad=true;if(!(d?Reflect.defineProperty(o,k,d):Reflect.deleteProperty(o,k)))bad=true;}return !bad;}
+      try{
+        for(const k of ['drawArrays','drawElements'])borrow(gl,k,old=>function(...args){
+          const a=active;if(a){a.calls++;const t=a.t,i=t.i,ty=i&&({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[i.array.BYTES_PER_ELEMENT]);
+            if(this!==gl||!present()||args[0]!==gl.TRIANGLES||
+              (i?k!=='drawElements'||args[1]!==t.count||args[2]!==ty||args[3]!==t.start*i.array.BYTES_PER_ELEMENT:k!=='drawArrays'||args[1]!==t.start||args[2]!==t.count))a.ok=false;}
+          const ret=Reflect.apply(old,this,args);if(a)a.done++;return ret;});
+        borrow(renderer,'renderBufferDirect',old=>function(eye,world,g,m,o,group){
+          const t=s.targets.get(o);if(!t)return Reflect.apply(old,this,arguments);
+          if(active||!t.first||t.done||!correct(this,world,eye,o,t,g,m,group)){bad=true;return Reflect.apply(old,this,arguments);}
+          const f=frameInfo(),a={t,calls:0,done:0,ok:true},tri=f.triangles,calls=f.calls;active=a;
+          try{return Reflect.apply(old,this,arguments);}finally{active=null;const now=frameInfo();
+            if(a.ok&&a.calls===1&&a.done===1&&now.calls===calls+1&&now.triangles===tri+t.count/3&&correct(this,world,eye,o,t,g,m,group)){seen.add(o);t.done=true;}else bad=true;}
+        });
+        for(const [o,t] of s.targets){
+          borrow(o,'onBeforeRender',old=>function(owner,world,eye,g,m,group){
+            old.apply(this,arguments);if(t.first||!correct(owner,world,eye,this,t,g,m,group))bad=true;else t.first=true;});
+          borrow(o,'onAfterRender',old=>function(owner,world,eye,g,m,group){
+            old.apply(this,arguments);if(!t.done||!correct(owner,world,eye,this,t,g,m,group))bad=true;});
+        }
+        borrow(scene,'onAfterRender',old=>function(owner,world,eye,...args){
+          old.call(this,owner,world,eye,...args);sceneSeen=owner===renderer&&world===scene&&eye===camera&&present();});
+      }catch(_){restore();return null;}
+      return {restore,receipt:()=>closed&&!bad&&sceneSeen&&seen.size===s.targets.size&&present()&&[...s.targets].every(([o,t])=>current(o,t))?s:null};
+    }
+    function hasVesselObservation(q,shape){
+      const s=vesselReceipt;
+      if(!s||s.q!==q||last!==q||s.shape!==shape||body.vesselShape!==shape)return false;
+      camera.updateMatrixWorld(true);scene.updateMatrixWorld(true);
+      return vesselSurface(s,s.frame)&&[...s.targets].every(([o,t])=>s.current(o,t));
+    }
+    function changeVesselShape(shape,o){
+      const old=body.vesselShape,q=o?.result;
+      if(!['rectangular','tapered'].includes(shape)||!hasVesselObservation(q,old)||o.selected!==selectedLast)return false;
+      if(shape===old)return true;
+      if(!body.useVesselShape(shape,q,selectedLast))return false;
+      try{if(render({...o,vesselShape:shape,shapeProof:true})&&hasVesselObservation(q,shape))return true;}catch(_){}
+      // A failed target draw leaves the original actual instrument and
+      // numerical conditions, even when the renderer itself was lost.
+      vesselReceipt=null;body.useVesselShape(old,q,selectedLast);
+      try{render({...o,vesselShape:old,shapeProof:true});}catch(_){}
+      return false;
+    }
     function render(o={}){
       if(contactHits)contactHits.length=0;
+      vesselReceipt=null;
       if(contextLost())return false;
       const result=o.result?.ok?o.result:last;
       if(!result)return false;
@@ -1437,10 +1583,14 @@
         width=w;heightPx=h;dpr=ratio;renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);
       }
       if(result!==last||o.selected!==selectedLast){update(result,o.selected);last=result;selectedLast=o.selected;}
+      if(o.vesselShape!==undefined&&o.vesselShape!==body.vesselShape&&!body.useVesselShape(o.vesselShape,result,o.selected))return false;
       frame(o.camera,o.view);
       // A dropped native frame is not a new observation of the probes.
       const before=renderer.info?.render?.frame;
-      renderer.render(scene,camera);
+      let watch=null;
+      if(o.shapeProof===true){scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);watch=vesselWatch(result,before);}
+      try{renderer.render(scene,camera);}finally{watch?.restore();}
+      if(watch)vesselReceipt=watch.receipt();
       return !contextLost()&&(!Number.isFinite(before)||renderer.info.render.frame>before);
     }
     function destroy(){
@@ -1449,7 +1599,7 @@
       dead=true;own.forEach(o=>o.dispose());own.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original||'';
     }
-    return Object.freeze({render,contextLost,projectProbe,projectGrip,pick,openHeadTurn,openLevelSlide,rulerFaceAt,verticalDelta,canBeginProbeAt,withContactHits,beginDrag(){},endDrag(){},destroy});
+    return Object.freeze({render,contextLost,projectProbe,projectGrip,pick,openHeadTurn,openLevelSlide,rulerFaceAt,verticalDelta,canBeginProbeAt,withContactHits,hasVesselObservation,changeVesselShape,beginDrag(){},endDrag(){},destroy});
   }
   return Object.freeze({create,buildApparatus});
 });

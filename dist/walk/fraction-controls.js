@@ -15,12 +15,12 @@ function build({parent,onAction,onExitFocus}={}){
  const head=row(),title=make('strong','分数条'),viewButton=button('读尺','read-view',()=>({mode:view.mode==='overview'?'detail':'overview',track:view.track,cell:view.cell,row:view.row,focusPiece:view.mode==='overview'?current?.selection:null}),'在真实板面近距离读尺或看全板');
  const spanButton=button('整条','read-view',()=>{if(view.mode==='span')return {mode:'detail',...(spanOrigin??{track:view.track,cell:view.cell,row:view.row}),focusPiece:null};spanOrigin={track:view.track,cell:view.cell,row:view.row};return {mode:'span',...spanOrigin,focusPiece:current?.selection};},'近看所选实际色条全长与原真实刻度');spanButton.hidden=true;
  const exit=button('返回漫游','exit-view',null,'返回原来漫游位置');head.className='fraction-native-head';head.append(title,viewButton,spanButton,exit);
- const viewTools=row(),vTrack=make('select'),vLeft=button('←','read-view',()=>({...view,mode:'detail',cell:view.cell-1}),'读尺左移一格'),
-   vRight=button('→','read-view',()=>({...view,mode:'detail',cell:view.cell+1}),'读尺右移一格'),
-   vUp=button('↑','read-view',()=>({...view,mode:'detail',row:view.row-1}),'读尺上一层'),
-   vDown=button('↓','read-view',()=>({...view,mode:'detail',row:view.row+1}),'读尺下一层');
+ const viewTools=row(),vTrack=make('select'),vLeft=button('←','read-view',()=>({...view,mode:'detail',cell:view.cell-1,focusPiece:null}),'读尺左移一格'),
+   vRight=button('→','read-view',()=>({...view,mode:'detail',cell:view.cell+1,focusPiece:null}),'读尺右移一格'),
+   vUp=button('↑','read-view',()=>({...view,mode:'detail',row:view.row-1,focusPiece:null}),'读尺上一层'),
+   vDown=button('↓','read-view',()=>({...view,mode:'detail',row:view.row+1,focusPiece:null}),'读尺下一层');
  vTrack.setAttribute('aria-label','读尺所在整体或材料盒');vTrack.append(option('甲','a'),option('乙','b'),option('材料','bank'));
- vTrack.addEventListener('change',()=>onAction('read-view',{...view,mode:'detail',track:vTrack.value,row:0}));
+ vTrack.addEventListener('change',()=>onAction('read-view',{...view,mode:'detail',track:vTrack.value,row:0,focusPiece:null}));
  viewTools.append(vTrack,vLeft,vRight,vUp,vDown);viewTools.hidden=true;
  const whole=row(),a=number('甲整体的格数',2,16,8),b=number('乙整体的格数',2,16,12);
  const wa=make('label','甲 '),wb=make('label','乙 ');wa.append(a);wb.append(b);

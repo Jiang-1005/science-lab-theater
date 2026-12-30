@@ -82,9 +82,12 @@
    panel.append(history);
   }
   parent.append(panel);
-  function recordInputsApplied(){
-   return !panel.hidden&&!advanced&&!historyOpen&&Object.entries(inputs).every(([k,i])=>i.disabled||i.value===applied[k]);
+  // Physical lift keeps the source read-only during history and preserves
+  // all current visible input drafts. Clean advanced conditions stay live.
+  function liftInputsApplied(){
+   return !panel.hidden&&!historyOpen&&Object.entries(inputs).every(([k,i])=>i.disabled||i.value===applied[k]);
   }
+  function recordInputsApplied(){return !advanced&&liftInputsApplied();}
   function recallSelection(){const sel=historySide==='a'?pickA:historySide==='b'?pickB:null;
    return sel&&!sel.disabled?(recordState?.rows??[]).find(r=>String(r.id)===sel.value)??null:null;
   }
@@ -217,7 +220,7 @@
    reflectRecord();
   }
   setMode(false);
-  return Object.freeze({element:panel,update,setVisible(v){panel.hidden=!v;if(!v){reading=false;maySwitch=false;switchReady=false;sectionActive=false;historyOpen=false;clearArmed=false;historySide=null;historyDraft=null;setMode(false);}else setMode(advanced);},
+  return Object.freeze({element:panel,update,liftInputsApplied,setVisible(v){panel.hidden=!v;if(!v){reading=false;maySwitch=false;switchReady=false;sectionActive=false;historyOpen=false;clearArmed=false;historySide=null;historyDraft=null;setMode(false);}else setMode(advanced);},
    ...(ruler&&{setRulerObservation(allowed,active,canSwitch=false,sectionMode=false,switchPresented=false){mayRead=allowed;reading=active;maySwitch=canSwitch;switchReady=switchPresented;sectionActive=sectionMode;if(reading&&(advanced||historyOpen)){historyOpen=false;setMode(false);}else{switcher.hidden=reading||historyOpen;switcher.disabled=panel.hidden||reading||historyOpen;reflectRuler();reflectRecord();}}}),
    ...(record&&{recordInputsApplied,recordHistoryOpen:()=>historyOpen&&!panel.hidden,recordRecallAllowed:recallAllowed,setRecordStatus(status){recordState=status;reflectRecord();if(historyOpen)refreshHistory(false);}})});
  }

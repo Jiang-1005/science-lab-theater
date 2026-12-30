@@ -11,7 +11,7 @@ function build(T,parent,{d=6.8}={}){
  if(typeof document!=='undefined'){
   const c=document.createElement('canvas');c.width=432;c.height=120;const x=c.getContext('2d');
   if(x){x.fillStyle='#f2f3e9';x.fillRect(0,0,432,120);x.strokeStyle='#214a77';x.lineWidth=3;x.strokeRect(10,10,412,100);
-   x.fillStyle='#214a77';x.textAlign='center';x.font='bold 59px sans-serif';x.fillText('化学馆',216,83);
+   x.fillStyle='#214a77';x.textAlign='center';x.font='bold 59px "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';x.fillText('化学馆',216,83);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.795,.213),new T.MeshBasicMaterial({map:tx}));face.name='blue lettering fired on porcelain plane';face.position.set(0,y,z+.018);group.add(face);}
  }

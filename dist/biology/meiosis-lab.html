@@ -9,8 +9,7 @@
 <main>
 <div class="lab" id="me-lab" aria-label="两轮分开染色体的课堂模型">
 <section class="theater" aria-label="细胞和染色体三维舞台">
-<div class="tools"><div class="buttons" role="group" aria-label="观察视图"><button id="me-orbit" type="button" aria-pressed="true">自由 3D</button><button id="me-front" type="button" aria-pressed="false">正视</button></div>
-<div class="buttons" role="group" aria-label="三维手势"><button id="me-mode-orbit" type="button" aria-pressed="true">环视</button><button id="me-mode-place" type="button" aria-pressed="false">摆放</button></div>
+<div class="tools"><div class="buttons" role="group" aria-label="观察与摆放"><button id="me-orbit" type="button" aria-pressed="true">自由环视</button><button id="me-front" type="button" aria-pressed="false">正视</button><button id="me-mode-place" type="button" aria-pressed="false" disabled hidden>摆放</button></div>
 <button id="me-exit" type="button" hidden>退出全屏</button></div>
 <div id="me-viewport" class="viewport"><canvas id="me-canvas" tabindex="0" aria-describedby="me-angle me-view-note" aria-label="三维细胞模型，可环视或摆放染色体"></canvas>
 <div id="me-fallback" role="status" hidden></div><div id="me-ghost" class="ghost" aria-hidden="true" hidden></div></div>
@@ -30,10 +29,10 @@
 <details class="camera-options"><summary>机位</summary><div class="buttons" role="group" aria-label="相机"><button id="me-yaw" type="button">横转 30°</button><button id="me-pitch" type="button">竖转 30°</button><button id="me-view-reset" type="button">复位视角</button></div></details>
 </aside>
 <details class="evidence"><summary>记录与核对</summary><section aria-label="每个细胞的计数和实验记录">
-<div class="tools"><div class="buttons"><button type="button" id="me-save">记录这一阶段</button><button type="button" id="me-save-rejection" hidden>记下这次反例</button><button type="button" id="me-clear" disabled>清空记录</button></div></div>
+<div class="tools"><div class="buttons"><button type="button" id="me-save">记录这一阶段</button><button type="button" id="me-save-rejection" hidden>记下这次反例</button><button type="button" id="me-clear" disabled>清空记录</button></div><p id="me-evidence-status" class="hint" role="status"></p></div>
 <div id="me-evidence"></div>
 <fieldset class="guess"><legend>第一轮正常应分开什么？</legend><label><input type="radio" name="me-guess" value="homologs">同源染色体</label><label><input type="radio" name="me-guess" value="sisters">姐妹染色单体</label></fieldset>
-<button id="me-check" type="button" disabled>核对分开的对象</button><p id="me-evidence-status" class="hint" role="status"></p>
+<button id="me-check" type="button" disabled>核对分开的对象</button>
 </section></details></div>
 <footer><details><summary>模型边界</summary><p>只看抽象的稳定阶段。相连的姐妹染色单体组成一条已复制染色体；第二轮前不再复制。本页不做染色体交换，不替代观察装片，也不把四个模型终点都称为配子。</p></details><a href="../learning/routes.html?route=high-biology&amp;node=meiosis-model#route-workbench">返回知识路径</a></footer>
 <p id="me-full-status" class="hint" role="status"></p>

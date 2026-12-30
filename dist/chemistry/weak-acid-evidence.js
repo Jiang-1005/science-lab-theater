@@ -21,7 +21,9 @@
   const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   let seq=0;
 
-  function concentration(n){
+  // Formal settings have their original graph cue; they identify the
+  // experiment rather than represent a shortened measurement.
+  function formalLabel(n){
     if(!nn(n))return '—';
     if(n===0)return '0';
     if(n>=1e-3&&n<1000)return clean(n,6);
@@ -29,23 +31,56 @@
     if(s>=10){s/=10;e++;}
     return s+'×10'+sup(e);
   }
-  const pureH=Math.sqrt(Kw),pureHLabel=concentration(pureH);
+  // One display convention for the DOM reading table, graph and notebook.
+  // Never round a small positive concentration down to decimal zero.
+  function compact(n){
+    if(!nn(n)||n===0)return null;
+    const precision=Math.abs(Math.floor(Math.log10(n)))>=10?2:3;
+    const [raw,exponent]=n.toExponential(precision).split('e'),s=String(Number(raw)),e=Number(exponent);
+    return {text:s+'e'+e,value:Number(s+'e'+e)};
+  }
+  function concentration(n){
+    if(!nn(n))return '—';
+    if(n===0)return '0';
+    const v=compact(n);
+    return (v.value===n?'':'≈')+v.text;
+  }
+  const pureH=Math.sqrt(Kw);
   function hydrogen(n){
-    const shown=concentration(n);
-    return n>pureH&&shown===pureHLabel?'>'+shown:shown;
+    const v=compact(n);
+    // A rounded neutral-water reference must not imply pure water.
+    if(v?.value===pureH&&n!==pureH)return (n>pureH?'＞':'＜')+v.text;
+    return concentration(n);
   }
   function percent(alpha){
     if(alpha===null||!nn(alpha))return '不适用';
-    const n=100*alpha;
-    if(n>0&&n<.01)return '＜0.01%';
-    if(n<100&&n>=99.995)return '＜100%';
-    return clean(n,2)+'%';
+    const n=100*alpha,s=clean(n,3);
+    if(n>0&&s==='0')return '＜0.001%';
+    if(n<100&&s==='100')return '＜100%';
+    return s+'%';
   }
   function acidity(q){
     if(!q||!nn(q.formal)||!nn(q.pH))return '—';
     if(q.formal===0)return '7';
     const n=clean(q.pH,3);
-    return n==='7'?'趋近 7':n;
+    return n==='7'?'略低于 7':n;
+  }
+  function comparison(result){
+    const rows={stock:result.stock,diluted:result.diluted};
+    const display=Object.fromEntries(sides.map(k=>[k,{alpha:percent(rows[k].alpha),h:hydrogen(rows[k].h),
+      anion:concentration(rows[k].anion),pH:acidity(rows[k])}]));
+    const order={stock:{},diluted:{}};let hasDirection=false;
+    const nominal=s=>s.replace(/^[≈＞＜]/u,'');
+    for(const key of ['alpha','h','anion','pH']){
+      const a=rows.stock[key],b=rows.diluted[key];
+      // If compact values collide, do not invent more digits or imply
+      // exact equality. Direction is relative to the other column here.
+      if(Number.isFinite(a)&&Number.isFinite(b)&&a!==b&&nominal(display.stock[key])===nominal(display.diluted[key])){
+        order.stock[key]=a>b?'higher':'lower';order.diluted[key]=a>b?'lower':'higher';
+        display.stock[key]+=a>b?'↑':'↓';display.diluted[key]+=a>b?'↓':'↑';hasDirection=true;
+      }
+    }
+    return {display,order,hasDirection};
   }
   function solution(q,formal){
     if(!q||!['formal','h','oh','anion','undissociated','pH'].every(k=>nn(q[k]))||
@@ -69,10 +104,9 @@
     const logLo=Math.floor(low-(Math.abs(low-Math.round(low))<1e-12?.28:0));
     const logHi=Math.ceil(high+(Math.abs(high-Math.round(high))<1e-12?.28:0));
     if(!finite(logLo)||!finite(logHi)||!(logLo<logHi))return {ok:false};
-    const display=Object.fromEntries(sides.map(k=>[k,{alpha:percent(rows[k].alpha),h:hydrogen(rows[k].h),
-      anion:concentration(rows[k].anion),pH:acidity(rows[k])}]));
+    const compared=comparison(result);
     return {ok:true,pure,rows,initial:p.initial,factor:p.factor,alpha:{min:0,max:topPct},
-      concentration:{logLo,logHi},display,showTheory:showTheory===true};
+      concentration:{logLo,logHi},...compared,showTheory:showTheory===true};
   }
 
   function render(svg,{result,showTheory=false}={}){
@@ -116,7 +150,7 @@
       m.factor>1&&shownFactor==='1'?'体积略增':'体积约为 '+shownFactor+' 倍';
     const title=m.pure?'纯水参照 · 没有酸的电离分母':volume+' · 同一份酸，酸总量不变';
     text(14,narrow?42:48,title,narrow?10.7:12.6,c.muted,670,'start','data-acid-sample-cue="true"');
-    if(!m.pure&&!narrow)text(W-14,48,'形式浓度 '+concentration(m.rows.stock.formal)+' → '+concentration(m.rows.diluted.formal)+' mol/L',12.1,c.muted,670,'end');
+    if(!m.pure&&!narrow)text(W-14,48,'形式浓度 '+formalLabel(m.rows.stock.formal)+' → '+formalLabel(m.rows.diluted.formal)+' mol/L',12.1,c.muted,670,'end');
 
     const pad=narrow?9:12,gap=narrow?7:11,startY=narrow?53:61,foot=narrow?215:185;
     const rightA=narrow?137:Math.round(W*.39)-8, leftC=rightA+gap,rightC=W-pad;
@@ -187,6 +221,7 @@
       mark(x-21,head-4,narrow?4.4:5.1,key,'data-acid-series="'+key+'"');
       text(x+1,head,label,narrow?11.3:12.9,pal[key].ink,730,'middle');
     }
+    if(m.hasDirection)text(xx[0],head,'↑较大 ↓较小',narrow?9.6:10.8,c.muted,650,'start','data-acid-pair-direction-key="true"');
     line(pad+7,head+6,W-pad-7,head+6,c.grid);
     rows.forEach(([key,label],i)=>{
       const pos=head+19+i*lh;
@@ -196,26 +231,28 @@
         const val=m.display[side][key], raw=m.rows[side][key];
         text(xx[j+1],pos,val,narrow?(key==='pH'?15.1:12.1):(key==='pH'?17:13.7),pal[side].ink,760,'middle',
           'data-acid-reading="'+key+'" data-series="'+side+'" data-value="'+(raw??'')+'"'+
-          (key==='pH'?' data-acid-ph="'+side+'"':(key==='alpha'&&raw===null?' data-not-applicable="true"':'')));
+          (key==='pH'?' data-acid-ph="'+side+'"':(key==='alpha'&&raw===null?' data-not-applicable="true"':''))+
+          (m.order[side][key]?' data-pair-order="'+m.order[side][key]+'"':''));
       }
     });
 
     const formals=m.showTheory
-      ?[concentration(m.rows.stock.formal),concentration(m.rows.diluted.formal)]:null;
+      ?[formalLabel(m.rows.stock.formal),formalLabel(m.rows.diluted.formal)]:null;
     if(formals){
       const y=H-(narrow?35:32);
       text(14,y,m.pure?'纯水：形式酸浓度为 0，不能定义该比例。':'α=[A⁻]÷形式酸浓度 '+formals.join('→')+' mol/L',narrow?11:13,c.ink,680,'start','data-acid-formula="alpha" data-formal-stock="'+m.rows.stock.formal+'" data-formal-diluted="'+m.rows.diluted.formal+'"');
       text(14,y+17,'理想近似：pH = −lg([H₃O⁺] / (1 mol/L))',narrow?10.5:12.6,c.muted,660,'start','data-acid-formula="ph"');
     }
     add('</g>');
-    const spoken=sides.map(k=>pal[k].name+'，电离比例 '+m.display[k].alpha+'，水合氢离子 '+m.display[k].h.replace(/^>/u,'大于 ')+
+    const spoken=sides.map(k=>pal[k].name+'，电离比例 '+m.display[k].alpha+'，水合氢离子 '+m.display[k].h.replace(/^[＞>]/u,'大于 ').replace(/^[＜<]/u,'小于 ')+
       ' 摩尔每升，A 负离子 '+m.display[k].anion+' 摩尔每升，pH '+m.display[k].pH+'。').join('');
     const modelLabel=m.pure?'25 摄氏度的理想模型。':'25 摄氏度的理想弱酸数字模型。';
-    svg.setAttribute('aria-label',modelLabel+title+'。比例图的单位是百分比。浓度图两种离子共用摩尔每升对数尺，零不画点。'+spoken+
+    svg.setAttribute('aria-label',modelLabel+title+'。比例图的单位是百分比。浓度图两种离子共用摩尔每升对数尺，零不画点；e-3 表示乘以十的负三次方。'+spoken+
+      (m.hasDirection?'箭头表示本组两列实际值较大或较小，不是精确相等。':'')+
       (formals?(m.pure?'纯水形式酸浓度为零，电离比例不适用。':
         '形式酸浓度是电离比例的分母；原液 '+formals[0]+'，稀释后 '+formals[1]+'，单位摩尔每升。')+
         '理想模型中用水合氢离子浓度的负对数近似 pH。':''));
     svg.innerHTML=parts.join('');
   }
-  return Object.freeze({model,render,format:Object.freeze({concentration,percent,acidity})});
+  return Object.freeze({model,render,format:Object.freeze({concentration,percent,acidity,comparison})});
 });

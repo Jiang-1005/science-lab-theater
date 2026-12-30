@@ -53,3 +53,7 @@
   .board .toolbar .tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:.2rem}
   .board .toolbar .tools button{min-width:0;padding-inline:.08rem;letter-spacing:0}
 }
+
+/* Explicit virtual range relocation lives only in the folded wire list. */
+#meter-wire-list .meter-wire-actions{display:flex;flex:none;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.28rem;max-width:100%}
+#meter-wire-list .meter-change-range{min-height:44px;min-width:44px;padding-inline:.42rem;white-space:nowrap}

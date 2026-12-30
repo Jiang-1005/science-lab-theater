@@ -136,8 +136,28 @@
     }
     // Observe scrolls of any ancestor, but scrolls elsewhere are irrelevant.
     // Also check on move/release for reflows without a scroll/resize event.
-    function layoutChange(){if(displaced(gesture))cancel(false);}
+    function layoutChange(){
+      if(gesture?.massTap&&!gesture.massTap.lease.valid())gesture.massTap=null;
+      if(displaced(gesture))cancel(false);
+    }
+    function clearMassTap(){if(gesture)gesture.massTap=null;}
+    function otherContact(){if(gesture?.massTap)clearMassTap();}
+    function tapSample(e,t,ending=false){
+      return e.isTrusted===true&&e.isPrimary===true&&e.pointerId===t.id&&e.pointerType===t.type&&
+        ['mouse','pen','touch'].includes(t.type)&&
+        !e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&Number.isFinite(e.timeStamp)&&
+        e.timeStamp>=t.time&&e.timeStamp-t.time<=600&&eventPoint(e)&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<slop(t.type)&&
+        (ending?e.button===0&&e.buttons===0:(e.button===-1||e.button===0)&&e.buttons===1);
+    }
+    function massTapOwned(e,t,ending=false){
+      if(!t||canvas.hasPointerCapture?.(t.id)!==true||!t.lease.valid()||!tapSample(e,t,ending))return false;
+      try{
+        return !(e.getCoalescedEvents?.()??[]).some(s=>!tapSample(s,t,ending&&
+          s.timeStamp===e.timeStamp&&s.clientX===e.clientX&&s.clientY===e.clientY&&s.buttons===0));
+      }catch(_){return false;}
+    }
     function down(e){
+      if(gesture?.massTap)clearMassTap();
       if(dead||!eventPoint(e)||pointers.has(e.pointerId)||pointers.size>1||
         (e.pointerType!=='touch'&&e.button!==0))return;
       const mode=currentMode();
@@ -170,6 +190,11 @@
         if(e.isPrimary===false&&p.kind!=='touch'||!capture(p.id))return;
         pointers.set(p.id,p);
         gesture={mode,kind:'rotate',id:p.id,x:p.x,y:p.y,camera:read(),started:false};
+        const t={id:p.id,type:p.kind,x:p.x,y:p.y,time:e.timeStamp,lease:null};
+        if(typeof options.onMassTap==='function'&&e.button===0&&tapSample(e,t)){
+          t.lease=stage.beginMassEdit?.(p.x,p.y);
+          if(t.lease&&massTapOwned(e,t))gesture.massTap=t;
+        }
       }
       try{canvas.focus?.({preventScroll:true});}catch(_){canvas.focus?.();}
       cancelDefault(e);
@@ -185,6 +210,7 @@
     function update(e,ending=false){
       const p=pointers.get(e.pointerId),g=gesture;
       if(dead||!p||!g)return;
+      if(g.massTap&&!massTapOwned(e,g.massTap,ending))g.massTap=null;
       if(displaced(g)){cancel(false);return;}
       if(currentMode()!==g.mode||g.kind==='slide'&&!slideOwned(e,p,ending)){cancel();return;}
       if(!eventPoint(e))return;
@@ -232,12 +258,14 @@
       if(!pointers.has(e.pointerId))return;
       update(e,true); // the release point may be the last genuinely delivered sample
       if(!pointers.has(e.pointerId))return;
-      const ended=gesture;
+      const ended=gesture,tap=ended?.massTap;
+      const edit=ended?.kind==='rotate'&&!ended.started&&tap&&massTapOwned(e,tap,true)&&tap.lease.hit(e.clientX,e.clientY);
       pointers.delete(e.pointerId);
       if(gesture?.kind==='pinch')nextSingle();
       else gesture=null;
       release(e.pointerId);
       settle(ended);
+      if(edit)options.onMassTap(tap.lease.id,tap.type);
     }
     function lost(e){
       if(pointers.has(e.pointerId))cancel(); // retain the last applied value, never fabricate an endpoint
@@ -266,11 +294,13 @@
       cancelDefault(e);
     }
     const events=[['pointerdown',down],['pointermove',update],['pointerup',up],['pointercancel',lost],
-      ['lostpointercapture',lost],['wheel',wheel,wheelOptions],['keydown',key]];
+      ['lostpointercapture',lost],['wheel',wheel,wheelOptions],['keydown',key],['blur',clearMassTap]];
     for(const [type,listener,opt] of events)canvas.addEventListener(type,listener,opt);
+    root.addEventListener?.('pointerdown',otherContact,true);
     root.addEventListener?.('scroll',layoutChange,true);
     root.addEventListener?.('resize',layoutChange);
     function destroy(){
+      root.removeEventListener?.('pointerdown',otherContact,true);
       root.removeEventListener?.('scroll',layoutChange,true);
       root.removeEventListener?.('resize',layoutChange);
       if(dead)return;

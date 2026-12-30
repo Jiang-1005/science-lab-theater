@@ -352,7 +352,7 @@
         if(ind)g.setIndex(ind);
         if(pts===po)g.setAttribute('color',new T.Float32BufferAttribute(outerTone,3));
         g.computeVertexNormals();
-        if(native&&o.id==='large'&&pts===fshore){
+        if((o.id==='large'||!native&&o.id==='small')&&pts===fshore){
           // The two manufactured cut strips are continuous surfaces. Join
           // normals only at their exact existing duplicate positions, using
           // actual adjacent triangle area. Keep both strips, the wall/lumen

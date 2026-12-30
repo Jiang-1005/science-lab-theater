@@ -244,7 +244,7 @@ function clear(layer){
 function isGlass(o){return o.type==='prism'||o.type==='glass'}
 function localOutline(o){return E.outline({...o,x:0,y:0,angle:0})}
 function lensMesh(g,o){
- const h=E.lensHousing(o),r=h.radius,zoomY=rigHeight(),visibleRadius=Math.max(.11,Math.min(r/zoomY,rayY-.28));
+ const h=E.lensHousing(o),r=h.radius,zoomY=rigHeight(),visibleRadius=Math.min(r/zoomY,rayY-.28);
  const flatten=visibleRadius/r,half=h.half,profile=[],radii=Array.from({length:21},(_,i)=>i/20);
  // Retain the original ±6 cm specimens and their mechanically seated outer
  // annulus. At fixed aperture and material, thin-lens power is proportional
@@ -1809,15 +1809,26 @@ const rayY=1.32, tableDeck={thickness:.12,center:.015,overhang:.18,sheetY:.084},
 const query=new URLSearchParams(location.search), queryPreset=query.get('preset');
 const showcase=query.get('mode')==='showcase';
 document.body.classList.toggle('is-showcase',showcase);
+const freeBuild=$('free-build'),caseChooser=$('optical-cases'),caseTitle=$('optical-cases-title');
+const freeWorkshop=!showcase&&!document.documentElement.classList.contains('lesson-embedded');
+if(freeBuild&&caseChooser&&caseTitle){freeBuild.hidden=caseTitle.hidden=!freeWorkshop;caseChooser.open=!freeWorkshop;}
 const buildToggle=$('toggle-build'),benchInspector=$('bench-inspector'),mirrorQuick=$('mirror-quick');
-if(buildToggle&&benchInspector)buildToggle.onclick=()=>{
+function setBuildOpen(open){
  endMirrorGrip();
- const open=benchInspector.hidden;
+ const surface=renderer&&!receiverRead?$('viewport'):null;
+ const before=surface?.getBoundingClientRect();
  benchInspector.hidden=!open;
  document.body.classList.toggle('optics-editing',open);
- buildToggle.setAttribute('aria-expanded',String(open));
+ const after=surface?.getBoundingClientRect();
+ // The responsive editor can change the live canvas size. Retire the
+ // outgoing pose before any field can act on the newly sized surface.
+ const resized=!!before&&!!after&&(Math.floor(before.width)!==Math.floor(after.width)||Math.floor(before.height)!==Math.floor(after.height));
+ if(resized){renderedPose=null;renderedScene=null;viewReceipt=null;}
+ buildToggle.setAttribute('aria-expanded',String(open));syncReplacementUI();
  if(!open&&editInOrbit){pointerEnd();editInOrbit=false;syncViewUI();queue(false);}
-};
+ if(resized)queue(false);
+}
+if(buildToggle&&benchInspector)buildToggle.onclick=()=>setBuildOpen(benchInspector.hidden);
 const initialPreset=Object.prototype.hasOwnProperty.call(E.presets,queryPreset)?queryPreset:'dispersion';
 const zoomStep=1.18;
 let orbitRig={...(Orbit?.DEFAULT||{azimuth:336,elevation:31,zoom:1})}, editInOrbit=false, cameraDrag=null;
@@ -1887,7 +1898,18 @@ function saveHistory(old){
  $('undo').disabled=false;
 }
 function restore(s){
- if(orbitRig.focusAnchor&&(s.preset!==preset||!s.scene.objects.some(o=>o.id===orbitRig.focusAnchor.id)))clearOrbitFocus();
+ if(orbitRig.focusAnchor&&(s.preset!==preset||!s.scene.objects.some(o=>o.id===orbitRig.focusAnchor.id))){
+  const f=s.replacementView;
+  // Undo an in-place swap at its unchanged, already observed comparison
+  // pose. An independently chosen focus or any changed camera goes back
+  // to the established overview behavior.
+  const rect=$('viewport').getBoundingClientRect();
+  if(f&&s.preset===preset&&viewMode==='orbit'&&cameraPageActive&&!document.hidden&&orbitRig.focusAnchor===f.after&&
+      orbitRig.azimuth===f.azimuth&&orbitRig.elevation===f.elevation&&orbitRig.zoom===f.zoom&&
+      Math.floor(rect.width)===f.width&&Math.floor(rect.height)===f.height){
+    orbitRig={...orbitRig,focusAnchor:f.before};
+  }else clearOrbitFocus();
+ }
  scene=E.normalize(s.scene);selected=s.selected;activeScreen=s.activeScreen;screenPinned=s.screenPinned;preset=s.preset;
  activeControls='';syncPanel();syncLesson();queue(true);
 }
@@ -1904,7 +1926,7 @@ function start(key){
 }
 function finish(){
  if(!changing)return;
- saveHistory(changing.state);changing=null;
+ saveHistory(changing.state);changing=null;syncReplacementUI();
 }
 function modify(id,key,value){
  if(!editingAccess().canEditFields){refreshControls();return}
@@ -1943,10 +1965,417 @@ function add(type){
  if(!editingAccess().canEditFields){toast('台底只观察 · 回到台上再摆放');return}
  finish();if(scene.objects.length>=18){toast('最多摆 18 个元件，请先移除一个。');return}
  const old=snapshot(), [x,y]=pickFree(), id=Math.max(0,...scene.objects.map(o=>o.id))+1;
- const o={...(E.parts[type].defaults||{}),id,type,x,y};
- scene=E.normalize({version:1,objects:[...scene.objects,o]});selected=id;
+ let o={...(E.parts[type].defaults||{}),id,type,x,y};
+ // Ordinary shelf insertion starts an instrument in a real, accessible
+ // empty seat. Do not change explicit manual placement: a teacher may
+ // still deliberately move a source inside a dielectric, for example.
+ // Existing embedded/showcase flows and the no-Three plan fallback retain
+ // their original authoring semantics.
+ if(freeWorkshop&&T?.Group){
+   if(receiverRead){toast('请先返回整台光具座，再添加器材');return;}
+   const ready=()=>document.hasFocus?.()!==false&&replacementAccess()&&copySurfaceReady()&&
+     (!renderer||(receiptCurrent('normal')&&!!physicalReceipt()));
+   if(!ready()){toast('请结束当前操作，等待台面显示后再添加');return;}
+   const template=E.normalize({version:1,objects:[o]}).objects[0];
+   if(!template||!Number.isSafeInteger(id))return;
+   const next=copyPosition(template,id,true);
+   if(!next){toast('当前视角内没有可见的台内空位，请移开器材或缩小视角');return;}
+   if(!ready()||JSON.stringify(old.scene)!==JSON.stringify(scene))return;
+   o=next;
+ }
+ const candidate=E.normalize({version:1,objects:[...scene.objects,o]});
+ if(freeWorkshop&&T?.Group&&(!exactCopyOf(candidate.objects.find(q=>q.id===id),o,id,o.x,o.y)||
+   candidate.objects.length!==scene.objects.length+1||
+   !scene.objects.every(q=>JSON.stringify(q)===JSON.stringify(candidate.objects.find(p=>p.id===q.id)))))return;
+ scene=candidate;selected=id;
  if(type==='screen'){activeScreen=id;screenPinned=true;}
  saveHistory(old);syncPanel();queue(true);toast('已添加'+CATALOG[type].name+'，可拖到需要的位置');
+}
+
+const fitEps=1e-7,clearance=.015,finite=Number.isFinite;
+function footprint(group,base,ignore){
+ base.updateWorldMatrix(true,true);
+ const inverse=base.matrixWorld.clone().invert(),out=[];
+ group.traverse(o=>{
+  // Hidden or temporarily unpainted physical surfaces still reserve room.
+  // Only the original non-physical selection ring is deliberately omitted.
+  if(o===ignore||!o.isMesh||!o.geometry?.attributes.position)return;
+  const a=o.geometry.attributes.position,mat=new T.Matrix4().multiplyMatrices(inverse,o.matrixWorld),v=new T.Vector3(),points=[];
+  let minY=Infinity,maxY=-Infinity;
+  for(let i=0;i<a.count;i++){
+   v.fromBufferAttribute(a,i).applyMatrix4(mat);
+   if(![v.x,v.y,v.z].every(finite))throw Error('invalid part geometry');
+   minY=Math.min(minY,v.y);maxY=Math.max(maxY,v.y);points.push([v.x,v.z]);
+  }
+  if(!points.length)return;
+  const box={minX:Math.min(...points.map(p=>p[0])),maxX:Math.max(...points.map(p=>p[0])),minZ:Math.min(...points.map(p=>p[1])),maxZ:Math.max(...points.map(p=>p[1])),minY,maxY};
+  points.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const turn=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),chain=seq=>{
+   const h=[];
+   for(const p of seq){
+    if(h.length&&Math.hypot(p[0]-h.at(-1)[0],p[1]-h.at(-1)[1])<=fitEps)continue;
+    while(h.length>1&&turn(h.at(-2),h.at(-1),p)<=fitEps)h.pop();
+    h.push(p);
+   }
+   return h;
+  };
+  const lo=chain(points),hi=chain(points.slice().reverse()),hull=lo.length===1?lo:[...lo.slice(0,-1),...hi.slice(0,-1)];
+  out.push({box,hull});
+ });
+ return out;
+}
+function occupied(a,b){
+ const x=a.box,y=b.box;
+ if(x.maxX+clearance<=y.minX||y.maxX+clearance<=x.minX||x.maxZ+clearance<=y.minZ||y.maxZ+clearance<=x.minZ||
+    x.maxY+clearance<=y.minY||y.maxY+clearance<=x.minY)return false;
+ // Separating axes from the real projected mesh envelopes. Include
+ // line-shaped film edges as well as solid base footprints.
+ for(const p of [a.hull,b.hull])for(let i=0;i<p.length;i++){
+  const q=p[(i+1)%p.length],r=p[i],dx=q[0]-r[0],dz=q[1]-r[1],l=Math.hypot(dx,dz);
+  if(l<=fitEps)continue;
+  const ax=-dz/l,az=dx/l,va=a.hull.map(c=>ax*c[0]+az*c[1]),vb=b.hull.map(c=>ax*c[0]+az*c[1]);
+  if(Math.max(...va)+clearance<=Math.min(...vb)||Math.max(...vb)+clearance<=Math.min(...va))return false;
+ }
+ return true;
+}
+// An explicit replacement uses the same real manufactured parts as the
+// ordinary bench. Conservatively reject a new overlap or outboard envelope;
+// the established free-placement controls and extensions are unchanged.
+function replacementFit(next,old,comparison=null){
+ let preview=null;
+ try{
+  const pending=E.normalize({version:1,objects:renderer?[next]:scene.objects.map(o=>o.id===old.id?next:o)});
+  preview=window.OpticalWorkbenchStage.create({T,E,sourceAssembly:window.OpticalSourceAssembly,
+   observation:window.OpticalObservation,makeCanvas:()=>document.createElement('canvas')});
+  preview.attach(new T.Group());
+  preview.apply(pending,preset,next.id);
+  const base=preview.root(),part=preview.shapes.get(next.id);
+  if(!part?.g||part.g.parent!==base)return '器材未能装配，原位不变';
+  const proposed=footprint(part.g,base,part.ring);
+  if(!proposed.length)return '器材未能装配，原位不变';
+  const dx=B.maxX-B.minX,dy=B.maxY-B.minY;
+  const deck=preview.board()?.children.find(m=>m.isMesh&&m.geometry?.type==='BoxGeometry'&&
+    m.geometry.parameters.width===dx+2*tableDeck.overhang&&m.geometry.parameters.height===tableDeck.thickness&&
+    m.geometry.parameters.depth===dy+2*tableDeck.overhang);
+  if(!deck)return '器材未能装配，原位不变';
+  const seat=new T.Box3().setFromObject(deck,true);
+  if(proposed.some(({box:b})=>b.minX<seat.min.x-fitEps||b.maxX>seat.max.x+fitEps||
+    b.minZ<seat.min.z-fitEps||b.maxZ>seat.max.z+fitEps))return '原位超出台内换件范围，请先移动器材';
+  const otherStage=renderer?model:preview,actualRoot=otherStage.root();
+  for(const o of scene.objects){
+   if(o.id===old.id)continue;
+   const mounted=otherStage.shapes.get(o.id);
+   if(!mounted?.g||mounted.g.parent!==actualRoot)return '请等待当前器材显示';
+   const neighbors=footprint(mounted.g,actualRoot,mounted.ring);
+   if(!neighbors.length)return '请等待当前器材显示';
+   if(proposed.some(a=>neighbors.some(b=>occupied(a,b))))return '原位空间不足，邻近'+partName(o)+'；请先移开器材';
+  }
+  // Retaining the camera is optional. The original fit and submitted
+  // surface checks govern the swap, irrespective of this visual check.
+  // Reuse the manufactured preview, not a synthetic new picking target.
+  if(comparison)try{
+   actualRoot.updateWorldMatrix(true,false);base.updateWorldMatrix(true,true);
+   if(actualRoot.matrixWorld.elements.every((v,i)=>Math.abs(v-base.matrixWorld.elements[i])<=fitEps)){
+    const blockers=[];
+    for(const [id,m] of model.shapes)if(id!==old.id)
+     m.g.traverseVisible(o=>{if(o.isMesh&&o!==m.ring)blockers.push(o);});
+    model.board()?.traverseVisible(o=>{if(o.isMesh)blockers.push(o);});
+    if(roomFloor?.visible)blockers.push(roomFloor);
+    comparison.visible=copyVisible(part,proposed,blockers);
+   }
+  }catch(_){comparison.visible=false;}
+  return '';
+ }catch(_){return '器材未能装配，原位不变';}
+ finally{preview?.dispose();}
+}
+function replacementAccess(){
+ if(!(T?.Group&&cameraPageActive&&!document.hidden&&!receiverRead&&!drag&&!cameraDrag&&!cameraPointers.size&&!changing&&
+  !dirty&&!framePending&&renderedScene===scene&&editingAccess().canEditFields&&(renderer?!$('world').hidden:!!viewBox&&!$('fallback').hidden)))return false;
+ const r=$('viewport').getBoundingClientRect();
+ return Math.floor(r.width)===renderedW&&Math.floor(r.height)===renderedH&&r.width>40&&r.height>40;
+}
+function syncReplacementUI(){
+ if(!benchInspector||benchInspector.hidden)return;
+ const e=$('part-replace'),b=$('part-copy'),ready=replacementAccess();if(e)e.disabled=!ready;
+ if(b){b.disabled=!ready||scene.objects.length>=18||(!renderer&&copyPlanPaint?.scene!==scene);if(b.disabled)retireCopyPress();}
+}
+function replacePart(type,owner){
+ const old=opticsRef();
+ if(!old||old.id!==owner||!Object.hasOwn(CATALOG,type)||old.type===type)return;
+ if(!benchInspector||benchInspector.hidden||!replacementAccess()||
+    (renderer&&!drawnPhysicalPart(old.id))){toast('请结束当前操作，回到实际台面再换件');return;}
+ const id=Math.max(0,...scene.objects.map(o=>o.id))+1;
+ if(!Number.isSafeInteger(id))return;
+ const next=E.normalize({objects:[{type,id,x:old.x,y:old.y,angle:old.angle}]}).objects[0];
+ if(!next)return;
+ const anchor=orbitRig.focusAnchor;
+ const comparison=freeWorkshop&&renderer&&viewMode==='orbit'&&anchor?.id===old.id&&
+   orbitRig.zoom>anchor.startZoom&&useMirrorStrip(old)===useMirrorStrip(next)&&
+   copySurfaceReady()&&receiptCurrent('normal')?{visible:false}:null;
+ const bad=replacementFit(next,old,comparison);
+ if(bad){toast(bad);return;}
+ if(!replacementAccess()||opticsRef()!==old||(renderer&&!drawnPhysicalPart(old.id)))return;
+ const previous=snapshot();
+ if(anchor?.id===old.id){
+  if(comparison?.visible&&orbitRig.focusAnchor===anchor){
+   // This is the SAME fixed world observation point, previously acquired
+   // from a real presented face. Only its lifetime owner changes. It is
+   // not a new hit, draw receipt or authorization to touch the new part.
+   const after={...anchor,id:next.id};
+   previous.replacementView={before:anchor,after,azimuth:orbitRig.azimuth,elevation:orbitRig.elevation,
+    zoom:orbitRig.zoom,width:renderedW,height:renderedH};
+   orbitRig={...orbitRig,focusAnchor:after};
+  }else clearOrbitFocus();
+ }
+ scene=E.normalize({version:1,objects:scene.objects.map(o=>o.id===old.id?next:o)});
+ selected=id;
+ if(type==='screen'){activeScreen=id;screenPinned=true;}
+ else if(activeScreen===old.id){activeScreen=null;screenPinned=false;}
+ saveHistory(previous);syncPanel();queue(true);toast('已在原位换成'+CATALOG[type].name+' · 可以撤销');
+}
+// Copy and ordinary automatic shelf insertion use genuine authored
+// geometry and clearance; explicit field/drag placement remains free.
+function shiftedFootprint(parts,dx,dz){
+ return parts.map(p=>({box:{...p.box,minX:p.box.minX+dx,maxX:p.box.maxX+dx,minZ:p.box.minZ+dz,maxZ:p.box.maxZ+dz},
+  hull:p.hull.map(v=>[v[0]+dx,v[1]+dz])}));
+}
+function boundsOf(parts){
+ const b=new T.Box3();for(const {box:p} of parts){
+  b.expandByPoint(new T.Vector3(p.minX,p.minY,p.minZ));b.expandByPoint(new T.Vector3(p.maxX,p.maxY,p.maxZ));
+ }return b;
+}
+function exactCopyOf(next,old,id,x,y){
+ return next?.id===id&&next.x===x&&next.y===y&&Object.keys(old).filter(k=>!['id','x','y'].includes(k)).every(k=>next[k]===old[k])&&
+  Object.keys(next).length===Object.keys(old).length;
+}
+function copyVisible(part,parts,blockers){
+ const box=boundsOf(parts);
+ if(box.isEmpty())return false;
+ if(!renderer){
+  const p=pt2(box.min.x,-box.min.z),q=pt2(box.max.x,-box.max.z);
+  return [p,q].every(a=>a.every(finite)&&a[0]>=3&&a[0]<=renderedW-3&&a[1]>=3&&a[1]<=renderedH-3)&&
+   Math.abs(q[0]-p[0])>=4&&Math.abs(q[1]-p[1])>=4;
+ }
+ // The actual visible camera must still accommodate the entire translated
+ // envelope. Opaque existing equipment can hide an otherwise legal seat.
+ const V=(x,y,z)=>new T.Vector3(x,y,z),clip=new T.Vector3();
+ let L=1,R=-1,B0=1,U=-1;
+ for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+  clip.copy(V(x,y,z)).project(camera);
+  if(![clip.x,clip.y,clip.z].every(finite)||Math.abs(clip.x)>.98||Math.abs(clip.y)>.98||Math.abs(clip.z)>=1)return false;
+  L=Math.min(L,clip.x);R=Math.max(R,clip.x);B0=Math.min(B0,clip.y);U=Math.max(U,clip.y);
+ }
+ if((R-L)*renderedW/2<5||(U-B0)*renderedH/2<5)return false;
+ const own=[];part.g.traverseVisible(m=>{
+  if(m!==part.ring&&m.isMesh&&(Array.isArray(m.material)?m.material:[m.material]).some(p=>p?.visible!==false&&p?.colorWrite!==false&&p?.opacity>0))own.push(m);
+ });
+ if(!own.length)return false;
+ const ray=new T.Raycaster(),ndc=new T.Vector2(),hits=[];
+ ray.near=camera.near;ray.far=camera.far;
+ const shown=(x,y)=>{
+  ray.setFromCamera(ndc.set(x,y),camera);
+  const target=ray.intersectObjects(own,false).find(h=>{
+   const m=Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex]:h.object.material;
+   return m?.visible!==false&&m?.colorWrite!==false&&m?.opacity>0;
+  });
+  if(!target)return;
+  const blocked=ray.intersectObjects(blockers,false).find(h=>{
+   const m=Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex]:h.object.material;
+   return m?.visible!==false&&m?.colorWrite!==false&&m?.opacity>0&&m.transparent!==true;
+  });
+  if(!blocked||blocked.distance>=target.distance-fitEps)hits.push([x,y]);
+ };
+ for(const dx of [-.32,0,.32])for(const dy of [-.32,0,.32])shown((L+R)/2+dx*(R-L),(B0+U)/2+dy*(U-B0));
+ // Thin lenses/mirrors need not fill a rectangular sampling lattice. Try
+ // actual mesh centres too, never a synthetic selection ring or light ray.
+ if(hits.length<3)for(const m of own.slice(0,18)){
+  const g=m.geometry;if(!g?.attributes?.position)continue;
+  if(!g.boundingBox)g.computeBoundingBox();
+  const c=g.boundingBox.getCenter(V(0,0,0)).applyMatrix4(m.matrixWorld).project(camera);
+  if([c.x,c.y,c.z].every(finite)&&Math.abs(c.z)<1)shown(c.x,c.y);
+  if(hits.length>=3)break;
+ }
+ return hits.length>=3&&hits.some(p=>hits.some(q=>Math.hypot((p[0]-q[0])*renderedW/2,(p[1]-q[1])*renderedH/2)>=3));
+}
+function copyPosition(old,id,shelf=false){
+ let preview=null;
+ try{
+  const make=(x,y)=>E.normalize({version:1,objects:[{...old,id,x,y}]}).objects[0];
+  const clone=make(old.x,old.y);if(!exactCopyOf(clone,old,id,old.x,old.y))return null;
+  const contents=o=>({version:1,objects:renderer?[o]:[...scene.objects,o]});
+  preview=window.OpticalWorkbenchStage.create({T,E,sourceAssembly:window.OpticalSourceAssembly,observation:window.OpticalObservation,
+   makeCanvas:()=>document.createElement('canvas')});
+  preview.attach(new T.Group());preview.apply(contents(clone),preset,id);
+  const base=preview.root(),part=preview.shapes.get(id);
+  if(!part?.g||part.g.parent!==base)return null;
+  const initial=footprint(part.g,base,part.ring);if(!initial.length)return null;
+  const deck=preview.board()?.children.find(m=>m.isMesh&&m.geometry?.type==='BoxGeometry'&&
+    m.geometry.parameters.width===B.maxX-B.minX+2*tableDeck.overhang&&m.geometry.parameters.height===tableDeck.thickness&&
+    m.geometry.parameters.depth===B.maxY-B.minY+2*tableDeck.overhang);
+  if(!deck)return null;
+  const seat=new T.Box3().setFromObject(deck,true),otherStage=renderer?model:preview,actualRoot=otherStage.root(),all=[],blocks=[],groups=[];
+  const inSeat=parts=>parts.length&&parts.every(({box:b})=>b.minX>=seat.min.x-fitEps&&b.maxX<=seat.max.x+fitEps&&b.minZ>=seat.min.z-fitEps&&b.maxZ<=seat.max.z+fitEps);
+  const disjoint=(a,b)=>a.max.x+clearance<=b.min.x||b.max.x+clearance<=a.min.x||
+    a.max.z+clearance<=b.min.z||b.max.z+clearance<=a.min.z||a.max.y+clearance<=b.min.y||b.max.y+clearance<=a.min.y;
+  // The actual per-mesh test is unchanged. Ordinary shelf search can
+  // discard a whole distant instrument before visiting its mesh hulls.
+  const clashes=parts=>{
+    if(!shelf)return parts.some(a=>all.some(b=>occupied(a,b)));
+    const box=boundsOf(parts);
+    return groups.some(g=>!disjoint(box,g.box)&&parts.some(a=>g.parts.some(b=>occupied(a,b))));
+  };
+  for(const o of scene.objects){
+   const m=otherStage.shapes.get(o.id);
+   if(!m?.g||m.g.parent!==actualRoot)return null;
+   const parts=footprint(m.g,actualRoot,m.ring);if(!parts.length)return null;
+   all.push(...parts);
+   if(shelf)groups.push({parts,box:boundsOf(parts)});
+   if(renderer)m.g.traverseVisible(p=>{if(p!==m.ring&&p.isMesh)blocks.push(p)});
+  }
+  if(renderer){
+   // No world transform mismatch is accepted for the detached seat.
+   actualRoot.updateWorldMatrix(true,false);base.updateWorldMatrix(true,false);
+   if(actualRoot.matrixWorld.elements.some((v,i)=>Math.abs(v-base.matrixWorld.elements[i])>fitEps))return null;
+   model.board()?.traverseVisible(p=>{if(p.isMesh)blocks.push(p)});
+   if(!shelf){
+     const src=otherStage.shapes.get(old.id),others=blocks.filter(o=>{for(let p=o;p;p=p.parent)if(p===src.g)return false;return true;});
+     if(!copyVisible(src,footprint(src.g,actualRoot,src.ring),others))return null;
+   }
+  }
+  const places=[],seen=new Set();
+  function offer(x,y){
+   if(![x,y].every(finite)||x<B.minX||x>B.maxX||y<B.minY||y>B.maxY||(!shelf&&x===old.x&&y===old.y))return;
+   const k=x+','+y;if(!seen.has(k)){seen.add(k);places.push([x,y]);}
+  }
+  offer(...pickFree()); // preserves the established ordinary empty-shelf placement if it truly fits.
+  // Bounded half-centimetre neighbourhood search, no hidden/outboard fallback.
+  for(let r=.5;r<=18;r+=.5)for(let k=0;k<16;k++){
+   const a=k*Math.PI/8;offer(snap(old.x+r*Math.cos(a),.5),snap(old.y+r*Math.sin(a),.5));
+  }
+  if(shelf){
+   // The eight legacy centre candidates can all be taken while much of
+   // the desk is still free. Complete the bounded search across the deck,
+   // preferring the established near-centre placement over distant stock.
+   const grid=[];
+   for(let y=Math.ceil(B.minY);y<=B.maxY;y++)for(let x=Math.ceil(B.minX);x<=B.maxX;x++)
+     grid.push([x,y]);
+   grid.sort((a,b)=>(a[0]-old.x)**2+(a[1]-old.y)**2-((b[0]-old.x)**2+(b[1]-old.y)**2));
+   for(const [x,y] of grid)offer(x,y);
+  }
+  const originalBox=shelf?boundsOf(initial):null;
+  for(const [x,y] of places){
+   if(shelf){
+    const dx=x-old.x,dz=old.y-y;
+    if(originalBox.min.x+dx<seat.min.x-fitEps||originalBox.max.x+dx>seat.max.x+fitEps||
+      originalBox.min.z+dz<seat.min.z-fitEps||originalBox.max.z+dz>seat.max.z+fitEps)continue;
+   }
+   const prospective=make(x,y);if(!exactCopyOf(prospective,old,id,x,y))continue;
+   const moved=shiftedFootprint(initial,x-old.x,old.y-y);
+   if(!inSeat(moved)||clashes(moved))continue;
+   part.g.position.set(x,0,-y);part.g.updateWorldMatrix(true,true);
+   if(!copyVisible(part,moved,blocks))continue;
+   // At its original candidate position the exact author has already
+   // assembled this shelf instrument; do not repeat that work per click.
+   if(shelf&&x===old.x&&y===old.y)return prospective;
+   // Reassemble at the proposed actual location with the genuine author,
+   // not just a numerical translation or a projected proxy.
+   preview.apply(contents(prospective),preset,id);
+   const final=preview.shapes.get(id);
+   if(!final?.g||final.g.parent!==base)return null;
+   const real=footprint(final.g,base,final.ring);
+   if(inSeat(real)&&!clashes(real)&&copyVisible(final,real,blocks))return prospective;
+   return null;
+  }
+  return null;
+ }catch(_){return null;}
+ finally{preview?.dispose();}
+}
+function copySurfaceReady(){
+ const c=renderer?$('world'):$('fallback'),r=c?.getBoundingClientRect?.();
+ if(!r||r.width<2||r.height<2)return false;
+ for(let p=c;p&&p!==document;p=p.parentElement){
+  const s=window.getComputedStyle?.(p);
+  if(!s||p.hidden||s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||s.opacity==='0')return false;
+ }
+ if(renderer)return true;
+ const old=copyPlanPaint,g=c.getContext('2d');
+ return !!old&&!!g&&g.isContextLost?.()!==true&&old.canvas===c&&old.context===g&&old.scene===scene&&old.result===lastResult&&
+  old.box===viewBox&&old.w===renderedW&&old.h===renderedH&&old.buffer[0]===c.width&&old.buffer[1]===c.height;
+}
+function copyAccess(){
+ return !showcase&&!document.documentElement.classList.contains('lesson-embedded')&&!!opticsRef()&&scene.objects.length<18&&replacementAccess()&&copySurfaceReady();
+}
+function copyPart(owner){
+ const old=opticsRef();
+ if(!old||old.id!==owner||!benchInspector||benchInspector.hidden||!copyAccess()||(renderer&&!drawnPhysicalPart(old.id)))return;
+ const id=Math.max(0,...scene.objects.map(o=>o.id))+1;
+ if(!Number.isSafeInteger(id))return;
+ const next=copyPosition(old,id);
+ if(!next){toast('当前视角内未找到可见且无碰撞的台内空位，请移开器材或回到整台俯视');return;}
+ if(!copyAccess()||opticsRef()!==old||(renderer&&!drawnPhysicalPart(old.id)))return;
+ const before=snapshot(),candidate=E.normalize({version:1,objects:[...scene.objects,next]});
+ const added=candidate.objects.find(o=>o.id===id);
+ if(!exactCopyOf(added,old,id,next.x,next.y)||candidate.objects.length!==scene.objects.length+1||
+  !scene.objects.every(o=>JSON.stringify(o)===JSON.stringify(candidate.objects.find(p=>p.id===o.id))))return;
+ scene=candidate;selected=id;if(next.type==='screen'){activeScreen=id;screenPinned=true;}
+ saveHistory(before);syncPanel();queue(true);toast('已精确复制'+CATALOG[old.type].name+'到台内空位 · 可以拖动或撤销');
+}
+let copyPress=null,copyFocused=true,copyPlanPaint=null;
+function retireCopyPress(){copyPress=null;}
+function copyButtonValid(b){
+ return copyFocused&&document.hasFocus?.()!==false&&b&&b===$('part-copy')&&b.isConnected&&!b.disabled&&copyAccess()&&Number(b.dataset.copyId)===selected;
+}
+function copyPacket(e,p,final=false){
+ const one=(s,end)=>s&&s.pointerId===p.id&&s.pointerType===p.kind&&s.isPrimary===true&&
+  [s.clientX,s.clientY,s.timeStamp].every(finite)&&s.timeStamp>=p.stamp&&!s.ctrlKey&&!s.altKey&&!s.metaKey&&!s.shiftKey&&
+  s.buttons===(end?0:1)&&(end?s.button===0:s.button===-1||s.button===0)&&
+  s.clientX>=p.rect[0]&&s.clientX<=p.rect[0]+p.rect[2]&&s.clientY>=p.rect[1]&&s.clientY<=p.rect[1]+p.rect[3]&&
+  Math.hypot(s.clientX-p.x,s.clientY-p.y)<(p.kind==='touch'?5:4);
+ if(!one(e,final))return false;
+ let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+ if(!Array.isArray(samples))return false;
+ let at=p.stamp;for(const s of samples){const ended=final&&s?.timeStamp===e.timeStamp&&s?.clientX===e.clientX&&s?.clientY===e.clientY&&s?.button===0&&s?.buttons===0;
+  if(!one(s,ended)||s.timeStamp<at||s.timeStamp>e.timeStamp)return false;at=s.timeStamp;
+ }
+ p.stamp=e.timeStamp;return true;
+}
+function copySame(p,b){
+ const r=b?.getBoundingClientRect?.();return !!r&&p?.button===b&&copyButtonValid(b)&&p.scene===scene&&p.selected===selected&&p.pose===renderedPose&&
+  p.receipt===viewReceipt&&p.plan===copyPlanPaint&&p.w===renderedW&&p.h===renderedH&&[r.left,r.top,r.width,r.height].every((v,i)=>Math.abs(v-p.rect[i])<.1);
+}
+function bindCopy(){
+ const box=$('settings');
+ box.addEventListener('pointerdown',e=>{
+  retireCopyPress();const b=e.target.closest?.('#part-copy');
+  if(!copyButtonValid(b)||!['mouse','pen','touch'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||e.button!==0)return;
+  const rect=b.getBoundingClientRect?.();if(!rect||!finite(rect.left)||!finite(rect.top)||rect.width<1||rect.height<1)return;
+  const p={button:b,id:e.pointerId,kind:e.pointerType,stamp:e.timeStamp,x:e.clientX,y:e.clientY,scene,selected,
+   pose:renderedPose,receipt:viewReceipt,plan:copyPlanPaint,w:renderedW,h:renderedH,rect:[rect.left,rect.top,rect.width,rect.height],ended:false};
+  if(copyPacket(e,p))copyPress=p;
+ });
+ box.addEventListener('pointermove',e=>{if(copyPress&&(!copySame(copyPress,copyPress.button)||!copyPacket(e,copyPress)))retireCopyPress();});
+ box.addEventListener('pointerup',e=>{
+  const p=copyPress;if(!p)return;
+  if(!copySame(p,e.target.closest?.('#part-copy'))||!copyPacket(e,p,true)){retireCopyPress();return;}
+  p.ended=true;
+ });
+ box.addEventListener('pointercancel',retireCopyPress);
+ for(const k of ['lostpointercapture','pointerleave'])box.addEventListener(k,()=>{if(copyPress&&!copyPress.ended)retireCopyPress();});
+ document.addEventListener('pointerdown',e=>{if(copyPress&&(copyPress.id!==e.pointerId||!copyPress.button.contains(e.target)))retireCopyPress();},true);
+ document.addEventListener('visibilitychange',retireCopyPress);window.addEventListener('blur',()=>{copyFocused=false;retireCopyPress();});
+ window.addEventListener('focus',()=>{copyFocused=true;});window.addEventListener('pagehide',()=>{copyFocused=false;retireCopyPress();});
+ window.addEventListener('pageshow',()=>{copyFocused=document.hasFocus?.()!==false;});window.addEventListener('resize',retireCopyPress);window.addEventListener('scroll',retireCopyPress,true);
+ box.addEventListener('click',e=>{
+  const b=e.target.closest?.('#part-copy'),p=copyPress;retireCopyPress();
+  if(!copyButtonValid(b)||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+  const pointer=e.detail===1&&p?.ended&&copySame(p,b),keyboard=e.detail===0&&document.activeElement===b&&!e.pointerType;
+  if(pointer||keyboard)copyPart(Number(b.dataset.copyId));
+ });
+}
+function replacementHTML(o){
+ if(!o||showcase||document.documentElement.classList.contains('lesson-embedded')||!T?.Group)return '';
+ return '<div class="param" style="grid-column:1/-1"><div class="param-head" style="flex-wrap:wrap"><div style="display:flex;align-items:center;gap:5px"><label for="part-replace">原位换件</label><select id="part-replace" style="min-height:44px" aria-label="原位换成器材" data-replace-id="'+o.id+'"><option value="">请选择器材</option>'+
+   Object.keys(CATALOG).filter(k=>k!==o.type).map(k=>'<option value="'+k+'">'+CATALOG[k].name+'</option>').join('')+'</select></div><button type="button" id="part-copy" data-copy-id="'+o.id+'" style="min-height:44px;padding:4px 7px" aria-label="将选中器材的精确参数复制到台内空位" disabled>复制到空位</button></div></div>';
 }
 function remove(){
  endMirrorGrip();
@@ -1955,6 +2384,30 @@ function remove(){
  const old=snapshot();if(orbitRig.focusAnchor?.id===o.id)clearOrbitFocus();scene=E.normalize({version:1,objects:scene.objects.filter(v=>v.id!==o.id)});
  selected=scene.objects[0]?.id??null;if(activeScreen===o.id){activeScreen=null;screenPinned=false;}saveHistory(old);
  syncPanel();queue(true);toast('已移除'+idName(o)+' · 可以撤销');
+}
+function openFreeWorkbench(ev){
+ const reading=receiverRead,presented=viewReceipt;
+ // A shown receiver has its own submitted frame instead of a bench pose.
+ const currentView=()=>receiverRead===reading&&(reading?
+   reading.shown&&viewReceipt===presented&&receiptCurrent('receiver'):
+   !renderer||(receiptCurrent('normal')&&poseFresh()));
+ if(!freeWorkshop||!freeBuild||freeBuild.hidden||document.hidden||!cameraPageActive||
+    document.hasFocus?.()===false||ev.ctrlKey||ev.altKey||ev.metaKey||ev.shiftKey||
+    drag||cameraDrag||cameraPointers.size||changing||dirty||framePending||
+    renderedScene!==scene||!copySurfaceReady()||!currentView())return;
+ const owner=scene,before=snapshot(),pristine=typeof E.presets[preset]==='function'&&
+   JSON.stringify(scene.objects)===JSON.stringify(E.normalize(E.presets[preset]()).objects);
+ if(scene.objects.length&&!pristine){
+   if(typeof window.confirm!=='function'||!window.confirm('清空当前光路并重新搭建？可使用撤销返回原布置。'))return;
+   if(scene!==owner||scene!==renderedScene||drag||cameraDrag||cameraPointers.size||changing||dirty||framePending||
+      document.hidden||!cameraPageActive||!copySurfaceReady()||!currentView())return;
+ }
+ leaveReceiverRead();clearOrbitFocus();endMirrorGrip();
+ scene=E.normalize({version:1,objects:[]});preset='free';selected=null;activeScreen=null;screenPinned=false;
+ activeControls='';saveHistory(before);syncLesson();syncPanel();
+ if(benchInspector?.hidden&&buildToggle)setBuildOpen(true);
+ if(caseChooser?.open)caseChooser.open=false;
+ queue(true);
 }
 function setPreset(id){
  if(typeof E.presets[id]!=='function')return;
@@ -2068,12 +2521,12 @@ function syncPanel(){
  if(activeControls!==stamp){
    if(mirrorQuick&&!hold)mirrorQuick.innerHTML=quick?inputHTML(o,'angle',true,'quick-','镜面朝向')+inputHTML(o,'y',true,'quick-','镜面 Y'):'';
    $('settings').innerHTML=o
-    ?keys.map(k=>inputHTML(o,k)).join('')+'<div class="position">'+inputHTML(o,'x',true)+inputHTML(o,'y',true)+'</div><p class="hint">'+
+    ?keys.map(k=>inputHTML(o,k)).join('')+'<div class="position">'+inputHTML(o,'x',true)+inputHTML(o,'y',true)+'</div>'+replacementHTML(o)+'<p class="hint">'+
       (o.type==='lens'?'正焦距会聚，负焦距发散。数值以 cm 为单位。':o.type==='slit'?'拖铜钮调缝宽，两刃等距；俯视或在摆器材模式下拖底座移动。只演示几何遮挡，不模拟衍射。':isGlass(o)?'朝向从 +X 轴逆时针计。n₅₈₉ 对应 589 nm；B = 0 时本元件仍折射，但不分色。':o.type==='source'?'朝向从 +X 轴逆时针计。拖动位置不会改变朝向。':'朝向从 +X 轴逆时针计；平面件的朝向代表法线。')+'</p>'
     :'<p>点下方的元件，开始搭一套光路。</p>';
    activeControls=stamp;
  }
- refreshControls();
+ refreshControls();syncReplacementUI();
  const vp=$('viewport'),slit=opticsRef()?.type==='slit';
  if(renderer&&(slit||vp.dataset.slitGuide==='yes')){vp.dataset.slitGuide=slit?'yes':'no';syncViewUI();}
 }
@@ -2136,11 +2589,15 @@ function refreshControls(){
  }
 }
 function syncLesson(){
- const l=LESSON[preset]||LESSON.dispersion;
+ const l=LESSON[preset],free=preset==='free';
  document.querySelectorAll('[data-preset]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.preset===preset));
- $('challenge-title').textContent=l.title;$('challenge-goal').textContent=l.goal;
- $('challenge-steps').innerHTML=l.steps.map(s=>'<li>'+esc(s)+'</li>').join('');
- $('challenge-answer').textContent=l.answer;$('challenge-reveal').open=false;
+ if(caseTitle){const example=document.querySelector('[data-preset="'+preset+'"]');caseTitle.textContent=example?'课堂案例 · '+example.textContent:'课堂案例';}
+ if(freeBuild)freeBuild.textContent=free?'重新搭建':'自由搭建';
+ if($('optical-lesson-title'))$('optical-lesson-title').textContent=free?'模型说明':'课堂探究与模型说明';
+ for(const id of ['challenge-title','challenge-goal','challenge-steps','challenge-reveal'])$(id).hidden=free;
+ $('challenge-title').textContent=l?.title||'';$('challenge-goal').textContent=l?.goal||'';
+ $('challenge-steps').innerHTML=(l?.steps||[]).map(s=>'<li>'+esc(s)+'</li>').join('');
+ $('challenge-answer').textContent=l?.answer||'';$('challenge-reveal').open=false;
 }
 function view(kind){
  leaveReceiverRead();pointerEnd();cancelCamera();
@@ -2400,6 +2857,7 @@ function pt2(x,y){
 }
 function stagePt(x,y,height=beamHeight()){return renderer?pt3(x,y,height):pt2(x,y);}
 function paint2D(d,w,h){
+ copyPlanPaint=null;
  const c=$('fallback'),ratio=Math.min(2,devicePixelRatio||1);
  if(c.width!==Math.round(ratio*w)||c.height!==Math.round(ratio*h)){c.width=Math.round(ratio*w);c.height=Math.round(ratio*h);}
  const g=c.getContext('2d');if(!g)return;
@@ -2525,6 +2983,9 @@ function paint2D(d,w,h){
    g.arc(...pt2(...h.b),white?3.5:2.9,0,6.284);g.fill();
    if(white){g.strokeStyle=whiteEdge;g.lineWidth=1.15;g.stroke();}
  }
+ // The explicit copy action needs the actual just-painted native plan,
+ // never the retained viewBox after a failed 2D context acquisition.
+ copyPlanPaint={canvas:c,context:g,scene,result:d,box:viewBox,w,h,buffer:[c.width,c.height]};
 }
 function paintLabels(w,h){
  const reserved=[],small=w<550, active=scene.objects.find(o=>o.id===selected);
@@ -2790,11 +3251,13 @@ function receiverAvailable(){
  return Number.isFinite(activeScreen)&&!!model.receiver(activeScreen)?.spots.length;
 }
 function updateReceiverUI(){
+ syncReplacementUI();
  const button=$('screen-near');if(!button)return;
  button.hidden=!renderer;button.disabled=!renderer||(!receiverRead&&(!receiptCurrent('normal')||!receiverAvailable()));
  button.setAttribute('aria-pressed',String(!!receiverRead?.shown));
  button.textContent=receiverRead?(receiverRead.shown?'返回光具座':'取消近观'):'读光屏';
- button.title=receiverRead?'返回原光具座机位':receiverAvailable()?'看真实落点和同面刻尺':'先使光束有效落到光屏';
+ const narrowRead=freeWorkshop&&!document.fullscreenElement&&$('viewport').getBoundingClientRect().width<320;
+ button.title=receiverRead?'返回原光具座机位':receiverAvailable()?(narrowRead?'查看当前模型光屏落点与数值':'看真实落点和同面刻尺'):'先使光束有效落到光屏';
 }
 function leaveReceiverRead(message='',redraw=false){
  if(!receiverRead)return false;
@@ -2806,7 +3269,15 @@ function toggleReceiverRead(){
  if(leaveReceiverRead('',true))return;
  if(!receiptCurrent('normal')||!receiverAvailable()||!poseFresh()||dirty||framePending)return;
  const rect=$('viewport').getBoundingClientRect();
- if(rect.width<320){toast('视口太窄，可横屏或全屏后读光屏。');return;}
+ if(rect.width<320){
+   const card=$('screen-title')?.closest('details');
+   if(freeWorkshop&&!document.fullscreenElement&&card){
+     // Use the already-rendered model data, not a purported camera reading.
+     card.open=true;$('screen-title').focus({preventScroll:true});
+     card.scrollIntoView({block:'nearest',inline:'nearest'});return;
+   }
+   toast('视口太窄，可横屏或全屏后读光屏。');return;
+ }
  const side=model.receiverObserverFace(camera,{id:activeScreen});
  if(side?.multiple&&(!side.faceName||side.revision!==model.revision())){
   toast('两面都有落点 · 先转到能看见光斑的一侧。');return;
@@ -2885,15 +3356,17 @@ const receiverFields=Object.freeze({kind:'receiver',canSelect:true,canDrag:false
 function poseFresh(){
  return renderedPose?.mode===viewMode&&renderedPose.preset===preset&&(viewMode!=='orbit'||renderedPose.orbit===orbitRig);
 }
+function liveCanvasSizeCurrent(){
+ const rect=$('viewport').getBoundingClientRect();
+ return Math.floor(rect.width)===renderedW&&Math.floor(rect.height)===renderedH;
+}
 function editingAccess(){
  if(receiverRead)return receiverRead.shown&&receiptCurrent('receiver')?receiverFields:deniedTable;
  if(!renderer)return planTable;
- return poseFresh()?Guard.access(T,camera,{mode:viewMode}):deniedTable;
+ return poseFresh()&&liveCanvasSizeCurrent()?Guard.access(T,camera,{mode:viewMode}):deniedTable;
 }
 function inspection(p){
- if(!renderer||!poseFresh())return null;
- const rect=$('viewport').getBoundingClientRect();
- if(Math.floor(rect.width)!==renderedW||Math.floor(rect.height)!==renderedH)return null;
+ if(!renderer||!poseFresh()||!liveCanvasSizeCurrent())return null;
  return Guard.inspect(T,camera,p,{width:renderedW,height:renderedH,board,mode:viewMode});
 }
 function worldAt(p,ctx=inspection(p)){
@@ -2941,6 +3414,47 @@ function frontPart(p,ctx=inspection(p),surface=null){
  if(surface)surface.hit=body;
  return part;
 }
+// A deliberate tap of a visible apparatus can reveal the existing
+// editor. Browsing empty space, a proximity fallback, mirror quick
+// controls, showcase/embedded/fullscreen and actual drags keep their
+// original compact behavior. This is not an edit authorization.
+function mayRevealPart(o){
+ return !!o&&renderer&&freeWorkshop&&!document.fullscreenElement&&!receiverRead&&benchInspector?.hidden&&
+   !useMirrorStrip(o)&&cameraPageActive&&!document.hidden&&editingAccess().canEditFields;
+}
+function revealTappedPart(id){
+ const o=opticsRef();
+ if(o?.id!==id||!mayRevealPart(o)||drag||cameraDrag||cameraPointers.size)return;
+ // A desktop grid or narrow toolbar may reflow the real canvas.
+ // Do not let the outgoing paint authorize an edit in that new layout.
+ renderedPose=null;renderedScene=null;viewReceipt=null;
+ setBuildOpen(true);queue(false);
+}
+function revealTapSample(ev,start,tolerance){
+ // Only the optional editor reveal is stricter than legacy selection.
+ // Do not turn a modifier or an undisplayed coalesced excursion into
+ // an apparently stationary tap of a physical control.
+ const plain=e=>e&&e.isPrimary!==false&&(e.buttons===0||e.buttons===1)&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&
+   Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&
+   Math.hypot(...pixel(e).map((x,i)=>x-start[i]))<tolerance;
+ if(!plain(ev))return false;
+ if(typeof ev.getCoalescedEvents==='function')try{
+   for(const e of ev.getCoalescedEvents())if(e.pointerId!==ev.pointerId||e.pointerType!==ev.pointerType||!plain(e))return false;
+ }catch(_){return false;}
+ return true;
+}
+function selectFromOrbitTap(p,start,end,plain){
+ const hit={},o=frontPart(p,inspection(p),hit);
+ if(!o)return;
+ let reveal=false;
+ if(plain&&hit.hit&&mayRevealPart(o)){
+   const a={},b={},first=frontPart(start,inspection(start),a),last=frontPart(end,inspection(end),b);
+   reveal=!!(a.hit&&b.hit&&first?.id===o.id&&last?.id===o.id);
+ }
+ // Keep the original selection (including its established fallback).
+ select(o.id);
+ if(reveal)revealTappedPart(o.id);
+}
 function drawnFocusHit(hit){
  const f=physicalReceipt(),r=f?.record.get(hit.object);
  if(!f?.focusVerified||!r||r.focusBad||!completeSurface(r,hit.object))return false;
@@ -2963,11 +3477,13 @@ function acquireOrbitFocus(p){
 function capture(p){
  const el=$('viewport');el.focus({preventScroll:true});
  try{el.setPointerCapture(p)}catch(_){}
+ syncReplacementUI();
 }
 function cancelCamera(){
  const el=$('viewport'),ids=[...cameraPointers.keys()];
  cameraPointers.clear();cameraDrag=null;el.classList.remove('orbit-drag');
  for(const id of ids)if(el.hasPointerCapture?.(id))try{el.releasePointerCapture(id)}catch(_){}
+ syncReplacementUI();
 }
 // The camera-only gesture owns its visible frame and its actual pointer(s).
 // A camera move may advance orbitRig itself, but another view, model edit,
@@ -2991,6 +3507,7 @@ function cameraEvent(owner,ev,release=false){
     owner.device==='mouse'?ev.buttons===1:Number.isFinite(ev.buttons)&&!!(ev.buttons&1));
 }
 function advanceCameraPointer(owner,p,ev,terminal=false){
+ if(cameraDrag.revealTap&&!revealTapSample(ev,cameraDrag.start,2))cameraDrag.revealTap=false;
  const prev=owner.point,second=[...cameraPointers].find(([id])=>id!==ev.pointerId)?.[1]?.point;
  if(second){
   if(!terminal){
@@ -3166,7 +3683,7 @@ function rotateHeldMirror(ev,p){
 // setup must not turn old pointer coordinates into new model positions.
 function samePlacementFrame(d){
  const r=$('viewport').getBoundingClientRect(),q=d.frame;
- return !document.hidden&&d.renderer===renderer&&d.view===viewMode&&d.preset===preset&&
+ return cameraPageActive&&!document.hidden&&d.renderer===renderer&&d.view===viewMode&&d.preset===preset&&
    d.edit===editInOrbit&&(viewMode!=='orbit'||d.camera===orbitRig)&&d.dpr===(devicePixelRatio||1)&&
    q[0]===r.left&&q[1]===r.top&&q[2]===r.width&&q[3]===r.height&&
    r.width>0&&r.height>0&&Math.floor(r.width)===renderedW&&Math.floor(r.height)===renderedH&&
@@ -3181,7 +3698,7 @@ function placementEvent(d,ev,release=false){
      !Number.isFinite(ev.buttons)||!!(ev.buttons&1));
 }
 function pointerStart(ev){
- if(receiverRead||ev.button!==0||drag)return;
+ if(!cameraPageActive||receiverRead||ev.button!==0||drag)return;
  // Recover a missed frame without reusing the press as a new grip. A
  // later press can acquire the actually presented geometry. An existing
  // camera gesture retains its separate pointer/viewport contract.
@@ -3195,7 +3712,7 @@ function pointerStart(ev){
      (device==='mouse'?ev.buttons!==1:!Number.isFinite(ev.buttons)||!(ev.buttons&1))||cameraPointers.size>=2)return;
   if(!cameraPointers.size){
    if(!primary||!poseFresh()||renderedScene!==scene||Math.floor(rect.width)!==renderedW||Math.floor(rect.height)!==renderedH)return;
-   cameraDrag={start:p,moved:false,hadPinch:false,renderer,preset,scene,selected,rig:orbitRig,
+   cameraDrag={start:p,revealTap:revealTapSample(ev,p,2),moved:false,hadPinch:false,renderer,preset,scene,selected,rig:orbitRig,
      frame:[rect.left,rect.top,rect.width,rect.height],dpr:devicePixelRatio||1};
   }else{
    if(!cameraFrame(cameraDrag)){cancelCamera();return;}
@@ -3231,7 +3748,7 @@ function pointerStart(ev){
     renderedScene!==scene||Math.floor(rect.width)!==renderedW||Math.floor(rect.height)!==renderedH){
    ev.preventDefault();return;
  }
- drag={id:o.id,pointer:ev.pointerId,holdQuick,surface,dx:o.x-q[0],dy:o.y-q[1],x0:p[0],y0:p[1],moved:false,
+ drag={id:o.id,pointer:ev.pointerId,holdQuick,surface,dx:o.x-q[0],dy:o.y-q[1],x0:p[0],y0:p[1],moved:false,revealTap:revealTapSample(ev,p,3),
    renderer,view:viewMode,preset,edit:editInOrbit,camera:orbitRig,dpr:devicePixelRatio||1,
    frame:[rect.left,rect.top,rect.width,rect.height],device:ev.pointerType,time:ev.timeStamp};
  select(o.id);finish();drag.start=snapshot();
@@ -3267,6 +3784,7 @@ function pointerMove(ev){
  if(valid===null)return;
  if(!valid){pointerEnd();return;}
  if(Number.isFinite(ev.timeStamp))drag.time=ev.timeStamp;
+ if(drag.revealTap&&!revealTapSample(ev,[drag.x0,drag.y0],3))drag.revealTap=false;
  translateHeldPart(ev,p);
 }
 function translateHeldPart(ev,p){
@@ -3310,10 +3828,10 @@ function pointerEnd(ev){
    // a long drag as a tap. A pinch ending is not a new single-finger drag.
    const p=owner.point;
    if(cameraPointers.size===1&&!cameraDrag.hadPinch)advanceCameraPointer(owner,pixel(ev),ev,true);
-   const asClick=!cameraDrag.moved&&!cameraDrag.hadPinch;
+   const asClick=!cameraDrag.moved&&!cameraDrag.hadPinch,tapStart=cameraDrag.start,tapEnd=pixel(ev),plain=cameraDrag.revealTap;
    cameraPointers.delete(ev.pointerId);
    if(el.hasPointerCapture?.(ev.pointerId))try{el.releasePointerCapture(ev.pointerId)}catch(_){}
-   if(!cameraPointers.size){cancelCamera();if(asClick){const o=frontPart(p);if(o)select(o.id);}}
+   if(!cameraPointers.size){cancelCamera();if(asClick)selectFromOrbitTap(p,tapStart,tapEnd,plain);}
    return;
  }
  if(!ev)cancelCamera();
@@ -3330,13 +3848,20 @@ function pointerEnd(ev){
      if($('viewport').hasPointerCapture?.(drag.pointer))return;
    }else if(!mirrorGripIdentity(drag,ev))return;
  }
+ let revealId=null;
  if(!drag.turn&&ev){
    const valid=placementEvent(drag,ev,ev.type==='pointerup');
    if(valid===null)return;
    // An actual pointerup may be the only delivered terminal sample. The
    // final normal placement is valid only in the same visible frame.
    // On a lost lease, keep the last legitimate translated position.
-   if(valid&&ev.type==='pointerup')translateHeldPart(ev,pixel(ev));
+   if(valid&&ev.type==='pointerup'){
+     const p=pixel(ev);translateHeldPart(ev,p);
+     if(drag.revealTap&&revealTapSample(ev,[drag.x0,drag.y0],3)&&!drag.moved&&drag.surface?.hit&&mayRevealPart(opticsRef())){
+       const surface={},last=frontPart(p,inspection(p),surface);
+       if(surface.hit&&last?.id===drag.id)revealId=drag.id;
+     }
+   }
  }
  let slitRelease=true,mirrorRelease=true;
  if(drag.turn&&!drag.aperture&&ev?.type==='pointerup'){
@@ -3365,6 +3890,23 @@ function pointerEnd(ev){
  if(el.hasPointerCapture?.(pointer)){try{el.releasePointerCapture(pointer)}catch(_){}}
 
  if(holdQuick){syncPanel();queue(false);}
+ syncReplacementUI();
+ // Selection/reveal happens after releasing the actual placement hand.
+ if(revealId!==null)revealTappedPart(revealId);
+}
+// The position field accepts off-grid lens and film coordinates. A
+// keyboard nudge is relative to that exact setup, not a new slider
+// snap. Keep the existing grid for every ordinary coordinate. Decimal
+// arithmetic applies the same .2 / 1 cm step without binary-sum tails.
+function nudgeCoordinate(o,key,delta){
+ const value=o[key],tick=Math.round(value*10);
+ if(!preciseRailPosition(o,key)||value===tick*.1||value===tick/10)return snap(value+delta,.1);
+ const [mantissa,power='0']=String(value).split('e'),[whole,fraction='']=mantissa.split('.'),
+   exponent=Number(power),places=Math.max(1,fraction.length-exponent);
+ const total=BigInt(whole+fraction)*10n**BigInt(places+exponent-fraction.length)+
+   BigInt(Math.round(delta*10))*10n**BigInt(places-1);
+ const digits=(total<0n?-total:total).toString().padStart(places+1,'0');
+ return Number((total<0n?'-':'')+digits.slice(0,-places)+'.'+digits.slice(-places));
 }
 function stageKeys(e){
  if(receiverRead){if(e.key==='Escape'){e.preventDefault();leaveReceiverRead('',true);}return;}
@@ -3384,7 +3926,7 @@ function stageKeys(e){
  if(e.key==='['||e.key===']')modify(o.id,'angle',clamp(o.angle+(e.key===']'?1:-1)*(e.shiftKey?5:1),-180,180));
  else{
   const [key,f]=({ArrowLeft:['x',-1],ArrowRight:['x',1],ArrowUp:['y',1],ArrowDown:['y',-1]})[e.key];
-  modify(o.id,key,snap(o[key]+f*pad,.1));
+  modify(o.id,key,nudgeCoordinate(o,key,f*pad));
  }
  saveHistory(old);
 }
@@ -3396,7 +3938,12 @@ function validNumber(e){
 $('parts').innerHTML=Object.keys(CATALOG).map(k=>'<button class="part" type="button" data-part="'+k+'" aria-label="添加'+CATALOG[k].name+'">'+icon(k)+'<span>'+CATALOG[k].name+'</span></button>').join('');
 $('parts').addEventListener('click',e=>{const b=e.target.closest('[data-part]');if(b)add(b.dataset.part)});
 $('objects').addEventListener('click',e=>{const b=e.target.closest('[data-object]');if(b)select(Number(b.dataset.object))});
-document.querySelector('.presets').addEventListener('click',e=>{const b=e.target.closest('[data-preset]');if(b)setPreset(b.dataset.preset)});
+document.querySelector('.presets').addEventListener('click',e=>{
+ const b=e.target.closest('[data-preset]');if(!b)return;
+ setPreset(b.dataset.preset);
+ if(freeWorkshop&&caseChooser?.open){caseChooser.open=false;caseTitle?.focus({preventScroll:true});}
+});
+freeBuild?.addEventListener('click',openFreeWorkbench);
 // An off-grid length must be valid, but a native number input with
 // step=any spins in whole centimetres. Let the browser use its original
 // grid for an actual spin. A plain click must leave the typed value valid.
@@ -3407,7 +3954,7 @@ function glassSpinStep(ev){
  b.step=CTRL.size[4];
  requestAnimationFrame(()=>{if(b.isConnected&&o===opticsRef())b.step='any';});
 }
-$('settings').addEventListener('keydown',glassSpinStep);
+bindCopy();$('settings').addEventListener('keydown',glassSpinStep);
 $('settings').addEventListener('mousedown',glassSpinStep);
 for(const controls of [$('settings'),mirrorQuick].filter(Boolean)){
 controls.addEventListener('input',e=>{
@@ -3416,7 +3963,11 @@ controls.addEventListener('input',e=>{
 });
 controls.addEventListener('change',e=>{
  if(controls===mirrorQuick&&drag?.holdQuick)return;
- const b=e.target,k=b.dataset.attr;if(b.disabled||!k||selected==null)return;
+ const b=e.target,k=b.dataset.attr;
+ if(controls===$('settings')&&b.id==='part-replace'){
+  if(b!==$('part-replace')||!b.isConnected||b.disabled)return;
+  const type=b.value,owner=Number(b.dataset.replaceId);b.value='';replacePart(type,owner);return;
+ }if(b.disabled||!k||selected==null)return;
  if(b.dataset.kind==='range'){finish();return;}
  const n=k==='mode'?b.value:validNumber(b);
  if(n===null){b.value=ctlText(opticsRef(),k);return;}
@@ -3456,13 +4007,39 @@ $('viewport').addEventListener('pointermove',pointerMove);
 for(const kind of ['pointerup','pointercancel','lostpointercapture'])$('viewport').addEventListener(kind,pointerEnd);
 $('viewport').addEventListener('keydown',stageKeys);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){leaveReceiverRead();viewReceipt=null;if(drag)pointerEnd();else cancelCamera();}else queue(false);});
-window.addEventListener('pagehide',()=>{cameraPageActive=false;leaveReceiverRead();viewReceipt=null;if(drag?.turn)pointerEnd();else cancelCamera();});
+window.addEventListener('pagehide',()=>{cameraPageActive=false;leaveReceiverRead();viewReceipt=null;if(drag)pointerEnd();else cancelCamera();});
 window.addEventListener('pageshow',()=>{cancelCamera();cameraPageActive=true;queue(false);});
 window.addEventListener('scroll',()=>{if(drag&&(drag.turn?!sameMirrorFrame(drag):!samePlacementFrame(drag)))pointerEnd();if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();},true);
 window.addEventListener('blur',()=>{pointerEnd();finish()});
-function resizeBench(){if(drag&&!drag.turn&&!samePlacementFrame(drag))pointerEnd();if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();queue(false);}
+function resizeBench(){
+ if(drag&&!drag.turn&&!samePlacementFrame(drag))pointerEnd();
+ if(cameraDrag&&!cameraFrame(cameraDrag))cancelCamera();
+ // An observed size transition retires the old ordinary view even when
+ // portrait/landscape rapidly returns to the previous size before RAF.
+ // Same-size page scrolling and continuous same-frame controls survive.
+ if(renderer&&!receiverRead&&!liveCanvasSizeCurrent()){renderedPose=null;renderedScene=null;viewReceipt=null;}
+ queue(false);
+}
 window.addEventListener('resize',resizeBench,{passive:true});
 new ResizeObserver(resizeBench).observe($('viewport'));
+// Presentation only: reserve the real sticky rack height during native
+// focus scrolling. If its actual height would leave no reasonable editor
+// space (including a mobile keyboard), keep it in ordinary page flow.
+const liveRack=document.querySelector('.optic-live-rack');
+if(liveRack){
+ const syncRackSpace=()=>{
+   const h=liveRack.getBoundingClientRect().height,layout=window.innerHeight;
+   const visual=window.visualViewport?.height;
+   const available=Number.isFinite(visual)&&visual>0?Math.min(layout,visual):layout;
+   const active=getComputedStyle(liveRack).display==='block'&&h>0;
+   const tooTall=active&&Number.isFinite(available)&&available-h<120;
+   liveRack.toggleAttribute('data-optic-rack-overfull',tooTall);
+   document.documentElement.style.setProperty('--optic-pinned-rack-height',active&&!tooTall?Math.ceil(h+4)+'px':'');
+ };
+ new ResizeObserver(syncRackSpace).observe(liveRack);
+ window.addEventListener('resize',syncRackSpace,{passive:true});
+ window.visualViewport?.addEventListener('resize',syncRackSpace,{passive:true});
+}
 syncPanel();syncLesson();if(!makeThree())fallback();else{$('display-mode').textContent='3D 实时';view('orbit');}
 queue(true);
 window.OpticalWorkbench=Object.freeze({scene:()=>JSON.parse(JSON.stringify(scene)),result:()=>JSON.parse(JSON.stringify(lastResult||null)),view:()=>receiverRead?.shown?'receiver':viewMode,camera:()=>({view:receiverRead?.shown?'receiver':viewMode,...orbitRig,position:(receiverRead?.shown?receiverCamera:camera)?.position.toArray()??null}),render:()=>renderer?'three':'plan',selected:()=>selected});

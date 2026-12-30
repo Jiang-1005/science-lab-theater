@@ -22,7 +22,7 @@
       inspect.setAttribute('aria-pressed',String(inspection&&state.revealed));
       t(inspect,inspection?'放回遮片':'取下遮片');
     }
-    t(d['reveal-evidence'],state.revealed?'收起证据':'看证据');
+    t(d['reveal-evidence'],state.revealed?'收起证据':'取下遮片，看证据');
     d['reveal-evidence'].setAttribute('aria-pressed',String(state.revealed));
     // Controls are input, not a receipt that a model view has been drawn.
     const offsetText=Math.abs(state.offset).toFixed(2);
@@ -111,10 +111,11 @@
     if(!stage){fallback();return;}
     tools.hidden=false;diagram.hidden=true;draw();resumeWaiting();
   }
-  function apply(change){
+  function apply(change,inspectNewlyRevealed=false){
     const next=C.evaluateLeaf({...sol.state,...change});
     if(!next?.ok)return;
     if(!next.state.revealed)inspection=false;
+    else if(inspectNewlyRevealed)inspection=true;
     sol=next;draw();resumeWaiting();
   }
   const baseGuide=canvas.getAttribute('aria-label');
@@ -136,7 +137,13 @@
   const editControls=()=>{endDrag();apply({...controlValues(),revealed:false});};
   for(const id of ['shade-offset','shade-angle'])d[id].addEventListener('input',editControls);
   for(const id of ['start-condition','source-mode'])d[id].addEventListener('change',editControls);
-  d['reveal-evidence'].addEventListener('click',()=>{endDrag();apply({...controlValues(),revealed:!sol.state.revealed});});
+  // The primary evidence action removes the existing solution's physical
+  // sleeve and exposes both assay sites in the same generated frame. No
+  // extra core condition, reveal receipt or observation is invented.
+  // The adjacent existing toggle can put the sleeve back for comparison.
+  d['reveal-evidence'].addEventListener('click',()=>{
+    endDrag();apply({...controlValues(),revealed:!sol.state.revealed},true);
+  });
   inspect?.addEventListener('click',()=>{
     if(!sol.state.revealed||waiting)return;
     endDrag();inspection=!inspection;draw();resumeWaiting();

@@ -37,9 +37,32 @@
       teal=M(0x7ca694,{roughness:.48,metalness:.28}),
       sideSlate=M(0x879eaa,{roughness:.46,metalness:.28}),
       bronze=M(0xb78865,{roughness:.36,metalness:.41}),
-      warmShell=M(0xd2ac81,{roughness:.48,metalness:.17}),
+      warmShell=M(0xddcbb0,{roughness:.68,metalness:0}),
       rubber=M(0x576e61,{roughness:.72,metalness:.02}),
       capMask=M(0xb29d70,{roughness:.53,metalness:.24});
+    // The existing insulated manifold jacket is a ceramic dielectric,
+    // distinct from the bronze contact face and the temperature colour maps.
+    // A small seamless, low-contrast finish follows its real surface UVs.
+    if(T.DataTexture){
+      const size=128,data=new Uint8Array(size*size*4);
+      function ceramicGrain(x,y,n){
+        const fx=x*n/size,fy=y*n/size,ix=Math.floor(fx),iy=Math.floor(fy);
+        const smooth=t=>t*t*(3-2*t),u=smooth(fx-ix),v=smooth(fy-iy);
+        function stone(a,b){let z=Math.imul((a%n+n)%n+13,73856093)^Math.imul((b%n+n)%n+29,19349663)^Math.imul(n+17,83492791);
+          z=Math.imul(z^(z>>>16),2246822507);return ((z^(z>>>13))>>>0)/4294967295;}
+        const p=stone(ix,iy)*(1-u)+stone(ix+1,iy)*u,q=stone(ix,iy+1)*(1-u)+stone(ix+1,iy+1)*u;
+        return p*(1-v)+q*v;
+      }
+      for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+        const v=Math.round(244+12*(ceramicGrain(x,y,7)-.5)+8*(ceramicGrain(x,y,23)-.5)+4*(ceramicGrain(x,y,63)-.5));
+        const i=(y*size+x)*4;data[i]=data[i+1]=data[i+2]=Math.max(0,Math.min(255,v));data[i+3]=255;
+      }
+      const finish=new T.DataTexture(data,size,size);
+      finish.colorSpace=T.SRGBColorSpace;finish.wrapS=finish.wrapT=T.RepeatWrapping;
+      finish.repeat.set(.5,.5);finish.generateMipmaps=true;finish.magFilter=T.LinearFilter;
+      finish.minFilter=T.LinearMipmapLinearFilter;finish.needsUpdate=true;bag.add(finish);
+      warmShell.map=finish;
+    }
     const metals=Object.freeze({
       copper:M(0xbc896a,{roughness:.36,metalness:.45}),
       steel:M(0x889c9d,{roughness:.39,metalness:.53}),

@@ -269,6 +269,31 @@ function mount(opts){
    if(e.pointerType!=='mouse'&&e.pointerType!=='pen')return false;
    return (Number.isInteger(e.buttons)&&e.buttons!==(end?0:1))||(Number.isInteger(e.button)&&(end?e.button!==0:e.button>0));
  }
+ // A physical strip lease belongs to the actual visible canvas and one
+ // contact, not merely to a legal ray through a canvas under another control.
+ const actualCanvas=e=>{
+   const css=g.getComputedStyle?.(canvas);
+   return !canvas.hidden&&g.document.hasFocus?.()!==false&&css?.display!=='none'&&css?.visibility!=='hidden'&&
+     css?.visibility!=='collapse'&&css?.opacity!=='0'&&finite(e.clientX)&&finite(e.clientY)&&
+     g.document.elementFromPoint?.(e.clientX,e.clientY)===canvas;
+ };
+ const plainPlacement=e=>!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.isPrimary===true;
+ function placementPacket(e,d,up=false){
+   if(canvas.hasPointerCapture?.(d.id)!==true||!inLesson()||!sameRect(frame?.rect,box())||!finite(e.timeStamp)||e.timeStamp<d.stamp)return false;
+   const valid=(p,last=false)=>p.pointerId===d.id&&p.pointerType===d.kind&&plainPlacement(p)&&actualCanvas(p)&&
+     p.buttons===(last?0:1)&&(last?p.button===0:p.button===0||p.button===-1);
+   let t=d.stamp;
+   try{
+     const samples=e.getCoalescedEvents?.()||[];
+     if(!Array.isArray(samples)||!valid(e,up))return false;
+     for(const [i,p] of samples.entries()){
+       const last=up&&i===samples.length-1&&p.timeStamp===e.timeStamp&&p.clientX===e.clientX&&p.clientY===e.clientY&&p.buttons===0;
+       if(!valid(p,last)||!finite(p.timeStamp)||p.timeStamp<t||p.timeStamp>e.timeStamp)return false;
+       t=p.timeStamp;
+     }
+     d.stamp=e.timeStamp;return true;
+   }catch(_){return false;}
+ }
  function focusPlane(x,y,camref,center){
    const r=box(), ray=new T.Raycaster();if(!r.width||!r.height)return null;
    ray.setFromCamera({x:2*(x-r.left)/r.width-1,y:1-2*(y-r.top)/r.height},camref);
@@ -319,21 +344,29 @@ function mount(opts){
    }
    if(pointers.size||!usable())return;
    const f=sample(e);if(!f)return;const prevSnap=snap,priorEye=eyeEpoch;
-   const touched=hitFace(e,f),hit=touched?.hit;if(hit&&!select(hit.id,false))return;
+   const touched=hitFace(e,f),hit=touched?.hit;
+   // A first drag in the picker can precede the iframe's first click.
+   if(hit&&e.isTrusted&&e.target===canvas&&plainPlacement(e)&&e.button===0&&e.buttons===1&&
+      g.document.hasFocus?.()===false&&g.frameElement?.ownerDocument?.hasFocus?.()){
+     canvas.focus({preventScroll:true});
+     if(snap!==prevSnap||!usable())return;
+   }
+   if(hit&&(!actualCanvas(e)||!plainPlacement(e)||!['mouse','pen','touch'].includes(e.pointerType)||e.button!==0||e.buttons!==1||!finite(e.timeStamp)))return;
+   if(hit&&!select(hit.id,false))return;
    if(hit&&!draw())return; // capture the actual *selected* board, not its retiring snapshot
    // A selection that retires a close-up remains selected, but the old
    // screen coordinate must not acquire another grip in the new camera.
    if(hit&&eyeEpoch!==priorEye){canvas.focus?.({preventScroll:true});e.preventDefault();return;}
    const next=sample(e);if(!next)return;const plan=hit?model.beginPlacement(snap,{...next,x:next.x+touched.dx,y:next.y+touched.dy}):null;
    if(hit&&(!plan||plan.id!==hit.id))return;
-   if(!take(e.pointerId))return;
+   if(!take(e.pointerId)||plan&&canvas.hasPointerCapture?.(e.pointerId)!==true)return;
    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,kind:e.pointerType});
-   drag={id:e.pointerId,plan,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,moved:false,dx:touched?.dx||0,dy:touched?.dy||0,view:plan?snap:prevSnap};
+   drag={id:e.pointerId,plan,kind:e.pointerType,stamp:e.timeStamp,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,moved:false,dx:touched?.dx||0,dy:touched?.dy||0,view:plan?snap:prevSnap};
    canvas.focus?.({preventScroll:true});canvasTouched=true;e.preventDefault();
  }
  function onMove(e){
    const pt=pointers.get(e.pointerId);if(!pt)return;
-   if(chord(e)||e.getCoalescedEvents?.().some(x=>chord(x))||!sameRect(frame?.rect,box())||!inLesson()){cancel();repaint();return;}
+   if(drag?.plan?!placementPacket(e,drag):chord(e)||e.getCoalescedEvents?.().some(x=>chord(x))||!sameRect(frame?.rect,box())||!inLesson()){cancel();repaint();return;}
    pt.x=e.clientX;pt.y=e.clientY;
    if(touchPair){const [a,b]=[...pointers.values()];if(a&&b)changeZoomAt(touchPair.anchor,(a.x+b.x)/2,(a.y+b.y)/2,touchPair.zoom*Math.hypot(a.x-b.x,a.y-b.y)/touchPair.distance,touchPair.pan);e.preventDefault();return;}
    if(!drag||drag.id!==e.pointerId)return;
@@ -347,7 +380,7 @@ function mount(opts){
  function end(e,finish){
    if(!pointers.has(e.pointerId))return;
    const d=drag;let target=null,clicked=false;
-   if(finish&&!touchPair&&d?.id===e.pointerId&&d.plan&&!chord(e,true)&&(!canvas.hasPointerCapture||canvas.hasPointerCapture(e.pointerId))){
+   if(finish&&!touchPair&&d?.id===e.pointerId&&d.plan&&placementPacket(e,d,true)){
      const f=sample(e),moved=d.moved||Math.hypot(e.clientX-d.startX,e.clientY-d.startY)>=5;
      if(f&&moved)target=model.samplePlacement(d.plan,{...f,x:f.x+d.dx,y:f.y+d.dy});else clicked=!!f&&!moved;
    }
@@ -459,6 +492,7 @@ function mount(opts){
  listen(canvas,'webglcontextlost',e=>{e.preventDefault();lost=true;fallback(false);notify('模型暂不可见，已回到同一块平面板，摆放未改变。');});
  listen(canvas,'webglcontextrestored',()=>{lost=false;toggle.hidden=false;toggle.textContent='用实体板';});
  listen(g,'blur',()=>{if(cancel())repaint();if(inLesson())requestDraw();});
+ listen(g,'pointerdown',e=>{if(drag?.plan&&e.pointerId!==drag.id&&e.target!==canvas)cancel();},true);
  // pagehide can precede a visibility change. Keep picking and painting
  // suspended until pageshow, even if a resize or blur requests a draw.
  listen(g,'pagehide',()=>{

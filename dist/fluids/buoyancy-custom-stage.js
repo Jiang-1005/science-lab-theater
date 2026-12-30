@@ -464,6 +464,33 @@
     const flange=rod(hardware,0,.06,0,.40,.12,darkMetal),stem=rod(hardware,0,.15,0,.20,.18,steel),
       hoop=torus(hardware,0,.47,0,.301,.074,steel,'x'),ferrule=rod(hardware,0,.801,0,.128,.27,darkMetal);
     const rope=rod(suspension,0,0,0,.065,1,cable);rope.name='tether';
+    // The cable is one fixed gauge over the entire legal specimen range.
+    // Only widen the mouth of a small termination, strictly above the
+    // original eye; retain its lower attachment and axial datum.
+    const ferruleBase=.128,ferruleFlareStart=.846,ferruleFlareEnd=.913;
+    let ferruleTop=ferruleBase;
+    function ferruleRadiusAt(y){
+      return ferruleBase+(ferruleTop-ferruleBase)*clamp((y-ferruleFlareStart)/(ferruleFlareEnd-ferruleFlareStart),0,1);
+    }
+    function resizeFerrule(scale){
+      const next=Math.max(ferruleBase,.08/scale);
+      if(next===ferruleTop)return;
+      if(ferrule.geometry!==cylinder){
+        owned.delete(ferrule.geometry);ferrule.geometry.dispose();
+      }
+      ferruleTop=next;
+      if(next===ferruleBase){ferrule.geometry=cylinder;return;}
+      const geo=own(new T.CylinderGeometry(1,1,1,cylinder.parameters.radialSegments,4)),
+        p=geo.attributes.position,
+        ys=[-.5,-.25,(ferruleFlareStart-ferrule.position.y)/ferrule.scale.y,
+          (ferruleFlareEnd-ferrule.position.y)/ferrule.scale.y,.5],
+        ratio=next/ferruleBase;
+      for(let i=0;i<p.count;i++){
+        const j=Math.round((p.getY(i)+.5)*4),r=j>=3?ratio:1;
+        p.setXYZ(i,p.getX(i)*r,ys[j],p.getZ(i)*r);
+      }
+      geo.computeVertexNormals();ferrule.geometry=geo;
+    }
     const mount=[flange,stem,ferrule],eyeProfile=hoop.geometry.parameters;
     // Inscribed radii in the real tessellated rod and the real torus's
     // minor arc preserve the small grip edges rather than erasing water.
@@ -475,7 +502,8 @@
         const n=i<mount.length?mount[i]:rope,raw=i<mount.length?size:1,
           y=i<mount.length?blockTop+raw*n.position.y:suspension.position.y+n.position.y,
           half=n.scale.y*raw*.5;
-        hardwareCut.value[i].set(0,0,Math.abs(levelY-y)<=half+capRoundoff(levelY)?n.scale.x*raw*bodyInset:0);
+        const radius=n===ferrule?ferruleRadiusAt((levelY-blockTop)/size):n.scale.x;
+        hardwareCut.value[i].set(0,0,Math.abs(levelY-y)<=half+capRoundoff(levelY)?radius*raw*bodyInset:0);
       }
       eyeCut.value.set(levelY-blockTop-size*hoop.position.y,size*eyeProfile.radius,size*eyeProfile.tube*hoopInset);
     }
@@ -621,7 +649,55 @@
     }
     easeMeterRace(box(meter,panelX,.014,0,panelWidth,1.762,1.707,teal,.198),.791);
     box(meter,panelX,2.719,0,panelWidth,1.575,1.707,teal,.185);
-    box(meter,-10.38,1.448,0,.56,2.962,1.687,teal,.164);
+    const springLeftPost=box(meter,-10.38,1.448,0,.56,2.962,1.687,teal,.164);
+    // The fixed spring terminal sits against this actual casting. Replace
+    // its flat inside face with a blind stepped seat: the large mouth
+    // clears the first turn, and the original .226 cm anchor meets its
+    // smaller back seat. Retain every outside bevel and the intact back.
+    function boreSpringSeat(part){
+      const g=part.geometry,p=g.attributes.position,n=g.attributes.normal,uv=g.attributes.uv,
+        P=Array.from(p.array),N=Array.from(n.array),U=Array.from(uv.array),I=[],corners=[];
+      const capX=Math.max(...Array.from({length:p.count},(_,i)=>p.getX(i))),
+        centreY=pulleyRadius-part.position.y,outer=.40,pilot=.2265,steps=64;
+      for(let j=0;j<g.index.count;j+=3){
+        const v=[g.index.getX(j),g.index.getX(j+1),g.index.getX(j+2)];
+        if(v.every(i=>Math.abs(p.getX(i)-capX)<1e-7))corners.push(...v);else I.push(...v);
+      }
+      if(corners.length!==6)throw Error('spring seat face changed');
+      const ymin=Math.min(...corners.map(i=>p.getY(i))),ymax=Math.max(...corners.map(i=>p.getY(i))),
+        zmin=Math.min(...corners.map(i=>p.getZ(i))),zmax=Math.max(...corners.map(i=>p.getZ(i)));
+      const vertex=(x,y,z,nx,ny,nz)=>{
+        const i=P.length/3;P.push(x,y,z);N.push(nx,ny,nz);U.push((y-ymin)/(ymax-ymin),(z-zmin)/(zmax-zmin));return i;
+      };
+      const angle=i=>i*TAU/steps,point=(x,r,i)=>[x,centreY+r*Math.cos(angle(i)),r*Math.sin(angle(i))];
+      const shape=new T.Shape();shape.moveTo(ymin,zmin);shape.lineTo(ymax,zmin);
+      shape.lineTo(ymax,zmax);shape.lineTo(ymin,zmax);shape.closePath();
+      const hole=new T.Path();hole.moveTo(centreY+outer,0);
+      for(let i=steps-1;i>0;i--)hole.lineTo(centreY+outer*Math.cos(angle(i)),outer*Math.sin(angle(i)));
+      hole.closePath();shape.holes.push(hole);
+      const panel=new T.ShapeGeometry(shape),pv=panel.attributes.position,first=P.length/3;
+      for(let i=0;i<pv.count;i++)vertex(capX,pv.getX(i),pv.getY(i),1,0,0);
+      for(let i=0;i<panel.index.count;i++)I.push(first+panel.index.getX(i));
+      panel.dispose();
+      const row=(x,r,inward)=>Array.from({length:steps},(_,i)=>vertex(...point(x,r,i),inward?0:1,
+        inward?-Math.cos(angle(i)):0,inward?-Math.sin(angle(i)):0));
+      const wall=(a,b,r)=>{
+        const front=row(a,r,true),back=row(b,r,true);
+        for(let i=0;i<steps;i++){const j=(i+1)%steps;I.push(front[i],back[j],back[i],front[i],front[j],back[j]);}
+      };
+      const shoulder=capX-.050,stop=capX-.071;
+      wall(capX,shoulder,outer);
+      const o=row(shoulder,outer,false),s=row(shoulder,pilot,false);
+      for(let i=0;i<steps;i++){const j=(i+1)%steps;I.push(o[i],o[j],s[j],o[i],s[j],s[i]);}
+      wall(shoulder,stop,pilot);
+      const rim=row(stop,pilot,false),c=vertex(stop,centreY,0,1,0,0);
+      for(let i=0;i<steps;i++)I.push(c,rim[i],rim[(i+1)%steps]);
+      const cut=own(new T.BufferGeometry());
+      cut.setAttribute('position',new T.Float32BufferAttribute(P,3));cut.setAttribute('normal',new T.Float32BufferAttribute(N,3));
+      cut.setAttribute('uv',new T.Float32BufferAttribute(U,2));cut.setIndex(I);cut.computeBoundingBox();cut.computeBoundingSphere();
+      part.geometry=cut;
+    }
+    boreSpringSeat(springLeftPost);
     // Bore the existing right end post along the actual horizontal cable.
     // Preserve its outside envelope and both housing joins. A painted circle
     // would still put opaque metal in the path of the taut tether.
@@ -745,18 +821,53 @@
     }
     const spring=mesh(meter,new T.TubeGeometry(new T.CatmullRomCurve3(helixPoints),192,.061,8),darkMetal,anchor,pulleyRadius,0);
     spring.name='coil';spring.frustumCulled=false;
-    const wire=spring.geometry.attributes.position,restWire=wire.array.slice(),uWire=[];
+    const wire=spring.geometry.attributes.position,restWire=wire.array.slice(),stations=[];
+    // The scale housing stretches with the tank width. Keep the same
+    // surveyed spring centre line and use a real, circular .09 cm wire:
+    // the narrowest allowed unloaded cartridge has .100 cm turn spacing.
+    // This stock fits that cartridge without interpenetrating adjacent coils.
+    const wireRadius=.045;
     for(let i=0;i<wire.count;i+=9){
-      let x=0;for(let j=0;j<8;j++)x+=wire.getX(i+j);
-      uWire.push(clamp(x/(8*rest),0,1));
+      const centre=new T.Vector3();
+      for(let j=0;j<8;j++)centre.add(new T.Vector3().fromArray(restWire,3*(i+j)));
+      centre.multiplyScalar(1/8);
+      stations.push({centre,u:clamp(centre.x/rest,0,1),world:new T.Vector3(),
+        n:new T.Vector3().fromArray(restWire,3*i).sub(centre),
+        b:new T.Vector3().fromArray(restWire,3*(i+2)).sub(centre),tangent:new T.Vector3()});
+    }
+    const stationTangent=(i,key,v)=>v.copy(stations[Math.min(i+1,stations.length-1)][key])
+      .sub(stations[Math.max(0,i-1)][key]).normalize();
+    for(let i=0;i<stations.length;i++){
+      const s=stations[i];stationTangent(i,'centre',s.tangent);
+      s.n.addScaledVector(s.tangent,-s.n.dot(s.tangent)).normalize();
+      const side=new T.Vector3().crossVectors(s.tangent,s.n);
+      s.b.copy(side.multiplyScalar(side.dot(s.b)<0?-1:1)).normalize();
+    }
+    const wireTurn=new T.Quaternion(),wireTangent=new T.Vector3(),wireN=new T.Vector3(),wireB=new T.Vector3(),wireCorner=new T.Vector3(),
+      wireRing=Array.from({length:9},(_,i)=>[Math.cos((i%8)*TAU/8),Math.sin((i%8)*TAU/8)]);
+    let previousWireScale=null,previousWireD=null;
+    function formWire(d){
+      const sx=meter.scale.x;
+      if(sx===previousWireScale&&d===previousWireD)return;
+      previousWireScale=sx;previousWireD=d;
+      for(const s of stations)s.world.set((s.centre.x+d*s.u)*sx,s.centre.y,s.centre.z);
+      for(let i=0;i<stations.length;i++){
+        const s=stations[i];stationTangent(i,'world',wireTangent);wireTurn.setFromUnitVectors(s.tangent,wireTangent);
+        wireN.copy(s.n).applyQuaternion(wireTurn);wireB.copy(s.b).applyQuaternion(wireTurn);
+        for(let j=0;j<wireRing.length;j++){
+          const [cx,cy]=wireRing[j];wireCorner.copy(s.world).addScaledVector(wireN,wireRadius*cx).addScaledVector(wireB,wireRadius*cy);
+          wire.setXYZ(i*9+j,wireCorner.x/sx,wireCorner.y,wireCorner.z);
+        }
+      }
+      wire.needsUpdate=true;spring.geometry.computeVertexNormals();
+      spring.geometry.computeBoundingBox();spring.geometry.computeBoundingSphere();
     }
     function deflect(force,max){
       const pitch=ticksSpan/max,d=force*pitch,tip=zero+d;
       head.position.x=tip;head.userData={zero,pitch,tension:force,max};
       const t=meter.position.x+meter.scale.x*tip;
       lead.scale.y=-pulleyRadius-t;lead.position.x=(t-pulleyRadius)*.5;
-      for(let i=0;i<wire.count;i++)wire.setX(i,restWire[3*i]+d*uWire[Math.floor(i/9)]);
-      wire.needsUpdate=true;spring.geometry.computeVertexNormals();updateReading(force);
+      formWire(d);updateReading(force);
     }
     // One visual centimetre per common force scale on all three arrows.
     // Separate parallel indications horizontally in the observer's frame,
@@ -1093,6 +1204,7 @@
       block.scale.set(bw,bh,bd);
       const hardwareScale=clamp(Math.min(bw,bd)*.23,.31,1);
       hardware.scale.setScalar(hardwareScale);hardware.position.y=bh*.5;
+      resizeFerrule(hardwareScale);
       for(let k=0;k<4;k++){
         const s=stamps[k],wide=k%2===0?bw:bd,orth=k%2===0?bd:bw;
         const labelWidth=Math.min(wide*.76,bh*1.79,4.8);
@@ -1354,12 +1466,113 @@
         before.layout.every((n,i)=>n===after.layout[i])&&canvas.width>1&&canvas.height>1&&
         after.gl.drawingBufferWidth===canvas.width&&after.gl.drawingBufferHeight===canvas.height;
     }
+    // Observe only the actual measuring block's synchronous main draw.
+    // Borrow the native calls for that one renderer invocation, not a new
+    // per-frame instrumentation path and not any other stage permission.
+    function reuseBlockDraw(model){
+      const start=gripSurface(true);
+      if(!start)return false;
+      const gl=start.gl,original=renderer.renderBufferDirect,geometry=block.geometry,material=block.material;
+      if(typeof original!=='function'||!geometry?.attributes?.position)return false;
+      let valid=true,complete=0,ownerRestoration=null;
+      function loan(obj,key,watch){
+        const d=Object.getOwnPropertyDescriptor(obj,key),fn=obj[key];
+        if(typeof fn!=='function'||d&&!('value' in d))throw Error('draw unavailable');
+        const wrapped=function(...args){return watch.call(this,fn,args);};
+        if(!Reflect.defineProperty(obj,key,d?{...d,value:wrapped}:{value:wrapped,configurable:true,writable:true})||obj[key]!==wrapped)
+          throw Error('draw unavailable');
+        return ()=>{
+          if(obj[key]!==wrapped)valid=false;
+          if(!(d?Reflect.defineProperty(obj,key,d):Reflect.deleteProperty(obj,key))||obj[key]!==fn)valid=false;
+        };
+      }
+      function actualSurface(){
+        const mask=Array.from(gl.getParameter(gl.COLOR_WRITEMASK)),vp=Array.from(gl.getParameter(gl.VIEWPORT)),sc=Array.from(gl.getParameter(gl.SCISSOR_BOX));
+        const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+        return gl===renderer.getContext?.()&&gl.isContextLost?.()===false&&renderer.getRenderTarget?.()===null&&
+          gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&gl.getParameter(gl.DEPTH_WRITEMASK)===true&&gl.isEnabled(gl.DEPTH_TEST)===true&&canvas.width===w&&canvas.height===h&&w>1&&h>1&&
+          mask.length===4&&mask.every(x=>x===true)&&vp.length===4&&vp[0]===0&&vp[1]===0&&vp[2]===w&&vp[3]===h&&
+          (!gl.isEnabled(gl.SCISSOR_TEST)||sc.length===4&&sc[0]<=0&&sc[1]<=0&&sc[0]+sc[2]>=w&&sc[1]+sc[3]>=h);
+      }
+      try{
+        ownerRestoration=loan(renderer,'renderBufferDirect',function(fn,args){
+          const [eye,world,g,m,o,group]=args;
+          if(o!==block)return fn.apply(this,args);
+          // Other-camera shadow submissions can never supply the main proof.
+          if(eye!==camera||world!==scene||g!==geometry||m!==material||group!=null||
+            this!==renderer||renderer.info.render.frame!==start.frame+1) {
+            valid=false;return fn.apply(this,args);
+          }
+          const n=g.index?.count??g.attributes.position.count,bytes=g.index?.array?.BYTES_PER_ELEMENT,
+            type=bytes===1?gl.UNSIGNED_BYTE:bytes===2?gl.UNSIGNED_SHORT:bytes===4?gl.UNSIGNED_INT:null;
+          if(!Number.isSafeInteger(n)||n<=0||n%3||g.drawRange.start!==0||g.drawRange.count<n||
+            g.index&&!type||g!==block.geometry||m!==block.material){valid=false;return fn.apply(this,args);}
+          let native=0;const undo=[];
+          try{
+            undo.push(loan(gl,'drawElements',function(draw,p){
+              if(this===gl&&g.index&&p[0]===gl.TRIANGLES&&p[1]===n&&p[2]===type&&p[3]===0&&actualSurface())native++;
+              else valid=false;
+              return draw.apply(this,p);
+            }));
+            undo.push(loan(gl,'drawArrays',function(draw,p){
+              if(this===gl&&!g.index&&p[0]===gl.TRIANGLES&&p[1]===0&&p[2]===n&&actualSurface())native++;
+              else valid=false;
+              return draw.apply(this,p);
+            }));
+          }catch(_){valid=false;}
+          try{return fn.apply(this,args);}
+          finally{
+            for(const restore of undo.reverse())try{restore();}catch(_){valid=false;}
+            if(native===1&&g===block.geometry&&m===block.material)complete++;else valid=false;
+          }
+        });
+        if(!drawRestored(model))valid=false;
+      }catch(_){valid=false;}
+      finally{try{ownerRestoration?.();}catch(_){valid=false;}}
+      return valid&&complete===1;
+    }
+    // Only the history-reuse action uses this stricter same-frame witness.
+    // The original measurement/record and direct-grip predicates are unchanged.
+    function drawForReuse(model){
+      if(model?.camera?.focusMeter||!reuseBlockDraw(model))return false;
+      const stamp=gripSurface(),s=model.solution;
+      if(!stamp||!framed||block.userData.bottom!==s.bottom||
+        block.userData.width!==s.blockWidth||block.userData.depth!==s.blockDepth||block.userData.height!==s.blockHeight)return false;
+      // The complete authored cuboid must fit this actual camera, and a
+      // majority of sampled real face points must be first opaque surfaces.
+      // Transparent liquid/glass are not solid blockers.
+      const v=new T.Vector3(),clip=new T.Vector3(),ray=new T.Raycaster(),ndc=new T.Vector2();
+      let left=1,right=-1,top=-1,bottom=1;
+      for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [-.5,.5]){
+        clip.copy(block.localToWorld(v.set(x,y,z))).project(camera);
+        if(![clip.x,clip.y,clip.z].every(Number.isFinite)||Math.max(Math.abs(clip.x),Math.abs(clip.y),Math.abs(clip.z))>1)return false;
+        left=Math.min(left,clip.x);right=Math.max(right,clip.x);top=Math.max(top,clip.y);bottom=Math.min(bottom,clip.y);
+      }
+      if((right-left)*width*.5<4||(top-bottom)*height*.5<4)return false;
+      const solids=[];scene.traverseVisible(o=>{if(o.isMesh&&[].concat(o.material||[]).some(solidMaterial))solids.push(o);});
+      if(!solids.includes(block))return false;
+      for(let axis=0;axis<3;axis++)for(const sign of [-.5,.5]){
+        let seen=0;
+        for(const a of [-.24,0,.24])for(const b of [-.24,0,.24]){
+          const p=[0,0,0];p[axis]=sign;p[(axis+1)%3]=a;p[(axis+2)%3]=b;
+          block.localToWorld(v.set(...p));clip.copy(v).project(camera);
+          ray.setFromCamera(ndc.set(clip.x,clip.y),camera);
+          const first=ray.intersectObjects(solids,false).find(h=>solidMaterial(Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex]:h.object.material));
+          if(first?.object===block&&first.point.distanceTo(v)<1e-5)seen++;
+        }
+        if(seen>=5){
+          const end=gripSurface();
+          return !!end&&end.gl===stamp.gl&&end.state===stamp.state&&end.frame===stamp.frame&&sameList(end.layout,stamp.layout);
+        }
+      }
+      return false;
+    }
     function destroy(){
       if(dead)return;dead=true;locked=null;previous=null;
       owned.forEach(a=>a.dispose());owned.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=originalBackground;
     }
-    return Object.freeze({render,drawRestored,pick,pickInstrument,project,handlePosition,verticalDelta,destroy,takeGrip,validGrip,revokeGrip(){gripReceipt=meterReceipt=null;},
+    return Object.freeze({render,drawRestored,drawForReuse,pick,pickInstrument,project,handlePosition,verticalDelta,destroy,takeGrip,validGrip,revokeGrip(){gripReceipt=meterReceipt=null;},
       beginDrag(){locked=rail();},endDrag(){locked=null;}});
   }
   return Object.freeze({create,meterRange});

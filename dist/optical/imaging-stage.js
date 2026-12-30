@@ -488,13 +488,16 @@
         'void main(){n=normalize(normalMatrix*normal);p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader:
         'varying vec3 n; varying vec3 p;\n'+
-        'void main(){vec3 v=normalize(n);float edge=pow(1.-abs(v.z),2.4);'+
+        // A clear dielectric appearance only: edge reflection and shallow
+        // softbox glints reveal the existing solid lens, not the ray solver.
+        'void main(){vec3 v=normalize(n);float ndv=clamp(abs(v.z),0.,1.);'+
+        'float fresnel=.04+.96*pow(1.-ndv,5.);'+
         'float rim=smoothstep(3.52,4.,length(p.xz));'+
-        'float stripe=1.-smoothstep(.012,.068,abs(dot(v.xy,vec2(.90,.4))+.65));'+
-        'float glint=pow(max(0.,dot(v,normalize(vec3(-.66,.4,.56)))),78.);'+
-        'vec3 c=mix(vec3(.018,.57,.86),vec3(.01,.29,.53),.44*edge+.36*rim);'+
-        'float shine=clamp(stripe*.43+glint,0.,1.);'+
-        'gl_FragColor=vec4(mix(c,vec3(.96,1.,1.),shine),min(.9,.23+edge*.48+.25*rim+shine*.38));\n'+
+        'float stripe=1.-smoothstep(.025,.15,abs(dot(v.xy,vec2(.90,.4))+.65));'+
+        'float glint=pow(clamp(dot(v,normalize(vec3(-.66,.4,.56))),0.,1.),78.);'+
+        'vec3 c=mix(vec3(.73,.87,.90),vec3(.30,.58,.62),clamp(.49*fresnel+.46*rim,0.,1.));'+
+        'float shine=clamp(stripe*.38+glint*.64,0.,1.);'+
+        'gl_FragColor=vec4(mix(c,vec3(.97,1.,1.),shine),min(.68,.105+.30*fresnel+.18*rim+.18*shine));\n'+
         '#include <colorspace_fragment>\n}'
     }));
     const optic=mesh(lens,glassGeometry(shapeF),glass,0,0,0,false);
@@ -1232,7 +1235,11 @@
       function bounds(a,b,lo,hi,r){
         for(const x of [a,b])for(const y of [lo,hi])for(const z of [-r,r])include(x,y,z);
       }
-      bounds(-q.u-2,q.s+1.6,floorY,-5.63,1.45);
+      // The fixed top teaching view is the rail's whole working plan, not
+      // the currently occupied interval. Both end stops stay reachable in
+      // one on-screen carriage drag and the calibration remains fixed as
+      // either carriage moves. Free 3D still fits the occupied apparatus.
+      bounds(top?-21.41:-q.u-2,top?25.41:q.s+1.6,floorY,-5.63,1.45);
       bounds(-q.u-.4,-q.u,-.48,q.h+.49,.405*q.h+.49);
       for(const x of [-q.u-.59,-q.u+.56])for(const y of [-.66,3.38])for(const z of [1.77,2.31])include(x,y,z);
       bounds(q.s,q.s+.6,-5.78,5.78,5.78);

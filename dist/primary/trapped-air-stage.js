@@ -350,12 +350,142 @@
       }
       return r;
     }
+    // The large tank ruler reads the *depth of the mouth*. This separate,
+    // specimen-mounted print reads the *height of liquid inside* from that
+    // mouth. Short ochre strokes (never a blue circumferential waterline)
+    // stay fixed to the real glass when height, diameter or depth change.
+    // Both opposing faces carry the same scale and orientation for an
+    // observer on that side. The scale is a witness, not an interaction.
+    const cupInk=simple('#573d29',{side:T.FrontSide,transparent:true,opacity:.98,depthWrite:false}),
+      bands=['whole-cm','half-cm','near-mouth-mm','numerals'].map(id=>{
+        const n=mesh(cup,CupGeometry(),cupInk,'inner-rise-scale-'+id);
+        n.renderOrder=17;n.raycast=()=>{};return n;
+      });
+    let scaleKey='',digitH=0;
+    function graduateCup(height,r){
+      const key=height+'|'+r;if(scaleKey===key)return;scaleKey=key;
+      const data=bands.map(()=>[]),levels=bands.map(()=>[]),radius=r+CUP_T,
+        rim=torus.parameters,mouthScale=r+.061,
+        rimProfile=Array.from({length:rim.radialSegments+1},(_,i)=>{
+          const t=TAU*i/rim.radialSegments;
+          return [mouthScale*Math.fround(rim.radius+rim.tube*Math.cos(t)),Math.fround(rim.tube*Math.sin(t))];
+        }),
+        // 1 cm = one scene unit, for every cup. Only the artwork's width
+        // adapts to diameter; never stretch the vertical measuring scale.
+        length=clamp(r*.34,.31,.74),sideRatio=.72;
+      digitH=clamp(r*.19,.23,.46);
+      const onGlass=(x,y,face)=>{
+        const a=face-.87+x/radius,sector=TAU/N,
+          fraction=a/sector-Math.floor(a/sector),
+          // Follow the *faceted* and bevelled meridian, down to zero
+          // near the lip. About 0.03 mm of ink avoids coincident surfaces.
+          envelope=Math.max(surfaceRadius(cupProfile,y),Math.abs(y)<.01?surfaceRadius(rimProfile,y):0),
+          rr=envelope*Math.cos(sector/2)/Math.cos((fraction-.5)*sector)+.003;
+        return [rr*Math.sin(a),y,rr*Math.cos(a)];
+      };
+      function stroke(dst,x0,y0,x1,y1,width){
+        const dx=x1-x0,dy=y1-y0,len=Math.hypot(dx,dy);
+        if(!len)return;
+        const nx=-dy/len*width*.5,ny=dx/len*width*.5;
+        for(const face of [0,PI]){
+          // Split curved strokes across facets, rather than chords through
+          // the glass. Front-only triangles hide mirrored far-side ink.
+          const parts=Math.max(1,Math.ceil(Math.abs(dx)/(radius*.032)));
+          const pair=f=>{const x=x0+dx*f,y=y0+dy*f;return [onGlass(x-nx,y-ny,face),onGlass(x+nx,y+ny,face)];};
+          let [l,u]=pair(0);
+          for(let j=1;j<=parts;j++){
+            const [v,z]=pair(j/parts);dst.push(...l,...v,...z,...l,...z,...u);l=v;u=z;
+          }
+        }
+      }
+      // Stroke glyphs stay crisp when the teacher zooms in, without a font
+      // fetch or a camera-facing label. Coordinates increase *up* the cup.
+      const paths={
+        '0':[[[.18,0],[.04,.13],[.04,.87],[.18,1],[.48,1],[.61,.87],[.61,.13],[.48,0],[.18,0]]],
+        '1':[[[.09,.78],[.34,1],[.34,0]],[[.09,0],[.59,0]]],
+        '2':[[[.04,.8],[.15,1],[.49,1],[.62,.83],[.61,.61],[.05,.06],[.05,0],[.63,0]]],
+        '3':[[[.05,.97],[.49,.97],[.61,.82],[.59,.61],[.40,.50],[.18,.50]],[[.40,.50],[.61,.39],[.61,.16],[.48,.02],[.05,.02]]],
+        '4':[[[.5,0],[.5,1],[.02,.33],[.64,.33]]],
+        '5':[[[.6,.98],[.09,.98],[.07,.54],[.44,.54],[.6,.40],[.6,.15],[.46,.02],[.04,.02]]],
+        '6':[[[.54,1],[.21,.89],[.07,.57],[.07,.17],[.21,.02],[.47,.02],[.61,.17],[.6,.45],[.45,.57],[.08,.55]]],
+        '7':[[[.04,.98],[.63,.98],[.22,.01]]],
+        '8':[[[.19,.52],[.05,.69],[.05,.85],[.18,.98],[.48,.98],[.60,.85],[.60,.69],[.46,.51],[.18,.51],[.04,.37],[.04,.16],[.18,.02],[.48,.02],[.61,.16],[.61,.37],[.46,.51]]],
+        '9':[[[.10,.02],[.46,.14],[.6,.42],[.6,.84],[.45,.98],[.2,.98],[.06,.85],[.06,.64],[.20,.51],[.59,.51]]],
+        'c':[[[.53,.67],[.21,.67],[.06,.51],[.06,.18],[.20,.04],[.54,.04]]],
+        'm':[[[.04,0],[.04,.67],[.27,.67],[.39,.56],[.39,0]],[[.39,.56],[.49,.67],[.68,.67],[.75,.56],[.75,0]]]
+      };
+      function label(s,x,y,size){
+        for(const ch of s){
+          if(ch!==' ')for(const path of paths[ch])for(let i=1;i<path.length;i++){
+            const a=path[i-1],b=path[i];stroke(data[3],x+a[0]*size,y+a[1]*size,x+b[0]*size,y+b[1]*size,size*.112);
+          }
+          x+=size*(ch===' '?.32:ch==='m'?1:.85);
+        }
+      }
+      // The first 2 cm are divided to 1 mm: this covers the entire
+      // constrained sealed-cup ingress, without pretending a tiny rise
+      // is larger than it is. Top-contact paper stays independently visible.
+      for(let mm=0;mm/10<height-.12;mm++){
+        const cm=mm/10,type=mm%10===0?0:mm%5===0?1:2;
+        if(type===2&&mm>20)continue;
+        const span=length*(type===0?1:type===1?sideRatio:.41),t=mm===0?.030:type===0?.054:type===1?.037:.020;
+        levels[type].push(cm);
+        if(mm===0){
+          // Larger specimens have a protruding polished mouth rim. Fold the
+          // zero stroke over its real torus cross-section instead of burying
+          // its centre inside the lip. The folded edge is the same short
+          // tick as the higher marks, not a loop or a false water surface.
+          const byY=(a,b)=>a-b,uniq=a=>a.sort(byY).filter((v,i)=>!i||v-a[i-1]>1e-7),
+            knots=uniq([-t/2,t/2,0,...rimProfile.map(s=>s[1])]),
+            relief=y=>surfaceRadius(rimProfile,y)-surfaceRadius(cupProfile,y);
+          let edges=[-t/2,t/2];
+          if(knots.some(y=>relief(y)>0)){
+            // The two physical profiles are piecewise linear. Split only at
+            // their real vertices and crossings; a smaller cup whose lip
+            // stays under the wall requires no additional triangles.
+            edges=knots.slice();
+            for(let k=1;k<knots.length;k++){
+              const a=knots[k-1]+1e-8,b=knots[k]-1e-8,fa=relief(a),fb=relief(b);
+              if(fa*fb<0)edges.push(a+(b-a)*fa/(fa-fb));
+            }
+            edges=uniq(edges);
+          }
+          for(let i=1;i<edges.length;i++)if(edges[i]-edges[i-1]>1e-7){
+            const y=(edges[i-1]+edges[i])*.5;stroke(data[0],0,y,span,y,edges[i]-edges[i-1]);
+          }
+        }else stroke(data[type],0,cm,span,cm,t);
+        if(type===0){
+          const y=cm===0?.14:cm-digitH*.5;
+          if(y+digitH+.03>height)continue;
+          label(cm===0?'0 cm':String(cm),length+digitH*.35,y,digitH);
+          levels[3].push(cm);
+        }
+      }
+      bands.forEach((n,i)=>{
+        diff(n);const geo=keep(new T.BufferGeometry());
+        geo.setAttribute('position',new T.Float32BufferAttribute(data[i],3));
+        geo.computeBoundingSphere();n.geometry=geo;
+        n.userData={measures:'internal-water-height-cm',origin:'cup-mouth',levelsCm:levels[i]};
+      });
+    }
+    function gradeDetail(){
+      // Use real projected eye-space scale, not panel width or scene mode:
+      // the fine division needs at least four CSS pixels; a top-down or
+      // stock view should not paint a compressed comb over the specimen.
+      const m=cam.matrixWorldInverse.elements,
+        px=h/(cam.top-cam.bottom)*Math.hypot(m[4],m[5]);
+      bands[0].visible=!stockMode&&px>=5;
+      bands[1].visible=!stockMode&&px*.5>=5;
+      bands[2].visible=!stockMode&&px*.1>=4;
+      bands[3].visible=!stockMode&&px*digitH>=10;
+    }
     function updateCup(H0,r,isOpen,roofY){
       const mk=[H0,r,isOpen].join('|');
       if(cupKey!==mk){
         cupKey=mk;diff(cupWall);
         const t=CUP_T;
         cupProfile=cupMeridian(H0,r,isOpen);
+        graduateCup(H0,r);
         cupWall.geometry=keep(new T.LatheGeometry(cupProfile.map(([r,y])=>new T.Vector2(r,y)),N));
         roofRim.scale.set(r+t-.029,r+t-.029,1);
         mouthRim.scale.set(r+.061,r+.061,1);
@@ -847,6 +977,7 @@
       if(stockMode){makeStock().stand.visible=true;field.visible=false;stockFrame();}
       else{if(stock)stock.stand.visible=false;field.visible=true;
         if(!o.holdDepthFrame||resized||!depthReceipt)frame(o);}
+      gradeDetail();
       depthReceipt=null;gripDraws.clear();stockReceipt=null;
       const scrollX=root.scrollX,scrollY=root.scrollY;
       const gl=renderer.getContext?.(),rect=canvas.getBoundingClientRect?.(),counter=renderer.info?.render?.frame,

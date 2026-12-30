@@ -357,7 +357,7 @@
       }
       weighBox[id]={g,hanger,collar,mass,arrow,enable};
     }
-    let w=1,h=1,dpr=0,dead=false,drawn=false,snapshot=null,drawing=false;
+    let w=1,h=1,dpr=0,dead=false,drawn=false,snapshot=null,drawing=false,massFrame=null;
     const a=new T.Vector3(),b=new T.Vector3(),cc=new T.Vector3(),target=[0,7.87,0],ray=new T.Raycaster(),pnt=new T.Vector2();
     function lowerPair(id,x,m){
       const {g,collar}=weighBox[id],ink=lowerInk.get(x);
@@ -504,7 +504,12 @@
         scene.userData={model:'horizontal-instantaneous',noFinalAngle:true,noSimulation:true,pivotX:0,unit:'cm',net:q.net,sign:q.sign};
         snapshot=q;drawing=force;
       }
-      const magnification=fit(o.camera,o.view,o.inspect,o.stableOverview);renderer.render(scene,cam);drawn=true;return magnification;
+      const magnification=fit(o.camera,o.view,o.inspect,o.stableOverview),before=renderer.info?.render?.frame;
+      massFrame=null;renderer.render(scene,cam);drawn=true;
+      const surface=massSurface();
+      if(surface&&Number.isFinite(before)&&surface.frame>before)
+        massFrame={surface,solution:q,eye:cam.matrixWorld.clone(),lens:cam.projectionMatrix.clone()};
+      return magnification;
     }
     function projectLoad(id){
       const g=weighBox[id];if(!g?.g.visible||dead||!drawn)return null;
@@ -553,25 +558,59 @@
       }
       return false;
     }
-    function rayLoad(clientX,clientY,r){
+    function rayLoad(clientX,clientY,r,massOnly=false){
       ray.setFromCamera(pnt.set((clientX-r.left)*2/r.width-1,1-(clientY-r.top)*2/r.height),cam);
       let glyphOnly=false;
       for(const {object} of ray.intersectObject(rig,true)){
-        if(object.material.transparent)continue;
-        let shown=true,glyph=false,load=null;
+        if(object.material.transparent||massOnly&&object.material.visible===false)continue;
+        let shown=true,glyph=false,load=null,mass=null;
         for(let g=object;g;g=g.parent){
           if(!g.visible){shown=false;break;}
           glyph||=g.userData.measurementGlyph===true;
           if(g===weighBox.a.g||g===weighBox.b.g||g===weighBox.c.g)load=g.userData.id;
+          if(massOnly)for(const id of ['a','b','c'])if(g===weighBox[id].mass)mass=id;
         }
         if(!shown)continue;
         // A drawn force describes the load; it is not a part of the rig.
         // Continue to the first actual surface, but don't borrow a nearby
         // grip's touch envelope through a glyph with nothing behind it.
         if(glyph){glyphOnly=true;continue;}
-        return load??false;
+        if(massOnly&&object.material.colorWrite===false)return false;
+        return (massOnly?mass:load)??false;
       }
       return glyphOnly?false:null;
+    }
+    // This separate short-tap lease only locates the existing mass input.
+    // It is never a position drag, measurement or notebook authorization.
+    // Keep the original pick() proximity envelope out of this operation.
+    function massSurface(withRect=false){
+      const r=withRect?canvas.getBoundingClientRect?.():null,report=renderer.info?.render,
+        native=renderer.isWebGLRenderer===true||typeof renderer.getContext==='function',
+        gl=native?renderer.getContext?.():null;
+      if(dead||root.document?.hidden||(withRect&&(!r||![r.left,r.top,r.width,r.height].every(Number.isFinite)||
+         !(r.width>0&&r.height>0)))||canvas.clientWidth!==w||canvas.clientHeight!==h||
+         !Number.isFinite(report?.frame)||!(report?.triangles>0)||
+         (native&&(!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||
+           !(gl.drawingBufferWidth>0&&gl.drawingBufferHeight>0))))return null;
+      return {gl,frame:report.frame,rect:r&&{left:r.left,top:r.top,width:r.width,height:r.height},
+        width:canvas.width,height:canvas.height,dpr:root.devicePixelRatio};
+    }
+    function beginMassEdit(x,y){
+      const receipt=massFrame,first=massSurface(true);
+      const valid=()=>{
+        const s=massSurface(true),p=receipt?.surface;
+        return !!(drawn&&receipt===massFrame&&receipt?.solution===snapshot&&s&&p&&first&&
+          s.gl===p.gl&&s.frame===p.frame&&s.width===p.width&&s.height===p.height&&s.dpr===p.dpr&&
+          ['left','top','width','height'].every(k=>s.rect[k]===first.rect[k])&&
+          receipt.eye.equals(cam.matrixWorld)&&receipt.lens.equals(cam.projectionMatrix));
+      };
+      const at=(u,v)=>{
+        if(!valid()||!Number.isFinite(u)||!Number.isFinite(v))return null;
+        const r=first.rect;
+        return u>=r.left&&u<=r.left+r.width&&v>=r.top&&v<=r.top+r.height?rayLoad(u,v,r,true):null;
+      };
+      const id=at(x,y);
+      return id&&snapshot.loads[id]?.mass>0?{id,valid,hit:(u,v)=>at(u,v)===id}:null;
     }
     function pick(clientX,clientY){
       if(dead||!drawn)return null;
@@ -596,7 +635,7 @@
       return ((x1-x0)*dx+(y1-y0)*dy)/N;
     }
     function destroy(){if(dead)return;dead=true;keepSet.forEach(a=>a.dispose());keepSet.clear();scene.clear();renderer.dispose();if(canvas.style)canvas.style.background=original||'';}
-    return Object.freeze({render,pick,projectLoad,horizontalDelta,atEdge,lowerTerminal,destroy});
+    return Object.freeze({render,pick,projectLoad,horizontalDelta,atEdge,lowerTerminal,beginMassEdit,destroy});
   }
   const NS='http://www.w3.org/2000/svg',font='system-ui, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
   const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),n=x=>Number(x.toFixed(9));

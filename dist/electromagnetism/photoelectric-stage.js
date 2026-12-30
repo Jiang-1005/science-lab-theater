@@ -254,8 +254,12 @@
     const brass=matte('#b95526',{shininess:13});
     // A flat hand over the enamel. It meets the hub, without hiding the
     // labelled numbers around the rim. Its tip reaches the graduated arc.
+    // The old .562-radius tip ended before the fine engraved divisions
+    // (inner radius .912 * 225 / 336). Keep a slim lowered pointer that
+    // reaches that true ink, but leaves the outer tick and numbers clear.
+    const handTip=.625;
     const handProfile=[new T.Vector2(-.054,.20),new T.Vector2(.054,.20),new T.Vector2(.05,.35),
-      new T.Vector2(.034,.50),new T.Vector2(0,.562),new T.Vector2(-.034,.50),
+      new T.Vector2(.034,.563),new T.Vector2(0,handTip),new T.Vector2(-.034,.563),
       new T.Vector2(-.05,.35)];
     const handThickness=.014;
     const needle=keep(new T.ExtrudeGeometry(new T.Shape(handProfile),{depth:handThickness,bevelEnabled:false}));
@@ -276,7 +280,7 @@
     // Drop the cantilever tip to the engraved scale. A long flat raised
     // pointer parallax-covers the number it is supposed to indicate.
     for(let i=0;i<vertices.count;i++){
-      vertices.setZ(i,vertices.getZ(i)-.112*clamp((vertices.getY(i)-.35)/.212,0,1));
+      vertices.setZ(i,vertices.getZ(i)-.112*clamp((vertices.getY(i)-.35)/(handTip-.35),0,1));
     }
     vertices.needsUpdate=true;needle.computeVertexNormals();needle.computeBoundingSphere();
     const hand=mesh(rotor,needle,brass,0,-.134,0);

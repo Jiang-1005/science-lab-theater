@@ -25,11 +25,13 @@ function build(T,group,{w=9.4,d=6.8}={}){
  }
  const profile=x=>E+R*Math.sqrt(Math.max(0,1-(x/X)**2));
  const curve=(a,z)=>[X*Math.cos(a),E+R*Math.sin(a),z];
- function pane(a,b,c,d,shade,reverse=false){
-  const pts=reverse?[a,d,c,b]:[a,b,c,d],center=new T.Vector3(),geo=new T.BufferGeometry();
-  pts.forEach(v=>center.add(new T.Vector3(...v)));center.multiplyScalar(.25);
+ function pane(a,b,c,d,shade,reverse=false){return panePolygon(reverse?[a,d,c,b]:[a,b,c,d],shade);}
+ function panePolygon(pts,shade){
+  const center=new T.Vector3(),geo=new T.BufferGeometry();
+  pts.forEach(v=>center.add(new T.Vector3(...v)));center.multiplyScalar(1/pts.length);
   geo.setAttribute('position',new T.Float32BufferAttribute(pts.flatMap(v=>v.map((k,i)=>k-center.getComponent(i))),3));
-  geo.setIndex([0,1,2,0,2,3]);geo.computeVertexNormals();
+  const indices=[];for(let i=1;i+1<pts.length;i++)indices.push(0,i,i+1);
+  geo.setIndex(indices);geo.computeVertexNormals();
   const q=put(root,geo,glass[shade%glass.length],center.x,center.y,center.z);q.name='single outward glazing panel';
   // 8 mm glazing edges on the front and side walls. Leave the optical
   // surface as one transparent sheet; the inward cut ends have solid depth.
@@ -37,8 +39,8 @@ function build(T,group,{w=9.4,d=6.8}={}){
   if(glazingInFrame){
    const n=new T.Vector3().fromBufferAttribute(geo.getAttribute('normal'),0).multiplyScalar(-glassEdgeThickness);
    const edge=[];
-   for(let i=0;i<4;i++){
-    const a=new T.Vector3(...pts[i]),b=new T.Vector3(...pts[(i+1)%4]);
+   for(let i=0;i<pts.length;i++){
+    const a=new T.Vector3(...pts[i]),b=new T.Vector3(...pts[(i+1)%pts.length]);
     const c=b.clone().add(n),d=a.clone().add(n);
     edge.push(...a.toArray(),...d.toArray(),...b.toArray(),...b.toArray(),...d.toArray(),...c.toArray());
    }
@@ -82,6 +84,36 @@ function build(T,group,{w=9.4,d=6.8}={}){
  }
  // Front and rear structural bays. Keep the existing 2.2 m front passage clear.
  const bays=[-X,-3.62,-2.54,-1.15,0,1.15,2.54,3.62,X];
+ // Use the actual segmented arch, rather than its analytic ellipse, to
+ // close only the gable lights where a horizontal band meets the ridge.
+ const gableLine=arch.map(a=>curve(a,0)).reverse();
+ function roofAt(x){
+  for(let i=1;i<gableLine.length;i++)if(x<=gableLine[i][0]+1e-8){
+   const a=gableLine[i-1],b=gableLine[i];return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
+  }
+  return E;
+ }
+ function gableBand(left,right,lo,hi,z,clear=.055){
+  const xs=[left,...gableLine.map(p=>p[0]).filter(x=>x>left+1e-8&&x<right-1e-8),right];
+  let p=[[left,0,z],[right,0,z],...xs.reverse().map(x=>[x,roofAt(x)-clear,z])];
+  function clip(poly,y,above){
+   const out=[];for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length],ia=above?a[1]>=y:a[1]<=y,ib=above?b[1]>=y:b[1]<=y;
+    if(ia)out.push(a);if(ia!==ib)out.push([a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]),y,z]);
+   }return out;
+  }
+  p=clip(p,lo,true);if(Number.isFinite(hi))p=clip(p,hi,false);
+  p=p.filter((a,i)=>!i||Math.hypot(a[0]-p[i-1][0],a[1]-p[i-1][1])>1e-7);
+  if(p.length>1&&Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1])<1e-7)p.pop();
+  // A clipped band can have collinear corners along a rail; drop only
+  // redundant vertices to avoid zero-area fan triangles.
+  for(let i=p.length-1;i>=0&&p.length>3;i--){
+   const a=p[(i+p.length-1)%p.length],b=p[i],c=p[(i+1)%p.length];
+   if(Math.abs((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]))<1e-8)p.splice(i,1);
+  }
+  let area=0;for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];area+=a[0]*b[1]-a[1]*b[0];}
+  return area>1e-6?p:[];
+ }
  for(const dir of [-1,1]){
   const z=dir*Z,front=dir===1;
   if(front){wallBase(-X,-1.15,z);wallBase(1.15,X,z);}else wallBase(-X,X,z);
@@ -98,7 +130,23 @@ function build(T,group,{w=9.4,d=6.8}={}){
     const y=levels[k],left=a+.050,right=b-.050;
     const qa=Math.min(profile(left)-.075,levels[k+1]??Infinity);
     const qb=Math.min(profile(right)-.075,levels[k+1]??Infinity);
-    if(Math.min(qa,qb)<y+.12)continue;
+    const upper=levels[k+1]??Infinity,oldFull=Math.min(qa,qb)>=y+.12;
+    if(y>=E&&(!oldFull||Math.min(roofAt(left),roofAt(right))-.055<upper)){
+     const p=gableBand(left,right,y+.041,upper-.025,z);
+     if(oldFull)box(root,b-a,.069,.105,(a+b)/2,y,z,m.frame);
+     else if(p.length){
+      // Seat the shortened lower rail into the original vertical and
+      // arched members, rather than spanning outside the roof outline.
+      const bearing=gableBand(a,b,y+.035,Infinity,z,0);
+      if(bearing.length){
+       const ends=bearing.map(q=>q[0]),l=Math.min(...ends),r=Math.max(...ends);
+       if(r-l>.03)box(root,r-l,.069,.105,(l+r)/2,y,z,m.frame);
+      }
+     }
+     if(p.length)panePolygon(dir<0?p.slice().reverse():p,j+k);
+     continue;
+    }
+    if(!oldFull)continue;
     box(root,b-a,.069,.105,(a+b)/2,y,z,m.frame);
     pane([left,y+.041,z],[right,y+.041,z],[right,qb-.025,z],[left,qa-.025,z],j+k,dir<0);
    }
@@ -165,7 +213,7 @@ function build(T,group,{w=9.4,d=6.8}={}){
  box(root,1.04,.295,.073,0,2.77,Z+1.413,m.dark);
  if(typeof document!=='undefined'){
   const c=document.createElement('canvas');c.width=420;c.height=112;const f=c.getContext('2d');if(f){
-   f.fillStyle='#324d40';f.fillRect(0,0,420,112);f.strokeStyle='#b99b62';f.lineWidth=3;f.strokeRect(8,8,404,96);f.fillStyle='#eee4cb';f.textAlign='center';f.font='bold 53px sans-serif';f.fillText('生物馆',210,73);
+   f.fillStyle='#324d40';f.fillRect(0,0,420,112);f.strokeStyle='#b99b62';f.lineWidth=3;f.strokeRect(8,8,404,96);f.fillStyle='#eee4cb';f.textAlign='center';f.font='700 53px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';f.fillText('生物馆',210,73);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;put(root,new T.PlaneGeometry(1.00,.27),new T.MeshBasicMaterial({map:tx}),0,2.77,Z+1.453);
   }
  }

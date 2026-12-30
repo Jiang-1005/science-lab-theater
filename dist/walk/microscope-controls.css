@@ -160,3 +160,44 @@ main:has(#viewport.micro-inspection-near) .touch-controls,main:has(#viewport.mic
 .micro-record-has-reticle{position:relative}
 .micro-record-reticle-setting{color:#225b48;font-weight:750}
 @media(max-width:650px){#micro-reticle-controls{left:8px;bottom:8px;width:min(225px,calc(100% - 112px));padding:4px;gap:2px}main:has(#micro-reticle-controls:not([hidden])) :is(.movement,.statusWidget){visibility:hidden;pointer-events:none}}
+
+/* Keep the native biology routes off both the microscope dock and the pupil. */
+main:has(> #live-bench-anchor > .micro-bench-controls:not([hidden])){
+ @media (max-width:650px),(pointer:coarse){
+  & > :is(#biology-leaf-entry,#biology-cell-entry,#biology-circulation-entry){top:auto;bottom:5px;right:5px;width:70px;min-height:44px;padding:0 2px;font-size:12px}
+  & > #biology-cell-entry{right:79px}
+  & > #biology-circulation-entry{right:153px}
+  & > .statusWidget{left:5px;bottom:5px;max-width:calc(100% - 232px);min-height:44px;border-radius:10px;padding:2px 4px;gap:3px;font-size:11px;line-height:1.2;text-wrap:balance}
+ }
+ @media (min-width:651px) and (pointer:fine){
+  & > :is(#biology-leaf-entry,#biology-cell-entry,#biology-circulation-entry){left:22px;right:auto}
+  & > #biology-cell-entry{top:184px}
+ }
+ @media (max-width:399px) and (440px <= height <= 650px),(max-width:460px) and (380px <= height < 440px),(min-width:461px) and (max-height:480px) and (pointer:coarse){
+  & .movement{grid-template-columns:repeat(4,44px);grid-template-rows:44px;padding:1px;flex:none}
+  & .movement button{grid-area:auto}
+  & .touch-controls>:is(#enter-hall,#stop-travel){min-width:0;white-space:normal;padding-inline:4px;font-size:12px}
+ }
+ @media (max-width:399px) and (440px <= height <= 650px),(max-width:460px) and (380px <= height < 440px){
+  & > #micro-ocular-journal-menu{left:10px;top:auto;bottom:107px}
+ }
+ @media (max-width:399px) and (440px <= height < 480px),(max-width:460px) and (380px <= height < 440px){
+  & > #live-bench-anchor{left:50%}
+  & .micro-bench-controls:has([data-ocular][aria-pressed=true]) .micro-bench-detail-row{width:calc(100% - 96px)}
+  & > #ocular-view:not([hidden]){top:166px;bottom:auto}
+  & > #live-bench-anchor > .micro-bench-controls:not([hidden]) .micro-bench-illumination:not([hidden]){left:0;top:149px;width:112px;padding:0 2px}
+  & > #micro-ocular-journal-menu{left:max(126px,50% - 40px);top:218px;bottom:auto}
+ }
+ @media (min-width:461px) and (max-height:480px) and (pointer:coarse){
+  & > #live-bench-anchor{left:6px;transform:none;top:66px;bottom:auto;width:clamp(258px,50% - 54px,312px)}
+  & .micro-bench-controls{padding:3px 4px;row-gap:3px}
+  & > #ocular-view{top:66px;right:8px}
+  & > #ocular-view canvas{width:90px;height:90px;margin:auto}
+  & > #micro-ocular-journal-menu{top:204px;right:8px}
+ }
+ @media (min-width:552px) and (max-height:480px) and (pointer:coarse){
+  & > #ocular-view{width:96px}
+  & .micro-bench-illumination:not([hidden]){position:fixed;right:112px;top:114px;width:144px;background:#f4f8f5;border-radius:9px}
+  & > #micro-ocular-journal-menu{top:66px;right:112px;width:90px}
+ }
+}

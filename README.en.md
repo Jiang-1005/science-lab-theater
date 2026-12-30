@@ -18,7 +18,7 @@ Science Experiment Theater is a browser-based 3D teaching environment for K–12
 
 **No account, external API, or CDN is required.** Download the complete source and serve it locally.
 
-> The live demonstration and the GitHub source develop independently. The live site is currently v705; the repository contains the audited source snapshot 1472. Simulation readings are mathematical or geometric model outputs, not measurements from physical instruments.
+> The 2026-12-30 update publishes the stable runtime source of preview v83 (816 files in the reviewed snapshot; 808 distributed runtime files after excluding eight unused historical bundles). The public live deployment is now v706. This repository update retains its previously published sandbox directory unchanged; the other runtime files follow the stable snapshot. Simulation readings are mathematical or geometric model outputs, not physical instrument measurements. New December 30 candidates awaiting same-version browser acceptance are excluded from this stable update.
 
 ## Experiment gallery
 
@@ -83,7 +83,7 @@ Takeaway: **no captured image does not necessarily mean no real image.** After s
 - **Teach with less friction:** standalone pages, projection, and teacher follow-along cards keep the apparatus central to the lesson.
 - **Run offline:** rendering and physics dependencies are stored locally for use in classrooms with unreliable connectivity.
 
-### Recent apparatus improvements · 961
+### Selected earlier apparatus improvements · 961
 
 - **Cube-net fold creases:** mark the original five connected folds on both physical faces, leaving the seven cut edges unchanged and preserving the original fold mathematics.
 - **Digestive organ surfaces:** restore continuous liver and pancreas lighting normals at existing UV seams, preserving original anatomy geometry and teaching controls.

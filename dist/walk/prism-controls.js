@@ -26,13 +26,19 @@
    receiver.addEventListener('click',()=>onAction('prism-receiver'));
    el.append(receiver);
   }
-  parent.append(el);
+  const tools=d.createElement('div');tools.className='prism-bench-tools';
+  const spectrum=d.createElement('button');spectrum.type='button';spectrum.className='prism-bench-spectrum';spectrum.textContent='红紫对照';spectrum.setAttribute('aria-label','仅显示红光和紫光');spectrum.setAttribute('aria-pressed','false');spectrum.disabled=true;
+  let spectrumMode=null;
+  spectrum.addEventListener('click',()=>{if(!el.hidden&&!spectrum.disabled&&spectrumMode)onAction('mode',spectrumMode==='pair'?'white':'pair');});
+  tools.append(spectrum);el.append(tools);parent.append(el);
   const noPoint=Object.freeze({'off-screen':'未落屏','screen-parallel':'平行光屏','screen-behind':'无法到屏','screen-edge':'屏边待定',tir:'全反射',grazing:'掠射'});
   function setMetric(target,n,status){
    const text=Number.isFinite(n)?n.toFixed(2)+' mm':noPoint[status]??'—';
    if(target.textContent!==text)target.textContent=text;
   }
-  function update(s={}){incidence(s.incidence);screen(s.screenShift);setMetric(red,s.redMM,s.redStatus);setMetric(violet,s.violetMM,s.violetStatus);}
+  function update(s={}){incidence(s.incidence);screen(s.screenShift);setMetric(red,s.redMM,s.redStatus);setMetric(violet,s.violetMM,s.violetStatus);
+   spectrumMode=s.mode==='white'||s.mode==='pair'?s.mode:null;
+   spectrum.disabled=!spectrumMode;spectrum.setAttribute('aria-pressed',String(spectrumMode==='pair'));spectrum.title=spectrumMode==='pair'?'当前仅显示红光和紫光，点此恢复全谱。':'保留原入射角和屏距，仅显示红光和紫光。';}
   let allowed=false,looking=false;
   function reflectReceiver(){
    if(!receiver)return;
@@ -45,7 +51,7 @@
    receiver.setAttribute('aria-label',looking?'返回同一棱镜台的原操作视角':'近看这个棱镜的原实体光屏');
    receiver.setAttribute('aria-pressed',String(looking));
   }
-  return {element:el,update,setVisible(v){el.hidden=!v;reflectReceiver();},
+  return {element:el,toolsHost:tools,update,setVisible(v){el.hidden=!v;reflectReceiver();},
    ...(receiver&&{setReceiverObservation(available,active){allowed=available;looking=active;reflectReceiver();}})};
  }
  const api=Object.freeze({build});if(typeof module==='object'&&module.exports)module.exports=api;else g.SciencePrismControls=api;

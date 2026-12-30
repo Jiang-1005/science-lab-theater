@@ -77,3 +77,10 @@ main,.mast{width:min(1380px,calc(100% - 42px));margin:auto}.skip{position:absolu
 @media(max-width:360px){
   .pore-caption{font-size:.75rem}.run-controls button,.pore-compare button{font-size:.78rem}
 }
+/* Keep the receiver in view while comparing pores on short landscape screens. */
+@media (orientation:landscape) and (min-width:540px) and (max-width:960px) and (max-height:620px){
+  .theater{grid-template-columns:minmax(0,1fr) minmax(284px,39%);align-items:start;gap:6px;padding:6px}
+  .theater .viewport canvas{height:clamp(238px,calc(100svh - 100px),440px)}
+  .bench-readings{padding:0;gap:3px}
+  .bench-readings .readouts article{padding:2px 4px}
+}

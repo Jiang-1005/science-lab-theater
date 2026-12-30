@@ -1031,6 +1031,11 @@
     function invalidate(){drawn=state.ready=false;state.probeFocusAvailable=false;state.bathFocusAvailable=false;state.materialFocusAvailable=false;submitted=null;}
     function refuse(){invalidate();state.presentationBlocked=true;state.contextLost=hasLostContext();cache=null;return false;}
     const nearTokens=new WeakSet(),clockTokens=new WeakSet(),clockReceipts=new WeakSet(),focusYaw=FRONT_VIEW.yaw,focusPitch=FRONT_VIEW.pitch;
+    // Only the original solid rails and their bound temperature strips.
+    const railFaces=new Map(),railTaps=new WeakMap();
+    for(const id of ['A','B'])for(const name of ['metal','thermal-top','thermal-under','thermal-side-near','thermal-side-far']){
+      const part=rig.getObjectByName('heat-rail-'+name+'-'+id);if(part)railFaces.set(part,id);
+    }
     const projection=(p,cam,r)=>{const z=p.clone().project(cam);return [r.width*(z.x+1)/2,r.height*(1-z.y)/2,z.z];};
     function focusUsable(token,q){
       if(!nearTokens.has(token)||!q?.ok||dead)return false;
@@ -1502,6 +1507,13 @@
           for(let n=part;n;n=n.parent)if(n===rocker)return {...miss,material:id};
         }
       }
+      // A real exposed rail can invite the existing material close-up.
+      // This receipt does not select a material, alter temperature or own a record.
+      const lane=railFaces.get(part);
+      if(lane&&!doc?.hidden&&state.materialFocusAvailable&&!state.probeFocused&&!state.clockFocused&&clockTriangles()&&
+         x>=r.left&&x<=r.left+r.width&&y>=r.top&&y<=r.top+r.height){
+        const receipt=Object.freeze({lane});railTaps.set(receipt,{submitted,lane});return {...miss,railTap:receipt};
+      }
       // Actual knob wins only where its material is the first visible hit.
       // In a glancing/back view keep normal orbit behavior; no invisible hit pad.
       const dial=apparatus.bathDial,wheel=dial?.wheel,node=dial?.node;
@@ -1535,6 +1547,12 @@
       const focus=probe&&hit.object===anchors['readout-'+id]&&focusPossible(submitted?.solution,r,id)?id:null;
       return focus?{probe,back,focus}:{probe,back};
     }
+    function verifyRailTap(receipt,x,y){
+      const old=railTaps.get(receipt);
+      if(!old||old.submitted!==submitted||!presentedRect()||doc?.hidden)return false;
+      const next=railTaps.get(pickControls(x,y).railTap);
+      return !!next&&next.submitted===old.submitted&&next.lane===old.lane;
+    }
     const grabProbe=(x,y)=>pickControls(x,y).probe;
     function turnMetersToEye(id){
       if(!presentedRect()||(id!=null&&id!=='A'&&id!=='B'))return false;
@@ -1558,7 +1576,7 @@
       studio.dispose();
       renderer.dispose?.();
     }
-    return Object.freeze({render,project,grabProbe,pickControls,turnMetersToEye,presentedRect,canProbeFocus,makeProbeFocus,focusUsable,clockFaceAt,makeClockFocus,makeMaterialFocus,clockFocusUsable,hasLostContext,dispose,get stageState(){return Object.freeze({...state});}});
+    return Object.freeze({render,project,grabProbe,pickControls,verifyRailTap,turnMetersToEye,presentedRect,canProbeFocus,makeProbeFocus,focusUsable,clockFaceAt,makeClockFocus,makeMaterialFocus,clockFocusUsable,hasLostContext,dispose,get stageState(){return Object.freeze({...state});}});
   }
   return Object.freeze({buildApparatus,createStage,FRONT_VIEW,WORLD_PER_M:SCALE});
 });

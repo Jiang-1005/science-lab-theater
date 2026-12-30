@@ -4,6 +4,33 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#edf6f7"><title>用测力计探究浮力 · 科学实验剧场</title>
 <link rel="stylesheet" href="buoyancy-lab.css">
+<style>
+/* Keep the instrument in view when choosing a specimen and recording a reading. */
+@media(max-width:630px),(max-height:600px){
+  .console{reading-flow:flex-visual}
+  .record{order:-1;margin-top:0}
+  .lift-controls>*{order:-2}
+}
+@media(max-width:630px){
+  .console :is(button,input,select){scroll-margin-top:65dvh}
+}
+@media(max-height:500px){
+  #buoy-experiment:not(:fullscreen) .viewport{flex:none;width:100%;min-height:0;height:clamp(215px,calc(100dvh - 165px),335px)}
+}
+@media(min-width:480px) and (max-height:500px){
+  .mast{float:right;width:auto;margin:0 max(12px,2vw);border:0;gap:.9rem}
+  .headline{margin:.2rem 0 .3rem;justify-content:flex-start;gap:.75rem}
+  .bench{grid-template-columns:minmax(0,1fr) clamp(210px,33vw,298px)}
+  .station{position:sticky;top:min(0px,calc(100dvh - 370px));align-self:start}
+  .toolbar{gap:.25rem;padding:.2rem .35rem}
+  .toolbar button{padding-inline:.24rem}
+  .readings div{padding-block:.24rem}
+  canvas:not([hidden])~.interaction{top:2px;bottom:auto;right:2px;font-size:.7rem;padding:.1rem .2rem}
+  .lift-controls{order:-2}
+  .conditions{grid-template-columns:1fr}
+  .line select{max-width:100%}
+}
+</style>
 <script defer src="../exhibits/vendor/three.min.js"></script><script defer src="../optical/orbit-rig.js"></script>
 <script defer src="buoyancy-orbit.js"></script><script defer src="buoyancy-core.js"></script><script defer src="buoyancy-evidence.js"></script><script defer src="buoyancy-stage.js"></script><script defer src="buoyancy-lab.js"></script>
 </head>
@@ -15,7 +42,7 @@
   <section class="experiment" id="buoy-experiment" aria-label="浮力与排液量实验">
     <div class="bench">
       <section class="station" aria-label="可操作玻璃水槽与测力计">
-        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="buoy-orbit" aria-pressed="true">自由 3D</button><button type="button" id="buoy-side" aria-pressed="false">正侧测量</button><button type="button" id="buoy-view-reset">复位视角</button></div><output id="buoy-angle" aria-label="视角读数"></output><button type="button" id="buoy-exit" hidden>退出全屏</button></div>
+        <div class="toolbar"><div class="tools" role="group" aria-label="视角"><button type="button" id="buoy-orbit" aria-pressed="true">自由 3D</button><button type="button" id="buoy-side" aria-pressed="false">正侧测量</button><button type="button" id="buoy-view-reset">复位视角</button></div><select id="buoy-shape" aria-label="同体积物块外形" disabled><option value="rectangular">长方体</option><option value="round">圆柱</option></select><output id="buoy-angle" aria-label="视角读数"></output><button type="button" id="buoy-exit" hidden>退出全屏</button></div>
         <div id="buoy-viewport" class="viewport" tabindex="0" aria-label="浮力实验台。拖拉柄升降物块；向四个方向拖动空白，或用键盘方向键环视，包括上方和下方。"><canvas id="buoy-canvas" aria-hidden="true"></canvas><svg id="buoy-side-diagram" role="img" aria-label="水槽正侧测量图" hidden></svg><span id="buoy-interaction" class="interaction">拖拉柄升降物块 · 拖空白转视角</span></div>
         <dl class="readings"><div><dt>测力计静止读数</dt><dd id="buoy-tension">1.568 N</dd></div><div><dt>液面（距槽底）</dt><dd id="buoy-waterline">8.00 cm</dd></div><div><dt>排开液体的体积</dt><dd id="buoy-volume">0.00 cm³</dd></div></dl>
       </section>

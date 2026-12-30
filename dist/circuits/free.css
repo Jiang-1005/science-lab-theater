@@ -14,18 +14,19 @@ nav{margin-left:auto;gap:8px;position:relative}nav>button{background:transparent
 #menu{background:var(--ink);color:white;border-color:transparent}#menu:hover,#menu[aria-expanded=true]{background:#27585b}
 #menu svg{width:15px}
 #examples{position:absolute;z-index:8;box-shadow:0 9px 25px #0f393824;right:0;top:calc(100% + 8px);background:var(--sheet);border-radius:15px;border:1px solid var(--line);padding:9px;width:234px;max-height:76vh;overflow:auto}
-#examples strong{display:block;font-size:12px;color:#54716a;margin:6px 10px}#examples button,#examples a{display:flex;align-items:center;justify-content:flex-start;text-decoration:none;background:transparent;color:var(--ink);border:0;padding:9px 11px;width:100%;font-size:15px;min-height:43px}
+#examples strong{display:block;padding-top:7px;border-top:1px solid var(--line);font-size:12px;color:#54716a;margin:6px 10px}#examples button,#examples a{display:flex;align-items:center;justify-content:flex-start;text-decoration:none;background:transparent;color:var(--ink);border:0;padding:9px 11px;width:100%;font-size:15px;min-height:43px}
 #examples button:hover,#examples a:hover{background:#e3f0ee}#examples button span{font-size:13px;font-weight:500;color:#536969}#examples a{border-top:1px solid var(--line);margin-top:6px;font-weight:650}
 .bench{min-height:0;border:1px solid #bdcfca;border-radius:20px;box-shadow:0 7px 24px #174d480c;background:var(--sheet);overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 .bar{justify-content:space-between;gap:6px;padding:9px 18px;min-height:65px;border-bottom:1px solid var(--line)}
 #status{display:flex;align-items:center;gap:9px;font-weight:680;font-size:16px}
 #status:before{content:"";display:block;border-radius:50%;width:10px;height:10px;background:#1c9b76;box-shadow:0 0 0 4px #daefe7;flex:none}
-#status[data-level=warn]{color:#88520b}#status[data-level=warn]:before{background:#bd7919;box-shadow:0 0 0 4px #f6ead0}
-#status[data-level=danger]{color:#a62118}#status[data-level=danger]:before{background:#ce3629;box-shadow:0 0 0 4px #f8d6ce}
+#status[data-level=warn],#diagram-status[data-level=warn]{color:#88520b}#status[data-level=warn]:before{background:#bd7919;box-shadow:0 0 0 4px #f6ead0}
+#status[data-level=danger],#diagram-status[data-level=danger]{color:#a62118}#status[data-level=danger]:before{background:#ce3629;box-shadow:0 0 0 4px #f8d6ce}
 .bar:has([data-level=danger]){background:#fff0ec}
 #readings{gap:22px;justify-content:space-between;border:0;background:transparent;min-height:42px;padding:5px 0 5px 10px}
 #electrical{gap:17px;font-size:16px}#electrical small{font-size:13px;color:#546e6e}#readings b{font-size:14px;color:var(--teal);display:flex;align-items:center;gap:6px}
 #readings b span{font-size:20px;line-height:1}
+#status[data-code=blank]{margin-block:auto}#status[data-code=blank]+#readings{display:none}
 #status:not([data-code="blank"])+#readings:disabled{opacity:1}
 #status:not([data-code="blank"])+#readings:disabled b{opacity:.5}
 #field{position:relative;min-height:0;background:radial-gradient(ellipse at 45% 36%,#f6f8fa,#d7e0e5)}
@@ -78,8 +79,9 @@ dialog{border:1px solid #c7d8d2;border-radius:20px;background:var(--sheet);color
 @media(max-width:410px){
  #input-name{display:none}#controls button{padding-inline:6px}#controls{gap:3px}#adjust input{width:68px}
 }
+@media(max-width:380px){header{gap:5px}}
 @media(max-width:370px){
- header{gap:5px}.back,nav>button{padding:3px 6px}h1{font-size:15px}#input-name{display:none}#electrical{font-size:12px;gap:6px}
+ .back,nav>button{padding:3px 6px}h1{font-size:15px}#input-name{display:none}#electrical{font-size:12px;gap:6px}
  .rack button{font-size:11px}.rack button svg{width:25px}
 }
 
@@ -96,4 +98,42 @@ dialog{border:1px solid #c7d8d2;border-radius:20px;background:var(--sheet);color
 @media(max-height:620px) and (min-width:681px){
  .rack button:has(.sample){min-height:42px;gap:5px}
  .rack .sample{width:35px;height:24px}
+}
+
+/* Keep all seven digits of 1000000 Ω visible beside the number stepper. */
+#adjust input{min-width:calc(7ch + 22px)}
+@media(max-width:350px){
+ header{padding-inline:1px}h1{font-size:14px;letter-spacing:0}#clear,#menu{padding-inline:4px}
+ #controls button{padding-inline:3px}
+}
+@media(max-height:519px){
+ main{min-height:320px;padding-bottom:max(4px,env(safe-area-inset-bottom))}
+ header{min-height:44px}
+ .working{min-height:44px;padding-block:3px}
+ #desk{padding-bottom:4px}
+}
+@media(max-height:519px) and (min-width:480px) and (max-width:680px){
+ .bar{flex-direction:row;align-items:center;gap:6px;min-height:38px;padding:0 9px}
+ .rack button{flex-direction:row}
+ .rack button:has(.sample){min-height:42px;gap:3px}
+ .rack .sample{width:min(40%,32px);height:24px}
+}
+@media(max-height:519px) and (min-width:540px) and (max-width:910px){
+ .working{flex-wrap:nowrap}
+ #controls{flex:none}
+}
+
+/* Keep units and the close action visible while reading long circuits. */
+#read-dialog[open]{display:grid;grid-template-rows:auto auto minmax(100px,1fr)}
+#diagram[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr);width:406px;max-height:90dvh}
+#diagram p{margin:6px 0 10px;color:#425f59;font-size:13px}
+#diagram [role=region]{overflow:auto;overscroll-behavior:contain}
+#diagram svg{display:block;width:100%;height:auto;margin:auto;stroke-width:2}
+#diagram text{stroke:none;fill:var(--ink);font-size:14px;font-weight:650;text-anchor:middle}
+#rows{overflow:auto;scroll-padding-top:42px}
+#rows .keys{position:sticky;top:0;background:var(--sheet)}
+@media(min-width:911px) and (min-height:621px){
+ #electrical{font-size:clamp(18px,1.5vw,22px)}
+ #rows button{font-size:16px}
+ #rows .keys,#rows small{font-size:14px}
 }

@@ -92,8 +92,29 @@ function build(T,parent,{w=9.4,d=6.8}={}){
  // Both padded rest blocks are wholly inside the existing tabletop. The
  // released beam is supported even though its front lip slightly overhangs.
  for(const x of [-.355,.355])box('fixed timber landing rest',warm,x,tableY+.010,.206,.082,.020,.132);
- box('full mortised joint shoulder post',honey,0,(tableY+shoulder)/2,0,.252,shoulder-tableY,.206);
- box('integral full-depth tenon',honey,0,shoulder+.308/2,0,.150,.308,.104);
+ // One machined timber, not two closed boxes sharing an internal cap.
+ // Keep the original shoulder, 150×104 mm tongue, 4 mm running clearance
+ // and 90 mm projection. Only the final 8 mm has a 3.5 mm lead-in bevel.
+ const stock=bins.get(honey),postGroups=[];
+ function postQuad(a,b,c,d,out,slot){
+  const raw=V(b).sub(V(a)).cross(V(c).sub(V(a))).normalize(),flip=raw.dot(V(out))<0,
+    n=flip?raw.negate():raw,points=flip?[d,c,b,a]:[a,b,c,d],k=stock.p.length/3,start=stock.i.length;
+  for(const q of points){stock.p.push(...q);stock.n.push(n.x,n.y,n.z);stock.uv.push(0,0);}
+  stock.i.push(k,k+1,k+2,k,k+2,k+3);
+  const last=postGroups.at(-1);
+  if(last&&last[2]===slot&&last[0]+last[1]===start)last[1]+=6;
+  else postGroups.push([start,6,slot]);
+ }
+ const postBase=loop(.126,.103,tableY),postShoulder=loop(.126,.103,shoulder),
+   tongueBase=loop(.075,.052,shoulder),tongueLead=loop(.075,.052,shoulder+.300),
+   tongueTip=loop(.0715,.0485,shoulder+.308);
+ for(const [lo,hi] of [[postBase,postShoulder],[tongueBase,tongueLead],[tongueLead,tongueTip]])
+   for(let i=0;i<4;i++){const k=(i+1)%4;postQuad(lo[i],lo[k],hi[k],hi[i],sideNormals[i],1);}
+ postQuad(...postBase,[0,-1,0],2);
+ // The shoulder is a true annular cut surrounding the single continuous
+ // tongue. There is no hidden cap across the tongue foot or fictitious seam.
+ for(let i=0;i<4;i++){const k=(i+1)%4;postQuad(postShoulder[i],postShoulder[k],tongueBase[k],tongueBase[i],[0,1,0],2);}
+ postQuad(...tongueTip,[0,1,0],2);
  // The male rectangular tongue extends above the female beam by 90mm;
  // the shoulder alone seats the beam. No fastener, strain, or test claimed.
  for(const [mat,b] of bins){
@@ -101,9 +122,32 @@ function build(T,parent,{w=9.4,d=6.8}={}){
   geo.setAttribute('position',new T.Float32BufferAttribute(b.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(b.n,3));geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));geo.setIndex(b.i);geo.computeBoundingSphere();
   let finish=mat;
   if(mat===honey){
-   // Original honey bin: table, full shoulder column, integral tongue,
-   // in that order (each box retains its 24 vertices and 12 triangles).
+   // Original table first, then a closed integral shoulder/tongue shell.
    const p=geo.getAttribute('position'),n=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
+   // Finish only the existing worktop. Reuse the authored wood's broad
+   // grain/rings as a quiet monochrome modulation of its original honey
+   // colour, with an actual end-grain region for the two cut x faces.
+   // Keep all 3 materials, every triangle, and the original UV directions.
+   const size=256,half=128,pad=4,pixels=new Uint8Array(size*size*4);
+   const luma=(a,i)=>.2126*a[i]+.7152*a[i+1]+.0722*a[i+2];
+   function paintSlot(source,sw,sh,slot){
+    let mean=0;for(let i=0;i<source.length;i+=4)mean+=luma(source,i);mean/=sw*sh;
+    const coord=(v,len)=>Math.max(0,Math.min(1,(v-pad)/(len-1-2*pad)));
+    for(let y=0;y<half;y++)for(let x=0;x<size;x++){
+     const sx=Math.round(coord(x,size)*(sw-1)),sy=Math.round(coord(y,half)*(sh-1));
+     const shade=Math.round(Math.max(224,Math.min(255,244+.72*(luma(source,4*(sy*sw+sx))-mean))));
+     const k=4*((slot*half+y)*size+x);pixels[k]=pixels[k+1]=pixels[k+2]=shade;pixels[k+3]=255;
+    }
+   }
+   paintSlot(data,tw,th,0);paintSlot(endData,side,side,1);
+   const worktopMap=new T.DataTexture(pixels,size,size,T.RGBAFormat);
+   worktopMap.colorSpace=T.SRGBColorSpace;worktopMap.generateMipmaps=true;
+   worktopMap.minFilter=T.LinearMipmapLinearFilter;worktopMap.magFilter=T.LinearFilter;worktopMap.needsUpdate=true;
+   honey.map=worktopMap;
+   for(let i=0;i<24;i++){
+    const slot=Math.abs(n.getX(i))>.9?1:0,u=uv.getX(i),v=uv.getY(i);
+    uv.setXY(i,(pad+.5+u*(size-1-2*pad))/size,(slot*half+pad+.5+v*(half-1-2*pad))/size);
+   }
    for(let i=24;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
     // Use the shoulder's reference cross-section for *both* cut faces.
@@ -115,7 +159,7 @@ function build(T,parent,{w=9.4,d=6.8}={}){
    // Keep the original table's complete material and all triangle
    // indices. Coalesce adjacent same-material faces without new geometry.
    geo.clearGroups();geo.addGroup(0,36,0);
-   for(const [start,count,materialIndex] of [[36,12,1],[48,12,2],[60,24,1],[84,12,2],[96,12,1]])
+   for(const [start,count,materialIndex] of postGroups)
     geo.addGroup(start,count,materialIndex);
    finish=[honey,postSide,postEnd];
   }

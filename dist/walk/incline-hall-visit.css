@@ -58,3 +58,34 @@ body:has(#viewport.incline-hall-near) #incline-hall-controls{box-sizing:border-b
 #incline-hall-vectors{white-space:nowrap}
 #incline-hall-vectors[aria-pressed=true]{background:#d1ebe0;color:#194f48;border-color:#75a59a}
 
+
+/* Keep the EXISTING action row reachable after scrolling exact parameters.
+ * Both regions stay inside the original fixed panel: no sticky overlap and
+ * no change to the scene's panel rectangle. In short viewports, preserve
+ * a single ordinary panel scroll; the original row is the first item. */
+#incline-hall-scrollbody{display:contents}
+body:has(#viewport.incline-hall-near) #incline-hall-controls>#incline-hall-motion-actions:not([hidden]){
+ display:flex;flex-wrap:wrap;gap:4px;align-items:center
+}
+body:has(#viewport.incline-hall-near) #incline-hall-controls>#incline-hall-motion-actions button{
+ flex:0 0 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere
+}
+body:has(#viewport.incline-hall-near) #incline-hall-controls>#incline-hall-motion-actions #incline-hall-release{
+ min-width:44px;min-height:44px
+}
+body:has(#viewport.incline-hall-near) #incline-hall-controls>#incline-hall-motion-actions #incline-hall-progress{
+ flex:1 1 56px;min-width:44px;width:auto
+}
+@media(min-height:600px){
+ body:has(#viewport.incline-hall-near) #incline-hall-controls:not([hidden]){
+  display:flex;flex-direction:column;gap:4px;overflow:hidden
+ }
+ body:has(#viewport.incline-hall-near) #incline-hall-controls>#incline-hall-motion-actions:not([hidden]){
+  flex:0 0 auto;min-height:0;max-height:45%;overflow:auto;
+  padding:5px;margin-inline:-5px;scroll-padding:5px;overscroll-behavior:contain
+ }
+ body:has(#viewport.incline-hall-near) #incline-hall-controls>#incline-hall-scrollbody{
+  display:block;flex:1 1 auto;min-height:0;min-width:0;overflow:auto;
+  padding:5px;margin-inline:-5px;scroll-padding:5px;overscroll-behavior:contain;scrollbar-width:thin
+ }
+}

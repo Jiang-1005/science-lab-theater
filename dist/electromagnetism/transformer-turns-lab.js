@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {TransformerTurnsCore:C,TurnsRatioEvidence:E,TurnsRatioStage:G,BuoyancyOrbit:O}=globalThis;
-  const ids='turns-lab turns-full turns-exit swap-turns coil-primary coil-secondary turns-canvas turns-diagram turns-viewport turns-orientation turns-view diagram-mode view-front view-top view-connect coil-close zoom-in zoom-out primary-turns secondary-turns primary-turns-value secondary-turns-value input-rms power-toggle primary-rms secondary-rms turns-ratio record-reading record-count record-status record-log turns-evidence reset-turns'.split(' ');
+  const ids='turns-lab turns-full turns-exit swap-turns coil-primary coil-secondary turns-canvas turns-diagram turns-viewport turns-orientation turns-view diagram-mode view-front view-top view-connect coil-close zoom-in zoom-out primary-turns secondary-turns primary-turns-value secondary-turns-value input-rms power-toggle primary-rms secondary-rms turns-ratio record-reading record-count record-status record-log turns-evidence reset-turns turns-reference-bar turns-reference'.split(' ');
   const e=Object.fromEntries(ids.map(k=>[k,document.getElementById(k)]));
   if(Object.values(e).some(n=>!n))return;
   const canvas=e['turns-canvas'], svg=e['turns-diagram'], box=e['turns-viewport'];
@@ -10,7 +10,8 @@
   // The connection view shows their actual routes without moving any part.
   const connectPose={azimuth:0,elevation:69,zoom:1};
   let q=C?.initial?.(), records=[], comparison=null, stage=null, retained=null, pointer=null, drawn=false, presented=null, contextEpoch=0,pageAway=false;
-  let camera={...connectPose}, view='connect',meterReturn=null,selectorReturn=null;
+  let camera={...connectPose}, view='connect',meterReturn=null,selectorReturn=null,wholeReturn=null;
+  let baselineRef=null,baselineOptionsKey=null;
   const eq=(a,b)=>a.n1===b.n1&&a.n2===b.n2&&a.u1===b.u1&&a.powered===b.powered;
   const text=(k,v)=>{const s=String(v??'');if(e[k].textContent!==s)e[k].textContent=s;};
   const active=(k,on)=>{e[k].hidden=!on;};
@@ -21,8 +22,10 @@
   const fmt=value=>{
     const shown=Number(value.toFixed(2));return (Math.abs(shown-value)>1e-9?'约':'')+shown;
   };
-  function comparisonStatus(c,recorded=false){
-    const label=recorded?'两条记录：':'与上次记录对照：';
+  function comparisonStatus(c,recorded=false,baseline=null){
+    const row=records.indexOf(baseline)+1;
+    const label=row>0?(recorded?'第 '+row+'、'+records.length+' 条记录：':'当前设置与第 '+row+' 条记录对照：'):
+      recorded?'两条记录：':'与上次记录对照：';
     if(c.kind==='turns'||c.kind==='voltage'){
       const changed=c.kind==='voltage'?'只改输入电压':c.variable==='n2'?'只改副匝':'只改原匝';
       const reading='副侧 '+fmt(c.reference.secondaryRms)+' → '+fmt(c.current.secondaryRms)+' V';
@@ -34,8 +37,34 @@
       unchanged:'设置相同。'
     }[c.kind]??c.message);
   }
+  // A deliberate historical reference is the actual saved, powered snapshot,
+  // not another row with coincidentally identical settings. It never changes q.
+  function selectedReference(){
+    const index=records.indexOf(baselineRef);
+    return baselineRef?.voltageEvidence&&index>=0&&index<records.length-1?baselineRef:null;
+  }
+  function syncReference(){
+    const select=e['turns-reference'],bar=e['turns-reference-bar'];
+    const rows=records.slice(0,-1).map((item,i)=>({item,i})).filter(r=>r.item.voltageEvidence);
+    if(!selectedReference())baselineRef=null;
+    const present=rows.some(r=>r.i<records.length-2)||!!baselineRef;
+    bar.hidden=!present;select.disabled=!present;
+    const key=rows.map(r=>r.i+':'+r.item.params.n1+':'+r.item.params.n2+':'+r.item.params.u1).join('|');
+    if(key!==baselineOptionsKey){
+      baselineOptionsKey=key;
+      const option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;return item;};
+      select.replaceChildren(option('','相邻两次手记'),...rows.map(({item,i})=>option(String(i+1),
+        '第 '+(i+1)+' 条 · '+item.params.n1+'/'+item.params.n2+' 匝，'+item.params.u1+' V')));
+    }
+    const value=baselineRef?String(records.indexOf(baselineRef)+1):'';
+    if(select.value!==value)select.value=value;
+  }
   function details(){
-    try{E?.render(e['turns-evidence'],{solution:q,records:records.slice(),comparison});}catch(_){}
+    syncReference();
+    try{
+      const baseline=selectedReference(),comparisonIndices=baseline?[records.indexOf(baseline),records.length-1]:null;
+      E?.render(e['turns-evidence'],{solution:q,records:records.slice(),comparison,comparisonIndices});
+    }catch(_){}
   }
   let unpoweredStart=null,exchange=null;
   const canExchange=()=>!q.params.powered&&q.params.n1!==q.params.n2;
@@ -72,7 +101,7 @@
       presented=ok&&!pageAway&&!document.hidden&&!svg.hidden&&r.width>=30&&r.height>=30?q:null;
     }catch(_){presented=null;}
   }
-  function stopDial(){const d=pointer;if(!d?.dial)return;pointer=null;
+  function stopDial(){const d=pointer;if(d&&!d.dial)d.coilTap=null;if(!d?.dial)return;pointer=null;
     try{if(canvas.hasPointerCapture?.(d.id))canvas.releasePointerCapture(d.id);}catch(_){}
   }
   function fallback(keep=false){
@@ -99,13 +128,15 @@
   }
   const meterView=v=>v==='meter-primary'||v==='meter-secondary';
   const selectorView=v=>v==='selector';
+  const coilView=v=>v==='coil-primary'||v==='coil-secondary';
+  const closeView=v=>meterView(v)||selectorView(v)||coilView(v);
   function ownCamera(){
     const el=e['turns-orientation'];e['coil-close'].value=meterView(view)||selectorView(view)?view:view==='coil-primary'?'primary':view==='coil-secondary'?'secondary':'';
     el.dataset.azimuth=String(Math.round(norm(camera.azimuth))%360);
     el.dataset.elevation=String(Math.round(norm(camera.elevation+180)-180));
     el.dataset.zoom=String(camera.zoom);
     const back=document.getElementById('turns-close-overview');
-    if(back){const label=selectorView(view)?'返回原视角':'近看部件';if(back.textContent!==label)back.textContent=label;}
+    if(back){const label=closeView(view)?'返回原视角':'近看部件';if(back.textContent!==label)back.textContent=label;}
     text('turns-orientation',view==='meter-primary'?'读原侧电表':view==='meter-secondary'?'读副侧电表':
       selectorView(view)?'近看输入旋钮':view==='coil-primary'?'近看原线圈':view==='coil-secondary'?'近看副线圈':view==='front'?'正面':view==='top'?'俯视':view==='connect'?'接线视角':'自由视角');
     e['view-front'].setAttribute('aria-pressed',String(view==='front'));
@@ -128,8 +159,8 @@
     if(!n.ok){recordStatus(n.message);facts();return false;}
     if(eq(q.params,n.params))return true;
     cancelExchange();q=n;
-    const reference=records.at(-1);
-    recordStatus(reference?comparisonStatus(C.compare(reference,q)):'');
+    const baseline=selectedReference(),reference=baseline||records.at(-1);
+    recordStatus(reference?comparisonStatus(C.compare(reference,q),false,baseline):'');
     facts();draw();return true;
   }
   function observableSurface(){
@@ -153,12 +184,17 @@
     // In a full turn-count comparison, the ninth save must not erase the
     // first reference or silently renumber its original evidence.
     records=[...records,current];
-    comparison=old?C.compare(old,current):null;
+    const baseline=selectedReference(),reference=baseline||old;
+    comparison=reference?C.compare(reference,current):null;
     if(!comparison)recordStatus(qSaved.eligibleForTurnsEvidence?'已记。只改一侧匝数可作对照。':'已记断电状态，不用于匝数对照。');
-    else recordStatus(comparisonStatus(comparison,true));
+    else recordStatus(comparisonStatus(comparison,true,baseline));
     facts();
   }
   function fixed(v,preserveZoom=true,restore=null){
+    // Keep the teacher's overview across a sequence of part close-ups.
+    // Selector and meter retain their established intermediate checkpoints.
+    if(closeView(v)&&!closeView(view))wholeReturn={view,camera:{...camera}};
+    else if(!closeView(v))wholeReturn=null;
     // Preserve the actual previous pose, including an existing meter-close
     // return checkpoint. Entering the selector does not overwrite it.
     if(selectorView(v)){
@@ -181,6 +217,11 @@
   }
   function leaveSelector(){
     fixed(selectorReturn?.view??'connect',false,selectorReturn?.camera);
+  }
+  function leavePart(){
+    if(selectorView(view)){leaveSelector();return;}
+    const back=meterView(view)?meterReturn??wholeReturn:wholeReturn;
+    fixed(back?.view??'connect',false,back?.camera);
   }
   function scale(f){
     stopDial();
@@ -254,8 +295,26 @@
   globalThis.addEventListener('resize',cancelExchange);
   e['power-toggle'].addEventListener('click',()=>apply({powered:!q.params.powered}));
   e['record-reading'].addEventListener('click',saved);
+  e['turns-reference'].addEventListener('change',()=>{
+    // This is only review of records already captured by the teacher.
+    // A stale/hidden or malformed selection cannot pick a different row.
+    const select=e['turns-reference'],value=select.value;
+    if(pageAway||document.hidden||!e['record-log'].open||e['turns-reference-bar'].hidden||select.disabled){syncReference();return;}
+    if(value==='')baselineRef=null;
+    else{
+      const index=/^[1-9]\d*$/.test(value)?Number(value)-1:-1;
+      if(!Number.isSafeInteger(index)||index<0||index>=records.length-1||!records[index]?.voltageEvidence){syncReference();return;}
+      baselineRef=records[index];
+    }
+    const baseline=selectedReference(),latest=records.at(-1),earlier=baseline||records.at(-2);
+    comparison=earlier&&latest?C.compare(earlier,latest):null;
+    if(latest===q&&comparison)recordStatus(comparisonStatus(comparison,true,baseline));
+    else if(baseline||latest)recordStatus(comparisonStatus(C.compare(baseline||latest,q),false,baseline));
+    else recordStatus('');
+    details();
+  });
   e['reset-turns'].addEventListener('click',()=>{
-    q=C.initial();records=[];comparison=null;e['record-log'].open=false;
+    q=C.initial();records=[];comparison=null;baselineRef=null;e['record-log'].open=false;
     cancelExchange();recordStatus('');facts();fixed('connect',false);
   });
   e['view-front'].addEventListener('click',()=>fixed('front'));
@@ -264,7 +323,7 @@
   e['coil-close'].addEventListener('change',()=>{const v=e['coil-close'].value;
     if(v==='primary'||v==='secondary')fixed('coil-'+v,false);
     else if(meterView(v)||selectorView(v))fixed(v,false);
-    else if(selectorView(view))leaveSelector();
+    else if(closeView(view))leavePart();
     else fixed('front',false);});
   e['zoom-in'].addEventListener('click',()=>scale(.15));
   e['zoom-out'].addEventListener('click',()=>scale(-.15));
@@ -280,6 +339,26 @@
   const bounds=()=>{const a=canvas.getBoundingClientRect();return [a.left,a.top,a.width,a.height];};
   const sameBox=(a,b)=>a.every((v,i)=>v===b[i]);
   const clampSlide=i=>Math.max(0,Math.min(6,i));
+  function qualifyCoilTap(d,w,up=false){
+    if(!d||stage!==d.stage||q!==d.q||view!==d.view||camera!==d.camera||!drawn||
+       pageAway||document.hidden||canvas.hidden||!canvas.hasPointerCapture?.(d.id)||
+       !sameBox(d.box,bounds())||stage.hasPresented?.(q)!==true)return false;
+    const valid=(s,end=false)=>s&&s.pointerId===d.id&&s.isPrimary===true&&s.pointerType===d.kind&&
+      [s.clientX,s.clientY,s.timeStamp].every(Number.isFinite)&&s.timeStamp>=d.time&&s.timeStamp-d.start<=700&&
+      !s.ctrlKey&&!s.shiftKey&&!s.altKey&&!s.metaKey&&Math.hypot(s.clientX-d.x,s.clientY-d.y)<4&&
+      (end?s.button===0&&s.buttons===0:s.buttons===1&&[-1,0].includes(s.button));
+    if(!valid(w,up))return false;
+    let batch;try{batch=w.getCoalescedEvents?.()??[];}catch(_){return false;}
+    if(!Array.isArray(batch))return false;
+    let prev=d.time;
+    for(let i=0;i<batch.length;i++){
+      const s=batch[i],end=up&&i===batch.length-1&&s?.timeStamp===w.timeStamp&&
+        s.clientX===w.clientX&&s.clientY===w.clientY&&s.button===0&&s.buttons===0;
+      if(!valid(s,end)||s.timeStamp<prev||s.timeStamp>w.timeStamp)return false;
+      prev=s.timeStamp;
+    }
+    d.time=w.timeStamp;return true;
+  }
   function turnDial(d,w){
     if(d?.power){
       if(pointer!==d||!canvas.hasPointerCapture?.(d.id)||stage!==d.stage||!drawn||q!==d.lease||
@@ -365,6 +444,7 @@
   canvas.addEventListener('pointerdown',w=>{
     // A second contact ends a manual adjustment; it must not turn the voltage
     // selector while the hands are being used to inspect the instrument.
+    if(pointer?.coilTap&&pointer.id!==w.pointerId)pointer.coilTap=null;
     if(pointer?.dial&&pointer.id!==w.pointerId){stopDial();return;}
     if(!stage||pageAway||document.hidden||!w.isPrimary||w.button!==0||pointer)return;
     // The previous contact surface is untrusted after a missed submission.
@@ -391,16 +471,23 @@
     const a=!canvas.hidden&&!document.hidden&&Number.isFinite(w.timeStamp)&&Number.isFinite(w.pointerId)?
       stage.pickSelector?.(w.clientX,w.clientY,q.params.u1):null;
     if(a!=null&&(w.buttons!==1||w.ctrlKey||w.shiftKey||w.metaKey||w.altKey))return;
+    const part=a==null&&(!closeView(view)||coilView(view))&&w.buttons===1&&
+      !w.ctrlKey&&!w.shiftKey&&!w.metaKey&&!w.altKey&&['mouse','touch','pen'].includes(w.pointerType)&&
+      Number.isFinite(w.timeStamp)&&Number.isFinite(w.pointerId)?stage.pickCoilView?.(w.clientX,w.clientY,q):null;
     pointer={id:w.pointerId,x:w.clientX,y:w.clientY,drag:false};
+    if(part)pointer.coilTap={part,id:w.pointerId,x:w.clientX,y:w.clientY,kind:w.pointerType,
+      start:w.timeStamp,time:w.timeStamp,box:bounds(),stage,q,view,camera};
     if(a!=null){const i=[2,4,6].indexOf(q.params.u1);Object.assign(pointer,{dial:true,index:i,travel:i,
       time:w.timeStamp,last:a,box:bounds(),stage,view,kind:w.pointerType});canvas.focus?.({preventScroll:true});w.preventDefault();}
     try{canvas.setPointerCapture?.(w.pointerId);}catch(_){}
     if(pointer?.dial&&!canvas.hasPointerCapture?.(w.pointerId))stopDial();
+    if(pointer?.coilTap&&!canvas.hasPointerCapture?.(w.pointerId))pointer.coilTap=null;
   });
   canvas.addEventListener('pointermove',w=>{
     if(pointer?.id!==w.pointerId)return;
     if(pointer.dial){if(w.pointerType!==pointer.kind||!w.isPrimary||!Number.isFinite(w.timeStamp)||w.timeStamp<pointer.time)return;
       if(w.buttons===0){stopDial();return;}turnDial(pointer,w);w.preventDefault();return;}
+    if(pointer.coilTap&&!qualifyCoilTap(pointer.coilTap,w))pointer.coilTap=null;
     if(!pointer.drag&&Math.hypot(w.clientX-pointer.x,w.clientY-pointer.y)<4)return;
     pointer.drag=true;orbit((pointer.x-w.clientX)*.6,(w.clientY-pointer.y)*.6);
     pointer.x=w.clientX;pointer.y=w.clientY;
@@ -413,7 +500,10 @@
       if(!Number.isFinite(w.timeStamp)||w.timeStamp<pointer.time||w.pointerType!==pointer.kind)return;
       if(name==='pointerup'&&w.button===0&&w.buttons===0)turnDial(pointer,w);
     }
+    const c=pointer?.coilTap,target=name==='pointerup'&&c&&
+      qualifyCoilTap(c,w,true)&&stage.pickCoilView?.(w.clientX,w.clientY,q)===c.part?c.part:null;
     pointer=null;try{if(canvas.hasPointerCapture?.(w.pointerId))canvas.releasePointerCapture(w.pointerId);}catch(_){}
+    if(target){canvas.focus?.({preventScroll:true});if(view===target)leavePart();else fixed(target,false);}
   });
   canvas.addEventListener('blur',stopDial);globalThis.addEventListener?.('blur',stopDial);
   function parkObservation(){
@@ -429,13 +519,14 @@
   globalThis.addEventListener?.('pageshow',()=>{pageAway=false;if(!document.hidden)draw();});
   canvas.addEventListener('keydown',w=>{
     if(w.ctrlKey||w.metaKey||w.altKey)return;
-    if(w.key==='Escape'&&pointer?.dial){w.preventDefault();stopDial();return;}
+    if(w.key==='Escape'&&(pointer?.dial||pointer?.coilTap)){w.preventDefault();stopDial();return;}
     if(!stage)return;
     const keys={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,15],ArrowDown:[0,-15]};
     if(w.key==='Escape'&&meterView(view)){
       w.preventDefault();fixed(meterReturn?.view??'connect',false,meterReturn?.camera);
     }
     else if(w.key==='Escape'&&selectorView(view)){w.preventDefault();leaveSelector();}
+    else if(w.key==='Escape'&&coilView(view)){w.preventDefault();leavePart();}
     else if(w.key==='Home'){w.preventDefault();fixed('front');}
     else if(w.key==='+'||w.key==='='||w.key==='-'){w.preventDefault();scale(w.key==='-'?-.15:.15);}
     else if(Object.hasOwn(keys,w.key)){w.preventDefault();orbit(...keys[w.key]);}
@@ -447,7 +538,8 @@
     const resume=()=>{if(ticket===contextEpoch&&!stage)mount();};
     if(typeof requestAnimationFrame==='function')requestAnimationFrame(resume);else setTimeout(resume,0);
   });
-  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(pointer?.dial&&!sameBox(pointer.box,bounds()))stopDial();draw();}).observe(box);
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(pointer?.dial&&!sameBox(pointer.box,bounds()))stopDial();
+    if(pointer?.coilTap&&!sameBox(pointer.coilTap.box,bounds()))pointer.coilTap=null;draw();}).observe(box);
   const lab=e['turns-lab'],log=e['record-log'];
   let logOrigin;
   log.addEventListener('toggle',()=>{

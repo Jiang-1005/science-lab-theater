@@ -16,3 +16,8 @@
 #slit-hall-profile-toggle[aria-pressed=true]{background:#cfe7db;border-color:#77a799;color:#234e47}
 @media(max-width:650px){#slit-hall-profile-box{min-height:80px;height:80px;max-height:80px}}
 
+
+/* The actual aperture uses the existing selector in the same compact dock. */
+#slit-hall-views>label{display:flex;align-items:center;gap:.2rem;min-inline-size:0;font-variant-numeric:tabular-nums}
+#slit-hall-views>label>select{flex:0 1 auto;min-inline-size:0;min-height:38px}
+#slit-hall-views>label>output:empty{display:none}

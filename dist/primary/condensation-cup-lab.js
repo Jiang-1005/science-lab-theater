@@ -6,7 +6,7 @@ const e=Object.fromEntries('cup-viewport cup-canvas cup-diagram view-tools cup-i
 const v=e['cup-viewport'],canvas=e['cup-canvas'],diagram=e['cup-diagram'],viewTools=e['view-tools'],message=e['cup-message'];
 if(!C||!E){message.textContent='教具没有完整加载，请刷新。';return;}
 const inputs={'wall-a':'wallAC','wall-b':'wallBC','air-c':'airC',humidity:'rhPct'};
-const stateName={dry:'未达结露条件',droplets:'有外壁水珠',threshold:'刚到露点'};
+const stateName={dry:'未达结露条件',droplets:'具备结露条件',threshold:'刚到露点'};
 const hint='交换壁温，看看水珠会不会换边。', guess='现在先猜：哪只杯的外壁可能出现水珠？';
 const temp=n=>String(Number(n.toFixed(1)))+' °C';
 let q=C.solve(C.DEFAULTS),revealed=true,stage=null,parked=null,changed=false;
@@ -39,6 +39,17 @@ function writeGap(out,cup){
 // The reference is a one-shot experiment setting, not feedback control: a later
 // RH/air change must not move the cup. Keep its off-detent value explicit.
 const referenced={wallAC:null,wallBC:null};
+let roomReturn=null;
+// This is a temporary comparison of prescribed wall temperatures, not a saved observation.
+function roomReturnAvailable(){
+  return !!roomReturn&&q.airC===roomReturn.airC&&q.rhPct===roomReturn.rhPct&&
+    q.cups.every(c=>c.wallC===q.airC)&&referenced.wallAC===null&&referenced.wallBC===null;
+}
+function roomControlVisible(){
+  const button=e['set-equal-wall'],room=get('room-settings');
+  return !document.hidden&&!pageAway&&room?.open&&!room.hidden&&room.isConnected!==false&&
+    button&&!button.hidden&&!button.disabled&&button.isConnected!==false&&!e['wall-dialog']?.open;
+}
 function offDetent(key,n){return referenced[key]===n&&Math.abs(n-Math.round(n*10)/10)>1e-9;}
 function wallText(key,n){return offDetent(key,n)?'≈'+n.toFixed(2)+' °C':temp(n);}
 function allowedReference(){const range=C.LIMITS.wallAC;return Number.isFinite(q.dewC)&&q.dewC>=range[0]&&q.dewC<=range[1];}
@@ -85,6 +96,7 @@ function writeRead(){
     e[id].setAttribute('aria-valuetext',k==='rhPct'?n+'%':off?wallText(k,n)+'，滑条位置 '+temp(tick)+'，步长 0.1 °C':temp(n));
   }
   writeReference();
+  s(e['set-equal-wall'],roomReturnAvailable()?'回原两杯壁温':'两杯都与室内同温');
   s(e['read-a'],wallText('wallAC',a.wallC));s(e['read-b'],wallText('wallBC',b.wallC));s(e['read-air'],temp(q.airC));s(e['read-rh'],q.rhPct+'%');s(e['room-summary'],'室温 '+temp(q.airC));
   e['dew-reading'].hidden=!revealed;e['result-a'].hidden=!revealed;e['result-b'].hidden=!revealed;
   writeGap(e['dew-gap-a'],a);writeGap(e['dew-gap-b'],b);
@@ -113,10 +125,14 @@ function viewRead(){
   const inspecting=stage.getInspected?.()||'';
   const cut=stage.getSection?.(),close=stage.isSectionClose?.();
   if(e['cup-inspector'])e['cup-inspector'].value=cut?cut+'-cut':inspecting&&stage.isMeterView?.()?inspecting+'-meter':inspecting;
-  if(e['cup-section']){s(e['cup-section'],cut?(close?'看整杯剖面':'放大杯壁'):'剖开看');e['cup-section'].setAttribute('aria-label',cut?(close?'返回这只杯的完整立体剖面':'放大杯壁与水珠的接触位置'):'查看选中杯的真实立体剖面');}
+  if(e['cup-section']){
+    const pair=cut==='both';
+    s(e['cup-section'],pair?'返回原视角':cut?(close?'看整杯剖面':'放大杯壁'):'剖开看');
+    e['cup-section'].setAttribute('aria-label',pair?'退出双杯剖面，返回原观察位置':cut?(close?'返回这只杯的完整立体剖面':'放大杯壁与水珠的接触位置'):'查看选中杯的真实立体剖面');
+  }
   canvas.dataset.inspected=inspecting;
   canvas.setAttribute('aria-label',inspecting?('近看 '+inspecting+(stage.isMeterView?.()?' 杯测温片':' 杯外壁')+'；拖动或方向键环绕，Esc 返回双杯。'):'三维双杯。点杯身或水珠近看；A、B 选择杯，Esc 回双杯。拖动或方向键环绕，Home 回正。');
-  if(cut)canvas.setAttribute('aria-label',cut+' 杯的立体剖面。点剖面或加减键放大、缩小；方向键环绕，A、B 对比，Esc 返回原视角。');
+  if(cut)canvas.setAttribute('aria-label',cut==='both'?'A、B 双杯立体剖面。点真实杯或按 A、B 近看，方向键环绕，Esc 返回原视角。':cut+' 杯的立体剖面。点剖面或加减键放大、缩小；方向键环绕，A、B 对比，Esc 返回原视角。');
   for(const k of ['yaw','pitch'])canvas.dataset[k]=String(p[k]);
   // A canceled/stale touch is not a camera input and cannot unpress a preset.
   const presetPitch={front:G.FRONT.pitch,top:90,bottom:-90};
@@ -165,9 +181,10 @@ function install(){
   if(!recovering)stage.resize?.();draw();
 }
 function params(){return {wallAC:q.cups[0].wallC,wallBC:q.cups[1].wallC,airC:q.airC,rhPct:q.rhPct};}
-function apply(changes){
+function apply(changes,keepRoomReturn=false){
   const next=C.solve({...params(),...changes});
   if(!next?.ok){writeRead();return false;}
+  if(!keepRoomReturn)roomReturn=null;
   changed ||= next.airC!==q.airC||next.rhPct!==q.rhPct||next.cups[0].wallC!==q.cups[0].wallC||next.cups[1].wallC!==q.cups[1].wallC;
   q=next;writeRead();draw();return true;
 }
@@ -183,9 +200,19 @@ for(const [id,k,i] of [['wall-a','wallAC',0],['wall-b','wallBC',1]])
     const direction=event.key==='ArrowUp'||event.key==='ArrowRight'?1:
       event.key==='ArrowDown'||event.key==='ArrowLeft'?-1:0;
     const n=q.cups[i].wallC;
-    if(!direction||!offDetent(k,n))return;
-    const [lo,hi]=C.LIMITS[k],tick=direction>0?Math.ceil(n*10):Math.floor(n*10),
-      next=Math.max(lo,Math.min(hi,tick/10)),thumb=Number(e[id].value),
+    if(!offDetent(k,n))return;
+    const [lo,hi]=C.LIMITS[k],thumb=Number(e[id].value);
+    // The rounded native thumb can already sit at an endpoint, even
+    // while the exact calibrated wall differs. A native Home/End (or
+    // outward page step) then produces no input at all.
+    const endpoint=event.key==='Home'||event.key==='PageDown'?lo:
+      event.key==='End'||event.key==='PageUp'?hi:null;
+    if(endpoint!==null&&thumb===endpoint){
+      event.preventDefault();referenced[k]=null;apply({[k]:endpoint});return;
+    }
+    if(!direction)return;
+    const tick=direction>0?Math.ceil(n*10):Math.floor(n*10),
+      next=Math.max(lo,Math.min(hi,tick/10)),
       nativeNext=Math.max(lo,Math.min(hi,(Math.round(thumb*10)+direction)/10));
     // The other direction can already reach this value with native input.
     // Do not intercept a correct native event, including normal repeat.
@@ -240,10 +267,29 @@ e['wall-dialog'].addEventListener('close',()=>{
   (revealed?e['view-wall']:e['toggle-reveal']).focus({preventScroll:true});
 });
 e['swap-wall'].onclick=()=>{
+  // Equal prescribed wall temperatures have nothing to exchange. Keep the
+  // original two temperatures of the temporary room-temperature comparison.
+  const keepRoom=roomReturnAvailable()&&q.cups[0].wallC===q.cups[1].wallC;
   [referenced.wallAC,referenced.wallBC]=[referenced.wallBC,referenced.wallAC];
-  apply({wallAC:q.cups[1].wallC,wallBC:q.cups[0].wallC});
+  apply({wallAC:q.cups[1].wallC,wallBC:q.cups[0].wallC},keepRoom);
 };
-e['set-equal-wall'].onclick=()=>{referenced.wallAC=referenced.wallBC=null;apply({wallAC:q.airC,wallBC:q.airC});};
+e['set-equal-wall'].onclick=()=>{
+  const saved=roomReturnAvailable()?roomReturn:null,previous={...referenced};
+  if(saved){
+    if(!roomControlVisible())return;
+    roomReturn=null;Object.assign(referenced,saved.referenced);
+    if(!apply({wallAC:saved.wallAC,wallBC:saved.wallBC},true)){
+      roomReturn=saved;Object.assign(referenced,previous);writeRead();
+    }
+    return;
+  }
+  roomReturn=roomControlVisible()&&q.cups.some(c=>c.wallC!==q.airC)?
+    {...params(),referenced:previous}:null;
+  referenced.wallAC=referenced.wallBC=null;
+  if(!apply({wallAC:q.airC,wallBC:q.airC},true)){
+    roomReturn=null;Object.assign(referenced,previous);writeRead();
+  }
+};
 for(const k of ['front','top','bottom'])e['view-'+k].onclick=()=>{if(!stage)return;if(k==='front')stage.reset();else stage.preset(k);viewRead();};
 function selectCut(id){
   if(!stage?.inspectSection?.(id,true)){viewRead();return false;}
@@ -251,7 +297,7 @@ function selectCut(id){
 }
 e['cup-section']?.addEventListener('click',()=>{
   if(!stage)return;
-  if(stage.getSection?.()){stage.sizeSection(!stage.isSectionClose());viewRead();canvas.focus?.({preventScroll:true});}
+  if(stage.getSection?.()){if(stage.getSection()==='both')stage.leaveSection();else stage.sizeSection(!stage.isSectionClose());viewRead();canvas.focus?.({preventScroll:true});}
   else selectCut(stage.getInspected?.()||'A');
 });
 e['cup-inspector']?.addEventListener('change',()=>{

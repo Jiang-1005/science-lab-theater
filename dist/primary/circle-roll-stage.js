@@ -654,6 +654,25 @@
           left=Math.min(left,p.x);right=Math.max(right,p.x);
           bottom=Math.min(bottom,p.y);top=Math.max(top,p.y);
         }
+        // In the fixed-axis comparison the journal stand is teaching
+        // apparatus, not empty track. Protect its actual individual fitted
+        // components from crop as well, without reframing the rolling model.
+        if(q.params.mode==='spin'){
+          const stand=apparatus.root.getObjectByName('circle-roll-spin-stand');
+          if(stand?.visible){
+            stand.updateWorldMatrix(true,true);
+            stand.traverseVisible(o=>{
+              if(!o.isMesh)return;
+              const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();
+              const {min,max}=g.boundingBox;
+              for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+                p.set(x,y,z).applyMatrix4(o.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+                left=Math.min(left,p.x);right=Math.max(right,p.x);
+                bottom=Math.min(bottom,p.y);top=Math.max(top,p.y);
+              }
+            });
+          }
+        }
         h=Math.max(h,(right-left)/(2*aspect*safe),(top-bottom)/(2*safe));
         camera.translateX(clamp(0,right-h*aspect*safe,left+h*aspect*safe));
         camera.translateY(clamp(0,top-h*safe,bottom+h*safe));camera.updateMatrixWorld(true);
@@ -709,6 +728,28 @@
         block('stock-wheel-grounded-leg',.65,4.009,.65,satin,x,1.0455,z);
       block('stock-wheel-front-fascia',49,2.75,.26,wood,0,1.675,3.77);
       for(const z of BEARING_Z)block('stock-wheel-actual-bearing-rail',48,.65,.133,silver,0,3.675,z);
+      // A real shared height rule in the original 3 cm gap between the
+      // 10 and 18 cm wheels. Its zero is the bearing surface at y=4, not
+      // the deck or the printed SKU plate. No part of this rule selects a wheel.
+      const scaleX=3.5,scaleZ=-.88,scaleBottom=3.58,scaleTop=23.08,scaleW=2.24,scaleH=scaleTop-scaleBottom;
+      block('stock-diameter-rule-foot',2.02,.23,.52,deep,scaleX,3.465,scaleZ);
+      block('stock-diameter-rule-body',scaleW,scaleH,.12,satin,scaleX,(scaleTop+scaleBottom)/2,scaleZ);
+      const scaleCanvas=doc.createElement('canvas');scaleCanvas.width=256;scaleCanvas.height=1950;
+      const scaleInk=scaleCanvas.getContext('2d');if(!scaleInk)return null;
+      scaleInk.fillStyle='#f4edd8';scaleInk.fillRect(0,0,256,1950);
+      const scaleY=cm=>(scaleTop-4-cm)*100;
+      for(let cm=0;cm<=18;cm++){
+        const main=[0,6,10,18].includes(cm),y=scaleY(cm),width=main?57:33,h=main?22:16;
+        scaleInk.fillStyle=main?'#85522f':'#365c50';scaleInk.fillRect(0,y-h/2,width,h);
+        if(main){scaleInk.font='800 '+(cm===0?114:230)+'px Arial,sans-serif';scaleInk.textAlign='center';scaleInk.textBaseline='middle';
+          scaleInk.fillText(String(cm),155,y-(cm===0?11:0),193);}
+      }
+      scaleInk.font='700 92px Arial,sans-serif';scaleInk.fillStyle='#365c50';scaleInk.textAlign='center';scaleInk.textBaseline='middle';
+      scaleInk.fillText('cm',155,scaleY(16),160);
+      const scaleMap=ownStock(new T.CanvasTexture(scaleCanvas));scaleMap.colorSpace=T.SRGBColorSpace;
+      const scaleFace=put('stock-diameter-rule-face',new T.PlaneGeometry(scaleW,scaleH),
+        ownStock(new T.MeshBasicMaterial({map:scaleMap,toneMapped:false})),scaleX,(scaleTop+scaleBottom)/2,scaleZ+.061);
+      scaleFace.userData={unit:'cm',zeroY:4,maxCm:18,minorCm:1,notSelectable:true};
       const slots=[],parts=new Map(),identity=new Map();
       for(const [i,d] of [6,10,18].entries()){
         const r=d/2,x=[-15,-3,14][i],w=d===6?6:7.5,clone=wheel.clone(true);

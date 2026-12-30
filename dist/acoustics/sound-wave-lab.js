@@ -12,7 +12,17 @@ let committed=raw(C.defaults),solution=C.solve(C.defaults),drawn=null,drawnWidth
 let beforeTimbre=null;
 let instrument=null,view=null,mode='wave',requested='physical',available=false,audioVisual={status:'idle',track:'a',start:0};
 let phaseActive=false,phaseDegrees=0,phaseTrack='a';
-let coilFramed=false,ordinaryZoom=null;
+let coilFramed=false,ordinaryZoom=null,lastPresentedCoilZoom=null;
+// Keep a camera-only observation of the exact last successful quiet frame.
+// This is not a model/sample receipt and never authorizes an operation.
+function retireCoilReturn(){lastPresentedCoilZoom=null;if(beforeTimbre)beforeTimbre.coilReturnZoom=null;}
+function currentCoilZoom(){
+ const a=lastPresentedCoilZoom,canvas=$('canvas');
+ return a&&requested==='coil'&&coilFramed&&mode==='physical'&&available&&a.view===view&&a.source===solution&&
+  lastQuietFrame?.source===solution&&lastPresentedFrameArgs===lastQuietFrame.args&&canvas?.dataset.rendered==='true'&&
+  a.phaseActive===phaseActive&&a.phaseDegrees===phaseDegrees&&a.phaseTrack===phaseTrack&&a.pin===samplePin&&
+  !document.hidden&&document.hasFocus?.()!==false&&view.getZoom()===a.zoom&&canvas.clientWidth===a.width&&canvas.clientHeight===a.height?a:null;
+}
 let samplePin=null,drawnPin=-2,drawnInspect=false;
 // The optional quiet transport runs the already-solved observation samples.
 // Switching A/B changes which source is inspected at *the same sample*.
@@ -73,9 +83,10 @@ function toggleScope(){
  }
  quietMisses=0;scope.running=true;scope.last=null;scope.lateMs=0;scope.frameLimited=false;scopeTools();view.schedule();
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden)parkScope();else if(quietAwaiting){quietMisses=0;view?.schedule();}});
-globalThis.addEventListener?.('pagehide',parkScope);
-globalThis.addEventListener?.('freeze',parkScope);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){parkScope();retireCoilReturn();}else if(quietAwaiting){quietMisses=0;view?.schedule();}});
+globalThis.addEventListener?.('pagehide',()=>{parkScope();retireCoilReturn();});
+globalThis.addEventListener?.('freeze',()=>{parkScope();retireCoilReturn();});
+globalThis.addEventListener?.('blur',retireCoilReturn);
 const sampleIndex=()=>samplePin?.source===solution?samplePin.index:-1;
 function applySample(key,index){
  const t=solution.timesMs[index],track=solution.tracks[key];
@@ -107,7 +118,7 @@ function readPhase(shown,playing=false,track){
   $('phase')?.setAttribute('aria-valuetext',phaseTrack.toUpperCase()+' 轨手动设定 '+phaseDegrees+' 度；试听中，此设定未驱动膜片');
   return;
  }
- const value=shown?.value??0,signed=value===0?'平衡位':(value>0?'向前 +':'向后 −')+printable(Math.abs(value)).replace(/^约 /,'');
+ const value=shown?.value??0,signed=value===0?'平衡位':(value>0?'向前 +':'向后 −')+printable(Math.abs(value)).replace(/^约 /,'')+(shown?.membraneBelowGeometryPrecision===true?'（低于膜片网格精度）':'');
  const i=sampleIndex(),where=i<0?'':printable(solution.timesMs[i])+' ms · ';
  text('phase-angle',where+'相位 '+printable(phaseDegrees)+'°');
  text('phase-offset',signed);
@@ -197,26 +208,57 @@ for(const f of ids)$(f).addEventListener('input',()=>{
  if(beforeTimbre)return;
  audio?.stop?.('parameters');dirty=ids.some(k=>$(k).value!==committed[k]);text('input-note',dirty?'还没应用。图和读数仍是上一组。':'');refresh();
 });
+// Reveal a submitted result in this scroll container only. Never scroll on typing.
+function showInputResult(){
+ if(!window.matchMedia('(orientation:portrait) and (min-width:320px) and (max-width:390px) and (min-height:667px) and (max-height:782px)').matches)return;
+ const note=$('input-note');
+ if(note.getBoundingClientRect().bottom>innerHeight)
+   note.scrollIntoView({block:'nearest',inline:'nearest',container:'nearest'});
+}
 $('form').addEventListener('submit',e=>{
  e.preventDefault();if(beforeTimbre||!dirty)return;
  const r={...committed,...Object.fromEntries(ids.map(k=>[k,$(k).value]))},s=C.solve(shaped(r));
  if(!s.ok){
    text('input-note',s.message??'请核对该轨频率和振幅。');
-   const id=String(s.field??'').replace('.','-');if(ids.includes(id))$(id).focus();return;
+   const id=String(s.field??'').replace('.','-');if(ids.includes(id))$(id).focus();showInputResult();return;
  }
- audio?.stop?.('parameters');committed=r;solution=s;dirty=false;text('input-note','已应用。想听时请重新点播放。');refresh();
+ audio?.stop?.('parameters');committed=r;solution=s;dirty=false;text('input-note','已应用。想听时请重新点播放。');refresh();showInputResult();
 });
+// A window change is a different sample grid, not a different sound.
+// Keep a quiet observation only at the identical solved time and values,
+// never round to a nearby sample or carry a presented-frame receipt.
+function windowPin(next){
+ const i=sampleIndex(),canvas=$('canvas'),key=phaseTrack,old=solution;
+ if(i<0||!phaseActive||!available||dirty||document.hidden||scope?.running||
+    ['playing','starting'].includes(audioVisual.status)||!keys.includes(key)||!next?.ok)return -1;
+ const time=old.timesMs[i],j=next.timesMs.indexOf(time);
+ if(!Number.isFinite(time)||j<0||!keys.every(k=>{
+  const a=old.tracks[k],b=next.tracks[k];
+  return a.frequency===b.frequency&&a.amplitude===b.amplitude&&a.signal===b.signal&&Object.is(a.samples[i],b.samples[j]);
+ }))return -1;
+ if(mode==='wave')return drawn===old&&drawnPin===i&&drawnInspect?j:-1;
+ const seen=lastQuietFrame;
+ return mode==='physical'&&!quietAwaiting&&canvas?.dataset.rendered==='true'&&canvas.clientWidth>0&&canvas.clientHeight>0&&
+  seen?.source===old&&seen.track===key&&seen.args===lastPresentedFrameArgs&&seen.args.status==='inspect'&&
+  Object.is(seen.args.sampleValue,old.tracks[key].samples[i])&&seen.args.phase===phaseDegrees*Math.PI/180?j:-1;
+}
+function restoreWindowPin(index){
+ if(index<0)return;
+ samplePin={source:solution,index};applySample(phaseTrack,index);
+}
 $('windowMs').addEventListener('change',e=>{
- if(beforeTimbre){compareTimbre(e.target.value);return;}
+ if(beforeTimbre){compareTimbre(e.target.value,true);return;}
  const r={...committed,windowMs:e.target.value},s=C.solve(shaped(r));if(!s.ok)return;
- audio?.stop?.('window');committed=r;solution=s;refresh();
+ const pin=windowPin(s);
+ audio?.stop?.('window');committed=r;solution=s;restoreWindowPin(pin);refresh();
 });
-function compareTimbre(windowMs){
+function compareTimbre(windowMs,windowOnly=false){
  const ratio=$('timbre-b').value, phase=$('timbre-phase');
  phase.disabled=ratio==='sine';
  if(phase.disabled)phase.value='0';
  const s=C.compareTimbre(windowMs,ratio,Number(phase.value));if(!s.ok)return;
- audio?.stop?.('parameters');solution=s;refresh();
+ const pin=windowOnly?windowPin(s):-1;
+ audio?.stop?.('parameters');solution=s;restoreWindowPin(pin);refresh();
 }
 function timbreTools(enabled){
  $('pure-fields').hidden=enabled;$('timbre-tools').hidden=!enabled;$('apply').hidden=enabled;
@@ -225,17 +267,24 @@ function timbreTools(enabled){
 function leaveTimbre(){
  if(!beforeTimbre)return;
  audio?.stop?.('parameters');
- const {previous,draft,note,wasDirty,previousView,observation}=beforeTimbre;beforeTimbre=null;
+ const {previous,draft,note,wasDirty,previousView,observation,coilReturnZoom}=beforeTimbre;beforeTimbre=null;
  solution=previous;dirty=wasDirty;sync();
  // Return to the original observation, never a phase or sample from the other case.
  ({phaseActive,phaseDegrees,phaseTrack,samplePin,scope}=observation);
  $('phase-track').value=phaseTrack;$('phase').value=String(Math.round(phaseDegrees));
  for(const f of ids)$(f).value=draft[f];
- text('input-note',note);timbreTools(false);requested=previousView;choose(requested);refresh();
+ text('input-note',note);timbreTools(false);requested=previousView;choose(requested);
+ // A temporary waveform comparison may return to the earlier close look;
+ // an explicitly new coil visit still uses choose()'s original 1× fit.
+ const canvas=$('canvas');
+ if(coilReturnZoom&&previousView==='coil'&&coilFramed&&available&&view===coilReturnZoom.view&&solution===coilReturnZoom.source&&
+  !document.hidden&&document.hasFocus?.()!==false&&canvas?.clientWidth===coilReturnZoom.width&&canvas?.clientHeight===coilReturnZoom.height)
+  view.setZoom(coilReturnZoom.zoom);
+ refresh();
 }
 $('timbre-case').addEventListener('click',()=>{
  if(beforeTimbre){leaveTimbre();return;}
- beforeTimbre={previous:solution,wasDirty:dirty,note:$('input-note').textContent,previousView:requested,
+ beforeTimbre={previous:solution,wasDirty:dirty,note:$('input-note').textContent,previousView:requested,coilReturnZoom:currentCoilZoom(),
    draft:Object.fromEntries(ids.map(f=>[f,$(f).value])),
    observation:{phaseActive,phaseDegrees,phaseTrack,samplePin,
      scope:scope?.source===solution?{...scope,running:false,last:null,lateMs:0}:null}};
@@ -246,10 +295,25 @@ for(const id of ['timbre-b','timbre-phase'])$(id).addEventListener('change',()=>
  if(beforeTimbre)compareTimbre($('windowMs').value);
 });
 for(const name of ['frequency','amplitude'])$(name+'-case').addEventListener('click',()=>{
+ if(document.hidden)return;
  if(beforeTimbre)leaveTimbre();
- const s=C.solve({...preset[name],windowMs:Number(committed.windowMs)});if(!s.ok)return;
- audio?.stop?.('parameters');committed=raw(s.params);solution=s;dirty=false;sync();
- text('input-note',name==='frequency'?'此例两轨相对振幅相同。':'此例两轨频率相同。');refresh();
+ if(dirty){text('input-note','先应用修改的参数，或还原原值。');return;}
+ // Keep the teacher's exact committed A and observation window. Match
+ // only the other B quantity; retain B's chosen target if it differs.
+ const other=name==='frequency'?'amplitude':'frequency',
+   same=name==='frequency'?'sameFrequency':'sameAmplitude',match=name==='frequency'?'sameAmplitude':'sameFrequency',
+   r={...committed,['b-'+other]:committed['a-'+other]};
+ let s=C.solve(shaped(r));
+ if(s.ok&&s.comparison[same]){
+  // The original classroom examples supply legal, distinct alternatives.
+  for(const track of ['b','a']){
+   r['b-'+name]=String(preset[name][track][name]);s=C.solve(shaped(r));
+   if(s.ok&&!s.comparison[same])break;
+  }
+ }
+ if(!s.ok||s.comparison[same]||!s.comparison[match])return;
+ audio?.stop?.('parameters');committed=r;solution=s;dirty=false;sync();
+ text('input-note',name==='frequency'?'保持 A 轨；B 只对照频率。':'保持 A 轨；B 只对照相对振幅。');refresh();
 });
 for(const k of keys)$('play-'+k).addEventListener('click',e=>{
  if(dirty||playable!==solution)return;
@@ -294,6 +358,10 @@ chart?.addEventListener?.('keydown',e=>{
  e.preventDefault();inspectSample(rail.key,index,e.key==='Enter'||e.key===' ');
 });
 function choose(next,recovering=false){
+ lastPresentedCoilZoom=null;
+ // A new physical/coil inspection within the comparison is deliberate;
+ // its user-directed view is not a continuation of the parked close look.
+ if(beforeTimbre&&next!=='wave')beforeTimbre.coilReturnZoom=null;
  quietMisses=0;
  const coil=available&&next==='coil'&&typeof instrument?.inspectCoil==='function';
  mode=available?(coil?'physical':next):'wave';
@@ -335,6 +403,7 @@ if($('canvas')&&globalThis.SoundWaveInstrument&&globalThis.ApparatusViewport){
         sampleSignal:C.sampleTimbre,...(inspect?{phase:phaseDegrees*Math.PI/180,sampleValue:t.samples[sampleIndex()]}:{elapsed:Math.max(0,(stamp-start)/1000)})};
       const shown=instrument.setFrame(args);
       if(busy){
+        lastPresentedCoilZoom=null;
         // The audio route is independent of the model's visual submission.
         // Its clock may advance, but a phase is not shown until the matching
         // membrane frame is actually presented by the same viewport.
@@ -359,10 +428,14 @@ if($('canvas')&&globalThis.SoundWaveInstrument&&globalThis.ApparatusViewport){
       return {afterFrame(presented){
         if(presented){
           quietMisses=0;quietAwaiting=false;lastPresentedFrameArgs=args;lastQuietFrame={source:solution,args,track:inspect?phaseTrack:track};scopeTools();
+          const canvas=$('canvas'),zoom=view?.getZoom?.();
+          lastPresentedCoilZoom=coilFramed&&available&&Number.isFinite(zoom)&&canvas?.clientWidth>0&&canvas.clientHeight>0?
+            {view,source:solution,zoom,width:canvas.clientWidth,height:canvas.clientHeight,phaseActive,phaseDegrees,phaseTrack,pin:samplePin}:null;
           if($('phase-read'))readPhase(shown,false,track);
           $('canvas').dataset.playback=status;
           return scope?.running===true&&!document.hidden;
         }
+        lastPresentedCoilZoom=null;
         if(before){
           ({scope,phaseActive,phaseDegrees,phaseTrack,samplePin}=before);scope.last=null;scope.lateMs=0;
           $('phase').value=before.degreesInput;$('phase-track').value=before.trackInput;
@@ -379,7 +452,7 @@ if($('canvas')&&globalThis.SoundWaveInstrument&&globalThis.ApparatusViewport){
         return quietMisses<6&&!document.hidden&&mode==='physical';
       }};
     },
-    onLost:()=>{parkScope();available=false;choose('wave',true);},onRestored:()=>{available=true;choose(requested);}
+    onLost:()=>{parkScope();retireCoilReturn();available=false;choose('wave',true);},onRestored:()=>{available=true;choose(requested);}
   });
   available=!!view;if(!available){instrument.dispose();instrument=null;}
  }catch{view=null;available=false;}

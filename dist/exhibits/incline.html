@@ -88,6 +88,24 @@ summary{cursor:pointer;font-weight:740}ol{padding-left:1.4em;margin:7px 0}li{mar
 @media(max-width:730px){.layout,.lower{grid-template-columns:1fr}.head{gap:4px}.head p{font-size:12px}#scene{min-height:clamp(301px,80vw,486px)}.bar,.tags{left:9px;right:9px}.bar{top:8px}.tags{bottom:8px}.state{font-size:14px;padding:6px 8px}.ghost button{padding:4px 6px}.lower{margin-top:10px}#panel{padding:12px}#curve{height:225px}.parameters .param label{font-size:13px}.vectors{gap:6px}.dcomp b{font-size:32px}}
 @media(max-width:390px){.tags{font-size:10px}.ghost button{font-size:12px}.state{font-size:13px}.actions button,.choices button{font-size:13px}.dcomp b{font-size:29px}}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+/* Keep the first physical step beside the actual board. Optional choices
+   and fine camera controls remain keyboard-accessible one expansion away. */
+#answer .observation-row{gap:10px;flex-wrap:wrap;justify-content:space-between}
+#answer .observation-row .preset,#answer .observation-row .actions{flex-wrap:wrap}
+#answer .observation-row button{min-height:44px}
+#answer .observation-row #run{min-width:92px}
+.simple-fold{margin:6px 0 0;padding:0;border:0;border-radius:0;background:transparent}
+.simple-fold summary{min-height:38px;align-content:center;font-size:13px;color:var(--sub)}
+.simple-fold .choices{margin:4px 0;min-height:44px}
+.simple-fold .choices button{min-height:44px}
+.camera-fold{margin:0;padding:2px 13px;border-top:1px solid var(--rule)}
+.camera-fold[hidden]{display:none}
+.camera-fold .in-camera-dock{padding:5px 0;border-top:0;background:transparent}
+@media(max-width:390px){
+ #answer .observation-row{gap:4px}
+ #answer .observation-row .preset,#answer .observation-row .actions{gap:4px}
+ #answer .observation-row #run{min-width:76px}
+}
 /* Warm exhibition lighting and a camera dock outside the physical viewport. */
 #scene{color:#25463c;background:radial-gradient(ellipse at 46% 33%,#fffaf0 0%,#f2f1e1 58%,#dce9e1 100%)}
 #scene:before{opacity:.48;background-image:linear-gradient(#809b8b17 1px,transparent 1px),linear-gradient(90deg,#809b8b17 1px,transparent 1px)}
@@ -132,6 +150,32 @@ input[type=range],.exact-parameters input{min-height:44px}
  body.stage-compact[data-experiment="incline"] .layout{align-items:start}
  body.stage-compact[data-experiment="incline"] #scene{min-height:clamp(320px,calc(100svh - 335px),410px)}
 }
+/* Keep the release controls beside the apparatus without resizing the WebGL surface. */
+@media (min-width:731px) and (max-height:1030px){
+ body:not(.stage-compact){
+  main{padding-top:6px}
+  .head{margin-bottom:6px}
+  .head>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  h1{margin:0;font-size:clamp(24px,3vw,43px)}
+  .layout{row-gap:0;grid-template-rows:0 min-content min-content auto auto 1fr}
+  .left,#answer{display:contents}
+  #scene{grid-area:1/1/5/2;margin:1px;outline:1px solid var(--rule);border-radius:18px}
+  .observation-row,#in-prediction-fold,.camera-fold{align-self:stretch;background:var(--card);border:1px solid var(--rule);padding:0 10px}
+  .observation-row{grid-area:2/2;padding-top:10px;border-bottom:0;border-radius:19px 19px 0 0}
+  #in-prediction-fold{grid-area:3/2;margin:0 44% 8px 0;border-width:0 0 1px 1px;border-radius:0 0 0 19px}
+  .camera-fold{grid-area:3/2;margin:0 0 8px 56%;border-width:0 1px 1px 0;border-radius:0 0 19px}
+  .in-camera-dock output{white-space:normal}
+  #panel{grid-area:4/2/7/3;gap:5px;padding-block:9px}
+  #reason{grid-area:5/1}
+  @media (max-height:500px){
+   main{display:grid;grid-template-rows:min-content min-content min-content auto auto 1fr auto;padding-top:2px}
+   .layout{grid-area:1/1/7/2;grid-template-rows:subgrid}
+   .head{grid-area:1/1;align-self:start;justify-self:end;justify-content:center;width:310px;margin:3px 0 6px}
+   .head .eyebrow,.head>p{display:none}
+   h1{font-size:22px}
+  }
+ }
+}
 </style><link rel="stylesheet" href="lab-navigation.css">
 <link rel="stylesheet" href="../projection.css"></head>
 <body data-experiment="incline"><main>
@@ -143,19 +187,22 @@ input[type=range],.exact-parameters input{min-height:44px}
 <svg id="lines" viewBox="0 0 600 430" aria-hidden="true"></svg>
 <div class="tags"><span id="display">拖动旋转 · 力从质心画出</span><span id="hint"></span></div>
 </div>
+<div id="answer">
+<div class="row observation-row"><div class="preset" aria-label="快速设定坡度"><button id="low">20°</button><button id="high">35°</button></div><div class="actions"><button id="reset">复位</button><button id="run">松手</button></div></div>
+<details id="in-prediction-fold" class="simple-fold"><summary>先猜（可选）</summary><div class="choices"><button id="yes" aria-pressed="false">会滑</button><button id="no" aria-pressed="false">不滑</button></div></details>
+<div id="reason" role="status" aria-live="polite"></div>
+</div>
+<details id="in-camera-fold" class="simple-fold camera-fold" hidden><summary>视角微调</summary>
 <div id="in-camera-dock" class="in-camera-dock" aria-label="只调整视角" hidden>
 <button id="in-yaw" type="button" aria-label="水平转动十五度">横转</button>
 <button id="in-pitch" type="button" aria-label="竖直转动十五度">竖转</button>
 <button id="in-reset-camera" type="button">复位视角</button>
 <output id="in-angle-output" aria-label="相机横周与竖周相位"></output>
 </div>
-<div id="answer">
-<div class="row"><div class="choices"><b>先猜</b><button id="yes" aria-pressed="false">会滑</button><button id="no" aria-pressed="false">不滑</button></div><div class="actions"><button id="reset">复位</button><button id="run">松手</button></div></div>
-<div id="reason" role="status" aria-live="polite"></div>
-</div>
+</details>
 </section>
 <aside class="panel" id="panel" aria-label="实验控制与即时数据">
-<div class="row"><strong class="heading">改变斜面</strong><div class="preset"><button id="low">20°</button><button id="high">35°</button></div></div>
+<div class="row"><strong class="heading">实验参数</strong></div>
 <div class="parameters">
 <div class="param"><div class="row"><label for="angle">倾角 θ</label><output for="angle" id="oa"></output></div><input id="angle" type="range" min="0" max="50" step="1"></div>
 <div class="param"><div class="row"><label for="mass">质量 m</label><output for="mass" id="om"></output></div><input id="mass" type="range" min=".5" max="5" step=".1"></div>
@@ -230,6 +277,7 @@ const sliders=['angle','mass','ms','mk'], paramKeys=[...sliders,'g'];
 const startup=solve(DEFAULTS);
 let data=startup.ok?startup:solve(P.defaults),conf=data.params,stage='ready',prediction=null,sec=0,travel=0,prior=null,raf=0,pageAway=false,retryFrameAt=0,pendingRestore=null;
 const exactDrafts=new Set();
+let comparisonPlan=null,comparisonEpoch=0;
 const orbit=window.BuoyancyOrbit,orbitControl=window.ReactionRateOrbit;
 const homeCamera=Object.freeze({...orbitControl?.defaults??{azimuth:344,elevation:23,zoom:1,allowCrop:false}});
 let camera={...homeCamera},frontView=false,orbiter=null,vectorOn=true,chosen={G:true,N:true,F:true},three=null,parkedThree=null,rate=.5,cancelDeckInput=()=>{},invalidateDeckFrame=()=>{};
@@ -266,7 +314,7 @@ function syncExactForm(clear=false){
   }
 }
 function setParams(next,source='api'){
-  if(source!=='deck')cancelDeckInput();
+  comparisonEpoch++;if(source!=='deck')cancelDeckInput();
   const outcome=P.commit(data,next);
   if(!outcome.ok){
     clearForceRulerNotice();
@@ -287,7 +335,7 @@ function setParams(next,source='api'){
   text('oa',conf.angle+'°');text('om',conf.mass.toFixed(2)+' kg');text('os',f(conf.ms));text('ok',f(conf.mk));
   text('applied-g',f(conf.g));
   for(const [id,k] of [['oa','angle'],['om','mass'],['os','ms'],['ok','mk'],['applied-g','g']]) $(id).setAttribute('title','已应用精确值 '+data.paramsExact[k]);
-  for(const [k,v] of [['low',20],['high',35],['compareLow',20],['compareHigh',35]])$(k).setAttribute('aria-pressed',data.paramsExact.angle===String(v));
+  for(const [k,v] of [['low',20],['high',35]])$(k).setAttribute('aria-pressed',data.paramsExact.angle===String(v));
   for(const v of ['G','N','par','fmax','net']) text(v,f(data[v]));
   text('acc',f(data.a));
   updateInstruments();
@@ -323,6 +371,24 @@ function readable(z){
   if(sameRoundedForces(z))return '两力显示接近；未舍入：'+forceRelation(z);
   return f(z.par)+' N '+compare(z)+' '+f(z.fmax)+' N';
 }
+// The two comparison cards use the already applied exact conditions, never
+// a hand-entered draft. The old convenient 20°/35° pair remains if it really
+// brackets the critical angle. The model is neither committed nor released
+// while calculating the comparison labels.
+function planComparisonCards(current){
+  const pair=(low,high,adaptive)=>({owner:current,adaptive,low:solve({...current.paramsExact,angle:low}),high:solve({...current.paramsExact,angle:high})});
+  const valid=p=>p.low.ok&&p.high.ok&&
+    (current.paramsExact.ms==='0'?p.low.comparison==='='&&p.low.paramsExact.angle==='0':p.low.comparison==='<')&&
+    p.high.comparison==='>'&&p.low.params.angle<p.high.params.angle;
+  const fixed=pair(20,35,false);
+  if(valid(fixed))return fixed;
+  const adaptive=current.paramsExact.ms==='0'?pair(0,2,true):pair(
+    Math.max(0,Math.floor(current.critical)-2),Math.min(50,Math.ceil(current.critical)+2),true);
+  if(valid(adaptive))return adaptive;
+  // Never promise a sign from a rounded critical-angle label. Even if a
+  // numeric endpoint were uncertain, present only core-verified specimens.
+  const fallback=pair(0,50,true);return valid(fallback)?fallback:null;
+}
 function updateInstruments(){
   const roundedForces=sameRoundedForces(data);
   text('diagPar',f(data.par));text('diagMax',f(data.fmax));text('diagSymbol',roundedForces?'≈':compare(data));
@@ -330,11 +396,17 @@ function updateInstruments(){
   text('dresult','当前 '+currentAngleLabel(data)+' · 临界角 '+criticalAngleLabel(data)+(roundedForces?' · 未舍入：'+forceRelation(data):''));
   $('diagnostic').dataset.will=data.slides?'slide':'rest';
   for(const id of ['G','N']) text('live'+id,f(data[id])+' N');
-  for(const [id,angle] of [['compareLow',20],['compareHigh',35]]){
-    const z=solve({...data.paramsExact,angle});
-    if(!z.ok){$(id).dataset.slide='unknown';$(id).textContent=angle+'° · 暂不可判定';continue}
-    $(id).dataset.slide=z.slides;
-    $(id).innerHTML='<b>'+angle+'° · '+(z.slides?'下滑':'静止')+'</b><small>'+readable(z)+'<br>a = '+f(z.a)+' m/s²</small>';
+  comparisonPlan=planComparisonCards(data);
+  for(const [id,side] of [['compareLow','low'],['compareHigh','high']]){
+    const button=$(id),z=comparisonPlan?.[side];
+    button.disabled=!z;button.setAttribute('aria-pressed',String(!!z&&data.paramsExact.angle===z.paramsExact.angle));
+    if(!z){button.dataset.slide='unknown';button.textContent='暂无可靠对照角';continue;}
+    const angle=z.paramsExact.angle,adaptive=comparisonPlan.adaptive;
+    const label=adaptive?(z.comparison==='='?'临界静止':z.slides?'上侧下滑':'下侧静止'):(z.slides?'下滑':'静止');
+    button.dataset.slide=z.slides;
+    button.innerHTML='<b>'+angle+'° · '+label+'</b><small>'+readable(z)+'<br>a = '+f(z.a)+' m/s²</small>';
+    if(adaptive)button.setAttribute('aria-label',angle+' 度，'+label+'；仅改变已应用倾角，仍需点击松手观察');
+    else button.removeAttribute('aria-label');
   }
   $('boardSteps').innerHTML='<li><b>分解重力：</b>G∥ = mg sin θ = '+f(data.par)+' N，N = mg cos θ = '+f(data.N)+' N。G∥ 不是另一个力。</li><li><b>判断会不会滑：</b>最大静摩擦 μₛN = '+f(data.fmax)+' N，'+readable(data)+'，所以'+(data.slides?'松手后木箱会下滑。':'松手后木箱会静止。')+'</li><li><b>求实际摩擦与加速度：</b>'+(data.slides?'松手后滑动，f = μₖN = '+f(data.F)+' N，F合 = G∥ − f = '+f(data.net)+' N，a = F合 / m = '+f(data.a)+' m/s²。':'松手后不滑，f = G∥ = '+f(data.F)+' N（不一定等于上限），沿斜面合力为 0，a = 0。')+'</li>';
   drawCurve();
@@ -475,7 +547,7 @@ for(const key of sliders){
 for(const key of paramKeys)$('exact-'+key).oninput=()=>{
   // An unapplied draft does not announce a new ruler or redraw the apparatus.
   clearForceRulerNotice();
-  exactDrafts.add(key);
+  comparisonEpoch++;exactDrafts.add(key);
   parameterStatus('手输草稿未应用。舞台和仪表仍是已应用参数。','draft');
 };
 $('exact-parameters').onsubmit=event=>{
@@ -483,8 +555,41 @@ $('exact-parameters').onsubmit=event=>{
   setParams(Object.fromEntries(paramKeys.map(key=>[key,$('exact-'+key).value])),'exact');
 };
 $('run').onclick=toggle;$('reset').onclick=()=>setParams({...DEFAULTS},'reset');
-$('low').onclick=$('compareLow').onclick=()=>setParams({angle:20});
-$('high').onclick=$('compareHigh').onclick=()=>setParams({angle:35});
+$('low').onclick=()=>setParams({angle:20});
+$('high').onclick=()=>setParams({angle:35});
+for(const [id,side] of [['compareLow','low'],['compareHigh','high']]){
+  const button=$(id);let press=null,key=null;
+  const token=()=>({plan:comparisonPlan,epoch:comparisonEpoch,owner:data,ready:!!comparisonPlan&&comparisonPlan.owner===data&&!button.disabled&&
+    !pageAway&&!document.hidden&&document.hasFocus?.()!==false});
+  const same=(a,b)=>!!a&&a.ready&&b.ready&&a.plan===b.plan&&a.owner===b.owner&&a.epoch===b.epoch;
+  const plain=e=>!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+  const retire=()=>{if(press)press.valid=false;if(key)key.valid=false;};
+  button.addEventListener('pointerdown',e=>{
+    key=null;press={...token(),id:e.pointerId,kind:e.pointerType,t:e.timeStamp,ended:false,
+      valid:e.isPrimary===true&&e.button===0&&e.buttons===1&&Number.isFinite(e.timeStamp)&&plain(e)};
+  });
+  button.addEventListener('pointerup',e=>{
+    if(!press)return;
+    press.ended=press.id===e.pointerId&&press.kind===e.pointerType&&e.isPrimary===true&&e.button===0&&e.buttons===0&&
+      Number.isFinite(e.timeStamp)&&e.timeStamp>=press.t&&plain(e)&&button.contains(document.elementFromPoint?.(e.clientX,e.clientY));
+  });
+  button.addEventListener('pointercancel',retire);button.addEventListener('blur',retire);
+  button.addEventListener('pointerleave',()=>{if(!press?.ended)retire();});
+  button.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;press=null;key={...token(),valid:!e.repeat&&plain(e)};if(!key.valid)e.preventDefault();});
+  button.addEventListener('keyup',e=>{if(e.key==='Enter'||e.key===' '){const a=key;setTimeout(()=>{if(key===a)key=null;},0);}});
+  button.onclick=e=>{
+    const current=token(),p=press,k=key,physical=(e?.detail??0)>0||!!e?.pointerType;press=key=null;
+    if(!current.ready||!plain(e||{})||(e?.detail??0)>1||
+      (physical&&(!p?.valid||!p.ended||!same(p,current)))||
+      (!physical&&p&&(!p.valid||!p.ended||!same(p,current)))||
+      (!physical&&k&&(!k.valid||!same(k,current))))return;
+    // This is the teacher's explicit angle change, not an invented run. The
+    // original setParams synchronizes real geometry, retains drafts and resets
+    // the motion only under its existing condition-change rule.
+    setParams({angle:current.plan[side].paramsExact.angle});
+  };
+}
+document.addEventListener('pointerdown',()=>{comparisonEpoch++;},true);
 $('yes').onclick=()=>predict(true);$('no').onclick=()=>predict(false);
 $('speed').onclick=()=>{rate=rate===.5?1:.5;text('speed',rate===.5?'½ 倍速':'1 倍速');$('speed').setAttribute('aria-pressed',rate===.5)};
 $('scrub').oninput=()=>{
@@ -505,7 +610,7 @@ function reflectVectors(){
 }
 function cameraControls(){
  const can=!!three;
- $('in-camera-dock').hidden=!can;$('front').hidden=!can;$('vectors').hidden=!!(can&&rulerNear);
+ $('in-camera-dock').hidden=!can;$('in-camera-fold').hidden=!can;$('front').hidden=!can;$('vectors').hidden=!!(can&&rulerNear);
  $('scene').dataset.view=!can?'side':rulerNear?'ruler':frontView?'front':'orbit';
  $('front').setAttribute('aria-pressed',!!(rulerNear||frontView)&&can);
  text('front',rulerNear?'返回原视角':frontView?'返回环视':'正看受力');
@@ -580,7 +685,7 @@ function setup3D(){
  // Mount the orbit after the solid-grip listeners, so a true board catch has one owner.
  let lossEpoch=0;
  canvas.addEventListener('webglcontextlost',e=>{
-   e.preventDefault();lossEpoch++;pendingRestore=null;
+   e.preventDefault();comparisonEpoch++;lossEpoch++;pendingRestore=null;
    if(three)parkedThree=three;
    three=null;cancelDeckInput();orbiter?.cancel();
    const active=document.activeElement;
@@ -590,7 +695,7 @@ function setup3D(){
    if(focused)$('run').focus?.({preventScroll:true});
  });
  canvas.addEventListener('webglcontextrestored',()=>{
-   const epoch=lossEpoch;
+   comparisonEpoch++;const epoch=lossEpoch;
    let retries=2;
    const restore=()=>{
      if(pendingRestore!==restore||!parkedThree||epoch!==lossEpoch||!drawable())return false;
@@ -1237,15 +1342,16 @@ try{three=setup3D();}catch(error){console.warn('使用二维备用图：',error.
 cameraControls();
 setParams(data.paramsExact);
 if(!startup.ok) parameterStatus('源码默认值未应用：'+startup.message+' 当前展示课堂默认。','rejected');
-if(typeof window.addEventListener==='function')window.addEventListener('blur',()=>{cancelDeckInput();orbiter?.cancel();});
+if(typeof window.addEventListener==='function')window.addEventListener('blur',()=>{comparisonEpoch++;cancelDeckInput();orbiter?.cancel();});
 document.addEventListener?.('visibilitychange',()=>{
+  comparisonEpoch++;
   if(document.hidden){stopClock();orbiter?.cancel();}else restoreObservation();
 });
 // The existing deck grip ends on pagehide even before a visibility event.
 // The observation clock must honor that same lost surface.
-window.addEventListener?.('pagehide',()=>{pageAway=true;stopClock();invalidateDeckFrame();});
-window.addEventListener?.('pageshow',()=>{if(pageAway){pageAway=false;restoreObservation();}});
-const resize=new ResizeObserver(entries=>{for(const entry of entries){if(entry.target.id==='curve')drawCurve();else restoreObservation()}});
+window.addEventListener?.('pagehide',()=>{comparisonEpoch++;pageAway=true;stopClock();invalidateDeckFrame();});
+window.addEventListener?.('pageshow',()=>{comparisonEpoch++;if(pageAway){pageAway=false;restoreObservation();}});
+const resize=new ResizeObserver(entries=>{comparisonEpoch++;for(const entry of entries){if(entry.target.id==='curve')drawCurve();else restoreObservation()}});
 resize.observe($('scene'));resize.observe($('curve'));
 window.InclineLab={DEFAULTS,solve,setParams,reset,resetCamera,
  getCamera:()=>({...camera,view:!three?'side':rulerNear?'ruler':frontView?'front':'orbit'}),

@@ -170,6 +170,8 @@
       };
     }
     const ids=new Map(),labels={};
+    // Qualitative tint only, not a calibrated transmission or absorbance model.
+    const copperPale=new T.Color('#d6e8f6'),copperDefault=new T.Color(kits.cu.glass),copperDeep=new T.Color('#1b60b8');
     const topPoint={zinc:null,copper:null};
     // An insulated clip has a genuine folded metal jaw on each exposed face.
     // Its toe grips the rolled electrode cap; its shoulder joins the lead jaw.
@@ -254,6 +256,16 @@
       [glint,[[.170,.512],[.202,.512],[.215,.523],[.222,.537],[.220,.558],[.204,.578],
         [.176,.585],[.157,.579],[.145,.565],[.145,.539],[.153,.520]]]
     ].map(([material,path])=>({material,geo:lathe([...path,path[0]].map(([r,y])=>[R+r,y]))}));
+    // Both surfaces belong to the original solid electrode, not a pair
+    // of floating artwork planes. Its 24 stock vertices and triangles
+    // remain the same; only the actual per-face UVs select the finish.
+    const electrodeStock=keep(cube.clone()),electrodeUv=electrodeStock.attributes.uv,electrodeNormal=electrodeStock.attributes.normal;
+    for(let i=0;i<electrodeUv.count;i++){
+      if(Math.abs(electrodeNormal.getZ(i))>.99)
+        electrodeUv.setXY(i,(4+236*electrodeUv.getX(i))/256,(4+504*electrodeUv.getY(i))/512);
+      else electrodeUv.setXY(i,.984,.5);
+    }
+    electrodeUv.needsUpdate=true;
     for(const cfg of Object.values(kits)){
       const k=cfg.id,work=group(liquids,k+'-cell',cfg.x),support=group(work,k+'-open-cradle'),
         beaker=group(work,k+'-beaker'),
@@ -264,6 +276,10 @@
         const a=i*TAU/3+.3,foot=group(support,'nonoccluding-foot',Math.cos(a)*3.14,0,Math.sin(a)*3.14);
         foot.rotation.y=-a;
         block(foot,'rubber-stage-stand',1.38,.160,.77,dark,.31,-.17);
+        // The native table is at the original parking-foot datum, y=-.36.
+        // Keep this shoe and the standalone apparatus unchanged; carry its
+        // existing sole to the same actual table with a rubber lower layer.
+        if(host)block(foot,'native-cup-floor-sole',1.38,.110,.77,dark,.31,-.305);
         block(foot,'porcelain-pad',1.18,.329,.74,ice,.30,.065);
         block(foot,'perimeter-trim',.89,.055,.588,shell,.26,.243);
         cylinderBadge(foot);
@@ -280,22 +296,26 @@
       const lo=mesh(fluid,liquidPlane,film,'solution-bottom-'+k,0,FR);lo.rotation.x=-H;lo.renderOrder=3;
       ring(fluid,'solution-meniscus-'+k,R-.019,.016,levelInk,0,LIQ).renderOrder=9;
       fluid.userData={sameFixedHeight:LIQ,notAConcentrationMeter:true};
-      const metalMat=alloy(cfg.metal,k==='zinc'?.31:.25,{shininess:61}),edgeMat=alloy(cfg.shade,.29),
-        finish=tex(310,614,(c,w,h)=>{
-          const g=c.createLinearGradient(0,0,w,0);g.addColorStop(0,cfg.shade);g.addColorStop(.24,cfg.metal);
-          g.addColorStop(.39,cfg.pale);g.addColorStop(.56,cfg.metal);g.addColorStop(.86,cfg.shade);g.addColorStop(1,cfg.metal);
-          c.fillStyle=g;c.fillRect(0,0,w,h);
-          for(let i=0;i<540;i++){
-            c.fillStyle=i%2?'rgba(250,253,216,.07)':'rgba(65,92,72,.10)';
-            c.fillRect((i*344.621)%w,(i*733.013)%h,1,3+i%60);
-          }
-          c.fillStyle='rgba(247,254,222,.31)';c.fillRect(0,h*.215,w,3);
-        });
-      block(plate,'physical-plate-'+k,1.32,6.36,.181,metalMat,0,4.86,0);
-      for(const s of [-1,1]){
-        const n=plaque(plate,'brushed-electrode-surface',1.286,6.31,alloy('#fff',.125,{map:finish}),0,4.86,s*.094);
-        if(s<0)n.rotation.y=PI;
-      }
+      // A drawn central highlight makes a planar sheet read as a round
+      // rod. Keep the original Zn/Cu diffuse colors; subtle longitudinal
+      // brush variation is surface finish, not simulated corrosion.
+      const finish=tex(256,512,(c,w,h)=>{
+        const rgb=[1,3,5].map(i=>parseInt(cfg.metal.slice(i,i+2),16));
+        const data=c.createImageData(w,h),hash=(x,y)=>{
+          let a=Math.imul(x+173,1597334677)^Math.imul(y+97,3812015801);
+          a^=a>>>13;a=Math.imul(a,1274126177);return ((a^a>>>16)>>>0)/4294967295;
+        };
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+          const i=(y*w+x)*4,face=x<244,
+            v=face?5.2*(hash(x,0)-.5)+1.8*Math.sin(x*.21+y*.009)+1.4*(hash(x,y)-.5):0;
+          for(let j=0;j<3;j++)data.data[i+j]=Math.round(Math.max(0,Math.min(255,rgb[j]+v)));
+          data.data[i+3]=255;
+        }
+        c.putImageData(data,0,0);
+      });
+      const metalMat=alloy('#fff',k==='zinc'?.31:.25,{shininess:61,map:finish}),edgeMat=alloy(cfg.shade,.29);
+      const bodyPlate=block(plate,'physical-plate-'+k,1.32,6.36,.181,metalMat,0,4.86,0);
+      bodyPlate.geometry=electrodeStock;
       block(plate,'metal-cap-rolled-end',1.362,.120,.212,edgeMat,0,8.003);
       const raised=group(plate,k+'-wire-clamp',0,8.119,0);
       block(raised,'wire-clamp-insulator',.622,.316,.343,cfg.id==='zinc'?green:ochre,0,.104);
@@ -320,7 +340,7 @@
       topPoint[k]=[cfg.x+cfg.sampleX,ELECTRODE_TOP+.475,-.240];
       plate.userData={element:cfg.symbol,polarity:k==='zinc'?'negative':'positive',
         substrateUnchangingModel:true,electrolyteVolumeNotFromPalette:true};
-      ids.set(k,{work,plate,fluid});
+      ids.set(k,{work,plate,fluid,solutionInk:[film,ftop]});
       const spriteTex=tex(416,139,(c,w,h)=>{
         c.fillStyle='#f9faee';c.fillRect(0,0,w,h);c.strokeStyle='#a0bdb1';c.lineWidth=4;c.strokeRect(2,2,w-4,h-4);
         c.fillStyle=cfg.pale;c.fillRect(9,9,113,h-18);
@@ -371,6 +391,7 @@
     const anchorSupport=group(loop,'open-switch-rear-support',0,0,-4.09);
     for(const x of [-2.24,2.24]){
       block(anchorSupport,'switch-support-foot',1.22,.23,1.26,ice,x,-.05);
+      if(host)block(anchorSupport,'native-switch-floor-sole',1.22,.195,1.26,dark,x,-.2625);
       rod(anchorSupport,'switch-support-upright',.102,Y_SWITCH-.67,steel,x,(Y_SWITCH-.64)*.5);
       block(anchorSupport,'upper-support-chock',.52,.385,.473,green,x,Y_SWITCH-.588);
       spindle(anchorSupport,'switch-arch-connect',.071,steel,[x,Y_SWITCH-.61,0],[x*.643,Y_SWITCH-.60,1.615]);
@@ -406,8 +427,37 @@
     block(blade,'reinforced-switch-tip',.277,.133,.250,steel,(BP-AP)-.013,0,0);
     const moving=group(blade,'wire-moving-contact',BP-AP,0,0);
     // The orange grip is on the moving lever, not the pivot: room to actually tap it.
-    block(blade,'soft-switch-lift-tab',.795,.448,.603,grip,1.07,.204,0);
-    for(const x of [.85,1.07,1.29])block(blade,'switch-grip-hatching',.063,.038,.45,ice,x,.438,0);
+    if(host){
+      block(blade,'soft-switch-lift-tab',.795,.448,.603,grip,1.07,.204,0);
+      for(const x of [.85,1.07,1.29])block(blade,'switch-grip-hatching',.063,.038,.45,ice,x,.438,0);
+    }else{
+      // One closed moulded insulator with real rounded edges on all six
+      // sides. The modest outer allowance keeps the entire old grip
+      // inside it, including the thumb contact on its former corners.
+      // The same metal lever, hinge, free contact and opening angle remain.
+      function mouldedGrip(w,h,d,r){
+        // Span each flat midsection without splitting it at the grip axis.
+        // A ray along a redundant centre seam can pass through both faces.
+        const g=keep(new T.BoxGeometry(w,h,d,7,7,7)),dim=[w,h,d],
+          pos=g.attributes.position,norm=g.attributes.normal,p=new T.Vector3(),seat=new T.Vector3();
+        const stations=dim.map(v=>{const a=v*.5;return [-a,-a+.35*r,-a+.70*r,-a+r,a-r,a-.70*r,a-.35*r,a];});
+        for(let i=0;i<pos.count;i++){
+          p.fromBufferAttribute(pos,i);
+          for(let j=0;j<3;j++){
+            const v=stations[j][Math.round((p.getComponent(j)/dim[j]+.5)*7)];
+            p.setComponent(j,v);seat.setComponent(j,Math.max(-dim[j]*.5+r,Math.min(dim[j]*.5-r,v)));
+          }
+          p.sub(seat).normalize();norm.setXYZ(i,p.x,p.y,p.z);p.multiplyScalar(r).add(seat);pos.setXYZ(i,p.x,p.y,p.z);
+        }
+        return g;
+      }
+      grip.shininess=24;grip.reflectivity=.06;
+      mesh(blade,mouldedGrip(.901,.554,.709,.108),grip,'soft-switch-lift-tab',1.07,.204,0);
+      // The three old visual grip ridges are still solid and seated on
+      // the same moving orange body, now with eased edges of their own.
+      const ridge=mouldedGrip(.063,.038,.45,.008);
+      for(const x of [.85,1.07,1.29])mesh(blade,ridge,ice,'switch-grip-hatching',x,.491,0);
+    }
     const loadBlock=group(loop,'variable-external-load',loadX,Y_SWITCH,Z_SWITCH);
     // Keep the existing inline contacts and upper face. Deepen only the
     // insulated body downwards so both classroom-facing walls can carry
@@ -534,8 +584,13 @@
       requestedKey=id==='load-less'||id==='load-more'?id:null;
     }
     let oldLoad='';
-    function paintLoad(v){
-      const s=String(Number(v.toFixed(4)))+' Ω';
+    function paintLoad(q){
+      const rounded=String(Number(q.params.load.toFixed(4))),exact=q.paramsExact?.load??String(q.params.load);
+      // The physical +/- keys use the exact model endpoints. A four-place
+      // display must not announce a reached endpoint until it really is one.
+      // Preserve the ordinary compact instrument text at other loads.
+      const shown=rounded==='1'&&exact!=='1'?'>1':rounded==='30'&&exact!=='30'?'<30':rounded;
+      const s=shown+' Ω';
       if(s===oldLoad)return;
       oldLoad=s;
       const im=loadLabel.image,c=im.getContext('2d'),w=im.width,h=im.height;
@@ -572,7 +627,23 @@
     block(meterBits,'meter-stand-upper-crosshead',1.34,.090,.163,green,0,caseY-.485,.254);
     const caseG=group(meterBits,'voltmeter-case',caseX,caseY,caseZ);
     mouldedStrip(caseG,'voltmeter-bumper',2.36,1.03,.48,green,0,0,0,.13);
-    block(caseG,'voltmeter-lcd-recess',1.97,.675,.078,dark,0,.048,.246);
+    // A real recessed screen assembly on the existing bumper. The old
+    // dark slab intersected the solid case and stood above it. Leave the
+    // original signed display plane, its markings and both input sockets
+    // exactly where they were; seat its back on the actual case front.
+    function displayProfile(p,w,h,r,y){
+      const l=-w*.5,h0=y-h*.5,h1=y+h*.5;
+      p.moveTo(l+r,h0);p.lineTo(-l-r,h0);p.quadraticCurveTo(-l,h0,-l,h0+r);
+      p.lineTo(-l,h1-r);p.quadraticCurveTo(-l,h1,-l-r,h1);
+      p.lineTo(l+r,h1);p.quadraticCurveTo(l,h1,l,h1-r);
+      p.lineTo(l,h0+r);p.quadraticCurveTo(l,h0,l+r,h0);p.closePath();return p;
+    }
+    const screenLip=displayProfile(new T.Shape(),2.11,.715,.080,.060);
+    screenLip.holes.push(displayProfile(new T.Path(),1.99,.650,.050,.064));
+    const screenBezel=keep(new T.ExtrudeGeometry(screenLip,{depth:.054,bevelEnabled:true,
+      bevelSize:.008,bevelThickness:.008,bevelSegments:2,curveSegments:8,steps:1}));
+    mesh(caseG,screenBezel,green,'voltmeter-screen-protection-bezel',0,0,.248);
+    mouldedStrip(caseG,'voltmeter-lcd-recess',1.97,.626,.050,dark,0,.064,.265,.039);
     const lcd=plaque(caseG,'voltmeter-differential-lcd',1.88,.600,displayInk,0,.064,.291);
     const labelTex=(word,ink)=>simple('#fff',{map:tex(160,102,(c,w,h)=>{
       c.fillStyle='#f1f2e6';c.fillRect(0,0,w,h);text(c,word,w*.5,h*.53,74,ink,w-16,num);
@@ -821,6 +892,7 @@
     const holder=group(rig,'immersed-bridge-rigid-holder');
     holder.userData={mechanicalSupportOnly:true,insulatesBothPaths:true};
     block(holder,'immersed-bridge-holder-foot',.96,.236,1.354,cer,0,-.133,-.41);
+    if(host)block(holder,'native-bridge-floor-sole',.96,.109,1.354,dark,0,-.3055,-.41);
     block(holder,'immersed-bridge-holder-boot',.55,.234,.65,ice,0,.043,-.42);
     rod(holder,'immersed-bridge-holder-post',.106,8.672,cer,0,4.282,-.42);
     block(holder,'immersed-bridge-holder-brace',.255,.237,1.44,ice,0,8.553,.215);
@@ -1337,8 +1409,18 @@
           parent.add(pipe);
           pipe.position.set(0,bOn?0:-BRIDGE_CROWN,bOn?0:-Z_SALT);
         }
-        paintLoad(q.params.load);
-        for(const [id,fit] of ids){fit.fluid.userData.modelConcentration=id==='zinc'?q.params.zinc:q.params.copper;}
+        paintLoad(q);
+        for(const [id,fit] of ids){
+          const c=id==='zinc'?q.params.zinc:q.params.copper;
+          fit.fluid.userData.modelConcentration=c;
+          if(!host&&id==='copper'){
+            const shade=Number.isFinite(c)&&c>0?clamp(Math.log10(c/.1),-1,1):0;
+            // Keep the original 0.1 model tint. Both the submerged film and
+            // the surface share the qualitative cue; opacity and volume stay fixed.
+            for(const ink of fit.solutionInk)ink.color.lerpColors(shade<0?copperPale:copperDefault,
+              shade<0?copperDefault:copperDeep,shade<0?shade+1:shade);
+          }
+        }
         pipe.userData.positionMode=bOn?'immersed':'removed-into-parking-cradle';
         loop.userData={wireClosed:wOn,picksIndependentOfSaltBridge:true};
       }

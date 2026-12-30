@@ -186,7 +186,7 @@
     else if(Math.abs(Number(a)-q.estimate)>1e-8){words='再找相邻的两条有数字的长线，看看中间每小格表示多少。';msg.dataset.tone='caution';}
     else {
       words='这次读对了。'+readout();msg.dataset.tone='ready';const title=id('load').selectedOptions[0]?.textContent??'挂件';
-      const key=q.meter+'|'+q.load;rows=rows.filter(x=>x.key!==key);rows.push({key,title,range:range[q.meter],division:N(q.division),n:N(q.estimate),approx:Math.abs(q.needle/q.division-Math.round(q.needle/q.division))>=1e-7});if(rows.length>9)rows.shift();
+      const key=q.meter+'|'+q.load;rows=rows.filter(x=>x.key!==key);rows.push({key,title,range:range[q.meter],division:N(q.division),n:N(q.estimate),approx:Math.abs(q.needle/q.division-Math.round(q.needle/q.division))>=1e-7});
       id('log').replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.title+' · '+row.range+' 表 · 每格 '+row.division+' N · '+(row.approx?'约 ':'')+row.n+' N';return li;}));
       id('journal').hidden=false;
     }
@@ -309,6 +309,15 @@
   }
   function yieldGesture(){tagDown=tagTap=null;if(drag||pointers.size)release();}
   node.addEventListener('blur',yieldGesture);
+  // A scroll changes the canvas position without notifying ResizeObserver.
+  // Keep the submitted-frame check strict and draw at the new coordinates
+  // before accepting another reading, including inside the fullscreen lab.
+  function scrollMeter(){
+    if(!pageActive()||view!=='orbit'||!stage)return;
+    yieldGesture();queue();
+  }
+  window.addEventListener('scroll',scrollMeter,{passive:true});
+  lab.addEventListener('scroll',scrollMeter,{passive:true});
   id('meter').addEventListener('change',e=>{yieldGesture();step('meter',e.target.value);});
   id('load').addEventListener('change',()=>{leaveMassView();yieldGesture();if(q.loaded)detach();else queue();});
   id('attach').addEventListener('click',attach);id('detach').addEventListener('click',detach);

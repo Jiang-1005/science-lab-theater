@@ -19,20 +19,20 @@
   const ready=()=>pageActive&&!returning&&!document.hidden;
   // A native click can arrive after a restore even though its press was
   // made on the previous page. Keep keyboard and canvas .click() working.
-  function onPress(id,act){
+  function onPress(id,act,source){
     const button=g(id);
-    let down=pageId,space=pageId;
+    let down=pageId,space=pageId,downSource=null,spaceSource=null;
     // Button activation on Space occurs on keyup, after a possible return.
     button.addEventListener('keydown',e=>{
-      if(e.key===' '&&!e.repeat)space=ready()?pageId:-1;
+      if(e.key===' '&&!e.repeat){space=ready()?pageId:-1;spaceSource=source?.();}
     });
     button.addEventListener('keyup',e=>{
-      if(e.key===' '&&(!ready()||space!==pageId))e.preventDefault();
+      if(e.key===' '&&(!ready()||space!==pageId||source&&(!spaceSource||spaceSource!==source())))e.preventDefault();
     });
-    button.addEventListener('pointerdown',()=>{down=ready()?pageId:-1;});
+    button.addEventListener('pointerdown',()=>{down=ready()?pageId:-1;downSource=source?.();});
     button.addEventListener('click',e=>{
       if(!ready()){scheduleScene();return;}
-      if(e?.detail>0&&down!==pageId)return;
+      if(e?.detail>0&&(down!==pageId||source&&(!downSource||downSource!==source())))return;
       act();
     });
   }
@@ -40,7 +40,8 @@
   // A native-disabled save button cannot announce why it no longer acts.
   // Keep the existing cap and all journal entries, but carry the actual
   // capacity explanation alongside the existing receipt until explicit clear.
-  function evidenceNote(message){
+  function evidenceNote(message,forPrediction=false){
+    g('evidence-status').toggleAttribute('data-prediction',forPrediction);
     const capacity=records.length>=JOURNAL_LIMIT?
       '手记已满（'+JOURNAL_LIMIT+'/'+JOURNAL_LIMIT+'）；已存记录保留。清空全部手记后才能继续存。':'';
     note('evidence-status',[message,capacity].filter(Boolean).join(' '));
@@ -56,11 +57,12 @@
   }
   function fallback(message='3D 暂不可用，仍可切换通路并查看 2D 图。'){
     const focused=document.activeElement;
-    const recoverFocus=[canvas,...[...views,...turnButtons,'motion','view-reset'].map(g)].includes(focused);
+    const recoverFocus=[canvas,...[...views,...turnButtons,'motion','view-reset'].map(g)].includes(focused)||g('observation').contains(focused);
     cancelGestures();plotted=null;
     stage?.destroy?.();stage=null;orbit?.destroy?.();orbit=null;
     canvas.hidden=true;g('fallback').hidden=false;note('fallback',message);
     for(const id of [...views,...turnButtons,'motion','view-reset'])g(id).disabled=true;
+    for(const id of [...views,'view-reset','observation'])g(id).hidden=true;
     if(sceneFrame){cancelAnimationFrame(sceneFrame);sceneFrame=0;}
     drawDiagram();
     if(returning)scheduleScene();
@@ -108,6 +110,7 @@
     }catch(err){console.warn('Could not render the 3D galvanic cell scene.',err);fallback();return;}
     if(page!==pageId||!pageActive||document.hidden)return;
     plotted={q,camera:activeCamera(),view,probe:measuring?redAt:null};
+    for(const id of [...views,'view-reset','observation']){const control=g(id);if(control.hidden)control.hidden=false;}
     returning=false;
     if(motion&&!measuring)scheduleScene();
   }
@@ -125,8 +128,12 @@
     else note('evidence','当前不能显示证据图，仍可比较上方理论量与读数。');
   }
   let charge=null;
+  const distinctConcentrations=()=>q.paramsExact.zinc!==q.paramsExact.copper;
+  const canSwapConcentration=()=>ready()&&g('settings').open&&!dirty&&distinctConcentrations()&&
+    !tap&&!orbit?.hasActiveContacts?.()&&!charge?.hasActiveContact?.();
   function locks(){
     charge?.sync(q,dirty);
+    const swap=g('swap-concentration');swap.hidden=dirty||!distinctConcentrations();swap.disabled=swap.hidden;
     for(const id of ['wire','bridge'])g(id).disabled=dirty;
     g('store').disabled=dirty||records.length>=JOURNAL_LIMIT;
     g('check').disabled=dirty||!prediction||!Evidence?.canCheck;
@@ -244,17 +251,29 @@
     e.preventDefault();
     apply({...q.params,...Object.fromEntries(fields.map(k=>[k,g(k).value]))},'参数已应用。');
   });
+  onPress('swap-concentration',()=>{
+    if(!canSwapConcentration())return;
+    const {zinc,copper}=q.paramsExact;
+    apply({...q.paramsExact,zinc:copper,copper:zinc},'已互换两杯的模型浓度，电阻与通路未改。');
+  },()=>canSwapConcentration()?q:null);
   for(const id of ['wire','bridge'])onPress(id,()=>{
     if(!dirty)apply({...q.paramsExact,wire:q.params.wire,bridge:q.params.bridge,[id]:!q.params[id]},'');
   });
-  g('home').addEventListener('click',()=>apply({...Core.defaults,wire:false},'已恢复示例；历史手记保留。'));
+  for(const id of ['settings','observation'])g(id).addEventListener('toggle',()=>{
+    const fold=g(id),summary=fold.querySelector('summary');
+    if(!fold.open&&fold.contains(document.activeElement)&&document.activeElement!==summary)summary?.focus({preventScroll:true});
+  });
+  g('home').addEventListener('click',()=>{
+    if(!ready()||!g('settings').open||g('settings').hidden)return;
+    apply({...Core.defaults,wire:false},'已恢复示例；历史手记保留。');
+  });
   for(const radio of document.querySelectorAll('[name=gc-prediction]'))radio.addEventListener('change',()=>{
     prediction=radio.value;checked=false;evidenceNote('');locks();renderEvidence();
   });
   g('check').addEventListener('click',()=>{
     if(dirty||!prediction)return;
     checked=!!Evidence?.canCheck?.(q,records);
-    evidenceNote(checked?'已核对。沿着图中的两条通路解释你的答案。':'请用相同浓度和电阻，分别存下两路都通、只断盐桥、只断导线的观察。');
+    evidenceNote(checked?'已核对。沿着图中的两条通路解释你的答案。':'请用相同浓度和电阻，分别存下两路都通、只断盐桥、只断导线的观察。',true);
     renderEvidence();
   });
   onPress('store',()=>{
@@ -288,6 +307,7 @@
   g('pitch').addEventListener('click',()=>orbit?.turn(0,30));
   g('view-reset').addEventListener('click',()=>{camera={...startCamera};setView('orbit');});
   g('motion').addEventListener('click',()=>{
+    if(!ready()||!stage||!g('observation').open||g('observation').hidden||g('motion').disabled)return;
     animate=!animate;periodStart=0;g('motion').setAttribute('aria-pressed',String(animate));scheduleScene();
   });
   // Install before the orbit listeners so a captured pointer can be checked

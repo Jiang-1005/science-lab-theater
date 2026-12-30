@@ -64,11 +64,58 @@
       copper=mat(0xba754d,{roughness:.35,metalness:.42}),
       jade=mat(0x478d83,{roughness:.36,metalness:.33}),
       bio=mat(0xc8bd9a,{roughness:.41,metalness:.27});
+    // Both actual wooden feet use the same closed, already authored stock.
+    // Give the maple-like hardwood its own quiet lengthwise grain and cut
+    // end face; the ivory endcaps and every metal fitting keep their finish.
+    const footStock=mould(.83,.41,5.33,.196);
+    const woodPaper=doc?.createElement?.('canvas');let woodMap=null;
+    if(woodPaper){
+      const w=512,h=256;woodPaper.width=w;woodPaper.height=h;
+      const c=woodPaper.getContext('2d');
+      if(c){
+        const ink=c.createImageData(w,h),p=ink.data,tau=2*Math.PI;
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+          const v=(y+.5)/h,long=x<384,u=(x+.5-(long?0:384))/(long?384:128);
+          let grain;
+          if(long){
+            const warp=.31*Math.sin(tau*(u*1.10+v*2))+.14*Math.sin(tau*(u*.64-v*5));
+            const late=Math.pow(Math.max(0,Math.cos(tau*(v*13+warp))),12);
+            grain=3.3*Math.sin(tau*(v*3+.11*Math.sin(tau*u)))+
+              2.7*Math.sin(tau*(v*7+warp*.56))-11.4*late+
+              1.5*Math.sin(tau*(v*37+.11*Math.sin(tau*(u*2+v*6))));
+          }else{
+            const px=(u-.29)*1.28,py=(v-.19)*.68,rad=Math.hypot(px,py);
+            const wave=rad*16+.24*Math.sin(tau*(px*.9+py*.65));
+            grain=2.2*Math.sin(tau*rad*4)-10.5*Math.pow(Math.max(0,Math.cos(tau*wave)),11)+
+              1.6*Math.sin(tau*(u*19+v*8));
+          }
+          const i=4*(y*w+x);p[i]=233+grain;p[i+1]=219+grain*.91;p[i+2]=190+grain*.73;p[i+3]=255;
+        }
+        c.putImageData(ink,0,0);woodMap=new T.CanvasTexture(woodPaper);
+        woodMap.colorSpace=T.SRGBColorSpace;woodMap.wrapT=T.RepeatWrapping;woodMap.anisotropy=Math.min(8,maxAnisotropy);tracked.add(woodMap);
+      }
+    }
+    if(woodMap){
+      const p=footStock.attributes.position,uv=footStock.attributes.uv;
+      for(const part of footStock.groups)for(let j=part.start;j<part.start+part.count;j+=3){
+        const end=part.materialIndex===0,vs=[];
+        for(let i=j;i<j+3;i++)vs.push(end?0:Math.atan2(p.getY(i)/.205,p.getX(i)/.415)/(2*Math.PI)+.5);
+        // The long grain is vertically periodic in the atlas. Unwrap
+        // individual side triangles across the end of the perimeter.
+        const seam=!end&&Math.max(...vs)-Math.min(...vs)>.5;
+        for(let i=j;i<j+3;i++){
+          if(end){uv.setXY(i,(388+120*(p.getX(i)/.83+.5))/512,.016+.968*(p.getY(i)/.41+.5));}
+          else{const v=vs[i-j]+(seam&&vs[i-j]<.5?1:0);uv.setXY(i,(4+376*(p.getZ(i)/5.33+.5))/512,v);}
+        }
+      }
+      uv.needsUpdate=true;
+    }
+    const hardwood=mat(woodMap?0xffffff:0xe9dbbe,{roughness:.59,metalness:.015,...(woodMap?{map:woodMap}:{})});
     const rig=group('pendulum-stand',parent);
     const chassis=group('pendulum-open-chassis',rig);
     for(const s of [-1,1]){
       const x=s*6.11;
-      box('pendulum-hardwood-foot',chassis,.83,.41,5.33,.196,ivory,x,.220,-.27);
+      mesh('pendulum-hardwood-foot',chassis,footStock,hardwood,[x,.220,-.27]);
       box('pendulum-base-metal-seat',chassis,.70,.22,2.94,.104,anodized,x,.484,-.59);
       box('pendulum-main-column',chassis,.413,11.02,.535,.196,anodized,x,6.10,-1.13);
       for(const z of [-1.705,-.639]){
@@ -603,7 +650,7 @@
     for(const x of [-6.55,6.55])for(const y of [-.112,13.23])for(const z of [-2.99,2.55])corners.push(new T.Vector3(x,y,z));
     for(const x of [-6.75,6.75])for(const y of [-.112,13.23])for(const z of [-2.99,2.55])widerCorners.push(new T.Vector3(x,y,z));
     const state={ready:false,contextLost:false,frameTime:null};
-    let dead=false,lost=false,drawn=false,sizeCache=null;
+    let dead=false,lost=false,drawn=false,sizeCache=null,bookmarkedPair=null;
     function lens(rect,s){
       const u=phase(finite(s.yaw,FRONT_VIEW.yaw)),v=phase(finite(s.pitch,FRONT_VIEW.pitch));
       const close=s.angleDetail===true, station=s.angleStation==='A'?a:b,
@@ -788,14 +835,108 @@
       const hit=openStationRelease(solution,x,y,touch,a);
       return hit?{...hit,id:'A'}:null;
     }
+    // A short hit on a real ball only reveals its existing mass field.
+    // The unverified ray is a preflight, never authority to activate it.
+    function bobMassTargetAt(solution,frame,x,y,verified=false){
+      const t=lastSetup,gl=renderer.getContext?.(),r=canvas.getBoundingClientRect();
+      if(!t||t.solution!==solution||t.detail||solution.model?.kind!=='ideal-small-angle'||frame?.t!==0||
+        dead||lost||!drawn||state.frameTime!==0||!same(t.box,r)||!t.m.equals(camera.matrixWorld)||!t.p.equals(camera.projectionMatrix)||
+        t.gl!==gl||gl?.isContextLost?.()!==false||![x,y].every(Number.isFinite)||
+        x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return null;
+      if(verified){
+        const receipt=bookmarkedPair;
+        if(!receipt||receipt.solution!==solution||receipt.frame!==frame||receipt.gl!==gl||
+          receipt.seq!==renderer.info?.render?.frame||renderer.getRenderTarget?.()!==null||
+          !same(receipt.rect,r)||!receipt.eye.equals(camera.matrixWorldInverse)||!receipt.projection.equals(camera.projectionMatrix))return null;
+      }
+      const ray=new T.Raycaster();
+      ray.setFromCamera(new T.Vector2(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height),camera);
+      const visible=h=>{
+        const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;
+        for(let n=o;n;n=n.parent)if(!n.visible)return false;
+        return o.isMesh&&camera.layers.test(o.layers)&&!!m&&m.visible!==false&&m.colorWrite!==false&&(!m.transparent||m.opacity>.10);
+      };
+      for(let n=ray.intersectObject(scene,true).find(visible)?.object;n;n=n.parent){
+        if(n===a.bob)return 'A';
+        if(n===b.bob)return 'B';
+      }
+      return null;
+    }
+    // A view-only witness for a temporary angle-gauge bookmark. Do not
+    // use it in the original measurement, timer or physical grip authority.
+    function watchPairDraw(gl,rect){
+      const eye=camera.matrixWorldInverse.clone(),projection=camera.projectionMatrix.clone(),
+        oldFinish=scene.onAfterRender,parts=[a.bob,b.bob],saved=[],seen=new Map();let sceneFrame=null;
+      const sameDraw=(r,s,c)=>{try{return r===renderer&&s===scene&&c===camera&&r.getContext?.()===gl&&
+        r.getRenderTarget?.()===null&&eye.equals(c.matrixWorldInverse)&&projection.equals(c.projectionMatrix);}catch(_){return false;}};
+      const clearMask=()=>{try{
+        if(!gl||gl.canvas!==canvas||gl.isContextLost?.()!==false||gl.getParameter?.(gl.FRAMEBUFFER_BINDING)!==null)return false;
+        const mask=gl.getParameter?.(gl.COLOR_WRITEMASK);if(mask?.length!==4||!mask.every(Boolean))return false;
+        if(gl.isEnabled?.(gl.SCISSOR_TEST)){const p=gl.getParameter?.(gl.SCISSOR_BOX);if(!p||p[0]>0||p[1]>0||p[0]+p[2]<gl.drawingBufferWidth||p[1]+p[3]<gl.drawingBufferHeight)return false;}
+        return true;
+      }catch(_){return false;}};
+      scene.onAfterRender=function(r,s,c,...args){oldFinish.call(this,r,s,c,...args);if(this===scene&&sameDraw(r,s,c))sceneFrame=r.info.render.frame;};
+      for(const part of parts){
+        const geometry=part.geometry,material=part.material,count=geometry.index?.count??geometry.attributes.position?.count,
+          before=part.onBeforeRender,after=part.onAfterRender;let start=null;
+        const full=(g,m)=>g===geometry&&m===material&&!m.transparent&&m.opacity===1&&m.colorWrite===true&&
+          g.drawRange.start===0&&g.drawRange.count>=count&&(g.index?.count??g.attributes.position?.count)===count&&count>0;
+        saved.push([part,before,after]);
+        part.onBeforeRender=function(r,s,c,g,m,...args){before.call(this,r,s,c,g,m,...args);start=this===part&&sameDraw(r,s,c)&&full(g,m)?[r.info.render.frame,r.info.render.triangles]:null;};
+        part.onAfterRender=function(r,s,c,g,m,...args){
+          if(this===part&&start&&sameDraw(r,s,c)&&full(g,m)&&start[0]===r.info.render.frame&&(r.info.render.triangles-start[1])*3===count&&clearMask())seen.set(part,start[0]);
+          after.call(this,r,s,c,g,m,...args);
+        };
+      }
+      return {restore(){scene.onAfterRender=oldFinish;for(const [part,before,after] of saved){part.onBeforeRender=before;part.onAfterRender=after;}},
+        complete(){return sceneFrame!==null&&sceneFrame===renderer.info.render.frame&&parts.every(p=>seen.get(p)===sceneFrame)&&same(rect,canvas.getBoundingClientRect());}};
+    }
+    function bookmarkPairVisible(solution,frame){
+      const receipt=bookmarkedPair,gl=renderer.getContext?.();
+      if(!drawn||dead||lost||!receipt||receipt.solution!==solution||receipt.frame!==frame||receipt.gl!==gl||
+        gl?.isContextLost?.()!==false||receipt.seq!==renderer.info?.render?.frame||!same(receipt.rect,canvas.getBoundingClientRect())||
+        !receipt.eye.equals(camera.matrixWorldInverse)||!receipt.projection.equals(camera.projectionMatrix))return false;
+      const ray=new T.Raycaster(),p=new T.Vector3(),scale=new T.Vector3(),disc=[];
+      for(const part of [a.bob,b.bob]){
+        part.getWorldPosition(p);p.project(camera);part.getWorldScale(scale);
+        const radius=(part.geometry.parameters?.radius??0)*scale.x,
+          rx=radius*Math.abs(camera.projectionMatrix.elements[0]),ry=radius*Math.abs(camera.projectionMatrix.elements[5]),rz=radius*Math.abs(camera.projectionMatrix.elements[10]);
+        if(![p.x,p.y,p.z,radius,rx,ry,rz].every(Number.isFinite)||radius<=0||Math.abs(scale.x-scale.y)>1e-8||Math.abs(scale.x-scale.z)>1e-8||
+           Math.abs(p.x)+rx>=1||Math.abs(p.y)+ry>=1||Math.abs(p.z)+rz>=1)return false;
+        disc.push({part,x:p.x,y:p.y,rx,ry});
+      }
+      // Reject any side-on overlap of the projected equal-scale circular
+      // silhouettes. Then sample actual opaque/translucent obstruction rays.
+      const [d,e]=disc,aspect=camera.top/camera.right;
+      if(Math.hypot(d.x-e.x,(d.y-e.y)*aspect)<=d.rx+e.rx)return false;
+      const owns=(root,node)=>{for(let n=node;n;n=n.parent)if(n===root)return true;return false;};
+      // Same visible mesh traversal order as the full scene ray, shared only
+      // during this synchronous view check. No cross-frame geometry cache.
+      const rayTargets=[];scene.traverseVisible(o=>{if(o.isMesh&&camera.layers.test(o.layers))rayTargets.push(o);});
+      const opaque=h=>{const o=h.object,m=Array.isArray(o.material)?o.material[h.face?.materialIndex??0]:o.material;
+        for(let n=o;n;n=n.parent)if(!n.visible)return false;
+        return o.isMesh&&camera.layers.test(o.layers)&&!!m&&m.visible!==false&&m.colorWrite!==false&&(!m.transparent||m.opacity>.10);};
+      for(const {part,x,y,rx,ry} of disc)for(const [f,count] of [[0,1],[.42,8],[.72,12],[.92,12]])for(let i=0;i<count;i++){
+        const angle=i*2*Math.PI/count;
+        ray.setFromCamera(new T.Vector2(x+rx*f*Math.cos(angle),y+ry*f*Math.sin(angle)),camera);
+        const first=ray.intersectObjects(rayTargets,false).find(opaque),ferrule=part===a.bob?a.ferrule:b.ferrule;
+        // The ball's own tiny upper socket is a genuine attached part, not
+        // obstruction by another bob or laboratory structure. At the outer
+        // ring only, accept this physical join; never a hidden ball centre.
+        if(!first||!(owns(part,first.object)||f>=.92&&owns(ferrule,first.object)))return false;
+      }
+      return true;
+    }
     function render(solution,frame,s=FRONT_VIEW){
-      const prior=lastSetup;lastSetup=null;
+      const prior=lastSetup;lastSetup=null;bookmarkedPair=null;
       if(dead||lost||renderer.getContext?.()?.isContextLost?.())return false;
       if(!solution?.ok||!valid(frame?.a)||!valid(frame?.b))return false;
       const rect=canvas.getBoundingClientRect();if(rect.width<30||rect.height<30){drawn=state.ready=false;return null;}
       const angleStation=s.angleDetail===true&&s.angleStation==='A'&&solution.model?.kind==='ideal-finite-angle'?'A':'B';
       app.applyFrame(solution,frame);lens(rect,angleStation==='A'?s:{...s,angleStation:'B'});
-      scene.updateMatrixWorld(true);const before=renderer.info?.render?.frame,gl=renderer.getContext?.();renderer.render(scene,camera);
+      scene.updateMatrixWorld(true);const before=renderer.info?.render?.frame,gl=renderer.getContext?.(),
+        bookmark=s.bookmarkProbe===true&&s.angleDetail!==true?watchPairDraw(gl,rect):null;
+      try{renderer.render(scene,camera);}finally{bookmark?.restore();}
       // A computed bob position is not a newly submitted visible frame.
       // Distinguish a transient absent submission from a permanently lost stage.
       if(lost||renderer.getContext?.()?.isContextLost?.())return false;
@@ -807,6 +948,7 @@
       }
       paintedSetup(solution,frame,prior,rect,before,gl,s.angleDetail,angleStation);
       drawn=state.ready=true;state.contextLost=false;state.frameTime=frame.t;
+      if(bookmark?.complete())bookmarkedPair={solution,frame,gl,rect,seq:report.frame,eye:camera.matrixWorldInverse.clone(),projection:camera.projectionMatrix.clone()};
       return true;
     }
     function project(name){
@@ -815,16 +957,16 @@
       const p=anchors[name].localToWorld(new T.Vector3()).project(camera);
       return {x:r.left+r.width*(1+p.x)*.5,y:r.top+r.height*(1-p.y)*.5,visible:Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=1};
     }
-    const lose=e=>{e.preventDefault?.();lost=true;state.contextLost=true;state.ready=drawn=false;};
+    const lose=e=>{e.preventDefault?.();bookmarkedPair=null;lost=true;state.contextLost=true;state.ready=drawn=false;};
     const recover=()=>{lost=false;state.contextLost=false;sizeCache=null;};
     canvas.addEventListener?.('webglcontextlost',lose);canvas.addEventListener?.('webglcontextrestored',recover);
     function dispose(){
-      if(dead)return;dead=true;state.ready=drawn=false;sizeCache=null;
+      if(dead)return;bookmarkedPair=null;dead=true;state.ready=drawn=false;sizeCache=null;
       canvas.removeEventListener?.('webglcontextlost',lose);canvas.removeEventListener?.('webglcontextrestored',recover);
       disposeApp(false);
       for(const resource of tracked)resource.dispose?.();tracked.clear();renderer.dispose?.();
     }
-    return Object.freeze({render,dispose,project,openBobRelease,openLengthSlide,get stageState(){return Object.freeze({...state});}});
+    return Object.freeze({render,dispose,project,openBobRelease,openLengthSlide,bobMassTargetAt,bookmarkPairVisible,get stageState(){return Object.freeze({...state});}});
   }
   return Object.freeze({buildApparatus,createStage,FRONT_VIEW,WORLD_PER_M});
 });

@@ -408,7 +408,7 @@
    const modelRead=add('output','',drawer,'slit-hall-model-reading');modelRead.hidden=true;modelRead.setAttribute('aria-label','当前呈现模型的光学数据');modelRead.setAttribute('aria-live','polite');
    button(drawer,'slit-hall-reset','复位仪器',reset);
    const journal=add('details','',el,'slit-hall-journal');journal.className='optical-hall-drawer';const summary=add('summary','对照记录 0',journal),evidence=add('div','',journal,'slit-hall-evidence');evidence.className='optical-hall-evidence';const clearBtn=button(journal,'slit-hall-clear','清空记录',clear);
-   controlsHost.append(el);return {element:el,row,views,fullBtn,apertureBtn,readBtn,count,saveBtn,live,drawer,inputs,modelRead,journal,summary,evidence,clearBtn,profileToggle,profileBox,profileSvg};
+   controlsHost.append(el);return {element:el,row,views,fullBtn,apertureBtn,readBtn,count,saveBtn,live,drawer,fields,inputs,modelRead,journal,summary,evidence,clearBtn,profileToggle,profileBox,profileSvg};
   }
   const mm=v=>Number(v).toFixed(2).replace('-','−');
   function modelReading(solution){
@@ -425,8 +425,19 @@
    const rounded=Number(m.estimateNm.toFixed(1)),approx=Math.abs(rounded-m.estimateNm)>1e-8?'约 ':'';
    return 'Δx '+mm(m.separationMm)+' mm／'+m.inputIntervals+' 间隔 · 估读 '+approx+rounded+' nm';
   }
+  function placeApertureField(){
+   // Keep the original single parameter control usable at its actual
+   // apparatus. A blocked slit exposes the existing width instead of
+   // the double-slit gap; the original drawer owns both on return.
+   const near=visible()&&view==='aperture'?(q.filter?.percent===0?'singleWidthMm':'slitGapMm'):null;
+   for(const [key,next] of [['slitGapMm','filterPercent'],['singleWidthMm','leftMm']]){
+    const lab=ui.inputs.get(key).lab;
+    if(key===near){if(lab.parentElement!==ui.views)ui.views.insertBefore(lab,ui.readBtn);}
+    else if(lab.parentElement!==ui.fields)ui.fields.insertBefore(lab,ui.inputs.get(next).lab);
+   }
+  }
   function sync(){
-   if(!ui)return;ui.element.hidden=!visible();if(!active()){syncProfile();return;}
+   if(!ui)return;ui.element.hidden=!visible();placeApertureField();if(!active()){syncProfile();return;}
    const close=view!=='walk',screen=view==='screen';ui.row.hidden=close;ui.drawer.hidden=close;ui.journal.hidden=close;ui.element.toggleAttribute('data-near',close);
    ui.fullBtn.hidden=!close;ui.apertureBtn.hidden=close;ui.count.hidden=!screen;ui.saveBtn.hidden=!screen;ui.readBtn.textContent=screen?'对正':'读屏';ui.count.value=String(q.params.intervals);ui.count.disabled=!shown||!!held||q.filter?.percent===0;
    for(const [key,{n,lab,val}] of ui.inputs){const v=key==='filterPercent'?q.filter?.percent??100:key==='singleWidthMm'?q.diffraction?.widthMm??0:q.params[key];n.value=String(v);n.disabled=!shown||!!held||key==='intervals'&&q.filter?.percent===0;lab.hidden=key==='singleWidthMm'&&q.filter?.percent!==0;val.textContent=key==='leftMm'||key==='rightMm'?Number(v).toFixed(2)+' mm':'';}

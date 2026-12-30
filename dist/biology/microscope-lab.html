@@ -35,7 +35,7 @@
       <section class="commands" aria-label="操作显微镜">
         <div class="command coarse" id="micro-focus-main"><div class="command-head"><h2>调焦</h2><output id="micro-z-value">+76 μm</output></div>
         <div class="group" id="micro-coarse-pair" role="group" aria-label="粗调焦"><button id="micro-coarse-down" type="button" aria-label="粗调焦 减 20">粗调 −</button><button id="micro-coarse-up" type="button" aria-label="粗调焦 加 20">粗调 ＋</button></div></div>
-        <div class="command powers"><h2>换物镜</h2><div class="group" aria-label="物镜倍率">
+        <div class="command powers"><div class="command-head"><h2>换物镜</h2><button id="micro-sample-exchange" type="button" hidden title="低倍 4× 更换模拟标本">换标本</button></div><div class="group" aria-label="物镜倍率">
           <button type="button" data-micro-objective="4" aria-pressed="true">4×</button><button type="button" data-micro-objective="10" aria-pressed="false">10×</button><button type="button" data-micro-objective="40" aria-pressed="false">40×</button>
         </div></div>
         <div class="command xy"><div class="command-head"><h2>移台</h2><button id="micro-xy-reset" type="button" aria-label="标本台归中">归中</button></div>
@@ -48,7 +48,7 @@
     <details class="setup"><summary>精确调焦、照明与标注</summary><div class="setup-grid">
       <div class="command"><div class="rangerow"><label for="micro-light">照明</label><output id="micro-light-value">64%</output></div><input id="micro-light" type="range" min="0" max="100" step="1" value="64"></div>
       <div class="command" id="micro-focus-advanced"><div class="group" id="micro-fine-pair" role="group" aria-label="细调焦"><button id="micro-fine-down" type="button" aria-label="细调焦 减 2">细调 −</button><button id="micro-fine-up" type="button" aria-label="细调焦 加 2">细调 ＋</button></div><div class="rangerow"><label for="micro-z">调焦位置</label></div><input id="micro-z" type="range" min="-200" max="200" step="1" value="76"></div>
-      <div class="command view-tools"><label><input type="checkbox" id="micro-labels">看结构标注</label><button id="micro-sample-exchange" type="button" hidden title="低倍 4× 更换模拟标本">换标本</button></div>
+      <div class="command view-tools"><label><input type="checkbox" id="micro-labels">看结构标注</label></div>
     </div></details>
     <section class="journal" id="micro-journal" hidden aria-labelledby="micro-journal-title"><div class="journal-head"><h2 id="micro-journal-title">洋葱表皮·模拟对照</h2><button id="micro-clear" type="button">清空</button></div><div class="observations" id="micro-observations"></div></section>
   </section>

@@ -113,6 +113,7 @@ function drawScene(){
   stageNote.textContent=available?(isReader?'探头采样屏：同一台架，暂停点屏或自由 3D 返回。':
     (shownCamera.allowCrop&&shownCamera.zoom>1?visibleNote+' 近看隐藏状态牌，读数仍在下方；复位可恢复。':visibleNote)+
     (typeof stage.beginReader==='function'?' 暂停时点闭环读数屏（或 Enter）近看。':'')+
+    (typeof stage.beginPump==='function'&&canInspectPump()?' 点泵壳调共同供水量。':'')+
     (typeof stage.beginTarget==='function'&&solution.paramsExact.t==='0'&&!playing&&!dirty()&&$('mark').checked?' 0 秒可拖橙色尺标。':'')):
     (contextLost?'三维台架暂停，可用同一数模的水位和曲线继续。':'此浏览器没有开启 3D，可用同一数模的水位和曲线继续。');
   if(detail)stageNote.textContent='回差尺与闭环槽共用刻度。拖空白处环视，点正对尺面复位。';
@@ -162,6 +163,14 @@ function showCounts(disabled){
   $('edge').disabled=disabled||playing||atEnd();
 }
 const atEnd=()=>solution.paramsExact.t==='120';
+// This shortcut identifies an actual configured event. A sensor-only
+// lesson must not jump to a dormant disturbance time.
+function quickEvent(){
+  const p=solution.paramsExact;
+  if(p.disturbanceDepth!=='0')return {time:p.disturbanceTime,label:'看扰动时刻'};
+  if(p.sensorFaultAt!==null)return {time:p.sensorFaultAt,label:'看断线时刻'};
+  return null;
+}
 const observationKey=()=>JSON.stringify(solution.paramsExact);
 function draw(){
   // A success/duplicate receipt belongs only to the exact observation
@@ -195,6 +204,8 @@ function draw(){
   time.setAttribute('aria-valuetext',(tail.length>2?exactTime:timeLabel)+' 秒');
   $('run').textContent=playing?'暂停':end?'从头播放':'开始';
   for(const k of ['run','step','t0','time','jump-disturb','time-value','seek'])$(k).disabled=d;
+  const event=quickEvent(),eventButton=$('jump-disturb');
+  eventButton.textContent=event?.label??'未设事件';eventButton.disabled=d||!event;
   $('step').disabled=d||end;showCounts(d);
   for(const g of guesses)g.disabled=d;
   $('check').disabled=d||!prediction;$('check').textContent=checked?'收起核对':'核对当前对照';
@@ -202,6 +213,7 @@ function draw(){
   $('clear').disabled=d||!notes.length;$('save').disabled=d;
   if(typeof notebook.render==='function')notebook.render($('evidence'),{solution,series:basis,prediction,checked:checked&&!d});
   else E.render($('evidence'),{solution,series:basis,prediction,checked:checked&&!d,records:notes});
+  describeChart();
 }
 function refreshTime(t,state){
   playing=state.running;
@@ -213,7 +225,7 @@ function refreshTime(t,state){
 // here could advance the controller and replace the very snapshot being drawn.
 clock=Q.create({onTime:refreshTime,onStatus:state=>{playing=state.running;draw();}});
 function jump(raw){
-  finishTarget(false);
+  cancelChartTap();finishTarget(false);
   if(dirty())return false;
   const q=C.solve({...activeConfig(),t:String(raw)});
   if(!q.ok)return false;
@@ -222,8 +234,112 @@ function jump(raw){
   try{clock.seek(q.t);solution=q;}finally{seekSnapshot=null;}
   draw();return true;
 }
+// The existing numerical timeline remains the only source of time. On this
+// independent page, a tap inside the *presented plot* is a second shortcut
+// to the same jump(). It cannot write an observation, alter a trial, or grant
+// 3D measurement authority. Do not consume a pointer used for page scrolling.
+let chartTap=null;
+const chartSelector='[data-water-evidence-plot="true"]';
+const currentChart=()=>$('evidence').querySelector(chartSelector);
+function cancelChartTap(){chartTap=null;}
+function canSeekChart(){return typeof window.PointerEvent==='function'&&!dirty()&&!pageAway&&!document.hidden&&!targetDrag&&!readerPress&&!adjuster?.busy&&!orbit?.hasActiveContacts?.();}
+function describeChart(){
+  const plot=currentChart();if(!plot)return;
+  const enabled=canSeekChart()&&typeof plot.getScreenCTM==='function',
+    suffix=' 点选绘图区可跳至对应时刻；键盘仍用上方时间滑条。';
+  const label=plot.getAttribute('aria-label')||'';
+  if(plot.getAttribute('data-water-chart-seek')!==String(enabled)){
+    plot.setAttribute('data-water-chart-seek',String(enabled));
+    plot.setAttribute('aria-label',label.replace(suffix,'')+(enabled?suffix:''));
+    if(enabled)plot.style.cursor='crosshair';else plot.style.cursor='';
+  }
+  const axis=[...plot.querySelectorAll('text')].find(o=>o.textContent==='时间（s）'||o.textContent==='点图选时（s）');
+  const title=enabled?'点图选时（s）':'时间（s）';
+  if(axis&&axis.textContent!==title)axis.textContent=title;
+}
+function chartPoint(plot,x,y){
+  if(!plot||!Number.isFinite(x)||!Number.isFinite(y)||!$('evidence').contains(plot)||
+     plot.getAttribute('data-water-time-domain')!=='0 120'||plot.getAttribute('data-water-height-domain')!=='0 80')return null;
+  let rect,m;try{rect=plot.getBoundingClientRect();m=plot.getScreenCTM?.();}catch(_){return null;}
+  if(!m||m.is2D===false||!rect||![rect.left,rect.top,rect.width,rect.height,m.a,m.b,m.c,m.d,m.e,m.f].every(Number.isFinite)||
+     rect.width<30||rect.height<30||x<rect.left||x>rect.right||y<rect.top||y>rect.bottom)return null;
+  const det=m.a*m.d-m.b*m.c;if(Math.abs(det)<1e-9)return null;
+  const dx=x-m.e,dy=y-m.f,u=(m.d*dx-m.c*dy)/det,v=(m.a*dy-m.b*dx)/det;
+  const keys=['data-water-x-origin','data-water-x-unit','data-water-y-origin','data-water-y-unit'];
+  const rawAxes=keys.map(k=>plot.getAttribute(k));
+  if(rawAxes.some(s=>s===null||s===''))return null;
+  const [left,step,bottom,unit]=rawAxes.map(Number);
+  if(![left,step,bottom,unit].every(Number.isFinite)||step<=0||unit<=0)return null;
+  const right=left+step*120,top=bottom-unit*80,slack=1e-7;
+  if(!Number.isFinite(u+v)||u<left-slack||u>right+slack||v<top-slack||v>bottom+slack)return null;
+  let seconds=String(Math.max(0,Math.min(1200,Math.round((u-left)*10/step)))/10);
+  // At the visible orange event line use its existing exact decimal, not
+  // a tenth-second rounding that might land before the actual withdrawal.
+  const event=plot.querySelector('[data-water-disturbance-time]'),
+    eventX=Number(event?.getAttribute('x1')),eventTime=event?.getAttribute('data-water-disturbance-time'),
+    across=Math.abs(det)/Math.hypot(m.c,m.d);
+  // The two exact plot edges remain the ordinary start/end even if an
+  // interior decimal event projects within the same subpixel. Its original
+  // exact-event button still applies that otherwise indistinguishable instant.
+  const edge=Math.abs(u-left)<=slack?'0':Math.abs(u-right)<=slack?'120':null;
+  if(event&&Number.isFinite(eventX)&&Number.isFinite(across)&&
+     eventTime===solution.paramsExact.disturbanceTime&&(!edge||eventTime===edge)&&Math.abs(u-eventX)*across<=2)seconds=eventTime;
+  return {seconds,frame:[rect.left,rect.top,rect.width,rect.height,m.a,m.b,m.c,m.d,m.e,m.f,left,step,bottom,unit]};
+}
+const chartConfig=()=>JSON.stringify(activeConfig());
+const sameChart=(a,b)=>a.length===b.length&&a.every((n,i)=>Math.abs(n-b[i])<1e-4);
+const chartOwned=(d,e)=>e&&e.pointerId===d.id&&e.pointerType===d.type&&e.isPrimary===true&&
+  [e.clientX,e.clientY,e.timeStamp].every(Number.isFinite)&&e.timeStamp>=d.stamp;
+const nearContact=(d,e)=>Math.hypot(e.clientX-d.x,e.clientY-d.y)<=d.slop;
+document.addEventListener('pointerdown',e=>{
+  if(chartTap){cancelChartTap();return;} // another contact never inherits this tap
+  if(!canSeekChart()||e.button!==0||e.buttons!==1||e.isPrimary!==true||
+     !['mouse','touch','pen'].includes(e.pointerType)||!Number.isFinite(e.pointerId)||!Number.isFinite(e.timeStamp))return;
+  const plot=currentChart();if(!plot||e.target?.closest?.(chartSelector)!==plot)return;
+  const p=chartPoint(plot,e.clientX,e.clientY);
+  if(!p)return;
+  chartTap={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,x:e.clientX,y:e.clientY,
+    slop:e.pointerType==='touch'?7:4,config:chartConfig(),panel:plot.parentElement,frame:p.frame};
+},true);
+document.addEventListener('pointermove',e=>{
+  const d=chartTap;if(!d||e.pointerId!==d.id)return;
+  if(Number.isFinite(e.timeStamp)&&e.timeStamp<d.stamp)return; // stale sample from another contact
+  let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){cancelChartTap();return;}
+  if(!Array.isArray(samples)){cancelChartTap();return;}
+  let previous=d.stamp;
+  for(const p of [...samples,e]){
+    if(!chartOwned(d,p)||p.timeStamp<previous||p.timeStamp>e.timeStamp||p.buttons!==1||
+       (p.button!==-1&&p.button!==0)||!nearContact(d,p)){cancelChartTap();return;}
+    previous=p.timeStamp;
+  }
+  d.stamp=e.timeStamp;
+},true);
+document.addEventListener('pointerup',e=>{
+  const d=chartTap;if(!d||e.pointerId!==d.id)return;
+  if(Number.isFinite(e.timeStamp)&&e.timeStamp<d.stamp)return;
+  cancelChartTap();
+  let terminal;try{terminal=e.getCoalescedEvents?.()??[];}catch(_){return;}
+  if(!Array.isArray(terminal)||terminal.length)return;
+  if(!chartOwned(d,e)||e.button!==0||e.buttons!==0||!nearContact(d,e)||!canSeekChart()||
+     d.config!==chartConfig())return;
+  // The SVG may have been refreshed while playing; the stable plot slot,
+  // exact trial, screen transform and actual plotted axes must still match.
+  const plot=currentChart();if(!plot||plot.parentElement!==d.panel||e.target?.closest?.(chartSelector)!==plot)return;
+  const p=chartPoint(plot,e.clientX,e.clientY);
+  if(p&&sameChart(p.frame,d.frame))jump(p.seconds);
+},true);
+for(const k of ['pointercancel','lostpointercapture'])document.addEventListener(k,e=>{
+  const d=chartTap;if(d&&e.pointerId===d.id&&(!Number.isFinite(e.timeStamp)||e.timeStamp>=d.stamp))cancelChartTap();
+},true);
+// A graph tap legitimately moves focus off a previously focused button or
+// input after pointerdown. Element blur is non-bubbling but reaches a
+// capturing window listener. Only a real window blur cancels this tap.
+window.addEventListener?.('blur',cancelChartTap,{passive:true});
+for(const k of ['pagehide','scroll','resize'])window.addEventListener?.(k,cancelChartTap,{capture:true,passive:true});
+for(const k of ['keydown','visibilitychange','fullscreenchange'])document.addEventListener(k,cancelChartTap,true);
+
 function updateDraft(){
-  finishTarget(false);
+  cancelChartTap();finishTarget(false);
   const changed=dirty();
   if(changed)clock.suspend();
   syncFault();cancelError();
@@ -234,7 +350,7 @@ function updateDraft(){
 for(const n of Object.values(fields))n.addEventListener('input',updateDraft);
 $('fault-enabled').addEventListener('change',updateDraft);
 function applyForm(){
-  cancelError();
+  cancelChartTap();cancelError();
   const raw=rawInputs(),next=C.solve({...raw,t:0});
   if(!next.ok){
     const fld=fields[next.field];if(fld){const d=fld.closest('details');if(d)d.open=true;fld.setAttribute('aria-invalid','true');fld.focus();}
@@ -246,11 +362,11 @@ function applyForm(){
 }
 $('form').addEventListener('submit',ev=>{ev.preventDefault();finishTarget(false);applyForm();});
 $('reset').addEventListener('click',()=>{
-  finishTarget(false);clock.pause();solution=C.solve();basis=C.series();syncFields();cancelError();clearPrediction();clock.reset();draw();
+  cancelChartTap();finishTarget(false);clock.pause();solution=C.solve();basis=C.series();syncFields();cancelError();clearPrediction();clock.reset();draw();
   $('param-status').textContent='已恢复示例；主动保存的旧记录没有删除。';
 });
 $('run').addEventListener('click',()=>{
-  finishTarget(false);if(dirty()||pageAway||document.hidden)return;
+  cancelChartTap();finishTarget(false);if(dirty()||pageAway||document.hidden)return;
   // The teacher is pausing the last displayed observation, not seeking.
   // Don't cross an unseen draw-off, fault or sampling event on the click.
   if(playing){clock.suspend();return;}
@@ -261,7 +377,7 @@ $('run').addEventListener('click',()=>{
   clock.start();
 });
 $('time').addEventListener('input',e=>jump(e.currentTarget.value));
-$('jump-disturb').addEventListener('click',()=>jump(solution.paramsExact.disturbanceTime));
+$('jump-disturb').addEventListener('click',()=>{const event=quickEvent();if(event)jump(event.time);});
 function manualSeek(){
   if(dirty())return;
   const field=$('time-value');
@@ -278,7 +394,7 @@ $('step').addEventListener('click',()=>{
   const [whole,tail]=solution.paramsExact.t.split('.'),next=BigInt(whole)+1n;
   jump(next>=120n?'120':String(next)+(tail?'.'+tail:''));
 });
-$('t0').addEventListener('click',()=>{finishTarget(false);if(!dirty())clock.reset();});
+$('t0').addEventListener('click',()=>{cancelChartTap();finishTarget(false);if(!dirty())clock.reset();});
 $('speed').addEventListener('change',e=>clock.setSpeed(+e.currentTarget.value));
 for(const g of guesses)g.addEventListener('change',e=>{if(!dirty()){prediction=e.currentTarget.value;checked=false;draw();}});
 $('check').addEventListener('click',()=>{if(!dirty()&&prediction){checked=!checked;draw();}});
@@ -289,7 +405,7 @@ $('save').addEventListener('click',()=>{
 });
 $('clear').addEventListener('click',()=>{finishTarget(false);if(!dirty()){notebook.clear(solution);evidenceReceipt=null;$('evidence-status').textContent='已清除这组设置的记录。';draw();}});
 function switchView(next){
-  adjuster?.cancel(false);finishReader(false);finishTarget(false);if(!sceneReady())return;
+  cancelChartTap();adjuster?.cancel(false);finishReader(false);finishTarget(false);if(!sceneReady())return;
   orbit?.cancel();view=next;drawScene();
 }
 $('orbit').addEventListener('click',()=>switchView('orbit'));
@@ -327,6 +443,29 @@ const staleTarget=e=>targetDrag?.id===e.pointerId&&((e.pointerType&&e.pointerTyp
 // click leases the exact last submitted native scene and stays distinct
 // from ruler dragging or the existing free-orbit gesture.
 function canInspectReader(){return view!=='band'&&sceneReady()&&!nativePending&&!pageAway&&!document.hidden&&!playing&&!dirty()&&!targetDrag;}
+function canInspectPump(){return view!=='sample'&&canInspectReader()&&typeof stage.beginPump==='function';}
+function pumpPoint(p){const css=window.getComputedStyle?.(canvas);return !canvas.hidden&&css?.display!=='none'&&css?.visibility!=='hidden'&&css?.visibility!=='collapse'&&css?.opacity!=='0'&&Number.isFinite(p.clientX)&&Number.isFinite(p.clientY)&&document.elementFromPoint?.(p.clientX,p.clientY)===canvas&&document.hasFocus?.()!==false;}
+const plainPump=p=>!p.altKey&&!p.ctrlKey&&!p.metaKey&&!p.shiftKey&&p.isPrimary===true;
+function pumpPacket(d,p,up=false){
+  if(!canInspectPump()||solution!==d.base||!d.lease.valid()||!canvas.hasPointerCapture?.(d.id)||!Number.isFinite(p.timeStamp)||p.timeStamp<d.stamp)return false;
+  const valid=(s,end=false)=>s.pointerId===d.id&&s.pointerType===d.type&&plainPump(s)&&pumpPoint(s)&&
+    s.buttons===(end?0:1)&&(end?s.button===0:s.button===0||s.button===-1)&&
+    Math.hypot(s.clientX-d.x,s.clientY-d.y)<(d.type==='touch'?5:3);
+  let t=d.stamp;
+  try{
+    const path=p.getCoalescedEvents?.()||[];if(!Array.isArray(path)||!valid(p,up))return false;
+    for(const [i,s] of path.entries()){
+      const terminal=up&&i===path.length-1&&s.timeStamp===p.timeStamp&&s.clientX===p.clientX&&s.clientY===p.clientY&&s.buttons===0;
+      if(!valid(s,terminal)||!Number.isFinite(s.timeStamp)||s.timeStamp<t||s.timeStamp>p.timeStamp)return false;t=s.timeStamp;
+    }
+    d.stamp=p.timeStamp;return true;
+  }catch(_){return false;}
+}
+function openPumpSetting(){
+  const f=fields.flow,d=f.closest('details');if(d)d.open=true;
+  f.focus({preventScroll:true});f.scrollIntoView?.({block:'nearest'});f.select?.();
+  $('param-status').textContent='两槽共用泵供水量；修改后应用参数，从 0 秒开始。';
+}
 function toggleReader(){
   finishTarget(false);orbit?.cancel();
   if(view==='sample')view=readerBackView;else{readerBackView=view;view='sample';}
@@ -334,24 +473,32 @@ function toggleReader(){
 }
 function finishReader(commit,evt){
   const d=readerPress;if(!d)return;readerPress=null;
-  const go=commit&&!d.cancelled&&evt&&canInspectReader()&&solution===d.base&&d.lease.valid()&&d.lease.hit(evt.clientX,evt.clientY);
-  try{if(canvas.hasPointerCapture?.(d.id))canvas.releasePointerCapture(d.id);}catch(_){}
-  if(go)toggleReader();
+  const go=commit&&!d.cancelled&&evt&&(d.action==='pump'?canInspectPump():canInspectReader())&&solution===d.base&&d.lease.valid()&&d.lease.hit(evt.clientX,evt.clientY);
+  const sharedOrbit=d.action==='pump'&&orbit?.hasActiveContacts?.();
+  // A canceled pump tap leaves an ordinary orbit or pinch contact to its original owner.
+  if(sharedOrbit&&go)orbit.cancel();else if(!sharedOrbit)try{if(canvas.hasPointerCapture?.(d.id))canvas.releasePointerCapture(d.id);}catch(_){}
+  if(go){if(d.action==='pump')openPumpSetting();else toggleReader();}
 }
 const staleReader=e=>readerPress?.id===e.pointerId&&((e.pointerType&&e.pointerType!==readerPress.type)||
   Number.isFinite(e.timeStamp)&&Number.isFinite(readerPress.stamp)&&e.timeStamp<readerPress.stamp);
 canvas.addEventListener('pointerdown',e=>{
-  if(readerPress){if(e.pointerId!==readerPress.id){readerPress.cancelled=true;e.stopImmediatePropagation?.();e.preventDefault();}return;}
+  if(readerPress){if(e.pointerId!==readerPress.id){if(readerPress.action==='pump'){finishReader(false);return;}readerPress.cancelled=true;e.stopImmediatePropagation?.();e.preventDefault();}return;}
   if(!canInspectReader()||typeof stage.beginReader!=='function'||e.button!==0||e.isPrimary===false||
      Number.isFinite(e.buttons)&&e.buttons!==1||e.ctrlKey||e.altKey||e.metaKey)return;
-  const lease=stage.beginReader(e.clientX,e.clientY,solution);if(!lease)return;
-  orbit?.cancel();
+  let lease=stage.beginReader(e.clientX,e.clientY,solution),action='reader';
+  if(!lease&&canInspectPump()&&!orbit?.hasActiveContacts?.()&&plainPump(e)&&pumpPoint(e)&&Number.isFinite(e.timeStamp)&&e.buttons===1&&['mouse','pen','touch'].includes(e.pointerType)){
+    lease=stage.beginPump(e.clientX,e.clientY,solution);action='pump';
+  }
+  if(!lease)return;
+  if(action!=='pump')orbit?.cancel();
   try{canvas.setPointerCapture(e.pointerId);if(!canvas.hasPointerCapture?.(e.pointerId))return;}catch(_){return;}
-  readerPress={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,base:solution,lease,x:e.clientX,y:e.clientY,cancelled:false};
+  readerPress={id:e.pointerId,type:e.pointerType,stamp:e.timeStamp,base:solution,lease,action,x:e.clientX,y:e.clientY,cancelled:false};
   canvas.focus?.({preventScroll:true});e.preventDefault();
 });
 canvas.addEventListener('pointermove',e=>{
-  const d=readerPress;if(!d||d.id!==e.pointerId||staleReader(e))return;
+  const d=readerPress;if(!d||d.id!==e.pointerId)return;
+  if(d.action==='pump'){if(!pumpPacket(d,e))d.cancelled=true;e.preventDefault();return;}
+  if(staleReader(e))return;
   const invalid=s=>s.isPrimary===false||Number.isFinite(s.buttons)&&s.buttons!==1||Number.isFinite(s.button)&&s.button>0||
     Math.hypot(s.clientX-d.x,s.clientY-d.y)>(d.type==='touch'?6:4);
   const owned=s=>s.pointerId===d.id&&s.pointerType===d.type&&Number.isFinite(s.timeStamp)&&
@@ -361,7 +508,9 @@ canvas.addEventListener('pointermove',e=>{
   e.preventDefault();
 });
 canvas.addEventListener('pointerup',e=>{
-  const d=readerPress;if(!d||d.id!==e.pointerId||staleReader(e))return;
+  const d=readerPress;if(!d||d.id!==e.pointerId)return;
+  if(d.action==='pump'){finishReader(pumpPacket(d,e,true),e);e.preventDefault();return;}
+  if(staleReader(e))return;
   const close=Math.hypot(e.clientX-d.x,e.clientY-d.y)<=(d.type==='touch'?6:4);
   finishReader(close&&e.button===0&&(!Number.isFinite(e.buttons)||e.buttons===0),e);e.preventDefault();
 });
@@ -376,7 +525,11 @@ canvas.addEventListener('keydown',e=>{
     toggleReader();e.preventDefault();
   }
 });
+canvas.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&!e.buttons&&!readerPress&&!targetDrag&&!orbit?.hasActiveContacts?.()){canvas.style.cursor=canInspectPump()&&pumpPoint(e)&&stage.beginPump(e.clientX,e.clientY,solution)?'pointer':'';} });
+canvas.addEventListener('pointerleave',()=>{canvas.style.cursor='';});
 window.addEventListener?.('blur',()=>finishReader(false));
+window.addEventListener?.('pointerdown',e=>{if(readerPress?.action==='pump'&&readerPress.id!==e.pointerId&&e.target!==canvas)finishReader(false);},true);
+for(const event of ['resize','scroll'])window.addEventListener?.(event,()=>{if(readerPress?.action==='pump')finishReader(false);},true);
 canvas.addEventListener('pointerdown',e=>{
   if(readerPress)return;
   if(targetDrag){if(e.pointerId!==targetDrag.id){finishTarget(false);e.stopImmediatePropagation?.();e.preventDefault();}return;}
@@ -482,7 +635,7 @@ $('edge')?.addEventListener('click',()=>{
 if(O&&stage)orbit=O.mount(canvas,{
   getCamera:()=>view==='band'?bandCamera:camera,
   onCamera:c=>{if(view==='band')bandCamera=c;else camera=c;drawScene()},
-  enabled:()=>sceneReady()&&!nativePending&&!pageAway&&(view==='orbit'||view==='band')&&!targetDrag&&!readerPress&&!adjuster?.busy
+  enabled:()=>sceneReady()&&!nativePending&&!pageAway&&(view==='orbit'||view==='band')&&!targetDrag&&(!readerPress||readerPress.action==='pump')&&!adjuster?.busy
 });
 function suspendObservation(){
   finishReader(false);

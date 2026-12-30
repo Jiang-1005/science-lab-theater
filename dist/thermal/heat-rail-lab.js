@@ -10,7 +10,7 @@
   const inputs=[['material-a','materialA','change'],['material-b','materialB','change'],['dist-a','distA','input'],['dist-b','distB','input'],['bath','bathC','input'],['start-temp','startC','input']];
   let q=C.solve(C.DEFAULTS),frame=C.sample(q,0),time=0,running=false,rate=10,last=null,next=null;
   let camera={...front},view='front',stage=null,retained=null,shown=false,drag=null,pageAway=false;
-  let retryAt=0,retried=false,retryFrame=null,probeFocus=null,clockFocus=null,clockTap=null;
+  let retryAt=0,retried=false,retryFrame=null,probeFocus=null,clockFocus=null,clockTap=null,railArrival=null;
   const set=(el,v)=>{const s=String(v??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,v)=>{const s=String(v??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
   const ease=(n,d=1)=>Number(n.toFixed(d));
@@ -23,10 +23,16 @@
       measurable()&&(stage?shown&&!!stage.presentedRect():!diagram.hidden);
   }
   function mark(sample){observed={q,frame:sample,surface:stage||diagram};return true;}
+  function swapKind(){
+    return q.params.materialA!==q.params.materialB?'material':
+      !q.sameDistance&&q.params.distA!==q.params.distB?'distance':null;
+  }
   function swapLabels(ready){
-    const same=q.params.materialA===q.params.materialB;
-    e.swap.disabled=!ready||same||running;
-    set(e['swap-label'],running?'暂停后互换':same?'试样相同':'互换试样');
+    const same=q.params.materialA===q.params.materialB,kind=swapKind();
+    e.swap.disabled=!ready||!kind||running;
+    set(e['swap-label'],running?'暂停后互换':kind==='material'?'互换试样':kind==='distance'?'互换测距':'试样相同');
+    const tip=kind==='distance'?'仅互换两处探头测距，保留两轨材料与温度条件，从初温重来':'只互换材料，保留两处测距，从初温重来';
+    if(e.swap.title!==tip)e.swap.title=tip;
     const move=drag?.exchange;
     set(e['plate-guide'],running?'暂停后可换材':same?'点任一材料牌换材':move?.target?'松开互换 · 测距不变':
       move?.moving?'拖到 '+move.to+' 牌 · 移开取消':'点牌换材 · 拖到另一块牌互换');
@@ -207,7 +213,7 @@
     const active=clockFocus?.kind==='material',show=shown&&info?.materialFocusAvailable===true&&!probeFocus&&(!clockFocus||active);
     if(probeFocus||clockFocus&&!active)e.angles.open=true;
     if(b.hidden===show)b.hidden=!show;if(b.disabled===show)b.disabled=!show;set(b,active?'返回全景':'近看换材');
-    const pressed=String(active),label=active?'返回全景':'近看换材，查看两轨材料牌';
+    const pressed=String(active),label=active?'返回全景':show&&!running?'近看换材，查看两轨材料牌；也可短点裸露金属轨':'近看换材，查看两轨材料牌';
     if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
     if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);
     attr(viewport,'materialFocus',active);
@@ -225,7 +231,7 @@
   }
   function dropProbeFocus(){if(!probeFocus)return false;probeFocus=null;attr(viewport,'probeFocus',false);return true;}
   function dropClockFocus(){
-    clockTap=null;
+    clockTap=null;railArrival=null;
     if(!clockFocus)return false;
     clockFocus=null;attr(viewport,'clockFocus',false);attr(viewport,'materialFocus',false);set(e['view-front'],'回正');return true;
   }
@@ -356,7 +362,35 @@
     if(keyboard)e.swap.focus({preventScroll:true});
     if(presented())set(note,'已互换，A '+sel(materialB)+'、B '+sel(materialA)+'。'+readNote(false,false));
   }
-  e.swap.addEventListener('click',swapMaterials);
+  function swapDistances(){
+    if(drag||running||!presented()||swapKind()!=='distance')return;
+    const exact=q.paramsExact,next=C.solve({...exact,distA:exact.distB,distB:exact.distA});
+    if(!next?.ok)return;
+    if(probeFocus&&!stage?.focusUsable?.(probeFocus,next))dropProbeFocus();
+    const keyboard=document.activeElement===e.swap;
+    change(next);
+    if(keyboard)e.swap.focus({preventScroll:true});
+    if(presented())set(note,'已互换两处测距，保留试样。'+readNote(false,false));
+  }
+  // A held old material button must not execute the new distance action,
+  // nor a held distance button select material after the conditions change.
+  let swapPress=null,swapKey=null;
+  e.swap.addEventListener('pointerdown',p=>{swapPress={q,kind:swapKind(),id:p.pointerId,valid:p.button===0&&p.isPrimary===true&&!e.swap.disabled,ended:false};});
+  e.swap.addEventListener('pointerup',p=>{if(swapPress)swapPress.ended=swapPress.id===p.pointerId&&p.button===0&&p.isPrimary===true;});
+  e.swap.addEventListener('keydown',p=>{if(p.key==='Enter'||p.key===' ')swapKey={q,kind:swapKind(),valid:!p.repeat&&!e.swap.disabled};});
+  e.swap.addEventListener('keyup',p=>{if(p.key==='Enter'||p.key===' '){const old=swapKey;setTimeout(()=>{if(swapKey===old)swapKey=null;},0);}});
+  const retireSwap=()=>{if(swapPress)swapPress.valid=false;if(swapKey)swapKey.valid=false;};
+  e.swap.addEventListener('pointercancel',retireSwap);e.swap.addEventListener('blur',retireSwap);
+  globalThis.addEventListener?.('blur',retireSwap);globalThis.addEventListener?.('pagehide',retireSwap);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)retireSwap();});
+  e.swap.addEventListener('click',event=>{
+    const press=swapPress,key=swapKey,kind=swapKind();swapPress=swapKey=null;
+    if(!kind||e.swap.disabled)return;
+    if(event.detail>0&&press&&(!press.valid||!press.ended||press.kind!==kind||press.q!==q))return;
+    if(event.detail>0&&kind==='distance'&&!press)return;
+    if(event.detail===0&&key&&(!key.valid||key.kind!==kind||key.q!==q))return;
+    if(kind==='distance')swapDistances();else swapMaterials();
+  });
   function toggleRun(){
     clockTap=null;
     if(pageAway)return;
@@ -414,13 +448,21 @@
     return [r.left,r.top,r.width,r.height];
   };
   canvas.addEventListener('pointerdown',p=>{
-    if((drag?.clock||drag?.probe||drag?.clockFace||drag?.bath)&&drag.id!==p.pointerId){clockTap=null;endDrag();return;}
+    if((drag?.clock||drag?.probe||drag?.clockFace||drag?.bath||drag?.railFocus)&&drag.id!==p.pointerId){clockTap=null;endDrag();return;}
     if(drag||!p.isPrimary||p.button!==0)return;
     const box=inputBox();
     // If the box collapsed and recovered before observation, refresh it; this
     // press still belongs to an unconfirmed image, not a new probe grab.
     if(!box){if(stage&&measurable())render();return;}
     const hit=stage.pickControls?stage.pickControls(p.clientX,p.clientY):{probe:stage.grabProbe(p.clientX,p.clientY),back:null};
+    // Do not let the second press of a same-position double tap, after
+    // the new lens has moved, turn an unrelated coupon into a material edit.
+    const arrival=railArrival;
+    if(arrival&&arrival.stage===stage&&arrival.model===q&&arrival.focus===clockFocus&&
+       p.isTrusted===true&&p.pointerType===arrival.kind&&Number.isFinite(p.timeStamp)&&
+       p.timeStamp>=arrival.time&&p.timeStamp-arrival.time<=380&&
+       Math.hypot(p.clientX-arrival.x,p.clientY-arrival.y)<8)return;
+    railArrival=null;
     drag={id:p.pointerId,x:p.clientX,y:p.clientY,moved:false,box,...hit};
     const face=!probeFocus&&!hit.clock&&!hit.lap&&!hit.material&&!hit.probe&&!hit.back&&!hit.bath&&
       p.isPrimary===true&&p.buttons===1&&Number.isFinite(p.pointerId)&&Number.isFinite(p.timeStamp)&&
@@ -428,6 +470,10 @@
       stage.clockFaceAt?.(p.clientX,p.clientY);
     if(face)drag.clockFace={receipt:face,kind:p.pointerType,time:p.timeStamp,pointer:p.pointerId,stage,model:q};
     else clockTap=null;
+    if(hit.railTap&&!probeFocus&&!clockFocus&&!running&&p.isTrusted===true&&p.isPrimary===true&&p.buttons===1&&
+       Number.isFinite(p.pointerId)&&Number.isFinite(p.timeStamp)&&['mouse','touch','pen'].includes(p.pointerType)&&
+       !p.ctrlKey&&!p.metaKey&&!p.altKey&&!p.shiftKey&&document.elementFromPoint(p.clientX,p.clientY)===canvas)
+      drag.railFocus={receipt:hit.railTap,kind:p.pointerType,time:p.timeStamp,start:p.timeStamp,stage,model:q};
     if(hit.focus){drag.focusModel=q;if(p.ctrlKey||p.metaKey||p.altKey||p.shiftKey)drag.focus=null;}
     if(hit.clock||hit.lap||hit.material){
       if(hit.material&&(running||p.ctrlKey||p.metaKey||p.altKey||p.shiftKey)){endDrag();return;}
@@ -450,8 +496,8 @@
       const b=hit.bath;
       drag.bath={...b,previous:b.first,setting:q.params.bathC,model:q,owner:{kind:p.pointerType,time:p.timeStamp},lease:time===0&&!running?b.dial.start():null};
     }
-    try{canvas.setPointerCapture(p.pointerId);}catch(_){if(drag?.clock||drag?.probe||drag?.bath||drag?.clockFace){clockTap=null;endDrag();}}
-    if(drag?.clock&&canvas.hasPointerCapture&&!canvas.hasPointerCapture(p.pointerId)||(drag?.probe||drag?.bath||drag?.clockFace)&&!canvas.hasPointerCapture?.(p.pointerId)){clockTap=null;endDrag();}
+    try{canvas.setPointerCapture(p.pointerId);}catch(_){if(drag?.clock||drag?.probe||drag?.bath||drag?.clockFace||drag?.railFocus){clockTap=null;endDrag();}}
+    if(drag?.clock&&canvas.hasPointerCapture&&!canvas.hasPointerCapture(p.pointerId)||(drag?.probe||drag?.bath||drag?.clockFace||drag?.railFocus)&&!canvas.hasPointerCapture?.(p.pointerId)){clockTap=null;endDrag();}
   });
   function probePacket(p,owner){
     if(!owner||!canvas.hasPointerCapture?.(p.pointerId))return null;
@@ -478,6 +524,15 @@
     }
     return {history,complete};
   }
+  // A short rail touch is only a camera invitation. Any sweep, foreign
+  // packet, change of experiment or focus loses that invitation; the
+  // existing ordinary rail/empty-space drag can still orbit the scene.
+  function railTapPacket(p,f){
+    const packet=probePacket(p,f),swept=e=>e.shiftKey||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=4;
+    return !!packet?.complete&&p.isTrusted===true&&!running&&!clockFocus&&!probeFocus&&
+      !pageAway&&!document.hidden&&f.stage===stage&&f.model===q&&p.timeStamp-f.start<450&&
+      !swept(p)&&!packet.history.some(swept);
+  }
   function moveCoupon(p){
     const c=drag.clock,s=drag.exchange;
     const packet=probePacket(p,c);
@@ -503,8 +558,12 @@
     const box=inputBox();
     if(!box||box.some((v,i)=>v!==drag.box[i])){clockTap=null;endDrag();return;}
     const x=p.clientX-drag.x,y=p.clientY-drag.y,probe=drag.probe;
-    if(!Number.isFinite(x+y)){if(drag.bath||probe||drag.exchange)endDrag();return;}
+    if(!Number.isFinite(x+y)){if(drag.bath||probe||drag.exchange||drag.railFocus)endDrag();return;}
     if(drag.exchange&&moveCoupon(p))return;
+    if(drag.railFocus){
+      if(!railTapPacket(p,drag.railFocus))drag.railFocus=null;
+      else drag.railFocus.time=p.timeStamp;
+    }
     const packet=probe?probePacket(p,drag.probeLease):null,probeHistory=packet?.history;
     let probeValue=null,probeIntent=false;
     if(probe){
@@ -622,12 +681,21 @@
     if(drag?.exchange&&ev.key==='Escape'&&!ev.isComposing&&!ev.defaultPrevented){ev.preventDefault();endDrag();}
   },true);
   document.addEventListener('pointerdown',ev=>{
-    if(drag?.exchange&&ev.target!==canvas&&ev.pointerId!==drag.id)endDrag();
+    if((drag?.exchange||drag?.railFocus)&&ev.target!==canvas&&ev.pointerId!==drag.id)endDrag();
   },true);
-  canvas.addEventListener('blur',()=>{clockTap=null;endDrag();});
-  globalThis.addEventListener?.('blur',()=>{clockTap=null;if(drag?.probe||drag?.bath||drag?.clock?.lap||drag?.clock?.material||drag?.clockFace)endDrag();});
+  canvas.addEventListener('blur',()=>{clockTap=null;railArrival=null;endDrag();});
+  globalThis.addEventListener?.('blur',()=>{clockTap=null;railArrival=null;if(drag?.probe||drag?.bath||drag?.clock?.lap||drag?.clock?.material||drag?.clockFace||drag?.railFocus)endDrag();});
   for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,p=>{
     if(drag?.id!==p.pointerId)return;
+    if(drag.railFocus){
+      const f=drag.railFocus,box=inputBox();
+      const valid=name==='pointerup'&&box&&box.every((v,i)=>v===drag.box[i])&&railTapPacket(p,f)&&
+        document.elementFromPoint(p.clientX,p.clientY)===canvas&&stage.verifyRailTap?.(f.receipt,p.clientX,p.clientY);
+      endDrag();if(valid){
+        toggleMaterialFocus();
+        if(clockFocus?.kind==='material')railArrival={stage,model:q,focus:clockFocus,kind:p.pointerType,time:p.timeStamp,x:p.clientX,y:p.clientY};
+      }return;
+    }
     if(drag.clockFace){
       const f=drag.clockFace;
       if(Number.isFinite(p.timeStamp)&&p.timeStamp<f.time||p.pointerType&&p.pointerType!==f.kind)return;
@@ -686,7 +754,7 @@
   });
   canvas.addEventListener('keydown',ev=>{
     if(ev.defaultPrevented||ev.isComposing||ev.altKey||ev.ctrlKey||ev.metaKey)return;
-    if(ev.key==='Escape'&&(drag?.clock||drag?.bath?.lease||drag?.clockFace)){clockTap=null;ev.preventDefault();endDrag();return;}
+    if(ev.key==='Escape'&&(drag?.clock||drag?.bath?.lease||drag?.clockFace||drag?.railFocus)){clockTap=null;ev.preventDefault();endDrag();return;}
     if((ev.key==='Escape'||ev.key==='Home')&&clockFocus){ev.preventDefault();closeClockFocus();return;}
     if(ev.key==='Escape'&&probeFocus){ev.preventDefault();endDrag();dropProbeFocus();render();e['view-probes']?.focus?.({preventScroll:true});return;}
     if(['A','B'].includes(ev.key?.toUpperCase())&&focusOne(ev.key.toUpperCase())){ev.preventDefault();return;}

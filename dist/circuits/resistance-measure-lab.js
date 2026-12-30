@@ -222,7 +222,7 @@
   // A tray tap can only install a real spare or dismiss the tray. Never let
   // the same release reach a terminal or the power rocker behind it.
   const spare=id=>id?.startsWith('spare-');
-  const part=id=>id==='limiter'||id==='dismiss'||spare(id);
+  const part=id=>id==='limiter'||id==='dismiss'||id==='emf-knob'||id==='sample-selector'||spare(id);
   function pickTarget(x,y){
     const id=stage.pickTarget?stage.pickTarget(x,y,true):stage.pick(x,y);
     return spares&&!spare(id)?'dismiss':id;
@@ -233,6 +233,18 @@
   }
   function selectPart(id){
     if(id==='dismiss'){closeTray();return;}
+    if(id==='sample-selector'){
+      if(state.closed||dirty||armed||spares)return;
+      const field=g('sample'),details=g('setup').closest('details');
+      if(details&&!field.disabled){details.open=true;field.focus({preventScroll:true});field.scrollIntoView?.({block:'nearest'});}
+      return;
+    }
+    if(id==='emf-knob'){
+      if(state.closed||dirty||armed||spares)return;
+      const field=g('volts'),details=g('setup').closest('details');
+      if(details&&!field.disabled){details.open=true;field.focus();}
+      return;
+    }
     if(state.closed){g('port-status').textContent='先断开开关，再换串联电阻。';return;}
     if(dirty||armed)return;
     if(id==='limiter'){
@@ -245,13 +257,17 @@
   const canvasBox=()=>{const r=canvas.getBoundingClientRect();return [r.left,r.top,r.width,r.height];};
   const switchReady=()=>canvas.clientWidth>0&&canvas.clientHeight>0&&plotted.w===canvas.clientWidth&&plotted.h===canvas.clientHeight;
   const permit=id=>!meterViews.includes(view)&&(part(id)?
-    switchReady()&&!armed&&(id==='limiter'||(spares&&!state.closed)):switchSide(id)?switchReady():!state.closed);
+    switchReady()&&!armed&&(id==='limiter'||(id==='emf-knob'||id==='sample-selector'?!state.closed&&!spares:spares&&!state.closed)):switchSide(id)?switchReady():!state.closed);
+  const onSampleCanvas=e=>!away&&!canvas.hidden&&!e.shiftKey&&
+    document.elementFromPoint?.(e.clientX,e.clientY)===canvas;
+  const samplePoint=e=>onSampleCanvas(e)&&document.hasFocus?.()!==false;
   // Register before the orbit controller so pointerup can confirm capture.
   canvas.addEventListener('pointerdown',e=>{
     if(pointer){cancelPress();return;}
     if(!pageReady()||!hasPoint(e)||!Number.isFinite(e.pointerId)||e.isPrimary===false||e.button!==0||
       e.ctrlKey||e.altKey||e.metaKey)return;
     const port=pickTarget(e.clientX,e.clientY);if(!port||!permit(port))return;
+    if(port==='sample-selector'){if(!onSampleCanvas(e))return;canvas.focus({preventScroll:true});if(!samplePoint(e))return;}
     const toggle=switchSide(port);
     if(toggle&&(!Number.isFinite(e.timeStamp)||e.isPrimary!==true||e.buttons!==1||
       (port==='power-on')===state.closed))return;
@@ -274,7 +290,7 @@
   // The real I/O rocker is a single tap, not a swept contact whose
   // final coordinates happen to return to the original physical half.
   function switchPacket(p,e,up=false){
-    if(e.pointerId!==p.id||!sameSwitch(p,e)||moved(p,e)||e.timeStamp<p.last||
+    if(e.pointerId!==p.id||!sameSwitch(p,e)||moved(p,e)||e.timeStamp<p.last||p.port==='sample-selector'&&!samplePoint(e)||
       (up?e.button!==0||e.buttons!==0:e.buttons!==1||![-1,0].includes(e.button)))return false;
     let batch;try{batch=e.getCoalescedEvents?.()??[];}catch(_){return false;}
     if(!Array.isArray(batch))return false;
@@ -282,7 +298,7 @@
     for(let i=0;i<batch.length;i++){
       const k=batch[i],release=up&&i===batch.length-1&&k?.timeStamp===e.timeStamp&&
         k.clientX===e.clientX&&k.clientY===e.clientY&&k.button===0&&k.buttons===0;
-      if(!k||k.pointerId!==p.id||!sameSwitch(p,k)||moved(p,k)||k.timeStamp<previous||k.timeStamp>e.timeStamp||
+      if(!k||k.pointerId!==p.id||!sameSwitch(p,k)||moved(p,k)||k.timeStamp<previous||k.timeStamp>e.timeStamp||p.port==='sample-selector'&&!samplePoint(k)||
         (!release&&(k.buttons!==1||![-1,0].includes(k.button))))return false;
       previous=k.timeStamp;
     }

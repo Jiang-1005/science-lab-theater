@@ -78,7 +78,7 @@
        if(next&&!next.hidden&&!next.disabled)next.focus?.({preventScroll:true});
      }
    }
-   function paint(){book.render(evidenceHost,{solution:committed,mirror:mirrored,prediction,checked,showMethod:checked});sync();}
+   function paint(){book.render(evidenceHost,{solution:committed,mirror:mirrored,prediction,checked,showMethod:checked,nativeObserverGuide:true});sync();}
    function guess(k){if(!fresh(true)||dirty())return;prediction=k;checked=false;paint();}
    function releaseGrab(a){try{if(pointerTarget.hasPointerCapture?.(a.id))pointerTarget.releasePointerCapture(a.id);}catch(_){}}
    function lose(msg='等待当前完整三维画面'){const a=grab,base=a?.base??rollbackBase;grab=null;rollbackBase=null;

@@ -7,11 +7,19 @@
 })(typeof globalThis==='object'?globalThis:this,function(){
   'use strict';
   const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const accepted=new Set(['water','ammonia','methane','carbon-dioxide','acetylene']);
+  const diatomics=Object.freeze({
+    hydrogen:Object.freeze({element:'H',order:1,formula:'H2',display:'H₂'}),
+    oxygen:Object.freeze({element:'O',order:2,formula:'O2',display:'O₂'}),
+    nitrogen:Object.freeze({element:'N',order:3,formula:'N2',display:'N₂'})
+  });
+  const orderName=['','单键','双键','三键'];
+  const accepted=new Set(['water','ammonia','methane','carbon-dioxide','acetylene',...Object.keys(diatomics)]);
   const elements={H:['#f7fbfd','#60727f','#334650'],C:['#728895','#475d68','#fff'],N:['#a6cdf7','#356789','#123d65'],O:['#f7b3a4','#a25544','#6f3027']};
   const statusName={empty:'先添加原子',disconnected:'还有原子没有连起来',incomplete:'这个连接还没搭完整',unknown:'这是可编辑的连接草图',matched:'符合一种典型结构'};
-  const shapeNames={water:'折线形',ammonia:'三角锥形',methane:'正四面体', 'carbon-dioxide':'直线形',acetylene:'直线形'};
-  const zhNames={water:'水',ammonia:'氨',methane:'甲烷','carbon-dioxide':'二氧化碳',acetylene:'乙炔'};
+  const shapeNames={water:'折线形',ammonia:'三角锥形',methane:'正四面体', 'carbon-dioxide':'直线形',acetylene:'直线形',
+    hydrogen:'双原子',oxygen:'双原子',nitrogen:'双原子'};
+  const zhNames={water:'水',ammonia:'氨',methane:'甲烷','carbon-dioxide':'二氧化碳',acetylene:'乙炔',
+    hydrogen:'氢气',oxygen:'氧气',nitrogen:'氮气'};
   const pair=['water','carbon-dioxide'];
   const currentMemo=new WeakMap(),renderMemo=new WeakMap(),diagramMemo=new WeakMap(),referenceMemo=new WeakMap();
   const official='https://www.ncet.edu.cn/u/cms/www/202311/241430136xjv.pdf#page=71';
@@ -47,7 +55,21 @@
     let molecule=null;
     if(q.status==='matched'){
       const info=q.model, id=info?.id;
-      if(!accepted.has(id)||q.matched!==id||q.complete!==true||q.connected!==true||q.positionMode!=='reference'||!Array.isArray(info.angles)||!Array.isArray(info.centers)||!info.angles.length||!info.centers.length)return null;
+      if(!accepted.has(id)||q.matched!==id||q.complete!==true||q.connected!==true||q.positionMode!=='reference'||!Array.isArray(info.angles)||!Array.isArray(info.centers))return null;
+      const two=own(diatomics,id)?diatomics[id]:null;
+      // Empty angle/centre arrays are meaningful ONLY for the three exact
+      // diatomic reference graphs. Never allow a fabricated centre or angle
+      // to turn one homonuclear bond into the original comparison.
+      if(two){
+        if(info.diatomic!==true||info.bondOrder!==two.order||info.reference!==true||info.shape!=='linear'||
+          info.positionUnits!=='relative'||q.formula!==two.formula||q.formulaDisplay!==two.display||
+          info.formula!==two.formula||info.formulaDisplay!==two.display||
+          info.angles.length||info.centers.length||!Array.isArray(info.lonePairDomains)||info.lonePairDomains.length||
+          atoms.length!==2||atoms.some(a=>a.element!==two.element)||
+          bonds.length!==1||bonds[0].order!==two.order||
+          !atoms.every(a=>a.p[1]===0&&a.p[2]===0&&vecOk(info.positions?.[a.id])&&a.p.every((v,i)=>v===info.positions[a.id][i]))||
+          atoms.map(a=>a.p[0]).sort((a,b)=>a-b).some((v,i)=>v!==[-.5,.5][i]))return null;
+      }else if(!info.angles.length||!info.centers.length)return null;
       const angles=info.angles.map(i=>Object.freeze({a:String(i.a),b:String(i.b),center:String(i.center),degrees:i.degrees}));
       if(angles.some(v=>v.a===v.b||
         !bPairs.has([v.a,v.center].sort().join(':'))||!bPairs.has([v.b,v.center].sort().join(':'))||
@@ -61,7 +83,7 @@
       const domains=(Array.isArray(info.lonePairDomains)?info.lonePairDomains:[]).filter(x=>byId.has(String(x.center))&&vecOk(x.direction))
         .map(x=>Object.freeze({center:String(x.center),v:Object.freeze(three(x.direction))}));
       molecule=Object.freeze({id,name:zhNames[id],shape:shapeNames[id],angles:Object.freeze(angles),
-        centers:Object.freeze(centers),domains:Object.freeze(domains)});
+        centers:Object.freeze(centers),domains:Object.freeze(domains),...(two?{diatomic:true,bondOrder:two.order}:{})});
     }
     const f=q.formulaDisplay??q.formula;
     const safeFormula=typeof f==='string'&&f.length<32&&/^[HCON0-9₀-₉]*$/.test(f)?f:'';
@@ -70,14 +92,14 @@
     return state;
   }
   const pick=o=>read(o?.snapshot??o?.solution??o?.result??o);
-  const enough=(q,notes)=>!!q?.molecule&&pair.every(key=>notes.some(r=>r.molecule?.id===key));
+  const enough=(q,notes)=>!!q?.molecule&&!q.molecule.diatomic&&pair.every(key=>notes.some(r=>r.molecule?.id===key));
   function model(args={}){
     const q=read(args.solution);
     if(!q)return {ok:false};
     const notes=Array.isArray(args.records)?args.records.map(pick).filter(r=>r?.molecule):[];
     const canCheck=enough(q,notes),validGuess=args.prediction==='same'||args.prediction==='different';
     const all=args.selected instanceof Set?[...args.selected]:Array.isArray(args.selected)?args.selected:args.selected==null?[]:[args.selected];
-    return {ok:true,q,notes,canCheck,selected:new Set(all.filter(idok).map(String)),showDomains:args.showDomains===true&&!!q.molecule,
+    return {ok:true,q,notes,canCheck,selected:new Set(all.filter(idok).map(String)),showDomains:args.showDomains===true&&!!q.molecule&&!q.molecule.diatomic,
       showMethod:args.showMethod===true,referenceExternal:args.referenceExternal===true,recallRecords:args.recallRecords===true,feedback:args.checked===true&&validGuess?
       canCheck?(args.prediction==='different'?'correct':'explain'):'pending':null};
   }
@@ -85,6 +107,10 @@
   function physicalPlane(q){
     const known=q.molecule;
     if(!known)return [[1,0,0],[0,1,0]];
+    if(known.diatomic){
+      const x=unit(sx(q.atoms[1].p,q.atoms[0].p)),y=unit(cross([0,0,1],x));
+      return [x,y];
+    }
     const pts=new Map(q.atoms.map(a=>[a.id,a.p]));
     const v=known.angles[0],base=pts.get(v.center),d1=unit(sx(pts.get(v.a),base)),d2=unit(sx(pts.get(v.b),base));
     if(known.id==='water'&&d1&&d2){
@@ -124,7 +150,8 @@
     const txt=(x,y,t,align='start',size=12.4,weight=660)=>'<text x="'+num(x)+'" y="'+num(y)+'" fill="#244856" text-anchor="'+align+
       '" font-size="'+size+'" font-weight="'+weight+'">'+esc(t)+'</text>';
     const line=(x,y,xx,yy,plus)=>'<line x1="'+num(x)+'" y1="'+num(y)+'" x2="'+num(xx)+'" y2="'+num(yy)+'" '+plus+'/>';
-    const aria=k?(m.referenceExternal?'典型空间模型，'+k.shape+'。':k.name+'，'+(q.formula?q.formula+'，':'')+k.shape+'，参考键角约 '+degText(k.angles[0].degrees)+'°。')+'球棍投影不是键长标尺。'+
+    const aria=k?(k.diatomic?k.name+'，'+q.formula+'，双原子，'+orderName[k.bondOrder]+'；没有中心键角。':
+      m.referenceExternal?'典型空间模型，'+k.shape+'。':k.name+'，'+(q.formula?q.formula+'，':'')+k.shape+'，参考键角约 '+degText(k.angles[0].degrees)+'°。')+'球棍投影不是键长标尺。'+
       (m.showDomains?'虚线轮廓是孤对电子域示意，不表示静止粒子。':''):
       '当前为'+(q.status==='empty'?'空白台':'连接草图')+'；有 '+q.atoms.length+' 个原子与 '+q.bonds.length+' 处连接。此图不提供可靠空间构型或键角。';
     let out='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" role="img" data-molecule-builder-diagram="'+(k?'reference':'schematic')+
@@ -176,7 +203,8 @@
         '<text x="'+x+'" y="'+num(y+4.7)+'" fill="'+letter+'" text-anchor="middle" font-size="13.2" font-weight="830">'+a.element+'</text>'+
         '<title>'+a.element+' '+a.id+'</title></g>';
     }
-    out+=txt(15,207,k?(m.showDomains?(k.domains.length?'虚线轮廓：孤对电子域示意':'所选中心没有孤对电子域'):'参照构型，不以屏上长度作测量'):'只显示实际连接；单双三线表示键级','start',11.5,620);
+    out+=txt(15,207,k?(k.diatomic?'双原子 · '+orderName[k.bondOrder]+' · 无中心键角':
+      m.showDomains?(k.domains.length?'虚线轮廓：孤对电子域示意':'所选中心没有孤对电子域'):'参照构型，不以屏上长度作测量'):'只显示实际连接；单双三线表示键级','start',11.5,620);
     return out+'</svg>';
   }
 
@@ -190,6 +218,9 @@
         '这组连接先作为草图。原子个数不能证明空间结构，不标可靠键角。';
       return '<section class="mbe-info" data-state="'+q.status+'"><h3>'+statusName[q.status]+'</h3><p>'+caption+'</p></section>';
     }
+    if(k.diatomic)return '<section class="mbe-info" data-state="matched" data-molecule-model="'+k.id+'">'+
+      (m.referenceExternal?'':'<h3>'+esc(k.name+' '+q.formula)+'</h3>')+
+      '<p>两个原子 · '+orderName[k.bondOrder]+'；没有中心键角。</p></section>';
     const cs=k.centers.map(v=>v.element+' 有 '+v.n+' 个相连原子').join('；');
     const lone=m.showDomains?k.centers.map(v=>v.element+' 中心孤对域 '+v.lone+' 个').join('；'):'';
     if(m.referenceExternal)return '<section class="mbe-info" data-state="matched"><p>'+esc(k.shape+' · '+cs)+'。'+
@@ -202,6 +233,9 @@
     const intro='<h3>手记 <small>· 只存已核结构</small></h3>';
     return intro+(m.notes.length?'<ol>'+m.notes.map((v,i)=>{
       const k=v.molecule,c=k.centers[0];
+      if(k.diatomic)return '<li data-molecule-record="'+k.id+'"><p><strong>第 '+(i+1)+' 笔 · '+esc(k.name+' '+v.formula)+
+        '</strong> · 双原子 · '+orderName[k.bondOrder]+' · 无键角</p>'+
+        (m.recallRecords?'<button type="button" class="mbe-recall" data-molecule-recall="'+esc(k.id)+'" aria-label="复看 '+esc(k.name+' '+v.formula)+' 手记">复看这组</button>':'')+'</li>';
       return '<li data-molecule-record="'+k.id+'"><p><strong>第 '+(i+1)+' 笔 · '+esc(k.name+' '+v.formula)+
         '</strong> · '+esc(k.shape)+' · '+esc(c.element)+' 中心 '+c.n+' 个邻居 · 参考角约 '+degText(k.angles[0].degrees)+'°</p>'+
         (m.recallRecords?'<button type="button" class="mbe-recall" data-molecule-recall="'+esc(k.id)+'" aria-label="复看 '+esc(k.name+' '+v.formula)+' 手记">复看这组</button>':'')+'</li>';
@@ -219,7 +253,8 @@
     if(!host||typeof host!=='object')return false;
     const q=read(args.solution),k=q?.molecule,shown=!!k&&args.shown===true;
     const value=shown?'<span data-molecule-model="'+k.id+'"><b>'+esc(k.name+' '+q.formula)+'</b>'+
-      '<span>参考键角 <strong>约 '+degText(k.angles[0].degrees)+'°</strong></span></span>':
+      (k.diatomic?'<span>双原子 · <strong>'+orderName[k.bondOrder]+'</strong> · 无键角</span>':
+        '<span>参考键角 <strong>约 '+degText(k.angles[0].degrees)+'°</strong></span>')+'</span>':
       q&&q.status!=='matched'?(q.status==='empty'?'未开始搭建':'草图 · '+esc(statusName[q.status])):'';
     if(referenceMemo.get(host)!==value){host.innerHTML=value;referenceMemo.set(host,value);}
     if(host.hidden===shown)host.hidden=!shown;

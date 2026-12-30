@@ -12,6 +12,6 @@
 
 ## 科学与复算
 
-- 模型选 pKₐ=4.76（[OpenStax 有机化学](https://openstax.org/books/organic-chemistry/pages/20-2-structure-and-properties-of-carboxylic-acids)），Kᵥ = 1.00×10⁻¹⁴，[OpenStax 缓冲液](https://openstax.org/books/chemistry-2e/pages/14-6-buffers)。
+- 模型选 pKₐ=4.76（[OpenStax 有机化学](https://openstax.org/books/organic-chemistry/pages/20-2-structure-and-properties-of-carboxylic-acids)），K_w = 1.00×10⁻¹⁴，[OpenStax 缓冲液](https://openstax.org/books/chemistry-2e/pages/14-6-buffers)。
 - 25 °C、理想稀溶液、体积相加、乙酸钠充分解离，不计外来 CO₂ 或活度、动力学；结果不当作实际量测。
 - 有 Node.js 时，进入文件夹运行 `node test.cjs`，独立近似公式核对乙酸及乙酸钠，再检查 1,488 种组合的质量守恒、电中性和化学平衡常数，以及无液体和无效输入。

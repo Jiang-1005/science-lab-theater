@@ -91,7 +91,9 @@
     return {ok:true,level:params.level,probes:{a,b},relation,comparison,revealed:showTheory===true};
   }
 
-  function render(svg,{result,showTheory=false}={}){
+  function render(svg,{result,showTheory=false,shape='rectangular'}={}){
+    if(!['rectangular','tapered'].includes(shape))return;
+    const tapered=shape==='tapered';
     if(!svg||typeof svg.setAttribute!=='function')return;
     const data=model(result,{showTheory});
     const cw=svg.clientWidth||800,ch=svg.clientHeight||0;
@@ -101,8 +103,9 @@
     const old=cache.get(svg),id=old?.id||'pressure-reading-'+(++sequence)+'-';
     if(old?.result===result&&Object.isFrozen(result)&&Object.isFrozen(result?.params)&&
        Object.isFrozen(result?.probes?.a)&&Object.isFrozen(result?.probes?.b)&&
-       old.W===W&&old.H===H&&old.reveal===data.revealed)return;
-    cache.set(svg,{id,result,W,H,reveal:data.revealed});
+       old.W===W&&old.H===H&&old.reveal===data.revealed&&old.shape===shape&&old.markup===svg.innerHTML)return;
+    const proof={id,result,W,H,reveal:data.revealed,shape,markup:null,aria:null};cache.set(svg,proof);
+    if(tapered)svg.setAttribute('data-pressure-vessel-shape',shape);else svg.removeAttribute?.('data-pressure-vessel-shape');
     for(const [k,v] of Object.entries({viewBox:'0 0 '+W+' '+H,preserveAspectRatio:'xMidYMid meet',role:'img',
       'data-pressure-status':data.ok?'ready':'invalid','data-pressure-layout':narrow?'portrait':'wide',
       'data-pressure-relation':data.relation??'invalid','data-theory-revealed':String(data.revealed===true),
@@ -137,17 +140,23 @@
       (ps[k].depth!==null?'距水面 '+cm(ps[k].depth)+' 厘米，':'取压点高于液面，')+
       '朝向 '+ps[k].angle+' 度，'+(ps[k].readingPa!==null?ps[k].valueText+' 帕':(ps[k].status==='dry'?'没有读数':ps[k].valueText+'，没有读数'))+
       (data.revealed&&ps[k].theory!==null?'，模型值 '+ps[k].theory+' 帕。':'。')).join('');
-    svg.setAttribute('aria-label','水面距槽底 '+cm(level)+' 厘米。深度从当时的水面向下量。短箭头表示探头朝向。共用 0 到 3000 帕刻度，每小格 100 帕。'+speak+data.comparison+
+    svg.setAttribute('aria-label',(tapered?'梯形槽，横截面向上连续收窄。':'')+'水面距槽底 '+cm(level)+' 厘米。深度从当时的水面向下量。短箭头表示探头朝向。共用 0 到 3000 帕刻度，每小格 100 帕。'+speak+data.comparison+
       (data.revealed?'模型采用静水压强公式 p 等于液体密度乘重力加速度乘以米为单位的深度。':''));
     const left=39,right=narrow?W-18:Math.round(W*.54)-14,span=right-left;
     const top=narrow?53:59,bottom=narrow?222:303,cmScale=(bottom-top)/tank;
     const yAt=h=>bottom-cmScale*h,ly=yAt(level),middle=(left+right)/2;
+    // Same existing donor's transverse linear taper: width at h decreases
+    // by 28% from the bottom width at the 18 cm top, not depth or pressure.
+    const inset=h=>tapered?span*.14*Math.max(0,Math.min(1,h/tank)):0,
+      lAt=h=>left+inset(h),rAt=h=>right-inset(h),
+      outline='M'+left+' '+bottom+' L'+round(lAt(tank))+' '+top+' L'+round(rAt(tank))+' '+top+' L'+right+' '+bottom+'Z';
     add('<defs><linearGradient id="'+id+'paper" x2="100%" y2="100%"><stop stop-color="#fbfeff"/><stop offset="1" stop-color="#e7f3f6"/></linearGradient>'+
       '<linearGradient id="'+id+'water" x2="0" y2="100%"><stop stop-color="#dfF1fa"/><stop offset="1" stop-color="#b2d9e8"/></linearGradient>'+
-      '<clipPath id="'+id+'tank"><rect x="'+left+'" y="'+top+'" width="'+span+'" height="'+(bottom-top)+'" rx="8"/></clipPath></defs>');
+      '<clipPath id="'+id+'tank">'+(tapered?'<path d="'+outline+'"/>':'<rect x="'+left+'" y="'+top+'" width="'+span+'" height="'+(bottom-top)+'" rx="8"/>')+'</clipPath></defs>');
     add(heading);
     rect(0,0,W,H,12,ref('paper'));
-    rect(left,top,span,bottom-top,8,'#fbfeff','stroke="'+c.edge+'" stroke-width="1.3"');
+    if(tapered)add('<path d="'+outline+'" fill="#fbfeff" stroke="'+c.edge+'" stroke-width="1.3" data-pressure-vessel-outline="tapered"/>');
+    else rect(left,top,span,bottom-top,8,'#fbfeff','stroke="'+c.edge+'" stroke-width="1.3"');
     rect(left,ly,span,bottom-ly,0,ref('water'),'clip-path="'+ref('tank')+'" data-pressure-water="true" data-level="'+level+'"');
     text(15,25,'高度尺 · 距槽底（cm）',narrow?12.3:13,c.ink,760);
     text(right,25,'水面距底 '+cm(level)+' cm',12.6,c.water,740,'end','data-pressure-level-label="true"');
@@ -157,17 +166,17 @@
       line(left-(i%3===0?8:4),y,left,y,c.axis,i%3===0?1.3:.75,'data-pressure-height-tick="'+i+'"');
       if(i%3===0){
         text(left-12,y+4,i,11.7,c.muted,620,'end');
-        if(i>0&&i<tank)line(left+1,y,right-1,y,'#b6cfd8',.75,'stroke-opacity=".66" stroke-dasharray="2 4"');
+        if(i>0&&i<tank)line(lAt(i)+1,y,rAt(i)-1,y,'#b6cfd8',.75,'stroke-opacity=".66" stroke-dasharray="2 4"');
       }
     }
     line(left,bottom,right,bottom,c.axis,1.45,'data-pressure-bottom="true"');
-    line(left,ly,right,ly,c.water,2.1,'data-pressure-waterline="true" data-level="'+level+'"');
+    line(lAt(level),ly,rAt(level),ly,c.water,2.1,'data-pressure-waterline="true" data-level="'+level+'"');
     rect(middle-42,ly-17,84,17,5,'#fbfeff','stroke="#afcdd9" stroke-width=".75"');
     text(middle,ly-5,'深度零点 h = 0',11,c.water,720,'middle','data-pressure-depth-origin="surface"');
 
     keys.forEach((k,i)=>{
       const s=ps[k],x=left+span*(i===0?.27:.73),y=yAt(s.height),ink=pal[k].solid;
-      const dx=x+(i===0?-1:1)*Math.min(39,span*.154);
+      const dx0=x+(i===0?-1:1)*Math.min(39,span*.154),dx=tapered?Math.max(lAt(Math.max(s.height,level))+4,Math.min(rAt(Math.max(s.height,level))-4,dx0)):dx0;
       if(s.depth!==null){
         add('<g data-depth-arrow="'+k+'" data-depth="'+s.depth+'" data-from-y="'+round(ly)+'" data-to-y="'+round(y)+'">');
         line(dx,y,x+(i===0?-10:10),y,ink,1.05,'stroke-dasharray="2.3 2.6"');
@@ -245,6 +254,16 @@
       });
     }
     add('</g>');svg.innerHTML=out.join('');
+    proof.markup=svg.innerHTML;proof.aria=svg.getAttribute('aria-label');proof.box=svg.getAttribute('viewBox');
   }
-  return Object.freeze({model,render,format:Object.freeze({pressure:pa,length:cm})});
+  // Only the new alternate-vessel action/readout requires this exact SVG
+  // receipt. The original default model and its ordinary rendering API
+  // remain byte-for-byte the same when no new vessel is selected.
+  function shapeObservation(svg,result,shape,showTheory=false){
+    const p=cache.get(svg);
+    return !!(p&&p.result===result&&p.shape===shape&&p.reveal===(showTheory===true)&&p.markup!==null&&svg.innerHTML===p.markup&&
+      svg.getAttribute('aria-label')===p.aria&&svg.getAttribute('viewBox')===p.box&&svg.getAttribute('data-pressure-status')==='ready'&&
+      svg.getAttribute('data-pressure-vessel-shape')===(shape==='tapered'?'tapered':null));
+  }
+  return Object.freeze({model,render,shapeObservation,format:Object.freeze({pressure:pa,length:cm})});
 });

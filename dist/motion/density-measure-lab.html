@@ -10,9 +10,9 @@
 <div class="projection-exit-rail"><button id="dm-exit" type="button" hidden>退出全屏</button></div>
 <div class="lab-content">
 <section class="theater" id="dm-theater" aria-label="三维固体密度实验台">
-<div class="viewport" id="dm-viewport"><canvas id="dm-canvas" tabindex="0" aria-label="拖空处或按方向键环视；量筒侧面可沿升降杆拖样品"></canvas><div id="dm-fallback" hidden><p id="dm-fallback-note" class="hint"></p><div id="dm-fallback-scale"></div></div></div>
+<div class="viewport" id="dm-viewport"><canvas id="dm-canvas" tabindex="0" aria-label="拖空处或按方向键环视；量筒侧面可沿升降杆拖样品；全浸仍可下移，正面用 Shift 加上下键调深度"></canvas><div id="dm-fallback" hidden><p id="dm-fallback-note" class="hint"></p><div id="dm-fallback-scale"></div></div></div>
 <div class="tools view-tools"><div class="buttons" role="group" aria-label="观察机位">
-<button id="dm-orbit" type="button" aria-pressed="true" title="拖样品升降，拖空处环视；双指缩放">自由 3D</button><button id="dm-front" type="button" aria-pressed="false" aria-label="正面看全台" title="存初读后可直接拖样品升降，上下键细调">正面</button><button id="dm-meniscus" type="button" aria-pressed="false" aria-label="平视凹液面">平视液面</button><button id="dm-top" type="button" aria-pressed="false" aria-label="从上面看">俯视</button>
+<button id="dm-orbit" type="button" aria-pressed="true" title="拖样品升降，拖空处环视；双指缩放">自由 3D</button><button id="dm-front" type="button" aria-pressed="false" aria-label="正面看全台" title="存初读后可直接拖样品升降，上下键细调；全浸后 Shift 加上下键调深度">正面</button><button id="dm-meniscus" type="button" aria-pressed="false" aria-label="平视凹液面">平视液面</button><button id="dm-top" type="button" aria-pressed="false" aria-label="从上面看">俯视</button>
 </div></div>
 </section>
 <aside class="panel" aria-label="读数和实验操作">
@@ -21,13 +21,13 @@
 <div class="buttons record-actions" role="group" aria-label="记录读数">
 <button class="primary" id="dm-weigh" type="button">1 称干样</button><button id="dm-baseline" type="button" aria-label="2 存初始液面">2 存初读</button><button id="dm-final" type="button" aria-label="3 存末读数">3 存末读</button><button id="dm-reset" type="button" aria-label="重做这轮">重做</button>
 </div>
-<div class="immersion-controls">
+<div id="dm-immersion-controls" class="immersion-controls" hidden>
 <div class="immersion-adjust"><div class="immersion-label"><label for="dm-immersion">浸没程度</label><output id="dm-immersion-now">0%</output></div><input type="range" id="dm-immersion" min="0" max="100" step="1" value="0"></div>
 <div class="buttons immersion-actions" role="group" aria-label="快速调整样品浸没"><button id="dm-out" type="button">取出</button><button id="dm-half" type="button">半浸</button><button id="dm-submerge" type="button">全浸</button></div>
 </div>
 <p class="hint" id="dm-progress-note" role="status"></p><p class="error" id="dm-action-error" role="alert" hidden></p>
 </div>
-<form id="dm-volume-form" novalidate autocomplete="off"><div class="time-in">
+<form id="dm-volume-form" novalidate autocomplete="off" hidden><div class="time-in">
 <label for="dm-volume-guess">样品体积 <small>cm³</small></label><input id="dm-volume-guess" type="text" inputmode="decimal" placeholder="末读−初读" aria-describedby="dm-progress-note"><div class="buttons"><button id="dm-volume-check" type="submit">核对</button><button id="dm-volume-estimate" type="submit" hidden disabled title="初读、末读各取最近刻线，正中取高，再相减">按刻度估读</button></div>
 </div><p id="dm-volume-status" class="hint" role="status"></p></form>
 <details id="dm-config" class="advanced"><summary>调整样品和量筒</summary>

@@ -15,7 +15,7 @@
   let stage=null,stageRenderer=null,parked=null,lostGL=null,contextEpoch=0,restoreEpoch=null,restoreAttempt=0,
     camera={...home},view='orbit',frame=0,fullFrom=null;
   let pendingSample=null,panelPending=false,presented=null,paramNoticePending=false,unseenFrom=null,frameReceipt=null;
-  let editingVolume=false, valveLease=null, valveRevision=0;
+  let editingVolume=false, valveLease=null, valveRevision=0, eqPageAway=false;
   const valvePointers=new Set(),transportSamples=new WeakSet();
   let returnView='orbit',pairCamera={...home},lastPairSample=null,lastPairDye=null;
   function pairDye(sample){if(lastPairSample!==sample){lastPairSample=sample;lastPairDye=C.parallelDye(sample);}return lastPairDye;}
@@ -47,10 +47,17 @@
     // A field which can be submitted must retain the exact value. Never
     // feed rounded readout text back into the chemistry engine.
     const fixed=/^\d+(?:\.\d{1,3})?$/u.test(v);
-    const display=transportSamples.has(q)&&q.addedVolume>=.00001&&q.addedVolume<60
-      ?numericDose.format(q.addedVolume):fixed?Number(v).toFixed(3):v;
-    // Never show an unfinished endpoint as a completed 60 mL dose.
-    shownDose=display==='60.000'&&v!=='60'?v:display;
+    // Program-generated samples and arithmetic on those samples keep a
+    // compact editor, even if the exact solver object is recreated by seek.
+    // Explicit typed decimals/fractions retain their authored precision.
+    const sampled=transportSamples.has(q), amount=q.addedVolume;
+    let display=sampled
+      ?amount>0&&amount<.00001?amount.toExponential(4):numericDose.format(amount)
+      :fixed?Number(v).toFixed(3):v;
+    // A rounded transport sample just below capacity is still unfinished.
+    // Keep the compact value below the endpoint; title and submit retain v.
+    if(sampled&&display==='60.000'&&v!=='60')display='59.99999';
+    shownDose=display;
     shownDoseExact=v;exact.value=shownDose;exact.title=v+' mL';
   }
   function fallbackDiagram(note,sample=q){
@@ -97,7 +104,7 @@
     stage?.destroy?.();stage=null;canvas.hidden=true;g('lenses').hidden=true;g('fallback').hidden=false;
     fallbackDiagram(note,presented||q);
     if(focused===canvas||controls.includes(focused))g('fallback').focus({preventScroll:true});
-    controls.forEach(b=>{b.disabled=true;});g('angle').textContent='';
+    controls.forEach(b=>{b.disabled=true;});views.map(g).forEach(b=>{b.hidden=true;});g('angle').textContent='';
   }
   if(!q?.ok||!Clock){noStage('未能载入滴定模型。请重新加载页面。');for(const el of lab.querySelectorAll('input,select,button'))el.disabled=true;return;}
   try{
@@ -317,7 +324,7 @@
     }
     const fallback=g('fallback'),focused=document.activeElement===fallback;
     lostGL=null;fallback.hidden=true;
-    for(const b of [...views.map(g),g('drops')])b.disabled=false;
+    for(const b of views.map(g)){b.hidden=false;b.disabled=false;}g('drops').disabled=false;
     turns.forEach(n=>{n.disabled=!canOrbit();});
     if(focused)canvas.focus({preventScroll:true});
   }
@@ -337,6 +344,7 @@
         // Do not expose a new card, handout record or success notice until
         // the matching scene has drawn, or the real 2D fallback owns it.
         if(panelPending){panelPending=false;paintPanel();}
+        syncEqSeek();
       }finally{unseenFrom=null;}
     });
   }
@@ -392,12 +400,37 @@
     if(!zoomable)g('zoom').checked=false;
     g('zoom').disabled=dirty||!same||!zoomable;
   }
+  function eqSeekControl(){return g('evidence').querySelector('button[data-titration-eq-seek]');}
+  function canEqSeek(){
+    return !eqPageAway&&!document.hidden&&g('history').open&&g('theory').checked&&
+      !dirty&&!running&&!editingVolume&&!paramNoticePending&&!panelPending&&!valveLease&&!valvePointers.size&&
+      q===presented&&q.equivalence.inWindow&&q.status!=='equivalence'&&
+      (stage?observedFrame():!g('fallback').hidden&&!!g('fallback').querySelector('svg'));
+  }
+  function syncEqSeek(){
+    const b=eqSeekControl();if(b)b.disabled=!canEqSeek();
+  }
+  g('evidence').addEventListener('click',event=>{
+    const button=event.target?.closest?.('button[data-titration-eq-seek]');
+    if(!button||button!==eqSeekControl()||button.hidden||button.disabled||event.defaultPrevented||
+       event.ctrlKey||event.altKey||event.metaKey||event.shiftKey||event.button!==undefined&&event.button!==0||!canEqSeek())return;
+    const target=q.equivalence.exact;
+    if(button.getAttribute('data-titration-eq-seek')!==target)return;
+    const next=C.solve({...params,addedVolume:target});
+    if(!next.ok||next.status!=='equivalence'||next.pH!==7||next.addedVolumeExact!==target)return;
+    if(seek(target))syncEqSeek();
+  });
+  g('history').addEventListener('toggle',syncEqSeek);
+  window.addEventListener('pagehide',()=>{eqPageAway=true;syncEqSeek();});
+  window.addEventListener('pageshow',()=>{eqPageAway=false;syncEqSeek();});
+  document.addEventListener('visibilitychange',syncEqSeek);
   function evidence(){
     // A manual control can run before the scheduled paint. Do not put the
     // new graph below the previous meter card or glass in that interval.
     if(panelPending)return;
     E?.render?.(g('evidence'),{solution:q,series,prediction,checked,showTheory:g('theory').checked,
-      records:journal?.getRecords?.()||[],zoom:canZoom()&&g('zoom').checked});
+      records:journal?.getRecords?.()||[],zoom:canZoom()&&g('zoom').checked,eqSeek:true});
+    syncEqSeek();
   }
   function liveLabel(){
     const s=pFormat.format(q.pH);
@@ -458,10 +491,15 @@
     },
     onStatus(s){
       if(running!==s.running){forgetValve();resetDropCue();}
-      running=s.running;syncRunLabel();stageSoon();
+      running=s.running;syncRunLabel();syncEqSeek();stageSoon();
     }
   });
+  g('fine-controls').addEventListener('toggle',()=>{
+    const fold=g('fine-controls'),summary=fold.querySelector('summary');
+    if(!fold.open&&fold.contains(document.activeElement)&&document.activeElement!==summary)summary?.focus({preventScroll:true});
+  });
   g('observation-speed').addEventListener('change',e=>{
+    if(!g('fine-controls').open){e.currentTarget.value=String(playbackSpeed);return;}
     const speed=Number(e.currentTarget.value);
     if((speed!==1&&speed!==4)||speed===playbackSpeed)return;
     // Rebase the visual clock at the same wall instant, preserving its phase.
@@ -478,7 +516,7 @@
     for(const id of ['run','step1','step01','step001','step-micro','back-micro','zero','seek','volume','volume-exact','observation-speed'])g(id).disabled=dirty;
     g('store').disabled=dirty||!journal;
     syncReviewControls();
-    g('clear').disabled=!journal?.getRecords?.().length;syncNotebook();
+    g('clear').disabled=!journal?.getRecords?.().length;syncNotebook();syncEqSeek();
   }
   function err(el,text,mark){
     el.hidden=!text;el.textContent=text||'';
@@ -507,9 +545,10 @@
     draw();
     return true;
   }
-  function seek(raw){
+  function seek(raw,transportDerived=false){
     forgetValve();const next=C.solve({...params,addedVolume:raw});
     if(!next.ok){err(g('seek-error'),next.message,g('volume-exact'));return false;}
+    if(transportDerived)transportSamples.add(next);
     clearSeek();editingVolume=false;clock.pause();clock.seek(next.addedVolume/.5);q=next;locks();draw();return true;
   }
   for(const id of [...Object.keys(fields),'indicator'])g(id).addEventListener(id==='indicator'?'change':'input',()=>{
@@ -522,11 +561,15 @@
   g('home').addEventListener('click',()=>config(C.defaults));
   g('volume').addEventListener('input',e=>seek(e.target.value));
   exact.addEventListener('focus',()=>{clock.pause();exact.select?.();});
-  exact.addEventListener('input',()=>{editingVolume=true;clock.pause();clearSeek();});
+  exact.addEventListener('input',()=>{editingVolume=true;clock.pause();clearSeek();syncEqSeek();});
   exact.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){e.preventDefault();editingVolume=false;clearSeek();syncExact();exact.select?.();}
+    if(e.key==='Escape'){e.preventDefault();editingVolume=false;clearSeek();syncExact();exact.select?.();syncEqSeek();}
   });
-  g('seek-form').addEventListener('submit',e=>{e.preventDefault();if(!dirty)seek(!editingVolume&&exact.value===shownDose?shownDoseExact:exact.value);});
+  g('seek-form').addEventListener('submit',e=>{
+    e.preventDefault();if(dirty)return;
+    const unchanged=!editingVolume&&exact.value===shownDose;
+    seek(unchanged?shownDoseExact:exact.value,unchanged&&transportSamples.has(q));
+  });
   g('zero').addEventListener('click',()=>seek('0'));
   const rational=s=>{
     const [n,d]=s.split('/');
@@ -535,12 +578,13 @@
     return [BigInt(n.replace('.','')),10n**BigInt(frac.length)];
   };
   for(const [btn,size] of [['step1','1'],['step01','.1'],['step001','.01'],['step-micro','.001'],['back-micro','-.001']])g(btn).addEventListener('click',()=>{
+    if(!g('fine-controls').open)return;
     const [a,b]=rational(q.addedVolumeExact),[c,d]=rational(size);
     const up=a*d+c*b,down=b*d;
     let m=up,n=down;
     while(n){const t=m%n;m=n;n=t;}
     const gcd=m<0n?-m:m;
-    seek(up<=0n?'0':up>=60n*down?'60':String(up/gcd)+'/'+String(down/gcd));
+    seek(up<=0n?'0':up>=60n*down?'60':String(up/gcd)+'/'+String(down/gcd),transportSamples.has(q));
   });
   g('run').addEventListener('click',()=>{
     if(running){clock.pause();return;}
@@ -627,6 +671,8 @@
   for(const type of ['pointerup','pointercancel'])window.addEventListener?.(type,e=>{
     valvePointers.delete(e.pointerId);if(valveLease?.id===e.pointerId)forgetValve();
   });
+  for(const type of ['pointerdown','pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,syncEqSeek);
+  for(const type of ['pointerup','pointercancel'])window.addEventListener?.(type,syncEqSeek);
   const orbit=stage&&Orbit?.mount(canvas,{getCamera:()=>view==='pair'?pairCamera:camera,onCamera(n){
     forgetValve();if(view==='pair')pairCamera=n;else camera=n;stageSoon();
   },enabled:()=>!!stage&&canOrbit()});

@@ -20,6 +20,16 @@
     const r=R*Math.sqrt(volume/(volume+17));
     return {radius:r,height:volume/(PI*r*r)};
   }
+  // Let the same solid travel *below* complete immersion without touching
+  // the glass floor. The original minimum-valid-water clearance (3 mL of
+  // the narrow bore) is a mechanical stop, not an extra displacement.
+  const carriageFloor=level(3);
+  function depthLimit(q){
+    if(q?.immersionExact!=='100')return 0;
+    const b=q.vessel==='wide'?28/25:1;
+    const available=CENTER_ZERO+q.cylinderReading/(AREA*b*b)-sampleSize(q.params.volume).height-carriageFloor;
+    return available>1e-9?available:0;
+  }
   function create(canvas){
     const T=root.THREE,O=root.BuoyancyOrbit;
     if(!T||!O||!canvas||!root.document?.createElement)return null;
@@ -137,8 +147,49 @@
     caseBase(scale,'scale-rubber-sole',6.49,6.18,.38,.090-soleY,dark,soleY);
     caseBase(scale,'porcelain-scale-housing',6.58,6.26,.41,.52,white,.071);
     caseBase(scale,'scale-inner-gasket',5.16,4.64,.36,.115,green,.59);
-    caseBase(scale,'brushed-weighing-pan',4.99,4.49,.31,.14,silver,.724);
-    rod(scale,'scale-actual-pan',2.53,.041,silver,0,REST-.0205,0);
+    // The two actual weighing surfaces use a quiet stainless finish.
+    // Longitudinal stock grain on the shoulder and turned grain on the
+    // round pan, not additional ridges, calibration marks or contact solids.
+    const panAtlas=map(512,256,(c,w,h)=>{
+      const im=c.createImageData(w,h),hash=(x,y)=>{
+        let a=Math.imul(x+173,1597334677)^Math.imul(y+97,3812015801);
+        a^=a>>>13;a=Math.imul(a,1274126177);return ((a^a>>>16)>>>0)/4294967295;
+      };
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        const turned=x>=256,edge=turned?x>=504:x>=248;
+        const base=edge?(turned?[183,195,193]:[167,180,178]):turned?[196,205,202]:[180,191,188];
+        const r=Math.hypot((x-380)/120,(y-128)/120);
+        const v=edge?0:turned?
+          2.5*Math.sin(r*TAU*35)+1.6*(hash(Math.floor(r*240),0)-.5)+1.1*(hash(x,y)-.5):
+          2.9*(hash(0,y)-.5)+1.8*Math.sin(y*.218+x*.008)+1.2*(hash(x,y)-.5);
+        const i=(y*w+x)*4;
+        for(let k=0;k<3;k++)im.data[i+k]=Math.round(Math.max(0,Math.min(255,base[k]+v)));
+        im.data[i+3]=255;
+      }
+      c.putImageData(im,0,0);
+    });
+    panAtlas.minFilter=T.LinearMipmapLinearFilter;panAtlas.generateMipmaps=true;panAtlas.needsUpdate=true;
+    // Do not change the shared silver finish on the other fittings.
+    const panFinish=alloy('#fff',.40,{map:panAtlas});
+    const shoulder=caseBase(scale,'brushed-weighing-pan',4.99,4.49,.31,.14,panFinish,.724);
+    const shoulderGeo=shoulder.geometry;
+    shoulderGeo.computeBoundingBox();
+    const sp=shoulderGeo.attributes.position,suv=shoulderGeo.attributes.uv,sb=shoulderGeo.boundingBox;
+    for(const gr of shoulderGeo.groups)for(let i=gr.start;i<gr.start+gr.count;i++){
+      if(gr.materialIndex===0)suv.setXY(i,(4+240*(sp.getX(i)-sb.min.x)/(sb.max.x-sb.min.x))/512,
+        (8+240*(sp.getY(i)-sb.min.y)/(sb.max.y-sb.min.y))/256);
+      else suv.setXY(i,252/512,.5);
+    }
+    suv.needsUpdate=true;
+    const actualPan=rod(scale,'scale-actual-pan',2.53,.041,panFinish,0,REST-.0205,0);
+    // The original cylinder stock is used elsewhere. Clone its vertices and
+    // triangles exactly; only the pan's cap UVs enter the radial atlas zone.
+    const panGeo=keep(cyl.clone()),pn=panGeo.attributes.normal,puv=panGeo.attributes.uv;
+    for(let i=0;i<puv.count;i++){
+      if(Math.abs(pn.getY(i))>.999)puv.setXY(i,(260+240*puv.getX(i))/512,(8+240*puv.getY(i))/256);
+      else puv.setXY(i,508/512,.5);
+    }
+    puv.needsUpdate=true;actualPan.geometry=panGeo;
     ring(scale,'tray-machining',2.43,.008,pale,0,REST-.006,0);
     const massFaces=new Map(),massMap=map(704,249);
     // The whole bench minifies this face by more than 20× along the tilted
@@ -196,10 +247,17 @@
       scale.userData={occupied:dry,massG:value,readingMode:dry?'dry-sample':'unloaded'};
       scale.traverse(n=>{if(n.name==='weighing-display')n.userData={massG:value,occupied:dry,mayReadWhenDryOnly:true};});
     }
+    // The wide vessel moves the feet and stand outward with its larger
+    // bore. These fixed cast parts still retain their original cm stock;
+    // only the stand reach and height follow the selected vessel.
+    const fixedStock=[];
+    function keepStock(n,position=true){
+      fixedStock.push({n,x:n.position.x,z:n.position.z,sx:n.scale.x,sz:n.scale.z,position});return n;
+    }
     for(let i=0;i<3;i++){
       const a=(i+.20)*TAU/3,x=Math.cos(a)*3.1,z=Math.sin(a)*3.1,
         p=group(tube,'cylinder-perimeter-foot-'+i,x,.05,z);
-      p.rotation.y=-a;
+      p.rotation.y=-a;keepStock(p,false);
       const footHeight=.114-benchY;
       block(p,'side-foot-silicone',1.55,footHeight,.86,dark,.25,.064-footHeight/2);
       block(p,'side-foot-porcelain',1.46,.38,.85,white,.26,.12);
@@ -296,17 +354,23 @@
       verts.needsUpdate=true;dishGeometry.computeVertexNormals();dishGeometry.computeBoundingBox();dishGeometry.computeBoundingSphere();
     }
     rebuildDish(0);
-    function setLiquid(q,size,air=null){
+    function setLiquid(q,size,air=null,depth=0){
       // At an actual 0% first contact the liquid-solid face replaces the
       // air-liquid cap beneath the flat sample, without displacing water.
       const y=waterY(q.cylinderReading),top=y+DISH,space=top-FLOOR,hasSample=q.immersion>0||air===y;
       liquidWall.position.y=FLOOR+space*.5;liquidWall.scale.y=space;
       dishMesh.position.y=centralRing.position.y=y;outerRing.position.y=top;
-      rebuildDish(hasSample?size.radius/bore:0);
+      // At surface contact the specimen top replaces the central surface.
+      // Once below, water covers that face. Only the actual holder crossing
+      // the surface remains dry. Holder dimensions are local to the tube;
+      // unlike the specimen they share its wide-kit radial transform.
+      const holderRadius=depth<=.055 ? .168 : depth<=sleeveCenter+sleeveHalf ? .157 : .061;
+      const opening=depth>0 ? holderRadius : hasSample ? size.radius/bore : 0;
+      rebuildDish(opening);
       liquid.userData={readingMl:q.cylinderReading,initialWaterMl:q.params.water,
         displacedMl:q.displacedVolume,meniscusY:y,wallContactY:top,innerRadius:R*bore,areaCm2:boreArea(),noOverflow:true};
       dishMesh.userData={readAtLowestPoint:true,readingMl:q.cylinderReading,centerY:y,rimY:top,
-        bubbleFree:true,solidOccupiesCenter:hasSample};
+        bubbleFree:true,solidOccupiesCenter:hasSample&&depth===0};
     }
     const marks=group(tube,'capacity-scale',SCALE_OFFSET,0,.505),plates=new Map();
     // Keep the glass-side edge fixed. Give the numerals room on the
@@ -404,21 +468,21 @@
     const decalInk=simple('#fff',{map:sampleBadge,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     const sampleTitles=[1,-1].map(k=>{const n=mesh(sample,decal,decalInk,'specimen-nameplate');if(k<0)n.rotation.y=PI;return n;});
     const pedestal=group(tube,'sample-support',POST_OFFSET,0,-.63);
-    block(pedestal,'support-base',1.66,.43,2.91,white,.233,.071);
-    block(pedestal,'support-base-edge',1.69,.114,2.95,green,.233,benchY+.057);
+    keepStock(block(pedestal,'support-base',1.66,.43,2.91,white,.233,.071));
+    keepStock(block(pedestal,'support-base-edge',1.69,.114,2.95,green,.233,benchY+.057));
     // Seat the upright socket in the plinth; keep its original top and
     // clamping engagement without levitating the whole suspended assembly.
-    rod(pedestal,'support-base-socket',.503,.231,dark,0,.389);
-    const column=rod(pedestal,'support-upright',.132,1,silver,0,0),head=group(pedestal,'support-crossarm');
-    block(head,'arm-rail-body',POST_OFFSET+.50,.204,.274,green,-POST_OFFSET*.5+.109,0);
-    block(head,'arm-rail-cap',POST_OFFSET+.39,.045,.263,silver,-POST_OFFSET*.5+.09,.110);
+    keepStock(rod(pedestal,'support-base-socket',.503,.231,dark,0,.389));
+    const column=keepStock(rod(pedestal,'support-upright',.132,1,silver,0,0)),head=group(pedestal,'support-crossarm');
+    const armRail=block(head,'arm-rail-body',POST_OFFSET+.50,.204,.274,green,-POST_OFFSET*.5+.109,0),
+      armCap=block(head,'arm-rail-cap',POST_OFFSET+.39,.045,.263,silver,-POST_OFFSET*.5+.09,.110);
     // The steel saddle reaches from the cantilever into the actual clamp
     // retainer; the retainer and rod still sit on the sample's vertical axis.
     block(head,'arm-clamp-saddle',.49,.168,.390,silver,-POST_OFFSET+.03,.006,.218);
-    rod(head,'stand-locking-wheel',.313,.283,dark,0,.10);
+    keepStock(rod(head,'stand-locking-wheel',.313,.283,dark,0,.10));
     for(let i=0;i<10;i++){
       const a=i*TAU/10;
-      rod(head,'stand-wheel-flute',.035,.173,silver,Math.cos(a)*.305,.096,Math.sin(a)*.305);
+      keepStock(rod(head,'stand-wheel-flute',.035,.173,silver,Math.cos(a)*.305,.096,Math.sin(a)*.305));
     }
     // Cantilever from outside the glass; no object under the glass center.
     // Keep the retainer's outside axis at the existing saddle and bore it
@@ -449,12 +513,12 @@
     gripHead.rotation.x=-H;
     const holderDot=rod(clampGroup,'clamp-release-marker',.092,.048,cream,0,0,0);
     let shapeKey=null;
-    function setSample(q,size,air=null){
+    function setSample(q,size,air=null,depth=0){
       // The 0% control is "take out", not "place at the liquid surface".
       // Saving the initial reading must also leave the specimen over the rim.
       const dry=q.phase==='awaiting-mass',park=!dry&&q.immersion===0,
         f=q.immersion*.01,Y=waterY(q.cylinderReading),Rim=mouthY(q.params.capacity),
-        bottom=dry?REST:park?(Number.isFinite(air)?clamp(air,Y,Rim+.43):Rim+.43):Y-size.height*f,
+        bottom=dry?REST:park?(Number.isFinite(air)?clamp(air,Y,Rim+.43):Rim+.43):Y-size.height*f-depth,
         x=dry?SX:CX,heightOfArm=Rim+7.54,half=size.height*.5,top=bottom+size.height;
       sample.position.set(x,bottom+half,0);
       if(q.params.volume!==shapeKey){
@@ -597,7 +661,7 @@
       guide.userData={eyeLevelVector:[viewDirection.x,viewDirection.y,viewDirection.z],
         referenceY:waterY(q.cylinderReading),notSurfaceRim:true};
     }
-    let shownFrame=null,oldAir=null;
+    let shownFrame=null,oldAir=null,oldDepth=0;
     function surfaceStamp(){
       const gl=renderer.getContext?.(),frame=renderer.info?.render?.frame,rect=canvas.getBoundingClientRect?.(),
         bufferWidth=gl?.drawingBufferWidth,bufferHeight=gl?.drawingBufferHeight;
@@ -752,7 +816,7 @@
         // Level rises by V/A while the body lowers h - V/A from first contact
         // to full immersion. Converting screen travel only by h overstates it.
         return {bottom:sample.userData.bottomY,water:waterY(q.params.water),park:mouthY(q.params.capacity)+.43,
-          travel:sampleSize(q.params.volume).height-q.params.volume/boreArea(),dy:(camera.top-camera.bottom)/(camera.zoom*r.height),rect:r,
+          floor:carriageFloor,travel:sampleSize(q.params.volume).height-q.params.volume/boreArea(),dy:(camera.top-camera.bottom)/(camera.zoom*r.height),rect:r,
           axis:shownFrame.orbit?orbitAxis(q,r):null};
       }
       return null;
@@ -764,20 +828,31 @@
         d=Math.min(root.devicePixelRatio||1,W>840?1.47:1.67);
       if(width!==W||height!==H||dpr!==d){width=W;height=H;dpr=d;renderer.setPixelRatio(d);renderer.setSize(W,H,false);}
       const nextBore=q.vessel==='wide'?28/25:1;
-      if(nextBore!==bore){bore=nextBore;tube.scale.set(bore,1,bore);}
+      if(nextBore!==bore){
+        bore=nextBore;tube.scale.set(bore,1,bore);
+        for(const {n,x,z,sx,sz,position} of fixedStock){
+          n.scale.x=sx/bore;n.scale.z=sz/bore;
+          if(position){n.position.x=x/bore;n.position.z=z/bore;}
+        }
+        // A longer crossarm needs the original beam cross-section and the
+        // same centerline, not a thicker rail. Keep the actual saddle,
+        // stem, pad and every original observation/pick surface untouched.
+        armRail.scale.z=.274/bore;armCap.scale.z=.263/bore;
+      }
       readY=waterY(q.cylinderReading);
       const old=snapshot;const air=q.canImmerse&&Number.isFinite(o.airBottom)&&q.immersion===0?o.airBottom:null;
+      const depth=Number.isFinite(o.extraDepth)&&o.extraDepth>1e-9?Math.min(o.extraDepth,depthLimit(q)):0;
       if(q!==snapshot){
         snapshot=q;
         const s=sampleSize(q.params.volume);
-        setRuler(q.params.capacity);setLiquid(q,s,air);drawMass(q,q.phase==='awaiting-mass');
+        setRuler(q.params.capacity);setLiquid(q,s,air,depth);drawMass(q,q.phase==='awaiting-mass');
         indicator.position.y=guide.position.y=readY;
         indicator.userData={ml:q.cylinderReading,y:readY,meniscusLowestEdge:true};
       }
-      if(q!==old||air!==oldAir){
+      if(q!==old||air!==oldAir||depth!==oldDepth){
         const s=sampleSize(q.params.volume);
-        if(q===old&&(air===readY)!==(oldAir===readY))setLiquid(q,s,air);
-        setSample(q,s,air);oldAir=air;
+        if(q===old&&((air===readY)!==(oldAir===readY)||depth!==oldDepth))setLiquid(q,s,air,depth);
+        setSample(q,s,air,depth);oldAir=air;oldDepth=depth;
       }
       frame(o,q);
       scene.userData={phase:q.phase,readMode:o.view||'orbit',sharedCm:true,noOverflow:true,liquidVolumeMl:q.params.water};
@@ -809,5 +884,5 @@
       readWindow(false);if(canvas.style)canvas.style.background=previous??'';}
     return Object.freeze({render,project,grabSample,frontShown,orbitGripShown,presented,balanceFaceAt,visibleBalanceFace,destroy});
   }
-  return Object.freeze({create,defaults,level,meniscusHeight,sampleSize,rim,cylinderRadius:R,cylinderArea:AREA,cylinderFloor:FLOOR,scalePanY:REST});
+  return Object.freeze({create,defaults,depthLimit,level,meniscusHeight,sampleSize,rim,cylinderRadius:R,cylinderArea:AREA,cylinderFloor:FLOOR,scalePanY:REST});
 });

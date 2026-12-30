@@ -197,9 +197,18 @@
     add('</div>');
     if(q.history.length){
       add('<section data-net-history="true" aria-label="保存的预测与结果" style="'+css.panel+'"><h3 style="margin:0;font-size:.95rem">已记录的对照</h3><ul style="padding-left:1.25em;margin:.35rem 0 0">');
-      for(const row of q.history)add('<li data-net-history-row="true" style="'+css.p+'"><div style="'+css.row+'">'+historyLayout(row)+'<span data-net-history-description="true">'+
-        (row.layoutNumber===undefined?'':'布局 '+row.layoutNumber+' · ')+row.pair.join('、')+'：预测'+words[row.guess]+
-        (row.verdict==='conflict'?'，折后发生面位冲突。':'，折后'+words[row.verdict]+'。')+'</span></div></li>');
+      const restore=Array.isArray(options.restoreLayoutNumbers)?new Set(options.restoreLayoutNumbers):new Set(),offered=new Set();
+      for(const row of q.history){
+        let thumb=historyLayout(row);
+        if(thumb&&restore.has(row.layoutNumber)&&!offered.has(row.layoutNumber)){
+          offered.add(row.layoutNumber);
+          thumb='<button type="button" data-net-restore-layout="'+row.layoutNumber+'" aria-label="恢复布局 '+row.layoutNumber+' 到拼摆台，重新折叠核对" style="max-width:100%;min-width:0;display:inline-flex;flex-direction:column;align-items:center;gap:.22rem;padding:.32rem">'+thumb+
+            '<span style="font-size:.82em;line-height:1.25">恢复布局</span></button>';
+        }
+        add('<li data-net-history-row="true" style="'+css.p+'"><div style="'+css.row+'">'+thumb+'<span data-net-history-description="true">'+
+          (row.layoutNumber===undefined?'':'布局 '+row.layoutNumber+' · ')+row.pair.join('、')+'：预测'+words[row.guess]+
+          (row.verdict==='conflict'?'，折后发生面位冲突。':'，折后'+words[row.verdict]+'。')+'</span></div></li>');
+      }
       add('</ul></section>');
     }
     add('</section>');

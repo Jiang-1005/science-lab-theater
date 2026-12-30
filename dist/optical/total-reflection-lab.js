@@ -183,6 +183,10 @@
     note('prediction-heading',predictionHeading());
     g('angle').disabled=dirty;g('swap').disabled=dirty;g('polarization').disabled=dirty;g('check').disabled=!!incidenceHeld||!usable||!prediction||!E?.canCheck;
     g('store').disabled=!!incidenceHeld||dirty||q.regime==='threshold-unresolved';g('clear').disabled=!records.length;
+    replayLocks();
+  }
+  function replayLocks(){
+    for(const btn of g('evidence').querySelectorAll('[data-ti-replay]'))btn.disabled=dirty||!!incidenceHeld||document.hidden;
   }
   function describe(q){
     if(q.mode==='brewster'){
@@ -226,6 +230,7 @@
     note('phase',describe(q));
     locks();
     const rendered=E?.render?.(g('evidence'),{solution:q,records,prediction,checked:incidenceHeld?false:checked,showPower:true,showMethod:false});
+    replayLocks();
     chartFrame=rendered?.ok?{solution:q,svg:g('evidence').querySelector('[data-tre-slot="diagram"] svg[data-ti-diagram]')}:null;
     diagram();schedule();
   }
@@ -347,6 +352,43 @@
     seen.add(k);records=[...records,{solution:q,modelSource:recordSource()}];
     note('evidence-status','已存当前介质、角度、偏振和光路。');paint();
   });
+  // Reuse the exact scientific object in the hand-written journal, never
+  // a rounded printed angle, inferred preset, or a new observation.
+  g('evidence').addEventListener('click',e=>{
+    const button=e.target?.closest?.('[data-ti-replay]'),journal=g('evidence');
+    if(!button||button.disabled||!journal.contains(button)||button.closest?.('[hidden]')||
+       (button.checkVisibility&&!button.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})))return;
+    const rect=button.getBoundingClientRect?.();
+    if(!rect||!(rect.width>0&&rect.height>0)||dirty||incidenceHeld||document.hidden||
+      document.fullscreenElement===lab&&lab.dataset.presentation==='true')return;
+    const entry=records.find(o=>key(o.solution)===button.dataset.tiReplay),next=entry?.solution;
+    if(!next?.ok||!Object.isFrozen(next)||!Object.isFrozen(next.paramsExact))return;
+    if(scene||!observationReady()){note('evidence-status','当前光路尚未呈现，请稍后回用。');return;}
+    if(next===q){note('evidence-status','已是这笔手记的精确条件。');return;}
+    // Present the stored model on the same available surface first. The
+    // original q and record list remain the sole committed state on failure.
+    let shown=false;
+    if(stage){
+      const reader=stage,drawModel=s=>reader.replayPresent?.({solution:s,camera,view,scaleAt:s.angle,showAngles:true,showNormal:true})===true;
+      try{shown=drawModel(q)&&reader===stage&&drawModel(next)&&reader===stage;}catch(_){}
+      if(!shown){
+        let restored=false;
+        try{restored=reader===stage&&drawModel(q);}catch(_){}
+        if(!restored)schedule();
+      }
+    }else{
+      const host=g('diagram');
+      try{shown=E?.renderDiagram?.(host,{solution:next,showAngles:true})===true&&visibleDiagram()&&
+        host.querySelector?.('[data-ti-diagram]')?.getAttribute('data-ti-diagram')===next.regime;}catch(_){}
+      if(!shown)diagram();
+    }
+    if(!shown){note('evidence-status','这笔光路尚未呈现；原条件不变。');return;}
+    referenceBeforeSwap=null;
+    if(accept(next,'已回用手记原条件。')){
+      note('evidence-status','已回用这笔的精确介质、角度和偏振；没有新增手记。');
+      g('angle').focus?.({preventScroll:true});
+    }
+  });
   g('clear').addEventListener('click',()=>{seen.clear();records=[];checked=false;note('evidence-status','手记已清空。');paint();});
   g('check').addEventListener('click',()=>{
     if(!canCompare())return;
@@ -386,6 +428,7 @@
   });
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)dropIncidence();else{queueRestore();schedule();}
+    replayLocks();
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(schedule).observe(viewport);else window.addEventListener('resize',schedule);
   fill();paint();

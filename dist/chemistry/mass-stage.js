@@ -273,9 +273,14 @@
     const SEGMENTS=96,BOWL_CLEARANCE=.025;
     function fluidProfile(top){
       const bottom=FLOOR+.006;
+      const r=innerRadius(top)-BOWL_CLEARANCE;
+      // One liquid envelope in the independent bench. Preserve the whole
+      // original lower wall and extend its last strip to the old visible
+      // surface; the separately sorted top meets this same 96-facet rim.
+      // The hosted original is intentionally unchanged.
       return [[0,bottom],[innerRadius(bottom)-BOWL_CLEARANCE,bottom],
         [innerRadius(.36)-BOWL_CLEARANCE,.36],[innerRadius(.55)-BOWL_CLEARANCE,.55],
-        [innerRadius(top)-BOWL_CLEARANCE,top],[0,top]];
+        [r,top],host?[0,top]:[r,top+SURFACE_SKIN*.5]];
     }
     function fluidGeo(top){
       return new T.LatheGeometry(fluidProfile(top).map(([r,y])=>new T.Vector2(r,y)),SEGMENTS);
@@ -496,8 +501,15 @@
       mesh(prop,wall,glassBack,0,0,0).renderOrder=2;
       mesh(prop,wall,glassFront,0,0,0).renderOrder=9;
       const fill=mesh(prop,fluidGeo(.9),liquid,0,0,0);fill.renderOrder=5;fill.name='liquid-'+key;
-      const skinTop=disc(prop,2.155,SURFACE_SKIN,meniscus,0,1.08,0);skinTop.renderOrder=7;
-      const ripple=ring(prop,2.14,.026,meniscus,0,1.104,0);ripple.renderOrder=8;
+      const skinTop=host?disc(prop,2.155,SURFACE_SKIN,meniscus,0,1.08,0):
+        mesh(prop,keep(new T.CircleGeometry(1,SEGMENTS)),meniscus,0,1.08,0);
+      if(!host){skinTop.rotation.x=-HALF;skinTop.name='single-liquid-meniscus-'+key;}
+      skinTop.renderOrder=7;
+      // A raised torus through the liquid cap suggested a solid ring and
+      // made a second liquid surface. In the independent view the actual
+      // single top retains its reflective ink while the real bubbles move.
+      const ripple=host?ring(prop,2.14,.026,meniscus,0,1.104,0):null;
+      if(ripple)ripple.renderOrder=8;
       const grit=instances(prop,'powder-'+key,powderSphere,salt,powderSeeds.length,FLOOR+.0000002);
       // Transforms are filled from the same remaining solid inventory as both balances.
       const bubbles=instances(g,'bubbles-'+key,particleSphere,foam,fizzSeeds.length,PAN_Y,CUP_Z),
@@ -588,13 +600,19 @@
       const fluidTop=.270+sampleHeight,rad=innerRadius(fluidTop)-BOWL_CLEARANCE,
         visibleSurface=fluidTop+SURFACE_SKIN*.5;
       underwater.constant=PAN_Y+visibleSurface;inAir.constant=-underwater.constant;
-      node.fill.visible=node.skinTop.visible=node.ripple.visible=liquidHere;
+      node.fill.visible=node.skinTop.visible=liquidHere;
+      if(node.ripple)node.ripple.visible=liquidHere;
       if(liquidHere){
         if(node.fill.userData.surface!==fluidTop)shapeFluid(node.fill,fluidTop);
-        node.skinTop.position.y=fluidTop;
-        node.skinTop.scale.x=node.skinTop.scale.z=rad;
-        node.ripple.position.y=fluidTop+.011;
-        node.ripple.scale.x=node.ripple.scale.y=(rad-.026)/2.14*(1+(gas?.003*Math.sin(p*TAU*4):0));
+        if(host){
+          node.skinTop.position.y=fluidTop;
+          node.skinTop.scale.x=node.skinTop.scale.z=rad;
+          node.ripple.position.y=fluidTop+.011;
+          node.ripple.scale.x=node.ripple.scale.y=(rad-.026)/2.14*(1+(gas?.003*Math.sin(p*TAU*4):0));
+        }else{
+          node.skinTop.position.y=visibleSurface;
+          node.skinTop.scale.x=node.skinTop.scale.y=rad;
+        }
       }
       // The exact-decimal model may retain a positive trace even when gas
       // and escaped have the same Float64 value. Never magnify that trace
@@ -615,6 +633,14 @@
         const strength=.43+.57*Math.sqrt(clamp(g/5.0));
         node.inside.material.opacity=.28+.26*strength;
         node.outside.material.opacity=.52+.20*strength;
+        // The two illustrative clouds keep their original particle layout.
+        // Use a qualitative visibility cue only for the accepted shares in
+        // the independent open balance; do not encode mass in particle count.
+        if(!host&&key==='open'){
+          const shade=share=>.30+.70*Math.sqrt(clamp(share));
+          if(node.inside.visible)node.inside.material.opacity*=shade(held/g);
+          if(node.outside.visible)node.outside.material.opacity*=shade(escaped/g);
+        }
         for(let i=0;i<fizzSeeds.length;i++){
           const [a,b,c]=fizzSeeds[i],tick=frac(p*(3.7+b*3.4)+a),angle=TAU*(c+.085*tick);
           const r=(.054+c*.105)*strength*(.61+.39*Math.sin(PI*tick)),v=r*1.18;

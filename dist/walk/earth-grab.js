@@ -95,7 +95,7 @@ function planWheel(T,stage,ray,opaqueRoots,initialHour,warmWheel){
  // A mouse hover only probes the original triangles. A real down warms the
  // constrained subset, while a direct low-level client may warm on first sample.
  const eye=ray.origin.clone();let blocked=warmWheel?wheelBlockers(T,blockers,eye,wheel.faceZ,m,wheel.radius):null;
- let prior=null,current=initialHour,paused=false;
+ let prior=null,current=initialHour,paused=false,lastValue=initialHour;
  function measure(ray){
   if(!ray?.origin||!ray?.direction||!ray.intersectPlane(plane,probe))return null;
   const range=ray.origin.distanceTo(probe);cast.set(ray.origin,ray.direction);cast.far=range-.002;
@@ -105,13 +105,19 @@ function planWheel(T,stage,ray,opaqueRoots,initialHour,warmWheel){
   return Math.atan2(-probe.y,probe.x);
  }
  prior=measure(ray);if(prior===null)return null;
+ const start=prior;
  return Object.freeze({kind:'earthHour',wheel:true,origin:initialHour,sample(ray){
    if(!blocked)blocked=wheelBlockers(T,blockers,eye,wheel.faceZ,m,wheel.radius);
    const angle=measure(ray);
    if(angle===null){paused=true;return null;}
-   if(paused){prior=angle;paused=false;return held(current);}
+   if(paused){prior=angle;paused=false;return lastValue;}
    let d=angle-prior;if(d>Math.PI)d-=TURN;else if(d< -Math.PI)d+=TURN;
-   prior=angle;current=Math.max(0,Math.min(24,current+d*HOURS));return held(current);
+   prior=angle;current=Math.max(0,Math.min(24,current+d*HOURS));
+   // The real wheel owns the same exact-minute return as the sphere: only
+   // the starting contact AND accumulated hour may restore original input.
+   // Re-entering after a blocked ray above does not move the instrument.
+   const sameGrip=Math.abs(Math.atan2(Math.sin(angle-start),Math.cos(angle-start)))<1e-10;
+   lastValue=sameGrip&&Math.abs(current-initialHour)<1e-10?initialHour:held(current);return lastValue;
  }});
 }
 function plan(T,{stage,raycaster,opaqueRoots=[],initialHour,allowWheel=false,warmWheel=false}={}){

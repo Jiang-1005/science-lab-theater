@@ -40,10 +40,11 @@ function install({T,scene,mount,prism,lens,circuit,buoy,pendulum,cart,renderer,c
  const views=el('div','incline-hall-views');views.hidden=true;
  const buttons={};for(const [k,label,f] of [['all','全台',()=>orient({focus:null,zoom:1})],['front','正',()=>{cancelPress();rollback();paramCancel();revoke();const ok=near.front();returnFocus();return ok;}],['top','顶',()=>orient({pitch:90})],['bottom','底',()=>orient({pitch:-90})],['minus','−',()=>orient({zoom:near.look.zoom-.15})],['plus','+',()=>orient({zoom:near.look.zoom+.15})]]){buttons[k]=btn('incline-hall-'+k,label,f);views.append(buttons[k]);}
  const near=nearFactory.create({T,mount,region:root,camera:scope().camera,scene,document:d});if(!near)return null;
- panel.append(head,views);
- const motionUI=motionControlsFactory.create({d,parent:panel,sample:()=>clock.sample,command:(kind,value)=>command(kind,value),can:kind=>can(kind)});if(!motionUI){near.end();return null;}
- const recordUI=recordsFactory.create({d,parent:panel,canRecord:()=>!!recordCurrent(),witness:()=>recordWitness(),canOpen:()=>canCompare(),onChange:()=>{revoke();sync();},returnFocus});if(!recordUI){near.end();return null;}
- const params=parametersFactory.create({d,core,parent:panel,getQ:()=>q,canEdit:()=>authority(),request:next=>request(next)});if(!params){near.end();return null;}panel.append(status);controlsHost.append(panel);
+ // The original control rail remains outside the single scrollable detail body.
+ const body=el('div','incline-hall-scrollbody');body.append(head,views);
+ const motionUI=motionControlsFactory.create({d,parent:body,actionsHost:panel,sample:()=>clock.sample,command:(kind,value)=>command(kind,value),can:kind=>can(kind)});if(!motionUI){near.end();return null;}
+ const recordUI=recordsFactory.create({d,parent:body,canRecord:()=>!!recordCurrent(),witness:()=>recordWitness(),canOpen:()=>canCompare(),onChange:()=>{revoke();sync();},returnFocus});if(!recordUI){near.end();return null;}
+ const params=parametersFactory.create({d,core,parent:body,getQ:()=>q,canEdit:()=>authority(),request:next=>request(next)});if(!params){near.end();return null;}body.append(status);panel.append(body);controlsHost.append(panel);
  const forceSvg=d.createElementNS('http://www.w3.org/2000/svg','svg');forceSvg.id='incline-hall-force-diagram';forceSvg.hidden=true;forceSvg.setAttribute('hidden','');forceSvg.setAttribute('role','img');forceSvg.setAttribute('aria-label','当前真实模型受力图示');forceSvg.setAttribute('data-force-state','off');root.append(forceSvg);
  const entry=btn('physics-incline-entry','斜面实验台',()=>go(station));entry.hidden=true;entry.disabled=true;root.parentElement.append(entry);
  function mounted(r){const f=refs.get(r);return !dead&&!!f&&within(hall,scene)&&r.stage?.root===f.root&&r.anchor===f.anchor&&f.root.parent===f.parent&&f.anchor.parent===f.anchorParent&&shown(f.root)&&shown(f.anchor)&&within(f.root,hall)&&within(f.anchor,hall);}

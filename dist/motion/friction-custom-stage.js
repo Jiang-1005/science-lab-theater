@@ -704,7 +704,7 @@
       return false;
     }
     const rect=()=>canvas.getBoundingClientRect?.()||{left:0,top:0,width,height};
-    let width=1,height=1,dpr=0,dead=false,moving=false,locked=null,framing=null,lastModel='';
+    let width=1,height=1,dpr=0,dead=false,moving=false,locked=null,framing=null,lastModel='',massFrame=null;
     function project(x,y=0,z=0) {
       tmp.set(x,y,z).project(camera);
       return [(tmp.x+1)*width/2,(1-tmp.y)*height/2];
@@ -740,6 +740,23 @@
       const p=project(hand.position.x,H,0);
       const pad=Math.max(16,.050*r.height/(camera.top-camera.bottom));
       return Math.hypot(x-r.left-p[0]*r.width/width,y-r.top-p[1]*r.height/height)<=pad&&visibleRim()?'hand':null;
+    }
+    // A read-only teacher shortcut: only the current, unobstructed stock
+    // ballast is a mass control. It cannot borrow the hand's touch margin
+    // or create a measurement receipt.
+    const massPose=(rig,view)=>[rig?.azimuth,rig?.elevation,rig?.zoom,rig?.fitTrack===true,view];
+    function pickBallast(x,y,q,rig,view){
+      const r=rect(),gl=renderer.getContext?.(),pose=massPose(rig,view);
+      if(dead||moving||!massFrame||massFrame.q!==q||massFrame.frame!==renderer.info?.render?.frame||
+        view!=='orbit'||!pose.every((n,i)=>n===massFrame.pose[i])||
+        gl!==massFrame.gl||gl?.isContextLost?.()!==false||gl.canvas!==canvas||renderer.domElement!==canvas||
+        renderer.getRenderTarget?.()!==null||
+        gl.drawingBufferWidth!==canvas.width||gl.drawingBufferHeight!==canvas.height||
+        canvas.hidden||root.document.hidden||!ballast.visible||
+        massFrame.w!==canvas.clientWidth||massFrame.h!==canvas.clientHeight||
+        !r.width||!r.height||![x,y].every(Number.isFinite))return false;
+      const u=(x-r.left)/r.width,v=(y-r.top)/r.height;
+      return u>=0&&u<=1&&v>=0&&v<=1&&belongs(castScreen(u,v)?.object,ballast);
     }
     function frame(q,rig,side,reverse,forward) {
       // Fit the real local apparatus plus the remaining 10N local range so a
@@ -780,6 +797,7 @@
       baseShadow.scale.x=fitTrack?length+.13:4.68;
     }
     function render({state:q,camera:rig=standard,view='orbit',vectors=false}={}) {
+      massFrame=null;
       if(dead||!q)return;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
@@ -816,14 +834,18 @@
         const layout=labelLayout(2*framing.span/height);
         showPull(q.pull,unit,layout);showFriction(q.friction,unit,layout);showStop(q.stopReaction||0,unit,layout);
       }
+      const before=renderer.info?.render?.frame,gl=renderer.getContext?.();
       renderer.render(scene,camera);
+      if(Number.isSafeInteger(before)&&renderer.info.render.frame===before+1&&gl?.canvas===canvas&&
+        gl===renderer.getContext?.()&&gl.isContextLost?.()===false&&renderer.getRenderTarget?.()===null)
+        massFrame={q,pose:massPose(rig,view),frame:before+1,gl,w:canvas.clientWidth,h:canvas.clientHeight};
     }
     function destroy(){
       if(dead)return;
       dead=true;resources.forEach(a=>a.dispose());resources.clear();
       scene.environment=null;scene.clear();renderer.dispose();
     }
-    return Object.freeze({render,project,pick,railDelta,destroy,
+    return Object.freeze({render,project,pick,pickBallast,railDelta,destroy,
       beginDrag(){moving=true;locked=framing;},endDrag(){moving=false;locked=null;}});
   }
   return Object.freeze({create});

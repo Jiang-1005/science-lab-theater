@@ -23,7 +23,8 @@
     const [n,d]=fraction(a),p=10n*n+d,t=10n*d;
     return p>=8n*t?'8':p+'/'+t;
   }
-  let presented=null,evidencePending=false,beginAfterPresentation=false,cartView=null,gapHold=null,gapPageAway=false,vectorKind='velocity';
+  let presented=null,evidencePending=false,beginAfterPresentation=false,cartView=null,gapHold=null,gapPageAway=false,vectorKind='velocity',massSwapEpoch=0;
+  let sameTimeOffer=null,sameTimeEpoch=0,timeDraft=false;
   function syncVectorTool(){
     const button=g('vector-kind'),visible=stage?.vectorPresented?.(q,vectorKind)===true;
     button.hidden=!visible;button.disabled=!visible;
@@ -40,7 +41,7 @@
     try{if(canvas.hasPointerCapture?.(hold.id))canvas.releasePointerCapture(hold.id);}catch(_){}
     if(!hold.moved&&g('transport-status').textContent===gapHint)note('transport-status','');
   }
-  function retireCartView(){tapCandidate=null;cartView=null;retireGap();}
+  function retireCartView(){retireSameTime();tapCandidate=null;cartView=null;retireGap();}
   function cartRect(node=canvas){
     const r=node.getBoundingClientRect();
     return [r.left,r.top,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0
@@ -52,10 +53,49 @@
   const canPresent=()=>!document.hidden&&measurable(viewport)&&(stage?measurable(canvas):!flat.hidden&&measurable(flatTrack));
   const realCartPresented=()=>!stage||stage.observationPresented?.(q,vectorKind)===true;
   const canStore=()=>presented===q&&!dirty&&canPresent()&&realCartPresented()&&Boolean(E?.canRecord?.(q));
+  // An explicit, temporary review of the other restitution condition is not
+  // a played frame. A genuine old post-contact sample and the original core
+  // must admit the *same exact* time, with no end-of-track clamping.
+  function sameTimeReady(){
+    return !!sameTimeOffer&&sameTimeOffer.owner===q&&q.timeExact==='0'&&!playing&&!dirty&&!timeDraft&&!gapPageAway&&
+      !document.hidden&&!tuneCart&&!knobPress&&!gapHold&&!tapCandidate&&!orbit?.hasActiveContacts?.()&&
+      presented===q&&canPresent()&&realCartPresented();
+  }
+  function retireSameTime(keepInput=false){
+    sameTimeEpoch++;
+    const old=sameTimeOffer;if(!old)return;
+    sameTimeOffer=null;
+    const input=g('exact-time'),button=g('go');
+    if(!keepInput&&!timeDraft&&input.value===old.time)input.value=q.timeExact;
+    note('go','查看');button.removeAttribute('aria-label');button.removeAttribute('title');
+    if(g('transport-status').textContent===old.message)note('transport-status','');
+    button.disabled=dirty;
+  }
+  function syncSameTime(){
+    const offer=sameTimeOffer;if(!offer)return;
+    const button=g('go');
+    button.disabled=!sameTimeReady();
+    if(button.disabled)return;
+    const input=g('exact-time');
+    if(!offer.shown){
+      offer.shown=true;input.value=offer.time;timeDraft=false;
+      note('transport-status',offer.message);
+    }
+    note('go','同刻查看');button.setAttribute('aria-label','查看同一时刻 '+offer.shortTime+' 秒的模型；精确值见时刻框');
+    button.setAttribute('title','仍在起点；点击后查看 '+offer.shortTime+' s，精确值见输入框，不会自动保存');
+  }
+  function previousComparisonTime(e){
+    if(q.paramsExact.e===e||playing||dirty||timeDraft||gapPageAway||document.hidden||tuneCart||knobPress||gapHold||tapCandidate||
+      orbit?.hasActiveContacts?.()||presented!==q||!canPresent()||!realCartPresented()||q.phase!=='post'||!q.observedCollision||
+      q.timeExact==='0'||g('exact-time').value.trim()!==q.timeExact)return null;
+    const next=C.solve({...q.paramsExact,e},q.timeExact);
+    return next.ok&&next.phase==='post'&&next.observedCollision&&next.timeExact===q.timeExact&&
+      next.requestedTimeExact===q.timeExact?{time:q.timeExact,oldE:q.paramsExact.e,number:q.time,eNumber:q.params.e}:null;
+  }
   function suspendPresentation(){
     // A WebGL backing buffer (or a writable SVG) isn't a visible carriage.
     // Retain the last measurements and discard only their presentation lease.
-    presented=null;retireCartView();g('store').disabled=true;g('vector-kind').hidden=true;g('vector-kind').disabled=true;
+    presented=null;retireCartView();massSwapEpoch++;syncMassSwap();g('store').disabled=true;g('vector-kind').hidden=true;g('vector-kind').disabled=true;
     if(playing){beginAfterPresentation=true;clock.pause();}
   }
   function fallback(){
@@ -63,7 +103,7 @@
     const lostFocus=document.activeElement===canvas||[...views,...turns,'framing'].some(id=>document.activeElement===g(id));
     if(playing)endPlay(false);retireCartView();endKnobPress(undefined,true);
     stage?.destroy?.();stage=null;orbit?.destroy?.();orbit=null;
-    canvas.hidden=true;g('fallback').hidden=false;
+    massSwapEpoch++;syncMassSwap();canvas.hidden=true;g('fallback').hidden=false;
     for(const id of [...views,...turns,'framing'])g(id).disabled=true;
     presented=null;g('store').disabled=true;note('angle','');
     if(lostFocus)(dirty?g('apply'):g('play')).focus();
@@ -120,9 +160,10 @@
     const str=f(q.params.e,q.paramsExact.e);
     note('custom-e',custom.hidden?'':'e '+(str==='1'?'≈ 1':str));custom.title='e = '+q.paramsExact.e;
     g('scrub').disabled=dirty||cmp(furthest,'0')===0;
-    g('go').disabled=dirty;g('e0').disabled=dirty;g('e1').disabled=dirty;g('store').disabled=!canStore();
+    g('go').disabled=dirty;g('e0').disabled=dirty;g('e1').disabled=dirty;g('store').disabled=!canStore();syncSameTime();
     g('check').disabled=dirty||!guess||!E?.canCheck;g('clear').disabled=!records.length;
     note('play',playing?'暂停':q.ended?'重播':q.timeExact==='0'?'开始':'继续');
+    syncMassSwap();
   }
   function describe(){
     if(dirty)return '参数未应用';
@@ -188,7 +229,7 @@
     gap.dataset.exact=q.gapExact;gap.title='缓冲端间隙 '+q.gapExact+' m';
     const scrub=g('scrub');scrub.max=String(furthestNumber);scrub.value=String(q.time);
     scrub.setAttribute('aria-valuetext',f(q.time,q.timeExact)+' 秒');
-    if(!playing&&document.activeElement!==g('exact-time'))g('exact-time').value=q.timeExact;
+    if(!playing&&document.activeElement!==g('exact-time')&&!sameTimeOffer){g('exact-time').value=q.timeExact;timeDraft=false;}
     locks();
     const observing=g('log').open&&time!==null;
     if(observing&&!evidencePending&&time-lastEvidence<280&&E?.advancePresented?.(g('evidence'),q)===true)return;
@@ -209,7 +250,7 @@
     drawSoon();
   }
   function setFrame(raw,time=null,force=true){
-    const next=C.solve(q.paramsExact,raw);
+    retireSameTime();const next=C.solve(q.paramsExact,raw);
     if(!next.ok){note('transport-status',next.message||'请检查模型时刻。');locks();return false;}
     // A deliberate seek/reset retires a press made on the previous pose,
     // even if the same cart will cover that pixel after the RAF.
@@ -246,7 +287,7 @@
     endPlay(false);setFrame('0');note('transport-status','');
   }
   function setParams(values,msg,prepared=null){
-    if(!prepared)retireGap();
+    retireSameTime();if(!prepared)retireGap();
     const next=prepared??C.solve(values,'0');
     if(!next.ok){
       g('error').hidden=false;note('error',next.message);
@@ -275,12 +316,24 @@
     if(cancelled)press.retired=true;
     // Native range input/change can follow pointerup in the same frame.
     // Keep the old semantic owner until those trailing events have passed.
-    requestAnimationFrame(()=>{if(knobPress===press)knobPress=null;});
+    requestAnimationFrame(()=>{if(knobPress===press){knobPress=null;syncMassSwap();}});
+  }
+  function massSwapContext(){
+    return !!tuneCart&&tuneField==='mass'&&!g('tune').hidden&&!dirty&&
+      q.paramsExact.massA!==q.paramsExact.massB;
+  }
+  function massSwapAllowed(){
+    return massSwapContext()&&!playing&&!knobPress&&!gapHold&&!tapCandidate&&!orbit?.hasActiveContacts?.()&&
+      !document.hidden&&!gapPageAway&&presented===q&&canPresent()&&realCartPresented();
+  }
+  function syncMassSwap(){
+    const button=g('tune-swap'),visible=massSwapContext();
+    button.hidden=!visible;button.disabled=!visible||!massSwapAllowed();
   }
   function closeTune(returnFocus=false){
     if(!tuneCart)return;
     retireKnobPress();
-    const last=tuneCart;tuneCart=null;
+    const last=tuneCart;tuneCart=null;massSwapEpoch++;syncMassSwap();
     g('edit-'+last).setAttribute('aria-expanded','false');
     g('tune').hidden=true;g('replay').hidden=false;
     if(returnFocus)g('edit-'+last).focus({preventScroll:true});
@@ -288,7 +341,7 @@
   function tuneKey(){return (tuneField==='mass'?'mass':'v')+tuneCart.toUpperCase();}
   function showTune(field){
     if(!tuneCart||dirty)return;
-    if(tuneField!==field)retireKnobPress();
+    if(tuneField!==field){retireKnobPress();massSwapEpoch++;}
     tuneField=field;
     const who=tuneCart.toUpperCase(),key=tuneKey(),mass=field==='mass',
       unit=mass?' kg':' m/s',label=who+' 车'+(mass?'质量':'初速度'),
@@ -301,10 +354,10 @@
     knob.setAttribute('aria-valuetext',exact+unit);
     const small=n!==0&&Math.abs(n)<.001;
     note('knob-value',(small?n.toExponential(1):fd.format(n))+unit);
-    g('knob-value').title=exact+unit;
+    g('knob-value').title=exact+unit;syncMassSwap();
   }
   function openTune(id,keyboard=false){
-    if(dirty)return;
+    if(dirty)return;retireSameTime();
     if(tuneCart===id){closeTune(keyboard);return;}
     if(playing)endPlay();
     closeTune();tuneCart=id;
@@ -317,13 +370,30 @@
   for(const id of ['a','b'])g('edit-'+id).addEventListener('click',e=>openTune(id,e.detail===0));
   for(const kind of ['mass','speed'])g('tune-'+kind).addEventListener('click',()=>showTune(kind));
   g('tune-close').addEventListener('click',()=>closeTune(true));
+  // The reciprocal comparison is a single explicit transaction in the
+  // existing mass context, never a pair of individually committed edits.
+  const swapButton=g('tune-swap');
+  const swapLease=()=>massSwapAllowed()?[q,tuneCart,massSwapEpoch]:null;
+  const ownsSwap=lease=>massSwapAllowed()&&lease?.[0]===q&&lease[1]===tuneCart&&lease[2]===massSwapEpoch;
+  let swapPress=null,swapSpace=null;
+  swapButton.addEventListener('pointerdown',()=>{swapPress=swapLease();});
+  swapButton.addEventListener('pointercancel',()=>{swapPress=null;});
+  swapButton.addEventListener('blur',()=>{swapPress=null;swapSpace=null;});
+  swapButton.addEventListener('keydown',e=>{if(e.key===' '&&!e.repeat)swapSpace=swapLease();});
+  swapButton.addEventListener('keyup',e=>{if(e.key===' '&&!ownsSwap(swapSpace))e.preventDefault();});
+  swapButton.addEventListener('click',e=>{
+    const valid=e.detail>0?ownsSwap(swapPress):true;swapPress=null;
+    if(!valid||!massSwapAllowed())return;
+    const {massA,massB}=q.paramsExact;
+    if(setParams({...q.paramsExact,massA:massB,massB:massA},'仅互换两车质量；其他条件不变，从 0 秒开始。'))showTune('mass');
+  });
   g('tune').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();closeTune(true);}});
   const launchKnob=g('knob'),rangeKeys=new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End']);
   function staleKnob(){return !!knobPress&&(knobPress.retired||knobPress.owner!==tuneKey());}
   launchKnob.addEventListener('pointerdown',e=>{
     if(!tuneCart||dirty||document.hidden||!Number.isFinite(e.pointerId)||e.button!==0||
        e.isPrimary===false||e.ctrlKey||e.metaKey||e.altKey||knobPress&&!knobPress.ended)return;
-    knobPress={id:e.pointerId,owner:tuneKey(),retired:false,ended:false};
+    knobPress={id:e.pointerId,owner:tuneKey(),retired:false,ended:false};massSwapEpoch++;syncMassSwap();
   });
   function endKnobContact(e){
     if(Number.isFinite(e.pointerId))endKnobPress(e.pointerId,e.type!=='pointerup');
@@ -334,8 +404,8 @@
     launchKnob.addEventListener(type,endKnobContact);
     window.addEventListener(type,endKnobContact,true);
   }
-  window.addEventListener('blur',()=>{retireGap();tapCandidate=null;endKnobPress(undefined,true);});
-  window.addEventListener('pagehide',()=>{gapPageAway=true;retireCartView();});
+  window.addEventListener('blur',()=>{retireSameTime();retireGap();tapCandidate=null;endKnobPress(undefined,true);});
+  window.addEventListener('pagehide',()=>{gapPageAway=true;retireCartView();massSwapEpoch++;syncMassSwap();});
   window.addEventListener('pageshow',()=>{gapPageAway=false;retireCartView();drawSoon();});
   launchKnob.addEventListener('keydown',e=>{
     if(knobPress?.ended&&rangeKeys.has(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)knobPress=null;
@@ -451,7 +521,7 @@
   });
 
   g('play').addEventListener('click',()=>{
-    retireGap();closeTune();
+    retireSameTime();retireGap();closeTune();
     if(playing){endPlay();note('transport-status','');return;}
     if(dirty||!clock)return;
     if(q.ended)setFrame('0');
@@ -477,7 +547,7 @@
     closeTune();endPlay(false);note('transport-status','');setFrame(advanceTenth(q.timeExact));
   });
   g('scrub').addEventListener('input',e=>{
-    endPlay(false);note('transport-status','');
+    retireSameTime();endPlay(false);note('transport-status','');
     const {value,max}=e.target,upper=Number(max),requested=Number(value);
     // Native range endpoints can serialize at 15 significant digits even
     // when the markup max has more. Only this range uses that endpoint bin;
@@ -488,15 +558,47 @@
     // clock readout, observed limit and journal still wait for the drawn frame.
     setFrame(raw);
   });
+  g('exact-time').addEventListener('input',()=>{timeDraft=true;retireSameTime(true);});
+  const go=g('go');let goPress=null,goKey=null;
+  const goToken=()=>({offer:sameTimeOffer,owner:q,epoch:sameTimeEpoch,ready:sameTimeReady()});
+  const sameGo=(a,z)=>!!a&&a.ready&&z.ready&&a.offer===z.offer&&a.owner===z.owner&&a.epoch===z.epoch;
+  const plainGo=e=>!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+  const retireGo=()=>{if(goPress)goPress.valid=false;if(goKey)goKey.valid=false;};
+  go.addEventListener('pointerdown',e=>{
+    goKey=null;goPress={...goToken(),id:e.pointerId,kind:e.pointerType,t:e.timeStamp,ended:false,
+      valid:e.isPrimary===true&&e.button===0&&e.buttons===1&&Number.isFinite(e.timeStamp)&&plainGo(e)};
+  });
+  go.addEventListener('pointerup',e=>{
+    if(!goPress)return;
+    goPress.ended=goPress.id===e.pointerId&&goPress.kind===e.pointerType&&e.isPrimary===true&&e.button===0&&e.buttons===0&&
+      Number.isFinite(e.timeStamp)&&e.timeStamp>=goPress.t&&plainGo(e)&&go.contains(document.elementFromPoint?.(e.clientX,e.clientY));
+  });
+  go.addEventListener('pointercancel',retireGo);go.addEventListener('blur',retireGo);
+  go.addEventListener('pointerleave',()=>{if(!goPress?.ended)retireGo();});
+  go.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;goPress=null;goKey={...goToken(),valid:!e.repeat&&plainGo(e)};if(sameTimeOffer&&!goKey.valid)e.preventDefault();});
+  go.addEventListener('keyup',e=>{if(e.key==='Enter'||e.key===' '){const k=goKey;setTimeout(()=>{if(goKey===k)goKey=null;},0);}});
+  go.addEventListener('click',e=>{
+    const current=goToken(),p=goPress,k=goKey,physical=(e.detail??0)>0||!!e.pointerType;goPress=goKey=null;
+    // Leave the original manual time-form submission alone. Only a new
+    // comparison role or a press leased to that old role needs this guard.
+    if(!current.offer&&!p?.offer&&!k?.offer)return;
+    if(!current.ready||!plainGo(e)||(e.detail??0)>1||
+       (physical&&(!p?.valid||!p.ended||!sameGo(p,current)))||
+       (!physical&&p&&(!p.valid||!p.ended||!sameGo(p,current)))||
+       (!physical&&k&&(!k.valid||!sameGo(k,current))))e.preventDefault();
+  });
+  document.addEventListener('pointerdown',()=>{sameTimeEpoch++;},true);
   g('time-form').addEventListener('submit',e=>{
-    e.preventDefault();closeTune();endPlay(false);const input=g('exact-time'),raw=input.value.trim();
-    if(setFrame(raw)){input.value=q.timeExact;note('transport-status','');}
+    e.preventDefault();const input=g('exact-time'),raw=input.value.trim();
+    if(sameTimeOffer&&(!sameTimeReady()||raw!==sameTimeOffer.time)){retireSameTime(true);locks();return;}
+    closeTune();endPlay(false);
+    if(setFrame(raw)){input.value=q.timeExact;timeDraft=false;note('transport-status','');}
     else {paint();input.value=raw;input.focus();}
   });
   for(const id of Object.values(inputs))g(id).addEventListener('input',()=>{
     closeTune();const first=!dirty;
     g(id).removeAttribute('aria-invalid');
-    retireGap();endPlay(false);dirty=true;note('params-status','条件尚未应用，画面保留上一轮。');
+    retireSameTime();retireGap();endPlay(false);dirty=true;note('params-status','条件尚未应用，画面保留上一轮。');
     note('transport-status','');if(first)paint();else locks();
     g('error').hidden=true;note('error','');
   });
@@ -507,7 +609,15 @@
     }
   });
   g('home').addEventListener('click',()=>{closeTune();setParams(C.defaults,'已恢复示例。手记仍保留。');});
-  for(const a of ['0','1'])g('e'+a).addEventListener('click',()=>{closeTune();setParams({...q.paramsExact,e:a},'只改变了恢复系数。');});
+  for(const a of ['0','1'])g('e'+a).addEventListener('click',()=>{
+    const previous=previousComparisonTime(a);closeTune();
+    if(setParams({...q.paramsExact,e:a},'只改变了恢复系数。')&&previous){
+      const shortTime=previous.time.length<=18?previous.time:'约 '+f(previous.number,previous.time),
+        shortE=previous.oldE.length<=10?previous.oldE:'≈'+String(Number(previous.eNumber.toPrecision(5)));
+      sameTimeOffer={owner:q,time:previous.time,shortTime,shown:false,message:'已回到起点；可同刻查看原 e '+shortE+' 的 '+shortTime+' s。'};
+      syncSameTime();
+    }
+  });
   for(const r of document.querySelectorAll('[name=cc-prediction]'))r.addEventListener('change',()=>{
     guess=r.value;checked=false;note('evidence-status','');paint();
   });
@@ -560,12 +670,12 @@
   });
   canvas.addEventListener('webglcontextrestored',()=>{mountScene();paint();});
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){retireCartView();endKnobPress(undefined,true);presented=null;g('store').disabled=true;if(playing)endPlay(false);}
+    if(document.hidden){retireCartView();endKnobPress(undefined,true);presented=null;massSwapEpoch++;syncMassSwap();g('store').disabled=true;if(playing)endPlay(false);}
     else paint();
   });
   if(typeof ResizeObserver==='function'){
-    const observer=new ResizeObserver(drawSoon);
+    const observer=new ResizeObserver(()=>{retireSameTime();drawSoon();});
     for(const surface of [viewport,canvas,flatTrack])observer.observe(surface);
-  }else window.addEventListener('resize',drawSoon);
+  }else window.addEventListener('resize',()=>{retireSameTime();drawSoon();});
   setParams(C.defaults);
 })();

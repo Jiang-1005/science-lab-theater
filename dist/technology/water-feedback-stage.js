@@ -143,10 +143,13 @@
       // Each minor and major mark ends at the same cursor-side datum.
       // Flip print layout by which side of the rig the ruler is on.
       const s=reverse?1:-1,d=w*(reverse?1-tickEdge:tickEdge),yy=y=>(84.0-y)/88*h;
-      for(let y=0;y<=80;y+=5){
-        const major=y%20===0,semi=y%10===0,p=yy(y);
-        c.beginPath();c.moveTo(d,p);c.lineTo(d+s*w*(major?.32:semi?.242:.145),p);
-        c.lineWidth=major?7:semi?5:3.6;c.strokeStyle=major?'#3c6669':'#688381';c.stroke();
+      // The physical target cursor moves by integer centimetres. Give
+      // those steps a real engraved datum without changing the existing
+      // 5/10/20 cm hierarchy or the calibrated UV-to-height mapping.
+      for(let y=0;y<=80;y++){
+        const major=y%20===0,semi=y%10===0,fifth=y%5===0,p=yy(y);
+        c.beginPath();c.moveTo(d,p);c.lineTo(d+s*w*(major?.32:semi?.242:fifth?.145:.095),p);
+        c.lineWidth=major?7:semi?5:fifth?3.6:3;c.strokeStyle=major?'#3c6669':fifth?'#688381':'#879f94';c.stroke();
         if(major)text(c,String(y),w*(reverse?.750:.250),p,62,'#305558',w*.40,mono);
       }
       text(c,'cm',w*.51,30,57,'#507477',w*.80,mono);
@@ -353,12 +356,13 @@
       // A conceptual feed path, not assembly or plumbing guidance.
       const supply=g(controls,'virtual-feed-'+id),pump=g(controls,'pump-case-'+id),inflow=g(controls,'inflow-stream-'+id),
         overflow=g(controls,'overflow-stream-'+id);
-      cube(pump,7.60,8.60,6.00,black,0,4.78,0,.80);
-      cube(pump,7.26,7.94,5.89,paleRole,0,5.28,.22,.60);
+      const pumpParts=new Set(),pumpPart=o=>(pumpParts.add(o),o);
+      pumpPart(cube(pump,7.60,8.60,6.00,black,0,4.78,0,.80));
+      pumpPart(cube(pump,7.26,7.94,5.89,paleRole,0,5.28,.22,.60));
       for(const side of [-1,1]){
-        const door=round(pump,2.15,.48,role,0,5.46,side*3.22);door.rotation.x=HALF;
-        const cap=round(pump,.86,.15,pale,0,5.46,side*3.52);cap.rotation.x=HALF;
-        for(let i=0;i<color.notches;i++)cube(pump,.43,1.03,.12,role,-2.60+i*.63,7.62,side*3.22);
+        const door=pumpPart(round(pump,2.15,.48,role,0,5.46,side*3.22));door.rotation.x=HALF;
+        const cap=pumpPart(round(pump,.86,.15,pale,0,5.46,side*3.52));cap.rotation.x=HALF;
+        for(let i=0;i<color.notches;i++)pumpPart(cube(pump,.43,1.03,.12,role,-2.60+i*.63,7.62,side*3.22));
       }
       // Both housings sit on the same support plane as their tank skids.
       cube(pump,7.42,.68,5.48,paleRole,0,.18,0,.15).name='pump-saddle-'+id;
@@ -368,7 +372,7 @@
       }
       // Link the original feed tube to the case without moving either its outlet or the jet.
       round(pump,1.05,.92,steel,0,9.61,0).name='pump-feed-coupler-'+id;
-      const lamp=orb(pump,.51,quiet,2.00,8.29,2.81);
+      const lamp=pumpPart(orb(pump,.51,quiet,2.00,8.29,2.81));
       const tubing=Array.from({length:3},()=>round(supply,1,1,steel,0,0,0));
       tubing.push(mesh(supply,downpipe,steel,0,0,0));tubing[0].name='pump-to-feed-rise-'+id;
       tubing[3].name='outlet-downpipe-'+id;
@@ -516,7 +520,7 @@
       // inset mounting tongues join them to the unshifted pump case (not
       // the access doors or the front face), keeping the two bars distinct.
       for(let i=0;i<color.notches;i++)
-        cube(pump,.12,.50,.185,role,-2.60+i*.63,7.62,-3.0775).name='pump-rear-identity-seat-'+id+'-'+i;
+        pumpPart(cube(pump,.12,.50,.185,role,-2.60+i*.63,7.62,-3.0775)).name='pump-rear-identity-seat-'+id+'-'+i;
       // Only the existing virtual instrument's formatted height changes.
       // Exact model volume and switching remain in Core. A displayed two-
       // decimal value which could hide a dry/threshold transition gets up to
@@ -796,7 +800,7 @@
         text(c,str,367,h*.535,go||missing?55:59,missing?'#9a4037':'#31585a',298);
         signMap.needsUpdate=true;card.userData={id,command:q.pumpOn,status:str,sensor:mode};
       }
-      return {apply,shadow,card,tank,targetCursor,readerRoot,readerFace,readerHousing,restartRegister,lowFlag};
+      return {apply,shadow,card,tank,targetCursor,readerRoot,readerFace,readerHousing,restartRegister,lowFlag,pumpParts};
     }
     const machines=Object.fromEntries(Object.entries(roles).map(([id,role])=>[id,makeTank(id,role)]));
     let gauge=null;
@@ -912,6 +916,30 @@
       };
       return hit(x,y)?{valid,hit}:null;
     }
+    // A real pump housing, not its stand, the separate sampling screen, or a
+    // floating status card, is the shortcut to the original common flow setting.
+    function beginPump(x,y,q){
+      const box=canvas.getBoundingClientRect?.(),painted=paintedTarget;
+      if(dead||!painted||!usable(painted.gl)||painted.snapshot!==q||!rectSame(box,painted.box))return null;
+      const matrix=cam.matrixWorld.clone(),projection=cam.projectionMatrix.clone();
+      const valid=()=>!dead&&paintedTarget?.snapshot===q&&usable(paintedTarget.gl)&&rectSame(box,canvas.getBoundingClientRect?.())&&
+        matrix.equals(cam.matrixWorld)&&projection.equals(cam.projectionMatrix);
+      const visible=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;};
+      function owner(u,v){
+        if(!valid()||!Number.isFinite(u)||!Number.isFinite(v)||u<box.left||u>box.left+box.width||v<box.top||v>box.top+box.height)return null;
+        targetNdc.set((u-box.left)*2/box.width-1,1-(v-box.top)*2/box.height);targetRay.setFromCamera(targetNdc,cam);
+        // The status cards are depth-disabled and opaque on their actual
+        // painted rectangles. They must veto a hidden pump even behind it.
+        if(cards.visible&&targetRay.intersectObject(cards,true).some(h=>h.object.isSprite&&visible(h.object)))return null;
+        const first=targetRay.intersectObject(scene,true).find(h=>{
+          const n=h.object,m=n.material;if(!n.isMesh||!visible(n)||m?.visible===false||!cam.layers.test(n.layers))return false;
+          const depth=h.point.clone().project(cam).z;if(depth<-1||depth>1)return false;
+          return n.name.startsWith('tank-glass-')||(!m.transparent&&m.depthWrite!==false);
+        });
+        return first&&Object.values(machines).find(m=>m.pumpParts.has(first.object))||null;
+      }
+      const m=owner(x,y);return m?{valid,hit:(u,v)=>owner(u,v)===m}:null;
+    }
     function beginTarget(x,y,q){
       const box=canvas.getBoundingClientRect?.(),painted=paintedTarget;
       if(dead||!painted||!usable(painted.gl)||painted.snapshot!==q||!rectSame(box,painted.box)||!Number.isFinite(x)||!Number.isFinite(y)||
@@ -997,7 +1025,7 @@
       if(dead)return;dead=true;assets.forEach(a=>a.dispose());assets.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';
     }
-    return Object.freeze({render,beginTarget,beginReader,beginBand:(x,y,q)=>gauge?.begin(x,y,q),destroy});
+    return Object.freeze({render,beginTarget,beginReader,beginPump,beginBand:(x,y,q)=>gauge?.begin(x,y,q),destroy});
   }
   return Object.freeze({create,dimensions,defaults});
 });

@@ -27,6 +27,9 @@
     return Object.freeze({...f,a:side('a'),b:side('b')});
   }
   const initial=stir=>({material:'salt',installed:true,stir});
+  // Reuse the existing swap control only for an isolated material comparison.
+  const swapMode=s=>s.a.stir!==s.b.stir||s.a.installed!==s.b.installed?'tool':s.a.material!==s.b.material?'material':null;
+  let swapPress=null;
   let q=configure(initial(C.DEFAULTS.stirA),initial(C.DEFAULTS.stirB)),frame=sample(q,0),t=0,last=null,next=null,running=false,pageAway=false;
   let camera={...front},focusedDesk=null,returnPose=null,viewName='front',stage=null,retained=null,presented=false,drag=null,pending=null;
   // A meter close-up is a camera bookmark, never a second clock, meter, or mass display.
@@ -96,9 +99,10 @@
       for(const [k,x] of Object.entries({solid:f.solidG,dissolved:f.dissolvedG,stir:f.stir,reached:f.reached,hit:f.reached?d.hitSec:''}))attr(panel,k,x);
     }
     if(sync){
-      const swap=e['swap-tools'];
-      swap.hidden=q.a.stir===q.b.stir&&q.a.installed===q.b.installed;
-      set(swap,q.a.installed&&q.b.installed?'互换搅拌器':q.a.installed?'移到 B 杯':'移到 A 杯');
+      const swap=e['swap-tools'],kind=swapMode(q);
+      if(swapPress&&pending){swapPress.valid=false;swapPress.ended=false;}
+      swap.hidden=!kind;swap.disabled=kind==='material'&&!!pending;
+      set(swap,kind==='material'?'互换材料':q.a.installed&&q.b.installed?'互换搅拌器':q.a.installed?'移到 B 杯':'移到 A 杯');
     }
     set(note,notice||feedback());
     const shown=Math.round(t*10)/10;
@@ -107,10 +111,11 @@
     set(e['time-value'],observed);
     e['stir-time'].setAttribute('aria-valuetext','模拟 '+observed);
     const end=t>=q.limitSec,active=document.activeElement;
-    e.run.hidden=e.run.disabled=end;
+    e.run.hidden=false;e.run.disabled=end&&!!pending;
     e.reset.hidden=!running&&t===0;
-    set(e.run,end?'已结束':running?'暂停':t>0?'继续':'开始对照');
-    if(end&&active===e.run)e.reset.focus({preventScroll:true});
+    set(e.run,end?'再看一次':running?'暂停':t>0?'继续':'开始对照');
+    set(e.reset,end?'回到 0 秒':'重来');
+    if(e.run.disabled&&active===e.run)e.reset.focus({preventScroll:true});
     if(e.reset.hidden&&active===e.reset)e.run.focus({preventScroll:true});
     attr(viewport,'time',t);attr(viewport,'running',running);
   }
@@ -666,7 +671,33 @@
     queue();
   }
   function queue(){if(running&&next===null)next=requestAnimationFrame(tick);}
-  e.run.addEventListener('click',()=>{
+  // The same button changes meaning when its clock ends. Do not let a
+  // press of Pause which straddles that boundary act as a replay request.
+  let runPress=null,runKey=null;
+  const replayReady=()=>!running&&t>=q.limitSec&&!pending&&!pageAway&&!document.hidden;
+  e.run.addEventListener('pointerdown',p=>{runPress={id:p.pointerId,q,replay:p.button===0&&p.isPrimary===true&&replayReady(),ended:false};});
+  e.run.addEventListener('pointerup',p=>{if(runPress)runPress.ended=runPress.id===p.pointerId&&p.button===0&&p.isPrimary===true;});
+  e.run.addEventListener('keydown',p=>{
+    if(p.key==='Enter'||p.key===' ')runKey={q,replay:!p.repeat&&replayReady()};
+  });
+  e.run.addEventListener('keyup',p=>{
+    if(p.key!=='Enter'&&p.key!==' ')return;
+    const old=runKey;
+    // Space's native button click follows keyup. Retire the bookmark on
+    // the next task, so later assistive clicks have no stale key role.
+    setTimeout(()=>{if(runKey===old)runKey=null;},0);
+  });
+  const retireRunPress=()=>{if(runPress)runPress.replay=false;if(runKey)runKey.replay=false;};
+  e.run.addEventListener('pointercancel',retireRunPress);e.run.addEventListener('blur',retireRunPress);
+  globalThis.addEventListener?.('blur',retireRunPress);globalThis.addEventListener?.('pagehide',retireRunPress);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)retireRunPress();});
+  e.run.addEventListener('click',event=>{
+    const press=runPress;runPress=null;
+    if(replayReady()){
+      const key=runKey;runKey=null;
+      if(event.detail>0&&(!press?.replay||!press.ended||press.q!==q))return;
+      if(event.detail===0&&key&&(!key.replay||key.q!==q))return;
+    }
     firstTap=null;
     // Pause the last delivered sample rather than turning undelivered wall
     // time into a new observation, threshold crossing, or completed run.
@@ -675,6 +706,13 @@
     else{
       if(pageAway||document.hidden)return;
       if(pending&&!applyPending())return;
+      if(t>=q.limitSec){
+        // Replay is a deliberate action. A failed zero frame may eventually
+        // recover as a paused reset, but never start a hidden replay.
+        const same=q;
+        requestObservation(same,0);
+        if(pending||q!==same||t!==0||!observable())return;
+      }
       if(t<q.limitSec){last=observable()?performance.now():null;running=true;queue();}
     }
     ui(!running);if(!repaint())last=null;
@@ -710,7 +748,31 @@
       revise({[key]:{material}},key.toUpperCase()+' 杯换入 10 g '+materialLabel[material]+'。');
     });
   }
-  e['swap-tools'].addEventListener('click',()=>exchange('tool'));
+  const swap=e['swap-tools'],plainSwap=p=>!p.defaultPrevented&&!p.ctrlKey&&!p.metaKey&&!p.altKey&&!p.shiftKey;
+  swap.addEventListener('pointerdown',p=>{
+    const kind=swapMode(q);
+    swapPress={kind,source:q,id:p.pointerId,type:p.pointerType,stamp:p.timeStamp,ended:false,
+      valid:kind==='material'&&!pending&&!pageAway&&!document.hidden&&!swap.hidden&&!swap.disabled&&plainSwap(p)&&p.isPrimary===true&&p.button===0&&p.buttons===1&&
+        ['mouse','pen','touch'].includes(p.pointerType)&&Number.isFinite(p.pointerId)&&Number.isFinite(p.timeStamp)};
+  });
+  swap.addEventListener('pointerup',p=>{const s=swapPress;if(!s)return;
+    s.ended=s.valid&&s.id===p.pointerId&&s.type===p.pointerType&&p.isPrimary===true&&p.button===0&&p.buttons===0&&plainSwap(p)&&
+      Number.isFinite(p.timeStamp)&&p.timeStamp>=s.stamp&&s.source===q&&!pending&&swapMode(q)==='material';
+  });
+  const invalidateSwap=()=>{if(swapPress){swapPress.valid=false;swapPress.ended=false;}};
+  swap.addEventListener('pointercancel',invalidateSwap);swap.addEventListener('blur',invalidateSwap);
+  globalThis.addEventListener?.('blur',invalidateSwap);globalThis.addEventListener?.('pagehide',invalidateSwap);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidateSwap();});
+  globalThis.addEventListener?.('pointerdown',p=>{if(swapPress&&swapPress.id!==p.pointerId)invalidateSwap();},true);
+  swap.addEventListener('click',p=>{
+    const s=swapPress,kind=swapMode(q);swapPress=null;
+    if(!kind||swap.hidden)return;
+    // A delayed press for one button meaning cannot activate the other.
+    if(p.detail!==0&&s&&s.kind!==kind)return;
+    if(kind==='material'&&(!plainSwap(p)||pending||pageAway||document.hidden||swap.disabled||
+      (p.detail!==0&&(!s?.ended||s.source!==q))))return;
+    exchange(kind);
+  });
   function pressed(v){viewName=v;e['view-top'].setAttribute('aria-pressed',String(v==='top'));}
   function releaseDrag(id){
     if(!drag||drag.id!==id)return;
@@ -786,6 +848,34 @@
       return near(p)&&samples.every(near);
     }catch(_){return null;}
   }
+  // Physical carry owns one stationary source, one actually drawn pose and
+  // one contact. A coalesced orbit away from the source cannot become a hold
+  // merely because its last sample returns to the first pixel.
+  const actualPartPoint=p=>Number.isFinite(p.clientX)&&Number.isFinite(p.clientY)&&document.elementFromPoint?.(p.clientX,p.clientY)===canvas;
+  function partFrame(d){
+    const b=canvas.getBoundingClientRect(),css=globalThis.getComputedStyle?.(canvas);
+    return d.owner===stage&&d.pose===camera&&d.base===q&&!running&&!pending&&!pageAway&&!document.hidden&&
+      document.visibilityState!=='hidden'&&document.visibilityState!=='prerender'&&document.hasFocus?.()!==false&&!canvas.hidden&&presented&&holdsKey(d.id)&&
+      css?.visibility!=='hidden'&&css?.visibility!=='collapse'&&css?.display!=='none'&&css?.opacity!=='0'&&
+      ['left','top','width','height'].every(k=>Number.isFinite(b[k])&&b[k]===d.bounds[k]);
+  }
+  function partPacket(p,d,up=false){
+    if(!partFrame(d)||!Number.isFinite(p.timeStamp)||p.timeStamp<d.lastStamp)return null;
+    const valid=(s,end=false)=>s.pointerId===d.id&&s.pointerType===d.kind&&s.isPrimary===true&&!keyModified(s)&&
+      s.buttons===(end?0:1)&&(end?s.button===0:s.button===0||s.button===-1)&&actualPartPoint(s);
+    let last=d.lastStamp,left=false;
+    const far=s=>Math.hypot(s.clientX-d.x,s.clientY-d.y)>=4;
+    try{
+      const samples=p.getCoalescedEvents?.()||[];
+      if(!Array.isArray(samples)||!valid(p,up))return null;
+      for(const [i,s] of samples.entries()){
+        const terminal=up&&i===samples.length-1&&s.timeStamp===p.timeStamp&&s.clientX===p.clientX&&s.clientY===p.clientY&&s.buttons===0;
+        if(!valid(s,terminal)||!Number.isFinite(s.timeStamp)||s.timeStamp<last||s.timeStamp>p.timeStamp)return null;
+        last=s.timeStamp;left=left||far(s);
+      }
+      d.lastStamp=p.timeStamp;return {left:left||far(p)};
+    }catch(_){return null;}
+  }
   const stamp=p=>Number.isFinite(p.timeStamp)?p.timeStamp:performance.now();
   function markCarry(x,y){
     const b=drag.bounds;
@@ -812,12 +902,14 @@
     if(key&&!holdsKey(p.pointerId)){firstTap=null;releaseDrag(p.pointerId);return;}
     if(key||running||p.buttons!==1||keyModified(p)||!holdsKey(p.pointerId))return;
     const part=stage.partAt(p);
-    if(!part)return;
+    if(!part||!actualPartPoint(p)||!Number.isFinite(p.timeStamp)||!['mouse','pen','touch'].includes(p.pointerType))return;
     const d=drag;
-    d.part=part;d.base=q;d.bounds=bounds;
+    d.part=part;d.base=q;d.bounds=bounds;d.owner=stage;d.pose=camera;d.lastStamp=p.timeStamp;
     // A normal drag still orbits. Pick up only after a deliberate stationary hold.
     d.timer=setTimeout(()=>{
-      if(drag!==d||running||pending||pageAway||document.hidden||d.base!==q||!holdsKey(d.id))return;
+      if(drag!==d)return;
+      const point={clientX:d.x,clientY:d.y},first=partFrame(d)&&actualPartPoint(point)&&stage.partAt(point);
+      if(!first||first.kind!==part.kind||first.side!==part.side){releaseDrag(d.id);return;}
       d.carry=true;firstTap=null;
       attr(viewport,'carry',part.kind==='tool'?'搅拌器':materialLabel[q[part.side].material]+' 10 g');
       attr(e['vessel-'+part.side],'carry','source');
@@ -826,7 +918,13 @@
   });
   canvas.addEventListener('pointermove',p=>{
     if(drag?.id!==p.pointerId)return;
-    if(drag.part&&(!p.isPrimary||p.buttons!==1||keyModified(p)||!holdsKey(p.pointerId))){releaseDrag(drag.id);return;}
+    if(drag.part){
+      const packet=partPacket(p,drag);
+      if(!packet){releaseDrag(drag.id);return;}
+      if(!drag.carry&&packet.left){
+        clearTimeout(drag.timer);drag.part=null;drag.moved=true;
+      }
+    }
     if(drag.carry){
       markCarry(p.clientX,p.clientY);
       const target=drag.part.side==='a'?'b':'a',panel=e['vessel-'+target];
@@ -849,8 +947,7 @@
     const old=drag,b=old.bounds,u=b&&canvas.getBoundingClientRect(),samePlace=b&&u&&['left','top','width','height'].every(k=>b[k]===u[k]),
       hit=old.key&&p.isPrimary!==false&&holdsKey(p.pointerId)&&p.button===0&&!p.buttons&&samePlace&&!old.moved&&old.base===q&&keyStayed(p,old,true)===true?stage?.keyAt?.(p):null;
     if(old.carry){
-      const target=samePlace&&old.base===q&&!running&&p.isPrimary&&holdsKey(p.pointerId)&&p.button===0&&
-        !p.buttons&&!keyModified(p)&&old.kind===p.pointerType&&stage?.partAt(p,true);
+      const target=partPacket(p,old,true)&&stage?.partAt(p,true);
       releaseDrag(p.pointerId);
       if(target&&target.side!==old.part.side)exchange(old.part.kind);
       return;
@@ -880,6 +977,8 @@
   canvas.addEventListener('lostpointercapture',p=>{if(drag?.id===p.pointerId){firstTap=null;releaseDrag(p.pointerId);}});
   canvas.addEventListener('blur',()=>{firstTap=null;if(drag?.key||drag?.part)releaseDrag(drag.id);});
   globalThis.addEventListener?.('blur',()=>{firstTap=null;if(drag?.key||drag?.part)releaseDrag(drag.id);});
+  globalThis.addEventListener?.('pointerdown',p=>{if(drag?.part&&p.pointerId!==drag.id&&p.target!==canvas)releaseDrag(drag.id);},true);
+  globalThis.addEventListener?.('scroll',()=>{if(drag?.part&&!partFrame(drag))releaseDrag(drag.id);},true);
   canvas.addEventListener('keydown',p=>{
     // Browser/OS shortcuts never own the classroom camera or gear keys.
     firstTap=null;

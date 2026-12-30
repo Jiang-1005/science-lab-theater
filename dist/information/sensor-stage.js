@@ -14,6 +14,7 @@
   const START = Object.freeze([-3.22, -0.57, 2.08]);
   const DOCK = Object.freeze([4.96, 6.47, 7.98]);
   const HOME_Z = 1.65, HOME_Y = .40;
+  const CONTACTS=Object.freeze([-.374,-.125,.125,.374]),CONTACT_Z=-.36;
   const PORT = Object.freeze([4.23, .77, .06]);
   const finite = (v, fallback) => Number.isFinite(v) ? v : fallback;
   const bound = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -137,11 +138,49 @@
     // Keep the original .135 contact deck at the same height; the
     // underside clears the solid frame end rail rather than cutting it.
     const receivedBed=box('receiver-rack-bed',recvTray,4.92,.125,1.74,.093,ceramic,6.47,.0725,HOME_Z);
+    const dockSignal=material(0xf3a923,{roughness:.32,metalness:.08,emissive:0xbf710d,emissiveIntensity:.28});
+    const dockDark=material(0x59695e,{roughness:.42,metalness:.18});
+    const receiverGuides=[];
+    // Mating gold pads sit in the actual six card bays. One shared small
+    // chamfered geometry: a low exposed contact, not a new packet target.
+    const contactPad=new T.ExtrudeGeometry(roundedShape(.138,.318,.008),{
+      depth:.010,bevelEnabled:true,bevelThickness:.002,bevelSize:.002,
+      bevelSegments:1,curveSegments:2,steps:1
+    });
+    contactPad.translate(0,0,-.005);contactPad.rotateX(-Math.PI/2);
     function seat(x, target, i) {
       box('packet-bracket-'+IDS[i],target,1.40,.134,1.53,.065,skirting,x,.135,HOME_Z);
+      for(const dx of CONTACTS)
+        mesh('packet-bay-contact-'+IDS[i],target,contactPad,warm,[x+dx,.203,HOME_Z+CONTACT_Z]);
       // Preserve contact beneath the packet but leave clearance beside its metal case.
-      for (const z of [HOME_Z-.75,HOME_Z+.75]) box('packet-bay-rim',target,1.36,.073,.072,.035,silver,x,.207,z);
-      for (const dx of [-.678,.678]) box('packet-bay-rail',target,.079,.107,1.21,.048,silver,x+dx,.215,HOME_Z);
+      const edges=[];
+      for (const z of [HOME_Z-.75,HOME_Z+.75]) edges.push(box('packet-bay-rim',target,1.36,.073,.072,.035,silver,x,.207,z));
+      for (const dx of [-.678,.678]) edges.push(box('packet-bay-rail',target,.079,.107,1.21,.048,silver,x+dx,.215,HOME_Z));
+      if(target===recvTray){
+        // A shallow wedge on the receiver tray's real front ledge. Its pointed
+        // end faces this bay, not the arrival lane. The three quiet housings
+        // remain on the rack when the display is empty. No new hit surface above
+        // any card, no floating UI, no simulated measurement.
+        let geo=receiverGuides[0]?.lens.geometry;
+        if(!geo){
+          const poly=[
+            [-.35,0,.072],[.35,0,.072],[.074,0,-.067],[-.074,0,-.067],
+            [-.35,.034,.072],[.35,.034,.072],[.074,.114,-.067],[-.074,.114,-.067]
+          ];
+          const triangles=[[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],
+            [2,3,7],[2,7,6],[3,0,4],[3,4,7]];
+          geo=new T.BufferGeometry();
+          geo.setAttribute('position',new T.Float32BufferAttribute(triangles.flatMap(f=>f.flatMap(k=>poly[k])),3));
+          geo.computeVertexNormals();
+        }
+        const mount=[x,.134,HOME_Z+.857];
+        mesh('receiver-current-bezel-'+IDS[i],target,geo,rubber,mount);
+        // The lens inset follows the slope of the matte bezel. Its upper face
+        // is .008 above the seat; the dark border stays legible in daylight.
+        const lens=mesh('receiver-current-index-'+IDS[i],target,geo,dockDark,[x,.134+.0246,mount[2]]);
+        lens.scale.set(.80,.78,.78);
+        receiverGuides.push({lens,edges,id:IDS[i]});
+      }
     }
     START.forEach((x,i)=>seat(x,tray,i));
     DOCK.forEach((x,i)=>seat(x,recvTray,i));
@@ -324,6 +363,46 @@
       screen.texture.needsUpdate=true;
     }
 
+    // Print the existing packet ID onto its actual rear cap as well. No
+    // extra plane, label hit area or change to the pickable case geometry.
+    let rearSpineGeom=null;
+    function printRear(body,front,spine,col) {
+      if(!front.texture||!front.ctx?.canvas||!T.CanvasTexture)return;
+      const image=document?.createElement?.('canvas');
+      if(!image)return;
+      image.width=512;image.height=144;
+      const c=image.getContext('2d');if(!c?.drawImage)return;
+      if(!rearSpineGeom){
+        const g=body.geometry.clone(),p=g.attributes.position,n=g.attributes.normal,uv=g.attributes.uv;
+        if(g.index||!p||!n||!uv||p.count%3){g.dispose();return;}
+        let cap=0;
+        g.clearGroups();
+        for(let i=0;i<p.count;i+=3){
+          const rear=[i,i+1,i+2].every(j=>Math.abs(p.getZ(j)+.70)<1e-6&&n.getZ(j)<-.99);
+          if(rear){
+            cap+=3;
+            for(let j=i;j<i+3;j++)uv.setXY(j,.5-p.getX(j)/1.27,.5+p.getY(j)/.356);
+          }
+          const m=rear?1:0,last=g.groups.at(-1);
+          if(last?.materialIndex===m)last.count+=3;
+          else g.addGroup(i,3,m);
+        }
+        // A different authored case must not silently receive a misplaced print.
+        if(cap!==90){g.dispose();return;}
+        uv.needsUpdate=true;
+        rearSpineGeom=g;disposable.add(g);
+      }
+      c.fillStyle='#'+col.dark.toString(16).padStart(6,'0');
+      c.fillRect(0,0,512,144);
+      c.drawImage(front.ctx.canvas,170,24);
+      const texture=new T.CanvasTexture(image);
+      texture.colorSpace=T.SRGBColorSpace;
+      texture.anisotropy=Math.min(6,renderer.capabilities?.getMaxAnisotropy?.()||1);
+      const back=spine.clone();back.color.set(0xffffff);back.map=texture;
+      disposable.add(texture);disposable.add(back);
+      body.geometry=rearSpineGeom;body.material=[spine,back];
+    }
+
     const pieces=group('sensor-data-packets',station);
     const packets=IDS.map((id,i)=>{
       const node=group('sensor-packet-'+id,pieces,[START[i],HOME_Y,HOME_Z]);
@@ -332,7 +411,7 @@
       const shell=material(col.mid,{roughness:.38,metalness:.18});
       const spine=material(col.dark,{roughness:.45,metalness:.24});
       const face=material(col.light,{roughness:.46,metalness:.06});
-      box('packet-metal-spine',node,1.27,.356,1.40,.15,spine,0,0,0);
+      const body=box('packet-metal-spine',node,1.27,.356,1.40,.15,spine,0,0,0);
       box('packet-beveled-sleeve',node,1.23,.225,1.36,.105,shell,0,.041,0);
       box('packet-top-label-holder',node,1.10,.095,1.18,.046,face,0,.163,0);
       const title=printed('packet-top-label-'+id,node,1.044,1.125,292,316,[0,.214,0],-Math.PI/2);
@@ -343,8 +422,9 @@
         text(front.ctx,id,86,60,59,'#ffffff',900,'center');
         front.texture.needsUpdate=true;
       }
-      for (const x of [-.374,-.125,.125,.374])
-        box('packet-gold-contact',node,.119,.036,.31,.016,warm,x,-.178,-.36);
+      printRear(body,front,spine,col);
+      for (const x of CONTACTS)
+        box('packet-gold-contact',node,.119,.036,.31,.016,warm,x,-.178,CONTACT_Z);
       // Tactile side identifiers supplement colors and text: 1, 2, and 3 shallow ribs.
       for (let j=0;j<=i;j++)
         box('packet-tactile-rib',node,.052,.135,.122,.023,face,.628,.012,-.41+j*.22);
@@ -561,6 +641,15 @@
       const motionId=kind(motion?.id);
       source.userData.sampledIds=Array.from(sampled);source.userData.sentIds=Array.from(sent);
       receive.userData.receivedIds=Array.from(received);
+      // Display only the same committed source sample that drives the LCD.
+      // A packet in flight, a retransmitted older sample, or a higher
+      // temperature is never authority to select its slot.
+      const selected=known(q.latest)&&received.has(q.latest.id)?q.latest.id:null;
+      for(const {id,lens,edges} of receiverGuides){
+        const on=selected===id;
+        lens.material=on?dockSignal:dockDark;
+        for(const edge of edges)edge.material=on?dockSignal:silver;
+      }
       paintScreen(q.latest,q.lastArrived,received.size,q.lastReceipt,Array.isArray(q.deliveries)?q.deliveries.length:null);
       for(const p of packets) {
         const have=received.has(p.id);

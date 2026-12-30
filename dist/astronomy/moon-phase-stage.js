@@ -402,7 +402,7 @@
   // Renderer-neutral celestial apparatus. Callers own their scene, viewport,
   // controls and presented-frame receipt. Only the apparatus's assets are
   // disposed here; no renderer, camera, scene lights, or global handlers.
-  function buildApparatus(T,parent,{makeCanvas,maxAnisotropy=1,lunarRelief=false}={}){
+  function buildApparatus(T,parent,{makeCanvas,maxAnisotropy=1,lunarRelief=false,observerGuide=false}={}){
     if(!T||!parent?.isObject3D||typeof makeCanvas!=='function')return null;
     const assets=new Set();
     const keep=a=>{assets.add(a);return a;};
@@ -574,6 +574,23 @@
       }
       g.userData={direction:[-1,0,0],simulation:false};
     }
+    // A dashed direction mark in the existing angular-guide layer, not
+    // light or solid matter. Its endpoints clear the globe and zero mark,
+    // and true celestial bodies paint over it even in foreshortened views.
+    // Keep the shared donor unchanged unless its own host opts in.
+    const sightMarks=[],sightAxis=new T.Vector3(),sightUp=new T.Vector3(0,1,0);
+    if(observerGuide===true){
+      const ink=keep(new T.MeshBasicMaterial({color:'#285da0',depthWrite:false})),
+        dash=keep(new T.CylinderGeometry(.105,.105,.65,12)),head=keep(new T.ConeGeometry(.225,.66,16));
+      function sightPart(name,geometry,r){
+        const n=mesh(angleGuide,geometry,ink,0,0,0);
+        n.name='earth-observer-direction-'+name;n.visible=false;
+        n.userData={measurementGlyph:true,observerDirectionOnly:true,notLightRay:true};
+        sightMarks.push({n,r});
+      }
+      for(let i=0;i<5;i++)sightPart('dash-'+i,dash,2.75+.98*i);
+      sightPart('tip',head,7.72);
+    }
     let last=null,dead=false;
     function update(q,o={}){
       const g=q?.geometry;
@@ -581,6 +598,13 @@
       if(last!==q){
         last=q;moon.position.fromArray(g.earthToMoon).multiplyScalar(R);
         updateSweep(q);
+        if(sightMarks.length){
+          sightAxis.fromArray(g.earthToMoon).normalize();
+          for(const {n,r} of sightMarks){
+            n.position.copy(sightAxis).multiplyScalar(r);
+            n.quaternion.setFromUnitVectors(sightUp,sightAxis);
+          }
+        }
         // Ideal synchronous rotation, precisely the original +Z near side.
         moon.rotation.y=Math.atan2(-g.earthToMoon[0],-g.earthToMoon[2]);
       }
@@ -596,6 +620,7 @@
       rig.userData=qData;
       earth.visible=o.showEarth!==false;
       angleGuide.visible=orbit.visible=o.showOrbit!==false;rays.visible=o.showRays!==false;
+      for(const {n} of sightMarks)n.visible=earth.visible&&angleGuide.visible;
       return true;
     }
     function dispose(){
@@ -619,7 +644,7 @@
     omni.castShadow=false;scene.add(omni.target);
     scene.add(new T.HemisphereLight('#f3fff5','#c9dfdf',1.30));
     const apparatus=buildApparatus(T,scene,{makeCanvas:()=>root.document.createElement('canvas'),
-      maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,lunarRelief:true});
+      maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,lunarRelief:true,observerGuide:true});
     const {moonBody,sphere,rawMoon,moonIndex,moonPositions,moonIndexCount,moonPositionCount,
       angleGuide,orbit,rays,put,group,keep,tex}=apparatus,{earth,moon,sun:solar}=apparatus.actors;
     const badges=group(scene,'celestial-labels');

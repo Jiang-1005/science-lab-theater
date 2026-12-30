@@ -12,9 +12,9 @@
   const TEXT = '#243f3e';
   const MINUS = '\u2212';
   const states = Object.freeze({
-    dry: Object.freeze({ label:'杯外未见水珠', tie:'略高于露点 · 未见' }),
+    dry: Object.freeze({ label:'未达结露条件', tie:'略高于露点' }),
     threshold: Object.freeze({ label:'处于露点边界', tie:null }),
-    droplets: Object.freeze({ label:'杯外可见水珠', tie:'略低于露点 · 有珠' })
+    droplets: Object.freeze({ label:'具备结露条件', tie:'略低于露点' })
   });
   let sequence = 0;
 

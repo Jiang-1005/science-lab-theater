@@ -9,6 +9,9 @@ button{min-height:39px;padding:.34rem .63rem;border:1px solid #a4c3cb;border-rad
 .model svg{width:100%;height:clamp(245px,42vw,385px);display:block}
 
 .live{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 10px;background:#f4f9fa;font-size:.85rem;color:var(--quiet)}.live strong{display:block;color:var(--ink);font-size:clamp(1.21rem,2.5vw,1.95rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.run{border-top:1px solid var(--edge);padding-top:8px;margin-top:8px}.run label,.toolbar label{font-size:.84rem}.run input[type=range]{width:100%;accent-color:var(--teal)}.evidence{grid-column:1/-1;background:white;border-radius:10px;border:1px solid var(--edge);min-width:0;overflow:hidden}.graph svg{display:block;width:100%;height:clamp(285px,36vw,430px)}.probes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 10px 12px}.probes label{min-width:0;font-size:.82rem}.probes input,.probes select{width:100%;font:inherit;color:var(--ink);margin-top:3px;padding:5px;border-radius:6px;border:1px solid var(--edge);min-height:39px}.jump{display:none}.pad{padding:0 10px}#accel-controls{scroll-margin-top:8px}
+/* Only two time fields are useful before a genuine comparison exists. */
+.probes[hidden],.probes>label[hidden]{display:none!important}
+.probes[data-reference=false]{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:760px){.jump{display:inline-block;color:var(--teal);font-size:.83rem}.graph svg{height:clamp(320px,96vw,415px)}}
 
 .viewport[data-view=data]{touch-action:pan-y}
@@ -18,8 +21,13 @@ button{min-height:39px;padding:.34rem .63rem;border:1px solid #a4c3cb;border-rad
 .bench-note{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px}
 .main-fields{margin-top:0}
 .fields small{display:inline;margin-left:2px}
-.state-buttons{display:grid;grid-template-columns:1.15fr .85fr 1.1fr .85fr;gap:5px}
-.state-buttons button{min-width:0;padding-inline:3px;white-space:nowrap}
+.state-buttons{display:flex;gap:5px;flex-wrap:wrap}
+.state-buttons button{min-width:0;padding-inline:10px;white-space:nowrap;flex:1}
+.motion-actions{display:flex;gap:6px;justify-content:flex-end;padding:6px 10px;border-top:1px solid var(--edge);background:#fff}
+.motion-actions button{min-width:min(100%,152px);min-height:44px}
+#accel-observation-tools{border-top:1px solid var(--edge);margin-top:6px;padding-top:6px}
+#accel-observation-tools[hidden]{display:none}
+@media(max-width:760px){.motion-actions{padding:5px 8px}.motion-actions button{width:100%;min-width:0;flex:1}}
 .precision{border-top:1px solid var(--edge);margin-top:7px}
 .precision summary{min-height:40px;display:list-item;align-content:center;font-size:.82rem;cursor:pointer}
 .run label+label{display:block;margin-top:7px}
@@ -49,6 +57,9 @@ button{min-height:39px;padding:.34rem .63rem;border:1px solid #a4c3cb;border-rad
 /* A genuinely wrapped narrow readout takes its own height instead of
    shrinking the graph and its type to fit the ordinary card. */
 .graph svg[data-motion-wrapped="true"]{height:auto}
+.graph,#accel-graph{touch-action:pan-y pinch-zoom}
+#accel-graph[data-probe-ready="true"] [data-motion-probe]{pointer-events:all;cursor:ew-resize}
+#accel-graph[data-probe-dragging="true"]{cursor:grabbing}
 
 /* Appears only for a cropped zoomed experiment; never shifts the viewport. */
 #accel-aim-cart{position:absolute;inset-block-end:10px;inset-inline-end:10px;min-block-size:44px;z-index:2;background:#fafffff2;border-color:#8daeb8;color:#164952;touch-action:manipulation}
@@ -56,3 +67,23 @@ button{min-height:39px;padding:.34rem .63rem;border:1px solid #a4c3cb;border-rad
 
 /* Preserve the accepted exact reference text inside the existing hint. */
 #accel-reference{overflow-wrap:anywhere}
+
+@media (min-width:761px) and (max-width:1024px) and (max-height:525px){
+ .mast{width:calc(282px + 4vw);margin-right:0;padding-top:6px}
+ .headline{width:282px;margin:4px 0 8px auto;gap:6px}
+ .headline h1{font-size:1.2rem;margin:0}
+ .lab{position:relative;grid-template-columns:minmax(0,1fr) 282px}
+ .lab:not(:fullscreen) .theater{margin-top:-76px}
+ .lab:fullscreen{padding:0;grid-auto-rows:max-content}
+ .theater .toolbar{gap:4px;padding:5px}
+ .theater .toolbar button{padding-inline:5px}
+ .motion-actions,.live{position:absolute;right:0;top:0;width:282px;border-radius:10px}
+ .motion-actions button{min-width:0;flex:1}
+ .live{top:58px;grid-template-columns:auto;gap:0;padding-block:4px}
+ .live>div{display:flex;justify-content:space-between;align-items:baseline}
+ .live strong{font-size:1.05rem}
+ .console{margin-top:150px}
+}
+@media (min-width:1025px) and (max-height:760px){
+ .live strong{display:inline;font-size:1.45rem;line-height:1.1}
+}

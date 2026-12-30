@@ -17,7 +17,10 @@
   const quiet=()=>!!red?.matches;
   let state=S.initial({visible:!document.hidden}), camera={...views.front}, cameraName='front', mode='section', previousCut='section', pointer=null, raf=null, stage=null, retained=null;
   const cameraButtons=Array.from(els.cameras.querySelectorAll('[data-camera]'));
-  const coach=Coach?.create();
+  let coach=Coach?.create();
+  // The teaching trace may start at another node without discarding the
+  // student's own draft or the genuine coaching state for this start.
+  const draftsByStart=new Map();
   const on=(node,event,fn)=>node.addEventListener(event,fn);
   const txt=(node,value)=>{const s=String(value);if(node.textContent!==s)node.textContent=s;};
   const normalOcclusionNote=els['occlusion-note'].textContent;
@@ -151,8 +154,9 @@
     E.renderDiagram(els['circuit-diagram'],{solution:q});
     E.render(els['circulation-proof'],{solution:q,checked:true});
   }
-  function apply(action,{animate=false}={}){
-    const was=state?.q, result=S.reduce(state,action);
+  function apply(action,{animate=false,parkedDraft=null}={}){
+    const was=state?.q, result=action.type==='startAt'&&parkedDraft?
+      S.startWithDraft(state,action.node,parkedDraft):S.reduce(state,action);
     if(result.state)state=result.state;
     // Keep the teacher's chosen framing steady through the automatic circuit.
     if(result.ok&&(['startAt','next','back'].includes(action.type)||
@@ -181,18 +185,28 @@
     const epoch=state.play.epoch;
     raf=requestAnimationFrame(at=>{raf=null;apply({type:'tick',at,epoch},{animate:true});});
   }
-  function traceAction(action){
+  function traceAction(action,options){
     if(mode!=='section'){leaveAortic();mode='section';cameraUI();}
-    return apply(action);
+    return apply(action,options);
   }
 
-  on(els.start,'change',()=>{traceAction({type:'startAt',node:els.start.value});coach?.reset();writeFeedback();});
+  on(els.start,'change',()=>{
+    const node=els.start.value,action={type:'startAt',node};
+    if(!C.route.includes(node)){traceAction(action);return;}
+    if(node===state.start){traceAction(action,{parkedDraft:state});return;}
+    const old={state,coach,feedback:els['student-feedback'].textContent,invalid:els['student-feedback'].dataset.invalid==='true'},
+      saved=draftsByStart.get(node);
+    if(!traceAction(action,{parkedDraft:saved?.state}).ok)return;
+    draftsByStart.set(old.state.start,old);draftsByStart.delete(node);
+    coach=saved?saved.coach:Coach?.create();
+    writeFeedback(saved?.feedback??'',saved?.invalid??false);
+  });
   on(els.back,'click',()=>traceAction({type:'back'}));on(els.next,'click',()=>traceAction({type:'next'}));
   on(els.play,'click',()=>traceAction(state.play.running?{type:'pause'}:{type:'play',at:performance.now()}));
   on(els.reset,'click',()=>{
     if(raf!==null)cancelAnimationFrame(raf);
     raf=null;state=S.initial({visible:!document.hidden});leaveAortic();mode='section';previousCut='section';motionFence=null;lastVisibleScene=null;
-    paintPanel();fixedView('front');coach?.reset();writeFeedback();
+    draftsByStart.clear();paintPanel();fixedView('front');coach?.reset();writeFeedback();
     txt(els['step-announcement'],'已重置。腔静脉流向右心房。');
   });
   for(const [id,key] of [['speed','speed'],['zoom','zoom'],['filter','view'],['valves','showValves']]){

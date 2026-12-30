@@ -30,7 +30,7 @@ function build(T,parent,{d=6.8}={}){
   if(x){x.fillStyle='#213132';x.fillRect(0,0,480,128);
    let seed=129;for(let i=0;i<2300;i++){seed=(1664525*seed+1013904223)>>>0;const px=seed%480;seed=(1664525*seed+1013904223)>>>0;const py=seed%128;x.fillStyle=i%2?'rgba(12,16,14,.15)':'rgba(190,162,111,.12)';x.fillRect(px,py,1+i%3,1);}
    x.strokeStyle='#a68a53';x.lineWidth=2;x.strokeRect(12,10,456,108);
-   x.textAlign='center';x.font='bold 58px sans-serif';x.fillStyle='#f0e5c9';x.fillText('通用技术馆',240,85);
+   x.textAlign='center';x.font='700 58px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';x.fillStyle='#f0e5c9';x.fillText('通用技术馆',240,85);
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.817,.218),new T.MeshBasicMaterial({map:tx}));face.name='cream lettering on dark enamel plane';face.position.set(0,y,z+.027);group.add(face);}
  }

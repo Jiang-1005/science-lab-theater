@@ -13,14 +13,16 @@
     <h1>直流电路 <span>自由搭建</span></h1>
     <nav aria-label="电路工具">
       <button id="undo" disabled><svg viewBox="0 0 24 24"><path d="M4 4v7h7M4 11l4-4a8 8 0 1 1-1 11"/></svg>撤销</button>
-      <button id="clear" disabled>清空</button>
-      <button id="menu" aria-expanded="false" aria-controls="examples">示例<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button id="redo" type="button" hidden disabled aria-label="重做上次撤销">重做</button>
+      <button id="clear" data-preset="blank" title="清空电路并复位视角，可撤销" disabled>从空白接</button>
+      <button id="menu" title="本电路原理图、示例与帮助" aria-expanded="false" aria-controls="examples">示例<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
       <section id="examples" hidden aria-label="示例和高级选项">
-        <strong>载入后可继续改接</strong>
+        <button id="show-diagram" aria-haspopup="dialog" disabled>本电路原理图</button>
+        <strong>载入示例 · 可撤销</strong>
         <button data-preset="series">串联　<span>两只电阻</span></button>
         <button data-preset="parallel">并联　<span>两条支路</span></button>
         <button data-preset="bridge">电桥　<span>平衡与失衡</span></button>
-        <a href="./node-editor.html" target="_blank" rel="noopener">原节点编辑台与原理图 ↗</a>
+        <a href="./node-editor.html" target="_blank" rel="noopener">另开节点编辑台 ↗</a>
         <button id="help">接线方法与模型范围</button>
       </section>
     </nav>
@@ -44,7 +46,7 @@
         <button id="cancel" hidden>取消</button>
         <div id="controls" hidden>
           <form id="adjust"><label><span id="input-name"></span><input id="value" type="number" required step="any" inputmode="decimal"></label><span id="unit"></span><button type="submit">设定</button></form>
-          <button id="switch"></button><button id="move">移动</button><button id="replace">替换</button><button id="remove"></button>
+          <button id="switch"></button><button id="move">移动</button><button id="replace">替换</button><button id="copy" type="button" hidden>复制</button><button id="remove"></button>
         </div>
       </div>
       <div class="rack" role="group" aria-label="元件架">
@@ -59,6 +61,11 @@
     </div>
   </section>
 </main>
+<dialog id="diagram" aria-labelledby="diagram-title">
+  <div class="heading"><h2 id="diagram-title">本电路原理图</h2><button data-close>返回实物</button></div>
+  <p id="diagram-status"></p>
+  <div tabindex="0" role="region" aria-label="电路图"><svg role="img"></svg></div>
+</dialog>
 <dialog id="read-dialog" aria-labelledby="read-title">
   <div class="heading"><h2 id="read-title">实时读数</h2><button data-close>关闭</button></div>
   <p>点行选中器材。按 A → B 计算，红柱为 A 端。负电流表示反向，负功率表示输出。</p>
@@ -66,7 +73,7 @@
 </dialog>
 <dialog id="info" aria-labelledby="info-title">
   <div class="heading"><h2 id="info-title">搭建与测量</h2><button data-close>关闭</button></div>
-  <p><b>放器材</b>　先点元件，再点空位。也能从架上拖放。点器材可改参数、移动或删除。选“替换”再点新器材，两端接线保留，采用新器材的默认参数。拖动空处旋转，滚轮或双指缩放。</p>
+  <p><b>放器材</b>　先点元件，再点空位。也能从架上拖放。点器材可改参数、移动或删除。选“替换”再点新器材，两端接线保留，采用新器材的默认参数。选有参数的器材可复制到空位，不复制导线。拖动空处旋转，滚轮或双指缩放。</p>
   <p><b>接线</b>　依次点两个接线柱，或从一端拖到另一端。一个柱可接多根线。交叉处绝缘。箭头沿约定电流方向。点线或在读数表中选线可拆线。</p>
   <p><b>测量</b>　电流表串联，电压表并联，红柱接高电位。短接理想电源会使该网络无解，先拆线或断开开关。显示 — 代表未定，绝对值低于 10⁻¹² 的非零读数显示为 ≈0。</p>
   <p><b>模型范围</b>　理想稳态直流。电池 0.5–24 V，电阻和定阻灯泡 1–1,000,000 Ω。灯丝亮度按功率示意。导线、闭合开关和电流表为零电阻，电压表内阻无限大。台面最多 20 件器材、48 根导线。</p>

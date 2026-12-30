@@ -56,6 +56,8 @@
    lockedRetries.clear();
    for(const [i,b] of buttons.entries()){
     const id=ids[i],received=Array.isArray(s.received)&&s.received.includes(id);
+    const caption=received?'重送 '+id:id;
+    if(b.textContent!==caption)b.textContent=caption;
     const blocked=received&&!!reason;
     if(blocked){lockedRetries.add(id);change(b,'aria-describedby',limit.id);}
     else if(b.getAttribute('aria-describedby'))b.removeAttribute('aria-describedby');

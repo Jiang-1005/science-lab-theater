@@ -60,10 +60,16 @@ function refresh(keepPointDrag=false){
  }
  queue();
 }
+const activityDrafts={coefficients:null,points:null};
 function switchTo(m){
  if(mode===m)return;
+ // Each activity retains only its actual unapplied inputs. Its drawn line
+ // and comparison still come from that activity's committed parameters.
+ activityDrafts[mode]=dirty&&isChanged()?raw():null;
  mode=m;dirty=false;clearGuess();fill();
- current=C.solve(shape(mode,selected[mode]));write('input-note','');refresh();
+ const pending=activityDrafts[mode];activityDrafts[mode]=null;
+ if(pending){for(const k of keys())$(k).value=pending[k];dirty=isChanged();}
+ current=C.solve(shape(mode,selected[mode]));write('input-note',dirty?'待应用。图仍显示上一次有效输入。':'');refresh();
 }
 for(const m of modes)$(m).addEventListener('click',()=>switchTo(m));
 for(const k of ['k','b','x1','y1','x2','y2','x'])$(k).addEventListener('input',()=>{

@@ -1211,7 +1211,7 @@ views.push(makeView(0),makeView(1));placeViews();reset();
 const observer=new ResizeObserver(scheduleFit);
 views.forEach(v=>observer.observe(v.viewport));
 $('reset').onclick=reset;$('face').onclick=()=>face();
-$('presetWater').onclick=()=>{face(false);prepare('H2O','CO2')};$('presetTetra').onclick=()=>{face(false);prepare('NH3','CH4')};
+$('presetWater').onclick=()=>{face(false);Object.assign(state,{yaw:-Orbit.DEFAULT.yaw,pitch:Orbit.DEFAULT.pitch});prepare('H2O','CO2')};$('presetTetra').onclick=()=>{face(false);Object.assign(state,{yaw:-Orbit.DEFAULT.yaw,pitch:Orbit.DEFAULT.pitch});prepare('NH3','CH4')};
 for(const [id,key] of Object.entries({angular:'showAngle',pairs:'showPairs',domains:'showDomains',polar:'showDipole',space:'filled'}))$(id).onclick=()=>{
   state[key]=!state[key];
   if(tetraBondPreview()){

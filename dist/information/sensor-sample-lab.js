@@ -79,7 +79,7 @@
   function updatePose(){
     const a=yaw(camera.azimuth),e=phase(camera.elevation),el=els['sensor-orientation'];
     el.dataset.azimuth=String(a);el.dataset.elevation=String(e);
-    write('sensor-orientation',view==='front'?'正面':view==='top'?'俯视':view==='receiver'?(job?'送达中':'接收屏'):view==='source'?(job?'送达中':sourceReturn?'返回发端':'发端近看'):'自由视角');
+    write('sensor-orientation',view==='front'?'正面':view==='top'?'俯视':view==='receiver'?(job?'送达中':'接收屏'):view==='source'?(job?'送达中':sourceReturn?(sourceReturn.attempts>0?'返回发端':'发端待重绘'):'发端近看'):'自由视角');
     for(const k of ['front','top','receiver','source'])els['view-'+k].setAttribute('aria-pressed',String(k===view));
   }
   function startStage(){
@@ -140,19 +140,35 @@
   }
   function restoreSourceFrame(){
     const pending=sourceReturn;
-    if(!pending||pending.frame||!visible())return;
+    if(!pending||pending.frame||!visible()||pending.attempts<=0)return;
+    const owns=()=>sourceReturn===pending&&pending.token===generation&&!job&&view==='source'&&
+      stage===pending.stage&&camera===pending.pose&&state.lastReceipt===pending.receipt;
+    const sameSurface=()=>{
+      const rect=canvas.getBoundingClientRect();
+      return !canvas.hidden&&rect.width>=30&&rect.height>=30&&
+        rect.width===pending.size[0]&&rect.height===pending.size[1];
+    };
     const ticket=requestAnimationFrame(()=>{
       if(sourceReturn!==pending||pending.frame!==ticket)return;
       pending.frame=0;
       if(!visible())return;
-      if(pending.token!==generation||job||view!=='source'||stage!==pending.stage||state.lastReceipt!==pending.receipt){retireSourceReturn();return;}
-      // The just-submitted receipt must still own the active drawable surface.
-      // A resize or context loss gets its own ordinary draw, not a stale restore.
-      if(!observable()){retireSourceReturn();updatePose();return;}
+      if(!owns()){retireSourceReturn();updatePose();return;}
+      // The first return belongs to a genuine whole-station receipt. A
+      // failed source redraw revokes that stage's pick lease, but may retry
+      // its view only, never the already committed delivery.
+      if(!sameSurface()||!pending.attempted&&!observable()){pending.attempts=0;updatePose();return;}
       const epoch=paintEpoch;
-      retireSourceReturn();retireDrag();
-      if(epoch!==paintEpoch||pending.token!==generation||job||view!=='source'||stage!==pending.stage||state.lastReceipt!==pending.receipt||!visible())return;
-      updatePose();if(observable())paintModel();
+      retireDrag();
+      if(!owns()||!visible())return;
+      if(epoch!==paintEpoch||!sameSurface()){pending.attempts=0;updatePose();return;}
+      pending.attempted=true;pending.attempts--;
+      const painted=paintModel();
+      if(!owns()||!visible())return;
+      if(!sameSurface()){pending.attempts=0;updatePose();return;}
+      if(painted){retireSourceReturn();updatePose();return;}
+      // Keep the real near-view label pending until it is actually shown.
+      // At most three draws; an exhausted transaction owns no new input.
+      updatePose();restoreSourceFrame();
     });
     pending.frame=ticket;
   }
@@ -209,7 +225,10 @@
       }
       if(job!==prev||token!==generation||!visible())return;
       stopFrame();job=null;state=r.state;
-      if(sourceStage&&stage===sourceStage&&view==='source')sourceReturn={token,stage,receipt:state.lastReceipt,frame:0};
+      if(sourceStage&&stage===sourceStage&&view==='source'){
+        const rect=canvas.getBoundingClientRect();
+        sourceReturn={token,stage,receipt:state.lastReceipt,pose:camera,size:[rect.width,rect.height],frame:0,attempts:3,attempted:false};
+      }
       tell(state.deliveries.at(-1));panel();restoreSourceFrame();scheduleDemo(token);
     }else{
       stopFrame();job=null;announce(r.message??'这个样本没有送达。');
@@ -423,7 +442,14 @@
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
     if(drag&&!sameLayout(drag.layout,layout()))retireDrag();
     if(job&&!observable())job.anchor=null;
-    if(sourceReturn){retireSourceReturn();retireDrag();updatePose();}
+    if(sourceReturn){
+      // A resize retires the old-size return ticket. The ordinary resize
+      // draw alone may now end the pending view, never its old retry.
+      const pending=sourceReturn;retireSourceReturn(true);retireDrag();pending.attempts=0;
+      const painted=paintModel();
+      if(sourceReturn===pending&&painted)retireSourceReturn();
+      updatePose();return;
+    }
     paintModel();
   }).observe(box);
   if(!C?.create||!C?.dispatch||!(state=fresh())){

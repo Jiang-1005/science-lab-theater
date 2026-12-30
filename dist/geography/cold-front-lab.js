@@ -7,7 +7,7 @@ const set=(id,k,v)=>$(id).setAttribute(k,String(v));
 const initial=()=>Object.fromEntries(Object.entries(C.defaults).map(([k,v])=>[k,String(v)]));
 let committed=initial(),live=C.solve(committed),dirty=false,guess='',checked=false,direct=false,frame=0,full=false;
 let model=null,view=null,requested='solid',available=false,mode='flat',prepared=null,frontGrip=null,levelPins=null;
-let pageAway=false;
+let pageAway=false,draftChoice=null;
 const visiblePage=()=>!pageAway&&!document.hidden&&document.visibilityState!=='hidden';
 const peek=()=>Object.fromEntries(fields.map(k=>[k,$(k).value]));
 const checkedGuess=()=>checked&&!dirty&&!!guess;
@@ -147,7 +147,13 @@ function installFrontGrip(canvas,volume){
    if(g.applied===value)return;
    if(value===g.base){liftReturn(g);return;}
    const raw=String(value),next=C.solve({...g.saved.condition,lift:raw});if(!next.ok)return;
-   g.applied=value;g.edited=true;live=next;$('lift').value=raw;clearGuess();write('input-note','');refresh();
+   g.applied=value;g.edited=true;live=next;$('lift').value=raw;
+   // A physically moved parcel needs a new answer, but not a second reveal.
+   // Keep an already opened pair of gauges observable, as when dragging a
+   // dew marker. An unanswered prediction still owns no visible threshold.
+   // liftReturn restores the exact saved exposure/method on cancel or return.
+   direct=g.saved.direct||(g.saved.checked&&!!g.saved.guess);
+   clearGuess();write('input-note','');refresh();
  }
  function liftReturn(g){
    // Preserve exact pre-gesture strings (including a value just the other
@@ -517,14 +523,26 @@ function refresh(){
 function clearGuess(){guess='';checked=false;if(!direct)$('method').checked=false;}
 function fill(){for(const f of fields)$(f).value=committed[f];}
 for(const f of fields)$(f).addEventListener('input',()=>{
- const typed=$(f).value;frontGrip?.cancel();$(f).value=typed;dirty=fields.some(k=>$(k).value!==committed[k]);clearGuess();
+ const typed=$(f).value;frontGrip?.cancel();$(f).value=typed;
+ const changed=fields.some(k=>$(k).value!==committed[k]);
+ // Draft conditions hide the old prediction just as before. Returning
+ // every field to its exact applied text restores only that old choice.
+ if(changed){
+   if(!dirty)draftChoice={guess,checked,method:$('method').checked};
+   clearGuess();
+ }else if(draftChoice){
+   guess=draftChoice.guess;checked=draftChoice.checked;
+   if(!direct)$('method').checked=draftChoice.method;
+   draftChoice=null;
+ }
+ dirty=changed;
  write('input-note',dirty?'还没应用，图仍显示这一轮已应用的条件。':'');refresh();
 });
 $('form').addEventListener('submit',e=>{
  e.preventDefault();frontGrip?.cancel();if(!dirty)return;
  const raw={...committed,...peek()},sol=C.solve(raw);
  if(!sol.ok){write('input-note',sol.message??'请核对温度、露点和抬升值。');if(fields.includes(sol.field))$(sol.field).focus();return;}
- committed=raw;live=sol;dirty=false;clearGuess();write('input-note','已应用新条件。');refresh();
+ committed=raw;live=sol;dirty=false;draftChoice=null;clearGuess();write('input-note','已应用新条件。');refresh();
 });
 function applyFront(value){
  const next={...committed,front:String(value)},sol=C.solve(next);
@@ -532,7 +550,7 @@ function applyFront(value){
  committed=next;live=sol;refresh();
 }
 $('front').addEventListener('input',e=>{const value=e.target.value;frontGrip?.cancel();applyFront(value);});
-$('reset').addEventListener('click',()=>{frontGrip?.cancel();committed=initial();live=C.solve(committed);dirty=false;direct=false;clearGuess();fill();write('input-note','已恢复默认。');refresh();});
+$('reset').addEventListener('click',()=>{frontGrip?.cancel();committed=initial();live=C.solve(committed);dirty=false;draftChoice=null;direct=false;clearGuess();fill();write('input-note','已恢复默认。');refresh();});
 for(const e of radios)e.addEventListener('change',()=>{const picked=e.checked;frontGrip?.cancel();if(!dirty&&picked){guess=e.value;direct=false;checked=false;$('method').checked=false;refresh();}});
 $('check').addEventListener('click',()=>{
  frontGrip?.cancel();if(dirty)return;

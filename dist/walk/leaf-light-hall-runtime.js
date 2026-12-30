@@ -439,6 +439,54 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  // All physical world solids can occlude. Exclude only non-physical
  // transparent layers, not whole neighboring stations or the supporting beams.
  function blocked(cast,hit){const far=cast.far;try{cast.far=Math.min(far,hit.distance-1e-6);if(cast.far<=cast.near)return false;return cast.intersectObject(scene,true).some(opaque);}finally{cast.far=far;}}
+ // Ordinary narrow docks must not cover the physical evidence needed to
+ // operate their own expanded controls. This is layout only: the receipt
+ // still requires both labels' actual submitted, unobstructed canvas hits.
+ let conditionDock=null,conditionMemo=null;
+ function setConditionDock(cap){
+  if(cap===conditionDock)return false;
+  conditionDock=cap;
+  if(cap===null)panel.style.removeProperty('max-height');
+  else panel.style.setProperty('max-height',cap+'px');
+  return true;
+ }
+ function clearConditionDock(){conditionMemo=null;return setConditionDock(null);}
+ function conditionEligible(s){
+  const v=d.defaultView;return !!(s&&!near&&params.open&&s.r.width<=650&&(!Number.isFinite(v?.innerWidth)||v.innerWidth<=650));
+ }
+ function fitConditionDock(cam,s,submitted){
+  if(!conditionEligible(s))return clearConditionDock();
+  const v=d.defaultView,labels=['A','B'].map(id=>['light-marker-ink-','light-marker-underside-ink-'].map(part=>model.root.getObjectByName(part+id))),
+    key=[rectKey(s.r),s.p.left,s.p.right,s.p.bottom,v?.innerHeight??s.r.height,...labels.flat().map(o=>submitted.has(o)?1:0)].join('|'),
+    p0=pose(cam),matrix=model.root.matrixWorld.elements,m=conditionMemo;
+  if(m&&m.q===q&&m.inspection===inspection&&m.key===key&&equal(m.pose,p0)&&equal(m.matrix,matrix))return false;
+  conditionMemo=null;
+  const nominal=Math.floor(Math.min(s.r.height,Number.isFinite(v?.innerHeight)?v.innerHeight:s.r.height)*.44);
+  let cap=nominal;
+  for(const sides of labels){
+   let best=-Infinity;
+   for(const o of sides){
+    if(!o?.isMesh||!shown(o)||!submitted.has(o))continue;
+    const p=worldProject(o.getWorldPosition(V()),cam,s);
+    if(Math.abs(p.z)>=1||p.x<s.r.left+2||p.x>s.r.right-2||p.y<s.r.top+2||p.y>s.r.bottom-2)continue;
+    const overlaps=p.x>=s.p.left-2&&p.x<=s.p.right+2&&p.y<s.p.bottom,
+      available=overlaps?Math.floor(s.p.bottom-p.y-8):nominal;
+    if(available<=best)continue;
+    const top=d.elementFromPoint?.(p.x,p.y);
+    if(top!==canvas&&top!==root&&!panel.contains(top))continue;
+    const cast=ray(p.x,p.y,cam,s),hit=cast?.intersectObject(o,false)[0];
+    if(!hit||blocked(cast,hit))continue;
+    best=available;
+   }
+   if(!Number.isFinite(best))return setConditionDock(null);
+   cap=Math.min(cap,best);
+  }
+  conditionMemo={q,inspection,key,pose:p0,matrix:matrix.slice()};
+  // Keep at least three ordinary control rows worth of a scrollable
+  // viewport. A physically hidden or impossibly low label must not force
+  // an unusable dock, and never grants observation authority.
+  return setConditionDock(cap>=112&&cap<nominal?cap:null);
+ }
  function labelSeen(eye,s,id,submitted){
   for(const part of ['light-marker-ink-','light-marker-underside-ink-']){
    const o=model.root.getObjectByName(part+id);if(!o?.isMesh||!shown(o)||!submitted.has(o))continue;
@@ -487,7 +535,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  }
  function setNear(next){
   if(next&&!valid(false)||!next&&!near)return false;
-  endInput(true);resetReceipt();near=next===true;root.classList.toggle('leaf-hall-near',near);
+  endInput(true);resetReceipt();clearConditionDock();near=next===true;root.classList.toggle('leaf-hall-near',near);
   if(near){angle={yaw:-.26,pitch:.72};viewName='front';zoom=1;}
   data(false);returnFocus();return true;
  }
@@ -497,10 +545,11 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
  }
  function zoomBy(v){if(!near)return false;endInput(true);resetReceipt();zoom=Math.max(.75,Math.min(1.6,Math.round((zoom+v)*100)/100));data(false);return true;}
  function retire(){endInput(true);resetReceipt();notice='';}
- function suspend(){retire();near=false;root.classList.remove('leaf-hall-near');data(false);}
+ function suspend(){retire();clearConditionDock();near=false;root.classList.remove('leaf-hall-near');data(false);}
  function activate(){if(!mounted(station))return false;parked=false;panelApi.setVisible(true);return true;}
  function prepare(walker){
-  const s=surface();if(!s){if(held||afterRelease)retire();else resetReceipt();data(false);return null;}
+  let s=surface();if(!conditionEligible(s)&&clearConditionDock())s=surface();
+  if(!s){if(held||afterRelease)retire();else resetReceipt();data(false);return null;}
   if(twist&&!twist.pending&&twist.dirty&&!flushTwist(held,twist)){retire();data(false);return null;}
   const c=near?eyeFor(s):walker;if(!c){retire();data(false);return null;}
   const p=pose(c);
@@ -519,6 +568,9 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
    if(!twistSurface(held,g)||!twistProof(t,g,points)){retire();data(false);return false;}
    if(g.pending){g.accepted=g.pending;g.pending=null;}
   }
+  // The native draw above updated the very same geometry and camera.
+  // A changed dock has a new surface key; wait for its own complete frame.
+  if(fitConditionDock(t.cam,s,t.submitted)){resetReceipt();editLease=null;data(false);return false;}
   const observed=labelSeen(t.cam,s,'A',t.submitted)&&labelSeen(t.cam,s,'B',t.submitted);
   receipt={...t,surface:s,observed};pending=null;editLease=null;
   if(held)held.shown={q,inspection};
@@ -760,7 +812,7 @@ function install({T,scene,hall,micro,flower,core,evidence,donor,renderer,root,ca
   const a={arrowleft:[-.20,0],arrowright:[.20,0],arrowup:[0,.20],arrowdown:[0,-.20]}[k];
   if(a&&!held){resetReceipt();angle={yaw:wrap(angle.yaw+a[0]),pitch:wrap(angle.pitch+a[1])};viewName='orbit';data(false);}return true;
  }
- function adjustLayout(){retire();data(false);}
+ function adjustLayout(){retire();clearConditionDock();data(false);}
  function park(){parked=true;suspend();}
  function resume(){parked=false;resetReceipt();data(false);}
  function dispose(){if(disposed)return;root.removeEventListener('blur',cancelPinch);globalThis.removeEventListener?.('blur',cancelPinch);globalThis.removeEventListener?.('pagehide',cancelPinch);d.removeEventListener('visibilitychange',pinchVisibility);while(extension)extension.release();disposed=true;suspend();entry.remove();panel.remove();model.dispose();mount.removeFromParent();for(const x of resources)x.dispose?.();if(micro.door===door)micro.door=old;if(flower.door===door)flower.door=old;}

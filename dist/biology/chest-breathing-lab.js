@@ -10,7 +10,7 @@
   let state=C?.initial(),q=state&&C.snapshot(state);
   let stage=null,camera={...original},pan={x:0,y:0},view='orbit',mode='sealed',orbit=null,axis=null,drag=null,gripPinch=null,contextLost=false;
   let raf=0,scene=0,lastTick=0,lastSaved=-Infinity,fullFrom=null,
-    shownFrame=null,waitingScene=false,sceneTries=0,pageAway=false;
+    shownFrame=null,shownData=null,waitingScene=false,sceneTries=0,pageAway=false;
   let dirty=false,running=false,prediction=null,checked=false;
   let history=q?.ok?[q]:[],records=[],stroke=0,cards=[],review=null;
   const savedStroke=new WeakMap();
@@ -19,23 +19,55 @@
   // state, current segment and history are never reconstructed or replaced.
   function restoreReviewContext(){
     if(!review)return false;
-    const parked=review.live;review=null;shownFrame=null;
+    const parked=review.live;review=null;shownFrame=null;shownData=null;
     cancelGrip();orbit?.cancel();
     ({mode,view,camera,pan}=parked);get('exterior').value=mode;get('flow').checked=parked.flow;fill();
     for(const v of views)get(v).setAttribute('aria-pressed',String(view===v));
-    turns.forEach(b=>{b.disabled=view!=='orbit';});
+    turns.forEach(b=>{b.disabled=!stage||view!=='orbit';});
     get('run').textContent='连续推进';get('run').setAttribute('aria-pressed','false');
     return true;
   }
-  const canReview=()=>!dirty&&!running&&!drag&&!gripPinch&&currentFrame();
+  const fallbackDataMode=()=>!stage&&!waitingScene&&canvas.hidden&&!get('fallback').hidden;
+  // A true fallback can review an authored saved data object, not a 3D
+  // frame. A temporarily missing render still owns its original stage.
+  function currentDataReview(){
+    const x=displayed(),host=get('evidence');
+    if(!fallbackDataMode()||document.hidden||pageAway||shownData?.snapshot!==x||shownData.host!==host||
+      C.snapshot(x)!==x||cards.length!==2||review&&(review.dataOnly!==true||verifiedRecord(review.index)!==x))return false;
+    for(const card of cards){
+      const v=x[card.key];
+      if(card.card.dataset.flow!==v.direction||
+        ['volume','flow','airway','outer'].some((k,i)=>card[k].getAttribute('data-value')!==String(v[['lungVolume','flow','airwayGauge','outerGauge'][i]]))||
+        card.transfer.getAttribute('data-value')!==(v.transfer===null?null:String(v.transfer))||
+        card.volume.textContent!==fmt(v.lungVolume)+' 模型 mL'||card.flow.textContent!==flowText(v,false)||
+        card.airway.textContent!=='气道表压 '+fmt(v.airwayGauge)+' kPa'||card.outer.textContent!=='外腔表压 '+fmt(v.outerGauge)+' kPa')return false;
+    }
+    for(const [slotName,field] of [['volume','x'],['flow','flow']]){
+      const slot=host.querySelector('[data-cbe-slot="'+slotName+'"]'),cursor=slot?.querySelector('[data-breathing-time]');
+      if(cursor?.getAttribute('data-time-exact')!==x.timeExact)return false;
+      for(const k of ['sealed','open']){
+        const point=slot.querySelector('[data-breathing-current="'+k+'"]');
+        if(point?.getAttribute('data-value')!==String(x[k][field])||
+           point.getAttribute('data-kind')!==(x.equilibrated?'model-balance':'observed'))return false;
+      }
+    }
+    return get('shift').value===String(x.params.delta);
+  }
+  const canReview=()=>!dirty&&!running&&!drag&&!gripPinch&&(currentFrame()||currentDataReview());
   function verifiedRecord(index){
     const v=Number.isSafeInteger(index)&&index>=0&&records[index];
     return v&&savedStroke.has(v)&&C.snapshot(v)===v?v:null;
   }
   function syncReviewButtons(){
-    const allowed=canReview();
-    for(const b of get('evidence').querySelectorAll('[data-breathing-review]'))
-      b.disabled=!allowed||!verifiedRecord(Number(b.getAttribute('data-breathing-review')));
+    const allowed=canReview(),dataOnly=fallbackDataMode();
+    for(const b of get('evidence').querySelectorAll('[data-breathing-review]')){
+      const index=Number(b.getAttribute('data-breathing-review')),returning=review?.index===index,
+        label=returning?'返回当前':dataOnly?'仅数据回看':'回看',
+        accessible=returning?'返回当前实验':dataOnly?'仅数据回看第 '+(index+1)+' 笔模型数据':'回看第 '+(index+1)+' 笔真实模型';
+      b.disabled=!allowed||!verifiedRecord(index);
+      if(b.textContent!==label)b.textContent=label;
+      if(b.getAttribute('aria-label')!==accessible)b.setAttribute('aria-label',accessible);
+    }
   }
   function endReview(focus=true){
     if(!restoreReviewContext())return false;
@@ -76,16 +108,16 @@
   }
   function fallback(reason='当前设备未能开启 3D，仍可对照体积和气流。'){
     const returned=restoreReviewContext();
-    shownFrame=null;waitingScene=false;sceneTries=0;
+    shownFrame=null;shownData=null;waitingScene=false;sceneTries=0;
     cancelGrip();orbit?.cancel();hideGrip();
     if(document.activeElement===canvas||sceneControls.includes(document.activeElement))get('shift').focus({preventScroll:true});
     try{stage?.destroy?.();}catch(_){}
     stage=null;canvas.hidden=true;get('fallback').hidden=false;get('fallback').textContent=reason;
     sceneControls.forEach(n=>{n.disabled=true;});get('angle').textContent='';refreshFlowText(false);
-    if(returned){locks();draw(false);}else syncReviewButtons();
+    if(returned){locks();draw(false);}else if(cards.length===2)evidence();else syncReviewButtons();
   }
   function openStage(){
-    shownFrame=null;waitingScene=false;sceneTries=0;
+    shownFrame=null;shownData=null;waitingScene=false;sceneTries=0;
     try{stage=S?.create?.(canvas)||null;}catch(err){console.warn('Chest-breathing stage initialization failed.',err);}
     if(!stage){fallback();return;}
     canvas.hidden=false;get('fallback').hidden=true;get('fallback').textContent='';
@@ -130,7 +162,7 @@
   }
   function pendingScene(){
     const returned=restoreReviewContext();
-    shownFrame=null;waitingScene=true;cancelGrip();orbit?.cancel();hideGrip();
+    shownFrame=null;shownData=null;waitingScene=true;cancelGrip();orbit?.cancel();hideGrip();
     canvas.hidden=true;get('fallback').hidden=false;get('fallback').textContent='三维画面待恢复，仍可对照体积和气流。';
     get('angle').textContent='';refreshFlowText(false);
     if(returned){locks();draw(false);}else syncReviewButtons();
@@ -175,15 +207,18 @@
     }
   }
   function evidence(){
-    E?.render?.(get('evidence'),{solution:displayed(),history:review?[]:history,records,prediction,checked:!review&&checked,showTheory:false,mode,
+    const host=get('evidence'),snapshot=displayed();
+    shownData=null;
+    const data=E?.render?.(host,{solution:snapshot,history:review?[]:history,records,prediction,checked:!review&&checked,showTheory:false,mode,
       stroke:review?savedStroke.get(review.snapshot):stroke,savedStroke,reviewButtons:true,reviewIndex:review?.index});
+    if(fallbackDataMode()&&data?.ok)shownData={snapshot,host};
     syncReviewButtons();
   }
   function transportLimits(){
     const unavailable=dirty||q.equilibrated===true,atLimit=q.timeExact==='30'&&!unavailable;
     const note=get('transport-note'),run=get('run'),step=get('step'),active=document.activeElement;
     if(review){
-      note.textContent='回看第 '+(review.index+1)+' 笔 · 只读，不改变当前实验。';
+      note.textContent='回看第 '+(review.index+1)+' 笔 · '+(review.dataOnly?'仅数据，只读，不改变当前实验。':'只读，不改变当前实验。');
       run.textContent='返回当前';run.setAttribute('aria-pressed','false');run.disabled=false;
       step.disabled=get('settle').disabled=true;return;
     }
@@ -471,9 +506,9 @@
   grip.addEventListener('blur',()=>{if(drag)cancelGrip();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){
     const returned=restoreReviewContext();shownFrame=null;cancelGrip();orbit?.cancel();stop();if(returned){locks();draw(false);}else syncReviewButtons();
-  }else sceneSoon();});
+  }else if(stage)sceneSoon();else evidence();});
   window.addEventListener('pagehide',()=>{pageAway=true;const returned=restoreReviewContext();shownFrame=null;cancelGrip();orbit?.cancel();stop();if(returned){locks();draw(false);}else syncReviewButtons();});
-  window.addEventListener('pageshow',()=>{pageAway=false;sceneSoon();});
+  window.addEventListener('pageshow',()=>{pageAway=false;if(stage)sceneSoon();else evidence();});
   window.addEventListener('blur',()=>{cancelGrip();orbit?.cancel();});
 
   function resetView(){cancelGrip();orbit?.cancel();camera={...original};pan={x:0,y:0};sceneSoon();}
@@ -507,7 +542,8 @@
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;fallback();});
   canvas.addEventListener('webglcontextrestored',()=>{
     if(!contextLost)return;
-    contextLost=false;openStage();sceneSoon();
+    const returned=review?.dataOnly===true&&restoreReviewContext();
+    contextLost=false;openStage();if(returned){locks();draw(false);}sceneSoon();
   });
   function viewportChanged(){
     keepGripCapture();sceneSoon();
@@ -538,12 +574,13 @@
     const index=Number(b.getAttribute('data-breathing-review')),snapshot=verifiedRecord(index);
     if(!snapshot||!canReview()||b!==host.querySelector('[data-breathing-review="'+index+'"]'))return;
     if(review?.snapshot===snapshot){endReview();return;}
-    const live=review?.live??{mode,view,camera,pan,flow:get('flow').checked};
-    orbit?.cancel();cancelGrip();review={index,snapshot,live};shownFrame=null;
+    const live=review?.live??{mode,view,camera,pan,flow:get('flow').checked},dataOnly=!currentFrame()&&currentDataReview();
+    orbit?.cancel();cancelGrip();review={index,snapshot,live,...(dataOnly?{dataOnly:true}:{})};shownFrame=null;shownData=null;
     locks();draw();
-    // Rendering can fail synchronously; that path restores the live view.
-    if(!review||!currentFrame()){if(review)endReview(false);return;}
-    viewport.scrollIntoView?.({block:'start',behavior:'auto'});get('run').focus({preventScroll:true});
+    // A real 3D failure still returns to live. Only an already-established
+    // no-stage fallback can use the independent original data readouts.
+    if(!review||!(dataOnly?currentDataReview():currentFrame())){if(review)endReview(false);return;}
+    (dataOnly?get('overview'):viewport).scrollIntoView?.({block:'start',behavior:'auto'});get('run').focus({preventScroll:true});
   });
   get('full').addEventListener('click',async()=>{try{fullFrom=get('full');await lab.requestFullscreen();}
     catch(_){get('full-status').textContent='当前窗口未能全屏，仍可直接投屏。';}});

@@ -16,7 +16,8 @@ const pointers=new Map();
 let frameX=0,frameY=0;
 const cameraRig=()=>frameX||frameY?{...camera,zoom:scale,frameX,frameY}:{...camera,zoom:scale};
 const fullFraming=()=>{scale=1;frameX=frameY=0;};
-let projectedFrame=null,pendingDatum=null,observedResult=null;
+let projectedFrame=null,pendingDatum=null,observedResult=null,vesselShape='rectangular';
+const precision=$('precision'),vesselChoice=$('vessel');
 try{stage=globalThis.PressureStage?.create(canvas)??null;}catch(_){}
 function notice(text,error=false,visible=false){
   const el=$('status');el.dataset.error=String(error);el.dataset.show=String(error||visible);
@@ -38,14 +39,30 @@ function observableResult(){
   const surface=view==='front'||!stage?data:canvas,q=surface.getBoundingClientRect(),v=frame.getBoundingClientRect();
   return !document.hidden&&!surface.hidden&&q.width>=30&&q.height>=30&&v.width>=30&&v.height>=30;
 }
+function vesselEvidence(){
+  if(!observableResult())return false;
+  if(view==='front'||!stage){const css=globalThis.getComputedStyle?.(data);return data.isConnected!==false&&css?.display!=='none'&&css?.visibility!=='hidden'&&css?.opacity!=='0'&&
+    globalThis.PressureEvidence?.shapeObservation?.(data,result,vesselShape,opts.open)===true;}
+  return presented()&&projectedFrame?.shape===vesselShape&&stage.hasVesselObservation?.(result,vesselShape)===true;
+}
+function vesselReady(allowClosed=false){
+  return !!(vesselChoice&&(allowClosed||precision?.open)&&!dirty&&!drag&&!pointers.size&&!pendingDatum&&!queued&&
+    observedResult===result&&vesselEvidence());
+}
+function syncVesselChoice(){
+  if(!vesselChoice)return;
+  vesselChoice.value=vesselShape;vesselChoice.disabled=!vesselReady();
+}
 const canRecord=()=>!dirty&&drag?.kind!=='probe'&&!pendingDatum&&observedResult===result&&observableResult()&&
-  (view==='front'||!stage||!stage.contextLost?.())&&Object.values(result.probes).every(measurable);
-const recordKey=()=>C.observationKey(result.params);
+  (view==='front'||!stage||!stage.contextLost?.())&&Object.values(result.probes).every(measurable)&&
+  (vesselShape==='rectangular'||vesselEvidence());
+const recordKey=()=>C.observationKey(result.params)+(vesselShape==='tapered'?'|vessel:tapered':'');
+
 function sync(){for(const k of keys)$(k).value=raw[k];}
 function panel(){
   const {a,b}=result.probes;
   showProbe('a',a);showProbe('b',b);
-  const savable=canRecord();
+  const savable=canRecord();syncVesselChoice();
   $('save').disabled=!savable;$('equal').disabled=dirty||Boolean(drag);$('revert').disabled=!dirty;
   // The nearby receipt only describes the exact pair that was explicitly saved.
   if(receiptKey!==null&&(!savable||receiptKey!==recordKey())){receiptKey=null;announce('log-note','');}
@@ -75,14 +92,15 @@ function brush(){
   announce('view-help',!stage?'剖面数据可完成本实验，数值输入仍可用。':front?'底高从槽底起量，液下深度从当前液面起量。':'拖握柄升降，拖探头改朝向，拖深度尺零标调液面。点实体刻度或按 R 平视读尺；滚轮或双指对准仪表放大，放大后可用 WASD 平移。');
   if(!stage&&(focus===$('orbit')||focus===$('view-reset')))frame.focus?.({preventScroll:true});
   if(front){
-    const dataKey=JSON.stringify(result)+'|'+String(opts.open)+'|'+frame.clientWidth+'x'+frame.clientHeight;
-    if(drawn!==dataKey){drawn=dataKey;globalThis.PressureEvidence?.render(data,{result,showTheory:opts.open});}
-    painted=true;
+    const dataKey=JSON.stringify(result)+'|'+String(opts.open)+'|'+frame.clientWidth+'x'+frame.clientHeight+'|'+vesselShape;
+    if(drawn!==dataKey||((precision?.open===true||vesselShape==='tapered')&&globalThis.PressureEvidence?.shapeObservation?.(data,result,vesselShape,opts.open)!==true)){
+      drawn=dataKey;globalThis.PressureEvidence?.render(data,{result,showTheory:opts.open,shape:vesselShape});}
+    painted=vesselShape==='rectangular'||globalThis.PressureEvidence?.shapeObservation?.(data,result,vesselShape,opts.open)===true;
   }else{
-    const projection={stage,result,camera,scale,frameX,frameY,selected,width:frame.clientWidth,height:frame.clientHeight};
+    const projection={stage,result,camera,scale,frameX,frameY,selected,shape:vesselShape,width:frame.clientWidth,height:frame.clientHeight};
     try{
-      if(stage.render({result,camera:cameraRig(),view:'orbit',selected})!==false){
-        projectedFrame=projection;painted=true;
+      if(stage.render({result,camera:cameraRig(),view:'orbit',selected,vesselShape,shapeProof:precision?.open===true||vesselShape==='tapered'})!==false){
+        projectedFrame=projection;painted=vesselShape==='rectangular'||stage.hasVesselObservation?.(result,vesselShape)===true;
       }
     }catch(_){fallback();}
   }
@@ -94,8 +112,9 @@ function brush(){
   observedResult=nextObserved;
   if(clearedDatum)pendingDatum=null;
   if(changedObservation||clearedDatum||$('save').disabled===canRecord())panel();
+  syncVesselChoice();
 }
-function queue(){if(!queued)queued=requestAnimationFrame(brush);}
+function queue(){if(!queued){if(vesselChoice)vesselChoice.disabled=true;queued=requestAnimationFrame(brush);}}
 function fallback(){if(!stage)return;try{stage.destroy();}catch(_){}stage=null;discardPointers();finish(true);drawn='';queue();}
 function applyInputs(input,{reset=false,soft=false}={}){
   const next=C.solve(input);
@@ -124,7 +143,31 @@ for(const [id,k] of liquidControls)$(id)?.addEventListener('input',()=>{
   else panel();
 });
 $('revert').addEventListener('click',()=>applyInputs(raw,{reset:true}));
-$('default').addEventListener('click',()=>{if(!drag)applyInputs(defaults(),{reset:true});});
+function chooseVessel(next,allowClosed=false){
+  if(!['rectangular','tapered'].includes(next)||!vesselReady(allowClosed)){syncVesselChoice();return false;}
+  const old=vesselShape;if(next===old){syncVesselChoice();return true;}
+  let ok=false;
+  if(view==='front'||!stage){
+    const E=globalThis.PressureEvidence;
+    try{E?.render(data,{result,showTheory:opts.open,shape:next});
+      ok=E?.shapeObservation?.(data,result,next,opts.open)===true;
+    }catch(_){}
+    if(!ok)try{E?.render(data,{result,showTheory:opts.open,shape:old});}catch(_){}
+  }else{
+    try{ok=stage.changeVesselShape?.(next,{result,camera:cameraRig(),view:'orbit',selected})===true;}catch(_){}
+  }
+  if(!ok){observedResult=null;drawn='';notice('当前容器未换成功，保留原容器与读数。回到完整视图后可重试。',true);panel();queue();return false;}
+  vesselShape=next;observedResult=null;drawn='';receiptKey=null;announce('log-note','');
+  notice('容器已更换，液面高度与原参数保留。',false,true);panel();queue();return true;
+}
+vesselChoice?.addEventListener('change',e=>{if(e.defaultPrevented||vesselChoice.disabled){syncVesselChoice();return;}const next=vesselChoice.value;chooseVessel(next);});
+precision?.addEventListener('toggle',()=>{syncVesselChoice();queue();});
+$('default').addEventListener('click',()=>{
+  if(drag)return;
+  const restore=vesselShape!=='rectangular'&&!chooseVessel('rectangular',true);
+  applyInputs(defaults(),{reset:true});
+  if(restore)notice('参数已复位；容器仍为梯形槽，可在完整视图换回。',false,true);
+});
 $('equal').addEventListener('click',()=>{
  if(!dirty&&!drag&&applyInputs({...raw,bHeight:raw.aHeight},{reset:true}))
    notice('乙已移到甲的高度。');
@@ -143,7 +186,7 @@ $('save').addEventListener('click',()=>{
   receiptKey=key;
   if(history.some(item=>item.key===key)){announce('log-note','这一组已经记录。');return;}
   const text=(id,k,u)=>raw[id+k]+' '+u;
-  history.unshift({key,cells:[raw.level+' cm / '+raw.rho+' kg/m³ / '+raw.g+' m/s²',
+  history.unshift({key,cells:[raw.level+' cm / '+raw.rho+' kg/m³ / '+raw.g+' m/s²'+(vesselShape==='tapered'?' / 梯形槽':'') ,
     text('a','Height','cm')+' / '+text('a','Angle','°'),qty(a.depth,'cm')+' / '+valuePa(a,'a'),
     text('b','Height','cm')+' / '+text('b','Angle','°'),qty(b.depth,'cm')+' / '+valuePa(b,'b')]});
   const evicted=history.length>12;

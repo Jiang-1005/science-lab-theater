@@ -11,7 +11,7 @@
   const nf=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,useGrouping:false}), format=x=>x>0&&x<.001?'<0.001':nf.format(x);
   let q=C?.solve({...C.defaults,depth:0}), stage=null,camera={...starter},view='orbit',mode='sealed',raf=0,fullFrom=null,paperFocus=false,waterFocus=false;
   let parkedStage=null,lossEpoch=0,restoredEpoch=-1,orbit=null;
-  let dirty=false,checked=false,prediction=null,records=[],depthGrip=null,suppressDepthOrbit=false;
+  let dirty=false,checked=false,prediction=null,records=[],depthGrip=null,suppressDepthOrbit=false,resetAfterDraft=false;
   let stockMode=false,stockPress=null,stockEpoch=0,stockAway=false;
   const seen=new Set();
 
@@ -121,6 +121,9 @@
   function canJudge(){return E?.canCheck?.(q)??(q.open.topContact&&!q.sealed.topContact);}
   function evidence(){E?.render?.(g('evidence'),{solution:q,records,prediction,checked,showMethod:false});showCurrentSection();}
   function locks(){
+    const home=g('home'),label=dirty?'还原条件':'重做',aria=dirty?'还原未应用条件':'恢复示例';
+    if(home.textContent!==label)home.textContent=label;
+    if(home.getAttribute('aria-label')!==aria)home.setAttribute('aria-label',aria);
     for(const id of ['depth','outside','shallow','deep'])g(id).disabled=stockMode||dirty||!!depthGrip;
     g('check').disabled=stockMode||dirty||!!depthGrip||!prediction;
     g('store').disabled=stockMode||dirty||!!depthGrip||records.length>=24;g('clear').disabled=!records.length;syncStock();
@@ -192,7 +195,15 @@
     const [whole,fraction]=q.paramsExact.height.split('.');
     apply({...q.paramsExact,depth:String(Number(whole)+4)+(fraction?'.'+fraction:'')},false);
   });
-  g('home').addEventListener('click',()=>apply({...C.defaults,depth:0},true));
+  g('home').addEventListener('keydown',e=>{if(resetAfterDraft&&e.repeat&&(e.key==='Enter'||e.key===' '))e.preventDefault();});
+  g('home').addEventListener('click',e=>{
+    if(dirty){
+      // Discard only the form draft; keep the already presented cups and evidence.
+      resetAfterDraft=true;install(q,false);g('params-status').textContent='已还原当前条件。';return;
+    }
+    if(resetAfterDraft&&e.detail>1)return;
+    resetAfterDraft=false;apply({...C.defaults,depth:0},true);
+  });
   g('mode').addEventListener('change',e=>{if(stockMode)retireStock();stopDepthGrip();mode=e.target.value;sceneSoon();});
   for(const el of document.querySelectorAll('[name=ta-prediction]'))el.addEventListener('change',()=>{
     prediction=el.value;checked=false;noteStatus('');locks();evidence();

@@ -25,6 +25,8 @@ main:has(#biology-leaf-entry:not([hidden])) #biology-cell-entry{right:154px}
  main:has(#biology-leaf-entry:not([hidden])) #biology-cell-entry{right:126px}
  #live-bench-anchor:has(>#cell-hall-controls:not([hidden])){bottom:112px;left:8px!important;right:8px;width:auto;max-width:none}
  #viewport.cell-hall-near~#live-bench-anchor{bottom:8px}
+ /* Paint the same solid panel as an image to prevent mirrored WebGL occlusion in Chromium when it scrolls. */
+ #viewport.cell-hall-near~#live-bench-anchor>#cell-hall-controls{background:linear-gradient(#fbfcf6,#fbfcf6)}
  #cell-hall-controls{max-height:45vh;padding:6px}
  #cell-hall-controls button{min-height:30px}
 }

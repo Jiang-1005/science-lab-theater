@@ -8,8 +8,9 @@ const F=Object.freeze,finite=(...a)=>a.every(Number.isFinite),same=(a,b)=>a?.len
 function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,root,canvas,scope,retireCircuit,returnFocus}={}){
  if(!T?.Raycaster||!world?.isScene||!core?.advance||!orbit?.turn||!support?.install||!root?.ownerDocument||!root.parentElement||renderer?.domElement!==canvas||typeof scope!=='function'||typeof retireCircuit!=='function'||typeof returnFocus!=='function')return null;
  const doc=root.ownerDocument,main=root.parentElement,V=(...a)=>new T.Vector3(...a),board=circuit?.root?.getObjectByName('Original series board coordinate scale'),deck=circuit?.root?.getObjectByName('Inset nonconductive board');
- let adapt=null,model=null,rootMesh=null,meterNodes=[],meterRestore=null,meterBroken=false;const bindings=new Map();
- function makeSupport(){if(adapt)return true;adapt=support.install({T,world,circuit,transformer,core,donor,orbit,document:doc,renderer,scope,retireCircuit});if(!adapt)return false;model=adapt.model;rootMesh=model.root;if(rootMesh)rootMesh.traverse(o=>{if(o.isMesh&&(o.name==='meter-dial'||o.name==='needle-tip'))meterNodes.push(o);});return !!rootMesh;}
+ let adapt=null,model=null,rootMesh=null,meterNodes=[],poleNodes=[],meterRestore=null,meterBroken=false;const bindings=new Map();
+ const polarityPlate=o=>!!o?.isMesh&&['reference-pole','far-pole'].includes(o.parent?.name)&&o.geometry?.type==='PlaneGeometry'&&o.material?.map?.isCanvasTexture===true;
+ function makeSupport(){if(adapt)return true;adapt=support.install({T,world,circuit,transformer,core,donor,orbit,document:doc,renderer,scope,retireCircuit});if(!adapt)return false;model=adapt.model;rootMesh=model.root;if(rootMesh)rootMesh.traverse(o=>{if(o.isMesh&&(o.name==='meter-dial'||o.name==='needle-tip'))meterNodes.push(o);else if(polarityPlate(o))poleNodes.push(o);});return !!rootMesh;}
  let active=false,image=false,dead=false,view='front',pose=defaultPose(),field=false,receipt=null,pending=null,queued=null,held=null,lastPlan=null,meterReturn=null,meterSide=0;
  let q=core.solve(core.defaults),notice='',clockTime=0,visits=0,finder=null,historyOpen=false,rows=[],recordIntent=null,recordEpoch=0;const HOLD_MS=85,MAX_STEP_MS=250,NOTEBOOK_LIMIT=10;
  const node=(tag,id,label)=>{const e=doc.createElement(tag);if(id)e.id=id;if(label!=null)e.textContent=label;return e;};
@@ -97,7 +98,7 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
  }
  function meterMaterial(m){return !!m&&!Array.isArray(m)&&m.visible!==false&&m.colorWrite!==false&&m.depthWrite!==false&&m.depthTest!==false&&!m.transparent&&m.opacity>=.999&&!m.wireframe;}
  function meterPart(o){
-   if(!meterNodes.includes(o)||!o.isMesh||o.isInstancedMesh||!meterOwned(o)||!meterMaterial(o.material))return null;
+   if(!(meterNodes.includes(o)||poleNodes.includes(o))||!o.isMesh||o.isInstancedMesh||!meterOwned(o)||!meterMaterial(o.material))return null;
    const g=o.geometry,m=o.material,p=g?.attributes?.position,i=g?.index,u=g?.attributes?.uv,n=g?.attributes?.normal,range=g?.drawRange,count=(i??p)?.count;
    if(!p||!Number.isSafeInteger(count)||count<3||count%3||!range||range.start!==0||!(range.count>=count))return null;
    o.updateWorldMatrix(true,false);
@@ -105,7 +106,7 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    return {o,g,m,attr,count,range:range.count,parent:o.parent,side:sideOf(o),matrix:o.matrixWorld.clone(),map:m.map,mapVersion:m.map?.version,color:m.color?.getHex?.(),materialSide:m.side};
  }
  function sameMeter(p,a){
-   if(!a||!meterNodes.includes(a.o)||!meterOwned(a.o)||!a.o.layers.test(p.cam.layers))return false;
+   if(!a||!(meterNodes.includes(a.o)||poleNodes.includes(a.o))||!meterOwned(a.o)||!a.o.layers.test(p.cam.layers))return false;
    const o=a.o,g=o.geometry,m=o.material,range=g?.drawRange,attrs=[g?.attributes?.position,g?.index,g?.attributes?.uv,g?.attributes?.normal];
    if(o.parent!==a.parent||sideOf(o)!==a.side||g!==a.g||m!==a.m||!meterMaterial(m)||!range||range.start!==0||range.count!==a.range||
       (g.index??g.attributes.position).count!==a.count||!attrs.every((x,j)=>a.attr[j]?x===a.attr[j].a&&x.array===a.attr[j].array&&x.version===a.attr[j].version:!x)||
@@ -130,7 +131,11 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
  function finishMeterWatch(){const restore=meterRestore;meterRestore=null;if(!restore)return true;const ok=restore();if(!ok)meterBroken=true;return ok;}
  function watchMeter(p){
    if(meterBroken||!['front','orbit','meter'].includes(p.mode)||meterNodes.length!==4)return;
-   const parts=new Map(),seen=new Set();for(const o of meterNodes){const a=meterPart(o);if(a)parts.set(o,a);}
+   const parts=new Map(),seen=new Set();
+   // The existing exact native draw monitor can watch the original pole
+   // plates, without making them eligible for either meter's observation.
+   const watched=p.mode==='meter'?meterNodes:[...meterNodes,...poleNodes];
+   for(const o of watched){const a=meterPart(o);if(a)parts.set(o,a);}
    if(!parts.size)return;let inDraw=null;
    meterRestore=borrowMeter(renderer,'renderBufferDirect',(direct,self,args)=>{
     const [cam,scene,g,m,o,group]=args,a=parts.get(o);
@@ -156,6 +161,7 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    });
  }
  function meterDraw(p,o,side){return !meterBroken&&sideOf(o)===side&&sameMeter(p,p.meterDraws?.get(o))&&meterGL(p);}
+ function poleDraw(p,o){return !meterBroken&&polarityPlate(o)&&poleNodes.includes(o)&&sameMeter(p,p.meterDraws?.get(o))&&meterGL(p);}
  function meterObservation(p,s,side){
    if(!p||!s||![1,-1].includes(side))return false;
    return [['dial'],['needle']].every(types=>!!witness(p,s,types,o=>meterDraw(p,o,side)));
@@ -166,6 +172,33 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    if(!o||!face||!meterDraw(p,o,side)||!p.submitted.has(o)||
       V(0,0,1).transformDirection(face.matrixWorld).dot(p.cam.getWorldDirection(V()))>-.12||!meterObservation(p,s,side))return null;
    return {o,side,q,camera:p.camera.slice()};
+ }
+ // A virtual polarity exchange can be requested from the real original
+ // N/S plate, as well as the existing parameter button. The magnet is at
+ // rest; this does not model a new rotating-magnet induction transient.
+ function poleAt(e,p=receipt){
+   const s=surface();if(!s||!p||!['front','orbit'].includes(view)||q.params.speed!==0||!healthy()||invalidDraft()||
+     [...fields].some(([k,input])=>input.value!==String(q.params[k]))||!onCanvas(e.clientX,e.clientY,s))return null;
+   const h=adapt.hit(e.clientX,e.clientY,p.cam,s.r),o=h?.object;
+   if(!polarityPlate(o)||!poleDraw(p,o)||!p.submitted.has(o)||!unchanged(p.submitted.get(o)))return null;
+   const pt=o.worldToLocal(h.point.clone());
+   return {o,pt,q,camera:p.camera.slice(),start:[e.clientX,e.clientY],stamp:e.timeStamp};
+ }
+ function shortPole(e,g,up=false){
+   const k=g.pole,s=surface();if(!k||!s||q!==k.q||!same(receipt?.camera,k.camera)||!healthy()||
+     !poleDraw(receipt,k.o)||!receipt?.submitted.has(k.o)||!unchanged(receipt.submitted.get(k.o))||!hitAt(k.o,k.pt,receipt,s))return false;
+   let samples;try{samples=e.getCoalescedEvents?.()??[];}catch(_){return false;}
+   if(!Array.isArray(samples)||e.timeStamp-g.origin>750)return false;
+   let last=k.stamp;const slop=g.type==='touch'?3:2;
+   for(const x of [...samples,e]){
+     const outer=x===e,release=up&&x?.buttons===0&&x?.button===0&&x?.timeStamp===e.timeStamp&&
+       x?.clientX===e.clientX&&x?.clientY===e.clientY;
+     if(!x||x.pointerId!==g.id||x.pointerType!==g.type||x.isPrimary!==true||!plain(x)||!finite(x.clientX,x.clientY,x.timeStamp)||
+       x.timeStamp<last||x.timeStamp>e.timeStamp||Math.hypot(x.clientX-k.start[0],x.clientY-k.start[1])>=slop||
+       (up&&outer?!release:!(release||x.buttons===1&&[0,-1].includes(x.button)))||!onCanvas(x.clientX,x.clientY,s))return false;
+     last=x.timeStamp;
+   }
+   k.stamp=e.timeStamp;return true;
  }
  function valid(blocking=false){const s=surface(),r=receipt;if(!s||!r||queued||pending||r.q!==q||r.mode!==view||s.key!==r.surface.key||s.gl!==r.surface.gl||s.frame!==r.surface.frame||r.viewKey!==poseKey()||!same(r.camera,camPose(r.cam))||adapt.current()?.q!==q||!metadataIs(q))return false;
    return r.witnesses.every(w=>unchanged(w.snap)&&(!blocking||hitAt(w.o,w.pt,r,s))&&(view!=='meter'||meterDraw(r,w.o,meterSide)));
@@ -200,7 +233,17 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    cancelFinder();if(!active)return false;closeHistory();release();active=false;clear();meterReturn=null;meterSide=0;queued=null;q=rest();adapt?.exit();root.classList.remove('induction-hall-near');panel.hidden=true;entry.hidden=entry.disabled=true;if(refocus)returnFocus();return true;
  }
  function ordinaryDraw(){if(!active){image=false;updateNav();}}
+ let compactReadout=null;
  function updateNav(){
+   // Keep the measured panel stable between the waiting, held and drawn
+   // states. Wrapping after the draw would invalidate the exact surface.
+   const narrow=doc.defaultView?.innerWidth<=460;
+   if(active&&narrow!==compactReadout&&values.style&&recordBar.style){
+     compactReadout=narrow;
+     values.style.display=narrow?'grid':'';
+     values.style.gridTemplateColumns=narrow?'repeat(2,minmax(0,1fr))':'';
+     recordBar.style.minHeight=narrow?'2.7em':'';
+   }
    if(finder&&!finderCurrent(finder))cancelFinder();
    const open=!active&&!image&&!finder&&scope().currentOrdinary===true&&!!surface(false)&&!!circuit.state?.();entry.hidden=entry.disabled=!open;panel.hidden=!active;
    if(!open&&!active&&doc.activeElement===entry)returnFocus();
@@ -217,7 +260,7 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    flux.textContent=fresh?'相对磁通 '+snum(q.linkedFlux):'相对磁通 '+dash;
    reading.textContent=fresh&&view==='front'?'相对感应 '+snum(q.reading):'相对感应 '+dash;
    save.disabled=!(fresh&&view==='front'&&!held&&!invalidDraft());recordsButton.disabled=!active||!eligible();if(!fresh)invalidateRecord();
-   hint.textContent=!active?'':historyOpen?'查看记录':queued?'等待新画面':!fresh?notice||'等待实际模型画面':invalidDraft()?notice||'参数未应用':view==='front'&&notice==='等待真实仪表完整可见画面'?notice:view==='meter'?'近看相对方向表零位与正负标记 · 返回全台拖磁铁':view==='ruler'?'拖实体滑座；仪表在全景中':view==='coil'?'原线圈近看 · 模型量，非实测':view==='orbit'?'拖握柄移动；拖空处转视角':q.status==='blocked'?'已到轴距边界，反向拖动':held?'松手即停 · R 记当前帧':'拖握柄改变磁通 · 相对量，非伏安';
+   hint.textContent=!active?'':historyOpen?'查看记录':queued?'等待新画面':!fresh?notice||'等待实际模型画面':invalidDraft()?notice||'参数未应用':view==='front'&&notice==='等待真实仪表完整可见画面'?notice:view==='meter'?'近看相对方向表零位与正负标记 · 返回全台拖磁铁':view==='ruler'?'拖实体滑座；仪表在全景中':view==='coil'?'原线圈近看 · 模型量，非实测':view==='orbit'?'短点极面换极；拖握柄移动，拖空处转视角':q.status==='blocked'?'已到轴距边界，反向拖动':held?'松手即停 · R 记当前帧':'短点极面换极 · 拖握柄测感应（相对量，非伏安）';
  }
  function invalidateRecord(){if(recordIntent)recordIntent.invalid=true;}
  function invalidDraft(){return [...fields.values()].some(input=>input.getAttribute('aria-invalid')==='true');}
@@ -301,6 +344,8 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    // still own that same dial and needle. A bad intervening submission
    // retires only this new contact even if the ordinary overview is valid.
    if(held?.meter&&(!meterDraw(p,held.meter.o,held.meter.side)||!meterObservation(p,s,held.meter.side)))release();
+   if(held?.pole){const k=held.pole;if(!meterOK||p.q!==k.q||!same(p.camera,k.camera)||!poleDraw(p,k.o)||!p.submitted.has(k.o)||
+     !unchanged(p.submitted.get(k.o))||!hitAt(k.o,k.pt,p,s))held.pole=null;}
    if(queued){if(queued.from!==q||queued.to!==p.q)return revoke();q=queued.to;queued=null;}
    if(p.q!==q)return revoke();
    receipt={...p,surface:s,witnesses};pending=null;updateNav();return true;
@@ -310,11 +355,11 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
  function pointerDown(e){
    if(finder)cancelFinder();if(!active)return image;if(historyOpen||view==='meter')return true;if(held){if(e.pointerId!==held.id)revoke('多点触摸已停止');return true;}
    const s=surface();if(!s||!healthy()||!plain(e)||!onCanvas(e.clientX,e.clientY,s)||e.isPrimary!==true||!['mouse','pen','touch'].includes(e.pointerType)||e.button!==0||e.buttons!==1||!finite(e.pointerId,e.timeStamp))return true;
-   const r=receipt,grip=adapt.grip(e.clientX,e.clientY,r.cam,s.r),meter=!grip&&['front','orbit'].includes(view)?meterAt(e,r):null;
+   const r=receipt,grip=adapt.grip(e.clientX,e.clientY,r.cam,s.r),meter=!grip&&['front','orbit'].includes(view)?meterAt(e,r):null,polarityFace=poleAt(e,r);
    if(view==='ruler'&&!grip||view==='coil'&&!grip)return true;
    if(grip&&(!r.submitted.has(grip.object)||!unchanged(r.submitted.get(grip.object))))return true;
    try{root.focus({preventScroll:true});root.setPointerCapture(e.pointerId);if(root.hasPointerCapture?.(e.pointerId)!==true)return true;}catch(_){return true;}
-   held={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,stamp:e.timeStamp,origin:e.timeStamp,lastMove:clockTime,key:s.key,gl:s.gl,grip,meter,meterStart:[e.clientX,e.clientY],anchor:view==='ruler'?q.params.distance:null,started:false};
+   held={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,stamp:e.timeStamp,origin:e.timeStamp,lastMove:clockTime,key:s.key,gl:s.gl,grip,meter,pole:polarityFace,meterStart:[e.clientX,e.clientY],anchor:view==='ruler'?q.params.distance:null,started:false};
    e.preventDefault?.();updateNav();return true;
  }
  // A new face tap is a short real primary contact, not an orbit
@@ -335,6 +380,7 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    if(!active)return image;const g=held;if(!g||e.pointerId!==g.id)return true;
    if(g.meter){if(!terminal(e,g)||!healthy()||q!==g.meter.q||!same(receipt?.camera,g.meter.camera)||!meterObservation(receipt,surface(),g.meter.side)){revoke('手势已取消');return true;}const ok=meterTap(e,g);if(ok<0){revoke('手势已取消');return true;}if(ok===1){g.stamp=e.timeStamp;return true;}g.meter=null;}
    else if(!terminal(e,g)||e.getCoalescedEvents?.().some(x=>x.buttons!==1||![0,-1].includes(x.button)||x.pointerId!==g.id||!finite(x.timeStamp))){revoke('手势已取消');return true;}
+   if(g.pole){if(!shortPole(e,g))g.pole=null;else if(!g.grip)return true;}
    if(queued||pending)return true; // One still-unsubmitted change cannot authorize another.
    if(!healthy()){revoke('手势对应画面已失效');return true;}
    if(!g.grip){const dx=e.clientX-g.x,dy=e.clientY-g.y;g.x=e.clientX;g.y=e.clientY;g.stamp=e.timeStamp;
@@ -354,9 +400,11 @@ function install({T,world,circuit,transformer,donor,core,orbit,support,renderer,
    if(type==='lostpointercapture'&&root.hasPointerCapture?.(g.id)===true)return true;
    if(type!=='pointerup'||!terminal(e,g,true)){revoke('手势已取消');return true;}
    if(g.meter){const m=g.meter,ok=meterTap(e,g,true),hit=ok===1&&q===m.q&&same(receipt?.camera,m.camera)?meterAt(e):null;release();if(hit&&hit.o===m.o&&hit.side===m.side&&enterMeter(m.side))return true;clear();updateNav();return true;}
-   // Never consume release coordinates, never commit a move that did not
-   // own a rendered frame. Keep only last already-presented distance.
-   release();clear();queued=q.params.speed!==0?{from:q,to:rest(),kind:'rest'}:null;updateNav();return true;
+   const flip=!!(g.pole&&!g.started&&shortPole(e,g,true)&&poleAt(e)?.o===g.pole.o);
+   // Never consume release coordinates for a movement that did not own a
+   // rendered frame. A genuine short polarity setting uses the old request.
+   release();if(flip&&request({polarity:-q.params.polarity}))return true;
+   clear();queued=q.params.speed!==0?{from:q,to:rest(),kind:'rest'}:null;updateNav();return true;
  }
  function secondContact(e){if(finder)cancelFinder();if(held&&e.pointerId!==held.id){revoke('多点触摸已停止');return true;}return false;}
  function key(e){if(finder&&!e.defaultPrevented&&!e.isComposing)cancelFinder();if(!active&&!image)return false;const own=e.target&&panel.contains(e.target);if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return !!own;

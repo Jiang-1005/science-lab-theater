@@ -22,11 +22,17 @@
 .trapped-air-inspect:focus-visible{outline:2px solid #1d5eac;outline-offset:1px}
 
 /* Keep both moving cup mouths and depth flags above the short dock. */
-@media(min-width:320px) and (max-width:650px) and (min-height:440px) and (max-height:500px) and (orientation:portrait),
+@media(min-width:320px) and (max-width:650px) and (min-height:440px) and (max-height:660px) and (orientation:portrait),
  (min-width:420px) and (max-width:460px) and (min-height:410px) and (height < 440px) and (orientation:landscape) and (max-aspect-ratio:11/10){
+ #live-bench-anchor:has(>.trapped-air-bench-controls:not([hidden]) details[open])>.condensation-cup-switch{right:8px;bottom:8px}
+ .trapped-air-with-inspect:has(details[open])>:is(label,button){align-self:start}
+ .trapped-air-height-options[open] label span{display:none}
  #live-bench-anchor:has(> .trapped-air-bench-controls:not([hidden])){bottom:60px}
  main:has(> #live-bench-anchor > .trapped-air-bench-controls:not([hidden])) > .statusWidget{
   top:max(66px,15.2dvh);bottom:auto;padding:.15rem .45rem;font-size:.7rem;line-height:1.2
+ }
+ @media(min-height:501px){
+  main:has(> #live-bench-anchor > .trapped-air-bench-controls:not([hidden])) > .statusWidget{top:auto;bottom:210px}
  }
  main:has(> #live-bench-anchor > .trapped-air-bench-controls:not([hidden])) > .touch-controls{bottom:6px}
  main:has(> #live-bench-anchor > .trapped-air-bench-controls:not([hidden])) > .touch-controls .movement{
@@ -53,3 +59,22 @@
 .trapped-air-height-options [role=status]{font-size:10px;line-height:1.1;display:block}
 .trapped-air-height-options [role=status][hidden]{display:none!important}
 @media(max-width:650px){.trapped-air-height-options summary,.trapped-air-height-options select{min-height:44px}}
+
+/* The shared height selector requires both real cups to remain unobstructed. */
+@media(min-width:520px) and (max-height:500px) and (orientation:landscape){
+ main:has(>#live-bench-anchor>.trapped-air-bench-controls:not([hidden]))>.topbar{top:2px}
+ main:has(>#live-bench-anchor>.trapped-air-bench-controls:not([hidden]))>.topbar>:is(.brand,.tools){padding-block:0}
+ main:has(>#live-bench-anchor>.trapped-air-bench-controls:not([hidden]))>.touch-controls{bottom:62px}
+ #live-bench-anchor:has(>.trapped-air-bench-controls:not([hidden])){
+  left:auto;right:10px;bottom:112px;width:clamp(178px,32vw,216px);transform:none
+ }
+ #live-bench-anchor:has(>.trapped-air-bench-controls:not([hidden]))>.condensation-cup-switch{
+  position:fixed;left:10px;right:auto;top:84px;bottom:auto
+ }
+ .trapped-air-with-inspect{grid-template-columns:minmax(0,1fr) 44px;gap:2px 4px;padding:3px 6px}
+ .trapped-air-bench-readouts{grid-column:1/-1}
+ .trapped-air-height-options{position:relative}
+ .trapped-air-height-options summary,.trapped-air-height-options select{min-height:44px}
+ .trapped-air-height-options[open] label{position:absolute;right:0;top:0;width:66px}
+ .trapped-air-height-options[open] label span{display:none}
+}

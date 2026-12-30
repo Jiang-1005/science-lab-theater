@@ -384,6 +384,9 @@
     rod(sled,0,.203,0,.53,.374,gunmetal);
     rod(sled,0,.441,0,.318,.183,bright);
     torus(sled,0,.593,0,.261,.089,silver,'x');
+    // A short steel end link joins the coil's open terminal to the actual upper inner rim.
+    // Preserve the original ring, pitch and all calibrated shaft coordinates.
+    path(sled,[[.045,.677,.010],[.010,.707,0],[-.025,.749,-.004],[0,.803,0]],.062,gunmetal,24).name='spring-lower-end-link';
     // The moving index collar must not enter the fixed ceramic scale.
     // File only its ruler-facing extremity; both arms still meet the
     // original collar at x=1.99, before the nearest backing face at x=2.015.
@@ -412,6 +415,8 @@
     rod(top,0,.076,0,.548,.356,silver);
     rod(top,0,.354,0,.372,.447,gunmetal);
     torus(top,0,-.187,0,.274,.089,bright,'x');
+    // The fixed upper eye carries the opposite end through its lower inner rim.
+    path(top,[[.045,-.249,-.010],[.010,-.295,0],[-.025,-.356,.004],[0,-.414,0]],.062,gunmetal,24).name='spring-upper-end-link';
     const spindle=rod(instrument,0,1,0,.281,1,bright);
     const helix=[];
     const stepCount=220, turns=9, radius=1.334;

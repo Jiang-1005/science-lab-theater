@@ -171,5 +171,16 @@
     }
   }
 
-  return Object.freeze({ initial, reduce, MAX_FRAME_GAP_MS });
+  // Opt-in independent teaching view only. Both states must come from this
+  // session factory. A return restores the exact existing immutable draft,
+  // never a supplied path, old scientific trace, camera or playback phase.
+  function startWithDraft(state,node,parked){
+    if(!knownStates.has(state))return error(state,'state',null,'没有有效的课堂状态。');
+    if(!knownStates.has(parked)||parked.start!==node||parked.draft.path[0]!==node)
+      return error(state,'draft_origin','node','只可恢复该起点的原课堂草稿。');
+    const next=reduce(state,{type:'startAt',node});
+    return next.ok?ok(stateWith(next.state,{draft:parked.draft})):next;
+  }
+
+  return Object.freeze({ initial, reduce, startWithDraft, MAX_FRAME_GAP_MS });
 });

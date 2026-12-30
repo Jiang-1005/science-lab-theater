@@ -43,8 +43,25 @@
       blue=metal('#196bc1',.35), teal=metal('#066776',.28), black=metal('#122433',.1,.62),
       brass=metal('#e6aa4a',.6,.23), alloy=metal('#a4bfce',.69,.28), silver=metal('#deeaf1',.81,.18),
       ceramic=metal('#e7f2f3',.15), orange=metal('#ef7023'), gold=ink('#ffb545'),
-      bellowLight=metal('#2e6680',.06,.49,{side:T.DoubleSide,flatShading:true}),
-      bellowDark=metal('#24425f',.08,.51,{side:T.DoubleSide,flatShading:true});
+      bellowLight=metal('#345367',0,.82,{side:T.DoubleSide,flatShading:true}),
+      bellowDark=metal('#293e53',0,.86,{side:T.DoubleSide,flatShading:true});
+    // A matte light-tight fabric finish for the virtual section, not an
+    // additional optical model. Keep the two pleat tones for teaching.
+    if(T.DataTexture){
+      const size=128,data=new Uint8Array(size*size*4);let seed=27851;
+      const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+      for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+        const u=x/size,v=y/size,warp=Math.cos(TAU*16*u),weft=Math.cos(TAU*16*v);
+        const over=Math.cos(TAU*8*u)*Math.cos(TAU*8*v),grain=warp*(1+over)*.5+weft*(1-over)*.5,
+          val=Math.round(242+8*grain+(rand()-.5)*5),i=(y*size+x)*4;
+        data[i]=data[i+1]=data[i+2]=Math.max(0,Math.min(255,val));data[i+3]=255;
+      }
+      const cloth=hold(new T.DataTexture(data,size,size));cloth.colorSpace=T.SRGBColorSpace;
+      cloth.wrapS=cloth.wrapT=T.RepeatWrapping;cloth.magFilter=T.LinearFilter;
+      cloth.minFilter=T.LinearMipmapLinearFilter;cloth.generateMipmaps=true;
+      cloth.anisotropy=Math.min(8,renderer.capabilities?.getMaxAnisotropy?.()||1);
+      cloth.needsUpdate=true;bellowLight.map=cloth;bellowDark.map=cloth;
+    }
     const cube=new T.BoxGeometry(), spindle=new T.CylinderGeometry(1,1,1,24),
       pea=new T.SphereGeometry(1,16,12), quad=new T.PlaneGeometry(1,1);
     function box(g,w,h,d,m,x=0,y=0,z=0,shadow=true) {
@@ -276,7 +293,7 @@
       }
     }
     const targetMap=texture(targetCanvas), targetInk=ink('#ffffff',{map:targetMap});
-    face(target,3.4,3.4,targetInk,0,0,.357);
+    const targetFront=face(target,3.4,3.4,targetInk,0,0,.357);
     // Rear printing, visible from inside, follows the same physical coordinates.
     const active=face(target,3.4,3.4,ink('#ffffff',{map:targetMap,side:T.DoubleSide}),0,0,0);
     active.name='subject-plane';
@@ -515,12 +532,22 @@
     // original interior planes so the admitted optical envelope is unchanged.
     const pleatRadius=i=>i%2?3.82:half+.055;
     const bellowsCut=(r,t)=>[[-r,r],[-r,-r],[r,-r],[r,-r-t],[-r-t,-r-t],[-r-t,r]];
-    function cutSpan(verts,x0,l,x1,r,capStart,capEnd) {
+    function cutSpan(verts,x0,l,x1,r,capStart,capEnd,fabric=null) {
       const vertex=(x,[y,z])=>[x,y,z];
+      // The weave follows the original surface: longitudinal material
+      // coordinate and the cumulative perimeter of each L-section. Adjacent
+      // pleats share the same endpoint coordinates even as the rig extends.
+      function perimeter(p){const s=[0];for(let i=0;i<p.length;i++){const q=p[(i+1)%p.length];s.push(s[i]+Math.hypot(q[0]-p[i][0],q[1]-p[i][1]));}return s;}
+      const L=fabric?perimeter(l):null,R=fabric?perimeter(r):null;
       for(let i=0;i<l.length;i++){
         const j=(i+1)%l.length,a=vertex(x0,l[i]),b=vertex(x1,r[i]),
           c=vertex(x1,r[j]),d=vertex(x0,l[j]);
         verts.push(...a,...b,...c,...a,...c,...d);
+        if(fabric){
+          const u=x0*N,v=x1*N,ls=16/L[L.length-1],rs=16/R[R.length-1],
+            m=L[i]*ls,n=L[i+1]*ls,p=R[i]*rs,q=R[i+1]*rs;
+          fabric.push(u,m,v,p,v,q,u,m,v,q,u,n);
+        }
       }
       function cap(x,line,sign){
         const nodes=line.map(([y,z])=>new T.Vector2(y,z));
@@ -528,6 +555,7 @@
           const [a,b,c]=[nodes[i],nodes[j],nodes[k]];
           if(((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))*sign<0)[j,k]=[k,j];
           verts.push(...vertex(x,line[i]),...vertex(x,line[j]),...vertex(x,line[k]));
+          if(fabric)for(const p of [line[i],line[j],line[k]])fabric.push(p[0]*.5,p[1]*.5);
         }
       }
       if(capStart)cap(x0,l,-1);
@@ -538,11 +566,14 @@
       geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.computeVertexNormals();
       const part=mesh(parent,geo,m);part.name=name;return part;
     }
-    const pleats=[[],[]];
+    const pleats=[[],[]],clothUV=[[],[]];
     for(let i=0;i<2*N;i++)
       cutSpan(pleats[i%2],i/(2*N),bellowsCut(pleatRadius(i),bellowsWall),
-        (i+1)/(2*N),bellowsCut(pleatRadius(i+1),bellowsWall),i===0,i===2*N-1);
-    for(const [i,verts] of pleats.entries())cutMesh(folds,'bellows-fold-section-'+i,verts,i?bellowDark:bellowLight);
+        (i+1)/(2*N),bellowsCut(pleatRadius(i+1),bellowsWall),i===0,i===2*N-1,clothUV[i%2]);
+    for(const [i,verts] of pleats.entries()){
+      const part=cutMesh(folds,'bellows-fold-section-'+i,verts,i?bellowDark:bellowLight);
+      part.geometry.setAttribute('uv',new T.Float32BufferAttribute(clothUV[i],2));
+    }
     // Fixed to the moving rear standard, outside the original .055 cm
     // optical clearance. Its two joined lips grip the outside of the
     // last pleat rather than creating a wall over the receiving surface.
@@ -1105,7 +1136,8 @@
     // The physical release and aperture share a main-pass surface receipt.
     // A successful scene frame or visible sensor bitmap cannot authorize an
     // omitted button or rotor piece. Preserve separate first-ray ownership.
-    const shutterMeshes=[releaseCap,plunger],instrumentMeshes=[...shutterMeshes,...apertureMeshes],shutterFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
+    const targetFaces=[targetFront,active];
+    const shutterMeshes=[releaseCap,plunger],instrumentMeshes=[...shutterMeshes,...apertureMeshes,...targetFaces],shutterFields=['visible','colorWrite','opacity','side','transparent','depthTest','depthWrite'];
     const shutterSurface=mesh=>{
       const g=mesh.geometry,m=mesh.material;
       return {g,m,world:mesh.matrixWorld.clone(),layers:mesh.layers.mask,size:g.index?.count??g.attributes.position?.count??0,
@@ -1319,6 +1351,31 @@
       if(!hit)return true;
       const face=hit.faceIndex*3;return Number.isInteger(hit.faceIndex)&&face>=0&&face+3<=size;
     }
+    // Open the existing material selector only from the actual printed target.
+    // The same main-pass surface receipt must prove the visible face itself.
+    function targetAt(q,revision,targetKind,x,y){
+      const t=dialFrame,f=currentShutter(t),box=t?.box;
+      if(!f||!hasPresented(q,revision,activeView,targetKind)||!Number.isFinite(x)||!Number.isFinite(y)||
+         x<box.left||x>box.left+box.width||y<box.top||y>box.top+box.height)return null;
+      const ray=new T.Raycaster();
+      ray.setFromCamera({x:(x-box.left)/box.width*2-1,y:1-(y-box.top)/box.height*2},t.eye);
+      ray.near=t.eye.near;ray.far=t.eye.far;
+      const hit=ray.intersectObject(scene,true).find(h=>{
+        for(let o=h.object;o;o=o.parent)if(!o.visible)return false;
+        const m=Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex||0]:h.object.material;
+        return h.object.isMesh&&m?.visible!==false&&m?.colorWrite!==false&&!m?.transparent;
+      });
+      if(!targetFaces.includes(hit?.object)||!drawnShutter(f,hit.object,hit))return null;
+      const dx=ray.ray.direction.x;
+      if(Math.abs(dx)>1e-8){
+        const d=(q.s-ray.ray.origin.x)/dx;
+        if(d>=0&&d<hit.distance-1e-6){
+          const v=ray.ray.at(d,new T.Vector3());
+          if(Math.abs(v.y)<=half&&Math.abs(v.z)<=half)return null;
+        }
+      }
+      return hit.object;
+    }
     function shutterGrip(q,x,y){
       const t=dialFrame;if(!t||t.q!==q)return null;
       const ray=new T.Raycaster(),v=new T.Vector3(),box=t.box;
@@ -1417,7 +1474,7 @@
       if(dead)return;dead=true;resources.forEach(o=>o.dispose());resources.clear();
       key.shadow.dispose?.();scene.clear();renderer.dispose();
     }
-    return Object.freeze({render,destroy,project,pick,railDelta,canDrag,railGrip,railFocusAt,apertureGrip,shutterGrip,hasPresented,
+    return Object.freeze({render,destroy,project,pick,railDelta,canDrag,railGrip,railFocusAt,apertureGrip,shutterGrip,targetAt,hasPresented,
       beginDrag(){moving=canDrag();return moving;},endDrag(){moving=false;}});
   }
   const api=Object.freeze({create,defaults:defaultPose,defaultA,glassRadius,sensorHalf:half});

@@ -25,12 +25,15 @@ function build(T,parent,{d=6.2}={}){
     ctx.restore();
    }
   }
-  const size=main?186:122,chars=[...label],gap=main?237:132;
-  ctx.font='700 '+size+'px "Microsoft YaHei","PingFang SC",sans-serif';
+  const size=main?186:122,chars=[...label],columns=[0];
+  for(let i=1;i<chars.length;i++)
+   columns.push(columns[i-1]+(main?237:(chars[i]==='·'||chars[i-1]==='·'?108:128)));
+  ctx.font='700 '+size+'px '+(main?'"Microsoft YaHei","PingFang SC",sans-serif':'"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif');
+  if(main)ctx.font='700 '+size+'px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
   ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle=ink;
   const metrics=ctx.measureText('地'),dy=metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent;
   const baseline=(c.height+(Number.isFinite(dy)?dy:size*.72))/2;
-  chars.forEach((ch,i)=>ctx.fillText(ch,c.width/2+(i-(chars.length-1)/2)*gap,baseline));
+  chars.forEach((ch,i)=>ctx.fillText(ch,c.width/2+columns[i]-columns[columns.length-1]/2,baseline));
   const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;tx.anisotropy=4;
   const face=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tx}));
   face.name=main?'Geography | street-facing enamel inscription':'Geography | exhibit names under the lintel';
@@ -47,7 +50,7 @@ function build(T,parent,{d=6.2}={}){
  for(const x of [-.425,.425])box(.032,.04,1.15,x,2.69,Z-.66,metal,'bronze carrier socketed in stone lintel');
  box(.944,.238,.052,0,2.69,z,metal,'recessed guide above the clear opening');
  for(const x of [-.454,.454])box(.018,.226,.022,x,2.69,z+.022,bronze,'bronze end strap');
- lettering('地球自转·冷锋',.87,.203,2.69,z+.028,false);
+ lettering('自转·冷锋·月相',.87,.203,2.69,z+.028,false);
  return group;
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceGeographyEntrySign=api;

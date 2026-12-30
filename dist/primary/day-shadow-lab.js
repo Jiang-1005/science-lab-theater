@@ -9,6 +9,8 @@
   let q=C.solve(C.DEFAULTS),camera={...front},stage=null,retained=null,presented=false,drag=null,records=[],comment='',reframe=0,evidence='pending',boardCompare=false,viewName='front',compareReturn=null,restoreLens=null,playback=null;
   const set=(el,x)=>{const s=String(x??'');if(el.textContent!==s)el.textContent=s;};
   const attr=(el,k,x)=>{const s=String(x??'');if(el.dataset[k]!==s)el.dataset[k]=s;};
+  // A session keeps explicitly recorded, same-condition groups separate.
+  const conditionRecords=new Map(),conditionKey=s=>s.params.rodCm+'|'+s.params.latitudeDeg;
   const safeText='杆不动。比较 09:00、12:00 和 15:00。';
   const hints={cropped:'影尖超出画面，可用“−”缩小或“回正”看全。',
     rod:'立杆挡住了影尖。换个角度，或切到俯视，再记录。',back:'现在看到的是测量板的背面或侧边。转到正面看清影尖，再记录。',
@@ -50,6 +52,7 @@
   }
   function showRecords(){
     const d=e['records-shadow'];set(e['records-count'],records.length);d.hidden=records.length===0;
+    set(e['clear-records'],'清空本组记录');
     if(!records.length)d.open=false;
     const rows=records.slice().sort((a,b)=>a.params.minutes-b.params.minutes).map(rec=>{
       const row=document.createElement('tr'),ind=E.reading(rec);
@@ -369,7 +372,12 @@
     const sample=(sx,sy)=>{if(!aim(sx,sy))return null;t.body.worldToLocal(t.local);
       const radius=Math.hypot(t.local.x,t.local.z),raw=Math.atan2(t.local.x,-t.local.z)+bias,a=Math.atan2(Math.sin(raw),Math.cos(raw));
       if(radius<.50||radius>4.9||Math.abs(a)>2*M/3+.045)return null; // do not jump across the unused 16→08 gap
-      return Math.max(480,Math.min(960,5*Math.round((720+a*360/M)/5)));
+      const minutes=720+a*360/M,startMinute=frame.params.minutes;
+      // The face still selects the old five-minute grid. If the teacher set
+      // a precise minute on the slider, a held hand preserves that phase:
+      // moving it five minutes and back must recover exactly the chosen time.
+      const snap=onHand&&startMinute%5?(minutes<=480?480:minutes>=960?960:startMinute+5*Math.round((minutes-startMinute)/5)):5*Math.round(minutes/5);
+      return Math.max(480,Math.min(960,snap));
     };
     const minute=sample(x,y);if(minute===null)return null;
     return {clock:true,onHand,scene,view,lens:view.clone(false),valid,sample,minute};
@@ -788,15 +796,67 @@
     if(!showPlaybackFrame(p,next)){pausePlayback();return;}
     p.raf=requestAnimationFrame(t=>advancePlayback(p,t));
   }
-  e['time-play']?.addEventListener('click',startPlayback);
+  // A press owns the button role it saw: paused/finished playback can
+  // change the label before pointer release or Space's native click.
+  const playButton=e['time-play'];let playPress=null,playKey=null;
+  const playIntent=()=>({run:playback,solution:q});
+  const plainPlay=p=>!p.altKey&&!p.ctrlKey&&!p.metaKey&&!p.shiftKey&&!p.isComposing;
+  function usePlayIntent(intent){
+    if(intent?.run){if(playback===intent.run)pausePlayback();return;}
+    if(intent&&(playback||q!==intent.solution))return;
+    startPlayback();
+  }
+  const retirePlayIntent=()=>{if(playPress)playPress.valid=false;if(playKey)playKey.valid=false;};
+  playButton?.addEventListener('pointerdown',p=>{
+    playPress={...playIntent(),id:p.pointerId,type:p.pointerType,valid:plainPlay(p)&&p.isPrimary===true&&p.button===0&&p.buttons===1&&
+      ['mouse','pen','touch'].includes(p.pointerType),ended:false};
+  });
+  playButton?.addEventListener('pointerup',p=>{
+    const r=playPress;if(r)r.ended=r.valid&&p.pointerId===r.id&&p.pointerType===r.type&&p.isPrimary===true&&p.button===0&&p.buttons===0&&plainPlay(p);
+  });
+  playButton?.addEventListener('pointercancel',retirePlayIntent);
+  playButton?.addEventListener('keydown',p=>{
+    if(!['Enter',' '].includes(p.key)||!plainPlay(p))return;
+    if(p.repeat){p.preventDefault();return;}
+    playKey={...playIntent(),key:p.key,valid:true};
+  });
+  playButton?.addEventListener('keyup',p=>{
+    if(playKey?.key!==p.key)return;
+    const r=playKey;if(!plainPlay(p))r.valid=false;
+    // A Space click follows native keyup; don't let the ticket outlive it.
+    setTimeout(()=>{if(playKey===r)playKey=null;},0);
+  });
+  playButton?.addEventListener('blur',retirePlayIntent);
+  globalThis.addEventListener?.('blur',retirePlayIntent);globalThis.addEventListener?.('pagehide',retirePlayIntent);
+  globalThis.addEventListener?.('pointerdown',p=>{if(playPress&&p.pointerId!==playPress.id)playPress.valid=false;},true);
+  document.addEventListener?.('visibilitychange',()=>{if(document.hidden)retirePlayIntent();});
+  playButton?.addEventListener('click',p=>{
+    const press=playPress;playPress=null;
+    if(!plainPlay(p))return;
+    const physical=p.detail>0||['mouse','pen','touch'].includes(p.pointerType);
+    if(physical){
+      if(!p.pointerType&&typeof globalThis.PointerEvent!=='function'&&!press){startPlayback();return;}
+      if(!press?.valid||!press.ended||p.pointerType&&p.pointerType!==press.type)return;
+      usePlayIntent(press);return;
+    }
+    const key=playKey;playKey=null;
+    if(key&&!key.valid)return;
+    usePlayIntent(key);
+  });
   function apply(k,raw,fromRod=false){
     pausePlayback();if(!fromRod&&drag?.pick)releaseOrbit();if(rulerFocus)leaveRulerFocus(true);
     const next=C.solve({...q.params,[k]:raw});
     if(!next?.ok){labels();return;}
     if(boardCompare)leaveComparison();
     const updatedCondition=next.params.latitudeDeg!==q.params.latitudeDeg||next.params.rodCm!==q.params.rodCm;
-    if(updatedCondition&&records.length){
-      records=[];showRecords();comment='地点或杆高变了，重新记录才好比较。';
+    if(updatedCondition){
+      // The old rows are never mixed with another rod height or latitude.
+      const previous=records;
+      if(previous.length)conditionRecords.set(conditionKey(q),{rows:previous,open:e['records-shadow'].open});
+      const saved=conditionRecords.get(conditionKey(next));conditionRecords.delete(conditionKey(next));
+      records=saved?.rows||[];
+      if(previous.length||records.length){showRecords();if(saved)e['records-shadow'].open=saved.open;}
+      comment=records.length?'已恢复同条件的原记录。':conditionRecords.size?'原条件记录保留；回到原杆高、纬度可查看。':'';
     }else comment='';
     q=next;labels();draw();
   }
@@ -816,7 +876,7 @@
     comment=morning&&noon&&afternoon?'9 点和 15 点一样长，但方向不同；正午最短。':'记下 '+q.timeLabel+' 的影子。';
     labels();draw();
   });
-  e['clear-records'].addEventListener('click',()=>{pausePlayback();if(boardCompare)leaveComparison();records=[];comment='';showRecords();labels();draw();e['record-shadow'].focus();});
+  e['clear-records'].addEventListener('click',()=>{pausePlayback();if(boardCompare)leaveComparison();records=[];comment=conditionRecords.size?'已清空本组，其他条件记录保留。':'';showRecords();labels();draw();e['record-shadow'].focus();});
   function pressed(which){viewName=which;e['view-front'].setAttribute('aria-pressed',String(which==='front'));e['view-top'].setAttribute('aria-pressed',String(which==='top'));}
   function leaveComparison(){
     const back=compareReturn;releaseOrbit();compareReturn=null;boardCompare=false;restoreLens=null;reframe++;
@@ -890,24 +950,28 @@
   canvas.addEventListener('pointerdown',p=>{
     pausePlayback();
     // A second touch cannot continue a single-contact rod edit: changing
-    // the measurement condition disposes its old observations immediately.
+    // the measurement condition switches its visible observation group.
     // Retire the original grip just as for the measuring ruler; never roll
     // back a height that was already validly changed before the second touch.
-    if(drag&&p.pointerId!==drag.id&&(drag.mode==='ruler'||
+    if(drag&&p.pointerId!==drag.id&&(drag.mode==='ruler'||drag.mode==='clock'||
         (drag.kind==='touch'&&p.pointerType==='touch'&&(drag.mode==='undecided'||drag.mode==='rod')))){
       releaseOrbit();return;
     }
     if(!stage||!presented||document.hidden||drag||!p.isPrimary||p.button!==0)return;
     const pick=pickRuler(q,p.clientX,p.clientY)||pickTime(q,p.clientX,p.clientY)||pickRod(q,p.clientX,p.clientY),rect=canvas.getBoundingClientRect();
     if(!pick?.ruler)recentRulerTap=null;
-    if(pick&&!pick.clock&&p.buttons!==1)return;
+    if(pick&&p.buttons!==1)return;
+    // A model-time choice belongs to one ordinary physical contact.
+    // An auxiliary pen/mouse switch must not turn the lesson clock.
+    if(pick?.clock&&(p.isPrimary!==true||!['mouse','pen','touch'].includes(p.pointerType)||
+      !Number.isFinite(p.pointerId)||!Number.isFinite(p.timeStamp)||p.altKey||p.ctrlKey||p.metaKey||p.shiftKey))return;
     drag={id:p.pointerId,kind:p.pointerType,x:p.clientX,y:p.clientY,moved:false,mode:pick?.ruler?'ruler':pick?.clock?'clock':pick?'undecided':'orbit',original:pick?.ruler?{...rulerSetting}:null,
       pick,rodPath:!!pick&&!pick.clock&&!pick.ruler,lastStamp:Number.isFinite(p.timeStamp)?p.timeStamp:null,startHeight:q.params.rodCm,slop:p.pointerType==='touch'?6:4,sameSurface(){
         const s=canvas.getBoundingClientRect();return !document.hidden&&!canvas.hidden&&s.left===rect.left&&s.top===rect.top&&s.width===rect.width&&s.height===rect.height;
       }};
     try{canvas.setPointerCapture(p.pointerId);}catch(_){}
     // A rod height is a measurement condition, not a camera preview.
-    // Never arm an edit (which would discard old observations) unless the
+    // Never arm an edit (which changes the measurement group) unless the
     // browser actually granted this specific canvas pointer ownership.
     if(pick&&canvas.hasPointerCapture?.(p.pointerId)!==true)releaseOrbit();
   });
@@ -944,7 +1008,7 @@
         if(Math.hypot(x,y)<drag.slop)return;
         if(Math.abs(axial)>=1.2*Math.abs(across))drag.mode='rod';
         else if(Math.abs(across)>=1.2*Math.abs(axial)){drag.pick=null;drag.mode='orbit';}
-        else return; // No accidental record-clearing edit on a diagonal tap.
+        else return; // No accidental condition edit on a diagonal tap.
       }
       if(drag.mode==='rod'){
         if(canvas.style)canvas.style.cursor='ns-resize';
@@ -958,13 +1022,14 @@
   }
   // The rod/orbit boundary belongs to the first qualifying physical sample,
   // not the final coordinate of a coalesced delivery. Validate the whole
-  // packet before any measurement can discard the teacher's observations.
+  // packet before any measurement can switch the teacher's visible observations.
   function moveGripPath(p,endpoint=false){
-    const d=drag;
-    if(!d?.rodPath||d.id!==p.pointerId){moveGrip(p,endpoint);return;}
+    const d=drag,clock=d?.mode==='clock';
+    if((!d?.rodPath&&!clock)||d.id!==p.pointerId){moveGrip(p,endpoint);return;}
     const time=Number.isFinite(p.timeStamp)?p.timeStamp:null;
     const valid=(s,up)=>s&&s.pointerId===d.id&&s.pointerType===d.kind&&s.isPrimary===true&&
       Number.isFinite(s.clientX)&&Number.isFinite(s.clientY)&&
+      (!clock||(Number.isFinite(s.timeStamp)&&!s.altKey&&!s.ctrlKey&&!s.metaKey&&!s.shiftKey))&&
       (up?s.button===0&&s.buttons===0:s.buttons===1&&(s.button===-1||s.button===0||s.button===undefined));
     if(!valid(p,endpoint)||!canvas.hasPointerCapture?.(d.id)||!presented||!d.sameSurface()||
       (d.pick&&!d.pick.valid(q))||(p.timeStamp!==undefined&&time===null)){releaseOrbit();return;}
@@ -981,6 +1046,9 @@
     const last=path.at(-1);
     if(!last||endpoint||last.timeStamp!==time||last.clientX!==p.clientX||last.clientY!==p.clientY)path.push(p);
     if(time!==null)d.lastStamp=time;
+    // The clock already uses the terminal position. Authenticate its whole
+    // coalesced delivery first, without inventing intermediate time changes.
+    if(clock){moveGrip(p,endpoint);return;}
     for(const s of path){
       if(drag!==d)break;
       moveGrip(s,endpoint&&s===p);
@@ -991,6 +1059,8 @@
     if(!drag||drag.id!==p.pointerId)return;
     // A lost event for an earlier grip may arrive after a fresh capture.
     if(name==='lostpointercapture'&&canvas.hasPointerCapture?.(p.pointerId))return;
+    if(name==='pointerup'&&drag.mode==='clock'&&Number.isFinite(p.timeStamp)&&drag.lastStamp!==null&&
+      p.timeStamp<drag.lastStamp&&canvas.hasPointerCapture?.(p.pointerId)===true)return;
     if(name==='pointerup'&&drag?.id===p.pointerId&&(drag.pick||drag.rodPath))moveGripPath(p,true);
     const refit=name==='pointerup'&&['rod','clock'].includes(drag?.mode)&&stage&&presented&&
       ['rod','tip'].some(k=>stage.project?.(k)?.visible===false);

@@ -51,7 +51,7 @@
       });buttons.append(b);return b;
     };
     const toggle=make('开始','toggle','开始水位对照');
-    make('＋1 秒','step','前进一秒');make('扰动','perturb',withDuration?'看两槽扰动时刻':'对两槽同时施加扰动');make('复位','reset',withDuration?'回到零秒，保留定时开泵时长':'重置水位对照');
+    const stepButton=make('＋1 秒','step','前进一秒'),perturbButton=make('扰动','perturb',withDuration?'看两槽扰动时刻':'对两槽同时施加扰动');make('复位','reset',withDuration?'回到零秒，保留定时开泵时长':'重置水位对照');
     let readerButton=null,readerAvailable=false,readerNear=false,faultSelect=null,faultReady=false;
     let save=null,extra=null,probe=null,review=null,history=null,historyCount=null,clear=null,back=null,pickA=null,pickB=null,viewA=null,viewB=null;
     if(withRecords){
@@ -165,6 +165,16 @@
         targetSelect.disabled=historyOpen||!targetAllowed;
         if(Number.isInteger(state.target)&&state.target>=20&&state.target<=65&&targetSelect.value!==String(state.target))
           targetSelect.value=String(state.target);
+      }
+      if(withDuration){
+        const known=Number.isFinite(state.disturbanceTime)&&typeof state.disturbed==='boolean',happened=known&&state.disturbed;
+        const caption=known?(happened?'已扰动':'看扰动'):'扰动';
+        const description=known?(happened?'模型固定 '+state.disturbanceTime+' 秒扰动已发生；复位后可再看':'跳到模型固定 '+state.disturbanceTime+' 秒扰动（不追加扰动）'):'看两槽扰动时刻';
+        if(happened&&doc.activeElement===perturbButton)stepButton.focus({preventScroll:true});
+        perturbButton.disabled=happened;
+        setText(perturbButton,caption);
+        if(perturbButton.getAttribute('aria-label')!==description)perturbButton.setAttribute('aria-label',description);
+        perturbButton.title=description;
       }
       // Numeric telemetry must not announce a continuous stream while the user navigates controls.
       setText(clock,fmt(t,'s'));setText(open,fmt(timerHeight,'cm'));setText(closed,fmt(feedbackHeight,'cm'));

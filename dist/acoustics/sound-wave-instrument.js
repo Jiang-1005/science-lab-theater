@@ -620,6 +620,16 @@
       frame:group('sound-wave-anchor-rim',driver,[0,1.113,.382])
     });
 
+    // The four deformable membrane surfaces share one z at each
+    // radial station. Check their actual Float32 position buffers, not
+    // an arbitrary numerical tolerance, for a nonzero sub-resolution
+    // stroke. This does not classify the former, lead or rendered pixels.
+    const membraneRings=flexes.filter(({out})=>/^sound-wave-(?:paper-cone(?:-rear)?|paper-edge|clamped-surround)$/.test(out.name))
+      .map(({out,pos,rest})=>({pos,rest,stride:out.userData.radialSegments+1}));
+    const membraneAtBalance=()=>membraneRings.length===4&&membraneRings.every(({pos,rest,stride})=>{
+      for(let i=0;i<rest.length;i+=stride)if(pos.getZ(i)!==Math.fround(rest[i]))return false;
+      return true;
+    });
     let disposed=false,last=0,readout=null;
     // The intact driver deliberately hides most of its coil. The optional
     // close-up isolates the *same* carrier, moving braids and fixed pole;
@@ -678,7 +688,7 @@
         last=d;
       }
       readout = Object.freeze({mode:inspect?'manual-model-phase':'illustrative-slow-motion',motionScale:inspect?null:1/SLOW,
-        playing, displayHz:playing?f/SLOW:0, phase:angle, displacement:d,...(inspect?{value}:{})});
+        playing, displayHz:playing?f/SLOW:0, phase:angle, displacement:d,...(inspect?{value,...(value!==0&&membraneAtBalance()?{membraneBelowGeometryPrecision:true}:{})}:{})});
       speaker.userData.visualState=readout;
       return readout;
     }

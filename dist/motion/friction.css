@@ -60,6 +60,8 @@ table{width:100%;border-collapse:collapse;min-width:460px;text-align:left}
 td,th{border-bottom:1px solid #deebeb;padding:.33rem .38rem;color:#36575c;font-variant-numeric:tabular-nums;font-size:.86rem;white-space:nowrap}
 th{background:#eef8f5}
 .comparison{margin:.35rem 0}
+.comparison-pick{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;margin:.35rem 0;color:#456770;font-size:.86rem}
+.comparison-pick select{font:inherit;min-width:0;width:min(100%,22rem);max-width:100%;min-height:44px;border:1px solid #b5ccd1;border-radius:7px;padding:.3rem .45rem;background:#fdffff;color:#28505a}
 .footer{align-items:flex-start;gap:.65rem;justify-content:space-between;flex-wrap:wrap;padding:.7rem 0 1.2rem;color:#45636c;font-size:.86rem}
 .footer summary{cursor:pointer}
 .footer p{max-width:70ch;margin:.3em 0}

@@ -10,7 +10,7 @@
   const ink={body:'#234554',quiet:'#476774',rim:'#cfe0e8',grid:'#d7e5eb',axis:'#6b8993',
     a:'#176f69',b:'#904b23',lift:'#4b4281',aPale:'#e9f7f2',bPale:'#fff3e9'};
   const sources=Object.freeze({
-    approximation:'https://romps.berkeley.edu/papers/16lcl.pdf#page=2',
+    approximation:'https://romps.berkeley.edu/papers/16lcl.pdf#page=1',
     weather:'https://www.weather.gov/spotterguide/ingredients'
   });
   const digits='⁰¹²³⁴⁵⁶⁷⁸⁹',n=Number.isFinite;
@@ -169,8 +169,8 @@
     const tiny=Object.values(q.groups).some(g=>g.inView&&g.margin!==0&&!g.fromGround&&format(g.lcl)===format(lift));
     const precisionNote=tiny||precision?.thermal?'<p data-cold-front-rounding="true" style="'+para+'">'+(tiny?'图上可能重合；':'')+'显示值有舍入，微小差值仍按模型保留。</p>':'';
     const method=!q.showMethod?'':'<div data-cold-front-method="true" style="'+para+';padding-top:5px;border-top:1px solid '+ink.rim+'">'+
-      '<p style="'+para+'">近似凝结高度 ≈ 125 m/°C ×（气温 − 露点）。同温时，露点越高，达到近似饱和需要抬升得越少。</p>'+
-      '<p style="'+para+'">这是 <a href="'+sources.approximation+'" target="_blank" rel="noopener noreferrer">Romps 2017 第 2 节</a>讨论的经验近似，非其精确式。实际天气还受大气稳定性等因素影响（<a href="'+
+      '<p style="'+para+'">抬升凝结高度（LCL）是湿空气气块干绝热抬升至饱和的高度。自起点达到该高度所需抬升量 ≈ 125 m/°C ×（气温 − 露点）。同温时，露点越高，所需抬升越少。</p>'+
+      '<p style="'+para+'">这是 <a href="'+sources.approximation+'" target="_blank" rel="noopener noreferrer">Romps 2017 引言式 (1)</a>讨论的经验近似，非其精确式。实际天气还受大气稳定性等因素影响（<a href="'+
       sources.weather+'" target="_blank" rel="noopener noreferrer">美国国家气象局</a>）。</p></div>';
     return start+inputs+checks+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));align-items:center;gap:9px">'+
       plot(q)+'<div style="'+deck+'">'+groupCard(q.groups.a,'a',force)+groupCard(q.groups.b,'b',force)+'</div></div>'+

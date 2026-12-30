@@ -42,7 +42,7 @@
     return;
   }
   try{stage=S?.create?.(canvas)||null;}catch(e){console.warn('Could not initialize leaf scene.',e);}
-  if(stage&&O?.mount)orbit=O.mount(canvas,{getCamera:()=>camera,onCamera(x){camera=x;schedule();},enabled:()=>!!stage&&view==='orbit'});
+  if(stage&&O?.mount)orbit=O.mount(canvas,{homePose:homeCamera,getCamera:()=>camera,onCamera(x){camera=x;schedule();},enabled:()=>!!stage&&view==='orbit'});
   else fallback();
 
   function drawDiagram(){if(!stage&&q?.ok)E?.renderDiagram?.(g('diagram'),{solution:q,selected:q.highlight.id,showLabels:true,showFlow:motion});}
@@ -90,10 +90,11 @@
     }catch(e){console.warn('Could not render leaf scene.',e);fallback();return;}
     if(animate)continueMotion();
   }
+  function lockReplay(){for(const b of g('evidence').querySelectorAll('[data-leaf-replay]'))b.disabled=dirty;}
   function locks(){
     for(const id of ['section','blade','midrib','close','saturated','ap-slider','rh-slider'])g(id).disabled=dirty;
     g('highlight').disabled=dirty||sectionMode!=='sample';
-    g('store').disabled=dirty;g('clear').disabled=!records.length;g('check').disabled=dirty||!prediction||!E?.canCheck;
+    g('store').disabled=dirty;g('clear').disabled=!records.length;g('check').disabled=dirty||!prediction||!E?.canCheck;lockReplay();
   }
   function phaseText(){
     if(q.flux.positive){
@@ -160,7 +161,7 @@
     note('flux',q.flux.positive&&q.flux.value<.001?'<0.001':E?.fluxReading?.(q.flux)??num(q.flux.value));
     paintViewReadout();
     g('motion').setAttribute('aria-pressed',String(motion));
-    E?.render?.(g('evidence'),{solution:q,records,prediction,checked,showMethod:false,selected:q.highlight.id,showFlow:motion});
+    E?.render?.(g('evidence'),{solution:q,records,prediction,checked,showMethod:false,selected:q.highlight.id,showFlow:motion,replay:true});lockReplay();
     drawDiagram();schedule();
   }
   function clearError(){
@@ -261,6 +262,22 @@
     const k=key(q);
     if(seen.has(k)||records.length>=24){note('evidence-status','这组条件已存过，或手记已满。');return;}
     seen.add(k);records=[...records,q];note('evidence-status','已存当前剖位、开度、湿度和相对量。');paint();
+  });
+  // A journal entry restores only its authored model conditions, never a
+  // historical camera, a measurement, a new entry or an observation receipt.
+  const journalHost=g('evidence');
+  journalHost.addEventListener('click',e=>{
+    const b=e.target?.closest?.('button[data-leaf-replay]');
+    if(!b||!journalHost.contains(b)||b.disabled||dirty||away||document.hidden)return;
+    const raw=b.getAttribute('data-leaf-replay'),n=Number(raw),row=b.closest('[data-leaf-record]'),
+      r=Number.isSafeInteger(n)&&n>=1&&String(n)===raw?records[n-1]:null;
+    if(!row||!r?.ok||row.getAttribute('data-leaf-record')!==raw||
+      ['section','aperture','humidity'].some(k=>row.getAttribute('data-'+k)!==r.paramsExact[k])||
+      row.getAttribute('data-flux')!==r.flux.exact)return;
+    const focused=document.activeElement===b,p=r.paramsExact;
+    if(apply({...q.paramsExact,section:p.section,aperture:p.aperture,humidity:p.humidity},
+      '已恢复第 '+n+' 笔模型条件；手记保留。')&&focused)
+      journalHost.querySelector('button[data-leaf-replay="'+raw+'"]')?.focus({preventScroll:true});
   });
   g('clear').addEventListener('click',()=>{seen.clear();records=[];checked=false;note('evidence-status','已清空手记。');paint();});
   g('check').addEventListener('click',()=>{

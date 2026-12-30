@@ -40,10 +40,22 @@ function build(T,parent){
  box('stone stage bottom apron',0,.685,0,1.46,.052,.545,stone);
  box('matte wood stage top',0,.727,0,1.487,.039,.563,wood);
  const stageY=.7465,netX=-.388,netA=1.475,netZ=-.045;
- const mapped=new Map();
+ const mapped=new Map(),referencePaint=new Map();
  for(const [id,x,y] of grid){
    const center=V(netX+x*side,netA-y*side,netZ);
    const mesh=box('individual rigid unfolded square '+id,center.x,center.y,center.z,side-.006,side-.006,.016,plate[id.charCodeAt(0)-65]);
+   // The open physical reference must identify the same six faces as the
+   // closed cube, not depend on a pupil distinguishing the two colours.
+   // Both broad sides use the existing printed material. Keep the four
+   // narrow edges unprinted with the same white sample as the miter.
+   const printed=referenceInk(id,mesh.material);
+   if(printed!==mesh.material){
+     mesh.material=printed;
+     const geo=mesh.geometry,uv=geo.attributes.uv;
+     for(const group of geo.groups)if(group.materialIndex<4)
+       for(let i=group.start;i<group.start+group.count;i++)uv.setXY(geo.index.getX(i),.014,.014);
+     uv.needsUpdate=true;
+   }
    mesh.userData.faceId=id;mapped.set(id,center);
  }
  // Back spine engages the A/E plates without taking up the gap in the cross outline.
@@ -81,6 +93,7 @@ function build(T,parent){
   flat.setAttribute('uv',new T.Float32BufferAttribute(uv,2));return flat;
  }
  function referenceInk(id,source){
+  if(referencePaint.has(id))return referencePaint.get(id);
   const c=global.document?.createElement?.('canvas');
   if(!c)return source;c.width=c.height=196;
   const ctx=c.getContext?.('2d');if(!ctx)return source;
@@ -89,7 +102,7 @@ function build(T,parent){
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(id,98,102);
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
   // A print on this existing face, not another plane or placard.
-  const printed=source.clone();printed.map=map;return printed;
+  const printed=source.clone();printed.map=map;referencePaint.set(id,printed);return printed;
  }
  const cube=new T.Group();cube.name='closed six-face comparison cube';root.add(cube);
  cube.position.set(.456,1.329,-.012);

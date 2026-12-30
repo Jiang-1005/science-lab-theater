@@ -16,7 +16,7 @@ function build(T,parent,{d=8}={}){
   if(x){x.fillStyle='#d0c8b5';x.fillRect(0,0,480,128);
    let seed=129;for(let i=0;i<2300;i++){seed=(1664525*seed+1013904223)>>>0;const px=seed%480;seed=(1664525*seed+1013904223)>>>0;const py=seed%128;x.fillStyle=i%2?'rgba(72,48,33,.18)':'rgba(250,221,164,.20)';x.fillRect(px,py,1+i%3,1);}
    x.strokeStyle='#8c7c63';x.lineWidth=2;x.strokeRect(10,10,460,108);for(let j=0;j<9;j++){x.fillStyle='#8c7c63';x.fillRect(210+7*j,104,2,j%4===0?7:4); }
-   x.textAlign='center';x.font='bold 59px sans-serif';x.fillStyle='#e4dac6';x.fillText('科学总馆',241,87);x.fillStyle='#4a3c28';x.fillText('科学总馆',240,85);
+   // The exact same four authored solid glyphs as the street sign are seated below; this stone texture is the decorative backing only.
    const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;
    const face=new T.Mesh(new T.PlaneGeometry(.817,.218),new T.MeshBasicMaterial({map:tx}));face.name='deep bronze science lettering on limestone';face.position.set(0,y,z+.027);group.add(face);}
  }
@@ -25,7 +25,7 @@ function build(T,parent,{d=8}={}){
  const relief=(shape,depth,bevel,color,offset,name)=>{
   const geo=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:!!bevel,bevelSize:bevel,bevelThickness:bevel,bevelSegments:1});
   const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.57,metalness:.14}));
-  m.position.set(-group.position.x,3.25,Z+offset);m.name=name;group.add(m);
+  m.position.set(-group.position.x,3.25,Z+offset);m.name=name;group.add(m);return m;
  };
  const blank=[[-1.46,-.29],[-1.41,-.34],[1.41,-.34],[1.46,-.29],[1.46,.29],[1.41,.34],[-1.41,.34],[-1.46,.29]];
  relief(new T.Shape(blank.map(([a,b])=>new T.Vector2(a,b))),.046,.008,0x22443f,.1275,'patinated bronze on the stone sign band');
@@ -51,7 +51,15 @@ function build(T,parent,{d=8}={}){
  cut(3,[[3,9],[5.4,9],[5.4,18],[8.5,15.5],[9.5,18],[4,22.5],[2.5,20.5],[3,19]]);
  cut(3,[[10,4],[15,4],[14,1.5],[16.5,.7],[18,4],[23,4],[23,7.8],[20.8,7.8],[20.8,6.2],[12.2,6.2],[12.2,7.8],[10,7.8]]);
  cut(3,[[11,8],[20,8],[20,14],[13.3,14],[13.3,15.7],[22,15.7],[22,23],[19.6,23],[19.6,22],[13.3,22],[13.3,23],[11,23]],[[13.3,10],[13.3,12],[17.7,12],[17.7,10]],[[13.3,17.8],[13.3,19.9],[19.6,19.9],[19.6,17.8]]);
- relief(letters,.014,0,0xffefc7,.1815,'raised ivory science hall lettering');
+ const streetGlyphs=relief(letters,.014,0,0xffefc7,.1815,'raised ivory science hall lettering');
+ // Use identical authored outlines on the original small stone carrier, not
+ // a system font (which can be absent in an offline teaching environment).
+ // One additional solid metal-carved draw shares the existing glyph geometry.
+ // The base sits into the old .052-thick stone slab; its raised front clears
+ // the old decorative backing texture without moving the plate or frame.
+ const recessedGlyphs=new T.Mesh(streetGlyphs.geometry,new T.MeshStandardMaterial({color:0x4a3c28,metalness:.17,roughness:.64}));
+ recessedGlyphs.scale.setScalar(.285);recessedGlyphs.position.set(0,y,z+.0255);
+ recessedGlyphs.name='raised dark bronze recessed science hall lettering';group.add(recessedGlyphs);
  return group;
 }
 const api={build};if(typeof module==='object'&&module.exports)module.exports=api;else g.ScienceHallEntrySign=api;

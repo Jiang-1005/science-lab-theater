@@ -68,6 +68,14 @@
       const ends=pins(item);
       return {state:{items:s.items.filter(p=>p!==item),wires:s.wires.filter(w=>w!==item&&!ends.includes(w.a)&&!ends.includes(w.b))}};
     }
+    // One explicit exchange of seating positions. Terminal identity stays
+    // with each instrument, so the graph and all component settings are
+    // unchanged, even on a full bench. Ordinary move remains empty-only.
+    if(op.kind==='swap-position'&&item.t!=='W'){
+      const other=get(s,op.with);
+      if(!other||other.t==='W'||other===item||other.slot===item.slot)return reject('请选择另一件器材');
+      return {state:{...s,items:s.items.map(p=>p===item?{...p,slot:other.slot}:p===other?{...p,slot:item.slot}:p)},id:item.id};
+    }
     if(op.kind==='move'&&item.t!=='W') {
       if(item.slot===op.slot)return {state:s,id:item.id};
       if(!free(s,op.slot))return reject('此处已有器材，请改选空位');

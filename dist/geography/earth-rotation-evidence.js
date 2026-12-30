@@ -92,6 +92,22 @@
     const hemisphere=vertical?(r.n>0n?'北纬':'南纬'):(r.n>0n?'东经':'西经');
     return hemisphere+' '+value+'°';
   }
+  // Same exact geographic identity as the observation ledger, but bounded
+  // for the compact live cards. Never print a tiny nonzero site as zero.
+  function locationDisplay(place){
+    const lon=rational(place?.longitude),lat=rational(place?.latitude);
+    if(!inRange(lon,-180,180)||!inRange(lat,-60,60))return null;
+    const compact=(r,vertical)=>{
+      if(r.n===0n||!vertical&&(r.n===180n*r.d||r.n===-180n*r.d))return coordLabel(r,vertical);
+      const direction=vertical?(r.n>0n?'北':'南'):(r.n>0n?'东':'西');
+      const scaled=(r.n<0n?-r.n:r.n)*1000n,value=scaled/r.d,rest=scaled%r.d;
+      if(value===0n)return direction+'<0.001°';
+      const digits=String(value).padStart(4,'0'),fraction=digits.slice(-3).replace(/0+$/,'');
+      return direction+(rest?'≈':'')+digits.slice(0,-3)+(fraction?'.'+fraction:'')+'°';
+    };
+    return f({longitude:compact(lon,false),latitude:compact(lat,true),
+      label:coordLabel(lon,false)+' · '+coordLabel(lat,true)});
+  }
   function eventSequence(q){
     if(!q?.events) return null;
     const out={};
@@ -363,5 +379,5 @@
     function clear(){const n=logged.length;keys.clear();logged.length=0;return n;}
     return f({record,getRecords,clear,render:(host,opts={})=>render(host,{...opts,records:getRecords()})});
   }
-  return f({geometry,model,render,create,referenceClock,localDisplay,MAX_RECORDS});
+  return f({geometry,model,render,create,referenceClock,localDisplay,locationDisplay,MAX_RECORDS});
 });

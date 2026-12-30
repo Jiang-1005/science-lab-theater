@@ -14,10 +14,25 @@
  else{
   // Keep the live homepage's compact layout and tab order intact.
   document.body.classList.add('imaging-lesson');
-  const actions=$('evidence-controls'),quick=lab.querySelector('.case-switch');
-  lab.querySelector('.light-row').after(actions,$('record-status'));
+  const actions=$('evidence-controls'),quick=lab.querySelector('.case-switch'),lightRow=lab.querySelector('.light-row'),
+    settings=lab.querySelector('.settings'),actionStrip=document.createElement('div'),quickFold=document.createElement('details'),
+    quickSummary=document.createElement('summary'),narrow=matchMedia('(max-width:675px)');
+  actionStrip.setAttribute('class','imaging-lesson-actions');
+  lightRow.after(actionStrip);actionStrip.append(lightRow,actions,$('record-status'));
   actions.append(actions.querySelector('label'));
-  lab.querySelector('.object-field').after(quick);
+  // Keep the desktop/projection panel's established canvas dimensions.
+  // On a narrow display, put these same real controls by the apparatus,
+  // ahead of the parameter panel. Never clone or proxy an action.
+  const placeActions=()=>{
+    const parent=narrow.matches?viewport.parentElement:settings;
+    if(actionStrip.parentElement===parent)return;
+    const focused=actionStrip.contains(document.activeElement)?document.activeElement:null;
+    if(narrow.matches)viewport.after(actionStrip);else settings.prepend(actionStrip);
+    focused?.focus?.({preventScroll:true});
+  };
+  placeActions();narrow.addEventListener?.('change',placeActions);
+  quickFold.setAttribute('class','imaging-quick-fold');quickSummary.textContent='物距快设';
+  quickFold.append(quickSummary,quick);lab.querySelector('.object-field').after(quickFold);
   quick.querySelector('span').textContent='快设';
   $('reset-view').textContent='复位视角';
   $('imaging-custom').querySelector('summary').textContent='焦距、物高与恢复预设';
@@ -27,9 +42,11 @@
  const filmButton=$('inspect-film'),filmScale=$('film-scale');
  const ruleButton=$('film-rule');
  const virtualButton=$('inspect-virtual'),eyeCompare=$('eye-compare');
- let inspection=null,observer=null;
+ let inspection=null,observer=null,rememberedFilm=null;
  let stage=null, parkedStage=null, returnView=null, view='orbit', mode='orbit', evidence=params.get('show')==='1', guides=false;
  let records=[], pending=false, pointer=null, pendingParameters=null, invalidPosition=false, gpuGeneration=0;
+ const focalWrap=$('focal-quick-wrap'),focalSelect=$('focal-quick'),focalFold=$('imaging-custom');
+ let focalPlan=null,focalEpoch=0;const focalOptions=new Map();
  let frameRequest=null,presented=null;
  const touches=new Map();
  let fitFirst=false,firstStop=null,virtualHome=true;
@@ -111,7 +128,8 @@
  function leaveHeightFocus(){
   if(camera.heightFocus){const {heightFocus,...base}=camera;camera=base;}
  }
- function setView(which){
+ function setView(which,retainFilm=true){
+  if(retainFilm)rememberFilm();else rememberedFilm=null;
   stop();leaveHeightFocus();inspection=null;observer=null;
   view=stage?which:'side';
   mode=stage?'orbit':'screen';
@@ -119,7 +137,7 @@
   syncControls();queue();
  }
  function setMode(which){
-  stop();leaveHeightFocus();inspection=null;observer=null;
+  rememberFilm();stop();leaveHeightFocus();inspection=null;observer=null;
   mode=!stage&&which==='orbit'?'screen':which;
   if(mode!=='orbit')view='side';
   else if(stage)view='orbit';
@@ -141,6 +159,70 @@
   next?.classList.add('suggested');
   suggestedAction=next;
  }
+ // Follow an already-applied focal length without changing the six
+ // ordinary fixed-distance buttons or the original optical solver.
+ function focalKind(q){
+  if(q.kind==='parallel'&&q.u===q.f)return 'parallel';
+  if(q.kind==='virtual'&&q.u<q.f)return 'virtual';
+  if(q.kind!=='real')return null;
+  if(q.u===2*q.f&&q.reach==='on-stage')return 'equal';
+  if(q.u>2*q.f&&q.reach==='on-stage')return 'reduced';
+  if(q.u<2*q.f)return q.reach==='on-stage'?'enlarged':q.reach==='beyond'?'beyond':null;
+  return null;
+ }
+ function focalChoices(){
+  const f=state.f,round=x=>Math.round(x*10)/10;
+  const kinds=new Set([...document.querySelectorAll('[data-distance]')].map(b=>{
+   const q=rules.solve({...state,u:Number(b.dataset.distance)});return q.ok?focalKind(q.solution):null;
+  }));
+  const lo=rules.limits.u.min,hi=rules.limits.u.max;
+  const near=(x)=>[Math.max(lo,Math.min(hi,round(x))),Math.max(lo,Math.min(hi,x))];
+  const specs=[
+   ['reduced','2F 外 · 缩小实像',near(3*f)],
+   ['equal','2F · 等大实像',[2*f]],
+   ['enlarged','F 与 2F 间 · 像面在导轨内',near(1.5*f)],
+   ['beyond','靠近 F · 有限实像在导轨外',near(7*f/6)],
+   ['parallel','F · 无有限像',[f]],
+   ['virtual','F 内 · 正立虚像',near(2*f/3)]
+  ];
+  if(specs.every(([kind])=>kinds.has(kind)))return [];
+  const choices=[];
+  for(const [kind,label,values] of specs){
+   const u=values.find(value=>{
+    const r=rules.solve({...state,u:value});return r.ok&&r.params.u===value&&focalKind(r.solution)===kind;
+   });
+   if(u!==undefined)choices.push({kind,label,u});
+  }
+  return choices;
+ }
+ const focalAllowed=()=>!embedded&&focalFold.open&&!pendingParameters&&!invalidPosition&&!pointer&&!touches.size&&
+  !inspection&&!observer&&!document.hidden&&document.hasFocus?.()!==false;
+ function syncFocalQuick(force=false){
+  if(!focalSelect||!focalWrap)return;
+  const f=state.f,allowed=focalAllowed();
+  if(!focalPlan||focalPlan.f!==f){
+   focalPlan={f,choices:(!embedded&&f!==core.defaults.f)?focalChoices():[],allowed:null};
+  }
+  const visible=focalPlan.choices.length>0;
+  focalWrap.hidden=!visible;focalSelect.disabled=!visible||!allowed;
+  if(!force&&focalPlan.allowed===allowed)return;
+  focalPlan.allowed=allowed;focalOptions.clear();focalSelect.replaceChildren();
+  const add=(value,label)=>{
+   const o=document.createElement('option');o.value=value;o.textContent=label;focalSelect.append(o);
+  };
+  add('','选择关键物距');
+  if(visible)for(const v of focalPlan.choices){
+   const token=(++focalEpoch)+':'+v.kind;focalOptions.set(token,{...v,f});
+   add(token,v.label+' · '+String(v.u)+' cm');
+  }
+  focalSelect.value='';
+ }
+ function chooseFocalQuick(){
+  const offer=focalOptions.get(focalSelect.value);focalSelect.value='';
+  if(!offer||focalSelect.disabled||!focalAllowed()||offer.f!==state.f)return;
+  const check=rules.solve({...state,u:offer.u});
+  if(check.ok&&check.params.u===offer.u&&focalKind(check.solution)===offer.kind)change('u',offer.u,true);
+ }
  function syncControls(){
   if(observer&&(!evidence||!stage||solution.kind!=='virtual')){stop();observer=null;}
   for(const k of ['orbit','side','top'])$('view-'+k).setAttribute('aria-pressed',String(!inspection&&!observer&&view===k));
@@ -157,8 +239,16 @@
   put('light-toggle',evidence?'关闭光路':'点亮光路');
   $('evidence-controls').hidden=!evidence;
   $('case-explanation').hidden=!evidence;
-  $('focus-screen').disabled=!evidence||solution.kind!=='real'||solution.reach!=='on-stage';
-  $('record-case').disabled=!evidence||!!pendingParameters||invalidPosition;
+  const focusScreen=$('focus-screen'),recordCase=$('record-case');
+  focusScreen.disabled=!evidence||solution.kind!=='real'||solution.reach!=='on-stage';
+  recordCase.disabled=!evidence||!!pendingParameters||invalidPosition;
+  if(!embedded){
+    const hideFocus=focusScreen.disabled||run.screen.exactPlane===true;
+    if(focusScreen.hidden!==hideFocus){
+      const focused=document.activeElement===focusScreen;focusScreen.hidden=hideFocus;
+      if(focused&&hideFocus&&!recordCase.disabled)recordCase.focus({preventScroll:true});
+    }
+  }
   viewport.dataset.mode=mode;
   lab.dataset.evidence=evidence?'on':'off';
   const a=orbit.angles(camera);
@@ -171,7 +261,7 @@
   if(ruleButton){ruleButton.hidden=!inspection;ruleButton.setAttribute('aria-pressed',String(!!inspection?.rule));}
   if(virtualButton){virtualButton.hidden=!stage||!evidence||solution.kind!=='virtual';virtualButton.setAttribute('aria-pressed',String(!!observer));virtualButton.textContent=observer?'返回光具座':'透镜后看';}
   if(eyeCompare){eyeCompare.hidden=!observer;eyeCompare.setAttribute('aria-pressed',String(!!observer?.bare));}
-  suggestAction();
+  syncFocalQuick();suggestAction();
   if(inspection){
    viewport.dataset.mode='film';
    viewport.setAttribute('aria-label','光屏正面。拖动或用方向键平移，使用加减调整视野。Esc 返回实验。');
@@ -186,12 +276,41 @@
   }
  }
  function setObserver(active){
-  stop();inspection=null;observer=active&&stage&&evidence&&solution.kind==='virtual'?{bare:false}:null;
+  rememberedFilm=null;stop();inspection=null;observer=active&&stage&&evidence&&solution.kind==='virtual'?{bare:false}:null;
   syncControls();queue();
  }
+ // Preserve only the teacher's explicit millimetre-rule comparison setup.
+ // These are physical camera coordinates, never a previous observation
+ // receipt. A new solution must draw its own film before it can be recorded.
+ function filmMemorySize(){
+  const r=canvas.getBoundingClientRect(),size=[r.width,r.height,canvas.clientWidth,canvas.clientHeight,globalThis.devicePixelRatio||1];
+  return size.every(n=>Number.isFinite(n)&&n>0)?size:null;
+ }
+ function filmMemoryReady(){
+  return !embedded&&!pending&&!pointer&&!touches.size&&!pendingParameters&&!invalidPosition&&
+   !canvas.hidden&&canvas.getAttribute?.('hidden')===null&&presented?.surface===canvas&&canvas.style.visibility!=='hidden'&&stage?.hasPresented?.()===true&&presentationReady();
+ }
+ function rememberFilm(){
+  if(!inspection)return;
+  rememberedFilm=null;
+  if(!inspection.rule||!filmMemoryReady()||!(inspection.perPx>0))return;
+  const size=filmMemorySize(),{span,y,z,ruleAt}=inspection;
+  if(size&&[span,y,z,ruleAt].every(Number.isFinite))
+   rememberedFilm={stage,size,pose:{span,y,z,ruleAt,rule:true}};
+ }
+ function recallFilm(){
+  const old=rememberedFilm;rememberedFilm=null;
+  const size=filmMemorySize();
+  if(old?.stage===stage&&size&&old.size.every((n,i)=>n===size[i])&&filmMemoryReady())
+   return {...old.pose,perPx:0};
+  return null;
+ }
  function setInspection(active){
+  const resume=active&&stage&&evidence?recallFilm():null;
+  if(!active)rememberFilm();
   stop();observer=null;
   if(active&&stage&&evidence){
+   if(resume){inspection=resume;syncControls();queue();return;}
    // Choose a useful initial field once. Subsequent changes keep this physical
    // magnification: doubling object height must not shrink the camera to match.
    const central=solution.h*solution.s/solution.u;
@@ -256,7 +375,7 @@
   }
   // Restoring the classroom preset resets both rail coordinates; changing
   // only optical fields does not take ownership of either carriage.
-  if(reset&&pointer)stop();
+  if(reset){rememberedFilm=null;if(pointer)stop();}
   state=next.params;run=next;solution=run.solution;pendingParameters=null;clearPositionError();
   if(reset){fields.f.value=pretty(state.f);fields.h.value=pretty(state.h);}
   message(reset?'已恢复课堂预设。':'焦距和物高已应用。');
@@ -289,6 +408,7 @@
      if(protect)sceneState.fitFirst=true;
      const fitted=stage.render(sceneState);
      if(stage.hasPresented?.()===false){
+      rememberedFilm=null;
       // An unavailable drawing buffer is not a completed observation.
       // Keep the existing 3D apparatus for context recovery and reserve its
       // layout, but do not leave the previous film visible under new values.
@@ -311,12 +431,12 @@
     else {canvas.style.visibility='';if(stage)renderNote.hidden=true;paintSide(sceneState);}
    }catch(_){
     try{stage?.destroy?.();}catch(_){}
-    observer=null;inspection=null;stage=null;parkedStage=null;returnView=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
+    rememberedFilm=null;observer=null;inspection=null;stage=null;parkedStage=null;returnView=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
     canvas.hidden=true;diagram.removeAttribute('hidden');renderNote.hidden=false;renderNote.textContent=noWebGL;
     syncControls();paintSide({...sceneState,view});
    }
    const bounds=visibleSurface();
-   if(bounds)presented={...bounds,run,evidence,view,stage,inspection,observer};
+   if(bounds)presented={...bounds,run,evidence,view,stage,inspection,observer,camera};
  }
  function queue(){
   if(pending)return;pending=true;
@@ -330,7 +450,7 @@
    presented.surface===bounds.surface&&presented.width===bounds.width&&presented.height===bounds.height;
  }
  function toggleEvidence(){
-  evidence=!evidence;if(!evidence&&(inspection||observer)){stop();inspection=null;observer=null;}
+  evidence=!evidence;if(!evidence){rememberedFilm=null;if(inspection||observer){stop();inspection=null;observer=null;}}
   syncControls();syncReadings();queue();
  }
  function adjustCamera(deltaYaw,deltaPitch){
@@ -369,7 +489,7 @@
  }
  function reset(){
   fitFirst=false;firstStop=null;virtualHome=true;
-  camera={...defaultCamera};setView('orbit');
+  camera={...defaultCamera};setView('orbit',false);
  }
  function svgX(ev,frame){
   if(!frame||![ev.clientX,ev.clientY].every(Number.isFinite))return null;
@@ -624,6 +744,7 @@
    try{if(viewport.hasPointerCapture?.(id))viewport.releasePointerCapture(id);}catch(_){}
   }
   if(!pointer&&!touches.size)viewport.classList.remove('active');
+  syncFocalQuick();
  }
  function press(ev){
   if(ev.ctrlKey||ev.altKey||ev.metaKey)return;
@@ -717,6 +838,8 @@
  $('imaging-custom-form').addEventListener('submit',e=>{e.preventDefault();customize();});
  $('imaging-custom-default').addEventListener('click',()=>customize(true));
  for(const b of document.querySelectorAll('[data-distance]'))b.addEventListener('click',()=>change('u',Number(b.dataset.distance)));
+ focalFold.addEventListener('toggle',()=>syncFocalQuick(true));
+ focalSelect?.addEventListener('change',chooseFocalQuick);
  for(const k of ['orbit','side','top'])$('view-'+k).addEventListener('click',()=>setView(k));
  for(const k of ['orbit','object','screen'])$('mode-'+k).addEventListener('click',()=>setMode(k));
  $('zoom-in').addEventListener('click',()=>zoomBy(1.18,true));$('zoom-out').addEventListener('click',()=>zoomBy(1/1.18,true));
@@ -730,7 +853,11 @@
  });
  filmButton?.addEventListener('click',()=>{setInspection(!inspection);if(inspection)viewport.focus({preventScroll:true});});
  viewport.addEventListener('dblclick',e=>{
-  if(!inspection&&!observer&&stage&&evidence&&view!=='side'&&stage.hitFilm?.(e.clientX,e.clientY)){
+  // A double tap is a physical shortcut, not a pick against the
+  // previous carriage or camera while a new view is queued. An idle
+  // refit of exactly the same presented setup is still a legitimate tap.
+  if(!inspection&&!observer&&stage&&evidence&&view!=='side'&&presented?.camera===camera&&
+    presented.surface===canvas&&canvas.style.visibility!=='hidden'&&presentationReady()&&stage.hitFilm?.(e.clientX,e.clientY)){
    e.preventDefault();setInspection(true);viewport.focus({preventScroll:true});
   }
  });
@@ -742,8 +869,8 @@
   catch(_){put('record-status','当前浏览器不支持页面内全屏。');}
  });
  $('exit-fullscreen')?.addEventListener('click',()=>document.fullscreenElement&&document.exitFullscreen());
- document.addEventListener('fullscreenchange',()=>{if($('exit-fullscreen'))$('exit-fullscreen').hidden=!document.fullscreenElement;queue();});
- viewport.addEventListener('pointerdown',start);viewport.addEventListener('pointermove',move);
+ document.addEventListener('fullscreenchange',()=>{rememberedFilm=null;if($('exit-fullscreen'))$('exit-fullscreen').hidden=!document.fullscreenElement;queue();});
+ viewport.addEventListener('pointerdown',e=>{start(e);syncFocalQuick();});viewport.addEventListener('pointermove',move);
  for(const type of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(type,stop);
  viewport.addEventListener('keydown',press);
  viewport.addEventListener('wheel',e=>{
@@ -758,7 +885,7 @@
   zoomBy(scale);
  },{passive:false});
  document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){if(pointer?.side||pointer?.film||pointer?.axis)stop();}
+  syncFocalQuick(true);if(document.hidden){rememberedFilm=null;if(pointer?.side||pointer?.film||pointer?.axis)stop();}
   // A hidden document can invalidate the presented frame before its
   // visibility notification arrives. On return, paint a current apparatus
   // so a legitimate new hand may acquire its actual geometry again.
@@ -767,12 +894,14 @@
  document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&observer&&!e.defaultPrevented){e.preventDefault();setObserver(false);virtualButton?.focus({preventScroll:true});return;}
   if(e.key==='Escape'&&inspection&&!e.defaultPrevented){e.preventDefault();setInspection(false);filmButton?.focus({preventScroll:true});}});
- window.addEventListener('blur',()=>stop());
+ window.addEventListener('blur',()=>{rememberedFilm=null;stop();syncFocalQuick(true);});
+ window.addEventListener('pagehide',()=>{rememberedFilm=null;});
+ window.addEventListener('focus',()=>syncFocalQuick(true));
  window.addEventListener('scroll',()=>{if(gripFrameChanged())stop();},true);
  canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault();gpuGeneration++;
   if(stage){parkedStage=stage;returnView={view,mode};}
-  observer=null;inspection=null;stage=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
+  rememberedFilm=null;observer=null;inspection=null;stage=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
   renderNote.hidden=false;renderNote.textContent=noWebGL;
   canvas.hidden=true;diagram.removeAttribute('hidden');
   syncControls();queue();
@@ -789,7 +918,7 @@
    syncControls();queue();
   });
  });
- new ResizeObserver(()=>{if(pointer?.axis||pointer?.film||(pointer?.side&&gripFrameChanged()))stop();if(camera.heightFocus){leaveHeightFocus();syncControls();}queue();}).observe(viewport);
+ new ResizeObserver(()=>{rememberedFilm=null;if(pointer?.axis||pointer?.film||(pointer?.side&&gripFrameChanged()))stop();if(camera.heightFocus){leaveHeightFocus();syncControls();}queue();}).observe(viewport);
  safeRenderer();syncSliders();syncControls();syncReadings();queue();
 })();
 

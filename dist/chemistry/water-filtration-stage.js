@@ -107,6 +107,60 @@
       shapeSphere=own(new T.SphereGeometry(1,14,10)),
       liquidGeo=own(new T.CylinderGeometry(R,R,1,96,1,true)),
       liquidCap=own(new T.CircleGeometry(R,96)),rings=new Map();
+    // The colour at the free boundary belongs to the very same liquid
+    // surface. The former torus was both outside the calibrated radius
+    // and behind the existing cap/side, drawing dyed glass and extra
+    // transparent fragments. Subdivide the real 96-sided cylinder/cap
+    // with a narrow perimeter finish; no additional liquid geometry.
+    function wetFinish(base){
+      const a=base.opacity,b=waterLine.opacity,opacity=a+b*(1-a),edge=base.color.clone().multiplyScalar(a*(1-b));
+      edge.add(waterLine.color.clone().multiplyScalar(b)).multiplyScalar(1/opacity);
+      const m=own(base.clone());m.opacity=opacity;m.vertexColors=true;
+      return {m,plain:[1,1,1,a/opacity],edge:[edge.r/base.color.r,edge.g/base.color.g,edge.b/base.color.b,1]};
+    }
+    const sideFinish=wetFinish(water),capFinish=wetFinish(waterTop),edgeWidth=.032;
+    function liquidSide(){
+      const old=liquidGeo.attributes,count=97,geo=own(new T.BufferGeometry()),ps=[],ns=[],uv=[],rgba=[],idx=[];
+      // All seam x/z, normals and UV endpoints come from the original
+      // actual cylinder, not a second mathematical radius.
+      for(let row=0;row<3;row++)for(let i=0;i<count;i++){
+        const k=(row===2?count:0)+i;
+        ps.push(old.position.getX(k),row===0?.5:-.5,old.position.getZ(k));
+        ns.push(old.normal.getX(k),old.normal.getY(k),old.normal.getZ(k));
+        uv.push(old.uv.getX(k),row===0?1:0);
+        rgba.push(...(row===0?sideFinish.edge:sideFinish.plain));
+        if(row<2&&i<count-1){const a=row*count+i,b=a+count;idx.push(a,b,a+1,b,b+1,a+1);}
+      }
+      geo.setAttribute('position',new T.Float32BufferAttribute(ps,3));geo.setAttribute('normal',new T.Float32BufferAttribute(ns,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(rgba,4));geo.setIndex(idx);
+      // Bounds are immutable: the intermediate finishing seam always
+      // remains between the original exact end rings.
+      geo.computeBoundingBox();geo.computeBoundingSphere();
+      const p=geo.attributes.position,t=geo.attributes.uv;
+      return {geo,fill(h){
+        // Do not paint an entire almost-empty sample as a raised edge.
+        const f=Math.min(.5,edgeWidth/h),y=.5-f;
+        for(let i=count;i<2*count;i++){p.setY(i,y);t.setY(i,1-f);}
+        p.needsUpdate=t.needsUpdate=true;
+      }};
+    }
+    function liquidSurface(){
+      const old=liquidCap.attributes,geo=own(new T.BufferGeometry()),count=97,
+        ps=[0,0,0],ns=[0,0,1],uv=[.5,.5],rgba=[...capFinish.plain],idx=[];
+      for(let row=0;row<2;row++)for(let i=0;i<count;i++){
+        const f=row?1:(R-edgeWidth)/R,k=i+1,x=old.position.getX(k)*f,y=old.position.getY(k)*f;
+        ps.push(x,y,0);ns.push(0,0,1);uv.push((x/R+1)*.5,(y/R+1)*.5);
+        rgba.push(...(row?capFinish.edge:capFinish.plain));
+        if(i<count-1){
+          const a=1+i,b=a+count;
+          if(!row)idx.push(0,a,a+1);else idx.push(a,b,a+1,b,b+1,a+1);
+        }
+      }
+      geo.setAttribute('position',new T.Float32BufferAttribute(ps,3));geo.setAttribute('normal',new T.Float32BufferAttribute(ns,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(rgba,4));geo.setIndex(idx);
+      return geo;
+    }
+    const liquidTopGeo=liquidSurface();
     function block(p,w,h,d,m,x,y,z){const n=mesh(p,cube,m,x,y,z);n.scale.set(w,h,d);return n;}
     function footPad(p,w,d,m,x,top,z,parentY=0){
       // Preserve the original top mating face and footprint; add material
@@ -429,9 +483,10 @@
     // The interchangeable equal-diameter plug and ideal pore are NOT another mineral
     // sample or a hole punched into the working filter paper. The two share
     // one linear enlargement; the exact solver decides the equality case.
-    let gaugePlate=null;const gaugeRear=[],inspectionEnvelope=[];
+    const gaugeStand=group(fixtures.getObjectByName('funnel-rack'),'calibrated-gauge-assembly'),
+      gaugeFaces=[],inspectionEnvelope=[];
     const poreComparator=(()=>{
-      const stand=group(fixtures.getObjectByName('funnel-rack'),'calibrated-gauge-assembly'),tilt=.68,outer=.83,faceY=.079,ref=.57,segments=72,
+      const stand=gaugeStand,tilt=.68,outer=.83,faceY=.079,ref=.57,segments=72,
         rack=group(stand,'ideal-pore-comparator',0,4.12,1.49);
       rack.rotation.x=tilt;
       sleeve(stand,'pore-comparator-pole-clamp',.143,.205,.13,dark,4.60);
@@ -463,24 +518,38 @@
       const stop=rod(plunger,.097,.102,bronze,0,1.555,0);stop.name='diameter-plug-thumb-stop';
       // The on-instrument inscription identifies the analogy even when
       // someone photographs the instrument without the rest of the page.
-      sleeve(stand,'comparative-plate-clamp',.143,.224,.10,dark,3.00);
-      const labelBase=block(stand,1.92,.56,.080,dark,0,3.00,.223);
+      // Lower the whole collar below the projected rim and turn it on the
+      // post so the receiver clears its left edge in the opening view.
+      // A taller face gives a larger physical target. Its reference length
+      // stays at 2 * ref; match the artwork's aspect to the new enamel.
+      const plate=group(stand,'pore-comparator-plate-mount',0,2.22,0),plateH=.72;
+      plate.rotation.y=PI/10;
+      sleeve(plate,'comparative-plate-clamp',.143,.224,.10,dark);
+      const labelBase=block(plate,1.92,plateH+.04,.080,dark,0,0,.223);
       labelBase.name='pore-comparator-tally-plate';
-      const legends=texture(384,112),label=face(stand,1.84,.52,flat(0xffffff,{map:legends}),0,3.00,.264);
+      const legends=texture(384,150),label=face(plate,1.84,plateH,flat(0xffffff,{map:legends}),0,0,.264);
       label.name='pore-comparator-etched-key';
-      gaugePlate=label;
+      gaugeFaces.push(label);
       // Two real rear inscriptions on the existing metal plate, leaving
       // the original centre clamp and upright completely exposed.
       const rearInk=[texture(224,160),texture(224,160)];
+      for(const map of [legends,...rearInk]){
+        map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;
+      }
       for(const [i,x] of [.60,-.60].entries()){
-        const mark=face(stand,.618,.490,flat(0xffffff,{map:rearInk[i]}),x,3.00,.182);
+        const mark=face(plate,.618,.490,flat(0xffffff,{map:rearInk[i]}),x,0,.182);
         mark.rotation.y=PI;mark.name=i?'pore-comparator-rear-diameters':'pore-comparator-rear-result';
-        gaugeRear.push(mark);
+        gaugeFaces.push(mark);
       }
       // Frozen measuring volume includes both mechanical stops and the nameplate.
       // Frame the same actual rack at every batch, never its current cylinder size.
-      for(const [node,X,Y,Z] of [[rack,[-.95,.98],[-.70,1.71],[-.85,.85]],
-        [stand,[-.98,.98],[2.68,3.32],[.17,.32]]]){
+      // Above the guide only the narrow stem and thumb stop can travel.
+      // Include the upright collars and connecting arm in oblique views.
+      for(const [node,X,Y,Z] of [[rack,[-.95,.98],[-.70,.88],[-.85,.85]],
+        [rack,[-.11,.11],[.86,1.71],[-.11,.11]],
+        [stand,[-.23,.23],[plate.position.y-.11,4.74],[-.23,.23]],
+        [stand,[-.07,.07],[4.53,4.68],[.18,.90]],
+        [plate,[-.98,.98],[-plateH/2-.06,plateH/2+.06],[.17,.32]]]){
         for(const x of X)for(const y of Y)for(const z of Z)
           inspectionEnvelope.push(node.localToWorld(new T.Vector3(x,y,z)));
       }
@@ -523,18 +592,18 @@
         }
         linerPosition.needsUpdate=true;
         const c=legends.image.getContext('2d');
-        c.fillStyle='#25463f';c.fillRect(0,0,384,112);
+        c.fillStyle='#25463f';c.fillRect(0,0,384,150);
         const heading=chosen?sample.id.toUpperCase()+' 批 · '+({smaller:'小于孔，通过',equal:'等孔径，截留',larger:'大于孔，截留'})[sample.relation]:'A 批等径量规';
-        text(c,heading,192,20,31,'#fff8dc',366);
-        text(c,'粒 '+labelVal(grainText)+'  /  孔 '+labelVal(poreText)+' mm',192,58,28,'#f5df9b',368,digit);
+        text(c,heading,192,26,37,'#fff8dc',366);
+        text(c,'粒 '+labelVal(grainText)+'  /  孔 '+labelVal(poreText)+' mm',192,76,34,'#f5df9b',368,digit);
         // Tick separation is a real 2*ref on the 1.84-unit nameplate.
         // Its number follows magnification; different pairs must not be
         // mistaken for absolute sizes at a fixed microscope setting.
         const half=384*ref/1.84,left=192-half,right=192+half;
-        c.fillStyle='#d4e8d4';c.fillRect(left,93,192-53-left,2);
-        c.fillRect(192+53,93,right-192-53,2);
-        for(const x of [left,right])c.fillRect(x-1,85,2,17);
-        text(c,labelVal(String(limit))+' mm',192,94,21,'#d4e8d4',100,digit);
+        c.fillStyle='#d4e8d4';c.fillRect(left,124,192-53-left,3);
+        c.fillRect(192+53,124,right-192-53,3);
+        for(const x of [left,right])c.fillRect(x-1,114,2,23);
+        text(c,labelVal(String(limit))+' mm',192,125,25,'#d4e8d4',100,digit);
         legends.needsUpdate=true;
         const [relationInk,diameterInk]=rearInk.map(t=>t.image.getContext('2d'));
         for(const k of [relationInk,diameterInk]){k.fillStyle='#25463f';k.fillRect(0,0,224,160);}
@@ -642,10 +711,9 @@
         contents=group(g,'visible-minerals-'+id);
       const glassN=mesh(shells,beaker,beakerGlaze);glassN.name='beaker-wall-'+id;glassN.renderOrder=10;
       const base=mesh(shells,bottom,clearBase);base.name='clear-bottom-'+id;base.renderOrder=8;
-      const v=mesh(waterGroup,liquidGeo,water);v.name='liquid-volume-'+id;v.renderOrder=4;
-      const top=mesh(waterGroup,liquidCap,waterTop);top.rotation.x=-HALF;top.name='water-plane-'+id;top.renderOrder=5;
+      const side=liquidSide(),v=mesh(waterGroup,side.geo,sideFinish.m);v.name='liquid-volume-'+id;v.renderOrder=4;
+      const top=mesh(waterGroup,liquidTopGeo,capFinish.m);top.rotation.x=-HALF;top.name='water-plane-'+id;top.renderOrder=5;
       const bottomWater=mesh(waterGroup,liquidCap,water,0,Z,0);bottomWater.rotation.x=-HALF;bottomWater.renderOrder=4;
-      const line=ring(waterGroup,R,.016,waterLine,0,Z,0);line.name='liquid-meniscus-'+id;line.renderOrder=6;
       for(const [side,geo] of [['front',scaleFront],['back',scaleBack]]){
         const ink=mesh(shells,geo,scaleMat);ink.name='model-liquid-scale-'+id+'-'+side;ink.renderOrder=12;
       }
@@ -692,7 +760,7 @@
         if(g1!==oldMass){
           oldMass=g1;
           waterGroup.visible=h>0;v.position.y=Z+h*.5;v.scale.y=h;
-          top.position.y=y;const k=Math.min(1,h/.032);line.scale.z=k;line.position.y=y-.016*k;
+          top.position.y=y;if(h>0)side.fill(h);
           waterGroup.userData={waterG:q.water,dissolvedSaltG:q.salt,liquidMassG:g1,height:y,
             wholeVessel:false,relativeMassScaleG:CAP,volumeIsNotMeasured:true};
         }else{
@@ -712,6 +780,11 @@
       return {g,apply};
     }
     const upstream=beakerAssembly('feed',S,SOURCE_Y,'feed'),downstream=beakerAssembly('filtrate',F,0,'filtrate');
+    // Keep authored receiver identities, not a same-named later substitute.
+    const receiverTargets=new Map(['beaker-wall-filtrate','liquid-volume-filtrate'].map(name=>{
+      const node=downstream.g.getObjectByName(name);
+      return [node,{geometry:node.geometry,material:node.material,parent:node.parent}];
+    }));
     // A short pull on the receiver's actual metal carrier exposes the same
     // sample beside the filter. Both ends stay on the benchtop. Only its
     // existing beaker/feet/liquid/grains group travels, never the residue.
@@ -893,8 +966,13 @@
     // A rounded mushroom cap is part of the original moving plunger, not an
     // invisible hit rectangle in front of the fixed pump or the glass.
     const actuatorInk=enamel('#528d80',.14),capSection=[
-      [0,-.046],[.165,-.046],[.216,-.039],[.256,-.023],[.270,-.005],
-      [.270,.039],[.264,.055],[.243,.068],[.207,.073],[0,.073]
+      // Keep the actual outside radius and rod centre. The deeper moulded
+      // button has a broad side for a teacher looking across the bench;
+      // its old cap silhouette is contained, not an added picking zone.
+      // At full depression the rounded foot remains above the fixed pump,
+      // and at rest the top remains within the original overview envelope.
+      [0,-.100],[.165,-.100],[.216,-.091],[.250,-.075],[.265,-.055],[.270,-.040],
+      [.270,.065],[.264,.081],[.243,.094],[.207,.104],[0,.104]
     ],head=mesh(pumpActuator,spun(capSection),actuatorInk,0,.166,0);
     head.name='transfer-pump-head';
     for(const x of [-.29,.29])block(pump,.11,.12,.19,dark,x,-.275,-.13);
@@ -940,6 +1018,48 @@
     jetGeometry.setAttribute('uv',new T.Float32BufferAttribute(jet.uv,2));
     const falling=mesh(wetLine,jetGeometry,waterInk);
     falling.name='continuous-feed-to-filter-paper';falling.renderOrder=13;
+    // Paper wetting is an observable surface cue, not a new liquid stock.
+    // The old paper never changed appearance even with the real inlet
+    // touching it. Re-use the original lathed fibre surface on BOTH faces.
+    // The UV of a lathe is angle / turn and profile-row / (rows-1); evaluate
+    // that actual authored circumferential geometry instead of sticking a
+    // plane or a billboard into the funnel. Use one static damp footprint
+    // centred on the very same jet termination. Its extent is illustrative,
+    // not a measurement of absorption, capillary rate or saturation.
+    let dampFiber=null;
+    function presentDampPaper(wet){
+      if(wet&&!dampFiber){
+        const source=paperFiber.image;
+        dampFiber=texture(source.width,source.height,(c,w,h)=>{
+          const rgba=source.getContext('2d').getImageData(0,0,w,h),data=rgba.data,
+            hitX=nozzleX-F,hitZ=nozzleZ,
+            contact=jetRadius+.026,edge=contact+.46,rows=paperProfile.length-1;
+          // Precompute longitude once per column; retain the original fibre
+          // details, alpha and paper profile, with no extra draw call.
+          const sin=[],cos=[];
+          for(let x=0;x<w;x++){const az=TAU*(x+.5)/w;sin.push(Math.sin(az));cos.push(Math.cos(az));}
+          for(let y=0;y<h;y++){
+            const row=rows*(1-(y+.5)/h),lo=Math.floor(row),f=row-lo,
+              radius=paperProfile[lo][0]*(1-f)+paperProfile[Math.min(rows,lo+1)][0]*f;
+            for(let x=0;x<w;x++){
+              const d=Math.hypot(radius*sin[x]-hitX,radius*cos[x]-hitZ),
+                t=clamp((d-contact)/(edge-contact),0,1),
+                factor=1-.22*(1-t*t*(3-2*t)),i=(y*w+x)*4;
+              if(t===1)continue;
+              data[i]=Math.round(data[i]*factor);
+              data[i+1]=Math.round(data[i+1]*factor);
+              data[i+2]=Math.round(data[i+2]*factor);
+            }
+          }
+          c.putImageData(rgba,0,0);
+        });
+      }
+      // Both maps have the identical format and filtering. The original
+      // material always has a diffuse map; no shader variant or additional
+      // transparent layer, hit area or rendering-authorization path.
+      filterPaper.map=wet?dampFiber:paperFiber;
+    }
+
 
     // Connect the observed paper and the actual open outlet on the inside
     // of the stem. This wet path is a direction cue, not another mass stock.
@@ -1016,7 +1136,7 @@
           l=Math.min(l,u);r=Math.max(r,u);b=Math.min(b,v);t=Math.max(t,v);
         }
       }
-      const inspect=gaugePlate.parent.visible&&['a','b','c'].includes(o.compareBatch);
+      const inspect=gaugeStand.visible&&['a','b','c'].includes(o.compareBatch);
       if(inspect){
         for(const p of inspectionEnvelope){
           const u=m[0]*p.x+m[4]*p.y+m[8]*p.z+m[12],v=m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13];
@@ -1123,6 +1243,48 @@
     doc?.addEventListener?.('visibilitychange',onHidden);
     root.addEventListener?.('pagehide',onPageHide);root.addEventListener?.('pageshow',onPageShow);
     canvas.addEventListener?.('webglcontextlost',onLoss);canvas.addEventListener?.('webglcontextrestored',onRestore);
+    // Only the already-extracted receiver needs this extra witness for a
+    // same-progress comparison. This neither changes ordinary rendering nor
+    // grants a record or a new physical pick.
+    function drawReceiverWitness(gl,frame){
+      const key='renderBufferDirect',direct=renderer[key],own=Object.getOwnPropertyDescriptor(renderer,key),seen=new Set();
+      if(receiverTargets.size!==2||typeof direct!=='function'||!Number.isSafeInteger(frame)||
+         own&&(!own.configurable||!('value' in own))){renderer.render(scene,cam);return false;}
+      let restored=false;
+      function observe(eye,world,geometry,material,node,group){
+        const target=receiverTargets.get(node);
+        if(!target||this!==renderer||world!==scene||eye!==cam)return direct.apply(this,arguments);
+        const draw=renderer.info?.render,stamp=draw?.frame,
+          count=geometry?.index?.count??geometry?.attributes?.position?.count??0,
+          start=Math.max(0,geometry?.drawRange?.start??0,group?.start??0),
+          end=Math.min(count,(geometry?.drawRange?.start??0)+(geometry?.drawRange?.count??0),group?group.start+group.count:count),
+          expected=Math.floor(Math.max(0,end-start)/3),
+          matched=node.parent===target.parent&&target.parent.parent===downstream.g&&
+            geometry===target.geometry&&geometry===node.geometry&&material===target.material&&material===node.material&&
+            material.visible!==false&&material.colorWrite!==false&&
+            stamp===frame+1&&Number.isSafeInteger(draw.calls)&&Number.isSafeInteger(draw.triangles)&&expected>0&&
+            renderer.getContext?.()===gl&&renderer.getRenderTarget?.()===null,
+          a=draw?.calls,b=draw?.triangles;
+        const value=direct.apply(this,arguments);
+        if(matched&&draw===renderer.info?.render&&draw.frame===stamp&&draw.calls>a&&draw.triangles>=b+expected&&
+           renderer.getContext?.()===gl&&renderer.getRenderTarget?.()===null)seen.add(node);
+        return value;
+      }
+      try{Object.defineProperty(renderer,key,own?{...own,value:observe}:{value:observe,writable:true,configurable:true});}
+      catch(_){renderer.render(scene,cam);return false;}
+      try{renderer.render(scene,cam);}
+      finally{
+        if(Object.getOwnPropertyDescriptor(renderer,key)?.value===observe){
+          try{if(own)Object.defineProperty(renderer,key,own);else delete renderer[key];restored=renderer[key]===direct;}catch(_){}
+        }
+      }
+      return restored&&seen.size===receiverTargets.size;
+    }
+    function receiverPresented(q,camera,view){
+      const r=receipt;
+      return !!r&&r.q===q&&r.sourceCamera===camera&&r.sourceView===view&&r.receiverDrawn===true&&
+        downstream.g.position.z===drawerTravel&&presented();
+    }
     function render(o={}){
       retire();
       const q=o.solution??o.snapshot;
@@ -1149,17 +1311,24 @@
       liftFeed(o.showTransfer===true&&q.status!=='complete'&&q.feed.containsLiquid,
         q.feed.water+q.feed.salt,p0);
       drain.visible=active;
+      // Follow the displayed snapshot, not wall time or camera motion.
+      // Seeking to zero/reset withdraws the cue; stopped positive-progress
+      // samples retain it. At a running initial zero the visible feed jet
+      // already contacts the paper and is itself the wetting cue.
+      presentDampPaper(wetLine.visible||q.filtrate.containsLiquid);
       const phase=placeDrip(active,p0,level(q.filtrate.water+q.filtrate.salt));
       drip.userData={illustrationOnly:true,notAFlowRate:true,active,positionBasedOnProgress:p0,phase};
       scene.userData={progress:p0,solidShownOnly:show,hasDissolvedSaltParticles:false,clarityIsNotPurity:true,
         noCloggingSimulation:true,noFlowRateSimulation:true,relativeLiquidCapacityG:CAP};
       fit(o);
       const before=renderer.info?.render?.frame;
-      renderer.render(scene,cam);
+      const receiverDrawn=downstream.g.position.z===drawerTravel&&q.filtrate.containsLiquid?
+        drawReceiverWitness(gl,before):(renderer.render(scene,cam),false);
       const frame=renderer.info?.render?.frame;
       if(!Number.isSafeInteger(before)||!Number.isSafeInteger(frame)||frame<=before||
          !(renderer.info?.render?.triangles>0)||renderer.getContext?.()!==gl||surface(gl)!==surfaceKey)return;
-      receipt={gl,surface:surfaceKey,frame,world:cam.matrixWorld.clone(),lens:cam.projectionMatrix.clone()};
+      receipt={gl,surface:surfaceKey,frame,world:cam.matrixWorld.clone(),lens:cam.projectionMatrix.clone(),
+        q,sourceCamera:o.camera,sourceView:o.view,receiverDrawn};
       // Relay the existing trace qualification only when it moved out of
       // the scene, and only after the same apparatus submitted the trace.
       if(!ledger.visible&&(feedTrace||filterTrace.visible||filtrateTrace))
@@ -1197,7 +1366,7 @@
       saved.forEach(a=>a.dispose());saved.clear();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=original??'';
     }
-    return Object.freeze({render,destroy,hitGauge:(x,y)=>gaugePlate.parent.visible&&(hitPart(x,y,gaugePlate)||gaugeRear.some(part=>hitPart(x,y,part))),hitPump:(x,y)=>hitPart(x,y,head),hitReceiver:(x,y)=>hitPart(x,y,grip)});
+    return Object.freeze({render,destroy,receiverPresented,hitGauge:(x,y)=>gaugeStand.visible&&gaugeFaces.some(part=>hitPart(x,y,part)),hitPump:(x,y)=>hitPart(x,y,head),hitReceiver:(x,y)=>hitPart(x,y,grip)});
   }
   return Object.freeze({create,defaults,level,waterBase:Z,waterCapacity:CAP,particleCount:pebbleCount,particleUnitG:UNIT});
 });

@@ -105,7 +105,7 @@ function controls(parent,onAction){
   motion.setAttribute('aria-pressed',String(s.motion));
   if(s.probe){const v=q.readings.loadVoltage;probeValue.textContent=q.conducting&&Number.isFinite(v)?(s.probe==='cu'?'+':'−')+Math.abs(v).toFixed(3)+' V':'未取得读数';}
   const off=q.status==='wire-open'?'外导线断开 · 无持续电流':q.status==='bridge-open'?'盐桥移出 · 无持续电流':'两路均断 · 无持续电流';
-  statusBase=s.error|| (s.dirty?'草稿未应用，通路已锁定。':q.conducting?'方向：电子 Zn→Cu · 电流 Cu→Zn · 阴离子→Zn · 阳离子→Cu · '+Number(q.steady.loadPower.toPrecision(5))+'\u00a0W':off);
+  statusBase=s.error|| (s.dirty?'草稿未应用，通路已锁定。':q.conducting?'外线：电子 Zn→Cu、约定电流 Cu→Zn；盐桥：阴离子→Zn、阳离子→Cu · '+Number(q.steady.loadPower.toPrecision(5))+'\u00a0W':off);
   for(const k of fields)if(inputs[k].value!==s.values[k])inputs[k].value=s.values[k];
   locks();
  }

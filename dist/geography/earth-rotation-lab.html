@@ -33,7 +33,7 @@
 <span>经度 °</span><input id="er-a-lon" type="text" inputmode="decimal" aria-label="甲经度，度" value="0"><input id="er-b-lon" type="text" inputmode="decimal" aria-label="乙经度，度" value="90">
 <span>纬度 °</span><input id="er-a-lat" type="text" inputmode="decimal" aria-label="甲纬度，度" value="0"><input id="er-b-lat" type="text" inputmode="decimal" aria-label="乙纬度，度" value="0">
 </div><p class="hint">东经、北纬为正。经度 −180° 至 180°，纬度 −60° 至 60°。</p>
-<div class="buttons"><button type="submit" id="er-apply">应用地点</button><button type="button" id="er-reset">恢复示例</button></div><p id="er-error" class="error" role="alert" hidden></p>
+<div class="buttons"><button type="submit" id="er-apply">应用地点</button><button type="button" id="er-swap" disabled title="在相同参考时刻交换已应用的甲乙地点">交换甲乙</button><button type="button" id="er-reset">恢复示例</button></div><p id="er-error" class="error" role="alert" hidden></p>
 </form>
 <form id="er-clock-form" novalidate autocomplete="off">
 <div class="time-in"><label for="er-time-input">跳到参考时刻</label><input id="er-time-input" type="text" inputmode="decimal" placeholder="小时 0–24" aria-describedby="er-clock-error"><button id="er-seek" type="submit">跳转</button></div><p id="er-clock-error" class="error" role="alert" hidden></p>

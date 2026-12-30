@@ -9,7 +9,7 @@ const baseCamera={azimuth:344,elevation:23,zoom:1,allowCrop:false};
 let solution=C.solve(),basis=C.series(),view='orbit',camera={...baseCamera},mode='product',prediction=null,checked=false,conversionPercent=50;
 let stage=S.create(canvas),orbit=null,clock=null,seekSnapshot=null,editingTime=false,thermalTap=null,presentedRunning=false;
 let retainedStage=null,webglEpoch=0,restoreRequested=false,evidenceReceipt=null,fineSymbols=false;
-let pageActive=true,flatReceipt=null;
+let pageActive=true,flatReceipt=null,scrollObservationFrame=0,scrollTicket=null;
 const displayDensity=()=>fineSymbols?S.fineDensity(solution):20;
 if(!stage)view='front';
 const notebook=E.create();
@@ -66,7 +66,15 @@ const params=()=>Object.fromEntries(Object.entries(fields).map(([group,items])=>
 function sameConfig(a,b){
   return ['alpha','beta'].every(k=>Object.keys(a[k]).every(f=>a[k][f]===b[k][f]));
 }
-let draftKey=null,canonicalDraft=null;
+let draftKey=null,canonicalDraft=null,resetPress=null;
+function resetMode(d){return d?'discard':'example';}
+function syncResetAction(d){
+  const button=$('reset'),action=resetMode(d),caption=d?'撤回修改':'恢复示例';
+  if(button.dataset.resetAction!==action){
+    button.dataset.resetAction=action;button.textContent=caption;
+    button.setAttribute('aria-label',d?'撤回未应用的修改，保留当前反应条件和时刻':caption);
+  }
+}
 function dirty(){
   const raw=params(),active=solution.paramsExact;
   if(sameConfig(raw,active))return false;
@@ -77,6 +85,11 @@ function dirty(){
   return !canonicalDraft||!sameConfig(canonicalDraft,active);
 }
 function currentConfig(){return {alpha:solution.paramsExact.alpha,beta:solution.paramsExact.beta};}
+function conditionCue(){
+  const {alpha,beta}=currentConfig(),different=[['a0','初始A','A₀'],['b0','初始B','B₀'],['temperature','温度','温度']]
+    .filter(([key])=>alpha[key]!==beta[key]);
+  return different.length===0?'两组条件相同。':different.length===1?'仅'+different[0][1]+'不同。':different.map(row=>row[2]).join('、')+'不同，勿单独归因。';
+}
 function syncControls(){
   for(const [group,map] of Object.entries(fields))for(const [key,field] of Object.entries(map))field.value=solution.paramsExact[group][key];
 }
@@ -120,7 +133,7 @@ function pairedNumber(a,b,different=a!==b){
   return {alpha:brief(a,values.alpha),beta:brief(b,values.beta),unresolved:true,detail:false};
 }
 function pairText(shown,approx,pair){
-  if(!pair.detail&&!pair.unresolved)return (approx?'≈ ':'')+shown;
+  if(!pair.detail&&!pair.unresolved)return (approx?'≈ ':'')+'<span class="rr-reading-numeral">'+shown+'</span>';
   const [m,e]=shown.split('e');
   return '<span class="rr-pair-mantissa">'+(approx?'≈ ':'')+m+'</span>'+
     (e===undefined?'':'<wbr><span class="rr-pair-exponent">e'+e+'</span>');
@@ -154,9 +167,10 @@ function liveReadings(){
   const names=groups.map(([id,g])=>{
     const shown=(temps.unresolved?'≈ ':'')+temps[id],paired=temps.detail||temps.unresolved;
     return '<th scope="col">'+(id==='alpha'?'甲组':'乙组')+' <small'+
-      (paired?' data-pair-temperature="true" title="'+exact[id].temperature+' °C'+
-        (temps.unresolved?'；两组输入不同，当前显示经舍入':'')+'"':'')+'>'+
-      (paired?'<span class="rr-pair-mantissa">'+shown+'</span><wbr> <span class="rr-pair-mantissa">°C</span>':shown+' °C')+'</small></th>';
+      (paired?' data-pair-temperature="true"':'')+' title="'+exact[id].temperature+' °C'+
+      (temps.unresolved?'；两组输入不同，当前显示经舍入':'')+'">'+
+      (paired?'<span class="rr-pair-mantissa">'+shown+'</span><wbr> <span class="rr-pair-mantissa">°C</span>':
+        '<span class="rr-reading-numeral">'+shown+'</span><wbr> <span class="rr-reading-numeral">°C</span>')+'</small></th>';
   }).join('');
   $('readings').innerHTML='<table aria-label="同一时刻的产物浓度与瞬时速率"><thead><tr><th scope="col">A + B → P</th>'+names+'</tr></thead><tbody>'+
     row('产物 P','p','mol/L')+row('瞬时速率','rate','mol/(L·s)')+row('初始速率','initialRate','mol/(L·s)')+
@@ -202,7 +216,7 @@ function observationPresented(){
   return !!(flatReceipt&&flatReceipt.solution===solution&&flatReceipt.showParticles===$('particles').checked&&
     flatReceipt.fineSymbols===fineSymbols);
 }
-function syncSave(){ $('save').disabled=dirty()||!observationPresented(); }
+function syncSave(){ $('save').disabled=dirty()||!observationPresented()||!stageVisibleForRecord(); }
 function retireObservation(){
   flatReceipt=null;stage?.retirePresentation?.();retainedStage?.retirePresentation?.();syncSave();
 }
@@ -253,6 +267,13 @@ function scaleNote(){
   button.setAttribute('aria-pressed',String(fineSymbols));
 }
 function scene(previous){
+  // An intervening ordinary draw owns the current observation. A queued
+  // scroll refresh must not outlive it, even if the same view was selected.
+  retireScrollObservation();
+  // A normal scene render and a live temperature-thumb preview cannot own
+  // the same picture. An independent control (e.g. particles) supersedes
+  // the contact; close its physical preview BEFORE drawing/attesting q.
+  if(thermalTap)cancelThermal();
   scaleNote();
   const is3D=!!stage,angle=x=>((Math.round(x)%360)+360)%360;
   $('orbit').disabled=$('front').disabled=!is3D;
@@ -281,6 +302,17 @@ const transportSamples=new WeakSet();
 let shownTarget=null,shownTargetExact=null;
 const exactTime=()=>solution.paramsExact.t;
 const atEnd=()=>exactTime()==='120';
+function timeGrid(){
+  const [whole,fraction='']=exactTime().split('.');
+  return {tick:Number(whole)*100+Number(fraction.slice(0,2).padEnd(2,'0')),
+    aligned:!/[1-9]/.test(fraction.slice(2))};
+}
+function syncTimeRange(){
+  // The native .01 s grid must not occupy a genuine endpoint before
+  // the exact classroom time reaches it. Never round the actual sample.
+  const raw=exactTime();
+  $('time').value=String(raw==='0'?0:raw==='120'?120:Math.max(.01,Math.min(119.99,solution.t)));
+}
 function timeDisplay(){
   const t=solution.t;
   if(t>0&&t<.01)return number(t);
@@ -290,8 +322,13 @@ function timeDisplay(){
 function syncTarget(){
   if(editingTime)return;
   const raw=exactTime(),t=solution.t;
+  // Compact only clock-derived editor text; the exact model and title
+  // are retained even when a teacher repositions without editing.
+  const sampled=transportSamples.has(solution);
   const rounded=String(Number(t.toFixed(5)));
-  shownTarget=transportSamples.has(solution)&&t>=.00001&&t<120&&rounded!=='120'?rounded:raw;
+  shownTarget=sampled&&t>0&&t<120
+    ?t<.00001?t.toExponential(4):rounded==='120'?'119.99999':rounded
+    :raw;
   shownTargetExact=raw;
   $('time-value').value=shownTarget;$('time-value').title=raw+' s';
 }
@@ -309,12 +346,16 @@ function draw(previous){
   if(evidenceReceipt!==null&&evidenceReceipt!==receiptKey())showEvidenceReceipt('');
   liveReadings();
   const d=dirty(), clockState=clock?.getState()??{running:false}, records=notebook.getRecords(solution), saveCount=records.length;
+  syncResetAction(d);
   const shown=timeDisplay(),out=$('time-now');
   out.textContent=shown+' s';out.title=exactTime()+' s';out.dataset.exactTime=exactTime();
-  $('time').value=String(solution.t);
-  $('time').setAttribute('aria-valuetext',shown+' 秒');
+  syncTimeRange();
+  $('time').setAttribute('aria-valuetext',(timeGrid().aligned||transportSamples.has(solution)?shown:exactTime())+' 秒');
   syncTarget();
-  if(!d&&solution.t>0&&$('input-status').textContent)$('input-status').textContent='';
+  const inputStatus=$('input-status');
+  if(!d&&(solution.t>0||!inputStatus.textContent)){
+    const cue=conditionCue();if(inputStatus.textContent!==cue)inputStatus.textContent=cue;
+  }
   for(const id of ['run','step','t0','time','seek','time-value'])$(id).disabled=d;
   $('step').disabled=d||atEnd();
   presentedRunning=clockState.running;
@@ -359,10 +400,11 @@ function changeDraft(){
   // Do not read the live wall clock here: getState()/pause() can complete an
   // unseen end frame and repaint both chambers under the old configuration.
   const changed=dirty();
+  syncResetAction(changed);
   if(changed)clock.suspend();
   clearProblem();
   if(changed)clearPrediction();
-  $('input-status').textContent=changed?'先应用新参数。下方仍显示上一次的反应。':'输入与当前反应一致。';
+  $('input-status').textContent=changed?'先应用新参数。下方仍显示上一次的反应。':'条件未改。'+conditionCue();
   draw();
 }
 for(const map of Object.values(fields))for(const n of Object.values(map))n.addEventListener('input',changeDraft);
@@ -377,10 +419,34 @@ function applyConditions(){
     draw();return;
   }
   pauseTransport();cancelTimeDraft();solution=next;basis=C.series(desired);syncControls();clearPrediction();clock.reset();
-  $('input-status').textContent='已应用，两组回到 0 秒。';draw();
+  $('input-status').textContent='已归零。'+conditionCue();draw();
 }
 $('form').addEventListener('submit',event=>{event.preventDefault();applyConditions();});
-$('reset').addEventListener('click',()=>{
+$('reset').addEventListener('pointerdown',e=>{
+  resetPress={action:$('reset').dataset.resetAction,key:JSON.stringify(currentConfig()),id:e.pointerId,
+    valid:e.isPrimary!==false&&e.button===0};
+});
+$('reset').addEventListener('pointercancel',e=>{
+  if(resetPress?.id===e.pointerId)resetPress.valid=false;
+});
+$('reset').addEventListener('click',e=>{
+  const press=resetPress;resetPress=null;
+  if(document.hidden||!pageActive)return;
+  const d=dirty(),action=resetMode(d),control=$('reset');
+  // A stale pointer press may have begun while this same button announced
+  // the other action. Never turn a draft cancellation into a model reset.
+  // Native keyboard/assistive clicks use the currently announced label.
+  if(control.dataset.resetAction!==action){syncResetAction(d);return;}
+  if(press&&(e.detail>0||['mouse','touch','pen'].includes(e.pointerType))&&
+    (!press.valid||press.action!==action||press.key!==JSON.stringify(currentConfig())||
+      Number.isFinite(e.pointerId)&&press.id!==e.pointerId))return;
+  if(d){
+    cancelThermal();clock.suspend();
+    // Do not seek/reset, solve a replacement graph, clear the notebook, or
+    // resume playback. Only discard the unapplied six input strings.
+    syncControls();clearProblem();syncResetAction(false);
+    $('input-status').textContent='已撤回未应用的修改。'+conditionCue();draw();return;
+  }
   cancelThermal();pauseTransport();cancelTimeDraft();solution=C.solve();basis=C.series();clearProblem();syncControls();clearPrediction();clock.reset();
   $('input-status').textContent='已恢复示例；之前手动保存的记录仍在。';draw();
 });
@@ -421,7 +487,21 @@ $('run').addEventListener('click',()=>{
   clock.start();
 });
 $('time').addEventListener('input',e=>{
-  if(!dirty()&&!setTime(e.currentTarget.value))e.currentTarget.value=String(solution.t);
+  if(!dirty()&&!setTime(e.currentTarget.value))syncTimeRange();
+});
+$('time').addEventListener('keydown',e=>{
+  const {tick,aligned}=timeGrid();
+  if(aligned||dirty()||$('time').disabled||e.defaultPrevented||e.isComposing||e.shiftKey||e.ctrlKey||e.altKey||e.metaKey)return;
+  // A rounded thumb is not the actual off-grid starting point. The first
+  // ordinary arrow reaches the adjacent real .01 s stop, not the one beyond it.
+  let stop;
+  if(e.key==='Home')stop=0;
+  else if(e.key==='End')stop=12000;
+  else if(e.key==='ArrowLeft'||e.key==='ArrowDown')stop=tick;
+  else if(e.key==='ArrowRight'||e.key==='ArrowUp')stop=tick+1;
+  else return;
+  e.preventDefault();
+  if(!setTime(String(stop/100)))syncTimeRange();
 });
 function goTime(){
   if(dirty())return;
@@ -442,7 +522,7 @@ $('step').addEventListener('click',()=>{
   // Preserve any valid decimal fraction, even during playback.
   clock.suspend();
   const [whole,tail]=exactTime().split('.'),next=Number(whole)+1;
-  setTime(next>=120?'120':String(next)+(tail?'.'+tail:''));
+  setTime(next>=120?'120':String(next)+(tail?'.'+tail:''),transportSamples.has(solution));
 });
 $('t0').addEventListener('click',()=>{if(!dirty())setTime('0');});
 $('conditions').addEventListener('toggle',()=>{if($('conditions').open)liveReadings();});
@@ -473,7 +553,7 @@ $('fine-symbols').addEventListener('click',()=>{
 $('check').addEventListener('click',()=>{if(!dirty()&&prediction){checked=!checked;draw();}});
 $('save').addEventListener('click',()=>{
   cancelThermal();
-  if(dirty()||!observationReady()||!observationPresented()){syncSave();return;}
+  if(dirty()||!observationReady()||!observationPresented()||!stageVisibleForRecord()){syncSave();return;}
   const r=notebook.record(solution);
   showEvidenceReceipt(r.ok?'已保存两组在这同一时刻的读数。':r.code==='duplicate'?'这个时刻已经保存。':'没有可保存的读数。');draw();
 });
@@ -496,6 +576,9 @@ function cancelThermal(){
   if(!held?.drag)return;
   held.drag.close();
   try{if(canvas.hasPointerCapture?.(held.p))canvas.releasePointerCapture(held.p);}catch(_){}
+  // The close only restores the normal picture if its actual submission
+  // succeeds. Keep the existing record action synchronized to that proof.
+  syncSave();
 }
 function sameThermal(a){
   if(!a||!canSetTemp()||solution!==a.config||camera!==a.camera||view!==a.view)return false;
@@ -505,6 +588,9 @@ canvas.addEventListener('pointerdown',e=>{
   if(thermalTap){cancelThermal();return;}
   if(!plainTemperatureTap(e)||!canStartTemp())return;
   const hit=pickTemperature(e);if(!hit)return;
+  // Physical contact owns its own preview/restore. A prior scroll refresh
+  // may never submit a normal signature over that live preview.
+  retireScrollObservation();
   // Engraved detents take a primary short contact, not a mouse chord.
   // A real copper-slider drag retains its existing continuous transaction.
   if(!hit.drag&&Number.isFinite(e.buttons)&&e.buttons!==1)return;
@@ -552,6 +638,9 @@ function dragSample(a,e){
   }
   a.moved=true;const value=a.drag.sample(e.clientX,e.clientY);
   if(value===null||!a.drag.preview(value)){cancelThermal();return null;}
+  // This is an uncommitted mechanical view, so the original recording
+  // control must not still advertise the previous normal frame.
+  syncSave();
   if(Number.isFinite(e.timeStamp))a.at=e.timeStamp;
   return value;
 }
@@ -592,7 +681,7 @@ canvas.addEventListener('keydown',e=>{
   if(!thermalTap||e.key!=='Escape'||e.defaultPrevented||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
   cancelThermal();orbit?.cancel?.();e.preventDefault();
 });
-function pauseScene(){cancelThermal();clock.suspend();orbit?.cancel();}
+function pauseScene(){retireScrollObservation();if(resetPress)resetPress.valid=false;cancelThermal();clock.suspend();orbit?.cancel();}
 canvas.addEventListener('webglcontextlost',e=>{
   cancelThermal();e.preventDefault();webglEpoch++;
   const focus=parkContext(null);draw();
@@ -628,6 +717,56 @@ const lab=$('lab');
 $('full').addEventListener('click',async()=>{try{await lab.requestFullscreen();$('full-status').textContent='';}catch{$('full-status').textContent='当前窗口无法进入全屏，可用浏览器全屏。';}});
 $('exit').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});});
 document.addEventListener('fullscreenchange',()=>{const active=document.fullscreenElement===lab;$('exit').hidden=!active;(active?$('exit'):$('full')).focus();scene();});
+// Scrolling moves the actual canvas rectangle and the old stage receipt
+// correctly expires. When the pupil can again see the stage, request one
+// ordinary observation draw, rather than re-signing the old frame or making
+// an off-screen record action authoritative. Never auto-seek or start time.
+function retireScrollObservation(){
+  scrollTicket=null;
+  if(scrollObservationFrame){cancelAnimationFrame(scrollObservationFrame);scrollObservationFrame=0;}
+}
+function scrollObservationTicket(){
+  const r=(stage?canvas:fallback).getBoundingClientRect();
+  return {owner:stage,epoch:webglEpoch,sample:solution,camera,view,
+    particles:$('particles').checked,fineSymbols,rect:[r.left,r.top,r.width,r.height]};
+}
+function sameScrollObservation(t){
+  if(!t||thermalTap||!pageActive||document.hidden||dirty()||stage!==t.owner||webglEpoch!==t.epoch||
+    solution!==t.sample||camera!==t.camera||view!==t.view||$('particles').checked!==t.particles||fineSymbols!==t.fineSymbols)return false;
+  const r=(stage?canvas:fallback).getBoundingClientRect();
+  return [r.left,r.top,r.width,r.height].every((v,i)=>v===t.rect[i]);
+}
+function stageVisibleForRecord(){
+  const surface=stage?canvas:fallback,box=surface.getBoundingClientRect(),vv=window.visualViewport;
+  const left=vv?.offsetLeft??0,top=vv?.offsetTop??0,
+    wide=vv?.width??window.innerWidth,high=vv?.height??window.innerHeight;
+  if(surface.hidden||!canPresent()||![left,top,wide,high,box.width,box.height].every(Number.isFinite)||
+     wide<=0||high<=0)return false;
+  const width=Math.max(0,Math.min(box.right,left+wide)-Math.max(box.left,left)),
+    height=Math.max(0,Math.min(box.bottom,top+high)-Math.max(box.top,top));
+  // This is a visibility prerequisite, never a replacement for proof of a
+  // real current stage frame. At least half the observation must be visible.
+  return width*height>=box.width*box.height*.5;
+}
+function onStageScroll(){
+  if(!pageActive||document.hidden){retireScrollObservation();return;}
+  const stillPresented=observationPresented();
+  syncSave();
+  const visible=stageVisibleForRecord();
+  if(!stillPresented||!visible)cancelThermal();
+  if(stillPresented||dirty()||!visible||thermalTap){retireScrollObservation();return;}
+  // Coalesce a scroll burst onto the newest exact viewport and immutable
+  // sample. A later draw, physical contact or page pause retires this lease.
+  scrollTicket=scrollObservationTicket();
+  if(scrollObservationFrame)return;
+  scrollObservationFrame=requestAnimationFrame(()=>{
+    scrollObservationFrame=0;const ticket=scrollTicket;scrollTicket=null;
+    if(sameScrollObservation(ticket)&&stageVisibleForRecord()&&!observationPresented())scene();
+  });
+}
+window.addEventListener('scroll',onStageScroll,{capture:true,passive:true});
+window.visualViewport?.addEventListener?.('scroll',onStageScroll,{passive:true});
+window.visualViewport?.addEventListener?.('resize',onStageScroll,{passive:true});
 function reflow(){cancelThermal();if(!restoreIfReady()&&!scene())pauseScene();}
 if(typeof ResizeObserver==='function'){
   const size=new ResizeObserver(reflow);

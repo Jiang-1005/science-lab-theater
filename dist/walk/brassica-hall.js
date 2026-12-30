@@ -116,7 +116,9 @@
   body(pistil,stigma,'single shallowly lobed stigma',0,.150,0,.014,.0084,.0124);
   for(const s of [-1,1])body(pistil,stigma,'stigma lobe',s*.0055,.153,0,.0090,.0067,.0093);
   const cluster=groupAt(root,'four removable petals',0,0,0);
-  const rack=box(root,felt,'detached petal support pads',0,top+.005,.183,.833,.010,.215);
+  // The four claw seats end at z=.255. Stop the felt just beyond them,
+  // before the original flush nameplate starts at z=.258.
+  const rack=box(root,felt,'detached petal support pads',0,top+.005,.1665,.833,.010,.182);
   // Each removable claw actually seats on the felt-mounted brass shoe.
   // Its rounded sole reaches both retaining jaws without raising the
   // specimen; the relieved side lands leave the original claw unobscured.
@@ -144,9 +146,9 @@
   // Labels are ink bonded to one real worktop plaque, not floating captions.
   if(typeof document!=='undefined'){
    const c=document.createElement('canvas');c.width=1024;c.height=96;const q=c.getContext?.('2d');
-   if(q){q.fillStyle='#274947';q.fillRect(0,0,1024,96);q.fillStyle='#eff1d9';q.font='600 40px sans-serif';q.textAlign='center';q.textBaseline='middle';
+   if(q){q.fillStyle='#274947';q.fillRect(0,0,1024,96);q.fillStyle='#eff1d9';q.font='600 40px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';q.textAlign='center';q.textBaseline='middle';
     for(let i=0;i<4;i++)q.fillText(['Ⅰ','Ⅱ','Ⅲ','Ⅳ'][i],(dockX[i]+.422)/.844*1024,21);
-    q.font='500 31px sans-serif';q.fillText('芸薹花  ·  Brassica rapa     |     结构放大模型',512,71);
+    q.font='500 31px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';q.fillText('芸薹花  ·  Brassica rapa     |     结构放大模型',512,71);
     const image=new T.CanvasTexture(c);image.colorSpace=T.SRGBColorSpace;
     const p=use(root,new T.PlaneGeometry(.838,.046),new T.MeshBasicMaterial({map:image}),'physical flower model nameplate',0,top+.0015,.281);p.rotation.x=-PI/2;p.castShadow=false;
    }

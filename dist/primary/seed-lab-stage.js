@@ -98,13 +98,14 @@
       const f=rounded(new T.Shape(),w,d,r);if(th)f.holes.push(rounded(new T.Path(),w-2*th,d-2*th,r-th));
       return keep(new T.ExtrudeGeometry(f,{depth:h,bevelEnabled:false,curveSegments:12}));
     }
+    const vents=[[-4.48,.72],[4.48,-.72]],ventRX=.31,ventRY=.16;
     function ventedLid(){
       const f=rounded(new T.Shape(),OUTW+.134,OUTD+.134,.675);
       // Real through openings at the shoulders, outside the seed rows.
       // Physical ventilation cue only: no airflow or oxygen measurement.
-      for(const side of [-1,1]){
+      for(const [x,z] of vents){
         const cut=new T.Path();
-        cut.absellipse(side*4.48,-side*.72,.31,.16,0,TAU,true);
+        cut.absellipse(x,z,ventRX,ventRY,0,TAU,true);
         f.holes.push(cut);
       }
       return keep(new T.ExtrudeGeometry(f,{depth:.064,bevelEnabled:false,curveSegments:12}));
@@ -115,6 +116,32 @@
       padGeo=shell(OUTW-.56,OUTD-.56,.385,0,PAD_TOP-Y0-FLOOR_DEPTH),
       lidPlate=ventedLid(),
       lidRim=shell(OUTW+.164,OUTD+.164,.690,.155,.027);
+    // On the standalone teaching tray, the two genuine through-holes
+    // need a recognizable rim. Previously both the transparent lid and
+    // the openings had almost the same visual treatment. These integral
+    // moulded port shoulders are outside the existing aperture and don't
+    // change its nominal area, create a seal, or imply an oxygen reading.
+    let portCollar=null,portUpper=null,portMaterial=null,portGuide=null;
+    if(standalone){
+      function portRing(outerX,outerZ,innerX,innerZ,height){
+        const shape=new T.Shape(),hole=new T.Path();
+        shape.absellipse(0,0,outerX,outerZ,0,TAU,false);
+        hole.absellipse(0,0,innerX,innerZ,0,TAU,true);
+        shape.holes.push(hole);
+        return keep(new T.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,curveSegments:12}));
+      }
+      // Broad contrast ring, followed by a shallow, lighter bevel band.
+      // The opening keeps the exact original 0.31 × 0.16 radii and facets
+      // throughout both layers. The layers meet at their actual faces.
+      portCollar=portRing(.61,.37,ventRX,ventRY,.026);
+      portUpper=portRing(.52,.286,ventRX,ventRY,.019);
+      // Tinted transparent polycarbonate, not opaque ink over the seeds.
+      // At full capacity a radicle can extend toward one of these ports.
+      // Do not sacrifice an overhead count to make ventilation visible.
+      const seeThrough={transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true};
+      portMaterial=alloy('#447d72',.15,{...seeThrough,opacity:.46,shininess:24});
+      portGuide=alloy('#94b9a4',.21,{...seeThrough,opacity:.41,shininess:42});
+    }
     {
       const {position:p,uv}=padGeo.attributes;
       for(let i=0;i<p.count;i++)uv.setXY(i,.5+p.getX(i)/(OUTW-.56),.5+p.getY(i)/(OUTD-.56));
@@ -242,6 +269,7 @@
       const tb=group(arch,'tray-'+key,spec.x,0,0),shellGroup=group(tb,'glass-'+key),sample=group(tb,'seeds-'+key),
         media=group(tb,'medium-'+key),matte=mat('#ffecc4',{map:fiber,transparent:true,opacity:.73,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,shininess:9});
       let bloom=null;
+      const portFaces=[];
       if(standalone){
         bloom=plane(tb,11.6,9.55,shadowInk,0,-.319,0);bloom.rotation.x=-HALF;bloom.renderOrder=-10;bloom.name='soft-background-shadow';
       }
@@ -261,7 +289,26 @@
         pane=flatPart(cover,lidPlate,glass,Y0+HH+.101),
         flange=flatPart(cover,lidRim,edge,Y0+HH+.151);
       pane.name='clear-vent-cover-'+key;pane.renderOrder=9;flange.renderOrder=10;
-      for(const x of [-1,1])box(cover,.32,.091,1.22,dark,x*5.22,Y0+HH+.135,0,.03);
+      if(standalone){
+        const paneTop=Y0+HH+.101+.064;
+        for(const [i,[x,z]] of vents.entries()){
+          const port=group(cover,'open-lid-port-'+key+'-'+i,x,paneTop,-z);
+          const lower=flatPart(port,portCollar,portMaterial,0),
+            upper=flatPart(port,portUpper,portGuide,.026);
+          lower.name='vent-outer-seat';upper.name='vent-through-rim';
+          portFaces.push({lower,upper});
+          port.userData={protocolOnly:true,apertureUnchanged:true,through:true};
+        }
+        // Replace the former dark bars passing through the pane with
+        // soft, anti-slip ladders supported on the actual perimeter
+        // flange. Keep the same visible tray footprint, away from ports.
+        const flangeTop=Y0+HH+.151+.027;
+        for(const sign of [-1,1]){
+          const grip=group(cover,'lid-flange-grip-'+key+'-'+sign,sign*5.258,flangeTop,0);
+          box(grip,.132,.048,1.19,dark,0,.024,0,.010).name='seated-lid-grip';
+          for(let i=-3;i<=3;i++)box(grip,.084,.016,.039,dark,0,.056,i*.155,.0035).name='moulded-grip-rib';
+        }
+      }else for(const x of [-1,1])box(cover,.32,.091,1.22,dark,x*5.22,Y0+HH+.135,0,.03);
       // Re-use the existing two exterior A/B plates as physical protocol
       // tags. Light is a setup condition, not a measured illumination or a
       // reason to darken, hide, grow or otherwise alter an observed seed.
@@ -492,7 +539,7 @@
         c.restore();
         card.userData={text:line,observed,counter:observed?[k,n]:null,lightSetting:light,protocolOnly:true};tMap.needsUpdate=true;
       }
-      return{tb,sample,cover,card,bloom,matte,floor,surface,feet,activate};
+      return{tb,sample,cover,card,bloom,matte,floor,surface,feet,portFaces,activate};
     }
     const trays={a:variant('a',palettes.a),b:variant('b',palettes.b)};
     function apply({a,b,row,day,source},w=1,h=1){
@@ -510,6 +557,10 @@
         for(const foot of n.feet)foot.renderOrder=forwardY>0?11:4;
         n.floor.renderOrder=forwardY>0?6:5;
         n.surface.renderOrder=forwardY>0?5:6;
+        for(const {lower,upper} of n.portFaces){
+          lower.renderOrder=forwardY>0?7.82:11;
+          upper.renderOrder=forwardY>0?7.81:12;
+        }
         if(n.bloom)n.bloom.visible=forwardY<-.04;
         n.matte.opacity=.76+(.177-.76)*reveal;
       }

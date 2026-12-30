@@ -278,8 +278,10 @@
         const y=h-50*i,main=i%4===0,len=main?74:i%2===0?47:23;
         line(80-len,y,len,main?13:9,'#eeffff');line(80-len,y,len,main?7:4,'#135065');
         if(main&&i&&i<24){
-          print(c,String(i/2),134,y,82,'#f2ffff',108);
-          print(c,String(i/2),134,y,76,'#135065',101);
+          // Readable printed numerals on the same real cm scale. The 200px
+          // major spacing and original tick/pointer positions stay exact.
+          print(c,String(i/2),134,y,124,'#f2ffff',108);
+          print(c,String(i/2),134,y,116,'#135065',101);
         }
       }
       print(c,'cm',130,75,60,'#143c4e',115);
@@ -1264,7 +1266,7 @@
     }
     const shared=Object.freeze(sharedAPI);
     return {shared,applyPhysical,frameLegacy,paintForces,pick,pickInstrument,project,handlePosition,verticalDelta,
-      beginDrag(){locked=rail();},endDrag(){locked=null;},matches(q){return block.userData.bottom===q.bottom&&readout.userData.tension===q.tension&&level.position.y===q.waterline;},dispose};
+      beginDrag(){locked=rail();},endDrag(){locked=null;},matches(q){return physicalMatches(q);},dispose};
     }catch(_){
       for(const object of attached)object.removeFromParent();
       for(const object of owned)try{object.dispose();}catch(_){}
@@ -1292,13 +1294,13 @@
     const warm=new T.DirectionalLight(0xfff7ee,1.92),cool=new T.DirectionalLight(0xc4e8ff,1.20);
     warm.position.set(-5,9,7);cool.position.set(4,6,-5);scene.add(warm,cool);
     const kit=buildModel(T,scene,{document:root.document,maxAnisotropy:renderer.capabilities?.getMaxAnisotropy?.()||1,
-      legacyRect:()=>canvas.getBoundingClientRect?.(),legacyCamera:camera});
+      legacyRect:()=>canvas.getBoundingClientRect?.(),legacyCamera:camera,core:root.BuoyancyCore,specimenShapes:true});
     if(!kit){renderer.dispose();if(canvas.style)canvas.style.background=originalBackground;return null;}
     let width=1,height=1,dpr=0,dead=false,presented=null;
     const rect=()=>canvas.getBoundingClientRect?.()||{left:0,top:0,width,height};
-    function render({solution:q,camera:rig,view='orbit',vectors=false}={}){
+    function render({solution:q,camera:rig,view='orbit',vectors=false,shape='rectangular'}={},verifyShape=false){
       presented=null;
-      if(dead||!q)return;
+      if(dead||!q||shape!==kit.shared.specimenShape)return false;
       const w=canvas.clientWidth||canvas.parentElement?.clientWidth||canvas.width||1;
       const h=canvas.clientHeight||canvas.parentElement?.clientHeight||canvas.height||1;
       // Limit the first (and later) framebuffer to a modest pixel budget; keep
@@ -1310,7 +1312,16 @@
       kit.applyPhysical(q);
       const pixel=kit.frameLegacy(camera,rig,view,width,height);
       kit.paintForces(q,pixel,vectors);
-      renderer.render(scene,camera);
+      if(!verifyShape){renderer.render(scene,camera);return true;}
+      scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      const witnesses=kit.shared.specimenWitnesses(),label=witnesses.massLabels.find(visiblePart),
+        digits=[];kit.shared.root.traverse(o=>{const im=o.material?.map?.image;if(o.isMesh&&im?.width===624&&im?.height===160)digits.push(o);});
+      const gauge=digits.find(visiblePart);
+      if(witnesses.shape!==shape||!label||!gauge||!visiblePart(witnesses.body)||!visiblePart(witnesses.waterCap))return false;
+      const proof=watchShapeDraw([witnesses.body,witnesses.waterCap,label,gauge]);
+      if(!proof)return false;
+      try{renderer.render(scene,camera);}finally{proof.restore();}
+      return !root.document?.hidden&&!canvas.hidden&&proof.valid()&&visiblePart(witnesses.body)&&visiblePart(witnesses.waterCap)&&visiblePart(label)&&visiblePart(gauge);
     }
     // A restored notification by itself does not imply a usable 3D bench.
     // Require a real, nonempty draw to this canvas and screen, in the same
@@ -1331,23 +1342,88 @@
       return canvas.width>1&&canvas.height>1&&a.gl.drawingBufferWidth===canvas.width&&a.gl.drawingBufferHeight===canvas.height;
     }
     function canSubmit(){const ok=!!inspect();if(!ok)presented=null;return ok;}
-    function drawRestored(model){
+    const visible=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;};
+    function visiblePart(o){
+      if(!o?.isMesh||!visible(o)||o.material?.visible===false||o.material?.colorWrite===false||!o.layers.test(camera.layers))return false;
+      const r=rect(),a=o.geometry?.attributes.position,k=o.geometry?.index,n=k?.count??a?.count??0,
+        start=o.geometry?.drawRange.start??0,end=Math.min(n,start+(o.geometry?.drawRange.count??n)),ray=new T.Raycaster(),
+        solids=[],inFrame=v=>Math.max(Math.abs(v.x),Math.abs(v.y),Math.abs(v.z))<.999;
+      scene.traverseVisible(m=>{const z=m.material;if(m.isMesh&&z?.visible!==false&&!z?.transparent&&z?.depthWrite!==false&&z?.colorWrite!==false&&(z?.opacity??1)>.999)solids.push(m);});
+      for(let i=start;i+2<end;i+=3*Math.max(1,Math.floor((end-start)/72))){
+        const p=new T.Vector3();
+        for(let j=0;j<3;j++)p.add(new T.Vector3().fromBufferAttribute(a,k?k.getX(i+j):i+j));
+        o.localToWorld(p.multiplyScalar(1/3));const v=p.clone().project(camera);
+        if(!inFrame(v))continue;
+        const x=r.left+r.width*(v.x+1)/2,y=r.top+r.height*(1-v.y)/2;
+        if(root.document?.elementFromPoint?.(x,y)!==canvas)continue;
+        ray.setFromCamera(v,camera);const d=p.clone().sub(ray.ray.origin).dot(ray.ray.direction);
+        ray.far=d+.0002;
+        if(ray.intersectObject(o,false).some(h=>Math.abs(h.distance-d)<.0002)&&
+           !ray.intersectObjects(solids,false).some(h=>h.distance<d-.0002))return true;
+      }
+      return false;
+    }
+    // Standalone counterpart of the donor hall's native primitive receipt.
+    // Observe the actual body, water face, mass mark and meter.
+    function watchShapeDraw(parts){
+      const old=inspect(),gl=old?.gl,targets=new Map(),seen=new Set(),saved=[],eye=camera.matrixWorld.clone(),lens=camera.projectionMatrix.clone();
+      if(!old||!bufferMatches(old)||root.document?.hidden||canvas.hidden||renderer.getScissorTest?.()!==false)return null;
+      let active=null,bad=false,closed=false;
+      for(const o of new Set(parts)){
+        const g=o.geometry,m=o.material,pos=g.attributes.position,idx=g.index,n=idx?.count??pos.count,
+          start=g.drawRange.start,count=Math.min(n-start,g.drawRange.count);
+        if(!o.isMesh||!visible(o)||o.isInstancedMesh||Array.isArray(m)||m.visible===false||m.colorWrite===false||m.opacity<=0||
+          !Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(count)||count<3||count%3)return null;
+        targets.set(o,{g,m,pos,idx,version:pos.version,iv:idx?.version,array:pos.array,ia:idx?.array,start,count,matrix:o.matrixWorld.clone(),ink:[m.map,m.map?.version,m.opacity,m.side,m.transparent]});
+      }
+      const frame=()=>renderer.info.render,present=()=>frame().frame===old.frame+1&&renderer.getContext()===gl&&gl.canvas===canvas&&
+        !root.document?.hidden&&!canvas.hidden&&gl.isContextLost()===false&&renderer.getRenderTarget()===null&&renderer.getScissorTest()===false&&
+        gl.getParameter(gl.FRAMEBUFFER_BINDING)===null&&!gl.isEnabled(gl.SCISSOR_TEST)&&eye.equals(camera.matrixWorld)&&lens.equals(camera.projectionMatrix),
+        colour=()=>{try{const m=Array.from(gl.getParameter(gl.COLOR_WRITEMASK)),v=Array.from(gl.getParameter(gl.VIEWPORT));
+          return m.length===4&&m.every(x=>x===true)&&v.length===4&&v.every((x,i)=>x===[0,0,gl.drawingBufferWidth,gl.drawingBufferHeight][i]);}catch(_){return false;}},
+        correct=(o,t)=>o.geometry===t.g&&o.material===t.m&&o.matrixWorld.equals(t.matrix)&&visible(o)&&
+          t.g.attributes.position===t.pos&&t.pos.version===t.version&&t.pos.array===t.array&&t.g.index===t.idx&&
+          t.idx?.version===t.iv&&t.idx?.array===t.ia&&t.g.drawRange.start===t.start&&
+          Math.min((t.idx?.count??t.pos.count)-t.start,t.g.drawRange.count)===t.count&&t.m.visible!==false&&t.m.colorWrite!==false&&t.m.opacity>0&&t.ink.every((v,i)=>v===[t.m.map,t.m.map?.version,t.m.opacity,t.m.side,t.m.transparent][i]);
+      function borrow(o,key,make){const d=Object.getOwnPropertyDescriptor(o,key),old=o[key];if(typeof old!=='function'||d&&!('value' in d))throw Error('shape witness');
+        const wrap=make(old);if(!Reflect.defineProperty(o,key,d?{...d,value:wrap}:{value:wrap,writable:true,configurable:true}))throw Error('shape witness');saved.push({o,key,d,wrap});}
+      function restore(){if(closed)return !bad;closed=true;for(const {o,key,d,wrap} of saved.reverse()){if(o[key]!==wrap)bad=true;
+        if(!(d?Reflect.defineProperty(o,key,d):Reflect.deleteProperty(o,key)))bad=true;}return !bad;}
+      try{
+        for(const k of ['drawArrays','drawElements'])borrow(gl,k,fn=>function(...args){
+          const a=active;if(a){a.calls++;const t=a.t,i=t.idx,ty=i&&({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT}[i.array.BYTES_PER_ELEMENT]);
+            if(this!==gl||!present()||!colour()||args[0]!==gl.TRIANGLES||!correct(a.o,t)||
+              (i?k!=='drawElements'||args.length!==4||args[1]!==t.count||args[2]!==ty||args[3]!==t.start*i.array.BYTES_PER_ELEMENT:
+                 k!=='drawArrays'||args.length!==3||args[1]!==t.start||args[2]!==t.count))a.ok=false;}
+          const result=Reflect.apply(fn,this,args);if(a)a.done++;return result;
+        });
+        borrow(renderer,'renderBufferDirect',fn=>function(cam,world,g,m,o,group){
+          const t=targets.get(o);if(!t)return Reflect.apply(fn,this,arguments);
+          if(active||this!==renderer||cam!==camera||world!==scene||g!==t.g||m!==t.m||group||!correct(o,t)||!present()){bad=true;return Reflect.apply(fn,this,arguments);}
+          const a={o,t,calls:0,done:0,ok:true},f=frame(),tri=f.triangles,calls=f.calls;active=a;
+          try{return Reflect.apply(fn,this,arguments);}finally{active=null;const now=frame();
+            if(a.ok&&a.calls===1&&a.done===1&&present()&&now.calls===calls+1&&now.triangles===tri+t.count/3&&correct(o,t))seen.add(o);else bad=true;}
+        });
+      }catch(_){restore();return null;}
+      return {restore,valid:()=>closed&&!bad&&seen.size===targets.size&&[...targets].every(([o,t])=>correct(o,t))};
+    }
+    function drawRestored(model,verifyShape=false){
       presented=null;
       if(dead||!model?.solution)return false;
       const before=inspect();if(!before)return false;
-      render(model);
+      if(render(model,verifyShape)!==true)return false;
       const after=inspect();
       if(!(after&&after.gl===before.gl&&after.state===before.state&&after.frame===before.frame+1&&
         after.calls>0&&after.triangles>0&&before.rect.every((n,i)=>n===after.rect[i])&&
-        bufferMatches(after)&&kit.matches(model.solution)))return false;
-      presented={after,solution:model.solution,rig:model.camera,view:model.view??'orbit',vectors:!!model.vectors,
+        bufferMatches(after)&&kit.matches(model.solution)&&(model.shape??'rectangular')===kit.shared.specimenShape))return false;
+      presented={after,solution:model.solution,rig:model.camera,view:model.view??'orbit',vectors:!!model.vectors,shape:kit.shared.specimenShape,
         width:canvas.width,height:canvas.height,pixelRatio:root.devicePixelRatio||1};
       return true;
     }
     function hasPresented(model){
       const p=presented;
       if(!p||!model||p.solution!==model.solution||p.rig!==model.camera||p.view!==(model.view??'orbit')||
-        p.vectors!==!!model.vectors)return false;
+        p.vectors!==!!model.vectors||p.shape!==(model.shape??'rectangular')||p.shape!==kit.shared.specimenShape)return false;
       const a=inspect(),b=p.after;
       // An ordinary page scroll does not change the already submitted
       // camera projection or buffer size. A size/GL/frame change retires
@@ -1358,11 +1434,33 @@
       if(!ok)presented=null;
       return ok;
     }
+    function changeSpecimen(next,model){
+      const previous=kit.shared.specimenShape;
+      if(!['rectangular','round'].includes(next)||model?.shape!==previous||model?.view!=='orbit'||model?.camera?.focusMeter||
+        !hasPresented(model)||root.document?.hidden||canvas.hidden)return false;
+      if(next===previous)return true;
+      let accepted=false;
+      try{
+        if(!kit.shared.setSpecimenShape(next,model.solution))return false;
+        accepted=drawRestored({...model,shape:next},true);
+        return accepted;
+      }catch(_){return false;}
+      finally{
+        if(!accepted){
+          presented=null;
+          if(kit.shared.specimenShape!==previous){
+            if(!kit.shared.setSpecimenShape(previous,model.solution)){kit.shared.applySolution(model.solution);kit.shared.setSpecimenShape(previous,model.solution);}
+          }
+          try{drawRestored(model);}catch(_){}
+        }
+      }
+    }
+    function recordRound(model){try{return model?.shape==='round'&&hasPresented(model)&&drawRestored(model,true);}catch(_){presented=null;return false;}}
     function destroy(){
       if(dead)return;dead=true;presented=null;kit.dispose();scene.clear();renderer.dispose();
       if(canvas.style)canvas.style.background=originalBackground;
     }
-    return Object.freeze({render,drawRestored,hasPresented,canSubmit,retirePresented(){presented=null;},pick:kit.pick,pickInstrument(x,y,model){return hasPresented(model)?kit.pickInstrument(x,y):null;},project:kit.project,handlePosition:kit.handlePosition,verticalDelta:kit.verticalDelta,destroy,
+    return Object.freeze({render,drawRestored,hasPresented,canSubmit,changeSpecimen,recordRound,retirePresented(){presented=null;},pick:kit.pick,pickInstrument(x,y,model){return hasPresented(model)?kit.pickInstrument(x,y):null;},project:kit.project,handlePosition:kit.handlePosition,verticalDelta:kit.verticalDelta,destroy,
       beginDrag:kit.beginDrag,endDrag:kit.endDrag});
   }
   return Object.freeze({create,buildApparatus});

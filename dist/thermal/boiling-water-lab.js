@@ -17,9 +17,12 @@
   const temperature = new Intl.NumberFormat('zh-CN',{minimumFractionDigits:1,maximumFractionDigits:2,useGrouping:false});
   let q = C?.solve(), params = q && {a:q.paramsExact.a,b:q.paramsExact.b}, series = C?.series(params);
   let view = 'orbit', stage = null, parkedStage = null, controls = null, camera = {...homeCamera}, frame = 0, fullFrom = null;
-  const dialOriginalLabel=canvas.getAttribute('aria-label');
+  const dialOriginalLabel=canvas.getAttribute('aria-label'),benchTitle=canvas.getAttribute('title');
   let dialFocus='',dialPress=null,dialClockDraft=false,previousBenchView='orbit',temperatureFocus=null;
-  let contextEpoch = 0, aligningClock = false, sectionEvidence = null, pageAway = false;
+  // The two new shortcuts share a contact lifetime and presented-view epoch.
+  let airTap=null,airMulti=false,boilPress=null,boilSpace=null,boilKeyHeld=false,boilSceneEpoch=0;
+  const airContacts=new Set(),blockedBoilSpace=Object.freeze({blocked:true});
+  let contextEpoch = 0, aligningClock = false, sectionEvidence = null, pageAway = false, comparisonEpoch = 0;
   let dirty = false, checked = false, running = false, prediction = {};
   const journal = E?.create?.();
 
@@ -115,6 +118,7 @@
     return canvas.hidden&&!fallback.hidden&&sectionEvidence===q&&!!r&&r.width>1&&r.height>1;
   }
   function drawScene() {
+    boilSceneEpoch++;
     section();
     if (!stage) return;
     try {
@@ -129,17 +133,19 @@
       const mass=temperatureFocus?.kind==='mass'?temperatureFocus:null,massLabel=mass?
         (mass.id==='a'?'甲':'乙')+'杯'+(mass.sign===1?'正面':'背面')+'水量尺 · 局部 '+(mass.center-50)+'–'+(mass.center+50)+' g'+
         (Math.abs(q.groups[mass.id].remainingMass-mass.center)>50?'（指针已离窗）':'')+' · 双击 / Esc 返回':'';
-      canvas.setAttribute('aria-label',mass?massLabel:temperatureFocus?(temperatureFocus.id==='a'?'甲':'乙')+'杯温度计实际刻度，'+(temperatureFocus.sign===1?'正面':'背面')+'。双击或 Esc 返回原机位。':dialFocus?(dialFocus==='a'?'甲':'乙')+'加热台净功率旋盘，左右方向键调到相邻5瓦刻线，Esc返回。':view==='barometers'?'环境气压：甲 '+ambientReading('a')+'，乙 '+ambientReading('b')+'。按 Esc 返回原机位。':dialOriginalLabel);
+      canvas.setAttribute('aria-label',mass?massLabel:temperatureFocus?(temperatureFocus.id==='a'?'甲':'乙')+'杯温度计实际刻度，'+(temperatureFocus.sign===1?'正面':'背面')+'。双击或 Esc 返回原机位。':dialFocus?(dialFocus==='a'?'甲':'乙')+'加热台净功率旋盘，左右方向键调到相邻5瓦刻线，Esc返回。':view==='barometers'?'环境气压：甲 '+ambientReading('a')+'，乙 '+ambientReading('b')+'。已应用的0秒条件下，点对应气压表进入设置。按 Esc 返回原机位。':dialOriginalLabel);
+      canvas.setAttribute('title',view==='barometers'?'已应用的 0 秒条件下，点表调气压；Esc 返回':benchTitle);
       const deg=n=>Math.round((n+360)%360)%360;
-      g('angle').hidden=!mass;
-      g('angle').textContent = mass?massLabel:temperatureFocus?'温度计 · Esc / 复位返回':dialFocus?(dialFocus==='a'?'甲':'乙')+((dialPress?.preview!=null)?'预调 '+dialPress.preview+' W · 松手设定':'净功率 · 点刻线或转动 · Esc / 复位返回'):view === 'orbit' ? '机位 · 横 ' + deg(camera.azimuth) + '° · 竖 ' + deg(camera.elevation) + '°' : '';
+      g('angle').hidden=!mass&&view!=='barometers';
+      g('angle').textContent = mass?massLabel:view==='barometers'?'0 秒初始条件：轻点甲 / 乙气压表 · Esc 返回':temperatureFocus?'温度计 · Esc / 复位返回':dialFocus?(dialFocus==='a'?'甲':'乙')+((dialPress?.preview!=null)?'预调 '+dialPress.preview+' W · 松手设定':'净功率 · 点刻线或转动 · Esc / 复位返回'):view === 'orbit' ? '机位 · 横 ' + deg(camera.azimuth) + '° · 竖 ' + deg(camera.elevation) + '°' : '';
     } catch (err) { console.warn('Boiling-water stage render failed.', err); loseStage(); }
   }
   function sceneSoon() {
     if (!frame) frame=requestAnimationFrame(() => { frame=0; drawScene(); });
   }
   function evidence() {
-    E?.render?.(g('evidence'),{solution:q,series,mode:'both',prediction,checked,records:journal?.getRecords?.()||[],showMethod:false,showFull:checked});
+    E?.render?.(g('evidence'),{solution:q,series,mode:'both',prediction,checked,records:journal?.getRecords?.()||[],showMethod:false,showFull:checked,revisitBoil:true});
+    syncBoilJumps();
   }
   // Only canonical, nonnegative core times and monotonic clock readings.
   function ratio(text) {
@@ -179,6 +185,7 @@
       : (running?'暂停计时':t==='0'?'开始计时':'继续计时');
     const button = g('run');
     if(button.textContent!==label) button.textContent=label;
+    syncBoilJumps();
   }
   function draw() {
     const out=g('now'), slider=g('time'), label=textTime();
@@ -264,13 +271,18 @@
     finally { aligningClock=false; }
   }
   function seek(raw) {
-    endDial(true);if (dirty) return false;
+    cancelPendingShortcuts();endDial(true);if (dirty) return false;
     const next=C.solve({...params,t:raw});
     if(!next.ok) { invalid(g('clock-error'),g('time-exact'),next.message);return false; }
-    dialClockDraft=false;clear(g('clock-error'),[g('time-exact')]); holdObservation(); alignClock(next);
+    dialClockDraft=false;comparisonLocks();clear(g('clock-error'),[g('time-exact')]); holdObservation(); alignClock(next);
     q=next;draw();return true;
   }
+  function comparisonLocks(){
+    for(const k of ['power','pressure','mass'])g(k).disabled=dirty||!!dialPress||dialClockDraft;
+    syncBoilJumps();
+  }
   function locks() {
+    comparisonLocks();
     for(const k of ['run','step','reset-time','time','seek']) g(k).disabled=dirty;
     g('store').disabled=dirty||!journal||!!dialPress;
     g('check').disabled=dirty||!prediction.earlier||!prediction.hotter;
@@ -283,7 +295,7 @@
     for (const k of ['a','b']) for(const l of fieldNames) g(k+'-'+l).value=q.paramsExact[k][keyOf(l)];
   }
   function configure(nextFields) {
-    endDial(false);holdObservation();
+    cancelPendingShortcuts();endDial(false);holdObservation();
     const next=C.solve({...nextFields,t:'0'});
     if(!next.ok) {
       const [a,b]=String(next.field).split('.');
@@ -303,16 +315,40 @@
   const def=C.defaults;
   const defaults=()=>({a:{...def.a},b:{...def.b}});
   fields.forEach(el=>el.addEventListener('input',()=>{
-    endDial(true);holdObservation();dirty=true;
-    clear(g('error'),fields);g('param-status').textContent='条件还没应用；显示上一轮。';locks();
+    cancelPendingShortcuts();endDial(true);holdObservation();
+    // The already presented experiment is still the committed one when
+    // every edited field is literally back at its committed spelling.
+    // Alternate spellings or any remaining draft still need explicit apply.
+    const draft=readFields();
+    dirty=['a','b'].some(k=>fieldNames.some(f=>draft[k][keyOf(f)]!==params[k][keyOf(f)]));
+    clear(g('error'),fields);g('param-status').textContent=dirty?'条件还没应用；显示上一轮。':'已恢复原条件；保留当前时刻。';locks();
   }));
   g('form').addEventListener('submit',e=>{e.preventDefault();configure(readFields());});
-  for (const id of ['preset','power','pressure','mass']) g(id).addEventListener('click',()=>{
-    const next=defaults();
-    if(id==='pressure'){next.b.power=next.a.power;next.b.pressure=70;}
-    if(id==='mass'){next.b.power=next.a.power;next.b.mass=175;}
-    configure(next);
-  });
+  g('preset').addEventListener('click',()=>configure(defaults()));
+  const comparisonPresets={power:[def.a.power,def.b.power],pressure:[70,def.a.pressure],mass:[def.a.mass,175]};
+  const comparisonNames={power:'功率',pressure:'气压',mass:'水量'};
+  const comparisonAllowed=()=>g('extra').open&&!dirty&&!dialClockDraft&&!dialPress&&!controls?.hasActiveContacts?.()&&!pageAway&&!document.hidden;
+  const comparisonLease=()=>comparisonAllowed()?[params,comparisonEpoch]:null;
+  const ownsComparison=lease=>comparisonAllowed()&&lease?.[0]===params&&lease[1]===comparisonEpoch;
+  for(const id of ['power','pressure','mass']){
+    const button=g(id);let pressed=null,space=null;
+    button.addEventListener('pointerdown',()=>{pressed=comparisonLease();});
+    button.addEventListener('pointercancel',()=>{pressed=null;});
+    button.addEventListener('blur',()=>{pressed=null;space=null;});
+    button.addEventListener('keydown',e=>{if(e.key===' '&&!e.repeat)space=comparisonLease();});
+    button.addEventListener('keyup',e=>{if(e.key===' '&&!ownsComparison(space))e.preventDefault();});
+    button.addEventListener('click',e=>{
+      const validPress=e.detail>0?ownsComparison(pressed):true;pressed=null;
+      if(!comparisonAllowed()||!validPress)return;
+      let target=params.b[id];
+      if(target===params.a[id]){
+        const [x,y]=comparisonPresets[id],n=Number(params.a[id]);
+        target=String(Math.abs(n-x)>=Math.abs(n-y)?x:y);
+      }
+      const next={a:{...params.a},b:{...params.a,[id]:target}};
+      if(configure(next))g('param-status').textContent='以甲为基准，仅乙'+comparisonNames[id]+'不同；从 0 秒开始。';
+    });
+  }
   g('time').addEventListener('input',e=>seek(e.target.value));
   g('time').addEventListener('keydown',e=>{
     if(dirty||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
@@ -329,7 +365,7 @@
     e.preventDefault();
     if(n!==target*d)seek(String(target));
   });
-  g('time-exact').addEventListener('input',()=>{endDial(true);dialClockDraft=!!g('time-exact').value.trim();sceneSoon();holdObservation();clear(g('clock-error'),[g('time-exact')]);});
+  g('time-exact').addEventListener('input',()=>{cancelPendingShortcuts();endDial(true);dialClockDraft=!!g('time-exact').value.trim();comparisonLocks();sceneSoon();holdObservation();clear(g('clock-error'),[g('time-exact')]);});
   g('clock-form').addEventListener('submit',e=>{e.preventDefault();if(!dirty)seek(g('time-exact').value);});
   g('step').addEventListener('click',()=>{
     const [num,den]=ratio(q.paramsExact.t);
@@ -339,6 +375,7 @@
   g('reset-time').addEventListener('click',()=>seek('0'));
   g('speed').addEventListener('change',e=>transport.setSpeed(e.target.value));
   g('run').addEventListener('click',()=>{
+    cancelPendingShortcuts();
     if(running) { holdObservation();return; }
     if(dirty||document.hidden) return;
     endDial(true);
@@ -346,9 +383,9 @@
     transport.start();
   });
   function background() { endTemperature(false);endDial(true);controls?.cancel?.(); holdObservation(); }
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){sectionEvidence=null;background();}else if(!pageAway)drawScene();});
-  window.addEventListener('pagehide',()=>{pageAway=true;sectionEvidence=null;background();});
-  window.addEventListener('pageshow',()=>{pageAway=false;if(!document.hidden)drawScene();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){comparisonEpoch++;sectionEvidence=null;background();}else if(!pageAway)drawScene();});
+  window.addEventListener('pagehide',()=>{comparisonEpoch++;pageAway=true;sectionEvidence=null;background();});
+  window.addEventListener('pageshow',()=>{pageAway=false;if(!document.hidden)drawScene();syncBoilJumps();});
   window.addEventListener('blur',()=>{endTemperature(false);endDial(true);controls?.cancel?.();sceneSoon();});
 
   function endTemperature(redraw=true){
@@ -430,7 +467,99 @@
     const p=dialPress;
     if(p?.key===e.pointerId&&!oldDialEvent(p,e)&&(name!=='lostpointercapture'||!canvas.hasPointerCapture?.(p.key))){endDial(false);drawScene();}
   });
+  // In the existing gauge close-up a short press only reveals the original
+  // A/B field. No new edit surface or implicit application is introduced.
+  const airEditable=()=>view==='barometers'&&stage&&!frame&&!running&&!dirty&&!dialClockDraft&&!airMulti&&!boilPress&&!boilKeyHeld&&
+    !dialPress&&!dialFocus&&!temperatureFocus&&!pageAway&&!document.hidden&&!canvas.hidden&&
+    document.hasFocus()&&q.paramsExact.t==='0';
+  function endAirTap(){
+    const p=airTap;airTap=null;
+    if(p&&canvas.hasPointerCapture?.(p.key))try{canvas.releasePointerCapture(p.key);}catch(_){}
+    if(p)syncBoilJumps();
+  }
+  function cancelPendingShortcuts(){
+    endAirTap();boilPress=null;
+    if(boilKeyHeld||boilSpace)boilSpace=blockedBoilSpace;
+  }
+  function blockBenchOverlap(){
+    airMulti=true;cancelPendingShortcuts();syncBoilJumps();
+  }
+  function clearAirContacts(){endAirTap();airContacts.clear();airMulti=false;syncBoilJumps();}
+  window.addEventListener('pointerdown',e=>{
+    if(e.isTrusted!==true)return;
+    const alreadyHeld=airContacts.size>0||!!airTap||!!boilPress||boilKeyHeld;
+    airContacts.add(e.pointerId);
+    // A second contact retires both pending shortcuts until all pointers
+    // are lifted, even when touch and pen each claim primary status.
+    if(alreadyHeld||airContacts.size!==1)blockBenchOverlap();
+  },true);
+  window.addEventListener('pointermove',e=>{
+    const p=boilPress;if(!p||e.pointerId!==p.key)return;
+    // Leaving the button and returning to its old pixel is not a click.
+    const samples=[...(e.getCoalescedEvents?.()??[]),e];
+    if(samples.some(s=>s.isTrusted!==true||s.pointerId!==p.key||s.pointerType!==p.type||s.isPrimary===false||
+      !noMods(s)||s.buttons!==1||![s.clientX,s.clientY].every(Number.isFinite)||
+      Math.hypot(s.clientX-p.x,s.clientY-p.y)>6))boilPress=null;
+  },true);
+  for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{
+    if(e.isTrusted!==true)return;
+    airContacts.delete(e.pointerId);
+    if(boilPress?.key===e.pointerId&&(type==='pointercancel'||!g('evidence').contains(e.target)))boilPress=null;
+    if(airTap?.key===e.pointerId&&(type==='pointercancel'||e.target!==canvas))endAirTap();
+    if(!airContacts.size&&airMulti){airMulti=false;syncBoilJumps();}
+  },true);
+  window.addEventListener('focus',syncBoilJumps);
+  window.addEventListener('blur',clearAirContacts);
+  window.addEventListener('pagehide',clearAirContacts);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAirContacts();});
+  const airPoint=(e,type,key,terminal=false)=>e?.isTrusted===true&&e.isPrimary===true&&e.pointerType===type&&e.pointerId===key&&
+    !e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.buttons===(terminal?0:1)&&
+    (terminal?e.button===0:e.button===0||e.button===-1)&&[e.clientX,e.clientY,e.timeStamp].every(Number.isFinite);
+  const onAirCanvas=e=>document.elementFromPoint?.(e.clientX,e.clientY)===canvas;
+  function heldAirTap(p,e,up=false){
+    if(!airEditable()||stage!==p.stage||q!==p.q||camera!==p.camera||
+      !canvas.hasPointerCapture?.(p.key)||!p.lease.valid()||airContacts.size!==(up?0:1))return false;
+    let stamp=p.last;
+    for(const s of [...(e.getCoalescedEvents?.()??[]),e]){
+      const terminal=up&&s.buttons===0&&s.button===0&&s.timeStamp===e.timeStamp;
+      if(!airPoint(s,p.type,p.key,terminal)||s.timeStamp<stamp||s.timeStamp>e.timeStamp||
+        s.timeStamp-p.start>600||Math.hypot(s.clientX-p.x,s.clientY-p.y)>4)return false;
+      stamp=s.timeStamp;
+    }
+    p.last=stamp;return true;
+  }
+  canvas.addEventListener('pointerdown',e=>{
+    if(!airEditable()||airTap||airContacts.size!==1||!airContacts.has(e.pointerId)||
+      !['mouse','pen','touch'].includes(e.pointerType)||e.button!==0||!airPoint(e,e.pointerType,e.pointerId)||!onAirCanvas(e))return;
+    const lease=stage.beginAirEdit?.(e.clientX,e.clientY,q);
+    if(!lease)return;
+    const field=g(lease.id+'-pressure');
+    if(!field||field.disabled||field.readOnly||field.hidden||field.closest?.('[inert]'))return;
+    airTap={lease,field,key:e.pointerId,type:e.pointerType,start:e.timeStamp,last:e.timeStamp,x:e.clientX,y:e.clientY,stage,q,camera};
+    try{canvas.setPointerCapture?.(e.pointerId);}catch(_){}
+    if(!canvas.hasPointerCapture?.(e.pointerId)){endAirTap();return;}
+    syncBoilJumps();e.preventDefault();
+  });
+  canvas.addEventListener('pointermove',e=>{
+    const p=airTap;if(!p||e.pointerId!==p.key)return;
+    if(!heldAirTap(p,e))endAirTap();
+  });
+  canvas.addEventListener('pointerup',e=>{
+    const p=airTap;if(!p||e.pointerId!==p.key)return;
+    const apply=heldAirTap(p,e,true)&&onAirCanvas(e)&&p.lease.hit(e.clientX,e.clientY)===p.lease.id&&
+      p.field===g(p.lease.id+'-pressure')&&!p.field.disabled&&!p.field.readOnly&&!p.field.hidden&&!p.field.closest?.('[inert]');
+    endAirTap();
+    if(!apply)return;
+    e.preventDefault();
+    const details=p.field.closest?.('details');if(details&&!details.open)details.open=true;
+    if(p.type!=='touch')p.field.focus?.({preventScroll:true});
+    p.field.scrollIntoView?.({block:'nearest',inline:'nearest'});
+  });
+  for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{
+    if(airTap?.key===e.pointerId)endAirTap();
+  });
   canvas.addEventListener('keydown',e=>{
+    if(airTap)endAirTap();
     if(temperatureFocus&&(e.key==='Escape'||e.key==='Home')){endTemperature(false);drawScene();canvas.focus?.({preventScroll:true});e.preventDefault();return;}
     if(view==='barometers'&&!dialFocus&&(e.key==='Escape'||e.key==='Home')){
       view=previousBenchView;sceneUI();drawScene();g('barometers').focus?.({preventScroll:true});e.preventDefault();return;
@@ -447,7 +576,7 @@
       if(q.paramsExact[id].power!==value)configure({...params,[id]:{...params[id],power:value}});e.preventDefault();
     }
   });
-  canvas.addEventListener('blur',()=>{if(dialPress){endDial(false);drawScene();}});
+  canvas.addEventListener('blur',()=>{endAirTap();if(dialPress){endDial(false);drawScene();}});
   controls=stage&&Orbit?.mount(canvas,{getCamera:()=>camera,
     onCamera(c){camera=c;sceneSoon();},enabled:()=>Boolean(stage)&&view==='orbit'&&!dialPress&&!dialFocus&&!temperatureFocus&&!document.hidden});
   // Read the actually visible gauge through the same first-opaque hit test as
@@ -515,6 +644,67 @@
     evidence();locks();
   });
   g('clear').addEventListener('click',()=>{journal?.clear?.();evidence();locks();g('evidence-status').textContent='已清空课堂记录。';});
+
+  // Only the existing, already checked event readouts become a replay action.
+  // Keep exact model time; the printed millisecond value can still be pre-boil.
+  function boilLogical(){return checked&&!dirty&&!running&&!dialClockDraft&&!dialPress&&!airTap&&!airMulti&&
+    !controls?.hasActiveContacts?.()&&!pageAway&&!document.hidden&&document.hasFocus()&&g('evidence').closest('details')?.open===true;}
+  function syncBoilJumps(){for(const b of g('evidence').querySelectorAll('[data-bw-boil-jump]'))b.disabled=!boilLogical();}
+  const boilHost=g('evidence');
+  function boilLease(node){
+    const id=node?.getAttribute('data-bw-boil-jump');
+    if(!boilLogical()||frame||!['a','b'].includes(id)||node.disabled||
+      boilHost.querySelector('[data-bw-boil-jump="'+id+'"]')!==node||!observationReady())return null;
+    const event=q.groups[id].events.boil;
+    return event?.inWindow===true&&node.getAttribute('data-bw-boil-time')===event.exact?
+      {node,id,time:event.exact,q,params,epoch:comparisonEpoch,sceneEpoch:boilSceneEpoch}:null;
+  }
+  const sameBoil=(a,b)=>!!(a&&b&&a.node===b.node&&a.time===b.time&&a.q===b.q&&a.params===b.params&&a.epoch===b.epoch&&a.sceneEpoch===b.sceneEpoch);
+  const boilNode=e=>e.target?.closest?.('[data-bw-boil-jump]');
+  const noMods=e=>!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+  boilHost.addEventListener('pointerdown',e=>{
+    const lease=boilLease(boilNode(e));boilPress=null;
+    if(lease&&airContacts.size===1&&airContacts.has(e.pointerId)&&!boilKeyHeld&&e.button===0&&e.isPrimary!==false&&noMods(e)&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY))
+      boilPress={lease,key:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,up:false};
+  });
+  boilHost.addEventListener('pointermove',e=>{if(boilPress&&e.pointerId===boilPress.key&&Math.hypot(e.clientX-boilPress.x,e.clientY-boilPress.y)>6)boilPress=null;});
+  boilHost.addEventListener('pointerup',e=>{
+    const p=boilPress;
+    if(p&&!airContacts.size&&p.key===e.pointerId&&p.type===e.pointerType&&e.button===0&&e.isPrimary!==false&&noMods(e)&&
+      Math.hypot(e.clientX-p.x,e.clientY-p.y)<=6&&sameBoil(p.lease,boilLease(boilNode(e))))p.up=true;
+    else boilPress=null;
+  });
+  function clearBoilPress(){boilPress=null;boilSpace=null;boilKeyHeld=false;}
+  boilHost.addEventListener('pointercancel',clearBoilPress);
+  boilHost.addEventListener('focusout',e=>{
+    if(e.target===boilPress?.lease.node)boilPress=null;
+    if(boilNode(e)&&(boilKeyHeld||e.target===boilSpace?.node)){boilKeyHeld=false;boilSpace=blockedBoilSpace;}
+  });
+  window.addEventListener('blur',clearBoilPress);window.addEventListener('pagehide',clearBoilPress);
+  document.addEventListener('visibilitychange',()=>{clearBoilPress();syncBoilJumps();});
+  boilHost.closest('details')?.addEventListener('toggle',()=>{clearBoilPress();syncBoilJumps();});
+  boilHost.addEventListener('keydown',e=>{
+    if(!boilNode(e)||![' ','Enter'].includes(e.key)||e.repeat||!noMods(e))return;
+    if(airContacts.size){blockBenchOverlap();boilSpace=blockedBoilSpace;e.preventDefault();}
+    if(e.key===' '){
+      boilKeyHeld=true;
+      boilSpace=!airContacts.size&&boilLease(boilNode(e))||blockedBoilSpace;
+    }else if(!boilKeyHeld&&!airContacts.size)boilSpace=null;
+  });
+  boilHost.addEventListener('keyup',e=>{
+    if(e.key!==' ')return;
+    boilKeyHeld=false;
+    if(!sameBoil(boilSpace,boilLease(boilNode(e)))){boilSpace=blockedBoilSpace;e.preventDefault();}
+  });
+  boilHost.addEventListener('click',e=>{
+    if(e.detail===0&&airContacts.size)blockBenchOverlap();
+    const lease=boilLease(boilNode(e)),p=boilPress,space=boilSpace,keyHeld=boilKeyHeld;clearBoilPress();
+    if(!lease||!noMods(e)||(e.detail>0?!(p?.up&&sameBoil(p.lease,lease)):keyHeld||airContacts.size||space&&!sameBoil(space,lease)))return;
+    e.preventDefault();
+    if(q.paramsExact.t===lease.time)return;
+    // A replay is not a hand record and does not reset the existing view.
+    seek(lease.time);
+  });
 
   g('full').addEventListener('click',async()=>{try{ fullFrom=g('full');await lab.requestFullscreen();}
     catch(_){fullFrom=null;g('full-status').textContent='当前窗口未能全屏，仍可直接投屏使用。';}});

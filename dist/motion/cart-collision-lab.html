@@ -52,7 +52,7 @@
 <div id="cc-tune" class="tuning" role="group" aria-label="快调发车条件" hidden>
 <b id="cc-who">A</b>
 <button id="cc-tune-mass" type="button" aria-pressed="true">质量</button><button id="cc-tune-speed" type="button" aria-pressed="false">初速</button>
-<input id="cc-knob" type="range" min="0.1" max="3" step="0.1" value="1" aria-label="A 车质量，改动后回到起点">
+<div class="tune-range"><input id="cc-knob" type="range" min="0.1" max="3" step="0.1" value="1" aria-label="A 车质量，改动后回到起点"><button id="cc-tune-swap" type="button" hidden disabled title="只互换两车质量；初速度、初距与恢复系数不变，新试验从零开始">互换质量</button></div>
 <output id="cc-knob-value" for="cc-knob" aria-live="off">1 kg</output><button id="cc-tune-close" type="button" aria-label="收起快调" title="收起快调">×</button>
 </div>
 <label id="cc-replay" class="replay"><span>回看</span><input id="cc-scrub" aria-label="回看已到达的时刻" type="range" min="0" max="0" value="0" step="any" disabled></label>

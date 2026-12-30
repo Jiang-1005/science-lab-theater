@@ -11,6 +11,7 @@
   const fmt=(value,digits=2)=>{const scale=10**digits;return (Math.round(Number(value)*scale+1e-9)/scale).toFixed(digits);};
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   let state=C.initial(settings), target=state.hand, chartSamples=[state], rows=[], measurement=null,presentedWindow=null,recordedWindow=null;
+  let compareEpoch=0;const compareRefs=new Map();
   let nextSample=0,lastPlot=-1,frame=0,lastTs=null,sim=false,auto=false,vectors=false,drag=null,idleSince=null,lastPaint=-Infinity;
   let camera={...START}, scene=null, view='orbit';const orbitPointers=new Map();
   let handPageActive=true,handPresentation=null;
@@ -276,11 +277,32 @@
       tbody.append(tr);
     }
     el('journal').hidden=!rows.length;
+    // Rebuild only after a real record (or clear). Option tokens belong
+    // to this exact retained history/latest object, never a reused index.
+    const select=el('compare-reference'),latest=rows.at(-1),epoch=++compareEpoch;
+    compareRefs.clear();select.replaceChildren();
+    const add=(value,label)=>{
+      const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);
+    };
+    add('','最近两次（默认）');
+    for(let i=0;i<rows.length-2;i++){
+      const row=rows[i];if(T.compare(row,latest)==='mixed')continue;
+      const token=epoch+':'+i;compareRefs.set(token,{row,latest,index:i});
+      add(token,'第'+(i+1)+'组 · '+surfaces(row.surface)+' · '+fmt(row.mass)+' kg · '+fmt(row.meanPull)+' N');
+    }
+    select.value='';select.disabled=!compareRefs.size;el('compare-options').hidden=!compareRefs.size;
+    showComparison();
+  }
+  function showComparison(){
+    const select=el('compare-reference'),ref=compareRefs.get(select.value),latest=rows.at(-1);
+    const picked=!!ref&&ref.latest===latest&&ref.index<rows.length-2&&rows[ref.index]===ref.row&&T.compare(ref.row,latest)!=='mixed';
+    if(!picked)select.value='';
     let msg='下一次只换一个条件：加砝码，或者换台面。';
     if(rows.length>1){
-      const [a,b]=rows.slice(-2),kind=T.compare(a,b);
+      const a=picked?ref.row:rows.at(-2),b=latest,kind=T.compare(a,b);
       const type={repeat:'相同条件下再测一次',surface:'总质量相同，只换台面',pressure:'同一台面，只改压力',mixed:'两个条件都变了，不能单独归因'};
-      msg=type[kind]+'。'+(kind==='mixed'?'回到同一台面或同一质量再试。':Math.abs(b.meanPull-a.meanPull)<.005?'两次测力计均值基本相同。':('本次测力计均值比前一次 '+(b.meanPull>a.meanPull?'高 ':'低 ')+fmt(Math.abs(b.meanPull-a.meanPull))+' N。'));
+      const base=picked?'第'+(ref.index+1)+'组':'前一次';
+      msg=(picked?'第'+rows.length+'组与'+base+'对照：':'')+type[kind]+'。'+(kind==='mixed'?'回到同一台面或同一质量再试。':Math.abs(b.meanPull-a.meanPull)<.005?'两次测力计均值基本相同。':('本次测力计均值比'+base+' '+(b.meanPull>a.meanPull?'高 ':'低 ')+fmt(Math.abs(b.meanPull-a.meanPull))+' N。'));
     }
     text('comparison',msg);
   }
@@ -298,6 +320,7 @@
   el('reset').addEventListener('click',reinitialize);
   el('vectors').addEventListener('change',e=>{vectors=e.target.checked;lastPlot=-1;queue();});
   el('record').addEventListener('click',record);
+  el('compare-reference').addEventListener('change',showComparison);
   el('clear').addEventListener('click',()=>{
     rows=[];
     // Keep the sampled interval and the one-record-per-run guard, but do

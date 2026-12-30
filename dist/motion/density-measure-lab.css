@@ -76,3 +76,11 @@ footer{align-items:flex-start;padding:.7rem 0;color:var(--soft);font-size:.86rem
   .readouts{grid-template-columns:repeat(2,minmax(0,1fr))}
   .immersion-controls{gap:5px}.view-tools button{white-space:normal}
 }
+
+/* Keep the record within reach while the apparatus stays in view. */
+@media (min-width:72em) and (min-height:40em) {
+  .lab:not(:fullscreen) { grid-template-rows:auto 1fr }
+  .lab:not(:fullscreen) .theater { grid-row:1/3; position:sticky; top:0 }
+  .lab:not(:fullscreen) .viewport canvas { max-block-size:calc(100svh - 10.5rem) }
+  .lab:not(:fullscreen) .evidence { grid-column:2 }
+}

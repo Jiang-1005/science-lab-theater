@@ -1,5 +1,12 @@
 # Changelog / 更新记录
 
+## Stable runtime v83 (2026-12-30) / 稳定运行源码
+
+- Advance the public runtime from the previously deployed and browser-reviewed private preview v83: 808 active runtime files from its 816-file snapshot, excluding eight unreferenced historical bundles. Keep repository documentation and release history. The GitHub repository retains the previously published sandbox directory unchanged; the independently deployed public Site is v706.
+- Improve standalone and native classroom routes, apparatus operation, observation and local scientific model presentation from the previous public source snapshot.
+- The v83 browser regression covered 69 standalone entry points at desktop and touch-simulated narrow viewports, plus selected walkable teaching-hall interactions. Software WebGL was used; this is not physical-device or hardware-GPU acceptance.
+- New architecture, model, touch, and performance candidates from December 30 remain under independent review; known short-landscape and high-font layout risks are not claimed fixed by this release.
+
 ## Source snapshot 1472 (2026-12-27)
 
 - Improve direct manipulation of virtual apparatus: same-size camera target exchange, atomic pendulum bob/material comparisons, prepared cup and wheel choices, and physical object-focused optical workbench zoom. Original model equations and historical readings remain intact.

@@ -10,7 +10,7 @@
   const placements={wide:{w:840,h:507,cm:15.8,c:[247,617],depth0:104,title:38,details:70,tagGap:23,tank:18,fa:9.4,limit:85},
     compact:{w:428,h:342,cm:8.83,c:[125,322],depth0:85,title:28,details:58,tagGap:17,tank:17.5,fa:5.2,limit:53}};
   const fonts='system-ui, -apple-system, BlinkMacSystemFont, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
-  const ink='#28444a',muted='#506e6b',teal='#236a77',tealFill='#247283',waterline='#247f8a',ochre='#aa5136';
+  const ink='#28444a',muted='#506e6b',teal='#236a77',tealFill='#247283',waterline='#247f8a',ochre='#aa5136',netInk='#7047a0';
   const memory=new WeakMap();let serial=0;
   const safe=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
   const attr=(key,value)=>` ${key}="${safe(value)}"`;
@@ -77,9 +77,21 @@
     // Keep opposing arrowheads in separate lanes on even the narrowest block.
     // The application points, force scale and vector lengths stay unchanged.
     const head=Math.min(compact?8.3:11.5,length*.31),rx=Math.min(compact?5.0:6.3,length*.45,halfLane),shaft=Math.min(compact?1.7:2.45,length*.19,rx*.45),seek=tip-head*direction;
-    const points=[[-shaft,origin],[shaft,origin],[shaft,seek],[rx,seek],[0,tip],[-rx,seek],[-shaft,seek]]
-      .map(([x,y])=>`${n(cx+x)},${n(y)}`).join(' ');
-    return `<g data-force="${key}" data-force-n="${magnitude}" data-start-y="${n(origin)}" data-tip-y="${n(tip)}" data-px-per-n="${factor}" aria-hidden="true"><polygon points="${points}" fill="${color}"/></g>`;
+    const vertices=[[-shaft,origin],[shaft,origin],[shaft,seek],[rx,seek],[0,tip],[-rx,seek],[-shaft,seek]];
+    const asPoints=v=>v.map(([x,y])=>`${n(cx+x)},${n(y)}`).join(' ');
+    let segment='';
+    if(key==='bottom'&&finite(p.buoyantForceN)&&p.buoyantForceN>0&&p.buoyantForceN<=magnitude){
+      // Crop the existing polynomial arrow silhouette rather than add a
+      // separate arrow. The coloured terminal length is the true net force.
+      const len=p.buoyantForceN*factor,cut=tip+len,poly=[];
+      for(let i=0;i<vertices.length;i++){
+        const a=vertices[i],b=vertices[(i+1)%vertices.length],inside=a[1]<=cut,next=b[1]<=cut;
+        if(inside)poly.push(a);
+        if(inside!==next)poly.push([a[0]+(b[0]-a[0])*(cut-a[1])/(b[1]-a[1]),cut]);
+      }
+      if(poly.length>=3)segment=`<polygon data-net-force-n="${p.buoyantForceN}" data-net-length="${n(len)}" points="${asPoints(poly)}" fill="${netInk}"/>`;
+    }
+    return `<g data-force="${key}" data-force-n="${magnitude}" data-start-y="${n(origin)}" data-tip-y="${n(tip)}" data-px-per-n="${factor}" aria-hidden="true"><polygon points="${asPoints(vertices)}" fill="${color}"/>${segment}</g>`;
   }
   function chamber(C,i,read,q,a,id,revealed,k,compact,labels){
     const side=i===0?'before':'after',name=i===0?'下移前':'下移后',w=a.tank*a.cm,
@@ -148,7 +160,7 @@
       (shown&&(labels.topForceN.unresolved||labels.bottomForceN.unresolved));
     const description=`同一液面以下的深度。下移前顶 ${labels.topDepth.before}、底 ${labels.bottomDepth.before} 厘米。下移后顶 ${labels.topDepth.after}、底 ${labels.bottomDepth.after} 厘米。`+
       (unresolved?'实际下移量非零；标示约值不代表两个条件相等，图示有有限精度。':'')+
-      (shown?`顶面压力向下、底面压力向上；箭长表示力的大小，不是移动路径。前后浮力分别是 ${displayForce(q.before.buoyantForceN)} 和 ${displayForce(q.after.buoyantForceN)} 牛。`:'还没有揭晓压力箭头。');
+      (shown?`顶面压力向下、底面压力向上；底面整根箭表示底面压力，紫色末段表示净向上力。箭长表示力的大小，不是移动路径。前后浮力分别是 ${displayForce(q.before.buoyantForceN)} 和 ${displayForce(q.after.buoyantForceN)} 牛。`:'还没有揭晓压力箭头。');
     let html=`<defs><linearGradient id="${prefix}-water" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#dff4ee"/><stop offset="1" stop-color="#bbdfdc"/></linearGradient>
       <linearGradient id="${prefix}-body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcf4da"/><stop offset=".68" stop-color="#f1e7ca"/><stop offset="1" stop-color="#dfd7bd"/></linearGradient></defs>
       <rect x="1" y="1" width="${a.w-2}" height="${a.h-2}" rx="${small?12:17}" fill="${fill}" stroke="#d9e7de"/>`;
@@ -168,7 +180,7 @@
       html+=`<line data-force-scale-n="${ref}" data-px-per-n="${scale}" x1="${x}" x2="${n(x+L)}" y1="${y-5}" y2="${y-5}" stroke="${tealFill}" stroke-width="2.5"/>`;
       for(const tick of [x,x+L])html+=`<line x1="${n(tick)}" x2="${n(tick)}" y1="${y-8}" y2="${y-2}" stroke="${tealFill}" stroke-width="1.35"/>`;
       html+=t(x+Math.max(L+7,17),y,`${formatted(ref)} N`,{size:small?13:17,color:teal,anchor:'start'});
-      html+=t(a.w*.78,y,'同一力标尺',{size:small?13:16,color:muted});
+      html+=t(a.w*.78,y,'同尺 · 紫段＝净向上力',{size:small?13:16,color:muted});
     }else{
       html+=t(a.w*.5,F+(small?49:46),'按同一液面和深度刻度比较',{size:small?17:23,color:'#315e62'});
       html+=t(a.w*.5,F+(small?72:73),'方形顶、底面积相同',{size:small?14.5:17,color:muted});

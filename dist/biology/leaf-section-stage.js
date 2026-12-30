@@ -1,6 +1,6 @@
 /* A finite, virtual cross-section of one stylised terrestrial dicot leaf.
  * World X is blade length, Z is Core's cross-blade coordinate and Y is
- * anatomical top. The screen enlarges thickness; it is not a micrograph,
+ * anatomical top. Only the local section enlarges thickness. This is not a micrograph,
  * species identification, a transpiration measurement, or a paper-slicing guide. */
 (function (root, factory) {
   const api = factory(root);
@@ -41,14 +41,26 @@
     const v = Math.max(0, 1 - (Math.abs(z)/WIDTH)**1.25);
     return Math.min(max, LENGTH*Math.sqrt(v));
   }
-  function height(x,z,yn) {
+  // A leaf blade needs a different thickness scale from a teaching section.
+  // Away from the midrib, aim for ~0.7% of blade length (order of magnitude
+  // from Table 1, doi:10.1111/pce.12466). Pore symbols remain enlarged.
+  const BLADE_SCALE=1/32, WINDOW_LIFT=.016;
+  function heightAt(x,z,yn,whole=false) {
     const u = x/LENGTH, v = z/WIDTH,
       rim=cap((1-u*u-Math.abs(v)**1.25)*6.2,0,1),
       taper=(1-.24*v*v-.39*Math.abs(u)**2.57+.11*Math.exp(-v*v*52))*(.24+.76*Math.sqrt(rim)),
       camber = .165*Math.sin(u*PI)-.275*v*v+.055*Math.sin(2.15*x+.40*z)*v*v;
-    return camber + yn*YS*taper;
+    if(!whole)return camber + yn*YS*taper;
+    // Only thin the tissue around its curved centre. The petiole continues
+    // into a raised midrib, narrowing towards the distal tip.
+    const rib=.092*(1-u)*Math.exp(-((z/.36)**2));
+    return camber-.24*v*v+.12*Math.max(0,u)**3 + yn*(YS*taper*BLADE_SCALE+rib);
   }
   function create(canvas) {
+    // render chooses the active model before building either cached body.
+    // Skin, pores, window, directions, projected anchors and fit share it.
+    const height=(x,z,yn)=>heightAt(x,z,yn,mode==='whole');
+    const guardOffset=d=>mode==='whole'?d*.18:d;
     const T = root.THREE, O = root.BuoyancyOrbit;
     if (!T || !O || !canvas || !root.document?.createElement) return null;
     let renderer;
@@ -109,8 +121,8 @@
     }
     const petiole=matte('#789b54'), vMain=matte('#b3ca80',{shininess:37}),
       vSide=matte('#9dbb70'), vFine=matte('#94b575'),
-      vUnder=matte('#759960'), leafEdge=matte('#81a359',{vertexColors:true}), upperM=matte('#9ebc53',{shininess:61,specular:'#b6d6a2',vertexColors:true}),
-      lowerM=matte('#92b67c',{shininess:39,specular:'#bdd8a2',vertexColors:true}),
+      vUnder=matte('#759960'), leafEdge=matte('#81a359',{vertexColors:true}), upperM=matte('#649842',{shininess:26,specular:'#354b27',vertexColors:true}),
+      lowerM=matte('#92b67c',{shininess:24,specular:'#415635',vertexColors:true}),
       upperCut=matte('#bce280',{shininess:75,specular:'#b5d795',vertexColors:true}),
       upperEpi=matte('#bdcf78',{vertexColors:true}),
       lowerEpi=matte('#aec88b',{vertexColors:true}),
@@ -168,7 +180,7 @@
         bottom=Math.max(bottom,height(xx,zz,lo));
         top=Math.min(top,height(xx,zz,hi));
       }
-      const padding=.018,room=(top-bottom)/2-padding;
+      const padding=.018*(mode==='whole'?BLADE_SCALE:1),room=(top-bottom)/2-padding;
       if(room<=.003)return null;
       const scale=Math.min(1,room/dy);
       if(scale<.36)return null;
@@ -177,6 +189,48 @@
       return row;
     }
 
+    // A vascular cut keeps the complete leaf's fixed conduits. When its
+    // plane crosses a tube, the cut cortex must have a real open notch
+    // matching the actual outer tube, not a new little circular hole.
+    const crossesPort=(v,z)=>z>v.z-v.r+1e-9&&z<v.z+v.r-1e-9;
+    function vesselCutProfile(v,z){
+      const paths=[];
+      for(let j=0;j<VESSEL_SIDES;j++){
+        const P=(x,k)=>{const a=vesselPoint(x,v,k,v.r).map(Math.fround);
+          if(Math.abs(a[2]-z)<1e-8)a[2]=z;return a;},
+          a=P(-LOCAL_LENGTH,j)[2],b=P(-LOCAL_LENGTH,j+1)[2];
+        if(!(z>Math.min(a,b)&&z<=Math.max(a,b))||a===b)continue;
+        const f=(z-a)/(b-a),at=(u,w)=>[u[0]+(w[0]-u[0])*f,u[1]+(w[1]-u[1])*f,z],line=[];
+        for(let i=0;i<VESSEL_STEPS;i++){
+          const x=-LOCAL_LENGTH+2*LOCAL_LENGTH*i/VESSEL_STEPS,
+            next=-LOCAL_LENGTH+2*LOCAL_LENGTH*(i+1)/VESSEL_STEPS;
+          const A=P(x,j),B=P(next,j),C=P(next,j+1),D=P(x,j+1);
+          // The actual outer quad uses diagonal B-D, not an analytic
+          // circular/longitudinal approximation.
+          if(i===0)line.push(at(A,D));line.push(at(B,D),at(B,C));
+        }
+        paths.push(line);
+      }
+      paths.sort((a,b)=>a[0][1]-b[0][1]);
+      if(paths.length!==2)throw Error('unresolved vascular slice');
+      return {low:paths[0],high:paths[1]};
+    }
+    function cutHeight(line,x){
+      for(let i=1;i<line.length;i++)if(line[i][0]>=x){
+        const a=line[i-1],b=line[i],t=b[0]===a[0]?0:cap((x-a[0])/(b[0]-a[0]),0,1);
+        return a[1]+(b[1]-a[1])*t;
+      }
+      return line[line.length-1][1];
+    }
+    function portNotch(poly,z){
+      for(let i=0;i<poly.length;i++){
+        const j=(i+1)%poly.length;
+        if(poly[i][2]!==z||poly[j][2]!==z||Math.abs(poly[i][1]-poly[j][1])<1e-10)continue;
+        const arc=[];for(let k=j;;k=(k+1)%poly.length){arc.push(poly[k]);if(k===i)break;}
+        if(arc.some(v=>v[2]!==z))return arc;
+      }
+      throw Error('unresolved vascular end notch');
+    }
     // Every interval of every row is separated at a real elliptical opening.
     // Top, bottom and the pore side walls are three-dimensional welded-by-
     // coordinate strips: nothing is hidden by a paint stroke or a screen mask.
@@ -192,7 +246,7 @@
       // Each vertex is emitted in several triangles. The same analytic
       // normal was recomputed for every emission; compute it once here.
       function qv(x,z,y,lid=1,normal=0) {
-        const c=field(x,z,y,lid), v=[x,height(x,z,y),z,c,c*.999,c*(skin==='whole'?.949:1),y,0,0,0];
+        const c=field(x,z,y,lid), v=[x,height(x,z,y)+(id==='window'?WINDOW_LIFT:0),z,c,c*.999,c*(skin==='whole'?.949:1),y,0,0,0];
         if(normal){
           const h=.0012, dx=(height(x+h,z,y)-height(x-h,z,y))/(2*h),
             dz=(height(x,z+h,y)-height(x,z-h,y))/(2*h), n=normal/Math.hypot(dx,1,dz);
@@ -261,10 +315,24 @@
       // carry a flat tissue membrane across their open physical lumens.
       if(endPorts.length)for(const side of [-1,1]){
         const x=side*maxX,
-          rim=rows.map(z=>qv(x,z,lo,0)).concat([...rows].reverse().map(z=>qv(x,z,hi,0))),
-          apertures=endPorts.map(v=>vesselPortSlice(x,v).map(([_,y,z])=>{
-            const vertex=qv(x,z,v.y,0);vertex[1]=y;return vertex;
-          })),
+          bottom=rows.map(z=>qv(x,z,lo,0)),top=[...rows].reverse().map(z=>qv(x,z,hi,0)),
+          apertures=[],near=[],far=[];
+        for(const v of endPorts){
+          const partLow=crossesPort(v,z0),partHigh=crossesPort(v,z1),
+            convert=([_,y,z])=>{const vtx=qv(x,z,v.y,0);vtx[1]=y;return vtx;},
+            poly=vesselPortSlice(x,v);
+          if(partLow&&partHigh)throw Error('vascular window narrower than one vessel');
+          if(partLow||partHigh){
+            const z=partLow?z0:z1;
+            for(const v of poly)if(Math.abs(v[2]-z)<1e-8)v[2]=z;
+            const arc=portNotch(zClip(poly,z,partLow?1:-1),z).map(convert),
+              asc=arc[0][1]<arc[arc.length-1][1];
+            if(asc===partLow)arc.reverse();
+            (partLow?near:far).push(arc);
+          }else apertures.push(poly.map(convert));
+        }
+        far.sort((a,b)=>a[0][1]-b[0][1]);near.sort((a,b)=>b[0][1]-a[0][1]);
+        const rim=bottom.concat(...far,top,...near),
           yz=a=>a.map(v=>new T.Vector2(v[2],v[1])),
           faces=T.ShapeUtils.triangulateShape(yz(rim),apertures.map(yz)),
           vertices=rim.concat(...apertures);
@@ -279,6 +347,29 @@
         // Preserve the original vessel, whole and locator meshes. The
         // sample surface plates use the adjacent skin's exact edge runs;
         // don't bridge a genuine opening with a second grid.
+        const crossed=endPorts.filter(v=>crossesPort(v,z)).map(v=>vesselCutProfile(v,z));
+        if(crossed.length){
+          const L=halfLength(z,maxX),xs=[...range(-L,L,Math.max(1,Math.ceil(2*L/.30)))];
+          for(const {low,high} of crossed)for(const [x] of low.concat(high))if(x>-L&&x<L)xs.push(x);
+          xs.sort((a,b)=>a-b);
+          const unique=xs.filter((x,i)=>!i||x-xs[i-1]>1e-8);
+          crossed.sort((a,b)=>cutHeight(a.low,0)-cutHeight(b.low,0));
+          const sections=unique.map(x=>{
+            const edges=[qv(x,z,lo,0)];
+            for(const {low,high} of crossed){
+              for(const curve of [low,high]){const v=qv(x,z,lo,0);v[1]=cutHeight(curve,x);edges.push(v);}
+            }
+            edges.push(qv(x,z,hi,0));return edges;
+          });
+          for(let i=1;i<sections.length;i++){
+            const A=sections[i-1],B=sections[i];
+            for(let j=0;j<A.length;j+=2){
+              if(end===0)quad(A[j],A[j+1],B[j+1],B[j]);
+              else quad(A[j],B[j],B[j+1],A[j+1]);
+            }
+          }
+          continue;
+        }
         let strips=topCutEdges?.[end];
         if(!strips){
           const endpoints=limits(z,holes.filter(h=>Math.abs(z-h.z)<h.halfGap));
@@ -390,7 +481,7 @@
             x=h.x+u*GUARD_REACH, minz=h.halfGap*Math.sqrt(Math.max(0,1-(u*GUARD_REACH/h.long)**2)),
             // The inward vertex must meet the actual aperture, including the closed seam.
             tr=width*f, z=h.z+s*(minz+tr*.5*(1+Math.cos(a))),
-            y=height(x,z,-1)-.070+(.147*f)*Math.sin(a);
+            y=height(x,z,-1)-guardOffset(.070)+guardOffset((.147*f)*Math.sin(a));
           return [x,y,z];
         }
         // Keep the existing faceted solid and knife intersections. Average
@@ -542,7 +633,7 @@
         if(Math.abs(x)>halfLength(z)-.33)continue;
         if(hData.some(h=>Math.abs(h.z-z)<.34&&Math.abs(h.x-x)<.63))continue;
         const y=height(x,z,(fuzz(i,j)-.5)*.28);
-        const row=fitInTissue([x,y,z,.40,.70+.13*fuzz(i+j),.40,0,0,0,0x80a956],-.73,.88,LENGTH);
+        const row=fitInTissue([x,y,z,.40,(.70+.13*fuzz(i+j))*BLADE_SCALE,.40,0,0,0,0x80a956],-.73,.88,LENGTH);
         if(row)petals.push(row);
       }
       ellipses(physical,'whole-mesophyll-inside',petals,pCell);
@@ -602,8 +693,8 @@
         const node=curve('whole',physical,name,points,r,m,y>0?(res||25)*4:(res||25));
         return y>0?seatUpperVein(node):node;
       }
-      vein(-7.87,8.17,()=>0,1.012,.083,vMain,'whole-main-vein',36);
-      vein(-7.90,7.91,()=>0,-1.010,.113,vUnder,'whole-lower-vein',35);
+      vein(-7.87,8.17,()=>0,1.012,.056,vMain,'whole-main-vein',36);
+      vein(-7.90,7.91,()=>0,-1.010,.063,vUnder,'whole-lower-vein',35);
       for (const sign of [-1,1])for (let i=0;i<7;i++){
         const x0=-6.85+i*1.76,
           x1=Math.min(7.90,x0+1.43+.19*i),
@@ -633,7 +724,7 @@
       const outline=(name,z)=>{
         let extent=halfLength(z,LOCAL_LENGTH);
         if(extent<1e-8)extent=.085;
-        const pts=range(-extent,extent,25).map(x=>p(x,height(x,z,1.034),z));
+        const pts=range(-extent,extent,25).map(x=>p(x,height(x,z,1.034)+WINDOW_LIFT+.003,z));
         const m=curve('window',windowMark,name,pts,.035,leafMark,30);m.renderOrder=4;
       };
       outline('cut-window-far-plane',z0);outline('cut-window-near-plane',z1);
@@ -960,6 +1051,50 @@
       }
       return outline;
     }
+    // Clip the actual closed, hollow canonical tube triangles, carrying
+    // their smooth original normals. The newly exposed planes close only
+    // the retained wall loops, never the longitudinal lumen.
+    function clipVesselTube(source,z0,z1,v){
+      const position=source.attributes.position,normals=source.attributes.normal,
+        points=[],smooth=[],cuts=[new Map(),new Map()],groups=[];
+      const A=p(),B=p(),C=p(),bary=p(),at=p(),normal=p();
+      for(const group of source.groups){
+        const start=points.length/3;
+        for(let i=group.start;i<group.start+group.count;i+=3){
+          const vs=[],ns=[];
+          for(let j=0;j<3;j++){
+            const a=p().fromBufferAttribute(position,i+j).toArray();
+            if(crossesPort(v,z0)&&Math.abs(a[2]-z0)<1e-8)a[2]=z0;
+            if(crossesPort(v,z1)&&Math.abs(a[2]-z1)<1e-8)a[2]=z1;
+            vs.push(a);ns.push(p().fromBufferAttribute(normals,i+j));
+          }
+          let poly=zClip(vs,z0,1);if(poly.length<3)continue;
+          poly=zClip(poly,z1,-1);if(poly.length<3)continue;
+          for(let j=0;j<poly.length;j++){
+            const a=poly[j],b=poly[(j+1)%poly.length],end=a[2]===z0&&crossesPort(v,z0)?0:a[2]===z1&&crossesPort(v,z1)?1:-1;
+            if(end<0||a[2]!==b[2])continue;
+            const vertex=q=>{const x=Math.fround(q[0]),y=Math.fround(q[1]);return{x,y,z:q[2],key:x+'|'+y};};
+            const U=vertex(a),V=vertex(b);if(U.key===V.key)continue;
+            const k=U.key<V.key?U.key+';'+V.key:V.key+';'+U.key;
+            if(cuts[end].has(k))cuts[end].delete(k);else cuts[end].set(k,{a:U,b:V});
+          }
+          A.fromArray(vs[0]);B.fromArray(vs[1]);C.fromArray(vs[2]);
+          for(let j=1;j<poly.length-1;j++)for(const point of [poly[0],poly[j],poly[j+1]]){
+            points.push(...point);
+            if(T.Triangle.getBarycoord(at.fromArray(point),A,B,C,bary))normal.copy(ns[0]).multiplyScalar(bary.x).addScaledVector(ns[1],bary.y).addScaledVector(ns[2],bary.z).normalize();
+            else normal.set(0,0,0);
+            smooth.push(...normal.toArray());
+          }
+        }
+        groups.push({start,count:points.length/3-start,materialIndex:group.materialIndex});
+      }
+      sealGuardCut(points,cuts[0],-1);sealGuardCut(points,cuts[1],1);
+      const out=geom('sample',points),n=out.attributes.normal;
+      for(let i=0;i<smooth.length;i+=3)if(smooth[i]||smooth[i+1]||smooth[i+2])n.setXYZ(i/3,smooth[i],smooth[i+1],smooth[i+2]);
+      groups[groups.length-1].count=points.length/3-groups[groups.length-1].start;
+      for(const g of groups)out.addGroup(g.start,g.count,g.materialIndex);
+      n.needsUpdate=true;return out;
+    }
     function addVascular(q,g,skinRows) {
       const rootV=group(g,'sample-midrib');
       const d=q.geometry.midrib;
@@ -976,11 +1111,15 @@
         vessels=Object.fromEntries(roles.map(id=>{
           const o=d[id];
           if(!o.visible)return [id,{ports:[]}];
-          const low=o.clip.min*WIDTH,high=o.clip.max*WIDTH,span=high-low,
-            across=span>=.028?Math.max(1,Math.min(3,Math.floor(span/.18))):0;
-          return [id,{low,high,ports:Array.from({length:across},(_,i)=>({
-            z:low+(i+.5)*span/across,y:o.y,r:Math.min(.126,span*.36/across)
-          }))}];
+          const low=o.clip.min*WIDTH,high=o.clip.max*WIDTH,
+            half=q.constants[id==='xylem'?'xylemHalfWidth':'phloemHalfWidth']*WIDTH,
+            span=2*half,across=Math.max(1,Math.min(3,Math.floor(span/.18)));
+          // Determine the canonical conduits from the complete tissue,
+          // then intersect that fixed anatomy with the actual cut window.
+          const ports=Array.from({length:across},(_,i)=>({
+            ordinal:i,z:-half+(i+.5)*span/across,y:o.y,r:Math.min(.126,span*.36/across)
+          })).filter(v=>v.z+v.r>low+1e-9&&v.z-v.r<high-1e-9);
+          return [id,{low,high,ports}];
         }));
       // The cut cortex has a pale chamber around both bundles. Perimeter
       // support stays opaque; the histology around the conduits is lightly
@@ -999,21 +1138,32 @@
         const {low:zA,high:zB,ports}=vessels[k],a=k==='xylem'?.11:.10;
         makePlate('sample',pV,k+'-tissue-band',zA,zB,LOCAL_LENGTH-.022,o.y-a,o.y+a,[],vessel[k],'',null,{},null,ports);
         for(const [j,v] of ports.entries()){
-          const {z,r}=v,inside=r*(k==='xylem'?.60:.47),ends=[-LOCAL_LENGTH,LOCAL_LENGTH],vertices=[];
-          const P=(x,j,r)=>vesselPoint(x,v,j,r);
-          function Q(a,b,c,d){vertices.push(...a,...b,...d,...b,...c,...d);}
+          const {z,r}=v,inside=r*(k==='xylem'?.60:.47),ends=[-LOCAL_LENGTH,LOCAL_LENGTH],vertices=[],wallSlots=[],
+            ringVertices=(VESSEL_STEPS+1)*VESSEL_SIDES;
+          const P=(x,j,r)=>vesselPoint(x,v,j,r),
+            slot=(i,j,inner=false)=>(inner?ringVertices:0)+i*VESSEL_SIDES+j%VESSEL_SIDES;
+          function Q(a,b,c,d,flip=false,keys=null){
+            // Reverse a triangle in place, never change its vertices or face index.
+            if(flip){vertices.push(...a,...d,...b,...b,...d,...c);
+              if(keys)wallSlots.push(keys[0],keys[3],keys[1],keys[1],keys[3],keys[2]);}
+            else {vertices.push(...a,...b,...d,...b,...c,...d);
+              if(keys)wallSlots.push(keys[0],keys[1],keys[3],keys[1],keys[2],keys[3]);}
+          }
           for(let i=0;i<VESSEL_STEPS;i++){
             const dx=ends[1]-ends[0];
             const xA=ends[0]+i*dx/VESSEL_STEPS,xB=ends[0]+(i+1)*dx/VESSEL_STEPS;
             for(let l=0;l<VESSEL_SIDES;l++){
-              Q(P(xA,l,r),P(xB,l,r),P(xB,l+1,r),P(xA,l+1,r));
-              Q(P(xA,l+1,inside),P(xB,l+1,inside),P(xB,l,inside),P(xA,l,inside));
+              // The outer wall faces the cortex; the inner wall faces the lumen.
+              Q(P(xA,l,r),P(xB,l,r),P(xB,l+1,r),P(xA,l+1,r),true,
+                [slot(i,l),slot(i+1,l),slot(i+1,l+1),slot(i,l+1)]);
+              Q(P(xA,l+1,inside),P(xB,l+1,inside),P(xB,l,inside),P(xA,l,inside),true,
+                [slot(i,l+1,true),slot(i+1,l+1,true),slot(i+1,l,true),slot(i,l,true)]);
             }
           }
           const lengths=vertices.length/3;
           for(const end of ends)for(let l=0;l<VESSEL_SIDES;l++){
             const a=P(end,l,r),b=P(end,l+1,r),d=P(end,l,inside);
-            Q(a,b,P(end,l+1,inside),d);
+            Q(a,b,P(end,l+1,inside),d,end===ends[0]);
             // Stay inside the actual outer annulus triangle (a,b,d). The
             // bundle midpoint is either a lumen or a gap between two tubes.
             if(j===Math.floor(ports.length/2)&&l===(k==='xylem'?0:VESSEL_SIDES/2)){
@@ -1024,9 +1174,53 @@
           // Probe the same centerlines as the physical mesh. A hidden point
           // alone does not mean the other side of this bundle is obscured.
           (pV.userData.axes??=[]).push(z);
-          const tube=geom('sample',vertices);
+          let tube=geom('sample',vertices);
+          // Average the actual oriented side triangles at each original ring
+          // vertex. Inner/outer slots are separate, including the periodic
+          // seam. End annuli retain their hard planar section normals.
+          const position=tube.attributes.position,normal=tube.attributes.normal,
+            sums=new Float64Array(ringVertices*6),a0=p(),b0=p(),d0=p();
+          for(let i=0;i<lengths;i+=3){
+            a0.fromBufferAttribute(position,i);
+            const face=b0.fromBufferAttribute(position,i+1).sub(a0).cross(d0.fromBufferAttribute(position,i+2).sub(a0));
+            for(let j=0;j<3;j++){
+              const n=wallSlots[i+j]*3;sums[n]+=face.x;sums[n+1]+=face.y;sums[n+2]+=face.z;
+            }
+          }
+          for(let i=0;i<sums.length;i+=3){
+            const length=Math.hypot(sums[i],sums[i+1],sums[i+2]);
+            if(length>0){sums[i]/=length;sums[i+1]/=length;sums[i+2]/=length;}
+          }
+          for(let i=0;i<lengths;i++){
+            const n=wallSlots[i]*3;
+            if(sums[n]||sums[n+1]||sums[n+2])normal.setXYZ(i,sums[n],sums[n+1],sums[n+2]);
+          }
+          normal.needsUpdate=true;
           tube.addGroup(0,lengths,0);tube.addGroup(lengths,vertices.length/3-lengths,1);
-          const node=mesh(pV,k+'-longitudinal-vessel-'+j,tube,[vesselDark[k],vesselLight[k]]);
+          const partial=crossesPort(v,zA)||crossesPort(v,zB);
+          if(partial){
+            const original=tube;tube=clipVesselTube(original,zA,zB,v);
+            pools.sample.delete(original);original.dispose();
+            // A clipped vessel may have its true axis outside the window.
+            // Probe its retained wall, without publishing a new fake axis.
+            if(!pV.userData.probeZ)pV.userData.probeZ=pV.userData.axes.slice(0,-1);
+            pV.userData.probeZ.push((Math.max(z-r,zA)+Math.min(z+r,zB))*.5);
+            if(j===Math.floor(ports.length/2)){
+              const P=tube.attributes.position,group=tube.groups[1];
+              for(const end of ends){
+                let best=0,lip=null;
+                for(let i=group.start;i<group.start+group.count;i+=3){
+                  if([0,1,2].some(j=>P.getX(i+j)!==Math.fround(end)))continue;
+                  const a=p().fromBufferAttribute(P,i),b=p().fromBufferAttribute(P,i+1),c=p().fromBufferAttribute(P,i+2),
+                    area=b.clone().sub(a).cross(c.clone().sub(a)).lengthSq();
+                  if(area>best){best=area;lip=a.add(b).add(c).multiplyScalar(1/3).toArray();}
+                }
+                if(lip)pV.userData[end===ends[0]?'frontLip':'rearLip']=lip;
+                else delete pV.userData[end===ends[0]?'frontLip':'rearLip'];
+              }
+            }
+          }else if(pV.userData.probeZ)pV.userData.probeZ.push(z);
+          const node=mesh(pV,k+'-longitudinal-vessel-'+v.ordinal,tube,[vesselDark[k],vesselLight[k]]);
           node.userData={lumenUnfilled:true,innerRadius:inside,outerRadius:r,anatomicalY:o.y};
         }
       }
@@ -1189,13 +1383,13 @@
       };
       if(!rim.axes)return reaches();
       const original=target.clone(),side=dx<0?-1:1;
-      for(const z of rim.axes){
+      for(const z of rim.probeZ??rim.axes){
         target.set(original.x,height(original.x,z,rim.normalizedY),z);
         if(reaches())return true;
       }
       for(const x of vesselChecks){
         const xx=x*side;
-        for(const z of rim.axes){
+        for(const z of rim.probeZ??rim.axes){
           target.set(xx,height(xx,z,rim.normalizedY),z);
           if(reaches())return true;
         }
@@ -1517,7 +1711,7 @@
         guard=holes.find(p=>p.section.centerInside&&p.section.guardClips.length)||holes.find(p=>p.section.guardClips.length);
       if(hole) {
         const z=hole.outletZ??hole.z;
-        out.stoma=p(hole.x,height(hole.x,z,-1)-.1,z);
+        out.stoma=p(hole.x,height(hole.x,z,-1)-guardOffset(.1),z);
       }
       if(guard){
         const lips=guard.section.guardClips;
@@ -1526,7 +1720,7 @@
         const end=guard.z+side*(guard.halfGap+guardSpan(guard,side)),
           lo=side<0?Math.max(clip.min*WIDTH,end):clip.min*WIDTH,
           hi=side>0?Math.min(clip.max*WIDTH,end):clip.max*WIDTH,z=(lo+hi)*.5;
-        const nominal=p(guard.x,height(guard.x,z,-1)-.14,z);
+        const nominal=p(guard.x,height(guard.x,z,-1)-guardOffset(.14),z);
         if(mode==='sample'&&!guard.section.centerInside){
           const aim=clippedGuardAim(guard,side,lo,hi,nominal);
           if(aim){out['guard-cells']=aim.target;guardPinNow=aim.pin;}
@@ -1550,7 +1744,7 @@
           out[id]=p(skinX,height(skinX,skinZ,(l.yMin+l.yMax)*.5),skinZ);
         }
       }
-      out.window=p(0,height(0,z,1.02),z);
+      out.window=p(0,height(0,z,1.02)+(mode==='whole'?WINDOW_LIFT:0),z);
       return out;
     }
     function drawBadge(text,id) {
@@ -1970,5 +2164,5 @@
       q.highlight.id==='guard-cells'&&q.highlight.visible&&!anchors['guard-cells'];
     return Object.freeze({render,project,pickTissue,selectionOccluded,selectionOutsideFrame,selectionUnresolved,directionCueDrawn,hasPresented,destroy});
   }
-  return Object.freeze({create,defaults,widthScale:WIDTH,bladeHalfLength:LENGTH,localHalfLength:LOCAL_LENGTH,heightAt:height});
+  return Object.freeze({create,defaults,widthScale:WIDTH,bladeHalfLength:LENGTH,localHalfLength:LOCAL_LENGTH,heightAt});
 });

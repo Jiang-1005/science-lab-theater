@@ -48,7 +48,9 @@
     return {x:p.vector[0],y:p.vector[1],magnitude:p.magnitude,dx:p.direction?.[0],dy:p.direction?.[1]};
   }
 
-  function model({result,prediction,checked=false,showTheory=false,showBonds=true}={}){
+  const visibleResult=q=>q.checked===true||q.demonstrating===true;
+  const resultState=q=>q.demonstrating?'demonstration':q.checked?'checked':'awaiting';
+  function model({result,prediction,checked=false,demonstration=false,showTheory=false,showBonds=true}={}){
     const p=result?.params;
     if(result?.ok!==true||result.convention!=='chemical'||!p||!Object.hasOwn(modes,p.mode)||
       !isNum(p.angle)||p.angle<30||p.angle>180||!Array.isArray(result.bonds)||result.bonds.length!==2)return {ok:false};
@@ -67,12 +69,14 @@
     // The bound depends only on original strengths, never on the unchecked sum.
     const largest=A.magnitude+B.magnitude;
     const domain=[1,1.5,2,3,4,5,6].find(n=>n>=largest)??6;
-    const reveal=checked===true&&validPrediction(prediction);
+    const graded=checked===true&&validPrediction(prediction);
+    const demonstrating=demonstration===true&&p.mode==='hypothetical'&&!graded&&!validPrediction(prediction);
+    const reveal=graded||demonstrating;
     const sum=reveal?{x:r.vector[0],y:r.vector[1],magnitude:r.magnitude,isZero:r.isZero}:null;
-    return {ok:true,mode:p.mode,angle:p.angle,straight:result.geometry.straight,domain,A,B,checked:reveal,
+    return {ok:true,mode:p.mode,angle:p.angle,straight:result.geometry.straight,domain,A,B,checked:graded,
       predicted:validPrediction(prediction)?prediction:null,
-      correct:reveal?((prediction==='cancel')===r.isZero):null,sum,
-      showTheory:showTheory===true&&reveal,showBonds:showBonds!==false};
+      correct:graded?((prediction==='cancel')===r.isZero):null,sum,
+      ...(demonstrating?{demonstrating:true}:{}),showTheory:showTheory===true&&reveal,showBonds:showBonds!==false};
   }
 
   function presented(q,frame){
@@ -147,7 +151,7 @@
     text(cx+half,252,'+'+q.domain,10.8,ink.muted,'middle');
     text(61,cy-half+4,'+'+q.domain,10.8,ink.muted,'end');
     text(61,cy+half+4,'−'+q.domain,10.8,ink.muted,'end');
-    if(q.checked){
+    if(visibleResult(q)){
       if(q.showBonds){projection(q.A,'a');projection(q.B,'b');}
       const {x:ax,y:ay}=q.A,{x:bx,y:by}=q.B;
       if(q.showBonds&&Math.abs(ax*by-ay*bx)>0&&Math.hypot(s*ax,s*ay)>7&&Math.hypot(s*bx,s*by)>7){
@@ -157,14 +161,14 @@
       arrow(q.sum,'sum');
     }
     if(q.showBonds){arrow(q.A,'a');arrow(q.B,'b');label(q.A,'a');label(q.B,'b');}
-    if(q.checked&&q.sum.isZero)circle(cx,cy,6.3,'#fbfdff','stroke="'+ink.sum+'" stroke-width="2.1" data-polarity-render-zero="true"');
-    if(q.checked&&!q.sum.isZero&&Math.hypot(s*q.sum.x,s*q.sum.y)>=5)
+    if(visibleResult(q)&&q.sum.isZero)circle(cx,cy,6.3,'#fbfdff','stroke="'+ink.sum+'" stroke-width="2.1" data-polarity-render-zero="true"');
+    if(visibleResult(q)&&!q.sum.isZero&&Math.hypot(s*q.sum.x,s*q.sum.y)>=5)
       marker(x(q.sum.x),y(q.sum.y),3.6,ink.sum,'stroke="#fbfdff" stroke-width=".7" data-polarity-sum-tip="true"');
     circle(cx,cy,2.45,ink.dark);
     text(cx+8,cy+13,'0',11.6,ink.dark,'start','paint-order="stroke fill" stroke="#fbfdff" stroke-width="3"');
     add('</g>');
     const a11y=(front?'以分子平面正视为参考，环视不会改变此处的坐标。':'')+(q.showBonds?'以相同原点和平面 x、y 相对单位表示 A、B，长度为零时不画箭。':'已隐藏化学键极性箭。')+
-      (q.checked?(q.sum.isZero?'合成为零，不画方向箭。':'合成非零，分量和读数见图旁。'):
+      (visibleResult(q)?(q.sum.isZero?'合成为零，不画方向箭。':'合成非零，分量和读数见图旁。'):
         '核对后显示两方向投影相加。');
     const attrs={viewBox:'0 0 '+W+' '+H,role:'img','aria-label':a11y,'data-polarity-evidence-diagram':'true',
       'data-polarity-angle':q.angle,'data-polarity-geometry':q.straight?'straight':'bent',
@@ -180,13 +184,13 @@
   }
   function resultHtml(q,s){
     const card='min-width:0;padding:14px 15px;border:1px solid #cedee6;border-radius:13px;background:#f5fafc;color:#264453;';
-    if(!q.checked){
+    if(!visibleResult(q)){
       const prompt=q.predicted?'已作预测。点「核对」后看两方向怎样相加。':'先预测合成是否为零，再看两方向怎样相加。';
       return '<div style="'+card+'" data-polarity-awaiting="true"><strong>两根箭相加</strong><p style="margin:8px 0 0;color:#4a6874">'+prompt+'</p></div>';
     }
     const v=q.sum,len=Math.hypot(s*v.x,s*v.y),u=number(v.magnitude);
     const magnitude=v.isZero?'0 · 无方向':(u.rounded?'≈':'')+u.text+' 相对单位';
-    const feedback=q.correct?'预测与模型相符。':'预测与模型不同。沿 x、y 各看一次。';
+    const feedback=q.demonstrating?'连续演示，未核对本次预测。':q.correct?'预测与模型相符。':'预测与模型不同。沿 x、y 各看一次。';
     const tiny=!v.isZero&&len<5?'合成非零，长度小到图上难辨。':'';
     const absentA=q.A.magnitude===0,absentB=q.B.magnitude===0;
     const shape=absentA&&absentB?'A、B 本身均为零':v.isZero?'等大反向，恰好抵消':tiny?'极小非零':
@@ -199,7 +203,8 @@
       return '<tr data-polarity-projection="'+k+'" style="border-top:1px solid #d4e3e9;"><th scope="row" style="text-align:left;padding:5px 3px">'+
         label+'</th><td data-polarity-component="a">'+tcell(q.A[k],true)+'</td><td data-polarity-component="b">'+tcell(q.B[k],true)+'</td><td data-polarity-component="sum">'+tcell(v[k],true)+'</td></tr>';
     }
-    return '<div style="'+card+'" data-polarity-verdict="'+(v.isZero?'zero':'nonzero')+'" data-polarity-match="'+q.correct+'">'+
+    const assessment=q.demonstrating?' data-polarity-demonstration="true"':' data-polarity-match="'+q.correct+'"';
+    return '<div style="'+card+'" data-polarity-verdict="'+(v.isZero?'zero':'nonzero')+'"'+assessment+'>'+
       '<strong style="color:#584385">'+shape+'</strong><div data-polarity-magnitude="'+v.magnitude+'" style="font-size:clamp(16px,2.7vw,22px);font-weight:800;margin-top:3px;color:#453364;overflow-wrap:anywhere">'+
       magnitude+'</div><p style="margin:5px 0 8px;color:#4a6874">'+feedback+'</p>'+
       (tiny?'<p data-polarity-small="true" style="margin:0 0 8px;color:#4a6874">'+tiny+'</p>':'')+
@@ -219,7 +224,7 @@
     };
     const angle=number(q.angle);
     const angleText=angle.text==='180'&&!q.straight?'略小于 180°':(angle.rounded?'约 ':'')+angle.text+'°';
-    return '<section aria-label="投影与抵消证据" data-polarity-evidence="'+(q.checked?'checked':'awaiting')+
+    return '<section aria-label="投影与抵消证据" data-polarity-evidence="'+resultState(q)+
       '" style="color:#264453;font-size:clamp(13px,2.3vw,15px);line-height:1.5">'+
       '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 14px;margin:0 0 8px;">'+
       '<strong>'+modes[q.mode]+'</strong><span style="color:#4a6874">两键夹角 <strong data-polarity-geometry-angle="'+q.angle+'">'+angleText+'</strong></span></div>'+
@@ -227,7 +232,7 @@
       '<svg xmlns="'+ns+'" '+attrString(d.attrs)+' style="display:block;width:100%;height:auto;max-width:465px;margin-inline:auto">'+d.body+'</svg>'+
       resultHtml(q,d.s)+'</div>'+
       '<div style="display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:7px">'+(q.showBonds?k(q.A,'a')+k(q.B,'b'):'')+
-      (q.checked&&!q.sum.isZero&&Math.hypot(d.s*q.sum.x,d.s*q.sum.y)>=5?'<span style="color:#584385;font-weight:720">合成 · 粗箭与菱形</span>':'')+
+      (visibleResult(q)&&!q.sum.isZero&&Math.hypot(d.s*q.sum.x,d.s*q.sum.y)>=5?'<span style="color:#584385;font-weight:720">合成 · 粗箭与菱形</span>':'')+
       '</div><p style="margin:4px 0 0;color:#4a6874;font-size:.87em">'+
       (q.mode==='hypothetical'?'假想箭只有方向和相对长度，不表示真实分子。':'本图用化学键极性箭，指向偏负端。长度只供本模型推理，不是实际电偶极矩，也不能比较不同分子的极性强弱。')+
       '</p></section>';
@@ -241,7 +246,7 @@
       const d=q.ok?diagram(display):{attrs:{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'没有可核对的模型数据'},body:'<text x="16" y="30">没有可核对的模型数据。</text>'};
       if(!q.ok)for(const k of ['data-polarity-evidence-diagram','data-polarity-angle','data-polarity-geometry','data-polarity-scale','data-polarity-axis-domain','data-polarity-origin-x','data-polarity-origin-y'])host.removeAttribute(k);
       for(const [k,v] of Object.entries(d.attrs))host.setAttribute(k,String(v));
-      host.setAttribute('data-polarity-evidence',q.ok?(q.checked?'checked':'awaiting'):'invalid');
+      host.setAttribute('data-polarity-evidence',q.ok?resultState(q):'invalid');
       if(cache.get(host)!==d.body){host.innerHTML=d.body;cache.set(host,d.body);}
     }else{
       const content=html(display);

@@ -254,7 +254,11 @@
     }
     const chamberGeometry=tray(W,D,.48,.113,HH),windowCap=tray(W-.012,D-.012,.474,0,.090),
       silhouette=standalone?tray(W,D,.48,0,HH):null,
-      polishTrim=tray(W+.062,D+.062,.511,.130,.083),baseTrim=tray(W+.33,D+.33,.583,.252,.35),
+      // The original polished collars are real bands *outside* the wall.
+      // Match their inner rounded profile directly to that wall, including
+      // every original corner facet. Keep the outer outline/height and
+      // material; the old .130 web occupied the same glass volume.
+      polishTrim=tray(W+.062,D+.062,.511,.031,.083),baseTrim=tray(W+.33,D+.33,.583,.252,.35),
       gasketTrim=tray(W+.09,D+.09,.510,.164,.098);
     // The pane rises .075 above the bottom of the cap. Relieve the skirt
     // around its edge, then compress the seal on the pane, not inside it.
@@ -328,6 +332,22 @@
           if(major)ink(c,String(10+n*5),x,103,84,'#274748',54,mono);
         }
       }),thermoLacquer=basic('#fff',{map:thermoInk}),thermoBrass=alloy('#b88039',.34);
+    // The original small neck matches the index below. Widen only the
+    // upper, unprinted end into a moulded finger paddle on the same sled.
+    // Its .132 half-span remains inside the original .135 end allowance.
+    // The counter-side view and its real engraved numbers are not re-inked.
+    let thermoGrip=null;
+    if(standalone){
+      const p=new T.Shape();p.moveTo(-.062,.133);p.quadraticCurveTo(-.080,.133,-.080,.151);
+      p.lineTo(-.080,.269);p.quadraticCurveTo(-.080,.286,-.103,.295);
+      p.quadraticCurveTo(-.127,.303,-.127,.324);p.lineTo(-.127,.366);
+      p.quadraticCurveTo(-.127,.390,-.104,.390);p.lineTo(.104,.390);
+      p.quadraticCurveTo(.127,.390,.127,.366);p.lineTo(.127,.324);
+      p.quadraticCurveTo(.127,.303,.103,.295);p.quadraticCurveTo(.080,.286,.080,.269);
+      p.lineTo(.080,.151);p.quadraticCurveTo(.080,.133,.062,.133);p.closePath();
+      thermoGrip=keep(new T.ExtrudeGeometry(p,{depth:.059,bevelEnabled:true,bevelSize:.005,
+        bevelThickness:.006,bevelSegments:2,curveSegments:5,steps:1}));
+    }
     function thermostat(structure,id,side){
       const rail=group(structure,'temperature-station-'+id+'-'+side,-side*1.05,.40,side*(D/2+.12));
       rail.rotation.y=side===1?0:PI;
@@ -340,7 +360,8 @@
       const sled=group(rail,'temperature-slider-'+id);
       // The hairline indexes the engraved tick, while the tactile copper
       // tab stays above the line so it does not obliterate its own reading.
-      const pad=box(sled,.155,.140,.071,thermoBrass,0,.206,.092,.021);
+      const pad=thermoGrip?mesh(sled,thermoGrip,thermoBrass,0,0,.0625):
+        box(sled,.155,.140,.071,thermoBrass,0,.206,.092,.021);
       pad.name='temperature-slider-thumb-'+id;thermoTac.set(pad,{id,rail,thumb:true});
       const line=box(sled,.083,.175,.018,dark,0,.077,.080,.005);
       line.name='temperature-index-'+id;thermoTac.set(line,{id,rail,thumb:true});

@@ -198,6 +198,34 @@
       Number.isFinite(e.timeStamp)&&e.timeStamp>=d.stamp&&[e.clientX,e.clientY].every(Number.isFinite)&&
       (up?e.buttons===0&&e.button===0:e.buttons===1&&[-1,0].includes(e.button));
   }
+  // This only distinguishes a short press on the actual target from the
+  // original carriage drag. It cannot apply a parameter or sign a photo.
+  function inspectTargetTap(d,e,up=false){
+    if(!d.targetTap)return;
+    if(e.timeStamp-d.targetTap.started>700){d.targetTap=null;return;}
+    let points;try{points=e.getCoalescedEvents?.()??[];}catch(_){d.targetTap=null;return;}
+    if(!Array.isArray(points)){d.targetTap=null;return;}
+    let stamp=d.stamp;
+    for(const [i,p] of [...points,e].entries()){
+      const release=up&&(i===points.length||i===points.length-1&&p?.timeStamp===e.timeStamp&&
+        p.clientX===e.clientX&&p.clientY===e.clientY&&p.buttons===0&&p.button===0);
+      if(!p||p.pointerId!==d.id||p.pointerType!==d.pointerType||p.isPrimary!==true||
+        p.ctrlKey||p.altKey||p.metaKey||![p.clientX,p.clientY,p.timeStamp].every(Number.isFinite)||
+        p.timeStamp<stamp||p.timeStamp>e.timeStamp||
+        (release?p.buttons!==0||p.button!==0:p.buttons!==1||![-1,0].includes(p.button))||
+        Math.hypot(p.clientX-d.origin.x,p.clientY-d.origin.y)>(d.pointerType==='touch'?8:4)){
+        d.targetTap=null;return;
+      }
+      // Even subpixel axial travel can be a real change on a long ruler.
+      if(displacement(point(p),d)!==d.raw){d.targetTap=null;return;}
+      stamp=p.timeStamp;
+    }
+  }
+  function openTargetChooser(){
+    const field=el('target'),fold=field.closest('details');
+    if(!fold)return;
+    fold.open=true;field.focus();
+  }
   function dragTo(d,raw,inFrame=false){
     if(d.rail&&!railValid(d))return;
     if(!dirty&&raw!==undefined&&raw!==q.paramsExact[d.key]&&apply({[d.key]:raw},false,inFrame)&&d.rail)d.expected=q;
@@ -284,6 +312,7 @@
     if(pageAway||document.hidden)return;
     if(shutter){if(e.pointerId!==shutter.id)endShutter();return;}
     if(dial){if(e.pointerId!==dial.id)endDial();return;}
+    if(drag?.targetTap&&e.pointerId!==drag.id)drag.targetTap=null;
     if(e.button!==0||drag||fingers.size>=2)return;
     if(pressShutter(e,point(e))||beginDial(e,point(e)))return;
     // An old rendered camera must not grant a new physical rail grab after
@@ -300,6 +329,10 @@
       }
       drag={id:e.pointerId,key,origin:p,value:q[key],raw:q.paramsExact[key],
         ...(rail?{rail,stage:scene,view,expected:q,pointerType:e.pointerType,stamp:e.timeStamp,bounds:railRect()}: {})};lab.dataset.grip=key;
+      if(rail&&key==='u'){
+        const face=scene.targetAt?.(q,projectionRevision,targetKind,p.x,p.y);
+        if(face)drag.targetTap={face,base:q,kind:targetKind,started:e.timeStamp};
+      }
     }else if(scene&&view==='orbit')fingers.set(e.pointerId,p);
     else return;
     viewport.focus({preventScroll:true});if(!rail||!drag)try{viewport.setPointerCapture(e.pointerId);}catch(_){}
@@ -310,7 +343,7 @@
     if(dial){moveDial(e,false);return;}
     const p=point(e);
     if(drag?.id===e.pointerId){
-      if(drag.rail){if(!railEvent(drag,e)){stop();return;}drag.stamp=e.timeStamp;}
+      if(drag.rail){if(!railEvent(drag,e)){stop();return;}inspectTargetTap(drag,e);drag.stamp=e.timeStamp;}
       drag.next=displacement(p,drag);queue();e.preventDefault();return;
     }
     if(!fingers.has(e.pointerId))return;
@@ -332,9 +365,16 @@
       }return;
     }
     const release=e?[(drag?.id===e.pointerId||fingers.has(e.pointerId))?e.pointerId:null]:[drag?.id,...fingers.keys()];
+    let chooseTarget=false;
     if(drag&&(!e||drag.id===e.pointerId)){
       if(drag.rail&&e?.type==='lostpointercapture'&&viewport.hasPointerCapture(drag.id))return;
-      if(e?.type==='pointerup'&&(!drag.rail||railEvent(drag,e,true)))dragTo(drag,displacement(point(e),drag));
+      if(e?.type==='pointerup'&&(!drag.rail||railEvent(drag,e,true))){
+        inspectTargetTap(drag,e,true);
+        dragTo(drag,displacement(point(e),drag));
+        const tap=drag.targetTap;
+        chooseTarget=!!(tap&&tap.base===q&&tap.kind===targetKind&&captureReady()&&
+          scene.targetAt?.(q,projectionRevision,targetKind,e.clientX,e.clientY)===tap.face);
+      }
       if(drag.rail)drag.rail.release();else scene?.endDrag?.();
       drag=null;delete lab.dataset.grip;queue();
     }
@@ -343,6 +383,7 @@
       try{if(viewport.hasPointerCapture?.(id))viewport.releasePointerCapture(id);}catch(_){}
     }
     if(!drag&&!fingers.size)viewport.classList.remove('active');
+    if(chooseTarget)openTargetChooser();
   }
   function redrawNotes(){
     const evidence=el('aperture-evidence');

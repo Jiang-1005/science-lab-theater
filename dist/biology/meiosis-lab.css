@@ -25,6 +25,7 @@ main,.mast{width:min(1400px,calc(100% - 28px));margin:auto}.mast{display:grid;gr
 .panel #me-message{margin:.32rem 0}.panel #me-message[data-error=true]{color:#7d3328;background:#fff2e5;padding:5px 7px;border-radius:.4rem}
 .camera-options{border-top:1px solid var(--line);margin-top:.36rem}.camera-options .buttons{margin:.1rem 0 .36rem}
 .evidence{grid-column:1/-1;padding-block:0}.evidence[open] section{margin-bottom:var(--pad)}#me-evidence :is(td,th){overflow-wrap:anywhere}
+.evidence .tools{justify-content:flex-start;row-gap:0}#me-evidence-status{line-height:1.3}
 .guess{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .64rem;border:1px solid var(--line);border-radius:.5rem;min-width:0;margin:.5rem 0;padding:.2rem .5rem}.guess label{display:inline-flex;align-items:center;gap:.25rem;min-height:42px}.guess legend{font-size:.88rem}
 footer{align-items:flex-start;padding:.53rem 0;color:var(--soft);font-size:.85rem}footer p{max-width:65ch;margin-top:.4rem}
 summary{cursor:pointer;min-height:40px;align-content:center;color:var(--strong);font-weight:650}
