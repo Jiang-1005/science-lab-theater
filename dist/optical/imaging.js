@@ -10,6 +10,7 @@
  }
  const params=new URLSearchParams(location.search);
  const embedded=params.get('embed')==='1';
+ let focalChoiceFold=null;
  if(embedded)document.body.classList.add('imaging-embed');
  else{
   // Keep the live homepage's compact layout and tab order intact.
@@ -32,7 +33,8 @@
   };
   placeActions();narrow.addEventListener?.('change',placeActions);
   quickFold.setAttribute('class','imaging-quick-fold');quickSummary.textContent='物距快设';
-  quickFold.append(quickSummary,quick);lab.querySelector('.object-field').after(quickFold);
+  // All object-distance presets belong to the same real quick-setting fold.
+  quickFold.append(quickSummary,quick,$('focal-quick-wrap'));focalChoiceFold=quickFold;lab.querySelector('.object-field').after(quickFold);
   quick.querySelector('span').textContent='快设';
   $('reset-view').textContent='复位视角';
   $('imaging-custom').querySelector('summary').textContent='焦距、物高与恢复预设';
@@ -45,6 +47,7 @@
  let inspection=null,observer=null,rememberedFilm=null;
  let stage=null, parkedStage=null, returnView=null, view='orbit', mode='orbit', evidence=params.get('show')==='1', guides=false;
  let records=[], pending=false, pointer=null, pendingParameters=null, invalidPosition=false, gpuGeneration=0;
+ const positionErrors=new Map();
  const focalWrap=$('focal-quick-wrap'),focalSelect=$('focal-quick'),focalFold=$('imaging-custom');
  let focalPlan=null,focalEpoch=0;const focalOptions=new Map();
  let frameRequest=null,presented=null;
@@ -195,7 +198,7 @@
   }
   return choices;
  }
- const focalAllowed=()=>!embedded&&focalFold.open&&!pendingParameters&&!invalidPosition&&!pointer&&!touches.size&&
+ const focalAllowed=()=>!embedded&&focalChoiceFold?.open===true&&focalWrap?.parentElement===focalChoiceFold&&!pendingParameters&&!invalidPosition&&!pointer&&!touches.size&&
   !inspection&&!observer&&!document.hidden&&document.hasFocus?.()!==false;
  function syncFocalQuick(force=false){
   if(!focalSelect||!focalWrap)return;
@@ -223,6 +226,15 @@
   const check=rules.solve({...state,u:offer.u});
   if(check.ok&&check.params.u===offer.u&&focalKind(check.solution)===offer.kind)change('u',offer.u,true);
  }
+ // The automatic screen motion depends on the applied focal length and
+ // object distance, not object height. An explicit screen-position action
+ // may still replace its own invalid value; never align from another draft.
+ function alignmentSourceIssue(){
+  const focal=$('imaging-custom-f'),object=$('object-number');
+  if(focal.getAttribute('aria-invalid')==='true'||focal.value.trim()===''||Number(focal.value)!==state.f)return '先应用焦距';
+  if(object.getAttribute('aria-invalid')==='true'||object.value.trim()===''||Number(object.value)!==state.u)return '先确认物距';
+  return '';
+ }
  function syncControls(){
   if(observer&&(!evidence||!stage||solution.kind!=='virtual')){stop();observer=null;}
   for(const k of ['orbit','side','top'])$('view-'+k).setAttribute('aria-pressed',String(!inspection&&!observer&&view===k));
@@ -240,10 +252,14 @@
   $('evidence-controls').hidden=!evidence;
   $('case-explanation').hidden=!evidence;
   const focusScreen=$('focus-screen'),recordCase=$('record-case');
-  focusScreen.disabled=!evidence||solution.kind!=='real'||solution.reach!=='on-stage';
+  const canAlign=evidence&&solution.kind==='real'&&solution.reach==='on-stage',alignIssue=canAlign?alignmentSourceIssue():'';
+  focusScreen.disabled=!canAlign||!!alignIssue;
+  if(focusScreen.textContent!==(alignIssue||'对准像面'))focusScreen.textContent=alignIssue||'对准像面';
+  if(alignIssue)focusScreen.setAttribute('aria-label','对准像面，'+alignIssue);
+  else focusScreen.removeAttribute('aria-label');
   recordCase.disabled=!evidence||!!pendingParameters||invalidPosition;
   if(!embedded){
-    const hideFocus=focusScreen.disabled||run.screen.exactPlane===true;
+    const hideFocus=!canAlign||run.screen.exactPlane===true;
     if(focusScreen.hidden!==hideFocus){
       const focused=document.activeElement===focusScreen;focusScreen.hidden=hideFocus;
       if(focused&&hideFocus&&!recordCase.disabled)recordCase.focus({preventScroll:true});
@@ -320,7 +336,7 @@
   syncControls();queue();
  }
  function syncReadings(){
-  put('imaging-f-read',state.f+' cm');put('imaging-h-read',pretty(state.h)+' cm');
+  put('imaging-f-read',state.f+' cm');put('imaging-h-read',String(state.h)+' cm');
   put('value-u',objectCm(state.u));
   put('value-s',positionCm(state.s));
   put('value-v',evidence?imagePos(solution):'未观察');
@@ -331,7 +347,7 @@
  function syncSliders(){
   for(const [key,prefix] of order){
    const control=$(prefix+'-number');
-   if(document.activeElement!==control)control.value=positionInput(key,state[key]);
+   if(document.activeElement!==control&&!positionErrors.has(key))control.value=positionInput(key,state[key]);
    $(prefix+'-distance').value=state[key];
   }
   for(const b of document.querySelectorAll('[data-distance]')){
@@ -347,7 +363,7 @@
   // captured hand. Its late release must not reapply the old rail zero.
   if((pointer?.key===key&&pointer!==grip)||pointer?.key==='h')stop();
   state=next.params;run=next;solution=run.solution;
-  if(invalidPosition)clearPositionError();
+  if(positionErrors.has(key))clearPositionError(key);
   syncSliders();syncReadings();syncControls();queue();
  }
  function message(words,bad=false){
@@ -358,10 +374,20 @@
   pendingParameters={words,bad};
   if(!invalidPosition)message(words,bad);
  }
- function clearPositionError(){
-  invalidPosition=false;
-  for(const [,p] of order)$(p+'-number').removeAttribute('aria-invalid');
-  message(pendingParameters?.words??'',pendingParameters?.bad??false);
+ function positionErrorStatus(){
+  invalidPosition=positionErrors.size>0;
+  if(invalidPosition)message([...positionErrors.values()].join(' '),true);
+  else message(pendingParameters?.words??'',pendingParameters?.bad??false);
+ }
+ // Each physical carriage owns only its own distance draft. Moving the
+ // other instrument or applying an optical parameter must not silently
+ // replace a still-invalid typed distance with the previous model value.
+ function clearPositionError(key){
+  for(const [field,p] of order){
+   if(key!==field&&key!=='all')continue;
+   positionErrors.delete(field);$(p+'-number').removeAttribute('aria-invalid');
+  }
+  positionErrorStatus();
  }
  function customize(reset=false){
   const fields={f:$('imaging-custom-f'),h:$('imaging-custom-h')};
@@ -376,9 +402,13 @@
   // Restoring the classroom preset resets both rail coordinates; changing
   // only optical fields does not take ownership of either carriage.
   if(reset){rememberedFilm=null;if(pointer)stop();}
-  state=next.params;run=next;solution=run.solution;pendingParameters=null;clearPositionError();
-  if(reset){fields.f.value=pretty(state.f);fields.h.value=pretty(state.h);}
-  message(reset?'已恢复课堂预设。':'焦距和物高已应用。');
+  state=next.params;run=next;solution=run.solution;pendingParameters=null;
+  if(reset){
+   clearPositionError('all');fields.f.value=pretty(state.f);fields.h.value=pretty(state.h);
+   for(const [key,prefix] of order)$(prefix+'-number').value=positionInput(key,state[key]);
+  }
+  if(invalidPosition)positionErrorStatus();
+  else message(reset?'已恢复课堂预设。':'焦距和物高已应用。');
   syncSliders();syncReadings();syncControls();queue();
  }
  function paintSide(frame){
@@ -395,6 +425,25 @@
   const surface=canvas.hidden?diagram:canvas,box=surface.getBoundingClientRect?.();
   return !document.hidden&&!surface.hidden&&surface.getAttribute?.('hidden')==null&&
    box?.width>0&&box?.height>0?{surface,width:box.width,height:box.height}:null;
+ }
+ // A renderer can retire the two active virtual-eye controls. Only return
+ // a genuinely owned keyboard focus to the existing, visible side viewport;
+ // never use this UI handoff as an observation/presentation receipt.
+ function observerFocusVisible(el){
+  if(!el?.isConnected||el.disabled||el.closest('[hidden],[inert]'))return false;
+  const box=el.getBoundingClientRect(),style=window.getComputedStyle(el);
+  return box.width>0&&box.height>0&&style.display!=='none'&&style.visibility==='visible'&&style.opacity!=='0';
+ }
+ function observerLossFocus(){
+  const el=document.activeElement;
+  return observer&&!document.hidden&&document.hasFocus?.()===true&&
+   (el===virtualButton||el===eyeCompare)&&observerFocusVisible(el)?el:null;
+ }
+ function restoreObserverLossFocus(el){
+  if(!el||!el.hidden||document.hidden||document.hasFocus?.()!==true||
+   (document.activeElement!==el&&document.activeElement!==document.body))return;
+  if(!stage&&view==='side'&&canvas.hidden&&visibleSurface()?.surface===diagram&&
+   observerFocusVisible(diagram)&&observerFocusVisible(viewport))viewport.focus({preventScroll:true});
  }
  function paintFrame(){
    pending=false;frameRequest=null;presented=null;
@@ -415,7 +464,7 @@
       fitFirst=protect;
       // Retire the physical grab with its failed visual receipt. A later
       // recovered frame must not resume a hand calibrated to the lost pose.
-      if(pointer?.film)retireFilm();else if(pointer?.axis)stop();
+      if(pointer?.film)retireFilm();else if(pointer?.axis||touches.size)stop();
       canvas.style.visibility='hidden';renderNote.hidden=false;
       renderNote.textContent='三维画面暂未完成呈现。';
       return;
@@ -430,10 +479,11 @@
     }
     else {canvas.style.visibility='';if(stage)renderNote.hidden=true;paintSide(sceneState);}
    }catch(_){
+    const retiredFocus=observerLossFocus();
     try{stage?.destroy?.();}catch(_){}
     rememberedFilm=null;observer=null;inspection=null;stage=null;parkedStage=null;returnView=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
     canvas.hidden=true;diagram.removeAttribute('hidden');renderNote.hidden=false;renderNote.textContent=noWebGL;
-    syncControls();paintSide({...sceneState,view});
+    syncControls();paintSide({...sceneState,view});restoreObserverLossFocus(retiredFocus);
    }
    const bounds=visibleSurface();
    if(bounds)presented={...bounds,run,evidence,view,stage,inspection,observer,camera};
@@ -563,6 +613,16 @@
   }
   return true;
  }
+ // The empty-space camera, unlike a rail or film grip, may have two
+ // simultaneous touch contacts. Each still needs its own live capture.
+ const cameraSurface=()=>!!stage&&view==='orbit'&&!inspection&&!observer&&!document.hidden&&
+   !canvas.hidden&&canvas.style.visibility!=='hidden'&&stage.hasPresented?.()!==false;
+ const cameraCaptured=id=>viewport.hasPointerCapture?.(id)===true;
+ const cameraContact=ev=>['mouse','touch','pen'].includes(ev.pointerType)&&
+   [ev.pointerId,ev.timeStamp,ev.clientX,ev.clientY].every(Number.isFinite)&&ev.buttons===1;
+ const cameraPacket=(owner,ev)=>ev.pointerType===owner.type&&ev.isPrimary===owner.primary&&
+   Number.isFinite(ev.timeStamp)&&ev.timeStamp>=owner.at;
+ const cameraOwner=ev=>({type:ev.pointerType,primary:ev.isPrimary,at:ev.timeStamp,point:point(ev)});
  function start(ev){
   if(ev.button!==0||observer)return;
   if(inspection){
@@ -592,13 +652,24 @@
    if(mode!==target){mode=target;if(!stage&&returnView)returnView={view,mode};syncControls();}
    return;
   }
-  if(!stage||touches.size>=2)return;
+  if(!stage||touches.size>=2||touches.has(ev.pointerId))return;
   if(pointer){
-   // The second finger takes over a 3D grab as a pinch without moving
-   // the model. An unrelated pen or mouse cannot steal an active drag.
-   if(view!=='orbit'||!pointer.axis||pointer.type!=='touch'||ev.pointerType!=='touch'||ev.pointerId===pointer.id)return;
-   touches.set(pointer.id,pointer.last);pointer=null;
-   delete lab.dataset.grip;queue();
+   // Keep the existing physical rail-to-pinch transfer, but only when
+   // both actual touch captures are valid; do not surrender the rail to
+   // a refused capture or a foreign device.
+   if(view!=='orbit'||!pointer.axis||pointer.type!=='touch'||ev.pointerType!=='touch'||ev.pointerId===pointer.id||
+     ev.isPrimary!==false||!cameraContact(ev))return;
+   if(!cameraCaptured(pointer.id)){stop();return;}
+   if(!cameraSurface()||ev.timeStamp<pointer.at)return;
+   capture(ev);if(!cameraCaptured(ev.pointerId))return;
+   touches.set(pointer.id,{type:pointer.type,primary:true,at:pointer.at,point:pointer.last});
+   pointer=null;delete lab.dataset.grip;
+   touches.set(ev.pointerId,cameraOwner(ev));queue();return;
+  }
+  if(touches.size){
+   const [id,owner]=touches.entries().next().value;
+   if(!cameraCaptured(id)||!cameraSurface()){stop();return;}
+   if(owner.type!=='touch'||ev.pointerType!=='touch'||ev.isPrimary!==false||!cameraContact(ev)||ev.timeStamp<owner.at)return;
   }
   if(!touches.size){
    const axis=stage.pickRail?.(ev.clientX,ev.clientY);
@@ -616,8 +687,10 @@
     capture(ev);if(!viewport.hasPointerCapture?.(ev.pointerId))stop();return;
    }
   }
-  if(view!=='orbit')return;
-  touches.set(ev.pointerId,point(ev));capture(ev);
+  if(!cameraSurface()||!cameraContact(ev)||(!touches.size&&ev.isPrimary!==true))return;
+  capture(ev);
+  if(!cameraCaptured(ev.pointerId)){if(!touches.size)viewport.classList.remove('active');return;}
+  touches.set(ev.pointerId,cameraOwner(ev));
  }
  function retireFilm(){
   const p=pointer;if(!p?.film)return;
@@ -695,17 +768,27 @@
    if(next!==state[pointer.key])change(pointer.key,next,true,pointer);
    ev.preventDefault();return;
   }
-  if(!touches.has(ev.pointerId))return;
-  const old=touches.get(ev.pointerId), now=point(ev);
-  const partner=[...touches].find(([id])=>id!==ev.pointerId)?.[1];
+  const contact=touches.get(ev.pointerId);if(!contact)return;
+  if(!cameraSurface()||[...touches.keys()].some(id=>!cameraCaptured(id))){stop();return;}
+  if(!cameraPacket(contact,ev))return;
+  if(ev.buttons!==1){stop();return;}
+  if(![ev.clientX,ev.clientY].every(Number.isFinite))return;
+  const old=contact.point,now=point(ev);
+  const partner=[...touches].find(([id])=>id!==ev.pointerId)?.[1]?.point;
   if(partner){
    const d=(p)=>Math.hypot(p[0]-partner[0],p[1]-partner[1]);
    if(d(old)>1)zoomBy(d(now)/d(old));
   }else adjustCamera((now[0]-old[0])*.5,(old[1]-now[1])*.36);
-  touches.set(ev.pointerId,now);
+  contact.point=now;contact.at=ev.timeStamp;
   ev.preventDefault();
  }
  function stop(ev){
+  const contact=ev&&touches.get(ev.pointerId);
+  if(contact&&cameraCaptured(ev.pointerId)){
+   // A delayed lost-capture event cannot revoke the current lease, nor
+   // can a previous or foreign owner's terminal event end this contact.
+   if(ev.type==='lostpointercapture'||!cameraPacket(contact,ev))return;
+  }
   const active=ev?[(pointer?.id===ev.pointerId||touches.has(ev.pointerId))?ev.pointerId:null]:
    [pointer?.id,...touches.keys()];
   if(!ev||ev.pointerId===pointer?.id){
@@ -807,9 +890,9 @@
   $('journal').hidden=!has;$('journal-empty').hidden=has;$('journal-table').hidden=!has;$('clear-records').disabled=!has;
   const rows=records.slice().sort((a,b)=>b.u-a.u||a.s-b.s).map(r=>{
    const row=document.createElement('tr');
-   for(const [column,txt] of [objectCm(r.u),r.v,r.property,objectCm(r.s),r.seen,r.f+' cm',pretty(r.h)+' cm',r.img].entries()){
+   for(const [column,txt] of [objectCm(r.u),r.v,r.property,objectCm(r.s),r.seen,r.f+' cm',String(r.h)+' cm',r.img].entries()){
     const td=document.createElement('td');td.textContent=txt;
-    if(column===3&&String(r.s).length>8){
+    if((column===3&&String(r.s).length>8)||(column===6&&String(r.h).length>8)){
      td.style.whiteSpace='normal';td.style.overflowWrap='anywhere';td.style.minWidth='6em';td.style.maxWidth='11em';
     }
     if(column===4&&r.near)td.dataset.imagePlaneSide='';
@@ -824,8 +907,9 @@
   $(prefix+'-number').addEventListener('change',e=>{
    const el=e.target,n=el.valueAsNumber,low=key==='u'?3:2,high=key==='u'?20:24;
    if(!Number.isFinite(n)||n<low||n>high){
-    el.setAttribute('aria-invalid','true');invalidPosition=true;
-    message((key==='u'?'物距':'光屏位置')+'可填 '+low+'–'+high+' cm。未改变光具座。',true);syncControls();return;
+    el.setAttribute('aria-invalid','true');
+    positionErrors.set(key,(key==='u'?'物距':'光屏位置')+'可填 '+low+'–'+high+' cm。该距离未应用。');
+    positionErrorStatus();syncControls();return;
    }
    change(key,n,true);el.value=positionInput(key,state[key]);
   });
@@ -833,12 +917,22 @@
  }
  for(const k of ['f','h'])$('imaging-custom-'+k).addEventListener('input',e=>{
   if(pointer?.key==='h')stop();
-  e.target.removeAttribute('aria-invalid');deferParameters('自由参数未应用，点「应用」继续。');syncControls();
+  e.target.removeAttribute('aria-invalid');
+  // Explicitly returning both text fields to the accepted optical values
+  // withdraws this draft, not a new optical change or a frame receipt.
+  const f=$('imaging-custom-f'),h=$('imaging-custom-h');
+  const restoring=pendingParameters&&e.isComposing!==true&&!document.hidden&&document.hasFocus?.()===true&&
+    document.activeElement===e.target&&f.getAttribute('aria-invalid')!=='true'&&h.getAttribute('aria-invalid')!=='true';
+  const exact=restoring?rules.validate({...state,f:f.value.trim(),h:h.value.trim()}):null;
+  if(exact?.ok&&Object.is(exact.params.f,state.f)&&Object.is(exact.params.h,state.h)){
+   pendingParameters=null;positionErrorStatus();
+  }else deferParameters('自由参数未应用，点「应用」继续。');
+  syncControls();
  });
  $('imaging-custom-form').addEventListener('submit',e=>{e.preventDefault();customize();});
  $('imaging-custom-default').addEventListener('click',()=>customize(true));
  for(const b of document.querySelectorAll('[data-distance]'))b.addEventListener('click',()=>change('u',Number(b.dataset.distance)));
- focalFold.addEventListener('toggle',()=>syncFocalQuick(true));
+ (focalChoiceFold??focalFold).addEventListener('toggle',()=>syncFocalQuick(true));
  focalSelect?.addEventListener('change',chooseFocalQuick);
  for(const k of ['orbit','side','top'])$('view-'+k).addEventListener('click',()=>setView(k));
  for(const k of ['orbit','object','screen'])$('mode-'+k).addEventListener('click',()=>setMode(k));
@@ -861,9 +955,28 @@
    e.preventDefault();setInspection(true);viewport.focus({preventScroll:true});
   }
  });
- $('focus-screen').addEventListener('click',()=>{if(evidence&&solution.reach==='on-stage')change('s',run.screen?.alignPosition??solution.v,true);});
+ $('focus-screen').addEventListener('click',()=>{
+  if(!evidence||solution.kind!=='real'||solution.reach!=='on-stage')return;
+  if(alignmentSourceIssue()){syncControls();return;}
+  change('s',run.screen?.alignPosition??solution.v,true);
+ });
  $('record-case').addEventListener('click',record);
- $('clear-records').addEventListener('click',()=>{records=[];renderRecords();put('record-status','已清空对照记录。');});
+ $('clear-records').addEventListener('click',()=>{
+  const clear=$('clear-records'),awake=()=>!document.hidden&&document.hasFocus?.()!==false;
+  const usable=el=>{
+   if(!el.isConnected||el.disabled||el.closest('[hidden],[inert]'))return false;
+   const bounds=el.getBoundingClientRect(),style=window.getComputedStyle(el);
+   return bounds.width>0&&bounds.height>0&&style.display!=='none'&&style.visibility==='visible';
+  };
+  const owned=!embedded&&records.length>0&&awake()&&document.activeElement===clear&&usable(clear);
+  records=[];renderRecords();put('record-status','已清空对照记录。');
+  // The clear button disappears with its journal; preserve an owned keyboard
+  // focus at an existing classroom action without stealing external focus.
+  if(owned&&awake()&&(document.activeElement===clear||document.activeElement===document.body)){
+   const next=[$('record-case'),$('light-toggle')].find(usable);
+   next?.focus();
+  }
+ });
  $('fullscreen').addEventListener('click',async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await lab.requestFullscreen();}
   catch(_){put('record-status','当前浏览器不支持页面内全屏。');}
@@ -885,7 +998,7 @@
   zoomBy(scale);
  },{passive:false});
  document.addEventListener('visibilitychange',()=>{
-  syncFocalQuick(true);if(document.hidden){rememberedFilm=null;if(pointer?.side||pointer?.film||pointer?.axis)stop();}
+  syncFocalQuick(true);if(document.hidden){rememberedFilm=null;if(pointer?.side||pointer?.film||pointer?.axis||touches.size)stop();}
   // A hidden document can invalidate the presented frame before its
   // visibility notification arrives. On return, paint a current apparatus
   // so a legitimate new hand may acquire its actual geometry again.
@@ -895,16 +1008,17 @@
   if(e.key==='Escape'&&observer&&!e.defaultPrevented){e.preventDefault();setObserver(false);virtualButton?.focus({preventScroll:true});return;}
   if(e.key==='Escape'&&inspection&&!e.defaultPrevented){e.preventDefault();setInspection(false);filmButton?.focus({preventScroll:true});}});
  window.addEventListener('blur',()=>{rememberedFilm=null;stop();syncFocalQuick(true);});
- window.addEventListener('pagehide',()=>{rememberedFilm=null;});
+ window.addEventListener('pagehide',()=>{rememberedFilm=null;if(touches.size)stop();});
  window.addEventListener('focus',()=>syncFocalQuick(true));
  window.addEventListener('scroll',()=>{if(gripFrameChanged())stop();},true);
  canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault();gpuGeneration++;
+  const retiredFocus=observerLossFocus();
   if(stage){parkedStage=stage;returnView={view,mode};}
   rememberedFilm=null;observer=null;inspection=null;stage=null;stop();leaveHeightFocus();view='side';if(mode==='orbit')mode='screen';
   renderNote.hidden=false;renderNote.textContent=noWebGL;
   canvas.hidden=true;diagram.removeAttribute('hidden');
-  syncControls();queue();
+  syncControls();queue();restoreObserverLossFocus(retiredFocus);
  });
  canvas.addEventListener('webglcontextrestored',()=>{
   const generation=gpuGeneration;
